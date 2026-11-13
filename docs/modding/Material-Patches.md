@@ -2,7 +2,7 @@
 
 A material patch changes the colour, alpha or texture of materials of an existing model without replacing the model. It is
 the file `models/<MODEL>.materials.toml`, for example `models/OSAKA.materials.toml`. It is the smallest possible mod; see
-[Your First Mod](Your-First-Mod).
+[Your First Mod](Your-First-Mod.md).
 
 ```toml
 # One entry per material, matched by name.
@@ -37,7 +37,7 @@ texture = "textures/MYTEX"      # optional: a texture of this mod or of the base
 Patches are applied per layer, in load order, starting at the layer that provides the model's GLB:
 
 1. the model as the providing layer ships it (the base, or a mod that replaces the whole model);
-2. for that layer and every layer above it: first its [mesh patch](Mesh-Patches), then its material patch.
+2. for that layer and every layer above it: first its [mesh patch](Mesh-Patches.md), then its material patch.
 
 Consequences:
 
@@ -47,9 +47,9 @@ Consequences:
 - Two mods that patch the same model do not conflict: both apply, in order. If both change the same material, the
   later one wins field by field.
 - A material patch sees the materials that earlier mesh patches brought in.
-- The merged model is checked against the model contract after the patches (see [Models](Models)). `mod build` refuses a
+- The merged model is checked against the model contract after the patches (see [Models](Models.md)). `mod build` refuses a
   patch that makes it fail, and the game skips a mod that fails when it is applied, with a warning (see
-  [Troubleshooting](Troubleshooting)).
+  [Troubleshooting](Troubleshooting.md)).
 
 `openosaka mod add` and `openosaka mod build` validate the patch: a typo in a key, a colour out of range, a
 material the model does not have or a texture that does not exist stops the build and names the file and the material.

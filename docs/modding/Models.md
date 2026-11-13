@@ -3,14 +3,14 @@
 A model file `models/<NAME>.glb` (or `.gltf`) replaces the model of that name. `<NAME>` is a resource name of the
 imported content: list `<content>/base/models/` to see them (`OSAKA`, `CLOTH`, `ETONADRESS`, `ROOM`, `KOTATSU`, `CHAIR`,
 `TV`, ...). Names are matched without regard to ASCII case and keep the spelling of the base (see
-[Mod Layout](Mod-Layout)).
+[Mod Layout](Mod-Layout.md)).
 
 You write standard glTF 2.0. `openosaka mod build` reads it, writes the GLB the game loads, and then checks the result
 with the game's own loader and the model contract below. Whatever glTF cannot say goes into `extras.openosaka`, a custom
-property (see [Model Extras](Model-Extras) and the [Blender Guide](Blender-Guide)).
+property (see [Model Extras](Model-Extras.md) and the [Blender Guide](Blender-Guide.md)).
 
-To change only a few materials or meshes of a model, use a [material patch](Material-Patches) or a
-[mesh patch](Mesh-Patches) instead of replacing it.
+To change only a few materials or meshes of a model, use a [material patch](Material-Patches.md) or a
+[mesh patch](Mesh-Patches.md) instead of replacing it.
 
 ## Replacing a whole model
 
@@ -21,7 +21,7 @@ To change only a few materials or meshes of a model, use a [material patch](Mate
   such as `models/CLOTH.glb`; `OSAKA` stays as it is.
 - Replacing `models/OSAKA.glb` replaces the whole actor, and the new model must satisfy everything under
   "The actor contract" below. Garments from earlier mods are checked against the old skeleton when they are built, and
-  never again against the new one (see [Troubleshooting](Troubleshooting)).
+  never again against the new one (see [Troubleshooting](Troubleshooting.md)).
 
 ## Garments
 
@@ -48,7 +48,7 @@ missing one.
   `hairBackLAe`, `hairBackRA`, `hairBackRAe`, `hairBackLB`, `hairBackLBe`, `hairBackRB`, `hairBackRBe`, `hairBackC`,
   `hairBackCe`
 
-Animations bind to nodes by name (see [Animations](Animations)), so a replacement actor should keep the node names
+Animations bind to nodes by name (see [Animations](Animations.md)), so a replacement actor should keep the node names
 the clips drive.
 
 ## What the build checks for every model
@@ -58,7 +58,7 @@ the clips drive.
   naming the mesh; split the mesh into parts.
 - When the model has its own skeleton, every palette bone is a joint of it.
 - A cloth material has a `dynamics_bone` that is a joint of the skin (see "Cloth" below).
-- A model that carries `extras.openosaka.physics` data passes the checks of [Secondary Physics](Secondary-Physics).
+- A model that carries `extras.openosaka.physics` data passes the checks of [Secondary Physics](Secondary-Physics.md).
 - All of the above is checked on the model as merged with the patches of its own layer and of the layers below, in
   load order.
 
@@ -94,7 +94,7 @@ A garment that swings is a material with `extras.openosaka.cloth` and the `dynam
 - `dynamics_bone` is the bone the cloth hangs from. It must be a joint of the model's skin; it is added to the palette even
   when no vertex weights it.
 - `groups` is optional. Without it the game derives the links of the cloth from the triangles of the mesh (see
-  [Secondary Physics](Secondary-Physics)). With it, there must be exactly one group per vertex of each geometry the
+  [Secondary Physics](Secondary-Physics.md)). With it, there must be exactly one group per vertex of each geometry the
   material draws, and every target must be a vertex of that geometry.
 - The geometry needs at least one link: either one non-empty group, or at least one triangle.
 - A cloth geometry has at most 4096 vertices.
@@ -121,7 +121,7 @@ Vertex order is kept exactly as written, so `groups` can refer to vertex indices
 | Materials | `baseColorFactor` becomes the colour, `baseColorTexture` the texture (`texCoord` must be 0). A material without a name is called `material<N>`. A primitive without a material gets a white one named `default` |
 | Shader | `extras.openosaka.shader`, else `skinned` when the primitive has `JOINTS_0`, `room` when every primitive has `COLOR_0` and the material has no texture, else `static`. A material used by both skinned and unskinned primitives needs an explicit shader or must be split |
 | Colours | `COLOR_0` is only used by `room` materials |
-| Images | embedded, `data:` or beside the model. They must be PNG or KTX2 and become `textures/<name>` of the mod, converted as in [Textures and UI](Textures-and-UI). The name is the image name, else the file name, else the texture name (a `.png` or `.ktx2` ending dropped, anything outside `[A-Za-z0-9_-]` replaced by `_`). Two images that resolve to the same name are refused |
+| Images | embedded, `data:` or beside the model. They must be PNG or KTX2 and become `textures/<name>` of the mod, converted as in [Textures and UI](Textures-and-UI.md). The name is the image name, else the file name, else the texture name (a `.png` or `.ktx2` ending dropped, anything outside `[A-Za-z0-9_-]` replaced by `_`). Two images that resolve to the same name are refused |
 | Transparency | `alphaMode` is ignored: the game blends when the material's alpha (`baseColorFactor[3]`) is not 1 |
 | Ignored | `doubleSided`, samplers, `KHR_texture_transform`, morph targets, the model's own animations, cameras and lights |
 | Refused | a required `KHR_draco_mesh_compression`, `EXT_meshopt_compression` or `KHR_mesh_quantization` (listed in `extensionsRequired`) |
@@ -141,15 +141,15 @@ Vertex order is kept exactly as written, so `groups` can refer to vertex indices
 | `extras.openosaka` written as a String | 1 MiB |
 
 The limits on vertices and indices count what the model expands to, which can exceed the file size because several
-primitives may point at the same bytes. More limits are in [Limits and Safety](Limits-and-Safety).
+primitives may point at the same bytes. More limits are in [Limits and Safety](Limits-and-Safety.md).
 
 ## Axes
 
 glTF axes and handedness are not converted: positions and normals enter the game as written. Whether a model
 authored in a right-handed, Y-up tool needs a mirror to look like a base model is **UNKNOWN**; check the result in the game.
-The [Blender Guide](Blender-Guide) lists the export settings to start from.
+The [Blender Guide](Blender-Guide.md) lists the export settings to start from.
 
 ## What `mod build` does not prove
 
 `mod build` proves names, indices and limits. It does not prove that hair or cloth behave well, or that a model exported
-from a real Blender session looks right. See [Troubleshooting](Troubleshooting).
+from a real Blender session looks right. See [Troubleshooting](Troubleshooting.md).

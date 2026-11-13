@@ -35,12 +35,12 @@ All four keys are required.
 
 Files at the root of the mod whose name starts with `README`, `LICENSE` or `CREDITS`, or ends with `.md` or `.txt`
 (any letter case), are not converted and not listed. They are still part of the source hash, so editing one makes the
-mod "stale" until the next `openosaka mod build` ([Installing-Mods](Installing-Mods)).
+mod "stale" until the next `openosaka mod build` ([Installing-Mods](Installing-Mods.md)).
 
 Any other file that is not in a recognised place is an error, and so is documentation in a subfolder
-(`extras/notes.txt`): see [Mod-Layout](Mod-Layout) for what a mod may contain.
+(`extras/notes.txt`): see [Mod-Layout](Mod-Layout.md) for what a mod may contain.
 
 ## Where next
 
-- [Mod-Layout](Mod-Layout): the folders a mod may have.
-- [Installing-Mods](Installing-Mods): what `mod add` does with the manifest.
+- [Mod-Layout](Mod-Layout.md): the folders a mod may have.
+- [Installing-Mods](Installing-Mods.md): what `mod add` does with the manifest.

@@ -12,10 +12,10 @@ Mods are read when the game starts. After `mod add` or `mod build`, start the ga
 |---|---|
 | `mod list` says `stale` | The source changed since the last build. Run `openosaka mod build <id>`. |
 | `mod list` says `ignored: not listed in order.txt` | Add the id to `order.txt`, one id per line. |
-| The resource has no `(replaces base)` | The name does not match a base resource, so it was added as a new one that nothing uses. Check the spelling against `<content>/base` ([Mod-Layout](Mod-Layout)). |
+| The resource has no `(replaces base)` | The name does not match a base resource, so it was added as a new one that nothing uses. Check the spelling against `<content>/base` ([Mod-Layout](Mod-Layout.md)). |
 | The resource is listed under Conflicts | Another mod later in `order.txt` provides the same resource and wins. Reorder `order.txt` or remove one of them. |
 | You edited the folder you passed to `mod add` | `mod build` reads the copy in the mods directory. Edit `mods/<id>/` instead, or remove the installed copy and add again. |
-| You changed `display.mipmaps` | It only takes effect at startup, and only for model textures ([Textures-and-UI](Textures-and-UI)). |
+| You changed `display.mipmaps` | It only takes effect at startup, and only for model textures ([Textures-and-UI](Textures-and-UI.md)). |
 
 ## A mod is skipped when the game starts
 
@@ -33,7 +33,7 @@ The reasons and what to do:
 | `no converted layer; run ...` or `no build.toml; run ...` | The mod is listed in `order.txt` but was never built, or `.built/<id>` was deleted. Run `mod build <id>`. |
 | ``source `<id>` or `<id>.zip` not found in <dir>; run ...`` | The source was deleted but its line is still in `order.txt`. Remove the line, or restore the source. |
 | `mod.toml id ... does not match the folder name` | The `id` in `mod.toml` differs from the name of the folder or zip in the mods directory. Rename one to match the other, then `mod build`. |
-| `mod.toml has a [behavior] section ...` | Remove the `[behavior]` section ([Mod-Manifest](Mod-Manifest)). |
+| `mod.toml has a [behavior] section ...` | Remove the `[behavior]` section ([Mod-Manifest](Mod-Manifest.md)). |
 
 Lines about `order.txt` itself are also warnings: `order.txt line N: invalid mod id ..., ignored` and `order.txt line
 N: mod <id> is listed again, the first position is kept`.
@@ -49,22 +49,22 @@ and what they mean:
 |---|---|
 | ``mod.toml: `api = 2` is unsupported (expected `api = 1`)`` | Set `api = 1`. |
 | `invalid mod.toml: unknown field ...` | Remove the key; the manifest takes only `api`, `id`, `name` and `version`. |
-| `mod.toml: invalid ID "Bad" (use ...)` | Use lowercase letters, digits, `_` and `-` ([Mod-Manifest](Mod-Manifest)). |
-| `mod <id> is already installed at ...; edit it there and run openosaka mod build <id>, or remove it first` | `mod add` never overwrites. Rebuild the installed copy, or remove it ([Installing-Mods](Installing-Mods)). |
+| `mod.toml: invalid ID "Bad" (use ...)` | Use lowercase letters, digits, `_` and `-` ([Mod-Manifest](Mod-Manifest.md)). |
+| `mod <id> is already installed at ...; edit it there and run openosaka mod build <id>, or remove it first` | `mod add` never overwrites. Rebuild the installed copy, or remove it ([Installing-Mods](Installing-Mods.md)). |
 | `notes.dat: unrecognized file (accepted: ...)` | The file is in a place or format a mod does not take. Move it to `models/`, `anims/`, `textures/`, `ui/` or `sounds/`, or convert it. Documentation belongs at the root and must be named `README*`, `LICENSE*`, `CREDITS*`, `*.md` or `*.txt`. |
-| `models/OSAKA: contract violation: OSAKA: materials patch names "x", which is not a material of the model` | A material patch names a material the model does not have. Material names are case-sensitive; take them from the model ([Material-Patches](Material-Patches)). |
-| `unknown field transparency, expected one of name, rgba, alpha, texture` | A material patch takes only those four keys ([Material-Patches](Material-Patches)). |
-| `textures/big.png: image 8193x2: each side must be between 1 and 8192 pixels` | Shrink the image ([Textures-and-UI](Textures-and-UI)). |
-| `sounds/HELI2.wav: truncated WAV: ...` | The file is cut short; export it again ([Sounds](Sounds)). |
+| `models/OSAKA: contract violation: OSAKA: materials patch names "x", which is not a material of the model` | A material patch names a material the model does not have. Material names are case-sensitive; take them from the model ([Material-Patches](Material-Patches.md)). |
+| `unknown field transparency, expected one of name, rgba, alpha, texture` | A material patch takes only those four keys ([Material-Patches](Material-Patches.md)). |
+| `textures/big.png: image 8193x2: each side must be between 1 and 8192 pixels` | Shrink the image ([Textures-and-UI](Textures-and-UI.md)). |
+| `sounds/HELI2.wav: truncated WAV: ...` | The file is cut short; export it again ([Sounds](Sounds.md)). |
 | `<a> and <b> produce the same resource ...` | Two files in the mod map to one resource (`x.png` and `X.ktx2`, or `.wav` and `.opus`). Keep one. |
 | `the mod.toml ID (...) does not match the folder or zip name (...)` | `mod build` needs the installed folder or zip to be named after the `id`. |
-| A message naming `models/OSAKA` and `DynamicsBone` | The `OSAKA` model must keep the nodes the game needs ([Models](Models)). |
+| A message naming `models/OSAKA` and `DynamicsBone` | The `OSAKA` model must keep the nodes the game needs ([Models](Models.md)). |
 | `base content at ...; run openosaka import first` | There is no imported content at the directory shown. Run `openosaka import`, or pass `--content`. |
 | `reading settings file ...: No such file or directory` | A file given with `--config` must already exist. |
 
 For models, a refusal also names the node, mesh or material (for example a bone that does not exist, a material with
-more than 28 joints, a cloth without links); [Models](Models), [Mesh-Patches](Mesh-Patches) and
-[Secondary-Physics](Secondary-Physics) list the rules.
+more than 28 joints, a cloth without links); [Models](Models.md), [Mesh-Patches](Mesh-Patches.md) and
+[Secondary-Physics](Secondary-Physics.md) list the rules.
 
 ## The game starts with the base content only
 
@@ -88,18 +88,18 @@ mods agree on the skeleton, or reorder them.
 model exported from Blender faces the right way:
 
 - Hair or cloth moves strangely, stretches or clips. The meshes were accepted but the physics profile
-  does not suit them. Adjust the `physics` of the model ([Secondary-Physics](Secondary-Physics)) or the mesh itself.
+  does not suit them. Adjust the `physics` of the model ([Secondary-Physics](Secondary-Physics.md)) or the mesh itself.
 - The model is mirrored or rotated. Axes and handedness of a glTF file are not converted. Export with +Y up and -Z
-  forward ([Blender-Guide](Blender-Guide)) and check the result in the game. Whether an exported Blender model needs a
+  forward ([Blender-Guide](Blender-Guide.md)) and check the result in the game. Whether an exported Blender model needs a
   mirror is not yet known.
 - A garment does not follow the body. Garments are bound to `OSAKA` by bone name: check that the bones of the
-  garment have the same names as the ones of `OSAKA` ([Models](Models)).
+  garment have the same names as the ones of `OSAKA` ([Models](Models.md)).
 
 ## `mod build` ends abruptly
 
 The release build aborts on a panic, and the PNG decoder is a third-party library. If `mod build` or `mod add` stops with
 no message while it converts images, suspect the last PNG it was reading: re-export that image. This cannot happen in the
-game, which never reads a mod's PNG files ([Limits-and-Safety](Limits-and-Safety)).
+game, which never reads a mod's PNG files ([Limits-and-Safety](Limits-and-Safety.md)).
 
 ## Still stuck
 

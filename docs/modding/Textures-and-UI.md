@@ -10,7 +10,7 @@ my-mod/
   ui/clip_640.png              replaces the 640 x 640 mask ui/clip_640
 ```
 
-The file name (without the extension) is the resource name; see [Mod-Layout](Mod-Layout) for how to find the names of
+The file name (without the extension) is the resource name; see [Mod-Layout](Mod-Layout.md) for how to find the names of
 the images the game uses.
 
 ## What `mod build` checks
@@ -64,10 +64,10 @@ name = "maruKage_m0"
 texture = "textures/MYTEX"
 ```
 
-with `textures/MYTEX.png` in the same mod. See [Material-Patches](Material-Patches).
+with `textures/MYTEX.png` in the same mod. See [Material-Patches](Material-Patches.md).
 
 ## Limits and safety
 
 A corrupt PNG is handled by a third-party decoder. If `mod build` ends abruptly while it converts images, suspect the
 last PNG it was reading. This can only affect the `mod build` or `mod add` command, never the game: see
-[Limits-and-Safety](Limits-and-Safety).
+[Limits-and-Safety](Limits-and-Safety.md).

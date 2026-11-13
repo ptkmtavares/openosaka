@@ -27,7 +27,7 @@ Settings that matter (names are those of recent Blender versions and may differ 
 | Armature / skinning | export the armature and skin; at most four influences per vertex (the exporter's default) |
 
 The game reads one skin per model and at most 28 distinct joints per primitive. A mesh that uses more bones must be split into
-parts (separate objects with their own materials). See [Models](Models) for all the rules and limits.
+parts (separate objects with their own materials). See [Models](Models.md) for all the rules and limits.
 
 ## Axes
 
@@ -48,7 +48,7 @@ Blender cannot create nested custom properties, so the information is written as
 
 The reader accepts the String form everywhere `extras.openosaka` is accepted (up to 1 MiB; the error names the element when
 it is not valid JSON or not an object). It also accepts `1` and `0` wherever a boolean is expected, which is what Blender writes for
-checkboxes and integer properties. See [Model Extras](Model-Extras) for every key.
+checkboxes and integer properties. See [Model Extras](Model-Extras.md) for every key.
 
 ### Where
 
@@ -76,10 +76,10 @@ On the skirt's material, a String property `openosaka` with this value:
 Requirements for it to build:
 
 - the skin of the skirt has a joint called `DynamicsBone` (the bone the skirt hangs from) and the other joints are bones of
-  `OSAKA`, so the model is a garment (see [Models](Models));
+  `OSAKA`, so the model is a garment (see [Models](Models.md));
 - every vertex weighs at most two joints (type 6). For a type 7 skirt use `"source_type": 7` and `"kind": 7` with at most three;
 - the mesh has triangles: `groups` is left out because Blender cannot write vertex indices, and the game derives the links from the
-  triangles and welds the vertices split along UV seams (see [Secondary Physics](Secondary-Physics)).
+  triangles and welds the vertices split along UV seams (see [Secondary Physics](Secondary-Physics.md)).
 
 All profile fields are optional. `{"class": "skirt"}`, or no `physics` key at all, gives the default skirt.
 
@@ -109,13 +109,13 @@ On the object of a piece of furniture whose box should block the garment:
 ```
 
 If an `OSAKA` model carries any `physics` blocks, it replaces the built-in capsules and the body mesh too, so describe all of them
-(see [Secondary Physics](Secondary-Physics)).
+(see [Secondary Physics](Secondary-Physics.md)).
 
 ## Check it
 
-1. Put the exported file in `my-mod/models/<NAME>.glb` with a `mod.toml` (see [Mod Manifest](Mod-Manifest)).
+1. Put the exported file in `my-mod/models/<NAME>.glb` with a `mod.toml` (see [Mod Manifest](Mod-Manifest.md)).
 2. `openosaka mod add ./my-mod` converts and checks it. The errors name the file, the node or the material.
 3. Start the game and look at the model. The build proves names and limits; only the game shows whether the orientation, scale and
-   the motion of the cloth and hair are right (see [Troubleshooting](Troubleshooting)).
+   the motion of the cloth and hair are right (see [Troubleshooting](Troubleshooting.md)).
 
 After editing the model, run `openosaka mod build <id>` to convert it again.

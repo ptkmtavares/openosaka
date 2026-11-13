@@ -19,9 +19,9 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for system design and boundaries; use [G
 ## Language and repository boundary
 
 - Use English for code, identifiers, comments, logs, CLI/help/error text, commit messages, and published files. Talk to the user in the language they use.
-- Published: `.agents/`, `.cargo/`, `.github/`, `crates/`, `docs/` (the modding wiki), `assets/brand/` README images, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
+- Published: `.agents/`, `.cargo/`, `.github/`, `crates/`, `docs/` (the user documentation), `assets/brand/` README images, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
 - Local-only: `knowledge/`, `reverse/`, `reference/`, `original/`, `tools/`, `vendor/`, `dist/`, `TODO.md`, `.omp/`, `.superpowers/`, `.runtime/`. These trees may not exist on GitHub.
-- `docs/` holds only the modding wiki (GitHub Wiki format); notes, specs and reviews go to local `knowledge/`.
+- `docs/` holds only the user documentation: an mdBook source (`book.toml`, `docs/SUMMARY.md`) published to GitHub Pages, with the parts `docs/play/` and `docs/modding/`. Link pages with their `.md` file name and list every new page in `SUMMARY.md`. Notes, specs and reviews go to local `knowledge/`.
 - Code, tests, builds, and published docs MUST NOT depend on local-only trees. CI runs Cargo directly, not scripts under `tools/`.
 - When local reverse-engineering trees exist, `.omp/RULES.md` is normative for reverse-engineering and evidence rules; follow it. GitHub contributors do not need that local file.
 - NEVER execute or modify `$OPENOSAKA_ORIGINAL` or `original/pristine/`. The original game is input only for the importer and its tests; other crates use imported content.

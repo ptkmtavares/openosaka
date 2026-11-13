@@ -40,7 +40,7 @@ pub use witness::{BodyWitness, CapsuleView};
 
 /// The reference length of the base actor (world units): the sum of the segment lengths of its body capsules in the bind pose,
 /// measured on the imported `OSAKA` by the tier 2 test `the_references_of_the_base_content_are_the_constants`
-/// (lengths are world units, post root scale, documented in `docs/Secondary-Physics.md`; the reference is measured in them, so a mod model's own file
+/// (lengths are world units, post root scale, documented in `docs/modding/Secondary-Physics.md`; the reference is measured in them, so a mod model's own file
 /// units never enter). The lengths of the collider world that belong to no asset are their old literal over this number and
 /// scale with the reference of the actor in the world ([`Lengths`]), so the base actor gets today's literals (to rounding) and
 /// an actor of another size a proportional set.
@@ -213,7 +213,7 @@ impl Contact {
     }
 }
 
-/// A collider the descriptor of a mod's model names that the model lacks: dropped, with the reason (documented in `docs/Secondary-Physics.md`).
+/// A collider the descriptor of a mod's model names that the model lacks: dropped, with the reason (documented in `docs/modding/Secondary-Physics.md`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Skipped {
     /// The mod whose model it is.
@@ -579,7 +579,7 @@ fn length_of(a: Vec3) -> f32 {
 impl ColliderWorld {
     /// Builds the world of the scene `assets` from the physics descriptors of its models (`effective`): the body capsules and the
     /// body mesh of the actor `actor`, and the room volumes of every model. A target the descriptor of a model of a mod names and
-    /// the model lacks is dropped and returned (documented in `docs/Secondary-Physics.md`); on a base model it is an error.
+    /// the model lacks is dropped and returned (documented in `docs/modding/Secondary-Physics.md`); on a base model it is an error.
     pub(super) fn new(
         assets: &SceneAssets,
         pose: &PoseState<'_>,
@@ -1280,7 +1280,7 @@ mod tests {
     }
 
     /// A capsule with no radius whose skin cannot give one (no vertices; here no bind pose either) is skipped on a mod model, with
-    /// a reason (see `docs/Secondary-Physics.md`), and keeps the world; the capsules that carry their own radius stand. A base model errors.
+    /// a reason (see `docs/modding/Secondary-Physics.md`), and keeps the world; the capsules that carry their own radius stand. A base model errors.
     #[test]
     fn a_capsule_whose_radius_cannot_be_derived_is_skipped_on_a_mod_model_and_an_error_on_a_base_one() {
         let root = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];

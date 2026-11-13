@@ -1014,8 +1014,8 @@ fn a_model_that_expands_past_the_total_budget_is_refused() {
 
 // ------------------------------------------------------------------------------------------------- physics extras
 //
-// `extras.openosaka.physics` (documented in `docs/Secondary-Physics.md`): a cloth profile on a material, a capsule / volume / body block on a
-// node. The fixtures mimic what Blender's glTF exporter writes (see `docs/Blender-Guide.md`): a custom property named `openosaka` that
+// `extras.openosaka.physics` (documented in `docs/modding/Secondary-Physics.md`): a cloth profile on a material, a capsule / volume / body block on a
+// node. The fixtures mimic what Blender's glTF exporter writes (see `docs/modding/Blender-Guide.md`): a custom property named `openosaka` that
 // is a String holding JSON (the UI cannot author a nested object), booleans that come back as Int 1/0, vertices split at UV
 // seams, quads as triangles, and no primitive extras. A real Blender export stays UNVERIFIED.
 

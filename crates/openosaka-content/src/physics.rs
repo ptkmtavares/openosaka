@@ -4,7 +4,7 @@
 //!
 //! The base game's data is an embedded document (`base`) keyed by model name; a model that carries its own `PhysicsDef`
 //! replaces the entry of its name wholesale (`effective`). `PhysicsDef::parse` reads the JSON schema of the design
-//! (`extras.openosaka.physics`, documented in `docs/Secondary-Physics.md`) with every number range-checked and every unknown key refused.
+//! (`extras.openosaka.physics`, documented in `docs/modding/Secondary-Physics.md`) with every number range-checked and every unknown key refused.
 //!
 //! Lengths are in world units, the units the constants below were measured in.
 use std::{collections::HashMap, sync::LazyLock};
@@ -354,7 +354,7 @@ impl PhysicsDef {
         self.cloth.iter().find(|(name, _)| name == material).map_or_else(ClothProfile::skirt, |(_, profile)| *profile)
     }
 
-    /// Reads the schema of the design (documented in `docs/Secondary-Physics.md`, aggregated per model): `body_mesh`, `capsules`, `volumes`, `cloth`
+    /// Reads the schema of the design (documented in `docs/modding/Secondary-Physics.md`, aggregated per model): `body_mesh`, `capsules`, `volumes`, `cloth`
     /// (profiles by material name) and `hair`. Every number is range-checked and an unknown key is an error naming it;
     /// `label` names the document in the errors.
     pub fn parse(value: &Value, label: &str) -> Result<Self> {
@@ -572,7 +572,7 @@ pub fn effective(model: &ModelAsset) -> &PhysicsDef {
     model.physics.as_ref().or_else(|| base(&model.name)).unwrap_or(&NOTHING)
 }
 
-// Ranges of the schema. The first group's are documented in `docs/Secondary-Physics.md`; the sub-objects' are chosen to hold the
+// Ranges of the schema. The first group's are documented in `docs/modding/Secondary-Physics.md`; the sub-objects' are chosen to hold the
 // skirt's numbers with room and to keep every divisor and exponent sane.
 
 /// An inclusive range of a number, in the units of the field.

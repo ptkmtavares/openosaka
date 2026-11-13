@@ -3,7 +3,7 @@
 An animation mod replaces a clip: `anims/<GROUP>.glb`, for example `anims/osakaWalk04.glb`. `<GROUP>` is the name of an
 existing clip; list `<content>/base/anims/` to see them. The game asks for a clip by the spelling the base content uses, and
 `mod build` writes that spelling into the converted file, so `anims/osakawalk04.glb` still replaces `osakaWalk04`. Only
-`.glb` files are accepted under `anims/`. A mod replaces existing clips; it cannot add new actions (see [Home](Home)).
+`.glb` files are accepted under `anims/`. A mod replaces existing clips; it cannot add new actions (see [Overview](Overview.md)).
 
 There are two ways to provide one:
 
@@ -133,7 +133,7 @@ children. A gate of zero ends the visit. The 18 cue nodes and their sounds:
 | `tvBrokenSound` | `tvBroken` | `BAKUHATU` |
 
 The remaining cues (`tvJingle`, `tvRegi`, `chime`, `kettei`, `cancel`, `open`) have no node and are played by the game itself.
-To replace the sound files, see [Sounds](Sounds). The 24 cue sounds and the music member `ED_MIX_MASTER` must always exist.
+To replace the sound files, see [Sounds](Sounds.md). The 24 cue sounds and the music member `ED_MIX_MASTER` must always exist.
 
 A replacement model for something that carries cue nodes must keep those node names.
 
@@ -142,7 +142,7 @@ A replacement model for something that carries cue nodes must keep those node na
 The face of `OSAKA` is a numbered texture sequence, `textures/OSAKA_FACE_1` to `textures/OSAKA_FACE_12`. A clip selects the
 frame with a texture track on the target `osaka_face` (`target_type` 3, component 14), whose value is the frame number (1
 selects `OSAKA_FACE_1`; the whole part is used and a value outside 1 to 12 is clamped). Replacing a frame is a plain texture
-replacement (see [Textures and UI](Textures-and-UI)); the selector itself can only be written with
+replacement (see [Textures and UI](Textures-and-UI.md)); the selector itself can only be written with
 `OPENOSAKA_scalar_tracks`.
 
 ## What is not checked

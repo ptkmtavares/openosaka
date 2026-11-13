@@ -22,14 +22,14 @@ glTF/GLB.
 
 | Folder | Accepted files | What it becomes | Page |
 |---|---|---|---|
-| `models/` | `<NAME>.glb` or `<NAME>.gltf` | A whole model replacing `models/<NAME>` of the base content, as a runtime GLB. | [Models](Models) |
-| `models/` | `<NAME>.meshes.glb` or `<NAME>.meshes.gltf` | A *mesh patch*: only the meshes that change in model `<NAME>`. | [Mesh-Patches](Mesh-Patches) |
-| `models/` | `<NAME>.materials.toml` | A *material patch* for model `<NAME>`. It is the only TOML a `models/` folder takes. | [Material-Patches](Material-Patches) |
-| `models/` | `.bin`, `.png`, `.ktx2` | Companion files of a glTF (its buffers and images). They are read by the model that names them and are not resources by themselves. | [Models](Models) |
-| `anims/` | `<GROUP>.glb` | The animation clip group `anims/<GROUP>`, with exact tracks. | [Animations](Animations) |
-| `textures/` | `<name>.png` or `<name>.ktx2` | A KTX2 texture `textures/<name>`. | [Textures-and-UI](Textures-and-UI) |
-| `ui/` | `<name>.png` or `<name>.ktx2` | A KTX2 UI image `ui/<name>`; `ui/clip_<n>` is a mask. | [Textures-and-UI](Textures-and-UI) |
-| `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds) |
+| `models/` | `<NAME>.glb` or `<NAME>.gltf` | A whole model replacing `models/<NAME>` of the base content, as a runtime GLB. | [Models](Models.md) |
+| `models/` | `<NAME>.meshes.glb` or `<NAME>.meshes.gltf` | A *mesh patch*: only the meshes that change in model `<NAME>`. | [Mesh-Patches](Mesh-Patches.md) |
+| `models/` | `<NAME>.materials.toml` | A *material patch* for model `<NAME>`. It is the only TOML a `models/` folder takes. | [Material-Patches](Material-Patches.md) |
+| `models/` | `.bin`, `.png`, `.ktx2` | Companion files of a glTF (its buffers and images). They are read by the model that names them and are not resources by themselves. | [Models](Models.md) |
+| `anims/` | `<GROUP>.glb` | The animation clip group `anims/<GROUP>`, with exact tracks. | [Animations](Animations.md) |
+| `textures/` | `<name>.png` or `<name>.ktx2` | A KTX2 texture `textures/<name>`. | [Textures-and-UI](Textures-and-UI.md) |
+| `ui/` | `<name>.png` or `<name>.ktx2` | A KTX2 UI image `ui/<name>`; `ui/clip_<n>` is a mask. | [Textures-and-UI](Textures-and-UI.md) |
+| `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds.md) |
 
 Notes:
 
@@ -53,7 +53,7 @@ Names are written case-sensitively and found without regard to ASCII case. The s
 layer that has a resource is the canonical one, and the base content is always first. A mod that writes
 `textures/osaka_face_3.png` replaces `textures/OSAKA_FACE_3`, and the resource keeps the base spelling for everything
 else. Two mods that provide the same resource: the one later in `order.txt` wins, and `mod list` shows the conflict
-([Installing-Mods](Installing-Mods)).
+([Installing-Mods](Installing-Mods.md)).
 
 ### Finding the name of a resource
 
@@ -80,9 +80,9 @@ resource that nothing uses.
 A mod replaces resources; the game asks for resources by the names it already knows. A new texture is useful when
 something refers to it: a material patch (`texture = "textures/MYTEX"`) or a whole model that carries its own images.
 A new model, sound or animation under a name the game never asks for is installed but never used. See
-[Home](Home) for what mods cannot do.
+[Overview](Overview.md) for what mods cannot do.
 
 ## Where next
 
-Each kind of file has its own page: [Models](Models), [Textures-and-UI](Textures-and-UI), [Sounds](Sounds) and
-[Animations](Animations).
+Each kind of file has its own page: [Models](Models.md), [Textures-and-UI](Textures-and-UI.md), [Sounds](Sounds.md) and
+[Animations](Animations.md).

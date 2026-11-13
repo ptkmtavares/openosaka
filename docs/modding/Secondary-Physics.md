@@ -1,7 +1,7 @@
 # Secondary Physics
 
 Hair and clothes react to the body and to the room. The game describes the things they react to with a small set of data
-carried in `extras.openosaka.physics` (see [Model Extras](Model-Extras)):
+carried in `extras.openosaka.physics` (see [Model Extras](Model-Extras.md)):
 
 - capsules: the body, a segment between two bones with a radius;
 - volumes: the furniture, the box of a mesh of the model;
@@ -59,7 +59,7 @@ The world as a whole also holds 64 volumes; the base ones are placed first and a
 
 `physics.body: true` (or `1`) marks the mesh of the node as the body skin. A model has one; a second one is refused. The body
 mesh must have the 64-byte, four-weight vertices of the base body (the converter writes them for a marked mesh of a whole model;
-see [Models](Models)). A [mesh patch](Mesh-Patches) that replaces the body mesh has to keep that layout.
+see [Models](Models.md)). A [mesh patch](Mesh-Patches.md) that replaces the body mesh has to keep that layout.
 
 ## Cloth profile
 
@@ -153,4 +153,4 @@ from a strand's guide to the strip vertices it carries). If a strand carries no 
 ## What `mod build` does not prove
 
 `mod build` checks names, indices and limits. It does not check that hair or cloth behaves well. A hair mesh with a stray
-vertex far away, or a skirt with the wrong dynamics bone, can still look wrong. See [Troubleshooting](Troubleshooting).
+vertex far away, or a skirt with the wrong dynamics bone, can still look wrong. See [Troubleshooting](Troubleshooting.md).

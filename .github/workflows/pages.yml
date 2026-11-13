@@ -1,0 +1,78 @@
+# The documentation (`docs/`, built by `book.toml`) as a GitHub Pages site: https://ptkmtavares.github.io/openosaka/
+# Pull requests that touch it only build it; a push to main builds and deploys it.
+# One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: pages
+on:
+  push:
+    branches: [main]
+    paths: [docs/**, book.toml, .github/workflows/pages.yml]
+  pull_request:
+    paths: [docs/**, book.toml, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-${{ github.event.pull_request.number || 'site' }}
+  cancel-in-progress: false
+env:
+  MDBOOK_VERSION: v0.5.4
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install mdBook
+        run: |
+          curl -fsSL "https://github.com/rust-lang/mdBook/releases/download/${MDBOOK_VERSION}/mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build the site
+        run: mdbook build
+      - name: Every internal link and image resolves
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re, sys
+          root = pathlib.Path("target/mdbook")
+          bad = []
+          for page in root.rglob("*.html"):
+              if page.name == "print.html":
+                  continue
+              for href in re.findall(r'(?:href|src)="([^"]+)"', page.read_text()):
+                  if re.match(r"^(https?:|mailto:|#|/|data:)", href):
+                      continue
+                  path, _, fragment = href.partition("#")
+                  if not path:
+                      continue
+                  target = (page.parent / path).resolve()
+                  if not target.exists():
+                      bad.append(f"{page.relative_to(root)}: {href}")
+                  elif fragment and target.suffix == ".html" and f'id="{fragment}"' not in target.read_text():
+                      bad.append(f"{page.relative_to(root)}: {href}")
+          if bad:
+              print("\n".join(f"::error::broken link {b}" for b in bad))
+              sys.exit(1)
+          EOF
+      - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: target/mdbook
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

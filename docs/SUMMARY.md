@@ -1,0 +1,29 @@
+# Summary
+
+[OpenOsaka documentation](Introduction.md)
+
+# Modding
+
+- [Overview](modding/Overview.md)
+- [Installing mods](modding/Installing-Mods.md)
+- [Your first mod](modding/Your-First-Mod.md)
+- [Troubleshooting](modding/Troubleshooting.md)
+
+# Making mods
+
+- [Mod manifest](modding/Mod-Manifest.md)
+- [Mod layout](modding/Mod-Layout.md)
+- [Textures and UI](modding/Textures-and-UI.md)
+- [Sounds](modding/Sounds.md)
+- [Models](modding/Models.md)
+- [Material patches](modding/Material-Patches.md)
+- [Mesh patches](modding/Mesh-Patches.md)
+- [Animations](modding/Animations.md)
+- [Model extras](modding/Model-Extras.md)
+- [Secondary physics](modding/Secondary-Physics.md)
+- [Blender guide](modding/Blender-Guide.md)
+
+# Modding reference
+
+- [Limits and safety](modding/Limits-and-Safety.md)
+- [Example mods](modding/Example-Mods.md)

@@ -34,10 +34,10 @@ EOF
 (Any text editor works; the `cat` lines only save typing.)
 
 - `mod.toml` names the mod. `api` is always `1`; `id` is the mod's identifier (lowercase letters, digits, `_` and `-`);
-  see [Mod-Manifest](Mod-Manifest).
+  see [Mod-Manifest](Mod-Manifest.md).
 - `models/OSAKA.materials.toml` is a *material patch* for the model `models/OSAKA`. Each `[[material]]` entry picks a
   material of the model by `name` and changes it. Here `rgba` sets the colour, as red, green, blue and alpha between 0
-  and 1. See [Material-Patches](Material-Patches) for every key.
+  and 1. See [Material-Patches](Material-Patches.md) for every key.
 
 ## 2. Install it
 
@@ -128,12 +128,12 @@ Start the game again: the round shadow under her feet is gone.
 ## 6. Remove it
 
 Delete the line `my-first-mod` from `order.txt` in the mods directory. The game no longer applies the mod. To remove it
-completely, also delete `mods/my-first-mod` and `mods/.built/my-first-mod`. See [Installing-Mods](Installing-Mods).
+completely, also delete `mods/my-first-mod` and `mods/.built/my-first-mod`. See [Installing-Mods](Installing-Mods.md).
 
 ## Next steps
 
 - Change the texture of a material: add `texture = "textures/MYTEX"` to the entry, with a `textures/MYTEX.png` in the
-  mod ([Textures-and-UI](Textures-and-UI)).
-- Replace a sound or a texture of the base game: [Mod-Layout](Mod-Layout) explains how to find the name of a resource.
-- Look at the ready-made examples: [Example-Mods](Example-Mods).
-- If something is refused or skipped: [Troubleshooting](Troubleshooting).
+  mod ([Textures-and-UI](Textures-and-UI.md)).
+- Replace a sound or a texture of the base game: [Mod-Layout](Mod-Layout.md) explains how to find the name of a resource.
+- Look at the ready-made examples: [Example-Mods](Example-Mods.md).
+- If something is refused or skipped: [Troubleshooting](Troubleshooting.md).

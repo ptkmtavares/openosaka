@@ -48,9 +48,9 @@ mods/                      the directory of paths.mods
 
 `openosaka mod add my-mod/` (a folder) or `openosaka mod add my-mod.zip`:
 
-1. Validates the source without extracting it (names, sizes, entry count, zip rules; see [Limits-and-Safety](Limits-and-Safety)).
+1. Validates the source without extracting it (names, sizes, entry count, zip rules; see [Limits-and-Safety](Limits-and-Safety.md)).
 2. Copies it to `mods/<id>` (a folder) or `mods/<id>.zip`, where `<id>` is the `id` in the mod's `mod.toml`
-   (see [Mod-Manifest](Mod-Manifest)). The name of the folder or zip you pass does not matter.
+   (see [Mod-Manifest](Mod-Manifest.md)). The name of the folder or zip you pass does not matter.
 3. Converts it into `mods/.built/<id>` and checks it against the base content and the mods listed before it.
 4. Appends `<id>` to `order.txt` (the last mod wins).
 
@@ -144,9 +144,9 @@ example, a later mod replaces `OSAKA` and drops a bone that an earlier mod's gar
 game prints the error naming the mod layers, tries once more with the base content only, and starts. If the base
 content fails as well, that error is the result. Without mods installed none of this happens.
 
-See [Troubleshooting](Troubleshooting) for the messages you may meet.
+See [Troubleshooting](Troubleshooting.md) for the messages you may meet.
 
 ## Where to go next
 
-- [Your-First-Mod](Your-First-Mod): a walkthrough with a real mod.
-- [Mod-Layout](Mod-Layout): what a mod folder may contain.
+- [Your-First-Mod](Your-First-Mod.md): a walkthrough with a real mod.
+- [Mod-Layout](Mod-Layout.md): what a mod folder may contain.

@@ -59,7 +59,7 @@ any other sound.
 ## Example
 
 `sounds/HELI2.wav`: a mono, 22 050 Hz, 16-bit WAV of half a second. `mod build` converts it to a 48 kHz Opus sound
-that replaces the `bodyBlade` cue. This is the sound half of the `sound-texture` example ([Example-Mods](Example-Mods)).
+that replaces the `bodyBlade` cue. This is the sound half of the `sound-texture` example ([Example-Mods](Example-Mods.md)).
 
 ## Messages you may see
 
@@ -70,4 +70,4 @@ sample rate 0 Hz: use a rate from 1 to 192000 Hz
 sound duration 700.0 s exceeds the 10-minute limit
 ```
 
-See [Troubleshooting](Troubleshooting) for what to do with refusals.
+See [Troubleshooting](Troubleshooting.md) for what to do with refusals.

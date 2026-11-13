@@ -1,0 +1,17 @@
+# The documentation in `docs/`, built with mdBook (`mdbook build`) and published to GitHub Pages by
+# `.github/workflows/pages.yml`. A new page goes in `docs/SUMMARY.md`.
+[book]
+title = "OpenOsaka documentation"
+language = "en"
+src = "docs"
+
+[build]
+# Under the ignored `target/`.
+build-dir = "target/mdbook"
+create-missing = false
+
+[output.html]
+site-url = "/openosaka/"
+git-repository-url = "https://github.com/ptkmtavares/openosaka"
+edit-url-template = "https://github.com/ptkmtavares/openosaka/edit/main/docs/{path}"
+preferred-dark-theme = "ayu"
