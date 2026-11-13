@@ -13,7 +13,6 @@ rust-version = "1.95"
 # is loaded with dlopen at runtime. cpal's `pipewire` host is left out: it links libpipewire-0.3 at build time, so
 # the binary would not start on a system without it; PipeWire is still reached through pipewire-pulse/jack/alsa.
 cpal = { version = "=0.18.2", features = ["jack", "pulseaudio"] }
-openosaka-app = { path = "crates/openosaka-app" }
 openosaka-audio = { path = "crates/openosaka-audio" }
 openosaka-config = { path = "crates/openosaka-config" }
 openosaka-content = { path = "crates/openosaka-content" }
@@ -24,7 +23,6 @@ openosaka-render = { path = "crates/openosaka-render" }
 openosaka-runtime = { path = "crates/openosaka-runtime", default-features = false }
 openosaka-scene = { path = "crates/openosaka-scene", default-features = false }
 openosaka-sim = { path = "crates/openosaka-sim" }
-openosaka-wallpaper = { path = "crates/openosaka-wallpaper" }
 # Content importer (openosaka-import): GLB / KTX2 UASTC / Ogg Opus writers and their readers.
 basis-universal = "0.3"
 basisu = "0.1"
