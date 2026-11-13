@@ -127,7 +127,7 @@ fn mask_of(bitmap: &[u8]) -> Result<ClipMask, String> {
     };
     let palette = bitmap.get(54..54 + colours * 4).ok_or("clipper palette truncated")?;
     // The colour key is COLORREF 0x0000ff00: R 0, G 255, B 0 (palette entries are B, G, R, reserved).
-    let key: Vec<bool> = palette.chunks_exact(4).map(|entry| entry[..3] == crate::COLOUR_KEY).collect();
+    let key: Vec<bool> = palette.as_chunks::<4>().0.iter().map(|entry| entry[..3] == crate::COLOUR_KEY).collect();
     let pixels = le32(bitmap, 10)? as usize;
     let stride = (width as usize).div_ceil(4) * 4;
     let data = bitmap.get(pixels..pixels + stride * height as usize).ok_or("clipper pixel data truncated")?;

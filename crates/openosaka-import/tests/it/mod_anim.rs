@@ -884,10 +884,7 @@ fn preview_rotations(json: &Value, bin: &[u8]) -> HashMap<String, Keys> {
             _ => 4,
         };
         let count = a["count"].as_u64().unwrap() as usize;
-        bin[start..start + count * width * 4]
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
-            .collect()
+        bin[start..start + count * width * 4].as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
     };
     let animation = &json["animations"][0];
     let mut out = HashMap::new();
@@ -900,7 +897,9 @@ fn preview_rotations(json: &Value, bin: &[u8]) -> HashMap<String, Keys> {
         let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
         let times = floats(sampler["input"].as_u64().unwrap() as usize);
         let quats = floats(sampler["output"].as_u64().unwrap() as usize)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|q| [q[0], q[1], q[2], q[3]])
             .collect();
         out.insert(name, (times, quats));

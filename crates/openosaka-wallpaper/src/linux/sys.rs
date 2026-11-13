@@ -2,7 +2,7 @@
 //! on the Wayland socket and a wake socket with a timeout, and turn SIGINT/SIGTERM into a flag
 //! plus a wake byte. Declared by hand; libc is already linked by std.
 use std::{
-    ffi::{c_int, c_ulong},
+    ffi::{c_int, c_ulong, c_void},
     io::{Read, Write},
     os::{
         fd::{AsRawFd, RawFd},
@@ -26,7 +26,7 @@ const SIGTERM: c_int = 15;
 unsafe extern "C" {
     fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
     fn signal(signum: c_int, handler: extern "C" fn(c_int)) -> usize;
-    fn write(fd: c_int, buf: *const u8, count: usize) -> isize;
+    fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
 }
 
 /// Blocks until `fds[i]` is readable (`true` at `i`), the timeout elapses, or a signal arrives
@@ -89,7 +89,7 @@ extern "C" fn on_signal(_: c_int) {
     STOP.store(true, Ordering::Relaxed);
     let fd = WAKE_FD.load(Ordering::Relaxed);
     // SAFETY: `fd` is the wake socket, owned by the `Wake` that outlives the handlers' use.
-    unsafe { write(fd, [1u8].as_ptr(), 1) };
+    unsafe { write(fd, [1u8].as_ptr().cast(), 1) };
 }
 
 pub fn stopped() -> bool {

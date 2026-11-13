@@ -436,7 +436,7 @@ impl<'source> SceneState<'source> {
         let palette_scratch = vec![math::identity(); palette_capacity];
 
         let producer_id = NEXT_SCENE_PRODUCER_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError("prepared scene producer identity space exhausted".into()))?;
         let mut animations = Vec::with_capacity(REFERENCE_CLIP_GROUPS.len());
         if clips.len() != REFERENCE_CLIP_GROUPS.len()

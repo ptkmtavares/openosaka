@@ -79,7 +79,7 @@ fn draw_blocks_and_frame_constants_carry_the_source_registers() {
         frame.palette_rows =
             (0..28).map(|index| std::array::from_fn(|row| [100.0 + (index * 3 + row) as f32; 4])).collect();
         let words = |bytes: &[u8]| -> Vec<u32> {
-            bytes.chunks_exact(4).map(|word| u32::from_ne_bytes(word.try_into().unwrap())).collect()
+            bytes.as_chunks::<4>().0.iter().map(|&word| u32::from_ne_bytes(word)).collect()
         };
         let floats = |bytes: &[u8]| -> Vec<f32> { words(bytes).into_iter().map(f32::from_bits).collect() };
 

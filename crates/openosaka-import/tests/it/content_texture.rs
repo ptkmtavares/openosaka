@@ -40,7 +40,7 @@ fn par_map<T: Send>(texs: &[SourceTex], f: impl Fn(&SourceTex) -> T + Sync) -> V
 
 fn psnr_rgb(a: &[u8], b: &[u8]) -> f64 {
     let mut sq = 0f64;
-    for (p, q) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+    for (p, q) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
         for c in 0..3 {
             let d = f64::from(p[c]) - f64::from(q[c]);
             sq += d * d;
@@ -82,7 +82,7 @@ fn decodes_all_252_textures_with_valid_mip_chains() {
             f64::INFINITY
         } else {
             assert!(
-                tex.base_rgba().chunks_exact(4).all(|px| px[3] == 255),
+                tex.base_rgba().as_chunks::<4>().0.iter().all(|px| px[3] == 255),
                 "{}: opaque texture alpha must be 255",
                 src.name
             );

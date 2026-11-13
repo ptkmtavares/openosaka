@@ -58,8 +58,8 @@ fn rest_globals_asset(model: &openosaka_content::model::ModelAsset) -> Vec<[f32;
 
 fn decode_descriptor_groups(descriptor: &[u8]) -> Vec<Vec<u32>> {
     let mut groups = vec![Vec::new()];
-    for word in descriptor.chunks_exact(4) {
-        let val = u32::from_le_bytes(word.try_into().unwrap());
+    for word in descriptor.as_chunks::<4>().0 {
+        let val = u32::from_le_bytes(*word);
         if val == u32::MAX {
             groups.push(Vec::new());
         } else {

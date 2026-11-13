@@ -241,7 +241,6 @@ impl KoshiShift {
         Self { offset: [0.0; 3], last: (position, instance), steps: ([0.0; 3], [0.0; 3]) }
     }
 
-    #[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
     pub(super) fn advance(&mut self, position: &[f32; 3], instance: &[f32; 3], event: visual::VisualEvent) {
         let norm = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         let step = [0, 1, 2].map(|axis| position[axis] - self.last.0[axis]);

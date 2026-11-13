@@ -238,9 +238,9 @@ impl<'a> ChainPose<'a> {
             NodeReference::Transform(_) => this.index_of(&model.nodes[node].name).filter(|&pose| pose >= start),
             NodeReference::Mesh(_) => None,
         };
-        for node in 0..model.nodes.len() {
+        for (node, definition) in model.nodes.iter().enumerate() {
             let Some(pose) = index(&*self, node) else { continue };
-            self.children[pose] = model.nodes[node].children.iter().filter_map(|&child| index(&*self, child)).collect();
+            self.children[pose] = definition.children.iter().filter_map(|&child| index(&*self, child)).collect();
         }
         let roots: Vec<usize> = model.roots.iter().filter_map(|&root| index(&*self, root)).collect();
         self.roots.extend(roots);

@@ -161,7 +161,7 @@ fn cloth(context: &str, material: &Material<'_>, vertex_count: Option<usize>) ->
         ImportError::Contract(format!("{context}: type-{} material has no dynamic descriptor", material.material_type))
     })?;
     let words: Vec<u32> =
-        descriptor.chunks_exact(U32_BYTES).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
+        descriptor.as_chunks::<U32_BYTES>().0.iter().map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
     if words.last() != Some(&u32::MAX) {
         return Err(ImportError::Contract(format!("{context}: cloth descriptor does not end with a group separator")));
     }

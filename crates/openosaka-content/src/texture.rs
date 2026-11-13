@@ -62,7 +62,7 @@ impl TextureImage {
         let alpha = match (header.format, reader.color_model()) {
             (Some(ktx2::Format::R8G8B8A8_UNORM), _) => {
                 let decoded = decode_ktx2_rgba_levels(&bytes, TextureLevels::Base)?;
-                decoded.base_rgba().chunks_exact(4).any(|texel| texel[3] != u8::MAX)
+                decoded.base_rgba().as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX)
             }
             (None, Some(ktx2::ColorModel::UASTC)) => {
                 let rgb_only = reader.dfd_blocks().iter().any(|b| match b {
@@ -77,7 +77,7 @@ impl TextureImage {
                     false
                 } else {
                     let decoded = decode_ktx2_rgba_levels(&bytes, TextureLevels::Base)?;
-                    decoded.base_rgba().chunks_exact(4).any(|texel| texel[3] != u8::MAX)
+                    decoded.base_rgba().as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX)
                 }
             }
             (fmt, model) => {

@@ -72,7 +72,7 @@ const DRAW_PALETTE_ENTRIES: usize = 28;
 /// Writes `f32` words into `dest` at `offset`, in the device's native byte order; byte storage has no `f32`
 /// alignment guarantee, so nothing is reinterpreted.
 fn put_words(dest: &mut [u8], offset: usize, words: impl IntoIterator<Item = f32>) {
-    for (slot, word) in dest[offset..].chunks_exact_mut(WORD_BYTES).zip(words) {
+    for (slot, word) in dest[offset..].as_chunks_mut::<WORD_BYTES>().0.iter_mut().zip(words) {
         slot.copy_from_slice(&word.to_ne_bytes());
     }
 }
@@ -84,7 +84,7 @@ fn put_rows<'a>(dest: &mut [u8], offset: usize, rows: impl IntoIterator<Item = &
 
 /// Writes `u32` words into `dest` at `offset`, in the device's native byte order.
 fn put_index_words(dest: &mut [u8], offset: usize, words: [u32; 4]) {
-    for (slot, word) in dest[offset..].chunks_exact_mut(WORD_BYTES).zip(words) {
+    for (slot, word) in dest[offset..].as_chunks_mut::<WORD_BYTES>().0.iter_mut().zip(words) {
         slot.copy_from_slice(&word.to_ne_bytes());
     }
 }

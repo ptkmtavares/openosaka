@@ -46,7 +46,7 @@ fn level0(ktx: &[u8]) -> Vec<u8> {
 
 fn psnr_rgb(a: &[u8], b: &[u8]) -> f64 {
     let mut sq = 0f64;
-    for (p, q) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+    for (p, q) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
         for c in 0..3 {
             let d = f64::from(p[c]) - f64::from(q[c]);
             sq += d * d;
@@ -98,7 +98,7 @@ fn every_opaque_texture_is_close() {
         assert_eq!(transcoder.source_format(), basisu::SourceFormat::UastcLdr);
         let rgba = transcoder.transcode(0, basisu::TargetFormat::Rgba32, basisu::DecodeFlags::NONE).expect("transcode");
         assert_eq!(rgba.len(), t.pixels.rgba.len(), "{}", t.name);
-        let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+        let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
         (t.name.clone(), true, opaque, psnr_rgb(&t.pixels.rgba, &rgba))
     });
     let uastc = results.iter().filter(|r| r.1).count();

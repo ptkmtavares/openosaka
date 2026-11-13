@@ -456,7 +456,6 @@ fn update_particle(particle: &mut Particle, rng: &mut Rng) {
 
 /// Respawn (`00457230`): eleven draws from the shared LCG, in this order. The first draw is
 /// discarded by the original.
-#[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
 fn respawn(particle: &mut Particle, rng: &mut Rng) {
     rng.next_u15();
     let fraction = unsigned_10(rng) * UNIT_1024;

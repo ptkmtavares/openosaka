@@ -90,14 +90,16 @@ pub(super) fn convert_texture_bytes(logical: &str, ext: &str, bytes: &[u8]) -> R
     let image = decode(bytes)?;
     let ktx2 = match kind {
         Kind::Texture => {
-            let has_alpha = image.rgba.chunks_exact(4).any(|texel| texel[3] != OPAQUE_ALPHA);
+            let has_alpha = image.rgba.as_chunks::<4>().0.iter().any(|texel| texel[3] != OPAQUE_ALPHA);
             encode_texture(&TexturePixels { width: image.width, height: image.height, rgba: image.rgba }, has_alpha)?
         }
         Kind::Ui => encode_lossless_rgba_no_mips(image.width, image.height, &image.rgba)?,
         Kind::ClipMask(_) => {
             let luma: Vec<u8> = image
                 .rgba
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|texel| {
                     ((LUMA_R * u32::from(texel[0])
                         + LUMA_G * u32::from(texel[1])

@@ -323,7 +323,6 @@ fn sale_board_uv_channels_match_the_captured_update_eight() {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-#[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
 fn cap_orbit_reproduces_the_captured_world_rows() {
     // The frame label u5 ends a four-callback batch; its matrix uses first-callback spin 0.05 (shop update 5), not the later global 0.08.
     let source = load_source();

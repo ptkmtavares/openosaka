@@ -322,7 +322,7 @@ impl<'source> AutonomousScene<'source> {
         let light_node = resolve_pose_node(assets, &pose, LIGHT_TRANSFORM, Some(osaka_asset))
             .map_err(|error| SceneError(format!("light owner transform {LIGHT_TRANSFORM:?}: {error}")))?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError("prepared scene producer identity space exhausted".into()))?;
         let held_type14 = HashMap::with_capacity(assets.assets[osaka_asset].model.textures.len());
         // Render constructor `00452d30` sets both owners to (1,1,1,1); the world tick replaces them before the

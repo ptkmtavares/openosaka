@@ -94,8 +94,10 @@ impl Glb {
         let start = view["byteOffset"].as_u64().unwrap_or(0) as usize + a["byteOffset"].as_u64().unwrap_or(0) as usize;
         let count = a["count"].as_u64().unwrap() as usize;
         let values = self.bin[start..start + count * components * 4]
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
         (values, components)
     }

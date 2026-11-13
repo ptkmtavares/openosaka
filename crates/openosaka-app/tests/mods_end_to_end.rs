@@ -239,8 +239,8 @@ fn hair_patch_glb(osaka_glb: &[u8], factor: usize, grow: f32, outlier: Option<f3
                 let mut data = elements.clone();
                 if name == "POSITION" {
                     let scale = 1.0 + copy as f32 * grow;
-                    for chunk in data.chunks_exact_mut(4) {
-                        let value = f32::from_le_bytes(chunk.try_into().expect("f32")) * scale;
+                    for chunk in data.as_chunks_mut::<4>().0 {
+                        let value = f32::from_le_bytes(*chunk) * scale;
                         chunk.copy_from_slice(&value.to_le_bytes());
                     }
                     if copy == 1

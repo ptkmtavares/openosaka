@@ -143,14 +143,14 @@ impl Glb {
     fn floats(&self, accessor: usize) -> Vec<Vec<f32>> {
         self.elements(accessor)
             .iter()
-            .map(|e| e.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect())
+            .map(|e| e.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
             .collect()
     }
 
     fn shorts(&self, accessor: usize) -> Vec<Vec<u16>> {
         self.elements(accessor)
             .iter()
-            .map(|e| e.chunks_exact(2).map(|c| u16::from_le_bytes(c.try_into().unwrap())).collect())
+            .map(|e| e.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect())
             .collect()
     }
 
@@ -612,8 +612,8 @@ fn cloth_descriptors_round_trip() {
             assert_eq!(cloth["dynamics_bone"], "DynamicsBone");
             // Same walk as `secondary.rs`: u32::MAX advances the group, other words are targets of that group.
             let (mut groups, mut pairs): (Vec<Vec<u32>>, Vec<u32>) = (vec![Vec::new()], Vec::new());
-            for word in descriptor.chunks_exact(4) {
-                let value = u32::from_le_bytes(word.try_into().unwrap());
+            for word in descriptor.as_chunks::<4>().0 {
+                let value = u32::from_le_bytes(*word);
                 if value == u32::MAX {
                     groups.push(Vec::new());
                 } else {

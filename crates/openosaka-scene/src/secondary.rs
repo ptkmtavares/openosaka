@@ -1133,7 +1133,7 @@ mod tests {
     /// `0xffffffff`.
     fn material(material_type: u32, descriptor: &[u8]) -> MaterialDef {
         let mut groups = vec![Vec::new()];
-        for word in descriptor.chunks_exact(4).map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap())) {
+        for word in descriptor.as_chunks::<4>().0.iter().map(|&bytes| u32::from_le_bytes(bytes)) {
             if word == u32::MAX {
                 groups.push(Vec::new());
             } else {

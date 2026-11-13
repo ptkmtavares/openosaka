@@ -122,7 +122,7 @@ pub fn startup_bitmap(pe: &[u8]) -> Result<Image, FormatError> {
         .ok_or_else(|| error(header, ErrorKind::Truncated, "startup bitmap pixels"))?;
     let mut rgba = Vec::with_capacity(width * height * 4);
     for row in pixels.chunks_exact(stride).rev() {
-        for bgr in row[..width * 3].chunks_exact(3) {
+        for bgr in row[..width * 3].as_chunks::<3>().0 {
             let rgb = [bgr[2], bgr[1], bgr[0]];
             rgba.extend_from_slice(&rgb);
             rgba.push(if rgb == crate::COLOUR_KEY { 0 } else { 255 });
@@ -192,7 +192,7 @@ mod tests {
         let image = startup_bitmap(&exe).unwrap();
         assert_eq!((image.width, image.height, image.rgba.len()), (452, 452, 452 * 452 * 4));
         assert_eq!(image.rgba[3], 0, "the top-left pixel is the colour key");
-        assert!(image.rgba.chunks_exact(4).any(|pixel| pixel[3] == 255));
+        assert!(image.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] == 255));
     }
 
     #[test]
@@ -202,7 +202,7 @@ mod tests {
         for (group, hotspot) in [(138, (15, 15)), (139, (15, 15)), (140, (15, 15)), (141, (15, 15))] {
             let cursor = cursor(&exe, group).unwrap();
             assert_eq!((cursor.image.width, cursor.image.height, cursor.hotspot), (32, 32, hotspot), "group {group}");
-            assert!(cursor.image.rgba.chunks_exact(4).any(|pixel| pixel[3] == 255));
+            assert!(cursor.image.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] == 255));
         }
         assert!(find_resource(&exe, RT_BITMAP, 9999).is_err());
     }

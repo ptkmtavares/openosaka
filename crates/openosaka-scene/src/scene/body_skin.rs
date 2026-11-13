@@ -149,7 +149,12 @@ impl BodySkin {
                 }
                 let first = u32::try_from(all.len()).map_err(|_| SceneError("body skin: too many vertices".into()))?;
                 all.extend(
-                    geometry.selected_vertices().chunks_exact(TYPE4_STRIDE).map(|row| parse(row, &slots, LANES)),
+                    geometry
+                        .selected_vertices()
+                        .as_chunks::<TYPE4_STRIDE>()
+                        .0
+                        .iter()
+                        .map(|row| parse(row, &slots, LANES)),
                 );
                 triangles.extend(geometry.triangles().into_iter().map(|triangle| triangle.map(|index| first + index)));
             }

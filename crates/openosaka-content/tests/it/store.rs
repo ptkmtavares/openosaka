@@ -107,7 +107,7 @@ fn texture_images_report_alpha_up_front_and_decode_level_zero_exactly() {
         assert_eq!(one.mips.len(), 1, "{name}: Base keeps level 0 only");
         assert_eq!(one.base_rgba(), full.base_rgba(), "{name}: level 0 is the same image");
         assert_eq!(image.decode(TextureLevels::Chain).expect(name), full, "{name}: the chain decodes alike");
-        let scanned = full.base_rgba().chunks_exact(4).any(|texel| texel[3] != u8::MAX);
+        let scanned = full.base_rgba().as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX);
         assert_eq!(image.alpha, scanned, "{name}: alpha without a full decode");
         chains += usize::from(full.mips.len() > 1);
         with_alpha += usize::from(scanned);

@@ -56,7 +56,6 @@ fn puff(words: &[Value], index: usize) -> SmokePuff {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_REVERSE)"]
-#[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
 fn captured_smoke_and_mask_draw_structure_matches_the_live_receipt() {
     let receipt = reverse_json("ending-draws-live");
     let frames = receipt["frames"].as_array().unwrap();

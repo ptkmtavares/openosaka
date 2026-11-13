@@ -369,7 +369,7 @@ impl<'source> MenuScene<'source> {
             .position(|asset| asset.name == MENU_MODELS[0])
             .ok_or_else(|| SceneError("CONFIGMENU was not resolved".into()))?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError("prepared scene producer identity space exhausted".into()))?;
         Ok(Self { assets, asset, producer_id, revision: 1, last: None })
     }
@@ -661,7 +661,7 @@ mod tests {
             let geometry = &model.geometries[model.meshes[mesh].submeshes[0].geometry_index];
             let bytes = geometry.selected_vertices();
             let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
-            for vertex in bytes.chunks_exact(32) {
+            for vertex in bytes.as_chunks::<32>().0 {
                 let [x, z] = [0, 8].map(|at| f32::from_le_bytes(vertex[at..at + 4].try_into().unwrap()));
                 low = [low[0].min(x), low[1].min(z)];
                 high = [high[0].max(x), high[1].max(z)];

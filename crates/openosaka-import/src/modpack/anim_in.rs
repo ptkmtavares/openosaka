@@ -363,8 +363,7 @@ fn read_clip(gltf: &Gltf<'_>) -> Result<(Vec<NodeClip>, f32)> {
         }
         if path == Path::Rotation {
             let mut quats = Vec::with_capacity(times.len());
-            for chunk in values.chunks_exact(QUATERNION_WIDTH) {
-                let raw: [f32; 4] = chunk.try_into().map_err(|_| reject(format!("{here}: incomplete quaternion")))?;
+            for &raw in values.as_chunks::<QUATERNION_WIDTH>().0 {
                 quats.push(unit(raw).ok_or_else(|| reject(format!("{here}: zero-length quaternion")))?);
             }
             // Same hemisphere as the previous key: what glTF's slerp (the short way round) interpolates.
@@ -606,8 +605,7 @@ fn node_components(clip: &NodeClip, period: f32) -> Result<Vec<(usize, Vec<[f32;
         }
     }
     if let Some(channel) = &clip.rotation {
-        let quats: Vec<[f32; 4]> =
-            channel.values.chunks_exact(QUATERNION_WIDTH).filter_map(|c| <[f32; 4]>::try_from(c).ok()).collect();
+        let quats: Vec<[f32; 4]> = channel.values.as_chunks::<QUATERNION_WIDTH>().0.to_vec();
         let keys = rotation_keys(&clip.name, &channel.times, &quats, channel.step)?;
         let times: Vec<f32> = keys.iter().map(|k| k.0).collect();
         for k in 0..3 {

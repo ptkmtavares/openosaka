@@ -116,7 +116,7 @@ pub struct IndexStream<'a> {
 impl IndexStream<'_> {
     /// Iterates the indices as u16 values.
     pub fn indices(&self) -> impl ExactSizeIterator<Item = u16> + '_ {
-        self.index_bytes.chunks_exact(2).map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
+        self.index_bytes.as_chunks::<2>().0.iter().map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
     }
 }
 
@@ -373,7 +373,7 @@ fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
             let index_count = r.count(2, "index count")?;
             let index_offset = r.base + r.position;
             let index_bytes = r.take(index_count * 2, "index bytes")?;
-            for (index, bytes) in index_bytes.chunks_exact(2).enumerate() {
+            for (index, bytes) in index_bytes.as_chunks::<2>().0.iter().enumerate() {
                 if u32::from(u16::from_le_bytes([bytes[0], bytes[1]])) >= vertex_count {
                     return Err(at(index_offset + index * 2, 0, ErrorKind::InvalidReference, "geometry index"));
                 }

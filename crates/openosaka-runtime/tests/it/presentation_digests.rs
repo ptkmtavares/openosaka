@@ -60,7 +60,7 @@ fn scene_digest(scene: &PreparedScene<'_, '_>) -> u64 {
         hash.floats(draw.balloon_tip.into_iter().flatten());
     }
     for cloth in scene.cloths.iter().chain(&scene.cloth) {
-        for word in cloth.output_vertices().chunks_exact(4) {
+        for word in cloth.output_vertices().as_chunks::<4>().0 {
             hash.word(u32::from_le_bytes([word[0], word[1], word[2], word[3]]));
         }
     }

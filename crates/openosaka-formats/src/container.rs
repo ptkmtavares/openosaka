@@ -2,15 +2,8 @@
 /// Decodes existing owned storage without another allocation. Final 0–3 bytes
 /// are untouched, matching the original pack contract.
 pub fn decode_pack(bytes: &mut [u8], key: u32) {
-    let mut chunks = bytes.chunks_exact_mut(32);
-    for chunk in &mut chunks {
-        for word in chunk.chunks_exact_mut(4) {
-            let decoded = u32::from_le_bytes([word[0], word[1], word[2], word[3]]) ^ key;
-            word.copy_from_slice(&decoded.to_le_bytes());
-        }
-    }
-    for word in chunks.into_remainder().chunks_exact_mut(4) {
-        let decoded = u32::from_le_bytes([word[0], word[1], word[2], word[3]]) ^ key;
+    for word in bytes.as_chunks_mut::<4>().0 {
+        let decoded = u32::from_le_bytes(*word) ^ key;
         word.copy_from_slice(&decoded.to_le_bytes());
     }
 }

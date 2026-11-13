@@ -563,7 +563,7 @@ impl Doc<'_> {
             )));
         }
         let flat = self.floats(&raw, &format!("{here}, {what}"))?;
-        Ok(flat.chunks_exact(N).map(|c| std::array::from_fn(|k| c[k])).collect())
+        Ok(flat.as_chunks::<N>().0.iter().map(|c| std::array::from_fn(|k| c[k])).collect())
     }
 }
 
@@ -1202,7 +1202,7 @@ fn smooth_normals(positions: &[[f32; 3]], indices: &[u16], strip: bool) -> Vec<[
             }
         }
     } else {
-        for t in indices.chunks_exact(3) {
+        for t in indices.as_chunks::<3>().0 {
             add(t[0], t[1], t[2]);
         }
     }
@@ -1452,7 +1452,9 @@ impl Reader<'_, '_> {
                             )));
                         }
                         doc.floats(&raw, "skin, inverseBindMatrices")?
-                            .chunks_exact(16)
+                            .as_chunks::<16>()
+                            .0
+                            .iter()
                             .map(|m| std::array::from_fn(|k| m[k]))
                             .collect()
                     }

@@ -245,7 +245,6 @@ fn seed_from(next: &Row, commit: ([u32; 3], u32), carry: CameraSourceState) -> C
 }
 
 /// Compare the native state after callback `row.k` with the oracle entry of callback `next` (k+1).
-#[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
 fn compare(tally: &mut Tally, row: &Row, next: &Row, native: &CameraSourceState) -> Result<(), String> {
     let k = row.k;
     let state = next.cur_index as usize;

@@ -88,6 +88,10 @@ use queue::*;
 #[cfg(feature = "reference")]
 use reference::*;
 #[cfg(feature = "reference")]
-pub use reference::{REFERENCE_CLIP_GROUPS, ReferenceInputs, SceneState, load_reference_clips, prepare_reference};
+pub use reference::{
+    inputs::ReferenceInputs,
+    replay::prepare_reference,
+    state::{REFERENCE_CLIP_GROUPS, SceneState, load_reference_clips},
+};
 use setup::*;
 pub use setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup, model_source};

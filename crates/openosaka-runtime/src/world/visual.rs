@@ -989,7 +989,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
     fn boundary_is_continuous_in_value_and_velocity() {
         let mut node = VisualNode::new(full(0.0, 0.1, 0.2, 0.0));
         let mut state = full(0.0, 0.1, 0.2, 0.0);

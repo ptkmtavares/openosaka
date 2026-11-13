@@ -112,7 +112,7 @@ pub fn parse_member(name: impl Into<String>, bytes: &[u8]) -> Result<Member, Aud
     if data.len() % (SAMPLE_BYTES * usize::from(channels)) != 0 {
         return Err(bad(&name, "data is not a whole number of frames"));
     }
-    let samples = data.chunks_exact(SAMPLE_BYTES).map(|s| i16::from_le_bytes([s[0], s[1]])).collect();
+    let samples = data.as_chunks::<SAMPLE_BYTES>().0.iter().map(|s| i16::from_le_bytes([s[0], s[1]])).collect();
     Ok(Member { name, channels, sample_rate, samples })
 }
 

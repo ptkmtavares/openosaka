@@ -77,7 +77,6 @@ impl LampTransition {
     /// `affected` is false when the source flag has no lighting effect (daytime).
     /// First initialization never invents a switch-on flash. Reversals start at the
     /// currently displayed colors, not an old source endpoint.
-    #[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
     pub(super) fn apply(&mut self, lit: bool, affected: bool, dt_ms: f32, vectors: &mut [[f32; 4]; 4]) {
         let target = colors(vectors);
         if self.lit.is_none() || !affected {

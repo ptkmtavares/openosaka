@@ -77,7 +77,9 @@ impl Splash {
         });
         // Premultiplied: transparent pixels carry no colour, which also makes the opaque fallback black.
         let premultiplied: Vec<u8> = rgba
-            .chunks_exact(crate::RGBA_BYTES)
+            .as_chunks::<{ crate::RGBA_BYTES }>()
+            .0
+            .iter()
             .flat_map(|p| if p[3] == 0 { [0, 0, 0, 0] } else { [p[0], p[1], p[2], p[3]] })
             .collect();
         context.queue.write_texture(

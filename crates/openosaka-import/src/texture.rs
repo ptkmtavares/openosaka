@@ -321,7 +321,7 @@ fn uastc_psnr_db(ktx: &[u8], rgba: &[u8]) -> Result<f64> {
         return Err(ImportError::Contract("transcoded size differs from source".into()));
     }
     let mut squared = 0f64;
-    for (a, b) in rgba.chunks_exact(RGBA_BYTES).zip(decoded.chunks_exact(RGBA_BYTES)) {
+    for (a, b) in rgba.as_chunks::<RGBA_BYTES>().0.iter().zip(decoded.as_chunks::<RGBA_BYTES>().0) {
         for c in 0..3 {
             let d = f64::from(a[c]) - f64::from(b[c]);
             squared += d * d;

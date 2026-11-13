@@ -160,7 +160,7 @@ fn opaque_png_becomes_uastc_ktx2_with_mips() {
     assert_eq!(levels, 7, "full mip chain of 64x48");
     let decoded = decode_ktx2_rgba(&out).expect("the runtime loader reads it");
     assert_eq!((decoded.width, decoded.height, decoded.mips.len()), (64, 48, 7));
-    assert!(decoded.base_rgba().chunks_exact(4).all(|texel| texel[3] == 255));
+    assert!(decoded.base_rgba().as_chunks::<4>().0.iter().all(|texel| texel[3] == 255));
     // A size that is not a multiple of 4 takes the same road.
     let odd = encode(
         DynamicImage::ImageRgb8(RgbImage::from_fn(37, 21, |x, y| image::Rgb([(x * 6) as u8, (y * 11) as u8, 90]))),

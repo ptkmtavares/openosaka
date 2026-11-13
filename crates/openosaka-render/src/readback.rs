@@ -39,7 +39,7 @@ impl GpuContext {
             .map_err(|error| RenderError::context("allocating explicit RGBA output", error))?;
         rgba.resize(output_len, 0);
         if (targets.width, targets.height) != (surface_width, surface_height) {
-            rgba.chunks_exact_mut(crate::RGBA_BYTES).for_each(|pixel| pixel[3] = crate::OPAQUE_ALPHA);
+            rgba.as_chunks_mut::<{ crate::RGBA_BYTES }>().0.iter_mut().for_each(|pixel| pixel[3] = crate::OPAQUE_ALPHA);
         }
         let readback_size = targets.readback_size;
         let device = &self.device;

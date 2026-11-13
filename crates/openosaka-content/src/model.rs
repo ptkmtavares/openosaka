@@ -159,7 +159,7 @@ impl GeometryDef {
 
     /// Indices decoded from the index bytes.
     pub fn indices(&self) -> impl ExactSizeIterator<Item = u16> + '_ {
-        self.index_bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+        self.index_bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]]))
     }
 
     /// The triangles of the geometry as vertex indices, strips unrolled with their winding, the degenerate ones (a repeated
@@ -167,7 +167,7 @@ impl GeometryDef {
     pub fn triangles(&self) -> Vec<[u32; 3]> {
         let indices: Vec<u32> = self.indices().map(u32::from).collect();
         let mut triangles: Vec<[u32; 3]> = match self.mode {
-            PrimitiveMode::Triangles => indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(),
+            PrimitiveMode::Triangles => indices.as_chunks::<3>().0.iter().map(|t| [t[0], t[1], t[2]]).collect(),
             PrimitiveMode::TriangleStrip => indices
                 .windows(3)
                 .enumerate()
