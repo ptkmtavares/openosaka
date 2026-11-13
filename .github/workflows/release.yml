@@ -1,0 +1,127 @@
+# Release: push a tag `vX.Y.Z` (it must equal the workspace version in Cargo.toml) and this builds the release binaries
+# on hosted runners, smoke-tests them and creates a DRAFT GitHub Release with the archives and their SHA-256 sums.
+# Review the draft, then publish it by hand. No content, no original game and no secrets beyond GITHUB_TOKEN are used.
+name: release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 5
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: version
+        name: The tag equals the workspace version
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$version"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: verify
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            exe: ""
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            exe: ".exe"
+    runs-on: ${{ matrix.os }}
+    # Fat LTO with one codegen unit is slow.
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/linux-deps
+      - name: Build (release, locked)
+        run: cargo build --release --locked -p openosaka-app -p openosaka-wallpaper
+      - name: Smoke test
+        run: bash .github/scripts/smoke.sh "target/release/openosaka${{ matrix.exe }}" "${{ needs.verify.outputs.version }}"
+      - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+          OS: ${{ runner.os }}
+        run: |
+          name="openosaka-${GITHUB_REF_NAME}-${TARGET}"
+          mkdir -p "dist/$name"
+          cp "target/release/openosaka$EXE" "target/release/openosaka-wallpaper$EXE" README.md "dist/$name/"
+          cd dist
+          if [ "$OS" = Windows ]; then
+            7z a -tzip "$name.zip" "$name" >/dev/null
+            archive="$name.zip"
+          else
+            tar -czf "$name.tar.gz" "$name"
+            archive="$name.tar.gz"
+          fi
+          sha256sum "$archive" > "$archive.sha256"
+          cat "$archive.sha256"
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: package-${{ matrix.target }}
+          path: |
+            dist/${{ env.ARCHIVE }}
+            dist/${{ env.ARCHIVE }}.sha256
+          if-no-files-found: error
+
+  draft:
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          cat > notes.md <<'EOF'
+          OpenOsaka does not ship the game. You need your own copy of the original game for the one-time import
+          (`openosaka import --game /path/to/original/game`); see the README.
+
+          - Linux x86_64: needs `libasound2`, `libopus0` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
+          - Windows x86_64: needs a Vulkan or OpenGL driver.
+          - Verify a download with `sha256sum -c <archive>.sha256`.
+          EOF
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag \
+            --title "OpenOsaka $GITHUB_REF_NAME" \
+            --notes-file notes.md --generate-notes \
+            "${flags[@]}"
