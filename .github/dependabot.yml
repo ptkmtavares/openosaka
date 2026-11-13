@@ -1,0 +1,27 @@
+# Dependency updates. The commit prefixes satisfy the Conventional Commits check (commit-messages workflow).
+# Several workspace crates are pinned with `=` (cpal, rodio, wgpu, winit, rmcp, ...): Dependabot proposes those bumps
+# like any other, and the CI feature matrix, MSRV and Windows jobs decide whether they are safe.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      # Semver-compatible updates arrive as one pull request; majors stay separate for review.
+      cargo-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      actions:
+        patterns: ["*"]

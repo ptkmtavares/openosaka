@@ -1,0 +1,35 @@
+# RustSec advisories for the locked dependencies: weekly, and whenever Cargo.lock changes.
+# Reads Cargo.lock only; it needs no build and no native libraries.
+name: audit
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/audit.yml]
+  pull_request:
+    paths: [Cargo.lock, .github/workflows/audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only the cargo-audit binary is cached.
+          cache-targets: false
+          cache-bin: true
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      # Fails on vulnerabilities; unmaintained or yanked crates are printed as warnings without failing the job.
+      - name: Audit Cargo.lock
+        run: cargo audit
