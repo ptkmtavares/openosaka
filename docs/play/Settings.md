@@ -1,0 +1,131 @@
+# Settings
+
+OpenOsaka keeps its settings in one TOML file. The first run creates it with every setting documented next to its
+default, and OpenOsaka never overwrites an existing file.
+
+| Platform | Location |
+|---|---|
+| Linux | `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `~/.config/openosaka/settings.toml` |
+| Windows | `%APPDATA%\OpenOsaka\settings.toml` |
+
+The file has sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`,
+`[debug]`). Every setting is a `section.key`, for example `display.vsync = false`. Unknown sections, unknown keys and
+values of the wrong type are errors that name the key. A `settings.conf` of the old flat format is not read; the
+program only warns about it.
+
+## Change a setting
+
+Edit the file, or use `openosaka config`:
+
+```sh
+openosaka config show                      # settings that differ from the defaults, and where each comes from (--all, --json)
+openosaka config set display.backend vulkan
+openosaka config get display.backend
+openosaka config reset display.backend     # one key back to its default (--all --yes: the whole file)
+openosaka config explain [display.backend] # accepted values, default and documentation
+openosaka config path | edit               # print the file; open it in $VISUAL/$EDITOR and check it afterwards
+```
+
+`openosaka config explain` is the authoritative reference of every key, accepted values and defaults; the tables below
+are a summary of it.
+
+## One-off overrides and other files
+
+Every command accepts three global options:
+
+| Option | Meaning |
+|---|---|
+| `--config FILE` | Use this settings file instead of the default one. |
+| `--content DIR` | Use this imported content directory. |
+| `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set display.vsync=off`. Repeatable. |
+
+The precedence is: defaults, then the file, then `--set`, then `--content`. `openosaka-wallpaper` accepts the same options.
+
+## Reference
+
+### `[paths]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `paths.content` | `content` | Directory with the imported content. A relative path resolves against the settings file. |
+| `paths.mods` | `mods` | Directory with the installed [mods](../modding/Overview.md). A missing directory means no mods. |
+| `paths.save_dir` | unset | Profile directory of the save. Unset uses the user state directory. |
+
+### `[game]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `game.seed` | unset | Seed of the game's random numbers (0 to 4294967295). Unset picks a new one each run. |
+| `game.pacing` | `modern` | `modern` or `original`; see [Playing](Playing.md#speed-and-pacing). |
+| `game.speed` | `1.0` | Speed multiplier, modern pacing only. |
+| `game.speed_presets` | `[0.5, 1.0, 2.0, 4.0, 10.0]` | The speeds the speed key cycles through. |
+| `game.autobuy` | `false` | Buy the shop offer without a click once the windup has passed and the balance covers it. |
+| `game.autobuy_windup_ms` | `3000` | How long the offer stays open before autobuy clicks. |
+| `game.initialize` | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |
+| `game.hirahira` | `true` | The original Hirahira menu setting. |
+| `game.persistence` | `true` | Keep progress in the profile. |
+
+### `[display]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `display.backend` | `auto` | `auto`, `vulkan` or `opengl`. |
+| `display.resolution` | `big` | Canvas of the original: `small` 640x480, `medium` 800x600, `big` 1280x1024. |
+| `display.fit` | `expand` | How the canvas fills a window of another aspect: `bars` or `expand`. |
+| `display.width`, `display.height` | `800`, `600` | Initial window size in physical pixels. Set both or neither. |
+| `display.fullscreen` | `windowed` | `windowed` or `borderless`. |
+| `display.vsync` | `true` | Wait for the vertical blank before presenting. |
+| `display.max_fps` | `60` | Frame cap; `0` is uncapped. |
+| `display.ui_scale` | `proportional` | `proportional` lays the 2D interface out in a logical 480-high viewport; `original` uses canvas pixels. |
+| `display.mipmaps` | `false` | Smoother textures at a distance; `false` is the original's sampling. |
+| `display.camera` | `auto` | The automatic or the `manual` camera. |
+| `display.mode` | `window` | `window`, or `wallpaper` (see [Wallpaper](Wallpaper.md)). |
+
+### `[window]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `window.clip` | `false` | The speech-bubble window, shaped by the original mask (X11 only). |
+| `window.fix_position` | `false` | Keep the window where it is (X11 and Windows only). |
+| `window.topmost` | `false` | Keep the window above others (X11 and Windows only). |
+| `window.startup_hud_ms` | `5000` | How long the original startup screen is shown; `0` shows none. |
+
+### `[audio]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `audio.enabled` | `true` | Sound on or off. |
+| `audio.volume` | `100` | Master volume in percent, 0 to 100. |
+
+### `[modern]`
+
+These improve on the original and change only how the game is presented, not the rules. Turn them off for the original look.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `modern.smooth_transitions` | `true` | Blend between animations instead of snapping. |
+| `modern.smooth_lighting` | `true` | Blend the room light changes. |
+| `modern.secondary_physics` | `true` | The modern hair and dress: weight, air drag and inertia over simplified body, floor, bed, kotatsu, desk and chair volumes. |
+| `modern.interpolation` | `true` | Draw the in-between state of two game updates at the display rate (window only, modern pacing only). |
+
+### `[wallpaper]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `wallpaper.output` | `all` | The output the wallpaper covers: `all` or an output name. |
+| `wallpaper.fps` | `60` | Frame cap; `0` follows the display rate. |
+| `wallpaper.idle_pause_s` | `300` | Seconds without input before it stops drawing and frees its GPU memory; `0` never. |
+
+### `[controls]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `controls.speed_key` | `F9` | Next speed preset. `F1` to `F12`, `A` to `Z`, `0` to `9`, or `off`. |
+| `controls.report_key` | `F12` | Mark a bug moment with a screenshot. Same values. |
+
+### `[debug]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `debug.journal` | `true` | Record every play session so a developer can replay it. |
+| `debug.journal_keep` | `10` | How many of the latest journals are kept (1 to 1000). |

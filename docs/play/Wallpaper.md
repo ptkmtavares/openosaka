@@ -1,0 +1,48 @@
+# Wallpaper
+
+OpenOsaka can run as an animated desktop wallpaper instead of a window. The wallpaper is a separate program,
+`openosaka-wallpaper`, that runs the same game and the same renderer.
+
+| System | How it draws |
+|---|---|
+| Linux | Wayland, as a layer-shell surface. |
+| Windows | A borderless window per monitor, attached to the shell's wallpaper host behind the desktop icons. |
+
+`openosaka-wallpaper` supports only these two; on another system it stops with an error that says so.
+
+> **Windows status:** the Windows wallpaper has not been run on a real Windows machine yet. Expect rough edges, and
+> report what you see.
+
+## Turn it on
+
+1. Have `openosaka-wallpaper` next to `openosaka`. A release archive has both; from source, build both with
+   `cargo build --release -p openosaka-app -p openosaka-wallpaper`.
+2. Set the mode, in the settings file or with the command:
+
+   ```sh
+   openosaka config set display.mode wallpaper
+   ```
+
+3. Run `openosaka`. On Linux it replaces itself with `openosaka-wallpaper`; on Windows it starts it. You can also run
+   `openosaka-wallpaper` directly. It accepts the same `--config`, `--content` and `--set` options as `openosaka`.
+
+Go back to the window with `openosaka config set display.mode window`. `openosaka doctor` checks that the wallpaper
+program can be found.
+
+## Settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `wallpaper.output` | `all` | `all` outputs, or one output by name. |
+| `wallpaper.fps` | `60` | Frame cap. `0` follows the display rate. |
+| `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing. `0` never pauses. |
+
+The wallpaper also reads `display.fit`, `audio.enabled` and `audio.volume`, and it uses the same progress as the window.
+Only one running session owns the profile, so a second one exits as busy: start it with `--persistence off` or another
+`--save-dir`. A handled SIGINT or SIGTERM saves before exiting.
+
+## Idle behavior
+
+After `wallpaper.idle_pause_s` seconds without input, the wallpaper stops drawing and, on Wayland, releases its GPU memory.
+The last frame stays on screen and the simulation keeps running, so Osaka's day goes on. The next input rebuilds the GPU
+state, which takes about a quarter of a second.

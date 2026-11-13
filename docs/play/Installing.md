@@ -1,0 +1,75 @@
+# Installing
+
+OpenOsaka plays *Ayumu Kasuga's Mail Order Life* from **content imported once from your own copy of the original
+game**. This repository contains no original game files, so you need that copy before you can play.
+
+## What you need
+
+- **The original game folder**, for the one-time import. The importer only reads it and never modifies it.
+- **A GPU and driver with Vulkan or OpenGL.** OpenOsaka picks the backend by itself; see
+  [Settings](Settings.md) to force one.
+- **Linux:** the ALSA and Opus libraries at run time (`libasound2`, `libopus0` on Debian and Ubuntu). Sound goes through
+  PulseAudio, JACK or ALSA, whichever opens first, so PipeWire works through its PulseAudio or JACK layers.
+- **Windows:** nothing beyond the graphics driver.
+
+## Get the program
+
+### A release archive
+
+Each release on the [Releases page](https://github.com/ptkmtavares/openosaka/releases) has an archive for Linux
+x86_64 and one for Windows x86_64, each with a `.sha256` file to verify the download. Unpack it anywhere. It holds
+`openosaka` (the game) and `openosaka-wallpaper` (the optional [wallpaper](Wallpaper.md) program); keep them in the same
+folder.
+
+### Build from source
+
+You need the Rust toolchain (`rust-toolchain.toml` pins stable). On Linux, install the development packages first:
+
+```sh
+sudo apt-get install libasound2-dev libjack-jackd2-dev libopus-dev pkg-config
+```
+
+JACK is needed only at build time (its build script looks for `jack.pc`); it is loaded at run time. Then:
+
+```sh
+cargo build --release -p openosaka-app -p openosaka-wallpaper
+```
+
+The programs are `target/release/openosaka` and `target/release/openosaka-wallpaper`. Leave out
+`-p openosaka-wallpaper` if you never use the wallpaper.
+
+## Import the original game
+
+Run this once, with the folder of the original game:
+
+```sh
+openosaka import --game /path/to/original/game
+```
+
+The importer converts the game into open content (models, textures, sounds) under `<content>/base` and writes the
+[settings file](Settings.md). It also imports your old `tsu_han.dat` save from that folder, so your progress carries
+over. To import a save from somewhere else, use `--save FILE`.
+
+If you start the game before importing, a terminal run asks for the original game folder and imports it first. Without a
+terminal the game exits with status 2 and prints the import command instead.
+
+## Where things are stored
+
+| What | Linux | Windows |
+|---|---|---|
+| Settings file | `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `~/.config/openosaka/settings.toml` | `%APPDATA%\OpenOsaka\settings.toml` |
+| Imported content | `content/` next to the settings file (`paths.content`) | the same, next to the settings file |
+| Mods | `mods/` next to the content folder (`paths.mods`) | the same |
+| Profile (your save) and session journals | the user state directory (`paths.save_dir` changes it) | the user state directory |
+
+`openosaka config path` prints the settings file, and `openosaka doctor` prints the profile folder on your system.
+
+## Check the installation
+
+```sh
+openosaka doctor
+```
+
+`doctor` checks the build, the settings, the imported content, the profile folder, the graphics adapter, the sound
+device and the recorded sessions. It prints the command that fixes every problem it finds, and exits with status 1 when
+a check fails. Then start the game: [Playing](Playing.md).

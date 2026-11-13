@@ -2,6 +2,14 @@
 
 [OpenOsaka documentation](Introduction.md)
 
+# Play
+
+- [Installing](play/Installing.md)
+- [Playing](play/Playing.md)
+- [Settings](play/Settings.md)
+- [Wallpaper](play/Wallpaper.md)
+- [Troubleshooting](play/Troubleshooting.md)
+
 # Modding
 
 - [Overview](modding/Overview.md)

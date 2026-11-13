@@ -9,6 +9,14 @@ and OpenOsaka plays from that imported content.
 
 ## Where to start
 
+**Play**
+
+- [Installing](play/Installing.md): what you need, getting the program, importing your copy of the game.
+- [Playing](play/Playing.md): the controls, the menu, buying from the TV shop, speed and saves.
+- [Settings](play/Settings.md): the settings file and every setting.
+- [Wallpaper](play/Wallpaper.md): running OpenOsaka as a desktop wallpaper.
+- [Troubleshooting](play/Troubleshooting.md): `openosaka doctor`, common problems and how to report a bug.
+
 **Modding**
 
 - [Overview](modding/Overview.md): what a mod can change, and what it cannot.

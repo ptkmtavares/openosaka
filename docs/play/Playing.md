@@ -1,0 +1,90 @@
+# Playing
+
+Start the game window:
+
+```sh
+openosaka
+```
+
+This is the same as `openosaka play`. The first start creates the [settings file](Settings.md) with documented defaults
+and never overwrites an existing one. The startup screen of the original stays up until `window.startup_hud_ms`
+milliseconds have passed since the program started loading (5 seconds by default; `0` shows none).
+
+Osaka lives in her room on her own. You do not steer her; you watch, move the camera, and decide what to buy when the TV
+shop makes an offer.
+
+## Buying from the TV shop
+
+When the TV shop opens an offer, the cursor changes to the original "pay" cursor over the buy box. **Click the buy box to
+buy** the item with the money Osaka has. If you do nothing, the offer runs out unbought. A purchase is refused when
+the money is short. The ending is also a shop offer.
+
+If you would rather not click, `game.autobuy = true` buys the offer by itself once `game.autobuy_windup_ms` (3 seconds by
+default) have passed and the balance covers it.
+
+## Mouse and keyboard
+
+| Input | What it does |
+|---|---|
+| Left click on the buy box | Buys the open shop offer. |
+| Left drag inside the central circle (radius 0.35 of the shorter window side) | Orbits the camera. The cursor shows the rotate arrow. |
+| Left drag anywhere else in the window | Moves the window (the cursor shows the move arrows). Not while **Fix** is on. |
+| Mouse wheel, or Shift and left drag | Adjusts the camera. |
+| Right click | Opens the menu. |
+| `F9` (`controls.speed_key`) | Next speed preset, wrapping around; the speed is printed in the terminal. Modern pacing only. |
+| `F12` (`controls.report_key`) | Marks the moment with a screenshot for a [bug report](Troubleshooting.md). |
+
+With the automatic camera (`display.camera = "auto"`, the default), the camera returns to its own work a short while
+after you stop touching it. With `"manual"` it stays where you leave it.
+
+Outside the menu only `F9` and `F12` do anything on the keyboard, and you can change both keys, or set them to `off`.
+
+## The menu
+
+A right click opens the original's configuration panel and pauses the game. It shows Osaka's balance and your
+progress, and these rows (the filled star marks the current value):
+
+| Row | Choices |
+|---|---|
+| Resolution | small 640x480, medium 800x600, big 1280x1024 |
+| Shape | clipped speech-bubble window (X11 only), normal window, borderless fullscreen |
+| Fix | keep the window where it is (X11 and Windows only) |
+| Topmost | keep the window above others (X11 and Windows only) |
+| Camera | automatic or manual |
+| Hirahira | on or off (the original setting of that name) |
+| Sound | on or off |
+
+Every change is applied at once and written to the settings file. The panel also has **Decide**, which closes it and
+resumes the game, **Initialize** and **Quit**. Initialize and Quit ask for confirmation, with the safe choice selected,
+so a stray Enter never confirms. Initialize does not erase anything immediately: it queues a restart from the original
+fresh state, and the next start begins there.
+
+Inside the panel you can use the keyboard: `Tab`, `Shift+Tab` and the arrow keys move between rows, `Enter` or `Space`
+activates, and `Escape` backs out of a question first, then closes the panel.
+
+## Speed and pacing
+
+`game.pacing` has two values:
+
+- `modern` (the default) runs the game on an exact fixed clock, independent of the frame rate. `game.speed` scales that
+  clock (`2.5` runs 2.5 times faster), and `F9` cycles through `game.speed_presets` (0.5, 1, 2, 4 and 10 by default).
+  With `modern.interpolation` the window draws the in-between state of two game updates, so slow motion and high speed
+  stay smooth.
+- `original` ties the game to the frame rate, one update per presented frame, as the original did. The speed key has no
+  effect.
+
+## Saving your progress
+
+Progress is saved automatically in the profile folder, and only one running session owns the profile at a time. Useful
+options of `openosaka play`:
+
+| Option | Effect |
+|---|---|
+| `--persistence off` | Play without saving. |
+| `--recover-backup` | Restore the backup save over a damaged or missing primary save. |
+| `--save-dir DIR` | Use another profile folder. |
+| `--seed N` | Repeat a run: the same seed gives the same game. The default is a new random seed, printed at start. |
+| `--world-seconds S` | Start at this time of day, in seconds from midnight. |
+
+`openosaka play --help` lists all options. Several have a [setting](Settings.md) of the same meaning (`game.seed`,
+`game.persistence`, `paths.save_dir`).
