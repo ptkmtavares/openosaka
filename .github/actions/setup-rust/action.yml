@@ -1,0 +1,31 @@
+# The toolchain, the native libraries and the build cache of every Rust job, in one place.
+# The toolchain is the exact version pinned in rust-toolchain.toml (components included), so a local build, CI and a
+# release use the same compiler; Dependabot proposes the bump as a pull request and the whole CI judges it.
+# Run it after actions/checkout.
+name: Set up Rust
+description: Install the pinned Rust toolchain, the Linux build libraries and the Cargo cache.
+inputs:
+  extra-toolchain:
+    description: Also install this toolchain (the MSRV job runs `cargo +<version>`).
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      uses: ./.github/actions/linux-deps
+    - name: Install the Rust toolchain
+      shell: bash
+      env:
+        EXTRA_TOOLCHAIN: ${{ inputs.extra-toolchain }}
+      run: |
+        # With no argument rustup installs what rust-toolchain.toml names.
+        rustup toolchain install
+        if [ -n "$EXTRA_TOOLCHAIN" ]; then
+          rustup toolchain install "$EXTRA_TOOLCHAIN" --profile minimal
+        fi
+        rustc --version --verbose
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        # Only main writes the cache: pull requests restore it, so they cannot poison it.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

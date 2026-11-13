@@ -8,7 +8,7 @@
 
 <br>
 
-![Rust stable](https://img.shields.io/badge/Rust-stable-B81D24?style=flat-square&logo=rust&logoColor=white&labelColor=211C1A)
+![Rust 1.100](https://img.shields.io/badge/Rust-1.100-B81D24?style=flat-square&logo=rust&logoColor=white&labelColor=211C1A)
 ![wgpu, Vulkan and OpenGL](https://img.shields.io/badge/renderer-wgpu%20%C2%B7%20Vulkan%20%2F%20OpenGL-5276C2?style=flat-square&labelColor=211C1A)
 ![Wayland and Windows wallpaper](https://img.shields.io/badge/wallpaper-Wayland%20%2B%20Windows-4E7D5B?style=flat-square&labelColor=211C1A)
 ![Your own copy required](https://img.shields.io/badge/original%20game-bring%20your%20own%20copy-D99B00?style=flat-square&labelColor=211C1A)
@@ -40,7 +40,7 @@ Rendered by OpenOsaka from imported content.
 
 ## Requirements
 
-- Rust, stable toolchain (`rust-toolchain.toml`).
+- Rust: `rust-toolchain.toml` pins the exact compiler, and `rustup` installs it on the first `cargo` run. The oldest supported version is `rust-version` in `Cargo.toml`.
 - Linux: `libasound2-dev`, `libjack-jackd2-dev`, `libopus-dev`, `pkg-config` (ALSA, JACK and Opus development files for the audio feature; JACK is only needed at build time, because its `jack.pc` is probed by `jack-sys`, the library is loaded at runtime).
 - A Vulkan or OpenGL capable GPU and driver. Select the backend with `--set display.backend=auto|vulkan|opengl` (or `openosaka config set display.backend vulkan`).
 - Your own copy of the original game, for the one-time import.
@@ -192,13 +192,17 @@ cargo test --workspace --release --offline
 
 ### CI and releases
 
-`.github/workflows/ci.yml` runs on every pull request and push to `main`: rustfmt and Clippy, the tier-1 tests and a
-smoke test of the binary, the MSRV (`rust-version`) check, rustdoc, the Windows build, and the feature matrix. Require the
-`ci-ok` job in branch protection. `audit.yml` runs RustSec `cargo audit` weekly and when `Cargo.lock` changes;
-Dependabot opens the dependency and action updates; `pages.yml` builds the documentation in `docs/` with mdBook (`mdbook build`) and publishes it to GitHub Pages.
+`.github/workflows/ci.yml` runs on every pull request, on the merge queue and on push to `main`: rustfmt and Clippy, the
+tier-1 tests and a smoke test of the binary, the MSRV (`rust-version`) check, rustdoc, Clippy and tests on Windows, the
+feature matrix, and a lint of the workflows themselves (zizmor). Require the `ci-ok` job in branch protection.
+Every action is pinned to a commit SHA, the compiler to an exact version, and every workflow starts with no permissions.
+`audit.yml` runs RustSec `cargo audit` weekly and when `Cargo.lock` changes (`.cargo/audit.toml` lists the one advisory judged
+not to apply, with its reason). Dependabot opens the dependency, toolchain and action updates, one week after each release;
+`pages.yml` builds the documentation in `docs/` with mdBook (`mdbook build`) and publishes it to GitHub Pages.
 
 To release, set `version` in `[workspace.package]`, commit, and push a tag `vX.Y.Z` that equals it. `release.yml` builds the
-Linux and Windows x86_64 archives, smoke-tests them and creates a draft GitHub Release; review and publish it by hand.
+Linux and Windows x86_64 archives, smoke-tests them, attests their provenance (`gh attestation verify <archive> --repo
+ptkmtavares/openosaka`) and creates a draft GitHub Release; review and publish it by hand.
 
 ## Credits
 

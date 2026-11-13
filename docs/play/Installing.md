@@ -23,7 +23,7 @@ folder.
 
 ### Build from source
 
-You need the Rust toolchain (`rust-toolchain.toml` pins stable). On Linux, install the development packages first:
+You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. On Linux, install the development packages first:
 
 ```sh
 sudo apt-get install libasound2-dev libjack-jackd2-dev libopus-dev pkg-config

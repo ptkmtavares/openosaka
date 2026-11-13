@@ -1,16 +1,21 @@
 # Pull requests only: every commit subject follows Conventional Commits (see AGENTS.md). No dependencies.
 name: commit-messages
 on: pull_request
-permissions:
-  contents: read
+permissions: {}
+concurrency:
+  group: commit-messages-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   subjects:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Conventional Commits subjects
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

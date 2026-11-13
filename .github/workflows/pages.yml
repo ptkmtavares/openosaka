@@ -9,30 +9,24 @@ on:
   pull_request:
     paths: [docs/**, book.toml, .github/workflows/pages.yml]
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: pages-${{ github.event.pull_request.number || 'site' }}
   cancel-in-progress: false
-env:
-  MDBOOK_VERSION: v0.5.4
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # configure-pages reads the Pages site of the repository; the token needs `pages` for that call.
     permissions:
       contents: read
-      pages: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install mdBook
-        run: |
-          curl -fsSL "https://github.com/rust-lang/mdBook/releases/download/${MDBOOK_VERSION}/mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
-            | tar -xz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # A prebuilt, checksum-verified binary. The site URL is fixed in book.toml, so the site needs no configure-pages step.
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: mdbook@0.5.4
       - name: Build the site
         run: mdbook build
       - name: Every internal link and image resolves
@@ -59,9 +53,7 @@ jobs:
               print("\n".join(f"::error::broken link {b}" for b in bad))
               sys.exit(1)
           EOF
-      - uses: actions/configure-pages@v6
-        if: github.event_name != 'pull_request'
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request'
         with:
           path: target/mdbook
@@ -79,4 +71,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

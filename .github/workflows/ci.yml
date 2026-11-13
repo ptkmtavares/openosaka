@@ -1,35 +1,36 @@
 # Hosted-runner CI. Runs Cargo only: no content, no original game, no `tools/`, no GPU or audio device.
 # Ignored tests stay ignored (they need `OPENOSAKA_CONTENT` / `OPENOSAKA_RUNTIME`).
-# Require the `ci-ok` job in branch protection: it fails when any job below fails or is cancelled.
+# Require the `ci-ok` job in branch protection or in the merge queue: it fails when any job below fails or is cancelled.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   workflow_dispatch:
-permissions:
-  contents: read
-# A new push to the same branch or pull request makes the older run obsolete.
+# Nothing is granted by default; a job asks for what it needs.
+permissions: {}
+# A new push to a pull request makes the older run obsolete; a run on main always finishes.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: 5
-  # Rust warnings fail every job, not only Clippy.
+  # Rust warnings fail every job, not only Clippy. The compiler is pinned (rust-toolchain.toml), so a new warning can
+  # only come from a change in this repository or from a reviewed toolchain bump.
   RUSTFLAGS: -D warnings
 jobs:
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/linux-deps
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup-rust
       - name: Format (rustfmt, workspace)
         run: cargo fmt --all --check
       - name: Clippy (workspace, all targets)
@@ -38,14 +39,13 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/linux-deps
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup-rust
       - name: Tests (workspace, tier 1)
         run: cargo test --workspace --locked
       # The binary the release ships, in the profile the tests use: it must start without content.
@@ -54,60 +54,62 @@ jobs:
           cargo build -p openosaka-app --locked
           bash .github/scripts/smoke.sh "${CARGO_TARGET_DIR:-target}/debug/openosaka"
 
-  # The workspace builds with the Rust version it declares (`rust-version`), not only with stable.
+  # The workspace builds with the Rust version it declares (`rust-version`), not only with the pinned compiler.
   msrv:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/linux-deps
-      - name: Install the declared Rust version
+      - id: msrv
+        name: Read rust-version
         run: |
           msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           test -n "$msrv"
-          rustup toolchain install "$msrv" --profile minimal
-          # RUSTUP_TOOLCHAIN overrides rust-toolchain.toml (stable).
-          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+          echo "version=$msrv" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-rust
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          extra-toolchain: ${{ steps.msrv.outputs.version }}
       - name: Check (workspace, all targets)
-        run: |
-          rustc --version
-          cargo check --workspace --all-targets --locked
+        env:
+          MSRV: ${{ steps.msrv.outputs.version }}
+        run: cargo "+$MSRV" check --workspace --all-targets --locked
 
   # `missing_docs` is denied in every crate; this also catches broken intra-doc links and links to private items.
-  # `openosaka-app` is left out: the `[value]` hints in its clap help comments read as intra-doc links to rustdoc.
+  # `--lib` leaves out the `openosaka` binary: the `[value]` hints of its clap help read as intra-doc links to rustdoc.
   doc:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/linux-deps
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup-rust
       - name: Rustdoc (workspace libraries)
-        run: cargo doc --workspace --exclude openosaka-app --no-deps --locked
+        run: cargo doc --workspace --lib --no-deps --locked
 
   # `cfg(windows)` code (the wallpaper, the window shape) is compiled and tested nowhere else.
-  # The opus crate builds its bundled libopus with cmake here (no pkg-config on Windows).
   windows:
     runs-on: windows-2025
     timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      # audiopus_sys 0.2.2 builds its bundled libopus with cmake (there is no pkg-config on Windows), and its
+      # CMakeLists.txt asks for a cmake older than 3.5, which cmake 4 refuses unless told which policy level to assume.
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup-rust
       - name: Clippy (workspace, all targets)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests (workspace, tier 1)
@@ -116,6 +118,8 @@ jobs:
   features:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -160,24 +164,41 @@ jobs:
           - name: openosaka-app minus report
             args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,reference,wallpaper
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/linux-deps
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup-rust
       - name: "Clippy: ${{ matrix.name }}"
-        run: cargo clippy ${{ matrix.args }} --locked -- -D warnings
+        env:
+          ARGS: ${{ matrix.args }}
+        # The matrix values are repository-owned, but they go through the environment all the same: no `${{ }}` in a script.
+        run: cargo clippy $ARGS --locked -- -D warnings
       # The compiled-out warnings are tested only in the builds that leave their feature out.
       - name: "Compiled-out tests: ${{ matrix.name }}"
         if: matrix.test
-        run: cargo test ${{ matrix.test }} --locked
+        env:
+          TEST: ${{ matrix.test }}
+        run: cargo test $TEST --locked
+
+  # Lint the workflows themselves (injection, unpinned actions, excessive permissions).
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        with:
+          # Print the findings in the job log; uploading them needs code scanning (`security-events: write`).
+          advanced-security: false
 
   # The one job to require in branch protection.
   ci-ok:
     if: always()
-    needs: [lint, test, msrv, doc, windows, features]
+    needs: [lint, test, msrv, doc, windows, features, workflows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

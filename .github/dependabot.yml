@@ -1,6 +1,8 @@
 # Dependency updates. The commit prefixes satisfy the Conventional Commits check (commit-messages workflow).
 # Several workspace crates are pinned with `=` (cpal, rodio, wgpu, winit, rmcp, ...): Dependabot proposes those bumps
 # like any other, and the CI feature matrix, MSRV and Windows jobs decide whether they are safe.
+# `cooldown` waits a few days after a release before proposing it, so a yanked or hijacked release is usually gone before
+# it reaches a pull request; security updates ignore the cooldown.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -9,17 +11,35 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "build(deps)"
     groups:
       # Semver-compatible updates arrive as one pull request; majors stay separate for review.
       cargo-minor-patch:
         update-types: [minor, patch]
-  - package-ecosystem: github-actions
+  # rust-toolchain.toml: the pinned compiler.
+  - package-ecosystem: rust-toolchain
     directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build(toolchain)"
+  # The actions are pinned by commit SHA with their version in a comment; Dependabot updates both.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "ci(deps)"
     groups:
