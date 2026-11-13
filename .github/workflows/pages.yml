@@ -20,6 +20,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # configure-pages reads the Pages site of the repository; the token needs `pages` for that call.
+    permissions:
+      contents: read
+      pages: write
     steps:
       - uses: actions/checkout@v5
         with:
