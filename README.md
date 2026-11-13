@@ -41,7 +41,7 @@ Rendered by OpenOsaka from imported content.
 ## Requirements
 
 - Rust, stable toolchain (`rust-toolchain.toml`).
-- Linux: `libasound2-dev`, `libopus-dev`, `pkg-config` (ALSA and Opus headers for the audio feature).
+- Linux: `libasound2-dev`, `libjack-jackd2-dev`, `libopus-dev`, `pkg-config` (ALSA, JACK and Opus development files for the audio feature; JACK is only needed at build time, because its `jack.pc` is probed by `jack-sys`, the library is loaded at runtime).
 - A Vulkan or OpenGL capable GPU and driver. Select the backend with `--set display.backend=auto|vulkan|opengl` (or `openosaka config set display.backend vulkan`).
 - Your own copy of the original game, for the one-time import.
 

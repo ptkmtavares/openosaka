@@ -1,0 +1,13 @@
+# Native build dependencies of the Linux jobs, in one place.
+# ALSA and JACK: cpal (JACK is loaded at runtime, but the `jack-sys` build script still probes `jack.pc`).
+# libopus: the `opus` crate links the system library through pkg-config.
+name: Linux build dependencies
+description: Install the development packages the OpenOsaka workspace needs on Ubuntu.
+runs:
+  using: composite
+  steps:
+    - name: Install ALSA, JACK and Opus development packages
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev libopus-dev pkg-config

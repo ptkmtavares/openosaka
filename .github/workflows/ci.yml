@@ -1,0 +1,191 @@
+# Hosted-runner CI. Runs Cargo only: no content, no original game, no `tools/`, no GPU or audio device.
+# Ignored tests stay ignored (they need `OPENOSAKA_CONTENT` / `OPENOSAKA_RUNTIME`).
+# Require the `ci-ok` job in branch protection: it fails when any job below fails or is cancelled.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+# A new push to the same branch or pull request makes the older run obsolete.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 5
+  # Rust warnings fail every job, not only Clippy.
+  RUSTFLAGS: -D warnings
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-deps
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Format (rustfmt, workspace)
+        run: cargo fmt --all --check
+      - name: Clippy (workspace, all targets)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-deps
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests (workspace, tier 1)
+        run: cargo test --workspace --locked
+      # The binary the release ships, in the profile the tests use: it must start without content.
+      - name: Smoke test (openosaka without content)
+        run: |
+          cargo build -p openosaka-app --locked
+          bash .github/scripts/smoke.sh "${CARGO_TARGET_DIR:-target}/debug/openosaka"
+
+  # The workspace builds with the Rust version it declares (`rust-version`), not only with stable.
+  msrv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-deps
+      - name: Install the declared Rust version
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal
+          # RUSTUP_TOOLCHAIN overrides rust-toolchain.toml (stable).
+          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check (workspace, all targets)
+        run: |
+          rustc --version
+          cargo check --workspace --all-targets --locked
+
+  # `missing_docs` is denied in every crate; this also catches broken intra-doc links and links to private items.
+  # `openosaka-app` is left out: the `[value]` hints in its clap help comments read as intra-doc links to rustdoc.
+  doc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-deps
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Rustdoc (workspace libraries)
+        run: cargo doc --workspace --exclude openosaka-app --no-deps --locked
+
+  # `cfg(windows)` code (the wallpaper, the window shape) is compiled and tested nowhere else.
+  # The opus crate builds its bundled libopus with cmake here (no pkg-config on Windows).
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy (workspace, all targets)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests (workspace, tier 1)
+        run: cargo test --workspace --locked
+
+  features:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: openosaka-app no default features
+            args: -p openosaka-app --no-default-features
+            test: -p openosaka-app --no-default-features --test compiled_out
+          - name: openosaka-runtime no default features
+            args: -p openosaka-runtime --no-default-features
+            test: -p openosaka-runtime --no-default-features --lib
+          - name: openosaka-runtime audit
+            args: -p openosaka-runtime --features audit
+          - name: openosaka-runtime audit minus modern-physics
+            args: -p openosaka-runtime --no-default-features --features audio,modern-visuals,audit
+          - name: openosaka-scene no default features
+            args: -p openosaka-scene --no-default-features
+          - name: openosaka-wallpaper no default features
+            args: -p openosaka-wallpaper --no-default-features
+          - name: openosaka-import no default features
+            args: -p openosaka-import --no-default-features
+          - name: openosaka-app minus audio
+            args: -p openosaka-app --no-default-features --features modern,window,import,mods,reference,wallpaper,debug,report
+          - name: openosaka-app minus window
+            args: -p openosaka-app --no-default-features --features audio,modern,import,mods,wallpaper,debug,report
+          - name: openosaka-app minus import
+            args: -p openosaka-app --no-default-features --features audio,modern,window,reference,wallpaper,debug,report
+          - name: openosaka-app minus mods
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,reference,wallpaper,debug,report
+          - name: openosaka-app minus reference
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,wallpaper,debug,report
+          - name: openosaka-app minus wallpaper
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,reference,debug,report
+          - name: openosaka-app minus modern
+            args: -p openosaka-app --no-default-features --features audio,window,import,mods,reference,wallpaper,debug,report
+          - name: openosaka-app minus modern-physics
+            args: -p openosaka-app --no-default-features --features audio,modern-visuals,window,import,mods,reference,wallpaper,debug,report
+          - name: openosaka-app minus modern-visuals
+            args: -p openosaka-app --no-default-features --features audio,modern-physics,window,import,mods,reference,wallpaper,debug,report
+          # `debug` includes `report`: the row without `report` leaves `debug` out too.
+          - name: openosaka-app minus debug
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,reference,wallpaper,report
+          - name: openosaka-app minus report
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,reference,wallpaper
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-deps
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: "Clippy: ${{ matrix.name }}"
+        run: cargo clippy ${{ matrix.args }} --locked -- -D warnings
+      # The compiled-out warnings are tested only in the builds that leave their feature out.
+      - name: "Compiled-out tests: ${{ matrix.name }}"
+        if: matrix.test
+        run: cargo test ${{ matrix.test }} --locked
+
+  # The one job to require in branch protection.
+  ci-ok:
+    if: always()
+    needs: [lint, test, msrv, doc, windows, features]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
