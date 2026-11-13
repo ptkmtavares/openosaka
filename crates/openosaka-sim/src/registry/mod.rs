@@ -58,7 +58,7 @@ pub struct Entry {
 const TELEPORTING: [&str; 5] = ["doorOut00", "doorIn00", "teleporter00", "teleporter01", "teleporter02"];
 
 impl Entry {
-    /// Whether this action really teleports Osaka (see [`TELEPORTING`]).
+    /// Whether this action really teleports Osaka (see `TELEPORTING`).
     pub fn teleports(&self) -> bool {
         TELEPORTING.contains(&self.action)
     }

@@ -378,7 +378,7 @@ impl ContentStore {
         crate::texture::decode_ktx2_rgba(&bytes)
     }
 
-    /// Loads `textures/<name>` as an encoded [`TextureImage`]: dimensions and the alpha flag are known up front; the
+    /// Loads `textures/<name>` as an encoded [`TextureImage`](crate::TextureImage): dimensions and the alpha flag are known up front; the
     /// pixels are decoded on demand.
     pub fn load_texture_image(&self, name: &str) -> Result<crate::TextureImage> {
         let short = name.strip_prefix("textures/").unwrap_or(name);

@@ -53,7 +53,7 @@ pub fn validate_osaka_model(model: &ModelAsset) -> Result<()> {
 /// What the scene and the renderer assume of any model, whether it came from the base or from patches:
 ///
 /// - every submesh points at an existing material and geometry;
-/// - a material's bone palette has at most [`MAX_PALETTE_JOINTS`] slots (the shader constant block);
+/// - a material's bone palette has at most `MAX_PALETTE_JOINTS` slots (the shader constant block);
 /// - when the model carries its own skeleton (a transform with an inverse bind matrix) every palette bone is a
 ///   joint of it. A model without one is a garment: its bones are `external_bone` placeholders that bind OSAKA's
 ///   skeleton, so they cannot be checked here;

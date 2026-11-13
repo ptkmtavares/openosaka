@@ -132,7 +132,7 @@ pub fn open(
 
 /// Installs a native image (for example the image `openosaka import --save` writes for a legacy `tsu_han.dat`) as the
 /// primary save of the profile under `save_dir`, through the normal validated, atomic publication (one backup
-/// generation). The image must pass the complete native validation ([`validate_image`]); a profile that already
+/// generation). The image must pass the complete native validation (`validate_image`); a profile that already
 /// has a native save is refused and left unchanged.
 pub fn install_profile_image(save_dir: &Path, image: &[u8]) -> Result<(), String> {
     let setup = SceneSetup::source();

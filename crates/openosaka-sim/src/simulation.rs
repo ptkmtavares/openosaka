@@ -487,7 +487,7 @@ impl<'a> Simulation<'a> {
         std::array::from_fn(|index| INDICES[index].is_some_and(|slot| self.items.worn[slot]))
     }
 
-    /// One `00459880` callback: the update ([`Self::update`]), then the draw passes' Sound visit of the
+    /// One `00459880` callback: the update (`Self::update`), then the draw passes' Sound visit of the
     /// same callback, which also runs for a frozen update (`00459958 je 00459b34` reaches `00459b45`).
     ///
     /// # Errors

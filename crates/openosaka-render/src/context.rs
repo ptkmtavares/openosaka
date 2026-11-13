@@ -198,7 +198,7 @@ impl GpuContext {
         Ok(Attempt { context, surface, setup })
     }
 
-    /// A context with no window or surface, for rendering to memory ([`Presenter::offscreen`]): the first
+    /// A context with no window or surface, for rendering to memory (`Presenter::offscreen`): the first
     /// of Vulkan then OpenGL (or the one `selection` names) whose adapter exists, falling back to a software
     /// adapter when no hardware one does. `size` is the canvas and the image size.
     pub fn headless(

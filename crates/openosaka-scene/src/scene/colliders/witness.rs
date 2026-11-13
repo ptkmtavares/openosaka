@@ -10,7 +10,7 @@ use openosaka_core::math::{Mat4, Vec3};
 use super::{ColliderWorld, ResolvedSceneQueue, SceneAssets, held_by_pins};
 use crate::{SceneError, pose::PoseState};
 
-/// One body capsule of the collider world, in the pose of the last [`BodyWitness::observe`].
+/// One body capsule of the collider world, in the pose of the last `BodyWitness::observe`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapsuleView {
     /// The names of its two bones, `from->to` (the descriptor's order).

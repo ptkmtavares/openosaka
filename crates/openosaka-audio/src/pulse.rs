@@ -76,7 +76,7 @@ fn resolve() -> (Option<String>, Option<String>) {
     (server, cookie)
 }
 
-/// Exports what [`resolve`] finds so cpal's PulseAudio host connects where `pactl` does.
+/// Exports what `resolve` finds so cpal's PulseAudio host connects where `pactl` does.
 ///
 /// # Safety
 /// Mutates the process environment: call before any other thread exists (first thing in `main`).

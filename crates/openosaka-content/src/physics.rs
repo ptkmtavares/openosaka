@@ -2,8 +2,8 @@
 //! capsules, which meshes are room volumes, which mesh is the body skin, how thick the hair strands are and how a garment
 //! behaves. They are data instead of names in the physics code.
 //!
-//! The base game's data is an embedded document ([`base`]) keyed by model name; a model that carries its own [`PhysicsDef`]
-//! replaces the entry of its name wholesale ([`effective`]). [`PhysicsDef::parse`] reads the JSON schema of the design
+//! The base game's data is an embedded document (`base`) keyed by model name; a model that carries its own `PhysicsDef`
+//! replaces the entry of its name wholesale (`effective`). `PhysicsDef::parse` reads the JSON schema of the design
 //! (`extras.openosaka.physics`, documented in `docs/Secondary-Physics.md`) with every number range-checked and every unknown key refused.
 //!
 //! Lengths are in world units, the units the constants below were measured in.

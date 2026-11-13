@@ -257,7 +257,7 @@ impl Audio {
     }
 
     /// Source `PlayMusic`: plays ED_MIX_MASTER once. A decode started by [`Audio::load_music`] that is still running
-    /// is joined first (the one place the caller waits for it; a wait over [`MUSIC_WAIT_REPORT`] is printed to
+    /// is joined first (the one place the caller waits for it; a wait over `MUSIC_WAIT_REPORT` is printed to
     /// stderr). False when disabled or when no music was loaded.
     pub fn play_music(&mut self) -> bool {
         self.take_decoded_music();
