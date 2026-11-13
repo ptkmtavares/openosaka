@@ -1,0 +1,644 @@
+//! The transition layer: what the actor and her props show, derived from the authoritative pose the simulation poses.
+//!
+//! The simulation moves the actor from one action to the next with pose pops of its own (a clip starting on another
+//! pose, a walk handing its root to the instance, a relocation). This module owns the whole policy for what is
+//! presented at such a boundary, behind one interface:
+//!
+//! * [`Transition::present`]: the authoritative pose and instance of one update and what happened to them
+//!   ([`Step`]: a controller boundary, a reset, a gate change, `dt`, whether smoothing is on) in; the presented instance and
+//!   the [`BodyEvent`] out (`Glide` while the layer carries the body to the authoritative pose, `Authoritative` when what is
+//!   presented is that pose: the dress reads nothing else of the difference), the presented bones through
+//!   [`Transition::samples`] and [`Transition::pose`]. Smoothing off (or the `modern-visuals` feature off, which compiles
+//!   [`super::identity`] instead of this module) shows the authoritative pose bit for bit, always `Authoritative`.
+//! * [`Transition::present_prop`], [`Transition::begin_props`] and [`Transition::reparented`]: the same for the props
+//!   (a held item moving to or from a hand resets rather than blends).
+//! * [`Transition::request_cut`] and [`Transition::cut_at`]: a forced action cuts instead of blending from the
+//!   interrupted pose.
+//!
+//! What stays behind it: the inertialized node ([`visual::VisualNode`]), the world-frame blend of the legs
+//! ([`visual::WorldFrames`]), koshi's and osakaRoot's translation in world space ([`KoshiBasis`], [`KoshiShift`]) and
+//! the boundary detection ([`PoseBoundary`]). Everything is allocated at construction; a step is O(bones) over slices.
+//! Its input is never changed and nothing it computes reaches the simulation: the camera candidate and the saved
+//! camera read the authoritative pose.
+
+use std::error::Error;
+
+use openosaka_scene::scene::PoseWrite;
+use openosaka_scene::secondary::BodyEvent;
+use openosaka_sim::{actor::ActorState, actor::ChainPose, registry::ENTRIES, simulation::Simulation};
+
+use super::HEADING;
+use super::presentation::Presented;
+use super::visual;
+
+/// What happened to the actor's pose in one update, and how to present it.
+pub(super) struct Step {
+    /// The controller's current/pending action, blend state or walk target changed ([`PoseBoundary`]).
+    pub(super) boundary: bool,
+    /// The presentation restarts from the authoritative pose (clothing change, forced cut).
+    pub(super) reset_pose: bool,
+    /// The room gate changed.
+    pub(super) gate_changed: bool,
+    /// A real teleport (a door or teleporter action) is current or pending before or after this update's controller step: a
+    /// relocation of the body in it is a cut for every bone ([`Transition::relocated`]); one outside it blends.
+    pub(super) teleport: bool,
+    /// The update's duration, milliseconds.
+    pub(super) dt: f32,
+    /// Smoothing on; off presents the authoritative pose untouched.
+    pub(super) smooth: bool,
+}
+
+/// What the controller exposes of a pose boundary: a change of any field between two updates is a boundary event.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct PoseBoundary {
+    pub(super) current: Option<usize>,
+    pub(super) pending: Option<usize>,
+    pub(super) state: u8,
+    pub(super) blending: bool,
+    pub(super) walk: Option<([f32; 3], bool)>,
+}
+
+impl PoseBoundary {
+    pub(super) fn read(sim: &Simulation<'_>) -> Self {
+        let controller = sim.controller();
+        Self {
+            current: controller.current(),
+            pending: controller.pending(),
+            state: controller.state(),
+            blending: controller.blending(),
+            walk: controller
+                .current()
+                .and_then(|index| sim.objects().walk_motion(index))
+                .map(|motion| (motion.target, motion.stopped)),
+        }
+    }
+
+    /// The current or pending action is one that really teleports Osaka (a door or teleporter clip, see
+    /// [`openosaka_sim::registry::Entry::teleports`]).
+    pub(super) fn teleports(&self) -> bool {
+        [self.current, self.pending].into_iter().flatten().any(|index| ENTRIES[index].teleports())
+    }
+}
+
+/// World-space handling of koshi's translation. koshi sits under osakaRoot under the gameplay instance; at a
+/// walk arrival or door handoff the source moves the instance and counter-moves koshi's local translation in the
+/// same update, so the source composite (world position) is continuous while each local is not. The blend therefore
+/// runs on the SOURCE world position (`local * source parent chain`, source instance), and the presented local is
+/// recovered through the PRESENTED parent chain and instance (`world * presented parent^-1`), so the composite the
+/// renderer builds is that blended world position even while the instance heading itself is blending.
+/// Operation order matches `AutonomousScene` FK.
+pub(super) struct KoshiBasis {
+    source: openosaka_core::math::Mat4,
+    presented: openosaka_core::math::Mat4,
+    presented_inverse: openosaka_core::math::Mat4,
+}
+
+impl KoshiBasis {
+    /// `root` is osakaRoot's pose index. `presented(node)` gives an ancestor's presented scalars; the source ones are
+    /// the sim's own.
+    pub(super) fn new(
+        pose: &openosaka_sim::actor::ChainPose<'_>,
+        (koshi, root): (usize, usize),
+        presented: impl Fn(usize) -> [f32; 9],
+        presented_instance: &[f32; 9],
+        source_instance: &[f32; 9],
+    ) -> Result<Self, Box<dyn Error>> {
+        use openosaka_core::math::{inverse, local_matrix, multiply};
+        let chain = |scalars_of: &dyn Fn(usize) -> [f32; 9],
+                     instance: &[f32; 9]|
+         -> Result<openosaka_core::math::Mat4, Box<dyn Error>> {
+            let ancestor = |index: usize| {
+                let mut scalars = scalars_of(index);
+                if index == root {
+                    scalars[6..9].copy_from_slice(&openosaka_core::OSAKA_ROOT_SCALE);
+                }
+                local_matrix(&scalars)
+            };
+            let first = pose.parent(koshi).ok_or("OSAKA/koshi has no parent")?;
+            let mut parent = ancestor(first);
+            let mut node = pose.parent(first);
+            while let Some(index) = node {
+                parent = multiply(&parent, &ancestor(index));
+                node = pose.parent(index);
+            }
+            // The gameplay instance translation is applied by the renderer unblended; keeping it out of the blended frame
+            // stops the residual from absorbing its velocity (a stop would otherwise glide on as koshi world velocity).
+            let mut instance = *instance;
+            instance[..3].fill(0.0);
+            Ok(multiply(&parent, &local_matrix(&instance)))
+        };
+        let source = chain(&|node| *pose.osaka()[node].scalars(), source_instance)?;
+        let presented = chain(&presented, presented_instance)?;
+        Ok(Self { source, presented, presented_inverse: inverse(&presented)? })
+    }
+
+    /// The basis of osakaRoot itself: only the instance (without its translation) above it.
+    pub(super) fn root(presented_instance: &[f32; 9], source_instance: &[f32; 9]) -> Result<Self, Box<dyn Error>> {
+        use openosaka_core::math::{inverse, local_matrix};
+        let matrix = |instance: &[f32; 9]| {
+            let mut instance = *instance;
+            instance[..3].fill(0.0);
+            local_matrix(&instance)
+        };
+        let presented = matrix(presented_instance);
+        Ok(Self { source: matrix(source_instance), presented, presented_inverse: inverse(&presented)? })
+    }
+
+    pub(super) fn to_world(&self, local: &[f32; 3]) -> [f32; 3] {
+        openosaka_core::math::transform_position(*local, &self.source)
+    }
+
+    /// The blended channel is the source world position (without the instance translation) plus `shift.offset`.
+    fn enter(
+        &self,
+        shift: &mut KoshiShift,
+        instance: &[f32; 9],
+        target: &[f32; 9],
+        event: visual::VisualEvent,
+    ) -> [f32; 9] {
+        let position = self.to_world(&[target[0], target[1], target[2]]);
+        shift.advance(&position, &[instance[0], instance[1], instance[2]], event);
+        let mut world = *target;
+        for axis in 0..3 {
+            world[axis] = position[axis] + shift.offset[axis];
+        }
+        world
+    }
+
+    /// The presented local translation from the blended channel `sample` (entered as `world` for `target`).
+    fn leave(&self, shift: &KoshiShift, target: &[f32; 9], world: &[f32; 9], sample: &mut visual::VisualSample) {
+        // Presented and source parents identical and no residual: the source words stay bit-exact.
+        if self.source == self.presented && sample.scalars[..3] == world[..3] {
+            sample.scalars[..3].copy_from_slice(&target[..3]);
+        } else {
+            let unshifted = [0, 1, 2].map(|axis| sample.scalars[axis] - shift.offset[axis]);
+            let local = openosaka_core::math::transform_position(unshifted, &self.presented_inverse);
+            sample.scalars[..3].copy_from_slice(&local);
+        }
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
+    fn update(
+        &self,
+        shift: &mut KoshiShift,
+        instance: &[f32; 9],
+        state: &mut visual::VisualNode,
+        target: &[f32; 9],
+        written: bool,
+        event: visual::VisualEvent,
+        dt: f32,
+    ) -> visual::VisualSample {
+        let world = self.enter(shift, instance, target, event);
+        let mut sample = state.update(&world, written, event, dt);
+        self.leave(shift, target, &world, &mut sample);
+        sample
+    }
+}
+
+/// The gameplay instance translation passes through unblended and is kept out of koshi's blended frame, so a stop
+/// of the instance does not leave its velocity in the residual. A handoff is the exception: the source moves the
+/// instance by D and counter-moves koshi's world position by -D in the same update, leaving the composite continuous,
+/// so the extra instance step is added to the blended channel and the counter-move is followed, not blended away.
+/// Only the change of the steps counts: a walk that counter-moves koshi every update is steady motion, not a handoff.
+pub(super) struct KoshiShift {
+    pub(super) offset: [f32; 3],
+    /// Last source koshi world position and instance translation, and the steps that led to them.
+    pub(super) last: ([f32; 3], [f32; 3]),
+    pub(super) steps: ([f32; 3], [f32; 3]),
+}
+
+/// A change of koshi's source world step at a boundary counts as a handoff counter-move when it exceeds this many
+/// units and the change of the instance step cancels at least half of it.
+const HANDOFF_MIN: f32 = 0.5;
+
+/// Fraction of koshi's step change that may remain after adding the instance's step change for it to count as a
+/// handoff counter-move: the instance step change must cancel at least `1 - HANDOFF_RESIDUAL` of it.
+const HANDOFF_RESIDUAL: f32 = 0.5;
+
+/// A boundary where the gameplay instance itself moves by more than this many units in one update, with koshi's world
+/// position popping as much, is a relocation of the body, not an animation pop to blend.
+const TELEPORT_MIN: f32 = 20.0;
+
+/// An update where the gameplay instance moves by more than this many units beyond its steady step is a relocation of the
+/// body of room size. For a real teleport (a door or teleporter action, [`Step::teleport`]) the presentation cuts for every
+/// bone, prop and the instance, so nothing is glided or lagged across it and the presented pose is the authoritative one;
+/// any other relocation (the bed, a chair) blends. MEASURED (`transition_audit`, 200 natural seeds and the forced matrix,
+/// smoothing on): the instance steps of walk arrivals and handoffs stay between 20 and 125 units (a single one in 100-125),
+/// and every door, bed, chair and teleporter relocation is 175 or more; the forced matrix has 56 transitions between 125
+/// and 175.
+pub(super) const RELOCATION_MIN: f32 = 150.0;
+
+/// A koshi pop this large with the instance in place is no pose of any action: the clip itself puts the body out of the room
+/// (the teleporter clip leaves for the sky at about (2000, 2070, 70) and `doorIn00` brings it back: a 2993 unit pop; gliding it
+/// flew the body across the screen for more than 20 updates). MEASURED (`transition_audit`, smoothing on): over the 30968 forced
+/// pairs the largest koshi pop with the instance in place is 770 units (a clip authored away from where the unmoved instance
+/// stands) and over the natural and builder runs 27 units, so a pose pop inside the room stays a blend; this is 1.3 times that
+/// largest one. Only a real teleport is tested for it.
+pub(super) const OFF_STAGE_MIN: f32 = 1000.0;
+
+impl KoshiShift {
+    pub(super) fn new(position: [f32; 3], instance: [f32; 3]) -> Self {
+        Self { offset: [0.0; 3], last: (position, instance), steps: ([0.0; 3], [0.0; 3]) }
+    }
+
+    #[expect(clippy::needless_range_loop, reason = "index loop over parallel fixed-size arrays")]
+    pub(super) fn advance(&mut self, position: &[f32; 3], instance: &[f32; 3], event: visual::VisualEvent) {
+        let norm = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let step = [0, 1, 2].map(|axis| position[axis] - self.last.0[axis]);
+        let moved = [0, 1, 2].map(|axis| instance[axis] - self.last.1[axis]);
+        let jump = [0, 1, 2].map(|axis| step[axis] - self.steps.0[axis]);
+        let extra = [0, 1, 2].map(|axis| moved[axis] - self.steps.1[axis]);
+        // The steps are the steady motion the next boundary differences against. A one-shot step (a handoff counter-move,
+        // a teleport) is not steady: remembering it would make the next boundary see its negative as a second handoff.
+        let steady = match event {
+            visual::VisualEvent::Reset => {
+                self.offset = [0.0; 3];
+                ([0.0; 3], [0.0; 3])
+            }
+            visual::VisualEvent::Boundary
+                if norm(jump) > HANDOFF_MIN
+                    && norm([0, 1, 2].map(|axis| jump[axis] + extra[axis])) < HANDOFF_RESIDUAL * norm(jump) =>
+            {
+                for axis in 0..3 {
+                    self.offset[axis] += extra[axis];
+                }
+                self.steps
+            }
+            // The same exchange between the instance and koshi's world step inside a running blend (the instance stops or
+            // speeds up while the counter-move stops or grows with it, e.g. a scripted approach ending): the blended channel
+            // must not read the stop as a velocity change of its own, or its inertial velocity glides on against the
+            // instance that has stopped. The new steps are steady from here on.
+            visual::VisualEvent::Continue
+                if norm(jump) > HANDOFF_MIN
+                    && norm([0, 1, 2].map(|axis| jump[axis] + extra[axis])) < HANDOFF_RESIDUAL * norm(jump) =>
+            {
+                for axis in 0..3 {
+                    self.offset[axis] += extra[axis];
+                }
+                (step, moved)
+            }
+            // The source puts the body in another place (e.g. into the bath): blending the koshi pop would slide the
+            // character across the room, so its channel follows the relocation at once. A big pose pop without the
+            // instance relocating (lying down, ...) is still blended. A real teleport never gets here: it is a Reset event
+            // for every bone ([`Transition::present`]).
+            visual::VisualEvent::Boundary if norm(jump) > TELEPORT_MIN && norm(extra) > TELEPORT_MIN => {
+                for axis in 0..3 {
+                    self.offset[axis] -= jump[axis];
+                }
+                self.steps
+            }
+            _ => (step, moved),
+        };
+        self.last = (*position, *instance);
+        self.steps = steady;
+    }
+
+    /// The gameplay instance moved by more than [`RELOCATION_MIN`] beyond its steady step this update, whether koshi's pop
+    /// cancels it (a door) or adds to it. Changes no state.
+    pub(super) fn instance_leaps(&self, instance: &[f32; 3]) -> bool {
+        let extra = [0, 1, 2].map(|axis| instance[axis] - self.last.1[axis] - self.steps.1[axis]);
+        extra[0] * extra[0] + extra[1] * extra[1] + extra[2] * extra[2] > RELOCATION_MIN * RELOCATION_MIN
+    }
+
+    /// Koshi's source world position pops by more than [`OFF_STAGE_MIN`] beyond its steady step this update: the clip puts the
+    /// body out of the room. Changes no state.
+    pub(super) fn leaves_the_room(&self, position: &[f32; 3]) -> bool {
+        let jump = [0, 1, 2].map(|axis| position[axis] - self.last.0[axis] - self.steps.0[axis]);
+        jump[0] * jump[0] + jump[1] * jump[1] + jump[2] * jump[2] > OFF_STAGE_MIN * OFF_STAGE_MIN
+    }
+}
+
+/// Whether two sets of the nine TRS words differ in any bit (a presented bone that has caught up with the authoritative one
+/// is bit-exact, not merely close).
+fn words_differ(a: &[f32; 9], b: &[f32; 9]) -> bool {
+    a.iter().zip(b).any(|(x, y)| x.to_bits() != y.to_bits())
+}
+
+/// The presented pose of the actor and her props, and the memory the blends need between updates.
+pub(super) struct Transition {
+    /// World orientations of the presented and source poses, and the nodes (the legs) blended in them.
+    frames: visual::WorldFrames,
+    leg: Vec<bool>,
+    koshi_shift: KoshiShift,
+    root_shift: KoshiShift,
+    actors: Vec<visual::VisualNode>,
+    props: Vec<visual::VisualNode>,
+    instance: visual::VisualNode,
+    /// Pose indices of koshi and osakaRoot, the nodes behind the camera candidate.
+    camera_nodes: (usize, usize),
+    /// Presented bones of this update, reused to avoid allocation.
+    samples: Vec<visual::VisualSample>,
+    gates: Vec<u32>,
+    /// Props whose parent changed this update: they reset instead of blending.
+    prop_reset: Vec<bool>,
+    /// Constructor placement is not a motion sample; history starts at the first evaluated source pose.
+    initialized: bool,
+    /// The event of the update being presented.
+    event: visual::VisualEvent,
+    /// Updates left in which the next controller boundary is a cut (see [`Self::request_cut`]).
+    cut_updates: u8,
+    /// A real teleport's action ended and the controller has not started another one yet ([`Self::teleport_step`]).
+    teleport_gap: bool,
+}
+
+impl Transition {
+    /// The layer for the pose `sim` starts from. With `smooth` the pose must be evaluable in index order (every parent
+    /// before its child, koshi's ancestors before koshi), which the original path never relies on.
+    pub(super) fn new(sim: &Simulation<'_>, smooth: bool) -> Result<Self, Box<dyn Error>> {
+        let actor = sim.actor();
+        let pose = &actor.pose;
+        let camera_nodes = (
+            pose.index_of("koshi").ok_or("OSAKA/koshi missing from the source pose")?,
+            pose.index_of("osakaRoot").ok_or("OSAKA/osakaRoot missing from the source pose")?,
+        );
+        // Presented ancestors are evaluated before koshi in index order, which the smoother relies on (the Original path never does).
+        let mut ancestor = pose.parent(camera_nodes.0);
+        while let Some(index) = ancestor {
+            if smooth && index >= camera_nodes.0 {
+                return Err("OSAKA/koshi has an ancestor that is not evaluated before it".into());
+            }
+            ancestor = pose.parent(index);
+        }
+        // The koshi node blends its translation in world space (see `KoshiBasis`), so it is seeded the same way.
+        let bones = pose.osaka().len();
+        let basis =
+            KoshiBasis::new(pose, camera_nodes, |node| *pose.osaka()[node].scalars(), &actor.instance, &actor.instance)
+                .or_else(
+                    |error| if smooth { Err(error) } else { KoshiBasis::root(&actor.instance, &actor.instance) },
+                )?;
+        let actors: Vec<_> = pose
+            .osaka()
+            .iter()
+            .enumerate()
+            .map(|(index, bone)| {
+                let mut target = *bone.scalars();
+                if index == camera_nodes.0 {
+                    let world_position = basis.to_world(&[target[0], target[1], target[2]]);
+                    target[..3].copy_from_slice(&world_position);
+                }
+                if index == camera_nodes.1 {
+                    visual::VisualNode::heading_root(target)
+                } else {
+                    visual::VisualNode::new(target)
+                }
+            })
+            .collect();
+        let props: Vec<_> = pose.props().map(|(prop, _, _)| visual::VisualNode::new(*prop.scalars())).collect();
+        let gates = pose.osaka().iter().map(|bone| bone.render_gate().to_bits()).collect();
+        let prop_reset = vec![false; props.len()];
+        // World-frame composition needs every parent evaluated before its children (index order); the legs are the
+        // subtrees of legL1/legR1.
+        let mut leg = vec![false; bones];
+        for index in 0..bones {
+            let parent = pose.parent(index);
+            if smooth && parent.is_some_and(|parent| parent >= index) {
+                return Err("OSAKA pose has a parent that is not evaluated before its child".into());
+            }
+            leg[index] =
+                matches!(pose.osaka()[index].name(), "legL1" | "legR1") || parent.is_some_and(|parent| leg[parent]);
+        }
+        let instance_translation = [actor.instance[0], actor.instance[1], actor.instance[2]];
+        let translation = |node: usize| {
+            let s = pose.osaka()[node].scalars();
+            [s[0], s[1], s[2]]
+        };
+        let koshi_shift = KoshiShift::new(basis.to_world(&translation(camera_nodes.0)), instance_translation);
+        let root_shift = KoshiShift::new(
+            KoshiBasis::root(&actor.instance, &actor.instance)?.to_world(&translation(camera_nodes.1)),
+            instance_translation,
+        );
+        let frames = visual::WorldFrames::new(
+            pose.osaka()
+                .iter()
+                .map(|bone| {
+                    let s = bone.scalars();
+                    [s[3], s[4], s[5]]
+                })
+                .collect(),
+        );
+        Ok(Self {
+            frames,
+            leg,
+            koshi_shift,
+            root_shift,
+            actors,
+            props,
+            instance: visual::VisualNode::instance(actor.instance),
+            camera_nodes,
+            samples: Vec::with_capacity(bones),
+            gates,
+            prop_reset,
+            initialized: false,
+            event: visual::VisualEvent::Reset,
+            cut_updates: 0,
+            teleport_gap: false,
+        })
+    }
+
+    /// Whether this update is part of a real teleport: a door or teleporter action is current or pending around the controller
+    /// step (`before` and `after`), or one ended in the update before and no action has started since (the controller idles
+    /// for an update between `doorIn00` and the next action, and the instance leaps in the first update of that next action).
+    pub(super) fn teleport_step(&mut self, before: &PoseBoundary, after: &PoseBoundary) -> bool {
+        let teleport = before.teleports() || after.teleports() || self.teleport_gap;
+        self.teleport_gap = teleport && after.current.is_none();
+        teleport
+    }
+
+    /// The next `updates` controller boundaries may be cut: a forced action lands within an update or two of its
+    /// command, and the presentation then does not blend the interrupted pose into it.
+    pub(super) fn request_cut(&mut self, updates: u8) {
+        self.cut_updates = updates;
+    }
+
+    /// Whether this update's `boundary` is the forced cut that [`Self::request_cut`] asked for (it is then spent).
+    pub(super) fn cut_at(&mut self, boundary: bool) -> bool {
+        self.cut_updates > 0 && {
+            self.cut_updates -= 1;
+            boundary
+        }
+    }
+
+    /// Starts an update's reparenting: no prop is reset yet.
+    pub(super) fn begin_props(&mut self) {
+        self.prop_reset.fill(false);
+    }
+
+    /// A wrapper moved `child` to another parent this update: the props below it (itself included) reset.
+    pub(super) fn reparented(&mut self, pose: &ChainPose<'_>, child: &str) {
+        let Some(root) = pose.index_of(child) else { return };
+        let offset = pose.osaka().len();
+        for (slot, reset) in self.prop_reset.iter_mut().enumerate() {
+            let mut node = Some(offset + slot);
+            while let Some(index) = node {
+                if index == root {
+                    *reset = true;
+                    break;
+                }
+                node = pose.parent(index);
+            }
+        }
+    }
+
+    /// The body of a real teleport is somewhere else this update: the gameplay instance leaps room size, or (at a controller
+    /// boundary) the clip puts koshi out of the room with the instance in place (the teleporter). Changes no state.
+    fn relocated(&self, actor: &ActorState<'_>, boundary: bool) -> Result<bool, Box<dyn Error>> {
+        let instance = [actor.instance[0], actor.instance[1], actor.instance[2]];
+        if self.koshi_shift.instance_leaps(&instance) {
+            return Ok(true);
+        }
+        if !boundary {
+            return Ok(false);
+        }
+        // The source chain alone gives koshi's position; the presented side of the basis is not read.
+        let basis = KoshiBasis::new(
+            &actor.pose,
+            self.camera_nodes,
+            |node| *actor.pose.osaka()[node].scalars(),
+            &actor.instance,
+            &actor.instance,
+        )?;
+        let koshi = actor.pose.osaka()[self.camera_nodes.0].scalars();
+        Ok(self.koshi_shift.leaves_the_room(&basis.to_world(&[koshi[0], koshi[1], koshi[2]])))
+    }
+
+    /// Presents the actor's pose of one update: fills [`Self::samples`] and returns the presented instance with the body
+    /// event ([`BodyEvent`]): `Glide` when the layer is carrying the body from where it was to the authoritative pose (smoothing
+    /// on, the update is no reset of the layer, and the presented instance or some presented bone differs from the
+    /// authoritative one), `Authoritative` when what is presented is the authoritative pose bit for bit (smoothing off, a reset
+    /// or cut, or a glide that has caught up).
+    pub(super) fn present(&mut self, actor: &ActorState<'_>, step: &Step) -> Result<Presented, Box<dyn Error>> {
+        let relocated = step.smooth
+            && self.initialized
+            && !step.reset_pose
+            && !step.gate_changed
+            && step.teleport
+            && self.relocated(actor, step.boundary)?;
+        // A real teleport that relocates the body is a cut for every bone, prop and the instance: nothing is glided or lagged
+        // across it. Any other relocation (the bed, a chair, ...) blends as before.
+        let event = if !self.initialized || step.reset_pose || step.gate_changed || relocated {
+            visual::VisualEvent::Reset
+        } else if step.boundary {
+            visual::VisualEvent::Boundary
+        } else {
+            visual::VisualEvent::Continue
+        };
+        self.event = event;
+        self.initialized = true;
+        let (dt, modern) = (step.dt, step.smooth);
+        let instance =
+            if modern { self.instance.update(&actor.instance, true, event, dt).scalars } else { actor.instance };
+        let mut differs = modern && words_differ(&instance, &actor.instance);
+        let (koshi, heading_root) = self.camera_nodes;
+        self.samples.clear();
+        if modern {
+            self.frames.begin(&actor.instance, &instance);
+        }
+        for (index, ((transform, &written), (state, previous_gate))) in actor
+            .pose
+            .osaka()
+            .iter()
+            .zip(actor.pose.written())
+            .zip(self.actors.iter_mut().zip(self.gates.iter_mut()))
+            .enumerate()
+        {
+            let gate = transform.render_gate().to_bits();
+            let node_event = if gate != *previous_gate { visual::VisualEvent::Reset } else { event };
+            *previous_gate = gate;
+            let parent = actor.pose.parent(index);
+            let sample = if !modern {
+                visual::VisualSample { scalars: *transform.scalars(), written }
+            } else if self.leg[index] {
+                // The legs blend as world orientations so a planted foot stays planted (see `WorldFrames`).
+                self.frames.update(state, index, parent, transform.scalars(), written, node_event, dt)
+            } else {
+                let sample = if index == koshi {
+                    // koshi's translation moves with its presented parents and instance: its residual lives in world space.
+                    let samples = &self.samples;
+                    let basis = KoshiBasis::new(
+                        &actor.pose,
+                        self.camera_nodes,
+                        |node| samples[node].scalars,
+                        &instance,
+                        &actor.instance,
+                    )?;
+                    basis.update(
+                        &mut self.koshi_shift,
+                        &actor.instance,
+                        state,
+                        transform.scalars(),
+                        written,
+                        node_event,
+                        dt,
+                    )
+                } else if index == heading_root {
+                    // osakaRoot's yaw blends as the composite heading with the gameplay instance (see the helper),
+                    // and its translation like koshi's: the source counter-moves it against the instance at a handoff.
+                    let basis = KoshiBasis::root(&instance, &actor.instance)?;
+                    let world = basis.enter(&mut self.root_shift, &actor.instance, transform.scalars(), node_event);
+                    let mut sample = state.update_under_heading(
+                        &world,
+                        written,
+                        node_event,
+                        dt,
+                        actor.instance[HEADING],
+                        instance[HEADING],
+                    );
+                    basis.leave(&self.root_shift, transform.scalars(), &world, &mut sample);
+                    sample
+                } else {
+                    state.update(transform.scalars(), written, node_event, dt)
+                };
+                self.frames.record(index, parent, transform.scalars(), &sample.scalars, dt);
+                sample
+            };
+            differs |= modern && words_differ(&sample.scalars, transform.scalars());
+            self.samples.push(sample);
+        }
+        let body =
+            if differs && event != visual::VisualEvent::Reset { BodyEvent::Glide } else { BodyEvent::Authoritative };
+        Ok(Presented { instance, body })
+    }
+
+    /// The presented bones of the last [`Self::present`] as the scene installs them: the presented words and publication mask,
+    /// the authoritative gate and type-14 value of each.
+    pub(super) fn pose<'a>(&'a self, actor: &'a ActorState<'_>) -> impl ExactSizeIterator<Item = PoseWrite> + 'a {
+        actor.pose.osaka().iter().zip(&self.samples).map(|(transform, sample)| PoseWrite {
+            scalars: sample.scalars,
+            gate: transform.render_gate(),
+            type14: transform.type14(),
+            written: sample.written,
+        })
+    }
+
+    /// The presented bones of the last [`Self::present`], in pose order.
+    pub(super) fn samples(&self) -> &[visual::VisualSample] {
+        &self.samples
+    }
+
+    /// The presented instance of the last [`Self::present`] with smoothing on (the authoritative one otherwise).
+    pub(super) fn presented_instance(&self) -> [f32; 9] {
+        self.instance.presented
+    }
+
+    /// Whether no world-frame blend ever ran (smoothing off must leave them alone).
+    #[cfg(test)]
+    pub(super) fn frames_untouched(&self) -> bool {
+        self.frames.is_untouched()
+    }
+
+    /// Presents prop `slot` of the last [`Self::present`]'s update: a prop whose gate or parent changed resets.
+    pub(super) fn present_prop(
+        &mut self,
+        slot: usize,
+        scalars: &[f32; 9],
+        written: bool,
+        gate_written: bool,
+        step: &Step,
+    ) -> visual::VisualSample {
+        if !step.smooth {
+            return visual::VisualSample { scalars: *scalars, written };
+        }
+        let event = if gate_written || self.prop_reset[slot] { visual::VisualEvent::Reset } else { self.event };
+        self.props[slot].update(scalars, written, event, step.dt)
+    }
+}

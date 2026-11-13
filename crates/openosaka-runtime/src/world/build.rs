@@ -1,0 +1,555 @@
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use openosaka_content::{ContentStore, ModelAsset};
+use openosaka_core::save::ProgressView;
+use openosaka_scene::scene::{
+    AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AutonomousScene, ENDING_MODELS, MENU_MODELS, SHOP_MODELS,
+    SceneAssets, SceneSetup, ShopClips,
+};
+use openosaka_sim::{
+    scheduler::INTERVAL_MS,
+    shop::ShopRoots,
+    simulation::{Simulation, Start},
+    world::WorldClock,
+};
+
+use super::autonomous::Autonomous;
+use super::canvas::{projection, window_size_for};
+use super::input::CameraPointer;
+use super::passes::random_seed;
+use super::presentation::{LampTransition, Transition};
+use super::profile;
+use crate::journal::{self, Journal, JournalSpec, ModEntry};
+use crate::persistence::ProfileStore;
+#[cfg(feature = "audio")]
+use openosaka_config::DEFAULT_AUDIO;
+use openosaka_config::{
+    DEFAULT_CAMERA_AUTO, DEFAULT_FIX_POSITION, DEFAULT_HIRAHIRA, DEFAULT_TOPMOST, DEFAULT_WINDOW_CONFIG, Pacing,
+    Persistence, VisualOptions,
+};
+
+/// Source data a world is built from. Owns the profile store, which moves once into the owner thread's
+/// [`Autonomous`] (the lock handle is never cloned).
+pub struct WorldInput<'s> {
+    /// The imported content every asset of the world comes from.
+    pub content: &'s ContentStore,
+    /// The `OSAKA` actor model the simulation animates.
+    pub hgm: &'s ModelAsset,
+    /// Prop models whose transforms the actor's animation groups drive (`conga`, `chair`, `doorLocator`, ...).
+    pub props: &'s [&'s ModelAsset],
+    /// Initial progression: the decoded native primary or the parsed legacy save, alive for `with_world`.
+    pub progress: ProgressView<'s>,
+    /// The session-long writer lock and last-good image; `None` is stateless.
+    pub store: Option<ProfileStore>,
+    /// Resolved models and textures of the autonomous, shop and ending scenes.
+    pub assets: &'s SceneAssets,
+    /// Scene constants of the source plus the camera mode and aspect of the current settings.
+    pub setup: &'s SceneSetup,
+    /// The TV shop's animation clips.
+    pub shop: &'s ShopClips,
+    /// Simulation start: seed, game clock, `HirahiraMode` and the provider flag.
+    pub start: Start,
+    /// Camera input (window events and the pass thread's update reads).
+    pub pointer: &'s CameraPointer,
+    /// Scripted clicks `(simulation update, window x, window y)`, sorted by update (`--click`).
+    pub clicks: &'s [(u64, i32, i32)],
+    /// Client size from `WindowConfig` (`window_size`).
+    pub viewport: (u32, u32),
+    #[cfg(feature = "audio")]
+    /// Audio engine to open where the passes run; `None` opens no device.
+    pub audio: Option<AudioSetup<'s>>,
+    /// Presentation options; they never change the simulation.
+    pub visual: VisualOptions,
+    /// Optional CONFIGMENU assets (`WorldSpec::menu`); never part of the game's mandatory model list.
+    pub menu: Option<&'s SceneAssets>,
+    /// Effective `WindowConfig` (the `resolution` setting), `CameraMode` auto and `SoundMode` on:
+    /// the menu's initial control states. `start.hirahira` is the fourth.
+    pub window_config: i32,
+    /// Initial `CameraMode`: the Automatic return timer is enabled.
+    pub camera_auto: bool,
+    /// Initial `SoundMode`: sound is on.
+    pub sound: bool,
+    /// Initial `Window&Clip` state.
+    pub clip: bool,
+    /// `FixMode` / `TopmostMode` defaults of the window controls (the shipped `tsu_han.cfg` values; the settings
+    /// keys `fix_position` / `topmost` override them in the frontend).
+    pub fix: bool,
+    /// `TopmostMode` default; see [`Self::fix`].
+    pub topmost: bool,
+    /// Modern steps secondary physics once per logical callback; Original keeps the per-pass contract.
+    pub pacing: Pacing,
+    /// Autobuy windup in milliseconds before the scripted click; `None` = off.
+    pub autobuy_ms: Option<u32>,
+    /// No progress lines on stdout (a [`super::session::Session`]: stdout may carry a protocol).
+    pub quiet: bool,
+    /// Why the world runs on the base content alone: the mods' layers and the error that made the world fail to
+    /// build with them (already printed to stderr); `None` when nothing fell back.
+    pub fallback: Option<String>,
+    /// The session journal this world records into; `None` records nothing. Shared with the frontend (the window
+    /// records its bug marks and its adapter into it).
+    pub journal: Option<Arc<Journal>>,
+}
+
+/// Source audio engine: the content's `sounds/` cues and the master volume. Opened where the passes run;
+/// `enabled == false` loads the cues but opens no device until the menu's Sound control enables it.
+#[cfg(feature = "audio")]
+#[derive(Clone, Copy)]
+pub struct AudioSetup<'s> {
+    /// The content whose `sounds/` members hold the cues.
+    pub content: &'s ContentStore,
+    /// Master volume percent.
+    pub volume: u8,
+    /// Whether a device is opened now; `false` loads the cues only.
+    pub enabled: bool,
+}
+
+#[cfg(feature = "audio")]
+impl AudioSetup<'_> {
+    /// Source `PlaySegmentEx` flags 0 (primary segment): a new voice replaces the previous one
+    /// (a deliberate modern-presentation choice; the replacement itself is documentation-derived, LIKELY).
+    pub fn open(self) -> Result<openosaka_audio::Audio, Box<dyn Error>> {
+        let members = openosaka_audio::load_content_members(self.content)?;
+        Ok(openosaka_audio::Audio::open(
+            self.enabled,
+            self.volume,
+            openosaka_audio::VoicePolicy::ReplacePrimary,
+            members,
+        )?)
+    }
+}
+
+impl<'s> WorldInput<'s> {
+    /// Assembles the world, printing the seed and restored-camera lines unless `quiet`.
+    pub fn build(self) -> Result<Autonomous<'s>, Box<dyn Error>> {
+        let announce = !self.quiet;
+        self.assemble(announce, true)
+    }
+
+    /// Assembles a throwaway world from the same data (no profile lock, no audio device, nothing printed) to prove
+    /// the content builds; the world is dropped.
+    fn trial(&self) -> Result<(), Box<dyn Error>> {
+        WorldInput {
+            store: None,
+            #[cfg(feature = "audio")]
+            audio: None,
+            fallback: None,
+            journal: None,
+            ..*self
+        }
+        .assemble(false, false)
+        .map(drop)
+    }
+
+    /// [`Self::build`]; `announce` prints the seed and restored-camera lines, `keep` says the world is the one that runs (not a
+    /// trial): only then are the colliders skipped from a mod's models reported, on stderr.
+    fn assemble(self, announce: bool, keep: bool) -> Result<Autonomous<'s>, Box<dyn Error>> {
+        #[cfg(not(feature = "modern-physics"))]
+        let _ = keep;
+        let ui_viewport = self.visual.ui_viewport(self.viewport);
+        let sim = Simulation::new(self.content, self.hgm, self.props, &self.progress, self.start)?;
+        if announce {
+            println!("seed {} clothing {}", self.start.seed, sim.clothing());
+        }
+        let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
+        let room_gate = sim.actor().room_flag.map(f32::to_bits);
+        let mut scene = AutonomousScene::new_with_shop(self.assets, self.setup, self.shop)?;
+        #[cfg(feature = "modern-physics")]
+        let skipped = scene.set_secondary_physics(self.visual.secondary_physics)?;
+        #[cfg(feature = "modern-physics")]
+        report_skipped(&skipped, keep, &mut std::io::stderr());
+        // The committed camera comes from the save through the verified setter math; the constructor FSM stays.
+        scene.load_committed_camera(self.progress.camera_words)?;
+        if announce {
+            println!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance);
+        }
+        Ok(Autonomous {
+            sim,
+            scene,
+            #[cfg(feature = "modern-physics")]
+            skipped,
+            clicks: self.clicks.to_vec(),
+            viewport: self.viewport,
+            ui_viewport,
+            shop_roots: ShopRoots::new(ui_viewport),
+            pointer: self.pointer,
+            held: Vec::new(),
+            presentation: None,
+            presentation_updates: 0,
+            presentation_state: None,
+            prepare_presentation: true,
+            #[cfg(feature = "audio")]
+            audio: self.audio.map(|audio| audio.open()).transpose()?,
+            #[cfg(feature = "audio")]
+            audio_content: self.audio.map(|audio| audio.content),
+            #[cfg(feature = "audio")]
+            ending_music: false,
+            store: self.store,
+            journal: self.journal,
+            setup: self.setup,
+            visual: self.visual,
+            transition,
+            room_gate,
+            window_config: self.window_config,
+            clip: self.clip,
+            pacing: self.pacing,
+            cut: false,
+            manual_camera_seen: true,
+            recorded_audio: None,
+            autobuy_updates: self.autobuy_ms.map(|ms| (ms as f32 / INTERVAL_MS).ceil() as u32),
+            lamp: LampTransition::new(),
+        })
+    }
+}
+
+/// Everything `with_world` needs besides the presentation.
+pub struct WorldSpec<'a> {
+    /// The imported content (`Settings::content_dir`, opened by the frontend).
+    pub content: &'a ContentStore,
+    /// Random seed of the run; `None` draws a fresh one and prints it.
+    pub seed: Option<u32>,
+    /// Seconds of the game day to start at; `None` is the source's start.
+    pub world_seconds: Option<f32>,
+    /// Fixed modern game clock or the original one-update-per-frame contract.
+    pub pacing: Pacing,
+    /// Presentation options; they never change the simulation.
+    pub visual: VisualOptions,
+    /// Settings for the original's `tsu_han.cfg` values: `WindowConfig` (0..=2), `CameraMode` auto,
+    /// `HirahiraMode`. `None` keeps the shipped default (`openosaka_config::DEFAULT_*`).
+    pub resolution: Option<u8>,
+    /// `CameraMode` Automatic return timer; see [`Self::resolution`].
+    pub camera_auto: Option<bool>,
+    /// `HirahiraMode`; see [`Self::resolution`].
+    pub hirahira: Option<bool>,
+    /// Resolve the optional CONFIGMENU assets into [`WorldInput::menu`]. Window mode with a HUD flag only;
+    /// the wallpaper never sets it and never needs those members.
+    pub menu: bool,
+    /// Start from the original fresh state (pending Initialize); window mode only.
+    pub initialize: bool,
+    /// Start in `Window&Clip` (`WindowMode` 0): the square clipped canvas (`window_size_for`); window mode only.
+    pub clip: bool,
+    /// Explicit modern audio override; `None` = `openosaka_config::DEFAULT_AUDIO` (on, the shipped `SoundMode` 1).
+    pub audio: Option<bool>,
+    /// Master volume percent.
+    pub volume: u8,
+    /// Headless runs never open an output device.
+    pub headless: bool,
+    /// Scripted left clicks `(simulation update, x, y)`; sorted here.
+    pub clicks: Vec<(u64, i32, i32)>,
+    /// Camera and shop input the frontend feeds and the pass thread reads.
+    pub pointer: &'a CameraPointer,
+    /// Resolved profile; `None` is stateless (never reads or writes a native save).
+    pub persistence: Option<Persistence>,
+    /// Autobuy windup in milliseconds; `None` = off.
+    pub autobuy_ms: Option<u32>,
+    /// No progress lines on stdout (`window`, `pacing`, `audio`, `profile`, `seed`, `camera`).
+    pub quiet: bool,
+    /// Where the session is journaled; `None` records nothing. The world fills the header's seed, mods, fallback and
+    /// start image and creates the session directory when it is ready to run.
+    pub journal: Option<JournalSpec>,
+}
+
+/// Everything a world loads from one [`ContentStore`] (the world borrows it, so it lives while `run` does).
+struct Loaded {
+    shop: ShopClips,
+    assets: SceneAssets,
+    menu: Option<SceneAssets>,
+}
+
+fn load(content: &ContentStore, menu: bool) -> Result<Loaded, Box<dyn Error>> {
+    let shop = ShopClips::load(content)?;
+    let wardrobe_texture_files = openosaka_sim::AppearanceState::texture_files().collect::<Vec<_>>();
+    let model_names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let assets = SceneAssets::resolve_with_texture04_files(content, &model_names, &wardrobe_texture_files)?;
+    let menu = menu.then(|| SceneAssets::resolve(content, MENU_MODELS)).transpose()?;
+    Ok(Loaded { shop, assets, menu })
+}
+
+/// The OSAKA model and the scene models whose transforms actor groups animate (e.g. `conga`, `chair`, `doorLocator`),
+/// in scene order. Borrowed from the loaded assets, so each model is read from the content once.
+fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset>), Box<dyn Error>> {
+    let osaka = assets.assets.iter().find(|asset| asset.name == "OSAKA").ok_or("OSAKA model is not loaded")?;
+    let props = assets
+        .assets
+        .iter()
+        .filter(|asset| {
+            let name = asset.name.as_str();
+            name != "OSAKA"
+                && !AUTONOMOUS_GARMENT_MODELS.contains(&name)
+                && !SHOP_MODELS.contains(&name)
+                && !ENDING_MODELS.contains(&name)
+        })
+        .map(|asset| &asset.model)
+        .collect();
+    Ok((&osaka.model, props))
+}
+
+/// Where a world failure came from: only content (the mods' layers) can be retried on the base content alone.
+enum Failure {
+    Content(Box<dyn Error>),
+    Other(Box<dyn Error>),
+}
+
+impl Failure {
+    fn into_error(self) -> Box<dyn Error> {
+        match self {
+            Self::Content(error) | Self::Other(error) => error,
+        }
+    }
+}
+
+/// Loads the content data, then calls `run` with the resulting [`WorldInput`] (the world borrows the loaded
+/// data, so it cannot be returned).
+///
+/// A mod that passed `openosaka mod build` can still make the world fail to assemble (a garment bone that a later
+/// OSAKA replacement lost, a layer written by an older importer). The game must not stay down: when loading the
+/// content or assembling a trial world with the mods fails, the error is printed to stderr naming the layers and the
+/// world is built once more from the base content alone ([`WorldInput::fallback`] carries the message). If that
+/// fails too, its error is returned. Without mods nothing is retried and no trial world is built.
+pub fn with_world<R>(
+    spec: WorldSpec<'_>,
+    run: impl FnOnce(WorldInput<'_>) -> Result<R, Box<dyn Error>>,
+) -> Result<R, Box<dyn Error>> {
+    for warning in spec.content.warnings() {
+        eprintln!("{warning}");
+    }
+    let mut run = Some(run);
+    match world(&spec, spec.content, None, &mut run) {
+        Err(Failure::Content(error)) if !spec.content.mods().is_empty() => {
+            let layers = spec.content.mods().iter().map(|info| format!("`{}`", info.id)).collect::<Vec<_>>().join(", ");
+            let message = format!(
+                "mod layer(s) {layers} make the game fail to build: {error}; starting with the base content only"
+            );
+            eprintln!("{message}");
+            // The base content that was already readable once; a store that cannot reopen it fails like any other.
+            let base = spec.content.base_only().map_err(|error| format!("base content: {error}"))?;
+            world(&spec, &base, Some(message), &mut run).map_err(Failure::into_error)
+        }
+        other => other.map_err(Failure::into_error),
+    }
+}
+
+/// One attempt of [`with_world`] on `content`. `run` is only taken once the world is ready to hand over, so a
+/// [`Failure::Content`] leaves it for the retry.
+fn world<R, F>(
+    spec: &WorldSpec<'_>,
+    content: &ContentStore,
+    fallback: Option<String>,
+    run: &mut Option<F>,
+) -> Result<R, Failure>
+where
+    F: FnOnce(WorldInput<'_>) -> Result<R, Box<dyn Error>>,
+{
+    let loaded = load(content, spec.menu).map_err(Failure::Content)?;
+    let other = |error: Box<dyn Error>| Failure::Other(error);
+    let setup = SceneSetup::source();
+    let window_config = i32::from(spec.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG));
+    let viewport = window_size_for(window_config, spec.clip).map_err(|error| other(error.into()))?;
+    if !spec.quiet {
+        println!(
+            "window {}x{} (WindowConfig {window_config}{})",
+            viewport.0,
+            viewport.1,
+            if spec.clip { ", Window&Clip" } else { "" }
+        );
+    }
+    // `CameraMode` (`A+0x30c` = p in `0040d1e2`): nonzero enables the Automatic return timer.
+    let camera_auto = spec.camera_auto.unwrap_or(DEFAULT_CAMERA_AUTO);
+    let setup = setup.with_camera_mode(camera_auto).with_camera_aspect(projection(viewport).aspect);
+    // The profile locks only after the settings validated. A native primary wins over the fresh start; the legacy
+    // `tsu_han.dat` is never read here (`openosaka import` seeds the profile).
+    // Every layer root and the whole `mods` directory (sources, zips, `order.txt`) stay out of the profile's reach,
+    // also while the world runs on the base content alone.
+    let protected: Vec<PathBuf> = spec
+        .content
+        .roots()
+        .into_iter()
+        .map(Path::to_path_buf)
+        .chain([spec.content.mods_dir().to_path_buf()])
+        .collect();
+    let (store, source_save) = profile::open(spec.persistence.as_ref(), &protected, &setup, spec.quiet)
+        .map_err(|error| other(error.into()))?;
+    // A pending Initialize starts from the verified fresh state (the original's one-shot `ClearMode` bypass of the
+    // save load, `00459712`); the profile lock and validation above are unchanged, so the old save survives
+    // until the first normal commit (the store's backup then keeps it).
+    let source_save = if spec.initialize {
+        let image = profile::fresh_image(&setup).map_err(|error| other(error.into()))?;
+        profile::Source::native(std::sync::Arc::new(image))
+    } else {
+        source_save
+    };
+    let parsed = source_save.parse(&setup).map_err(|error| other(error.into()))?;
+    let hirahira = spec.hirahira.unwrap_or(DEFAULT_HIRAHIRA);
+    let pacing = match spec.pacing {
+        Pacing::Modern => "modern: fixed game clock, independent of the frame rate",
+        Pacing::Original => "original: one update per presented frame, no limiter",
+    };
+    if !spec.quiet {
+        println!("pacing {pacing}");
+    }
+    // Explicit modern setting wins; otherwise the shipped original `SoundMode`.
+    #[cfg(feature = "audio")]
+    let audio_enabled = spec.audio.unwrap_or(DEFAULT_AUDIO);
+    // Without the `audio` feature only an explicit `audio=on` is a request worth reporting; the default stays silent.
+    #[cfg(not(feature = "audio"))]
+    let audio_enabled = {
+        if let Some(line) = audio_unavailable(spec.audio) {
+            eprintln!("{line}");
+        }
+        false
+    };
+    if !spec.quiet {
+        println!("audio {} (volume {}%)", if audio_enabled { "on" } else { "off" }, spec.volume);
+    }
+    // The engine exists while sound is on, or while the menu may enable it later (`SetEnabled`); headless has none.
+    #[cfg(feature = "audio")]
+    let audio = (!spec.headless && (audio_enabled || spec.menu)).then_some(AudioSetup {
+        content,
+        volume: spec.volume,
+        enabled: audio_enabled,
+    });
+    // Seed unset: a fresh random one per launch (printed at start; `--seed` / `seed=` reproduces the run).
+    let seed = spec.seed.unwrap_or_else(random_seed);
+    let (hgm, props) = osaka_and_props(&loaded.assets).map_err(Failure::Content)?;
+    let mut clicks = spec.clicks.clone();
+    clicks.sort();
+    let mut input = WorldInput {
+        journal: None,
+        viewport,
+        content,
+        hgm,
+        props: &props,
+        progress: parsed.progress(),
+        store,
+        assets: &loaded.assets,
+        setup: &setup,
+        shop: &loaded.shop,
+        pointer: spec.pointer,
+        clicks: &clicks,
+        #[cfg(feature = "audio")]
+        audio,
+        visual: spec.visual,
+        menu: loaded.menu.as_ref(),
+        window_config,
+        camera_auto,
+        sound: audio_enabled,
+        fix: DEFAULT_FIX_POSITION,
+        topmost: DEFAULT_TOPMOST,
+        clip: spec.clip,
+        pacing: spec.pacing,
+        autobuy_ms: spec.autobuy_ms,
+        quiet: spec.quiet,
+        fallback,
+        start: Start {
+            seed,
+            clock: WorldClock {
+                seconds: spec.world_seconds.unwrap_or(WorldClock::default().seconds),
+                ..WorldClock::default()
+            },
+            hirahira,
+            // The provider byte `+14` (`0045a0c0`) is constructed false and nothing native sets it; it is
+            // never inferred from the WindowMode/CameraMode settings pair.
+            context_flag: false,
+        },
+    };
+    // The frontends assemble the world later (and often on another thread), where a failure can no longer fall
+    // back; with mods installed, assemble a trial world here first.
+    if !content.mods().is_empty() {
+        input.trial().map_err(Failure::Content)?;
+    }
+    // The session journal is created last, once the world is certain to run (not for a failed trial).
+    input.journal = spec.journal.as_ref().and_then(|journal| {
+        open_journal(journal, spec, content, seed, input.fallback.as_deref(), source_save.start_image())
+    });
+    let Some(run) = run.take() else { return Err(other("internal error: the world was handed over twice".into())) };
+    run(input).map_err(Failure::Other)
+}
+
+/// Creates the session directory of `journal` for a world about to run on `content` (`spec.content` is the content
+/// that was requested, which `content` replaces after a fallback) and prunes the old ones. A failure is a `warning:`
+/// and the world runs without a journal.
+fn open_journal(
+    journal: &JournalSpec,
+    spec: &WorldSpec<'_>,
+    content: &ContentStore,
+    seed: u32,
+    fallback: Option<&str>,
+    start_image: Option<&[u8]>,
+) -> Option<Arc<Journal>> {
+    let mut header = journal.header.clone();
+    header.seed = seed;
+    header.world_seconds = spec.world_seconds;
+    header.fallback = fallback.map(str::to_owned);
+    header.mods = content
+        .mods()
+        .iter()
+        .map(|info| ModEntry { id: info.id.clone(), name: info.name.clone(), version: info.version.clone() })
+        .collect();
+    header.warnings.extend(spec.content.warnings().iter().cloned());
+    header.profile.initialize = spec.initialize;
+    header.profile.dir = spec.persistence.as_ref().map(|persistence| persistence.dir.display().to_string());
+    header.profile.start_image = start_image.map(|_| journal::START_IMAGE_FILE.to_owned());
+    match Journal::create(&journal.dir, &header, start_image) {
+        Ok(created) => {
+            if let Some(root) = journal.dir.parent() {
+                journal::prune(root, journal.keep);
+            }
+            Some(created)
+        }
+        Err(error) => {
+            eprintln!("warning: the session journal is off: {}: {error}", journal.dir.display());
+            None
+        }
+    }
+}
+
+/// Prints the `warning:` lines of the colliders a mod's models lost (see `AutonomousScene::set_secondary_physics`) to `out`
+/// (stderr: stdout belongs to the MCP server) once per world that runs; a trial world (`keep` false) prints nothing.
+#[cfg(feature = "modern-physics")]
+pub(super) fn report_skipped(lines: &[String], keep: bool, out: &mut impl std::io::Write) {
+    if keep {
+        for line in lines {
+            // A closed stderr loses a diagnostic, nothing else.
+            let _ = writeln!(out, "{line}");
+        }
+    }
+}
+
+/// The warning for an explicit `audio.enabled = true` in a build without the `audio` feature. The default (`None`) and an explicit
+/// `audio.enabled = false` ask for nothing, so they stay silent.
+#[cfg(not(feature = "audio"))]
+fn audio_unavailable(requested: Option<bool>) -> Option<&'static str> {
+    (requested == Some(true))
+        .then_some("warning: audio.enabled = true requested, but this build has no `audio` feature; sound stays off")
+}
+
+#[cfg(test)]
+#[cfg(feature = "modern-physics")]
+mod skipped_tests {
+    use super::report_skipped;
+
+    #[test]
+    fn a_trial_world_reports_nothing_and_the_world_that_runs_reports_once() {
+        let lines =
+            ["warning: m/CHAIR: collider volume chairShape_000 skipped: its mesh is missing from the scene".to_owned()];
+        let mut out = Vec::new();
+        report_skipped(&lines, false, &mut out);
+        assert!(out.is_empty(), "the trial build prints nothing");
+        report_skipped(&lines, true, &mut out);
+        assert_eq!(String::from_utf8(out).expect("text"), format!("{}\n", lines[0]));
+    }
+}
+
+#[cfg(test)]
+#[cfg(not(feature = "audio"))]
+mod tests {
+    use super::audio_unavailable;
+
+    #[test]
+    fn only_an_explicit_audio_on_is_reported_without_the_audio_feature() {
+        assert!(audio_unavailable(Some(true)).is_some_and(|line| line.contains("no `audio` feature")));
+        assert_eq!(audio_unavailable(Some(false)), None);
+        assert_eq!(audio_unavailable(None), None);
+    }
+}

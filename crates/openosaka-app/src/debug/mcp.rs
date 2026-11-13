@@ -1,0 +1,309 @@
+//! `openosaka debug mcp`: the debug server. An MCP client (an AI agent, an inspector) starts the process and speaks
+//! JSON-RPC over its stdin/stdout; the tools drive a [`Session`](openosaka_runtime::session::Session): start a seeded
+//! world, step it, force actions and animations, change needs, time, items, shop and options, and read the state, the
+//! events and a rendered frame.
+//!
+//! The session lives on one thread (`engine`); the async protocol side only forwards each call over a channel and
+//! waits for the answer. Stdout carries the protocol and nothing else: the session is quiet, and every diagnostic of
+//! this module goes to stderr. The tool surface is also the vocabulary of `debug tools` and `debug run`: `params`
+//! builds every tool into its [`Request`] the same way for all three.
+use std::error::Error;
+
+use openosaka_config::cli::SettingsArgs;
+use openosaka_runtime::session::Command;
+use rmcp::{
+    ErrorData, ServerHandler, ServiceExt,
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig, Tool},
+    tool, tool_handler, tool_router,
+};
+use serde_json::Value;
+use tokio::sync::oneshot;
+
+use super::{
+    engine::{self, Job, Jobs, Output, Request, Setup},
+    params,
+};
+
+const INSTRUCTIONS: &str = "Debug server for the Osaka simulation. Call world_start first. Time only advances in world_step; \
+every command (force_action, play_animation, walk_to, set_*, item_*, shop_*, trigger_ending, config_set) takes effect at the \
+next world_step, so step a few ticks and then read world_state (or events_drain). Names for actions, animations and items come \
+from list_actions, list_animations and list_items; a wrong name is refused with the valid ones listed.";
+
+/// Runs the MCP server on stdio until the client closes it.
+pub(crate) fn run(args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
+    let settings = args.load()?;
+    openosaka_runtime::warn_compiled_out(&settings);
+    let (jobs, requests) = std::sync::mpsc::channel();
+    let world = engine::spawn(Setup::new(&settings, args.config.clone()), requests)?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let served = runtime.block_on(async {
+        let running = Server::new(jobs).serve(rmcp::transport::stdio()).await?;
+        running.waiting().await?;
+        Ok::<(), Box<dyn Error>>(())
+    });
+    // The server (and with it the last sender) is gone: the world thread ends its world and returns.
+    drop(runtime);
+    if world.join().is_err() {
+        return Err("the world thread panicked".into());
+    }
+    served
+}
+
+/// The tools of the debug suite as the MCP server lists them: the one source of their names, descriptions and
+/// parameter schemas.
+pub(super) fn tools() -> Vec<Tool> {
+    Server::tool_router().list_all()
+}
+
+#[derive(Clone)]
+struct Server {
+    jobs: Jobs,
+    tool_router: ToolRouter<Self>,
+}
+
+impl Server {
+    fn new(jobs: Jobs) -> Self {
+        Self { jobs, tool_router: Self::tool_router() }
+    }
+
+    /// Sends `request` to the world thread and waits for its answer. A refusal is a tool error the agent can read.
+    async fn call(&self, request: Request) -> Result<CallToolResult, ErrorData> {
+        let (reply, answer) = oneshot::channel();
+        self.jobs
+            .send(Job { request, reply })
+            .map_err(|_| ErrorData::internal_error("the world thread has ended", None))?;
+        match answer.await {
+            Ok(Ok(Output::Json(value))) => Ok(text(&value)),
+            Ok(Ok(Output::Image { png, info })) => Ok(CallToolResult::success(vec![
+                ContentBlock::image(base64(&png), "image/png"),
+                ContentBlock::text(info.to_string()),
+            ])),
+            Ok(Err(message)) => Ok(CallToolResult::error(vec![ContentBlock::text(message)])),
+            Err(_) => Err(ErrorData::internal_error("the world thread ended before answering", None)),
+        }
+    }
+}
+
+fn text(value: &Value) -> CallToolResult {
+    CallToolResult::success(vec![ContentBlock::text(value.to_string())])
+}
+
+/// Standard base64 (RFC 4648, padded) of `bytes`, the encoding of MCP image content.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let word =
+            chunk.iter().enumerate().fold(0u32, |word, (index, byte)| word | u32::from(*byte) << (16 - 8 * index));
+        for index in 0..4usize {
+            if index <= chunk.len() {
+                out.push(char::from(ALPHABET[(word >> (18 - 6 * index) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[tool_router]
+impl Server {
+    #[tool(
+        description = "Builds a world from a seed (ending the running one) and returns its state. The same seed and the same calls give the same world. Needs the imported content (--content or the settings file)."
+    )]
+    async fn world_start(&self, Parameters(p): Parameters<params::WorldStart>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "Rebuilds the world a user recorded (a session directory or an openosaka report zip) and replays its inputs up to an update (default: the end), checking the recorded digests; the world then stays for inspection."
+    )]
+    async fn world_replay(&self, Parameters(p): Parameters<params::WorldReplay>) -> Result<CallToolResult, ErrorData> {
+        match p.into_request() {
+            Ok(request) => self.call(request).await,
+            Err(message) => Ok(CallToolResult::error(vec![ContentBlock::text(message)])),
+        }
+    }
+
+    #[tool(description = "Ends the running world, publishing its profile when it has one.")]
+    async fn world_stop(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Stop).await
+    }
+
+    #[tool(
+        description = "Advances the world by `passes` ticks (one engine update each at speed 1) and returns the state and the events of those ticks."
+    )]
+    async fn world_step(&self, Parameters(p): Parameters<params::WorldStep>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "The world as it is now: action and queue, clock, money, needs, items, shop offer, ending, options, and the physics summary (per-garment reach, presented-body deviation, contact counters)."
+    )]
+    async fn world_state(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::State).await
+    }
+
+    #[tool(
+        description = "Everything that happened since the last drain (actions started, shop, items, money, ending, sound events), each with the update it happened at. world_step already returns the events of its ticks, so this only has what a step did not hand back."
+    )]
+    async fn events_drain(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Drain).await
+    }
+
+    #[tool(
+        description = "Every action the actor can be forced to run (force_action), with its kind (clip, wrapper, walk, wait, fade, callback) and animation group."
+    )]
+    async fn list_actions(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(params::list_actions()).await
+    }
+
+    #[tool(
+        description = "The animation clips play_animation accepts (clip and wrapper actions) with their animation group."
+    )]
+    async fn list_animations(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(params::list_animations()).await
+    }
+
+    #[tool(description = "Every item (receiver) with its price, whether it is wearable and whether it is the ending.")]
+    async fn list_items(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(params::list_items()).await
+    }
+
+    #[tool(
+        description = "The server's content and mods directories, the settings file, the effective settings (every key), the build, and the running world's runtime options."
+    )]
+    async fn config_get(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::ConfigGet).await
+    }
+
+    #[tool(
+        description = "Changes runtime options of the running world: smooth transitions and lighting, physics contacts, hirahira, automatic camera, window clip, canvas. Presentation only; the simulation is unchanged. Only the given fields change."
+    )]
+    async fn config_set(&self, Parameters(p): Parameters<params::ConfigSet>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "Forces a registry action (list_actions) with its command tokens, now (abandoning the running action and the queue) or behind the queue."
+    )]
+    async fn force_action(&self, Parameters(p): Parameters<params::ForceAction>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "Plays an animation clip (list_animations) for a number of milliseconds, now or behind the queue."
+    )]
+    async fn play_animation(
+        &self,
+        Parameters(p): Parameters<params::PlayAnimation>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(description = "Walks the actor to a room position (x, z).")]
+    async fn walk_to(&self, Parameters(p): Parameters<params::WalkTo>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(description = "Switches the actor's own decisions off (only forced actions run) or back on.")]
+    async fn set_autonomy(&self, Parameters(p): Parameters<params::SetAutonomy>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(description = "Sets the actor's need words, sleeping flag and money; only the given fields change.")]
+    async fn set_actor(&self, Parameters(p): Parameters<params::SetActor>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "Sets the time of the game day (seconds) and how fast it runs (game seconds per real second); the lighting follows."
+    )]
+    async fn set_time(&self, Parameters(p): Parameters<params::SetTime>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "Sets the simulation speed (engine updates per tick, up to 64) and pauses or resumes the world."
+    )]
+    async fn set_simulation(
+        &self,
+        Parameters(p): Parameters<params::SetSimulation>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(description = "Gives the actor an item as a purchase does (it is worn if it is an accessory).")]
+    async fn item_grant(&self, Parameters(p): Parameters<params::ItemKey>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request(Command::GrantItem)).await
+    }
+
+    #[tool(description = "Takes an item away from the actor.")]
+    async fn item_revoke(&self, Parameters(p): Parameters<params::ItemKey>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request(Command::RevokeItem)).await
+    }
+
+    #[tool(description = "Opens the TV shop on an item at its catalogue price, replacing an open offer.")]
+    async fn shop_offer(&self, Parameters(p): Parameters<params::ItemKey>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request(Command::ForceOffer)).await
+    }
+
+    #[tool(description = "Lets the waiting shop offer run out unbought.")]
+    async fn shop_expire(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(params::just(Command::ExpireOffer)).await
+    }
+
+    #[tool(
+        description = "Buys the open shop offer (a click at its centre); refused when none is waiting or the money is short."
+    )]
+    async fn shop_buy(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(params::just(Command::BuyOffer)).await
+    }
+
+    #[tool(description = "A left click at a canvas pixel; only the shop offer reacts.")]
+    async fn shop_click(&self, Parameters(p): Parameters<params::ShopClick>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(description = "Starts the ending scene as the `ending` action does.")]
+    async fn trigger_ending(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(params::just(Command::TriggerEnding)).await
+    }
+
+    #[tool(
+        description = "A PNG of the world as it is now, rendered offscreen at the canvas size (800x600 by default). Nothing advances. Needs a GPU adapter (a software one is used when there is no other) and a build with the `window` feature."
+    )]
+    async fn frame_capture(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Capture).await
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for Server {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("openosaka", env!("CARGO_PKG_VERSION")))
+            .with_instructions(INSTRUCTIONS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64;
+
+    #[test]
+    fn base64_matches_the_rfc_4648_vectors() {
+        for (input, encoded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(input.as_bytes()), encoded);
+        }
+    }
+}

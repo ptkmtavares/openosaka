@@ -1,0 +1,29 @@
+# Publish only the listed paths.
+/*
+!/.agents/
+!/.cargo/
+!/.github/
+!/crates/
+!/docs/
+!/assets/
+!/.gitignore
+!/AGENTS.md
+!/ARCHITECTURE.md
+!/Cargo.toml
+!/Cargo.lock
+!/clippy.toml
+!/GLOSSARY.md
+!/README.md
+!/rust-toolchain.toml
+!/rustfmt.toml
+
+# README images only.
+/assets/*
+!/assets/brand/
+/assets/brand/*
+!/assets/brand/banner-dark.png
+!/assets/brand/banner-light.png
+!/assets/brand/features-dark.png
+!/assets/brand/features-light.png
+!/assets/brand/screenshots-dark.png
+!/assets/brand/screenshots-light.png

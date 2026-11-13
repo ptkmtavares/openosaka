@@ -1,0 +1,189 @@
+//! `mod list`: load order, state of each mod, what it provides and where two mods meet.
+
+use super::build::{Installed, installed};
+use super::{ModManifest, order};
+use crate::{ContentManifest, Result};
+use openosaka_content::{BuildRecord, ContentStore};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// Whether the game applies a mod.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModState {
+    /// Applied by the game.
+    Ok,
+    /// Listed, but the source changed since the last build or it was never built: the game skips it until
+    /// `openosaka mod build <id>`.
+    Stale,
+    /// Left out for another reason (the text says why): not in `order.txt`, source deleted, invalid layer, ...
+    Ignored(String),
+}
+
+/// One resource of a built layer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedResource {
+    /// Logical resource name.
+    pub logical: String,
+    /// The base content has this resource (for a model patch: the model it patches), so the mod replaces it.
+    pub replaces_base: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// One installed mod as the mod list reports it.
+pub struct ListedMod {
+    /// Mod identifier from `mod.toml`.
+    pub id: String,
+    /// Display name from `mod.toml`, when the mod is readable.
+    pub name: Option<String>,
+    /// Version from `mod.toml`, when the mod is readable.
+    pub version: Option<String>,
+    /// 1-based place in `order.txt`; `None` when the mod is not listed.
+    pub position: Option<usize>,
+    /// Whether the mod is applied, ignored or broken.
+    pub state: ModState,
+    /// From the built layer's `content.toml` (empty when it was never built).
+    pub resources: Vec<ListedResource>,
+}
+
+/// One resource provided by several applied mods: the last of `mods` (load order) wins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conflict {
+    /// Logical resource name the conflict is about.
+    pub resource: String,
+    /// Ids of the mods providing it, in load order.
+    pub mods: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// The full mod list: every mod in load order, plus conflicts and warnings.
+pub struct ListReport {
+    /// `order.txt` order first, then the mods that are installed but not listed.
+    pub mods: Vec<ListedMod>,
+    /// Resources provided by more than one applied mod.
+    pub conflicts: Vec<Conflict>,
+    /// What the game prints on start (ignored mods, bad `order.txt` lines).
+    pub warnings: Vec<String>,
+}
+
+/// The model a model-patch resource (`models/X.meshes`, `models/X.materials`) patches, else the resource itself.
+fn target(lower: &str) -> String {
+    for suffix in [".meshes", ".materials"] {
+        if let Some(model) = lower.strip_suffix(suffix)
+            && lower.starts_with("models/")
+        {
+            return model.to_owned();
+        }
+    }
+    lower.to_owned()
+}
+
+fn read_manifest(path: &Path) -> Option<ContentManifest> {
+    toml::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+/// Whether the layer is missing or was built from a different source.
+fn needs_build(mods_dir: &Path, id: &str, source: Option<&PathBuf>) -> bool {
+    let built = mods_dir.join(".built").join(id);
+    let Ok(record) = BuildRecord::read(&built) else { return true };
+    source.is_some_and(|source| matches!(record.is_fresh(source), Ok(false)))
+}
+
+/// Lists installed mods and the resources they change; reads only, writes nothing.
+pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
+    let store = ContentStore::open_with_mods(content_dir, mods_dir).map_err(|e| {
+        super::reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display()))
+    })?;
+    let base: HashSet<String> = read_manifest(&content_dir.join("base/content.toml"))
+        .map(|manifest| manifest.resources.into_iter().map(|r| r.logical.to_ascii_lowercase()).collect())
+        .unwrap_or_default();
+
+    let listed = order::read(mods_dir)?;
+    let Installed { mods: found, warnings: skipped } = installed(mods_dir)?;
+    let sources: HashMap<String, PathBuf> = found.into_iter().collect();
+    let mut ids = listed.clone();
+    let mut extra: Vec<&String> = sources.keys().filter(|id| !listed.contains(id)).collect();
+    extra.sort();
+    ids.extend(extra.into_iter().cloned());
+
+    let mut mods = Vec::new();
+    let mut providers: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+    // Model patches `(model, patch resource, mod, load index)` and whole-model replacements `model -> [(mod, load index)]`.
+    let mut patches: Vec<(String, String, String, usize)> = Vec::new();
+    let mut replacements: BTreeMap<String, Vec<(String, usize)>> = BTreeMap::new();
+    let mut applied_order = 0usize;
+    for id in ids {
+        let position = listed.iter().position(|listed| *listed == id).map(|index| index + 1);
+        let built = mods_dir.join(".built").join(&id);
+        let applied = store.mods().iter().find(|info| info.id == id);
+        let info = std::fs::read_to_string(built.join("mod.toml")).ok().and_then(|text| ModManifest::parse(&text).ok());
+        let state = if applied.is_some() {
+            ModState::Ok
+        } else if position.is_none() {
+            ModState::Ignored("not listed in order.txt".to_owned())
+        } else if needs_build(mods_dir, &id, sources.get(&id)) && sources.contains_key(&id) {
+            ModState::Stale
+        } else {
+            let prefix = format!("mod `{id}` ignored: ");
+            let reason = store
+                .warnings()
+                .iter()
+                .find_map(|w| w.strip_prefix(&prefix))
+                .map_or_else(|| "the game did not apply the layer".to_owned(), str::to_owned);
+            ModState::Ignored(reason)
+        };
+        let mut resources: Vec<ListedResource> = read_manifest(&built.join("content.toml"))
+            .map(|manifest| {
+                manifest
+                    .resources
+                    .into_iter()
+                    .map(|r| ListedResource {
+                        replaces_base: base.contains(&target(&r.logical.to_ascii_lowercase())),
+                        logical: r.logical,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        resources.sort_by(|a, b| a.logical.cmp(&b.logical));
+        if state == ModState::Ok {
+            for resource in &resources {
+                let lower = resource.logical.to_ascii_lowercase();
+                let model = target(&lower);
+                if model != lower {
+                    // A model patch is applied by every layer, in order; it conflicts with nothing it merely meets.
+                    patches.push((model, resource.logical.clone(), id.clone(), applied_order));
+                    continue;
+                }
+                if lower.starts_with("models/") {
+                    replacements.entry(lower.clone()).or_default().push((id.clone(), applied_order));
+                }
+                let entry = providers.entry(lower).or_insert_with(|| (resource.logical.clone(), Vec::new()));
+                entry.1.push(id.clone());
+            }
+            applied_order += 1;
+        }
+        mods.push(ListedMod {
+            name: applied.map(|info| info.name.clone()).or_else(|| info.as_ref().map(|i| i.name.clone())),
+            version: applied.map(|info| info.version.clone()).or_else(|| info.as_ref().map(|i| i.version.clone())),
+            id,
+            position,
+            state,
+            resources,
+        });
+    }
+    let mut conflicts: Vec<Conflict> = providers
+        .into_values()
+        .filter(|(_, mods)| mods.len() > 1)
+        .map(|(resource, mods)| Conflict { resource, mods })
+        .collect();
+    // The runtime drops the patches of the layers below a later whole-model replacement: that loss is a conflict
+    // (the replacing mod wins).
+    for (model, resource, id, order) in patches {
+        let later = replacements.get(&model).and_then(|all| all.iter().rev().find(|(_, index)| *index > order));
+        if let Some((winner, _)) = later {
+            conflicts.push(Conflict { resource, mods: vec![id, winner.clone()] });
+        }
+    }
+    let mut warnings = store.warnings().to_vec();
+    warnings.extend(skipped);
+    Ok(ListReport { mods, conflicts, warnings })
+}

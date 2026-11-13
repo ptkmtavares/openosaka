@@ -1,0 +1,40 @@
+[package]
+name = "openosaka-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["mods"]
+# Mod pipeline (`modpack`: add/build/list of `mods/`) and its zip/image/glTF inputs.
+mods = ["dep:zip", "dep:image"]
+
+[dependencies]
+# Mod builds validate and merge against the runtime's loaders and contract (`openosaka-content` only dev-depends back on this crate).
+openosaka-content.workspace = true
+openosaka-core.workspace = true
+openosaka-formats.workspace = true
+openosaka-sim.workspace = true
+basis-universal.workspace = true
+basisu.workspace = true
+blake3.workspace = true
+image = { workspace = true, optional = true }
+ogg.workspace = true
+opus.workspace = true
+rubato.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+zip = { workspace = true, optional = true }
+zstd.workspace = true
+
+[dev-dependencies]
+# `tests/it/content_*.rs`: what `openosaka-content` decodes from the imported content, compared with the original.
+gltf.workspace = true
+gltf-json.workspace = true
+# `tests/it/mod_anim.rs`: a converted mod animation drives the scene's `CachedClip` like the base clip (the scene dev-depends back on this crate).
+openosaka-scene.workspace = true
+ktx2.workspace = true
+
+[lints]
+workspace = true

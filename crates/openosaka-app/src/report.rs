@@ -1,0 +1,195 @@
+//! `openosaka report` and the crash report: a recorded play session (see `openosaka_runtime::journal`) packaged into one zip
+//! to attach to a bug report.
+//!
+//! The zip holds the session folder as it is (`header.json`, `journal.jsonl`, `start.osaka`, `marks/*.png`,
+//! `crash.json`) plus the settings file as `settings.toml` and the output of `doctor --json --no-gpu` as `doctor.json`.
+//! `debug replay` reads it back.
+use std::{
+    error::Error,
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+use openosaka_config::{cli::SettingsArgs, default_state_dir};
+use openosaka_runtime::journal::{self, EntryKind, LOCK_FILE, SESSIONS_DIR};
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+use crate::{AppError, cli::ReportArgs, doctor};
+
+/// The folder of the user state directory that holds the zips.
+const REPORTS_DIR: &str = "reports";
+/// The settings file inside the zip.
+const SETTINGS_ENTRY: &str = "settings.toml";
+/// The `doctor --json` output inside the zip.
+const DOCTOR_ENTRY: &str = "doctor.json";
+/// What the user is told about the zip's content.
+const PRIVACY: &str = "It contains your settings, file paths and save progress; attach it to the bug report.";
+
+/// The settings arguments of this process, kept for the crash hook (which has nothing else to find the settings with).
+static ARGS: OnceLock<SettingsArgs> = OnceLock::new();
+
+/// Remembers the settings arguments for [`on_crash`]; the first call wins.
+pub fn remember(args: &SettingsArgs) {
+    drop(ARGS.set(args.clone()));
+}
+
+/// `openosaka report`.
+pub fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppError> {
+    let state = default_state_dir(|key| std::env::var_os(key), cfg!(windows))
+        .ok_or("no state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA): no sessions are recorded")?;
+    let root = state.join(SESSIONS_DIR);
+    if report.list {
+        return list(&root);
+    }
+    let dir = if report.session == "latest" {
+        journal::sessions(&root).pop().ok_or_else(|| format!("no recorded sessions in {}", root.display()))?
+    } else {
+        let dir = root.join(&report.session);
+        if journal::session_id(&report.session).is_none() || !dir.is_dir() {
+            return Err(format!(
+                "no session `{}` in {} (`openosaka report --list` lists them)",
+                report.session,
+                root.display()
+            )
+            .into());
+        }
+        dir
+    };
+    let out = match report.out {
+        Some(out) => out,
+        None => default_out(&dir).ok_or("the session folder has no state directory above it")?,
+    };
+    package(&dir, args, &out)?;
+    println!("{}", out.display());
+    println!("{PRIVACY}");
+    Ok(())
+}
+
+/// The panic hook's `after`: packages the crashed session and says where the zip is.
+pub fn on_crash(session: &Path) {
+    let args = ARGS.get().cloned().unwrap_or_default();
+    let Some(out) = default_out(session) else {
+        eprintln!("openosaka crashed; the session journal is in {}", session.display());
+        return;
+    };
+    match package(session, &args, &out) {
+        Ok(()) => eprintln!("openosaka crashed; bug report saved to {}\n{PRIVACY}", out.display()),
+        Err(error) => eprintln!(
+            "openosaka crashed; the bug report could not be saved ({error}); the session journal is in {}",
+            session.display()
+        ),
+    }
+}
+
+/// Writes a screenshot of the in-game bug mark: an RGBA image of `size` as a PNG.
+#[cfg(feature = "window")]
+pub fn write_png(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
+    use image::ImageEncoder;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    let file = File::create(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    image::codecs::png::PngEncoder::new(io::BufWriter::new(file))
+        .write_image(rgba, size.0, size.1, image::ExtendedColorType::Rgba8)
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// `<state>/reports/openosaka-report-<id>.zip` for the session folder `<state>/sessions/<id>`.
+fn default_out(session: &Path) -> Option<PathBuf> {
+    let id = session.file_name()?.to_string_lossy();
+    let state = session.parent()?.parent()?;
+    Some(state.join(REPORTS_DIR).join(format!("openosaka-report-{id}.zip")))
+}
+
+/// One line per session folder, oldest first.
+fn list(root: &Path) -> Result<(), AppError> {
+    let sessions = journal::sessions(root);
+    if sessions.is_empty() {
+        println!("no recorded sessions in {}", root.display());
+        return Ok(());
+    }
+    for dir in sessions {
+        println!("{}", summary(&dir));
+    }
+    Ok(())
+}
+
+/// `<id>  started <unix>  <frontend>  seed <seed>  update <last>  marks <n>[  crashed][  running]`.
+fn summary(dir: &Path) -> String {
+    let id = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut line = match journal::read_dir(dir) {
+        Ok((header, entries)) => {
+            let last = entries.last().map_or(0, |entry| entry.u);
+            let marks = entries.iter().filter(|entry| matches!(entry.kind, EntryKind::Mark { .. })).count();
+            format!(
+                "{id}  started {}  {}  seed {}  update {last}  marks {marks}",
+                header.started_unix, header.frontend, header.seed
+            )
+        }
+        Err(error) => format!("{id}  unreadable: {error}"),
+    };
+    if dir.join(journal::CRASH_FILE).is_file() {
+        line.push_str("  crashed");
+    }
+    if journal::is_running(dir) {
+        line.push_str("  running");
+    }
+    line
+}
+
+/// Zips the session folder `session` with the settings file and the doctor report into `out`.
+fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> {
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let written = write_zip(session, args, out);
+    if written.is_err() {
+        // A half-written zip would look like a report.
+        drop(fs::remove_file(out));
+    }
+    written
+}
+
+fn write_zip(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> {
+    let mut zip = ZipWriter::new(File::create(out)?);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    add_dir(&mut zip, session, "", options)?;
+    if let Some(text) = settings_text(args) {
+        zip.start_file(SETTINGS_ENTRY, options)?;
+        zip.write_all(&text)?;
+    }
+    zip.start_file(DOCTOR_ENTRY, options)?;
+    zip.write_all(serde_json::to_string_pretty(&doctor::Report::collect(args, false).to_json())?.as_bytes())?;
+    zip.finish()?;
+    Ok(())
+}
+
+/// Adds every file under `dir` as `<prefix><relative path>`; the lock file is not part of a session's content.
+fn add_dir(
+    zip: &mut ZipWriter<File>,
+    dir: &Path,
+    prefix: &str,
+    options: SimpleFileOptions,
+) -> Result<(), Box<dyn Error>> {
+    let mut entries = fs::read_dir(dir)?.collect::<io::Result<Vec<_>>>()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        if path.is_dir() {
+            add_dir(zip, &path, &format!("{prefix}{name}/"), options)?;
+        } else if name != LOCK_FILE {
+            zip.start_file(format!("{prefix}{name}"), options)?;
+            io::copy(&mut File::open(&path)?, zip)?;
+        }
+    }
+    Ok(())
+}
+
+/// The bytes of the settings file this run used; `None` when it ran on the defaults or the file cannot be read.
+fn settings_text(args: &SettingsArgs) -> Option<Vec<u8>> {
+    let source = args.load_existing().ok()?.source?;
+    fs::read(source).ok()
+}

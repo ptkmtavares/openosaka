@@ -1,0 +1,39 @@
+//! Mod pipeline behind `openosaka mod add|build|list`: a mod (folder or `.zip` with a `mod.toml`) is installed under
+//! `mods/`, converted into the layer `mods/.built/<id>` the runtime reads, and listed in `mods/order.txt`.
+//!
+//! The game never converts a mod: it applies a layer only when `build.toml` says the source is unchanged. This module
+//! is the only writer of that state. A mod's files are either already in a format the runtime reads (`models/*.glb`
+//! written by `openosaka-import`, `anims/*.glb` carrying `OPENOSAKA_scalar_tracks`, `textures/*.ktx2`, `ui/*.ktx2`,
+//! `sounds/*.opus`, and the two model patches `models/<M>.materials.toml` and `models/<M>.meshes.glb`) or an input
+//! format converted here: images (PNG; [`convert_texture`]), sounds (WAV; [`convert_sound`]), glTF animations with
+//! standard TRS channels ([`convert_animation`]) and models (glTF/GLB, whole or as a mesh patch; [`convert_model`]; the
+//! `.bin` and images beside them are read by the model, not converted on their own). [`build`]'s dispatch table is where input formats register. Documentation
+//! at the mod root (`README*`, `LICENSE*`, `CREDITS*`, `*.md`, `*.txt`) is ignored: part of the source hash, never
+//! converted or listed.
+
+mod anim_in;
+mod build;
+mod install;
+mod list;
+mod manifest;
+mod model_in;
+mod order;
+mod sound_in;
+mod texture_in;
+mod wav_in;
+
+pub use anim_in::convert_animation;
+pub use build::{BuildOutcome, BuildReport, build};
+pub use install::{AddReport, add};
+pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, list};
+pub use manifest::ModManifest;
+pub use model_in::convert_model;
+pub use sound_in::convert_sound;
+pub use texture_in::convert_texture;
+
+use crate::ImportError;
+
+/// A mod rejection: the message names the file and says why.
+fn reject(message: impl Into<String>) -> ImportError {
+    ImportError::Mod(message.into())
+}

@@ -1,0 +1,61 @@
+//! Callback action objects registered by the actor constructor (`0043ae80..0043b0ff`): the
+//! `fadeColor` timer (ctor `004042c0`, vtable `004e36e0`) and six callback objects (ctor
+//! `00444b60`, vtable `004e59e8`).
+//!
+//! A callback object's `set` queues its call on [`ActorState::callbacks`]. The body runs in
+//! `Simulation::step` right after the controller update. This matches the original observable order
+//! because `controller.update` draws no RNG except through these bodies (`command_predicate` takes
+//! no RNG and the clip/walk/wait/fade updates do not draw), and no action updated later in the same
+//! update reads state that a body writes.
+use crate::Rng;
+use crate::actor::ActorState;
+use crate::clothing::change_clothing;
+use crate::controller::{Action, parse_float_prefix};
+use crate::items::accessory_bucket;
+use crate::simulation::{Brain, Items};
+
+/// Callback identity fixed by the constructor's name literal and callback function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallbackKind {
+    /// `changeAcce`, name `0050bb08`, callback `0044cb50`.
+    ChangeAcce,
+    /// `changeCloth`, name `0050bafc`, callback `0044d510`.
+    ChangeCloth,
+    /// `roomOut`, name `0050baf4`, callback `0044db20`.
+    RoomOut,
+    /// `eaten`, name `0050baec`, callback `0044dcb0`.
+    Eaten,
+    /// `japanet`, name `0050bae4`, callback `0044dda0`.
+    Japanet,
+    /// `ending`, name `0050851c`, callback `0044ddb0`.
+    Ending,
+}
+
+impl CallbackKind {
+    /// Registry command name.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::ChangeAcce => "changeAcce",
+            Self::ChangeCloth => "changeCloth",
+            Self::RoomOut => "roomOut",
+            Self::Eaten => "eaten",
+            Self::Japanet => "japanet",
+            Self::Ending => "ending",
+        }
+    }
+}
+
+/// One dispatched callback call: the `set` tokens, applied after the controller update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallbackEvent {
+    /// Callback kind.
+    pub kind: CallbackKind,
+    /// `set` tokens.
+    pub tokens: Vec<String>,
+}
+
+mod actions;
+mod effects;
+
+pub use actions::{CallbackAction, FadeAction};
+pub use effects::{change_acce, change_cloth, eaten, ending, japanet, room_out};

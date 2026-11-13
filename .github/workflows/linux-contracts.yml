@@ -1,0 +1,85 @@
+# Hosted-runner CI. Runs Cargo only: no content, no original game, no `tools/`, no GPU or audio device.
+# Ignored tests stay ignored (they need `OPENOSAKA_CONTENT` / `OPENOSAKA_RUNTIME`).
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native build dependencies (ALSA for cpal, libopus for the opus crate)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libopus-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - name: Format (rustfmt, workspace)
+        run: cargo fmt --all --check
+      - name: Clippy (workspace, all targets)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native build dependencies (ALSA for cpal, libopus for the opus crate)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libopus-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests (workspace, tier 1)
+        run: cargo test --workspace --locked
+  features:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: openosaka-app no default features
+            args: -p openosaka-app --no-default-features
+            test: -p openosaka-app --no-default-features --test compiled_out
+          - name: openosaka-runtime no default features
+            args: -p openosaka-runtime --no-default-features
+            test: -p openosaka-runtime --no-default-features --lib
+          - name: openosaka-runtime audit
+            args: -p openosaka-runtime --features audit
+          - name: openosaka-runtime audit minus modern-physics
+            args: -p openosaka-runtime --no-default-features --features audio,modern-visuals,audit
+          - name: openosaka-scene no default features
+            args: -p openosaka-scene --no-default-features
+          - name: openosaka-wallpaper no default features
+            args: -p openosaka-wallpaper --no-default-features
+          - name: openosaka-import no default features
+            args: -p openosaka-import --no-default-features
+          - name: openosaka-app minus audio
+            args: -p openosaka-app --no-default-features --features modern,window,import,mods,reference,wallpaper,debug,report
+          - name: openosaka-app minus window
+            args: -p openosaka-app --no-default-features --features audio,modern,import,mods,wallpaper,debug,report
+          - name: openosaka-app minus import
+            args: -p openosaka-app --no-default-features --features audio,modern,window,reference,wallpaper,debug,report
+          - name: openosaka-app minus mods
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,reference,wallpaper,debug,report
+          - name: openosaka-app minus reference
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,wallpaper,debug,report
+          - name: openosaka-app minus wallpaper
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,reference,debug,report
+          - name: openosaka-app minus modern
+            args: -p openosaka-app --no-default-features --features audio,window,import,mods,reference,wallpaper,debug,report
+          - name: openosaka-app minus modern-physics
+            args: -p openosaka-app --no-default-features --features audio,modern-visuals,window,import,mods,reference,wallpaper,debug,report
+          - name: openosaka-app minus modern-visuals
+            args: -p openosaka-app --no-default-features --features audio,modern-physics,window,import,mods,reference,wallpaper,debug,report
+          # `debug` includes `report`: the row without `report` leaves `debug` out too.
+          - name: openosaka-app minus debug
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,reference,wallpaper,report
+          - name: openosaka-app minus report
+            args: -p openosaka-app --no-default-features --features audio,modern,window,import,mods,reference,wallpaper
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native build dependencies (ALSA for cpal, libopus for the opus crate)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libopus-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - name: "Clippy: ${{ matrix.name }}"
+        run: cargo clippy ${{ matrix.args }} --locked -- -D warnings
+      # The compiled-out warnings are tested only in the builds that leave their feature out.
+      - name: "Compiled-out tests: ${{ matrix.name }}"
+        if: matrix.test
+        run: cargo test ${{ matrix.test }} --locked

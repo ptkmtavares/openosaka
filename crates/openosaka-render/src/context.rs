@@ -1,0 +1,440 @@
+use std::{
+    future::Future,
+    pin::pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll, Wake, Waker},
+    thread,
+};
+
+use openosaka_config::{Backend, Fit};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use crate::{
+    RenderError, TextureSampling,
+    pipelines::{create_present_pipeline, present_bind_layout},
+    presenter::{Presenter, SurfaceSetup},
+    resources::SceneResources,
+};
+
+/// What the device is optimised for. Only the adapter choice differs: the scene is static after its upload (about
+/// 28 MiB), so both profiles ask the allocator for small blocks ([`wgpu::MemoryHints::MemoryUsage`]); the
+/// performance hints reserved 192 MiB of VRAM for it with no frame-time difference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuProfile {
+    /// A window the user watches: high-performance adapter.
+    Interactive,
+    /// A background wallpaper: low-power adapter.
+    Wallpaper,
+}
+
+impl GpuProfile {
+    fn power_preference(self) -> wgpu::PowerPreference {
+        match self {
+            Self::Interactive => wgpu::PowerPreference::HighPerformance,
+            Self::Wallpaper => wgpu::PowerPreference::LowPower,
+        }
+    }
+}
+
+/// Uncaptured wgpu device errors, shared with every presenter of the device.
+pub(crate) type ErrorSink = Arc<Mutex<Option<String>>>;
+
+/// One wgpu instance, adapter and device, with the scene resources (textures, geometry, pipelines) uploaded once for
+/// every [`Presenter`] drawn through it.
+pub struct GpuContext {
+    pub(crate) instance: wgpu::Instance,
+    pub(crate) adapter: wgpu::Adapter,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    backend: wgpu::Backend,
+    device_name: String,
+    pub(crate) depth_format: wgpu::TextureFormat,
+    pub(crate) errors: ErrorSink,
+    pub(crate) present_layout: wgpu::BindGroupLayout,
+    /// Presentation pipelines per surface format, created on first use.
+    present_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Address of the `SceneAssets` the primary resources were built from.
+    pub(crate) primary: Option<(usize, SceneResources)>,
+    /// Overlay resources, rebuilt when the overlay's `producer_id` changes.
+    pub(crate) overlay: Option<(u64, SceneResources)>,
+    /// Whether scene textures upload their mip chains (`mipmaps` setting).
+    pub(crate) sampling: TextureSampling,
+    /// Whether the primary scene's draw commands are kept as a render bundle between presents (see
+    /// [`crate::draws::RetainedDraws`]): Vulkan only, where replaying a bundle is cheaper than re-encoding; the GL
+    /// backend replays a bundle command by command and keeps encoding each present.
+    pub(crate) retain_draws: bool,
+}
+
+enum AttemptError {
+    AdapterUnavailable(String),
+    Fatal(RenderError),
+}
+
+struct Attempt {
+    context: GpuContext,
+    surface: wgpu::Surface<'static>,
+    setup: SurfaceSetup,
+}
+
+impl GpuContext {
+    /// `window` and `display` are any native presentation target (a winit window, a Wayland layer
+    /// surface, a Win32 child window): only their raw handles are used. `surface` is the physical
+    /// extent; `canvas` the virtual original canvas whose aspect the centered scene target keeps
+    /// (see [`crate::present_rect`]). Pass equal extents for the strict 1:1 path. Returns the context and the
+    /// presenter of that first target; further targets join with [`GpuContext::attach`].
+    #[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
+    pub fn new<W, D>(
+        window: Arc<W>,
+        display: D,
+        surface: (u32, u32),
+        canvas: (u32, u32),
+        fit: Fit,
+        backend: Backend,
+        profile: GpuProfile,
+        sampling: TextureSampling,
+    ) -> Result<(Self, Presenter), RenderError>
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+        D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
+    {
+        Self::create(window, display, surface, canvas, fit, backend, profile, sampling, false)
+    }
+
+    /// [`GpuContext::new`]; `transparent` asks for an alpha-compositing surface (the startup splash).
+    #[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
+    pub(crate) fn create<W, D>(
+        window: Arc<W>,
+        display: D,
+        surface: (u32, u32),
+        canvas: (u32, u32),
+        fit: Fit,
+        selection: Backend,
+        profile: GpuProfile,
+        sampling: TextureSampling,
+        transparent: bool,
+    ) -> Result<(Self, Presenter), RenderError>
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+        D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
+    {
+        let (backend, backends) = match selection {
+            Backend::Auto | Backend::Vulkan => (wgpu::Backend::Vulkan, wgpu::Backends::VULKAN),
+            Backend::OpenGl => (wgpu::Backend::Gl, wgpu::Backends::GL),
+        };
+        let attempt = match Self::try_backend(&window, display.clone(), backends, transparent, profile, sampling) {
+            Ok(attempt) => attempt,
+            Err(AttemptError::Fatal(error)) => return Err(error),
+            Err(AttemptError::AdapterUnavailable(vulkan_error)) if selection == Backend::Auto => {
+                match Self::try_backend(&window, display, wgpu::Backends::GL, transparent, profile, sampling) {
+                    Ok(attempt) => attempt,
+                    Err(AttemptError::AdapterUnavailable(gl_error)) => {
+                        return Err(RenderError(format!(
+                            "no presentation-capable Vulkan adapter ({vulkan_error}); no presentation-capable OpenGL adapter ({gl_error})"
+                        )));
+                    }
+                    Err(AttemptError::Fatal(error)) => {
+                        return Err(RenderError(format!(
+                            "Vulkan presentation unavailable ({vulkan_error}); OpenGL initialization failed: {error}"
+                        )));
+                    }
+                }
+            }
+            Err(AttemptError::AdapterUnavailable(error)) => {
+                return Err(RenderError(format!("no presentation-capable {backend:?} adapter: {error}")));
+            }
+        };
+        let mut presenter = Presenter::new(&attempt.context, attempt.surface, attempt.setup, canvas, fit);
+        presenter.resize(surface.0, surface.1)?;
+        Ok((attempt.context, presenter))
+    }
+
+    fn try_backend<W, D>(
+        window: &Arc<W>,
+        display: D,
+        backends: wgpu::Backends,
+        transparent: bool,
+        profile: GpuProfile,
+        sampling: TextureSampling,
+    ) -> Result<Attempt, AttemptError>
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+        D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
+    {
+        let display_check = display.clone();
+        let mut instance_descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
+        instance_descriptor.backends = backends;
+        let instance = wgpu::Instance::new(instance_descriptor);
+        let surface = match instance.create_surface(Arc::clone(window)) {
+            Ok(surface) => surface,
+            Err(error) => {
+                // A live target can lack a presentation backend before adapter
+                // selection (e.g. no Vulkan ICD). Invalid native handles remain fatal.
+                window.window_handle().map_err(|error| {
+                    AttemptError::Fatal(RenderError::context("querying native window handle", error))
+                })?;
+                display_check.display_handle().map_err(|error| {
+                    AttemptError::Fatal(RenderError::context("querying native display handle", error))
+                })?;
+                return Err(AttemptError::AdapterUnavailable(format!(
+                    "creating native surface for {backends:?}: {error}"
+                )));
+            }
+        };
+        let power_preference = profile.power_preference();
+        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+        }))
+        .map_err(|error| AttemptError::AdapterUnavailable(error.to_string()))?;
+
+        if !adapter.is_surface_supported(&surface) {
+            return Err(AttemptError::AdapterUnavailable(
+                "adapter does not support the requested window surface".into(),
+            ));
+        }
+        let setup = surface_setup(&adapter, &surface, transparent).map_err(AttemptError::Fatal)?;
+        let context = Self::from_adapter(instance, adapter, sampling).map_err(AttemptError::Fatal)?;
+        Ok(Attempt { context, surface, setup })
+    }
+
+    /// A context with no window or surface, for rendering to memory ([`Presenter::offscreen`]): the first
+    /// of Vulkan then OpenGL (or the one `selection` names) whose adapter exists, falling back to a software
+    /// adapter when no hardware one does. `size` is the canvas and the image size.
+    pub fn headless(
+        size: (u32, u32),
+        selection: Backend,
+        profile: GpuProfile,
+        sampling: TextureSampling,
+    ) -> Result<(Self, Presenter), RenderError> {
+        let all = match selection {
+            Backend::Auto => vec![wgpu::Backends::VULKAN, wgpu::Backends::GL],
+            Backend::Vulkan => vec![wgpu::Backends::VULKAN],
+            Backend::OpenGl => vec![wgpu::Backends::GL],
+        };
+        let mut failures = Vec::new();
+        for backends in all {
+            let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+            descriptor.backends = backends;
+            let instance = wgpu::Instance::new(descriptor);
+            let adapter = [false, true].into_iter().find_map(|software| {
+                block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: profile.power_preference(),
+                    compatible_surface: None,
+                    force_fallback_adapter: software,
+                }))
+                .map_err(|error| failures.push(format!("{backends:?}: {error}")))
+                .ok()
+            });
+            if let Some(adapter) = adapter {
+                let context = Self::from_adapter(instance, adapter, sampling)?;
+                let presenter = Presenter::offscreen(&context, size)?;
+                return Ok((context, presenter));
+            }
+        }
+        Err(RenderError(format!("no adapter for offscreen rendering ({})", failures.join("; "))))
+    }
+
+    /// The device, queue and shared state of `adapter`, with the shared fallback baseline limits.
+    fn from_adapter(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        sampling: TextureSampling,
+    ) -> Result<Self, RenderError> {
+        let depth_format = [wgpu::TextureFormat::Depth24PlusStencil8, wgpu::TextureFormat::Depth24Plus]
+            .into_iter()
+            .find(|format| {
+                adapter
+                    .get_texture_format_features(*format)
+                    .allowed_usages
+                    .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+            })
+            .ok_or_else(|| {
+                RenderError("adapter supports neither shared 24-bit depth render-attachment format".into())
+            })?;
+
+        let adapter_info = adapter.get_info();
+        // This renderer uses no storage/compute features; keep the shared fallback baseline at GLES 3.0,
+        // but take the texture-dimension (surface size) limits from the adapter.
+        let descriptor = wgpu::DeviceDescriptor {
+            label: Some("osaka shared renderer"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        };
+        let (device, queue) = block_on(adapter.request_device(&descriptor)).map_err(|error| {
+            RenderError::context(format!("requesting {:?} device {}", adapter_info.backend, adapter_info.name), error)
+        })?;
+        let errors = Arc::new(Mutex::new(None));
+        let error_sink = Arc::clone(&errors);
+        device.on_uncaptured_error(Arc::new(move |error| {
+            if let Ok(mut slot) = error_sink.lock() {
+                *slot = Some(error.to_string());
+            }
+        }));
+        let present_layout = present_bind_layout(&device);
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+            backend: adapter_info.backend,
+            device_name: adapter_info.name,
+            depth_format,
+            errors,
+            present_layout,
+            present_pipelines: Vec::new(),
+            primary: None,
+            overlay: None,
+            sampling,
+            retain_draws: adapter_info.backend == wgpu::Backend::Vulkan,
+        })
+    }
+
+    /// Adds a presentation target to this context's device. `Ok(None)`: this context's adapter cannot present to
+    /// the surface; the caller creates another context.
+    pub fn attach<W>(
+        &self,
+        window: Arc<W>,
+        surface: (u32, u32),
+        canvas: (u32, u32),
+        fit: Fit,
+    ) -> Result<Option<Presenter>, RenderError>
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+    {
+        let native = self
+            .instance
+            .create_surface(window)
+            .map_err(|error| RenderError::context("creating native surface", error))?;
+        if !self.adapter.is_surface_supported(&native) {
+            return Ok(None);
+        }
+        let setup = surface_setup(&self.adapter, &native, false)?;
+        let mut presenter = Presenter::new(self, native, setup, canvas, fit);
+        presenter.resize(surface.0, surface.1)?;
+        Ok(Some(presenter))
+    }
+
+    /// The graphics backend the device was created on.
+    pub fn backend(&self) -> wgpu::Backend {
+        self.backend
+    }
+
+    /// The adapter's name as the driver reports it.
+    pub fn device_name(&self) -> &str {
+        &self.device_name
+    }
+
+    pub(crate) fn take_uncaptured_error(&self) -> Option<String> {
+        self.errors.lock().ok()?.take()
+    }
+
+    /// The presentation pipeline for `format`, created on first use.
+    pub(crate) fn present_pipeline(&mut self, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        if let Some((_, pipeline)) = self.present_pipelines.iter().find(|(known, _)| *known == format) {
+            return pipeline.clone();
+        }
+        let pipeline = create_present_pipeline(&self.device, format, &self.present_layout);
+        self.present_pipelines.push((format, pipeline.clone()));
+        pipeline
+    }
+}
+
+/// Frames the swapchain may queue. One keeps input-to-screen latency low; our choice, not a platform requirement.
+const FRAME_LATENCY: u32 = 1;
+
+/// Picks the surface format, alpha mode and FIFO present mode from the adapter's capabilities for `surface`.
+fn surface_setup(
+    adapter: &wgpu::Adapter,
+    surface: &wgpu::Surface<'_>,
+    transparent: bool,
+) -> Result<SurfaceSetup, RenderError> {
+    let capabilities = surface.get_capabilities(adapter);
+    let surface_format = [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Bgra8Unorm]
+        .into_iter()
+        .find(|format| capabilities.formats.contains(format))
+        .ok_or_else(|| {
+            RenderError(format!(
+                "surface formats {:?} provide no required linear RGBA8/BGRA8 UNORM target",
+                capabilities.formats
+            ))
+        })?;
+    // A transparent surface (the startup splash) composites with the desktop when the platform offers an alpha
+    // mode; otherwise it stays opaque and transparent pixels are black.
+    let alpha_mode = if transparent {
+        [wgpu::CompositeAlphaMode::PreMultiplied, wgpu::CompositeAlphaMode::PostMultiplied]
+            .into_iter()
+            .find(|mode| capabilities.alpha_modes.contains(mode))
+            .unwrap_or(wgpu::CompositeAlphaMode::Opaque)
+    } else {
+        wgpu::CompositeAlphaMode::Opaque
+    };
+    if alpha_mode == wgpu::CompositeAlphaMode::Opaque
+        && !capabilities.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque)
+    {
+        return Err(RenderError(format!(
+            "surface alpha modes {:?} do not support opaque presentation",
+            capabilities.alpha_modes
+        )));
+    }
+    if !capabilities.present_modes.contains(&wgpu::PresentMode::Fifo) {
+        return Err(RenderError("surface does not support required FIFO presentation".into()));
+    }
+    Ok(SurfaceSetup {
+        config: wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: surface_format,
+            width: 1,
+            height: 1,
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: FRAME_LATENCY,
+            alpha_mode,
+            view_formats: Vec::new(),
+        },
+        present_modes: capabilities.present_modes,
+    })
+}
+
+/// Runs `build` inside validation and out-of-memory error scopes; a scope error wins over `build`'s result.
+pub(crate) fn with_error_scopes<T>(
+    device: &wgpu::Device,
+    what: &str,
+    build: impl FnOnce() -> Result<T, RenderError>,
+) -> Result<T, RenderError> {
+    let out_of_memory_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let result = build();
+    let validation = block_on(validation_scope.pop());
+    let out_of_memory = block_on(out_of_memory_scope.pop());
+    if let Some(error) = validation {
+        return Err(RenderError::context(format!("{what} (validation)"), error));
+    }
+    if let Some(error) = out_of_memory {
+        return Err(RenderError::context(format!("{what} (out of memory)"), error));
+    }
+    result
+}
+
+struct ThreadWake(thread::Thread);
+impl Wake for ThreadWake {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(ThreadWake(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => return output,
+            Poll::Pending => thread::park(),
+        }
+    }
+}

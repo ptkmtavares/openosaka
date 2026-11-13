@@ -1,0 +1,318 @@
+//! Original action selection and script expansion.
+//! Sources: weighted selector `004109d2..00410a2d`, fallback `0044b970`,
+//! numeric target `0044c8b0`, action-object target `0044c840` (`00401e40`/`00402cf0`),
+//! walk formatter `0044c630`, expansion `00445990`.
+//! Arithmetic follows the sampled live x87 control word `007f` (24-bit, nearest).
+use crate::Rng;
+use std::num::NonZeroU16;
+
+mod table;
+
+/// Timing token of the clip replay that holds the final pose of `punchingBag03` and `lightSaber02`: the literal at
+/// `0x505338` that the `punchingBag` builder (`push` at `0x447702`) and the `lightSaber` builder (`0x447d7f`,
+/// `0x447e54`) push before the action name. The clip setter (`004031f0`) compares it with `last` and starts on the
+/// final frame. It is not `continue` (`0x50532c`), which only the walk paths push.
+const LAST: &str = "last";
+/// Stored binary32 reciprocal `0x38000100` used to normalize 15-bit RNG draws.
+const RNG_SCALE: u32 = 0x3800_0100;
+/// X scale for a 15-bit draw when the kotatsu is inactive: binary32 0x3c7a01f4, about 0.0153.
+const COORDINATE_X_SCALE: u32 = 0x3c7a_01f4;
+/// X scale for a 15-bit draw while the kotatsu is active: binary32 0x3bc80190, about 0.0061 (narrower span).
+const COORDINATE_X_KOTATSU_SCALE: u32 = 0x3bc8_0190;
+/// Z scale for a 15-bit draw: binary32 0x3b96012c, about 0.0046.
+const COORDINATE_Z_SCALE: u32 = 0x3b96_012c;
+/// Offset added to the scaled X draw while the kotatsu is active.
+const COORDINATE_X_KOTATSU_OFFSET: f32 = 100.0;
+/// Offset added to the scaled X draw while the kotatsu is inactive (negative: shifts left).
+const COORDINATE_X_OFFSET: f32 = -200.0;
+/// Offset added to the scaled Z draw.
+const COORDINATE_Z_OFFSET: f32 = 100.0;
+/// One queued command: original name literal plus its formatted text tokens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    /// Original command name literal.
+    pub name: &'static str,
+    /// Formatted parameter tokens.
+    pub params: Vec<String>,
+}
+
+impl Command {
+    fn new(name: &'static str, params: &[&str]) -> Self {
+        Self { name, params: params.iter().map(|p| p.to_string()).collect() }
+    }
+    /// Original `%f` formatting of float32 promoted to double.
+    fn floats(name: &'static str, values: &[f32]) -> Self {
+        Self { name, params: values.iter().map(|v| format!("{:.6}", f64::from(*v))).collect() }
+    }
+}
+
+/// Origin extracted from one registered action object's stored construction matrix (`+18`).
+///
+/// Target scripts resolve these by exact command name; callers must supply the current actor's
+/// source-derived object table, not a destination sampled from a previous script.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActionOrigin<'a> {
+    /// Exact name used by `00401e40` to query the actor's registered action-object map.
+    pub action_name: &'a str,
+    /// XYZ origin of the mapped object's stored `+18` matrix via `00402cf0`.
+    pub stored_origin: [f32; 3],
+}
+
+/// A source action object needed by a target arm (`0044c840`) is missing from the registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpansionError {
+    /// The named source action object is absent from the registry.
+    MissingActionOrigin(&'static str),
+}
+
+impl std::fmt::Display for ExpansionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingActionOrigin(name) => write!(f, "missing stored action origin for `{name}`"),
+        }
+    }
+}
+
+impl std::error::Error for ExpansionError {}
+
+/// Actor inputs read by the reached selection and expansion branches.
+#[derive(Debug, Clone, Copy)]
+pub struct Actor<'a> {
+    /// Actor byte `+5c`.
+    pub sleeping: bool,
+    /// Actor float `+50`.
+    pub f50: f32,
+    /// Actor byte `+5d`, selecting the change script variant.
+    pub byte_5d: bool,
+    /// Latest selected-key history entry, if any.
+    pub latest_history: Option<&'a str>,
+    /// Registry `kotatsu` receiver activation (virtual `+18`).
+    pub kotatsu_active: bool,
+    /// Exact action-name to stored `+18` construction-matrix origin table used by `0044c840`.
+    pub action_origins: &'a [ActionOrigin<'a>],
+}
+
+fn normalized(draw: u16) -> f32 {
+    f32::from(draw) * f32::from_bits(RNG_SCALE)
+}
+
+/// Original weighted index for one RNG draw: `trunc(draw*total*scale)`, inclusive scan,
+/// exhaustion clamps to the last record. `weights` must be nonempty.
+pub fn weighted_index(weights: &[i32], draw: u16) -> usize {
+    weighted_index_by(weights.len(), draw, |index| weights[index])
+}
+
+fn weighted_index_by(len: usize, draw: u16, weight_at: impl Fn(usize) -> i32) -> usize {
+    assert!(len != 0, "original callers always supply at least one record");
+    let total = (0..len).fold(0i32, |sum, index| sum.wrapping_add(weight_at(index)));
+    // FILD/FIMUL rounds the exact product once to 24 bits; FMULS rounds again.
+    let product = (f64::from(draw) * f64::from(total)) as f32;
+    let mut residual = (product * f32::from_bits(RNG_SCALE)).trunc() as i32;
+    for index in 0..len {
+        let weight = weight_at(index);
+        if residual <= weight {
+            return index;
+        }
+        residual -= weight;
+    }
+    len - 1
+}
+
+/// Fallback script choice (`0044b970`); asleep returns `sleeping` without RNG.
+pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
+    if actor.sleeping {
+        return "sleeping";
+    }
+    let mut records = [("", 0); 9];
+    records[..5].copy_from_slice(&[("stand", 10), ("dance", 50), ("wash", 30), ("box", 30), ("senti", 20)]);
+    let mut len = 5;
+    for (key, weight) in [("chair", 30), ("hechyo", 20), ("hiji", 30)] {
+        if actor.latest_history != Some(key) {
+            records[len] = (key, weight);
+            len += 1;
+        }
+    }
+    // FCOMPS 10.0 with TEST AH,41: append only when strictly greater and ordered.
+    if actor.latest_history != Some("roll") && actor.f50 > 10.0 {
+        records[len] = ("roll", 20);
+        len += 1;
+    }
+    let index = weighted_index_by(len, rng.next_u15(), |index| records[index].1);
+    records[index].0
+}
+
+/// Destination X/Z (`0044c96b..0044c9ef`): X draw then Z draw.
+pub fn coordinate_target(kotatsu_active: bool, rng: &mut Rng) -> (f32, f32) {
+    let x_draw = f32::from(rng.next_u15());
+    let x = if kotatsu_active {
+        x_draw * f32::from_bits(COORDINATE_X_KOTATSU_SCALE) + COORDINATE_X_KOTATSU_OFFSET
+    } else {
+        x_draw * f32::from_bits(COORDINATE_X_SCALE) + COORDINATE_X_OFFSET
+    };
+    let z = f32::from(rng.next_u15()) * f32::from_bits(COORDINATE_Z_SCALE) + COORDINATE_Z_OFFSET;
+    (x, z)
+}
+
+/// Walk command group (`0044c630`).
+fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, pre_blend: bool, post_blend: bool) {
+    if pre_blend {
+        out.push(Command::floats("blend", &[0.0, 30.0]));
+    }
+    out.push(Command::floats(if sleeping { "walkSleep00" } else { "walk" }, &[x, z]));
+    if post_blend {
+        out.push(Command::floats("blend", &[0.0, 15.0]));
+    }
+}
+fn action_origin(actor: &Actor<'_>, action_name: &'static str) -> Result<[f32; 3], ExpansionError> {
+    // ponytail: linear lookup over the source's bounded action-object table; index it only if it grows materially.
+    actor
+        .action_origins
+        .iter()
+        .find(|entry| entry.action_name == action_name)
+        .map(|entry| entry.stored_origin)
+        .ok_or(ExpansionError::MissingActionOrigin(action_name))
+}
+
+/// Blend commands around a walk group (`0044c630`): `before` is the `blend 0 30` ahead of the walk, `after` the
+/// `blend 0 15` behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Blend {
+    /// Blend before and after the walk.
+    Both,
+    /// Blend before the walk only.
+    Before,
+    /// Blend after the walk only.
+    After,
+    /// The bare walk.
+    Neither,
+}
+
+impl Blend {
+    const fn before(self) -> bool {
+        matches!(self, Self::Both | Self::Before)
+    }
+
+    const fn after(self) -> bool {
+        matches!(self, Self::Both | Self::After)
+    }
+}
+
+/// Where a walk step goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Target {
+    /// A literal room position (X, Z).
+    At(f32, f32),
+    /// A fresh destination: the X draw, then the Z draw (`coordinate_target`).
+    Drawn,
+    /// The stored origin of the named registered action object (`0044c840`); a missing one fails the script.
+    Origin(&'static str),
+}
+
+/// Condition of one [`Arm`] on the normalized draw (`normalized`) of its [`Step::Draw`].
+///
+/// The bound is stored widened to `f64`: the comparison `f64::from(draw) < f64::from(bound)` is the binary32
+/// comparison of the original's `FCOMPS` tests, and it also expresses the one test the original does in double
+/// precision (the conga branch, `CONGA_05_CHANCE`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cond {
+    /// The draw is below the bound.
+    Below(f64),
+    /// The draw is at or above the bound.
+    AtLeast(f64),
+    /// Always (the last arm of a choice, or a draw that is consumed and ignored).
+    Always,
+}
+
+impl Cond {
+    fn holds(self, draw: f32) -> bool {
+        match self {
+            Self::Below(bound) => f64::from(draw) < bound,
+            Self::AtLeast(bound) => f64::from(draw) >= bound,
+            Self::Always => true,
+        }
+    }
+}
+
+/// One branch of a [`Step::Draw`]: the steps that run when `when` holds.
+#[derive(Debug, Clone, Copy)]
+struct Arm {
+    when: Cond,
+    then: &'static [Step],
+}
+
+/// One step of an action script (`table::SCRIPTS`). A script is plain data: [`run`] interprets the steps in order,
+/// and only [`Step::Draw`], [`Step::Rolled`] and a drawn [`Target`] consume RNG, so the draw order of a script is the
+/// order of its steps.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    /// A command with literal text tokens (`Command::new`).
+    Emit(&'static str, &'static [&'static str]),
+    /// A command with literal float parameters (`Command::floats`).
+    Floats(&'static str, &'static [f32]),
+    /// A command whose two float parameters are the X and Z of the stored origin of the named registered action
+    /// object: (command, action object).
+    AtOrigin(&'static str, &'static str),
+    /// A walk group (`walk_commands`) to a target.
+    Walk(Target, Blend),
+    /// One normalized draw; the first arm whose condition holds runs, none runs when no arm holds.
+    Draw(&'static [Arm]),
+    /// A command whose single float parameter is a raw 15-bit draw reduced modulo `modulus`, plus `offset`.
+    /// A named step because the raw draw is not a normalized one: (command, modulus, offset).
+    Rolled(&'static str, NonZeroU16, i32),
+    /// Actor byte `+5d` selects the steps (`change`): (set, clear). The only actor flag a script reads besides the
+    /// ones the walk groups read themselves (`sleeping`, `kotatsu_active`).
+    IfByte5d(&'static [Step], &'static [Step]),
+    /// A shared run of steps (a prefix or suffix two scripts have in common).
+    Seq(&'static [Step]),
+}
+
+/// Interprets `steps` in order, appending the commands to `out`. A missing action origin stops the script; the draws
+/// made before it stay consumed, as in the original.
+fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>) -> Result<(), ExpansionError> {
+    for step in steps {
+        match *step {
+            Step::Emit(name, params) => out.push(Command::new(name, params)),
+            Step::Floats(name, values) => out.push(Command::floats(name, values)),
+            Step::AtOrigin(name, object) => {
+                let [x, _, z] = action_origin(actor, object)?;
+                out.push(Command::floats(name, &[x, z]));
+            }
+            Step::Walk(target, blend) => {
+                let (x, z) = match target {
+                    Target::At(x, z) => (x, z),
+                    Target::Drawn => coordinate_target(actor.kotatsu_active, rng),
+                    Target::Origin(object) => {
+                        let [x, _, z] = action_origin(actor, object)?;
+                        (x, z)
+                    }
+                };
+                walk_commands(out, x, z, actor.sleeping, blend.before(), blend.after());
+            }
+            Step::Draw(arms) => {
+                let draw = normalized(rng.next_u15());
+                if let Some(arm) = arms.iter().find(|arm| arm.when.holds(draw)) {
+                    run(arm.then, actor, rng, out)?;
+                }
+            }
+            Step::Rolled(name, modulus, offset) => {
+                let value = i32::from(rng.next_u15() % modulus) + offset;
+                out.push(Command::floats(name, &[value as f32]));
+            }
+            Step::IfByte5d(set, clear) => run(if actor.byte_5d { set } else { clear }, actor, rng, out)?,
+            Step::Seq(steps) => run(steps, actor, rng, out)?,
+        }
+    }
+    Ok(())
+}
+
+/// Script expansion (`00445990`) for one selected key: the steps of its entry in `table::SCRIPTS`, run by `run`.
+///
+/// Every source-recognized supplier key is expanded; keys absent from the original dispatch return
+/// the source's empty vector.
+pub fn expand_script(key: &str, actor: &Actor<'_>, rng: &mut Rng) -> Result<Vec<Command>, ExpansionError> {
+    let mut out = Vec::new();
+    if let Some((_, steps)) = table::SCRIPTS.iter().find(|(name, _)| *name == key) {
+        run(steps, actor, rng, &mut out)?;
+    }
+    Ok(out)
+}

@@ -1,0 +1,367 @@
+use std::{
+    collections::VecDeque,
+    error::Error,
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use openosaka_scene::scene::{PreparedScene, Reprojection};
+
+use super::autonomous::Autonomous;
+use super::lock;
+use super::passes::Interaction;
+
+/// One published frame: the prepared scene of an engine pass's last callback with what a frontend needs to present it.
+pub struct Frame<'s> {
+    /// Draw data of the last callback of the engine pass.
+    pub scene: PreparedScene<'s, 's>,
+    /// What the simulation state means for the pointer.
+    pub interaction: Interaction,
+    /// Update count of the last callback of this engine pass (the presented state).
+    pub updates: u64,
+    /// State line at `updates` when a capture is requested; empty otherwise.
+    pub state: String,
+    /// Publication time in microseconds on the pass thread's clock (modern pacing; `0` otherwise): the presenter
+    /// spreads the move from the previous frame over the time between the two.
+    pub real_us: u64,
+    /// The state jumped since the previous frame (pose reset, room gate, camera override): never blend into it.
+    pub cut: bool,
+    /// The frame published just before this one that the presenter never took (the mailbox keeps the newest two):
+    /// with `publish_span` set, the real state at most [`MAX_BLEND_TICKS`] ticks earlier, to blend from.
+    #[cfg(feature = "modern-visuals")]
+    pub previous: Option<Box<PreviousFrame<'s>>>,
+}
+
+/// What the presenter blends from: a published scene and when/at which update it was published.
+#[cfg(feature = "modern-visuals")]
+pub struct PreviousFrame<'s> {
+    /// Draw data of the earlier frame.
+    pub scene: PreparedScene<'s, 's>,
+    /// Publication time of the earlier frame, microseconds on the pass thread's clock.
+    pub real_us: u64,
+    /// Update count of the earlier frame.
+    pub updates: u64,
+}
+
+/// Largest span, in game updates, a presented blend may cover. Two skin palettes mixed independently miss the
+/// arc their bones follow by about the square of the turn between them, so a wider gap deforms the body: a pass
+/// publishes at least this often and the presenter never blends across more.
+#[cfg(feature = "modern-visuals")]
+pub const MAX_BLEND_TICKS: u64 = 2;
+
+/// Verified menu actions applied by the world owner (`menu` setters `0045a500..0045a750`, helper `457fa0`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuCommand {
+    /// `CameraMode` setter `0045a700`: Automatic camera enabled.
+    Camera(bool),
+    /// `HirahiraMode` setter `0045a750`: off re-runs `changeCloth` at once.
+    Hirahira(bool),
+    /// `SoundMode` setter `0045a6c0` (`SetEnabled`): off stops every voice.
+    Sound(bool),
+    /// A menu sound cue (`open`, `cancel`, `kettei`), audible while the game is paused.
+    Cue(&'static str),
+    /// `WindowConfig` setter: rebuilds the canvas viewport (projection aspect, UI viewport, shop roots).
+    Resolution(u8),
+    /// `WindowMode` 0 (`Window&Clip`) on/off: the square clipped canvas of the current `WindowConfig`.
+    Clip(bool),
+}
+
+/// Values the menu shows, read at a pause boundary: yen and the completion percent as the game prints it
+/// (`0044da30` ratio times 100, two decimals).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuValues {
+    /// Yen balance.
+    pub balance: u32,
+    /// Completion percent, `0.0..=100.0`.
+    pub progress: f32,
+}
+
+/// Messages from the pass thread to the event loop.
+pub enum Wake {
+    /// A pass finished; present the newest frame.
+    Pass,
+    /// The pass thread applied a pause request.
+    PauseApplied {
+        /// Id [`Shared::request_pause`] returned for it.
+        request: u64,
+        /// The pause state now in force.
+        paused: bool,
+    },
+    /// A queued menu command was applied by the pass thread; `error` is its visible failure.
+    CommandApplied {
+        /// Id [`Shared::send_command`] returned for it.
+        id: u64,
+        /// The visible failure; `None` when the command applied.
+        error: Option<String>,
+    },
+    /// The pass thread stopped with this error.
+    Failed(String),
+}
+
+/// State shared by the event loop and the pass thread: a 1-slot mailbox (each pass overwrites the
+/// frame before it, so presentation skips stale frames), the presented count and the stop flags.
+pub struct Shared<'s> {
+    slot: Mutex<Option<Frame<'s>>>,
+    /// Frames the frontend presented so far; the frontend increments it and the pass thread reports it.
+    pub presented: AtomicU64,
+    /// Set by [`Shared::finish`]: the pass thread leaves its loop.
+    pub stop: AtomicBool,
+    /// Game speed multiplier in thousandths (modern pacing only); `1000` = original rate.
+    speed_milli: AtomicU32,
+    /// Most updates one published frame may cover (`0` = unlimited): see [`Shared::set_publish_span`].
+    #[cfg(feature = "modern-visuals")]
+    pub(super) publish_span: AtomicU32,
+    /// The frontend ended with an error: the pass thread skips the shutdown save.
+    pub(super) fatal: AtomicBool,
+    /// Microseconds on the pass clock of the next presentation: see [`Shared::set_present_due_us`].
+    pub(super) present_due_us: AtomicU64,
+    control: Mutex<PauseControl>,
+    changed: Condvar,
+    reprojection: Mutex<Option<Reprojection>>,
+}
+
+struct PauseControl {
+    desired: bool,
+    applied: Option<bool>,
+    request: u64,
+    applied_request: Option<u64>,
+    commands: VecDeque<(u64, MenuCommand)>,
+    next_command: u64,
+    values: Option<MenuValues>,
+}
+
+/// Largest number of unapplied menu commands; the menu sends at most one per click.
+const MAX_COMMANDS: usize = 8;
+/// [`Shared::speed_milli`] value of the original game speed (thousandths).
+pub(super) const ORIGINAL_SPEED_MILLI: u32 = 1000;
+/// How often [`Shared::wait_for_stop`] re-checks the stop flag; the setter does not signal.
+const STOP_POLL: Duration = Duration::from_millis(100);
+
+impl<'s> Shared<'s> {
+    /// An empty mailbox; the pass thread starts paused when `initially_paused`.
+    pub fn new(initially_paused: bool) -> Self {
+        Self {
+            slot: Mutex::new(None),
+            presented: AtomicU64::new(0),
+            stop: AtomicBool::new(false),
+            speed_milli: AtomicU32::new(ORIGINAL_SPEED_MILLI),
+            #[cfg(feature = "modern-visuals")]
+            publish_span: AtomicU32::new(0),
+            fatal: AtomicBool::new(false),
+            present_due_us: AtomicU64::new(0),
+            control: Mutex::new(PauseControl {
+                desired: initially_paused,
+                applied: None,
+                request: 0,
+                applied_request: None,
+                commands: VecDeque::new(),
+                next_command: 0,
+                values: None,
+            }),
+            changed: Condvar::new(),
+            reprojection: Mutex::new(None),
+        }
+    }
+
+    /// Sets the game speed multiplier in thousandths; the pass thread applies it at its next pass.
+    pub fn set_speed_milli(&self, milli: u32) {
+        self.speed_milli.store(milli, Ordering::Relaxed);
+    }
+
+    /// When the presenter next shows a frame, in microseconds since the pass clock: the pass thread builds a
+    /// frame only for the pass that ends near it. `0` = every pass (the window default); `u64::MAX` = nothing
+    /// will be presented.
+    pub fn set_present_due_us(&self, us: u64) {
+        self.present_due_us.store(us, Ordering::Relaxed);
+    }
+
+    /// Blocks until [`Shared::stop`] is set (polled every [`STOP_POLL`]; the setter does not signal).
+    pub(super) fn wait_for_stop(&self) {
+        let mut control = self.control.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        while !self.stop.load(Ordering::Acquire) {
+            control = self.changed.wait_timeout(control, STOP_POLL).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+        }
+    }
+
+    /// Game speed multiplier in thousandths (`1000` = original rate).
+    pub fn speed_milli(&self) -> u32 {
+        self.speed_milli.load(Ordering::Relaxed)
+    }
+
+    /// The newest reprojection not applied to a mailbox frame: apply it to the frame the frontend is showing.
+    pub fn take_reprojection(&self) -> Option<Reprojection> {
+        lock(&self.reprojection, "reprojection slot").take()
+    }
+
+    /// Asks the pass thread to pause or resume at its next pass boundary; returns the request id that its
+    /// [`Wake::PauseApplied`] acknowledges.
+    pub fn request_pause(&self, paused: bool) -> u64 {
+        let mut control = lock(&self.control, "pause control");
+        control.request = control.request.saturating_add(1);
+        control.desired = paused;
+        let request = control.request;
+        self.changed.notify_all();
+        request
+    }
+
+    /// Queues one menu command for the pass thread (applied at its next pass boundary, also while paused) and
+    /// returns its id; the result arrives as [`Wake::CommandApplied`]. Refuses when the finite queue is full.
+    pub fn send_command(&self, command: MenuCommand) -> Result<u64, &'static str> {
+        let mut control = self.control.lock().map_err(|_| "menu command queue poisoned")?;
+        if control.commands.len() >= MAX_COMMANDS {
+            return Err("menu command queue is full");
+        }
+        control.next_command += 1;
+        let id = control.next_command;
+        control.commands.push_back((id, command));
+        self.changed.notify_all();
+        Ok(id)
+    }
+
+    /// Balance and completion as of the pause or command last applied by the pass thread.
+    pub fn menu_values(&self) -> Option<MenuValues> {
+        self.control.lock().ok().and_then(|control| control.values)
+    }
+
+    /// Applies queued menu commands and the newest pause request at a pass boundary. `Ok(Some(resumed))`: the
+    /// loop may run a pass (`resumed` = a pause just ended, rebase the limiter); `Ok(None)`: the frontend is gone.
+    pub(super) fn apply_pause(
+        &self,
+        world: &mut Autonomous<'s>,
+        wake: &(dyn Fn(Wake) -> bool + Sync),
+    ) -> Result<Option<bool>, String> {
+        let mut resumed = false;
+        let mut control = self.control.lock().map_err(|_| "pause control poisoned")?;
+        loop {
+            if self.stop.load(Ordering::Acquire) {
+                return Ok(Some(resumed));
+            }
+            if let Some((id, command)) = control.commands.pop_front() {
+                drop(control);
+                let mut result = world.apply_menu(command);
+                if result.is_ok() {
+                    world.journal_menu(command);
+                }
+                if result.is_ok() && matches!(command, MenuCommand::Resolution(_) | MenuCommand::Clip(_)) {
+                    // The shown frame was projected for the old canvas aspect.
+                    // The frontend owns the shown frame once it took it: hand it the reprojection, or apply it to a
+                    // frame still waiting in the mailbox.
+                    result = world.reprojection().map(|to| {
+                        let mut slot = lock(&self.slot, "frame mailbox");
+                        match slot.as_mut() {
+                            Some(frame) => frame.scene.reproject(&to),
+                            None => *lock(&self.reprojection, "reprojection slot") = Some(to),
+                        }
+                    });
+                }
+                control = self.control.lock().map_err(|_| "pause control poisoned")?;
+                control.values = Some(world.menu_values());
+                drop(control);
+                if !wake(Wake::CommandApplied { id, error: result.err() }) {
+                    return Ok(None);
+                }
+                control = self.control.lock().map_err(|_| "pause control poisoned")?;
+                continue;
+            }
+            if control.applied_request != Some(control.request) {
+                let paused = control.desired;
+                let request = control.request;
+                #[cfg(feature = "audio")]
+                world.set_audio_paused(paused);
+                world.pointer.drain();
+                resumed |= !paused && control.applied == Some(true);
+                control.applied = Some(paused);
+                control.applied_request = Some(request);
+                world.journal_paused(paused);
+                control.values = Some(world.menu_values());
+                drop(control);
+                if !wake(Wake::PauseApplied { request, paused }) {
+                    return Ok(None);
+                }
+                control = self.control.lock().map_err(|_| "pause control poisoned")?;
+                // Acknowledgement delivery can synchronously enqueue another request.
+                // Reconcile it before allowing another pass or waiting on the Condvar.
+                continue;
+            }
+            if !control.desired {
+                return Ok(Some(resumed));
+            }
+            control = self.changed.wait(control).map_err(|_| "pause control poisoned")?;
+        }
+    }
+
+    /// Makes the pass thread publish a frame at least every `ticks` updates (`0` = once per pass, however long),
+    /// so an interpolating presenter always has two real states that close together to blend between.
+    #[cfg(feature = "modern-visuals")]
+    pub fn set_publish_span(&self, ticks: u32) {
+        self.publish_span.store(ticks, Ordering::Relaxed);
+    }
+
+    /// Stores `frame`; a frame still waiting in the mailbox becomes its `previous`. `frame.cut` already describes
+    /// exactly that pair.
+    #[cfg(feature = "modern-visuals")]
+    pub fn publish(&self, mut frame: Frame<'s>) {
+        let mut slot = lock(&self.slot, "frame mailbox");
+        let dropped = slot.take().and_then(|mut old| {
+            frame.previous =
+                Some(Box::new(PreviousFrame { scene: old.scene, real_us: old.real_us, updates: old.updates }));
+            old.previous.take()
+        });
+        *slot = Some(frame);
+        drop(slot);
+        drop(dropped);
+    }
+
+    /// Stores `frame`, replacing a frame still waiting in the mailbox.
+    #[cfg(not(feature = "modern-visuals"))]
+    pub fn publish(&self, frame: Frame<'s>) {
+        let mut slot = lock(&self.slot, "frame mailbox");
+        let dropped = slot.replace(frame);
+        drop(slot);
+        drop(dropped);
+    }
+
+    /// Takes the newest published frame, leaving the mailbox empty.
+    pub fn take(&self) -> Option<Frame<'s>> {
+        lock(&self.slot, "frame mailbox").take()
+    }
+
+    /// Called once when the frontend loop has ended: stops the pass thread, which then either saves
+    /// (normal end) or skips the save (`fatal`).
+    pub fn finish(&self, fatal: bool) {
+        let _control = self.control.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.fatal.store(fatal, Ordering::Release);
+        self.stop.store(true, Ordering::Release);
+        self.changed.notify_all();
+    }
+}
+
+/// Declared first in a frontend's `thread::scope` closure: if the loop panics, the unwind marks the end
+/// fatal (no save) before the scope joins the pass thread, which would otherwise wait for `finish` forever.
+pub struct FinishOnUnwind<'a, 's>(pub &'a Shared<'s>);
+
+impl Drop for FinishOnUnwind<'_, '_> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.0.finish(true);
+        }
+    }
+}
+
+/// Joins the pass thread after the frontend loop returned and combines both outcomes: a frontend error
+/// (including a pass failure announced through [`Wake::Failed`]) wins and skips the shutdown save; otherwise
+/// the pass thread's own result, including a failed shutdown save, is returned. Panics propagate.
+pub fn end_passes(
+    shared: &Shared<'_>,
+    pass: thread::ScopedJoinHandle<'_, Result<(), String>>,
+    frontend: Result<(), Box<dyn Error>>,
+) -> Result<(), Box<dyn Error>> {
+    shared.finish(frontend.is_err());
+    let passed = pass.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    frontend?;
+    Ok(passed?)
+}

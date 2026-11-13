@@ -1,0 +1,145 @@
+//! The tools of the debug suite by name: [`request`] builds a tool call (a name and its JSON arguments) into the
+//! [`Request`] the world thread answers, and [`list`] prints the tools with their parameter schemas. The names,
+//! descriptions and schemas are the MCP server's, so `debug tools`, `debug run` and `debug mcp` cannot drift apart.
+use std::error::Error;
+
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+
+use openosaka_runtime::session::Command;
+
+use super::{engine::Request, mcp, params};
+
+/// What an unknown tool name is answered with; the rest of the message lists the tools.
+const UNKNOWN_TOOL: &str = "unknown tool";
+
+/// Builds the call of `tool` with `args` (an object; `null` means no arguments) into a request, the same way the MCP
+/// server builds it from its tool call.
+pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
+    let args = if args.is_null() { Value::Object(Map::new()) } else { args };
+    Ok(match tool {
+        "world_start" => arguments::<params::WorldStart>(tool, args)?.into_request(),
+        "world_replay" => arguments::<params::WorldReplay>(tool, args)?.into_request()?,
+        "world_stop" => no_arguments(tool, &args).map(|()| Request::Stop)?,
+        "world_step" => arguments::<params::WorldStep>(tool, args)?.into_request(),
+        "world_state" => no_arguments(tool, &args).map(|()| Request::State)?,
+        "events_drain" => no_arguments(tool, &args).map(|()| Request::Drain)?,
+        "list_actions" => no_arguments(tool, &args).map(|()| params::list_actions())?,
+        "list_animations" => no_arguments(tool, &args).map(|()| params::list_animations())?,
+        "list_items" => no_arguments(tool, &args).map(|()| params::list_items())?,
+        "config_get" => no_arguments(tool, &args).map(|()| Request::ConfigGet)?,
+        "config_set" => arguments::<params::ConfigSet>(tool, args)?.into_request(),
+        "force_action" => arguments::<params::ForceAction>(tool, args)?.into_request(),
+        "play_animation" => arguments::<params::PlayAnimation>(tool, args)?.into_request(),
+        "walk_to" => arguments::<params::WalkTo>(tool, args)?.into_request(),
+        "set_autonomy" => arguments::<params::SetAutonomy>(tool, args)?.into_request(),
+        "set_actor" => arguments::<params::SetActor>(tool, args)?.into_request(),
+        "set_time" => arguments::<params::SetTime>(tool, args)?.into_request(),
+        "set_simulation" => arguments::<params::SetSimulation>(tool, args)?.into_request(),
+        "item_grant" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::GrantItem),
+        "item_revoke" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::RevokeItem),
+        "shop_offer" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::ForceOffer),
+        "shop_expire" => no_arguments(tool, &args).map(|()| params::just(Command::ExpireOffer))?,
+        "shop_buy" => no_arguments(tool, &args).map(|()| params::just(Command::BuyOffer))?,
+        "shop_click" => arguments::<params::ShopClick>(tool, args)?.into_request(),
+        "trigger_ending" => no_arguments(tool, &args).map(|()| params::just(Command::TriggerEnding))?,
+        "frame_capture" => no_arguments(tool, &args).map(|()| Request::Capture)?,
+        _ => return Err(unknown_tool(tool)),
+    })
+}
+
+/// The refusal of a tool name that does not exist, with the names that do (sorted).
+fn unknown_tool(tool: &str) -> String {
+    let mut names: Vec<String> = mcp::tools().iter().map(|tool| tool.name.to_string()).collect();
+    names.sort();
+    format!("{UNKNOWN_TOOL} `{tool}`; tools: {}", names.join(", "))
+}
+
+/// The arguments of `tool` as its parameter struct.
+fn arguments<T: DeserializeOwned>(tool: &str, args: Value) -> Result<T, String> {
+    serde_json::from_value(args).map_err(|error| format!("tool `{tool}`: invalid arguments: {error}"))
+}
+
+/// A tool without parameters accepts no arguments at all, so a misspelled call does not pass silently.
+fn no_arguments(tool: &str, args: &Value) -> Result<(), String> {
+    match args.as_object() {
+        Some(object) if object.is_empty() => Ok(()),
+        _ => Err(format!("tool `{tool}` takes no arguments")),
+    }
+}
+
+/// `debug tools`: prints every tool with its parameters, as the MCP server lists them. Human output is the name and
+/// the first sentence of the description; `json` prints name, description and input schema of each.
+pub(crate) fn list(json: bool) -> Result<(), Box<dyn Error>> {
+    let mut tools = mcp::tools();
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    if json {
+        let tools: Vec<Value> = tools
+            .iter()
+            .map(|tool| {
+                json!({
+                    "name": tool.name,
+                    "description": tool.description,
+                    "input_schema": tool.input_schema,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&tools)?);
+    } else {
+        let width = tools.iter().map(|tool| tool.name.len()).max().unwrap_or(0);
+        for tool in &tools {
+            let description = tool.description.as_deref().unwrap_or("");
+            println!("{:width$}  {}", tool.name, first_sentence(description));
+        }
+    }
+    Ok(())
+}
+
+/// The text up to and including the first sentence end (a full stop followed by a space), or all of it.
+fn first_sentence(text: &str) -> &str {
+    match text.find(". ") {
+        Some(end) => &text[..=end],
+        None => text,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{UNKNOWN_TOOL, first_sentence, request};
+    use crate::debug::mcp;
+
+    #[test]
+    fn every_mcp_tool_is_known_to_the_scenario_dispatcher() {
+        let tools = mcp::tools();
+        assert!(!tools.is_empty());
+        for tool in tools {
+            // Empty arguments may be refused (a required field is missing), but never as an unknown tool.
+            if let Err(message) = request(&tool.name, json!({})) {
+                assert!(!message.starts_with(UNKNOWN_TOOL), "{}: {message}", tool.name);
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_tool_lists_the_real_ones() {
+        let message = request("nope", Value::Null).err().unwrap();
+        assert!(message.starts_with("unknown tool `nope`; tools: "), "{message}");
+        assert!(message.contains("world_start") && message.contains("frame_capture"), "{message}");
+    }
+
+    #[test]
+    fn arguments_are_checked_against_the_parameters() {
+        assert!(request("world_step", json!({ "passes": 3 })).is_ok());
+        assert!(request("world_step", Value::Null).is_err());
+        assert!(request("set_time", Value::Null).is_ok());
+        assert!(request("world_state", json!({ "passes": 3 })).is_err());
+    }
+
+    #[test]
+    fn the_first_sentence_ends_at_the_first_full_stop_and_space() {
+        assert_eq!(first_sentence("Walks the actor. Then more."), "Walks the actor.");
+        assert_eq!(first_sentence("No full stop"), "No full stop");
+    }
+}

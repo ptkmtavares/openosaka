@@ -1,0 +1,312 @@
+//! Platform-neutral decisions of the Windows wallpaper frontend: desktop layout choice, monitor
+//! selection, rectangle math, pause policy and retry schedule. No Win32 calls, so the unit tests
+//! also run on Linux. Whether the real shell behaves as these functions assume is UNKNOWN until
+//! a native Windows run.
+use std::time::{Duration, Instant};
+
+/// A native window handle value.
+pub type Hwnd = isize;
+
+/// First Windows 11 build (24H2) where WorkerW became a child of Progman (LIKELY, unverified).
+pub const WIN11_24H2_BUILD: u32 = 26100;
+
+/// Coarse timer for the shell/session state poll; the only wake-up while presentation is paused.
+pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Pixel rectangle, `right`/`bottom` exclusive, like Win32 `RECT`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Rect {
+    pub fn at(x: i32, y: i32, width: u32, height: u32) -> Self {
+        Self { left: x, top: y, right: x.saturating_add_unsigned(width), bottom: y.saturating_add_unsigned(height) }
+    }
+
+    pub fn width(&self) -> u32 {
+        self.right.saturating_sub(self.left).max(0) as u32
+    }
+
+    pub fn height(&self) -> u32 {
+        self.bottom.saturating_sub(self.top).max(0) as u32
+    }
+
+    /// The same rectangle in a coordinate system whose origin is `origin` (screen coordinates),
+    /// e.g. a child window's position inside its parent's client area.
+    pub fn relative_to(self, origin: (i32, i32)) -> Self {
+        Self {
+            left: self.left - origin.0,
+            top: self.top - origin.1,
+            right: self.right - origin.0,
+            bottom: self.bottom - origin.1,
+        }
+    }
+}
+
+/// A display and its rectangle in virtual-desktop pixels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Monitor {
+    /// Win32 device name, e.g. `\\.\DISPLAY1`.
+    pub name: String,
+    pub rect: Rect,
+}
+
+fn names_match(wanted: &str, name: &str) -> bool {
+    let bare = |text: &str| text.trim_start_matches(r"\\.\").to_ascii_lowercase();
+    bare(wanted) == bare(name)
+}
+
+/// `wallpaper_output`: `None` selects every monitor; a name selects one (`DISPLAY1` and
+/// `\\.\DISPLAY1` are the same, case-insensitive).
+pub fn select_monitors(all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
+    let Some(wanted) = wanted else {
+        return if all.is_empty() { Err("no monitors found".to_owned()) } else { Ok(all) };
+    };
+    let names: Vec<_> = all.iter().map(|monitor| monitor.name.clone()).collect();
+    let chosen: Vec<_> = all.into_iter().filter(|monitor| names_match(wanted, &monitor.name)).collect();
+    if chosen.is_empty() {
+        Err(format!("wallpaper_output {wanted:?} matches no monitor (available: {})", names.join(", ")))
+    } else {
+        Ok(chosen)
+    }
+}
+
+/// What the shell window tree looked like when probed (after the 0x052C message).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Probe {
+    pub progman: Option<Hwnd>,
+    /// Classic: the top-level `WorkerW` that follows the window hosting `SHELLDLL_DefView`.
+    pub classic_worker: Option<Hwnd>,
+    /// 24H2: a `WorkerW` that is a child of Progman.
+    pub progman_worker: Option<Hwnd>,
+    pub progman_defview: Option<Hwnd>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// Child of the classic top-level WorkerW (behind the desktop icons).
+    Classic { parent: Hwnd },
+    /// Layered child of Progman placed just below `SHELLDLL_DefView` (`None` = bottom of the children).
+    ProgmanChild { parent: Hwnd, below: Option<Hwnd> },
+}
+
+impl Layout {
+    pub fn parent(&self) -> Hwnd {
+        match *self {
+            Layout::Classic { parent } | Layout::ProgmanChild { parent, .. } => parent,
+        }
+    }
+
+    pub fn layered(&self) -> bool {
+        matches!(self, Layout::ProgmanChild { .. })
+    }
+}
+
+/// Prefers the 24H2 layout on build 26100+, the classic one before; falls back to the other.
+pub fn choose_layout(probe: &Probe, build: u32) -> Result<Layout, String> {
+    let classic = probe.classic_worker.map(|parent| Layout::Classic { parent });
+    let child = probe
+        .progman
+        .zip(probe.progman_worker)
+        .map(|(parent, _)| Layout::ProgmanChild { parent, below: probe.progman_defview });
+    let (first, second) = if build >= WIN11_24H2_BUILD { (child, classic) } else { (classic, child) };
+    first.or(second).ok_or_else(|| match probe.progman {
+        None => "no Progman window: the Windows shell is not running".to_owned(),
+        Some(_) => "no WorkerW found after the 0x052C message (neither classic nor Progman-child layout)".to_owned(),
+    })
+}
+
+/// A message the hidden helper window forwards to the event loop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// `TaskbarCreated`: Explorer restarted; the old WorkerW and our child are gone.
+    ExplorerRestarted,
+    /// `WM_DISPLAYCHANGE`: resolution or topology changed.
+    DisplayChange,
+    SessionLock(bool),
+    DisplayOff(bool),
+    BatterySaver(bool),
+    EnergySaver(bool),
+}
+
+const WTS_SESSION_LOCK: usize = 7;
+const WTS_SESSION_UNLOCK: usize = 8;
+
+/// `WM_WTSSESSION_CHANGE` wParam: `Some(true)` lock, `Some(false)` unlock.
+pub fn session_lock(wparam: usize) -> Option<bool> {
+    match wparam {
+        WTS_SESSION_LOCK => Some(true),
+        WTS_SESSION_UNLOCK => Some(false),
+        _ => None,
+    }
+}
+
+/// Why presentation is paused. The simulation never pauses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseReason {
+    SessionLocked,
+    DisplayOff,
+    /// `SHQueryUserNotificationState`: 1 not present, 2 busy (full-screen app), 3 D3D full screen, 4 presentation mode.
+    Shell(i32),
+    BatterySaver,
+    EnergySaver,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PauseInputs {
+    pub shell: Option<i32>,
+    pub locked: bool,
+    pub display_off: bool,
+    pub battery_saver: bool,
+    pub energy_saver: bool,
+}
+
+impl PauseInputs {
+    pub fn reason(&self) -> Option<PauseReason> {
+        if self.locked {
+            return Some(PauseReason::SessionLocked);
+        }
+        if self.display_off {
+            return Some(PauseReason::DisplayOff);
+        }
+        if let Some(state @ 1..=4) = self.shell {
+            return Some(PauseReason::Shell(state));
+        }
+        if self.battery_saver {
+            return Some(PauseReason::BatterySaver);
+        }
+        self.energy_saver.then_some(PauseReason::EnergySaver)
+    }
+
+    /// Applies a notice; returns whether it was a pause input.
+    pub fn apply(&mut self, notice: Notice) -> bool {
+        match notice {
+            Notice::SessionLock(on) => self.locked = on,
+            Notice::DisplayOff(on) => self.display_off = on,
+            Notice::BatterySaver(on) => self.battery_saver = on,
+            Notice::EnergySaver(on) => self.energy_saver = on,
+            Notice::ExplorerRestarted | Notice::DisplayChange => return false,
+        }
+        true
+    }
+}
+
+/// When the next present is due: now, or at an instant. `interval` `None` = display rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Due {
+    Now,
+    At(Instant),
+}
+
+pub fn due(last: Option<Instant>, interval: Option<Duration>, now: Instant) -> Due {
+    match last.zip(interval) {
+        Some((last, interval)) if now.duration_since(last) < interval => Due::At(last + interval),
+        _ => Due::Now,
+    }
+}
+
+/// Delay before attach attempt `attempt` (0-based) after a failure; `None` = give up.
+pub fn retry_delay(attempt: u32) -> Option<Duration> {
+    const MAX_ATTEMPTS: u32 = 12;
+    const RETRY_BASE_MS: u64 = 500;
+    const MAX_BACKOFF_SHIFT: u32 = 3;
+    (attempt < MAX_ATTEMPTS).then(|| Duration::from_millis(RETRY_BASE_MS << attempt.min(MAX_BACKOFF_SHIFT)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn monitor(name: &str, x: i32, y: i32, w: u32, h: u32) -> Monitor {
+        Monitor { name: name.to_owned(), rect: Rect::at(x, y, w, h) }
+    }
+
+    #[test]
+    fn rect_math_handles_negative_virtual_desktop_origins() {
+        let left = Rect::at(-1920, 0, 1920, 1080);
+        assert_eq!((left.width(), left.height()), (1920, 1080));
+        // Parent (WorkerW) spans the virtual desktop starting at (-1920, 0).
+        let rel = left.relative_to((-1920, 0));
+        assert_eq!(rel, Rect { left: 0, top: 0, right: 1920, bottom: 1080 });
+        let right = Rect::at(0, -200, 2560, 1440).relative_to((-1920, -200));
+        assert_eq!((right.left, right.top), (1920, 0));
+        assert_eq!(Rect { left: 5, top: 5, right: 1, bottom: 1 }.width(), 0);
+    }
+
+    #[test]
+    fn monitor_selection_all_named_and_missing() {
+        let all = vec![monitor(r"\\.\DISPLAY1", 0, 0, 1920, 1080), monitor(r"\\.\DISPLAY2", 1920, 0, 2560, 1440)];
+        assert_eq!(select_monitors(all.clone(), None).unwrap().len(), 2);
+        assert_eq!(select_monitors(all.clone(), Some("display2")).unwrap()[0].rect.width(), 2560);
+        assert_eq!(select_monitors(all.clone(), Some(r"\\.\DISPLAY1")).unwrap()[0].name, r"\\.\DISPLAY1");
+        let error = select_monitors(all, Some("DP-1")).unwrap_err();
+        assert!(error.contains("DISPLAY1") && error.contains("DP-1"), "{error}");
+        assert!(select_monitors(Vec::new(), None).is_err());
+    }
+
+    #[test]
+    fn layout_prefers_the_build_appropriate_shape_and_falls_back() {
+        let both =
+            Probe { progman: Some(1), classic_worker: Some(2), progman_worker: Some(3), progman_defview: Some(4) };
+        assert_eq!(choose_layout(&both, 22631).unwrap(), Layout::Classic { parent: 2 });
+        assert_eq!(choose_layout(&both, 26100).unwrap(), Layout::ProgmanChild { parent: 1, below: Some(4) });
+        let classic_only = Probe { progman: Some(1), classic_worker: Some(2), ..Probe::default() };
+        assert_eq!(choose_layout(&classic_only, 26100).unwrap(), Layout::Classic { parent: 2 });
+        let child_only = Probe { progman: Some(1), progman_worker: Some(3), ..Probe::default() };
+        assert_eq!(choose_layout(&child_only, 19045).unwrap(), Layout::ProgmanChild { parent: 1, below: None });
+        assert!(choose_layout(&Probe::default(), 26100).unwrap_err().contains("Progman"));
+        assert!(choose_layout(&Probe { progman: Some(1), ..Probe::default() }, 26100).unwrap_err().contains("WorkerW"));
+        assert!(choose_layout(&child_only, 26100).unwrap().layered());
+        assert!(!choose_layout(&classic_only, 26100).unwrap().layered());
+    }
+
+    #[test]
+    fn present_cap_waits_for_the_interval() {
+        let t0 = Instant::now();
+        let interval = Some(Duration::from_millis(33));
+        assert_eq!(due(None, interval, t0), Due::Now);
+        assert_eq!(due(Some(t0), None, t0), Due::Now);
+        assert_eq!(due(Some(t0), interval, t0 + Duration::from_millis(10)), Due::At(t0 + Duration::from_millis(33)));
+        assert_eq!(due(Some(t0), interval, t0 + Duration::from_millis(33)), Due::Now);
+    }
+
+    #[test]
+    fn pause_reasons_follow_shell_state_session_and_power() {
+        let mut inputs = PauseInputs::default();
+        assert_eq!(inputs.reason(), None);
+        for state in [5, 6, 7] {
+            inputs.shell = Some(state);
+            assert_eq!(inputs.reason(), None, "state {state}");
+        }
+        for state in 1..=4 {
+            inputs.shell = Some(state);
+            assert_eq!(inputs.reason(), Some(PauseReason::Shell(state)));
+        }
+        inputs.shell = None;
+        assert!(inputs.apply(Notice::EnergySaver(true)));
+        assert_eq!(inputs.reason(), Some(PauseReason::EnergySaver));
+        assert!(inputs.apply(Notice::SessionLock(true)));
+        assert_eq!(inputs.reason(), Some(PauseReason::SessionLocked));
+        inputs.apply(Notice::SessionLock(false));
+        inputs.apply(Notice::EnergySaver(false));
+        assert_eq!(inputs.reason(), None);
+        assert!(!inputs.apply(Notice::ExplorerRestarted));
+        assert_eq!(session_lock(7), Some(true));
+        assert_eq!(session_lock(8), Some(false));
+        assert_eq!(session_lock(1), None);
+    }
+
+    #[test]
+    fn retry_backs_off_and_gives_up() {
+        assert_eq!(retry_delay(0), Some(Duration::from_millis(500)));
+        assert_eq!(retry_delay(1), Some(Duration::from_secs(1)));
+        assert_eq!(retry_delay(2), Some(Duration::from_secs(2)));
+        assert_eq!(retry_delay(3), Some(Duration::from_secs(4)));
+        assert_eq!(retry_delay(11), Some(Duration::from_secs(4)));
+        assert_eq!(retry_delay(12), None);
+    }
+}

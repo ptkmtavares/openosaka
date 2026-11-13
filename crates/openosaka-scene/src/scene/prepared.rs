@@ -1,0 +1,501 @@
+use super::*;
+
+/// Vertex-shader constant register of the transform matrix for unskinned families (`c0`).
+const MATRIX_REGISTER_PLAIN: usize = 0;
+/// Vertex-shader constant register of the transform matrix for the dynamic cloth family (`c4`).
+const MATRIX_REGISTER_DYNAMIC: usize = 4;
+/// Vertex-shader constant register of the projection for the skinned families (`c8`); the palette follows at `c12`.
+const MATRIX_REGISTER_SKIN: usize = 8;
+/// Capacity hint: draws one queued entry typically expands into (one per submesh). Sizes the draw buffer only.
+#[cfg(feature = "reference")]
+pub(super) const DRAWS_PER_QUEUED_HINT: usize = 4;
+/// Capacity hint: palette rows one queued entry typically adds (a few bones, three rows each).
+#[cfg(feature = "reference")]
+pub(super) const PALETTE_ROWS_PER_QUEUED_HINT: usize = 16;
+/// D3D primitive type of an index span drawn as a triangle list.
+pub(super) const PRIMITIVE_TRIANGLE_LIST: u32 = 4;
+/// D3D primitive type of an index span drawn as a triangle strip.
+pub(super) const PRIMITIVE_TRIANGLE_STRIP: u32 = 5;
+/// Bytes of a vertex position (three `f32`), which every vertex layout starts with.
+pub(super) const POSITION_BYTES: usize = 12;
+/// Bytes of a texture coordinate pair (two `f32`).
+pub(super) const UV_BYTES: usize = 8;
+/// Vertex stride of the geometry the overlays generate: position then UV.
+pub(super) const GENERATED_VERTEX_STRIDE: u32 = (POSITION_BYTES + UV_BYTES) as u32;
+/// Vertex layout mask of the generated geometry (position and UV).
+const GENERATED_VERTEX_MASK: u32 = 0x801;
+/// Vertices of the generated balloon triangle.
+pub(super) const BALLOON_VERTICES: usize = 3;
+/// Index of the balloon vertex whose XY follows the speaker (the tip), rewritten at upload.
+const BALLOON_TIP_VERTEX: usize = 2;
+/// Bytes of the balloon's vertex stream.
+pub(crate) const BALLOON_VERTEX_BYTES: usize = BALLOON_VERTICES * GENERATED_VERTEX_STRIDE as usize;
+
+/// Which of the source queue's two passes a draw belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueuePass {
+    /// Opaque draws: depth writes on, bucketed by distance in front of the camera.
+    Primary,
+    /// Blended draws (alpha below 1, particles, indicators): depth writes off, bucketed behind the primary range.
+    Secondary,
+}
+
+/// The vertex program a draw uses, chosen from the geometry's vertex layout (mask and stride) and material type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShaderFamily {
+    /// Room geometry: mask `0x0813`, stride 48.
+    Room,
+    /// Static props: mask `0x0803`, stride 32.
+    Static,
+    /// Skinned, four bone weights per vertex: mask `0x0fc3`, stride 64.
+    Skin4,
+    /// Skinned, three bone weights per vertex: mask `0x0dc3`, stride 60.
+    Skin3,
+    /// Skinned, two bone weights per vertex: mask `0x0cc3`, stride 56.
+    Skin2,
+    /// Dynamic cloth (type-6 or type-7 materials): CPU-deformed vertices drawn with the DYA1 program.
+    Dynamic,
+    /// Static (stride 32) geometry drawn by the 2D overlay camera.
+    OverlayStatic,
+    /// Room-layout (stride 48) geometry drawn by the 2D overlay camera.
+    OverlayRoom,
+    /// Generated flat position-plus-UV geometry (balloon, ending mask) drawn by the overlay.
+    OverlayFlat,
+}
+
+impl ShaderFamily {
+    /// Handle of the original game's shader program for this family (`0xf000_00xx` resource id).
+    pub const fn source_handle(self) -> u32 {
+        match self {
+            Self::Room => 0xf000_000d,
+            Self::Static => 0xf000_000f,
+            Self::Skin4 => 0xf000_0011,
+            Self::Skin3 => 0xf000_0013,
+            Self::Skin2 => 0xf000_0015,
+            Self::Dynamic => 0xf000_0017,
+            Self::OverlayStatic => 0xf000_000e,
+            Self::OverlayRoom => 0xf000_000c,
+            Self::OverlayFlat => 0xf000_0001,
+        }
+    }
+
+    /// First vertex-shader constant register (`c0`, `c4`, `c8`) that holds this family's transform matrix.
+    pub const fn matrix_register_base(self) -> usize {
+        match self {
+            Self::Room | Self::Static | Self::OverlayStatic | Self::OverlayRoom | Self::OverlayFlat => {
+                MATRIX_REGISTER_PLAIN
+            }
+            Self::Dynamic => MATRIX_REGISTER_DYNAMIC,
+            Self::Skin4 | Self::Skin3 | Self::Skin2 => MATRIX_REGISTER_SKIN,
+        }
+    }
+}
+
+/// Where a draw's vertex bytes come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VertexSource {
+    /// The geometry's own vertex bytes.
+    Model,
+    /// Vertices deformed on the CPU, read from [`PreparedScene::cloths`] by `cloth_index`.
+    DynamicCloth,
+}
+
+/// One light as the vertex shaders read it, in world and view space.
+#[derive(Clone, Copy)]
+pub struct PreparedLight<'source> {
+    /// Source call sequence number of the light getter.
+    pub sequence: u64,
+    /// Name of the source transform node the light is attached to.
+    pub source_transform_name: &'source str,
+    /// Light colour and intensity, RGBA.
+    pub rgba: [f32; 4],
+    /// Homogeneous light position in world space.
+    pub world_position: [f32; 4],
+    /// Homogeneous light position in view space.
+    pub view_position: [f32; 4],
+}
+
+/// One submesh draw with every value the renderer uploads for it: the unit of a [`PreparedScene`].
+#[derive(Clone)]
+pub struct PreparedDraw<'scene, 'source> {
+    /// Position of the draw in the source queue; ties inside a depth bucket resolve by it.
+    pub queue_sequence: u64,
+    /// Source material-input sequence number of the draw's material (0 for generated overlay draws).
+    pub material_sequence: u64,
+    /// Source draw context slot; draws sort by it first.
+    pub context_slot: u32,
+    /// Queue pass the draw was submitted to.
+    pub pass: QueuePass,
+    /// Depth bucket inside the pass, from the signed view depth; the sort key after pass.
+    pub bucket: u32,
+    /// Name of the mesh the draw came from in the source queue.
+    pub source_mesh_name: &'source str,
+    /// Name of the scene node whose world matrix places the draw.
+    pub source_transform_name: &'source str,
+    /// Index of the HGM asset in `SceneAssets` (`usize::MAX` for generated geometry).
+    pub asset_index: usize,
+    /// Index of the mesh inside its asset's model.
+    pub mesh_index: usize,
+    /// Index of the submesh inside its mesh.
+    pub submesh_index: usize,
+    /// Index into the model's geometries, from the submesh.
+    pub geometry_index: usize,
+    /// Index into the model's materials, from the submesh.
+    pub material_index: usize,
+    /// Mesh definition the draw belongs to.
+    pub mesh: &'scene MeshDef,
+    /// Submesh definition (geometry and material references).
+    pub submesh: &'scene SubmeshDef,
+    /// Vertex and index buffers the draw reads.
+    pub geometry: &'scene GeometryDef,
+    /// Material the draw is shaded with.
+    pub material: &'scene MaterialDef,
+    /// D3D primitive type of the geometry's index span: `5` triangle strip, `4` triangle list.
+    pub primitive_type: u32,
+    /// First index of the draw's span inside the geometry's index buffer.
+    pub first_index: u32,
+    /// Number of indices in the draw's span.
+    pub index_count: u32,
+    /// Number of vertices in the geometry's selected vertex stream.
+    pub vertex_count: u32,
+    /// Number of primitives the index span draws (triangles or strip triangles).
+    pub primitive_count: u32,
+    /// Whether the vertex bytes come from the model or from a dynamic cloth.
+    pub vertex_source: VertexSource,
+    /// Index into `PreparedScene::cloths` for this type-7 geometry.
+    pub cloth_index: Option<usize>,
+    /// Vertex program the draw uses.
+    pub shader_family: ShaderFamily,
+    /// Whether the draw writes depth (primary pass and opaque overlay draws).
+    pub depth_write: bool,
+    /// Name of the bound texture resource; `None` for materials without a texture (they sample `WHITETEX`).
+    pub texture_resource_name: Option<&'source str>,
+    /// Frame inside the bound texture resource (the face selector for `osaka_face`, otherwise 0).
+    pub texture_frame: usize,
+    /// Index into `SceneAssets::textures` of the texture frame the renderer binds.
+    pub texture_frame_id: usize,
+    /// First vertex-shader constant register of `matrix_rows`; see [`ShaderFamily::matrix_register_base`].
+    pub matrix_register_base: usize,
+    /// Matrix uploaded at `matrix_register_base`, already transposed into shader rows.
+    pub matrix_rows: [[f32; 4]; 4],
+    /// The matrix depends on the main-camera perspective projection (world*view*P, view*P, or P for skins), so a
+    /// frame retained across a canvas aspect change rescales its clip-X row ([`PreparedScene::reproject`]). `false`
+    /// for overlay-camera draws and other phases.
+    pub perspective_projection: bool,
+    /// World matrix of the draw (column-major, translation in elements 12..15).
+    pub world: Mat4,
+    /// Rows of [`PreparedScene::palette_rows`] holding this draw's bone palette; empty for unskinned draws.
+    pub palette_rows: Range<usize>,
+    /// Material colour; alpha is `1 - transparency`.
+    pub material_rgba: [f32; 4],
+    /// Per-material term the renderer adds to the ambient vector (`None`: zero).
+    pub material_extra: Option<[f32; 4]>,
+    /// Raw material flag bytes of the source material input; carried through, not interpreted here.
+    pub source_flags: [u8; 3],
+    /// Ambient colour of the draw before `material_extra` is added.
+    pub ambient: [f32; 4],
+    /// Two shader rows of the 2D texture-coordinate transform (identity: `[1,0,0,0]`, `[0,1,0,0]`).
+    pub uv_rows: [[f32; 4]; 2],
+    /// Index into [`PreparedScene::lights`] of the light this draw is lit by.
+    pub light_index: usize,
+    /// Light position in the draw's object space (world light through the inverse world matrix).
+    pub object_light_position: [f32; 4],
+    /// Generated geometry (no HGM source): the balloon triangle. Its buffers are not HGM-owned.
+    pub generated: bool,
+    /// Live generated balloon vertex 2 XY, uploaded after the final callback of the pass.
+    /// The immutable constructor geometry remains the source for every other byte.
+    pub balloon_tip: Option<[f32; 2]>,
+}
+
+impl PreparedDraw<'_, '_> {
+    /// Consumed bytes of a generated draw. Balloon uploads replace only vertex 2 XY in a fixed
+    /// 60-byte stack buffer; the immutable constructor source is never modified.
+    pub fn generated_vertex_bytes<'a>(
+        &'a self,
+        scratch: &'a mut [u8; BALLOON_VERTEX_BYTES],
+    ) -> Result<&'a [u8], SceneError> {
+        let source = self.geometry.selected_vertices();
+        let Some(tip) = self.balloon_tip else { return Ok(source) };
+        if source.len() != scratch.len() {
+            return Err(SceneError("projected balloon tip requires its 3-vertex, stride-20 stream".into()));
+        }
+        scratch.copy_from_slice(source);
+        let tip_at = BALLOON_TIP_VERTEX * GENERATED_VERTEX_STRIDE as usize;
+        scratch[tip_at..tip_at + 4].copy_from_slice(&tip[0].to_le_bytes());
+        scratch[tip_at + 4..tip_at + 8].copy_from_slice(&tip[1].to_le_bytes());
+        Ok(scratch)
+    }
+}
+
+/// Everything the renderer needs to draw one pass: camera, draws, palettes, lights, cloth and overlay.
+#[derive(Clone)]
+pub struct PreparedScene<'scene, 'source> {
+    /// Label of the producer that built this scene (`autonomous` or a reference-capture phase).
+    pub phase: &'static str,
+    /// Unique producer identity stable across all phases and redraws of one SceneState.
+    pub producer_id: u64,
+    /// Pass counter: unchanged while the same pass is prepared again, changes with every new pass and reprojection.
+    pub revision: u64,
+    /// View and projection of the main camera.
+    pub camera: CameraMatrices,
+    /// Projection matrix of `camera` as shader rows.
+    pub projection_rows: [[f32; 4]; 4],
+    /// View-times-projection matrix of `camera` as shader rows (the dynamic-cloth `c4` rows).
+    pub pv_rows: [[f32; 4]; 4],
+    /// Draws in submission order: context, pass, depth bucket, then queue sequence.
+    pub draws: Vec<PreparedDraw<'scene, 'source>>,
+    /// Bone palettes of every skinned draw, three shader rows per bone; draws index them by `palette_rows`.
+    pub palette_rows: Vec<[[f32; 4]; 3]>,
+    /// Colour the target is cleared to before the pass.
+    pub clear_rgba: [f32; 4],
+    /// Depth the depth buffer is cleared to before the pass.
+    pub clear_depth: f32,
+    /// Ambient colour of the scene's time of day.
+    pub ambient: [f32; 4],
+    /// Lights draws select by `light_index`: the main light, then the overlay light when an overlay is drawn.
+    pub lights: Vec<PreparedLight<'source>>,
+    /// The first of `cloths`, kept for callers that handle a single garment.
+    pub cloth: Option<PreparedCloth>,
+    /// Deformed vertex output of every dynamic garment; draws select one by `cloth_index`.
+    pub cloths: Vec<PreparedCloth>,
+    /// Orthographic camera of the 2D overlay draws; `None` when no overlay is drawn.
+    pub overlay: Option<OverlayCamera>,
+    /// Layout metadata of the 2D overlay (shop or ending) draws, for [`PreparedScene::reproject`].
+    pub(super) ui: Option<RetainedUi>,
+}
+
+pub(super) static NEXT_SCENE_PRODUCER_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Logical 2D-interface layout of a canvas: the UI viewport and the two TV shop roots derived from it
+/// (`openosaka_sim::shop::ShopRoots::tv(0)` and `tv(1)`; the balloon reads the same pair). Supplied by the owner of the
+/// canvas; a retained frame picks the root of its own captured shop stage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UiLayout {
+    /// Canvas size in pixels, width then height.
+    pub viewport: (u32, u32),
+    /// Shop TV root XY while the shop is opening (before its first update).
+    pub tv_open: [f32; 2],
+    /// Shop TV root XY once the shop is live (from its first update).
+    pub tv_live: [f32; 2],
+}
+
+/// What a retained frame needs of its overlay to re-lay it out without the simulation: where its overlay draws
+/// start, the layout it was prepared for, and the captured shop/ending stage.
+#[derive(Clone, Debug)]
+pub(super) struct RetainedUi {
+    pub(super) draw_start: usize,
+    pub(super) palette_start: usize,
+    pub(super) viewport: (u32, u32),
+    pub(super) kind: UiKind,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum UiKind {
+    Shop {
+        /// Root the overlay draws were placed under; `tv_live` is the captured stage (`updates > 0`).
+        tv_root: [f32; 2],
+        tv_live: bool,
+        /// The balloon reads the live root from the second shop update (`updates > 1`).
+        balloon_live: bool,
+        /// Main camera of the latest balloon tip (callback one, then the final callback); `None` on the open frame.
+        balloon_camera: Option<CameraMatrices>,
+    },
+    Ending,
+}
+
+/// A new canvas for a retained frame: the aspect and UI layout under a fresh revision. The frame keeps its own
+/// captured FOV, view, poses and palettes.
+#[derive(Clone, Copy, Debug)]
+pub struct Reprojection {
+    pub(super) aspect: f32,
+    pub(super) revision: u64,
+    pub(super) ui: UiLayout,
+}
+
+/// `math::projection` with a new aspect and the same FOV, near and far: only `P[0] = cot / aspect` depends on it.
+fn retarget_aspect(projection: &Mat4, aspect: f32) -> Mat4 {
+    let mut retargeted = *projection;
+    retargeted[0] = projection[5] / aspect;
+    retargeted
+}
+
+impl PreparedScene<'_, '_> {
+    /// Re-lays out a frame already shown for a new canvas, from its own retained state only: no later camera, pose,
+    /// time or simulation state enters. The main camera keeps its captured FOV (`P[5]`) and view; perspective draws
+    /// (the scene, the smoke with its own captured FOV, skins) take the new `P[0]`: skins take `P` exactly and dynamic
+    /// cloth takes the generated `V*P` exactly. Other draws rescale their clip-X row by `P'[0] / P[0]` (one rounding
+    /// per reprojection). The overlay is rebuilt for the new UI viewport and roots; the revision changes.
+    pub fn reproject(&mut self, to: &Reprojection) {
+        let projection = retarget_aspect(&self.camera.projection, to.aspect);
+        let scale = projection[0] / self.camera.projection[0];
+        self.camera.projection = projection;
+        self.projection_rows = shader_rows(&projection);
+        self.pv_rows = shader_rows(&math::multiply(&self.camera.view, &projection));
+        for draw in self.draws.iter_mut().filter(|draw| draw.perspective_projection) {
+            if matches!(draw.shader_family, ShaderFamily::Skin3 | ShaderFamily::Skin4 | ShaderFamily::Skin2) {
+                draw.matrix_rows = self.projection_rows;
+            } else if draw.shader_family == ShaderFamily::Dynamic {
+                // The dynamic shader consumes the scene's c4 PV, including its exact multiply/rounding order.
+                draw.matrix_rows = self.pv_rows;
+            } else {
+                draw.matrix_rows[0].iter_mut().for_each(|value| *value *= scale);
+            }
+        }
+        self.reproject_ui(to);
+        self.revision = to.revision;
+    }
+
+    fn reproject_ui(&mut self, to: &Reprojection) {
+        let Some(ui) = self.ui.as_mut() else { return };
+        let layout = to.ui;
+        let view = tv_overlay::overlay_view();
+        let projection = tv_overlay::overlay_projection(layout.viewport);
+        let camera = OverlayCamera {
+            pv_rows: shader_rows(&math::multiply(&view, &projection)),
+            projection_rows: shader_rows(&projection),
+        };
+        let overlay_matrix = |world: &Mat4| shader_rows(&math::multiply(&math::multiply(world, &view), &projection));
+        match &mut ui.kind {
+            UiKind::Shop { tv_root, tv_live, balloon_live, balloon_camera } => {
+                // Every shop draw sits under the TV root: a root change translates the world, and the skins' palettes.
+                let root = if *tv_live { layout.tv_live } else { layout.tv_open };
+                let delta = [root[0] - tv_root[0], root[1] - tv_root[1]];
+                for palette in &mut self.palette_rows[ui.palette_start..] {
+                    palette[0][3] += delta[0];
+                    palette[1][3] += delta[1];
+                }
+                for draw in &mut self.draws[ui.draw_start..] {
+                    if draw.shader_family == ShaderFamily::Skin3 {
+                        draw.matrix_rows = camera.projection_rows;
+                    } else {
+                        draw.world[12] += delta[0];
+                        draw.world[13] += delta[1];
+                        draw.matrix_rows = overlay_matrix(&draw.world);
+                    }
+                }
+                if let Some(main) = balloon_camera {
+                    main.projection = retarget_aspect(&main.projection, to.aspect);
+                    let balloon_root = if *balloon_live { layout.tv_live } else { layout.tv_open };
+                    let tip = tv_overlay::balloon_tip(
+                        layout.viewport,
+                        balloon_root,
+                        &math::multiply(&main.view, &main.projection),
+                    );
+                    if let Some(draw) = self.draws[ui.draw_start..].iter_mut().find(|draw| draw.balloon_tip.is_some()) {
+                        draw.balloon_tip = Some(tip);
+                    }
+                }
+                *tv_root = root;
+            }
+            UiKind::Ending => {
+                // The credits root scales x and y by the viewport height: world' = world * diag(r, r, 1, 1).
+                let scale =
+                    ending_overlay::credits_root(layout.viewport.1)[0] / ending_overlay::credits_root(ui.viewport.1)[0];
+                for draw in &mut self.draws[ui.draw_start..] {
+                    if !draw.generated {
+                        for row in 0..4 {
+                            draw.world[row * 4] *= scale;
+                            draw.world[row * 4 + 1] *= scale;
+                        }
+                        // Scaling a finite non-zero amount keeps an invertible world invertible.
+                        if let Ok(light) = tv_overlay::object_light(&draw.world) {
+                            draw.object_light_position = light;
+                        }
+                    }
+                    draw.matrix_rows = overlay_matrix(&draw.world);
+                }
+            }
+        }
+        ui.viewport = layout.viewport;
+        self.overlay = Some(camera);
+    }
+}
+
+pub(super) fn shader_rows(matrix: &Mat4) -> [[f32; 4]; 4] {
+    std::array::from_fn(|row| std::array::from_fn(|column| matrix[column * 4 + row]))
+}
+
+/// A one-submesh model the overlays generate (balloon triangle, ending mask): position+UV vertices of the flat
+/// program (stride 20), a strip index span and a `dummyTex` material.
+pub(super) struct GeneratedModel {
+    pub mesh: MeshDef,
+    pub submesh: SubmeshDef,
+    pub geometry: GeometryDef,
+    pub material: MaterialDef,
+}
+
+impl GeneratedModel {
+    pub(super) fn new(
+        mesh: &str,
+        geometry: &str,
+        material: &str,
+        rgba: [f32; 4],
+        vertices: Vec<u8>,
+        indices: &[u16],
+    ) -> Self {
+        let submesh = SubmeshDef {
+            material: material.to_owned(),
+            geometry: geometry.to_owned(),
+            material_index: 0,
+            geometry_index: 0,
+        };
+        Self {
+            mesh: MeshDef { name: mesh.to_owned(), submeshes: vec![submesh.clone()] },
+            submesh,
+            geometry: GeometryDef {
+                name: geometry.to_owned(),
+                vertex_count: (vertices.len() / GENERATED_VERTEX_STRIDE as usize) as u32,
+                vertex_bytes: vertices,
+                index_bytes: indices.iter().flat_map(|index| index.to_le_bytes()).collect(),
+                index_count: indices.len() as u32,
+                mode: PrimitiveMode::TriangleStrip,
+                stride: GENERATED_VERTEX_STRIDE,
+                mask: GENERATED_VERTEX_MASK,
+            },
+            material: MaterialDef {
+                name: material.to_owned(),
+                shader: openosaka_content::ShaderKind::Static,
+                source_type: 0,
+                resource: "dummyTex".to_owned(),
+                source_resource: "dummyTex".to_owned(),
+                rgba,
+                extra: None,
+                bone_names: Vec::new(),
+                cloth: None,
+                texture_name: None,
+            },
+        }
+    }
+}
+
+pub(super) fn shader_family(geometry: &GeometryDef, material: &MaterialDef) -> Result<ShaderFamily, SceneError> {
+    let family = if matches!(material.source_type, CLOTH_TYPE6 | CLOTH_TYPE7) {
+        // CONFIRMED: type6 (0cc3/56) and type7 (0dc3/60) use the same DYA1 vertex program.
+        if matches!(
+            (material.source_type, geometry.mask, geometry.stride),
+            (CLOTH_TYPE6, 0x0cc3, 56) | (CLOTH_TYPE7, 0x0dc3, 60)
+        ) {
+            ShaderFamily::Dynamic
+        } else {
+            return Err(SceneError(format!(
+                "{}/{}: type-{} geometry layout mask=0x{:x}, stride={} is unsupported",
+                material.name, geometry.name, material.source_type, geometry.mask, geometry.stride
+            )));
+        }
+    } else {
+        match (geometry.mask, geometry.stride) {
+            (0x0803, 32) => ShaderFamily::Static,
+            (0x0813, 48) => ShaderFamily::Room,
+            (0x0fc3, 64) => ShaderFamily::Skin4,
+            (0x0dc3, 60) => ShaderFamily::Skin3,
+            (0x0cc3, 56) => ShaderFamily::Skin2,
+            (mask, stride) => {
+                return Err(SceneError(format!(
+                    "{}/{}: source geometry layout mask=0x{mask:x}, stride={stride} has no qualified shader family",
+                    material.name, geometry.name
+                )));
+            }
+        }
+    };
+    Ok(family)
+}

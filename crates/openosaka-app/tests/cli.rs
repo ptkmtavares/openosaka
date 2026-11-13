@@ -1,0 +1,410 @@
+//! The command line of the installed binary, in an isolated environment: `config` edits the settings file and `doctor`
+//! reports on it. No imported game content is needed.
+use std::{
+    error::Error,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+use serde_json::Value;
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// A disposable directory under cargo's `CARGO_TARGET_TMPDIR`, removed on drop. Its `home`, `config` and `state`
+/// directories replace the user's, so no real settings file is read or created.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Result<Self, Box<dyn Error>> {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(path.join("home"))?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// The default settings file of the isolated environment.
+    fn settings(&self) -> PathBuf {
+        self.0.join("config/openosaka/settings.toml")
+    }
+
+    /// A content directory with a manifest and nothing else: enough for `doctor`'s content check.
+    fn empty_content(&self) -> Result<PathBuf, Box<dyn Error>> {
+        let content = self.0.join("content");
+        std::fs::create_dir_all(content.join("base"))?;
+        std::fs::write(
+            content.join("base/content.toml"),
+            "format = 1\nimporter = \"cli-test\"\nsource = []\ncursors = []\n",
+        )?;
+        Ok(content)
+    }
+
+    /// `openosaka args..` in the isolated environment.
+    fn run(&self, args: &[&str]) -> Result<Output, Box<dyn Error>> {
+        Ok(Command::new(env!("CARGO_BIN_EXE_openosaka"))
+            .env("HOME", self.path().join("home"))
+            .env("XDG_CONFIG_HOME", self.path().join("config"))
+            .env("XDG_STATE_HOME", self.path().join("state"))
+            .env_remove("LOCALAPPDATA")
+            .env_remove("APPDATA")
+            .env_remove("VISUAL")
+            .env_remove("EDITOR")
+            .args(args)
+            .output()?)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// The entry of `key` in `config show --json`.
+fn shown(output: &Output, key: &str) -> Result<Value, Box<dyn Error>> {
+    let document: Value = serde_json::from_slice(&output.stdout)?;
+    document["keys"]
+        .as_array()
+        .and_then(|keys| keys.iter().find(|entry| entry["key"] == key))
+        .cloned()
+        .ok_or_else(|| format!("no `{key}` in {document}").into())
+}
+
+#[test]
+fn config_set_get_show_and_reset_round_trip() -> TestResult {
+    let scratch = Scratch::new("round-trip")?;
+    let set = scratch.run(&["config", "set", "display.backend", "vulkan"])?;
+    assert!(set.status.success(), "{}", stderr(&set));
+    assert!(stdout(&set).contains("display.backend = \"vulkan\" written to"), "{}", stdout(&set));
+    assert!(std::fs::read_to_string(scratch.settings())?.contains("backend = \"vulkan\""));
+
+    let get = scratch.run(&["config", "get", "display.backend"])?;
+    assert_eq!(stdout(&get).trim(), "\"vulkan\"");
+    let unset = scratch.run(&["config", "get", "game.seed"])?;
+    assert_eq!(stdout(&unset).trim(), "unset");
+
+    let show = scratch.run(&["config", "show", "--json"])?;
+    let entry = shown(&show, "display.backend")?;
+    assert_eq!((entry["source"].as_str(), entry["value"].as_str()), (Some("file"), Some("vulkan")));
+    assert_eq!(entry["default"].as_str(), Some("auto"));
+    let untouched = shown(&show, "display.vsync")?;
+    assert_eq!(untouched["source"].as_str(), Some("default"));
+
+    let human = scratch.run(&["config", "show"])?;
+    assert!(stdout(&human).contains("backend = \"vulkan\"   (file)"), "{}", stdout(&human));
+    assert!(!stdout(&human).contains("vsync"), "{}", stdout(&human));
+
+    let reset = scratch.run(&["config", "reset", "display.backend"])?;
+    assert!(reset.status.success(), "{}", stderr(&reset));
+    let after = scratch.run(&["config", "show", "--json"])?;
+    assert_eq!(shown(&after, "display.backend")?["source"].as_str(), Some("default"));
+    Ok(())
+}
+
+#[test]
+fn a_set_on_the_command_line_shows_as_set_and_is_not_written() -> TestResult {
+    let scratch = Scratch::new("set-flag")?;
+    let show = scratch.run(&["--set", "audio.volume=10", "config", "show", "--json"])?;
+    let entry = shown(&show, "audio.volume")?;
+    assert_eq!((entry["source"].as_str(), entry["value"].as_u64()), (Some("set"), Some(10)));
+    assert!(!scratch.settings().exists(), "`config show` never creates the file");
+    Ok(())
+}
+
+#[test]
+fn config_set_refuses_a_bad_value_and_an_unknown_key() -> TestResult {
+    let scratch = Scratch::new("refuse")?;
+    let bad = scratch.run(&["config", "set", "display.vsync", "maybe"])?;
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(stderr(&bad).contains("`display.vsync` must be true or false"), "{}", stderr(&bad));
+    let unknown = scratch.run(&["config", "set", "display.nope", "1"])?;
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(
+        stderr(&unknown).contains("unknown key `display.nope`; keys of [display]: backend"),
+        "{}",
+        stderr(&unknown)
+    );
+    let get = scratch.run(&["config", "get", "nope"])?;
+    assert_eq!(get.status.code(), Some(1));
+    assert!(stderr(&get).contains("sections: paths, game, display"), "{}", stderr(&get));
+    Ok(())
+}
+
+#[test]
+fn config_reset_all_needs_a_confirmation_without_a_terminal() -> TestResult {
+    let scratch = Scratch::new("reset-all")?;
+    assert!(scratch.run(&["config", "set", "audio.volume", "5"])?.status.success());
+    let refused = scratch.run(&["config", "reset", "--all"])?;
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(stderr(&refused).contains("pass --yes to confirm"), "{}", stderr(&refused));
+    assert!(std::fs::read_to_string(scratch.settings())?.contains("\nvolume = 5"));
+    // A file that no longer parses is replaced too.
+    std::fs::write(scratch.settings(), "[display]\nvsync = \"on\"\n")?;
+    let reset = scratch.run(&["config", "reset", "--all", "--yes"])?;
+    assert!(reset.status.success(), "{}", stderr(&reset));
+    assert!(!std::fs::read_to_string(scratch.settings())?.contains("\nvsync = "));
+    assert!(scratch.run(&["config", "show"])?.status.success());
+    Ok(())
+}
+
+#[test]
+fn config_path_and_explain_work_without_a_file() -> TestResult {
+    let scratch = Scratch::new("path-explain")?;
+    let path = scratch.run(&["config", "path"])?;
+    assert_eq!(stdout(&path).trim(), scratch.settings().to_string_lossy());
+    let one = scratch.run(&["config", "explain", "display.backend"])?;
+    assert!(stdout(&one).contains("values:  \"auto\" | \"vulkan\" | \"opengl\""), "{}", stdout(&one));
+    let all = scratch.run(&["config", "explain"])?;
+    assert!(stdout(&all).contains("[modern]") && stdout(&all).contains("controls.report_key"), "{}", stdout(&all));
+    assert!(!scratch.settings().exists());
+    Ok(())
+}
+
+#[test]
+fn config_edit_without_an_editor_names_the_file() -> TestResult {
+    let scratch = Scratch::new("edit")?;
+    let edit = scratch.run(&["config", "edit"])?;
+    assert_eq!(edit.status.code(), Some(1));
+    assert!(stderr(&edit).contains("no editor: set VISUAL or EDITOR, or edit "), "{}", stderr(&edit));
+    Ok(())
+}
+
+#[test]
+fn doctor_json_reports_the_content_fingerprint_and_every_check() -> TestResult {
+    let scratch = Scratch::new("doctor")?;
+    let content = scratch.empty_content()?;
+    let output = scratch.run(&["--content", &content.to_string_lossy(), "doctor", "--json", "--no-gpu"])?;
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    assert!(report["build"]["features"].is_array() && report["build"]["commit"].is_string(), "{report}");
+    let check =
+        |name: &str| -> Option<&Value> { report["checks"].as_array()?.iter().find(|check| check["name"] == name) };
+    let content_check = check("content").ok_or("no content check")?;
+    assert_eq!(content_check["status"].as_str(), Some("ok"), "{report}");
+    let expected = std::fs::read(content.join("base/content.toml"))?;
+    let fingerprint = format!("fingerprint blake3:{}", blake3_hex(&expected));
+    assert!(content_check["detail"].as_str().is_some_and(|detail| detail.contains(&fingerprint)), "{report}");
+    for name in ["build", "settings", "profile", "journal"] {
+        assert!(check(name).is_some(), "missing the {name} check: {report}");
+    }
+    assert!(check("gpu").is_none(), "--no-gpu skips the graphics check");
+    Ok(())
+}
+
+#[test]
+fn doctor_fails_without_content_and_names_the_fix() -> TestResult {
+    let scratch = Scratch::new("doctor-no-content")?;
+    let missing = scratch.path().join("no-content");
+    let output = scratch.run(&["--content", &missing.to_string_lossy(), "doctor", "--no-gpu"])?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("[FAIL] content:"), "{}", stdout(&output));
+    assert!(stdout(&output).contains("  fix: openosaka import --game <original-game-dir>"), "{}", stdout(&output));
+    assert!(stderr(&output).contains("1 check(s) failed"), "{}", stderr(&output));
+    Ok(())
+}
+
+#[test]
+fn doctor_reports_a_settings_file_that_does_not_parse() -> TestResult {
+    let scratch = Scratch::new("doctor-bad-settings")?;
+    std::fs::create_dir_all(scratch.settings().parent().ok_or("no parent")?)?;
+    std::fs::write(scratch.settings(), "[display]\nvsync = \"on\"\n")?;
+    let output = scratch.run(&["doctor", "--no-gpu"])?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("[FAIL] settings:"), "{}", stdout(&output));
+    assert!(stdout(&output).contains("`display.vsync` must be true or false"), "{}", stdout(&output));
+    assert!(stdout(&output).contains("[ ok ] journal:"), "the checks that need no settings still run");
+    Ok(())
+}
+
+/// The names inside a zip.
+#[cfg(feature = "debug")]
+fn zip_names(path: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    (0..archive.len()).map(|index| Ok(archive.by_index(index)?.name()?.into_owned())).collect()
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
+    let scratch = Scratch::new("crash-test")?;
+    let output = scratch.run(&["debug", "crash-test"])?;
+    // A test build unwinds to 101; a release build (`panic = "abort"`) dies by SIGABRT after the hook ran.
+    assert!(matches!(output.status.code(), Some(101) | None), "{:?}\n{}", output.status, stderr(&output));
+    let text = stderr(&output);
+    let (_, saved) = text.split_once("bug report saved to ").ok_or_else(|| format!("no report path in:\n{text}"))?;
+    let zip = PathBuf::from(saved.lines().next().ok_or("empty report path")?);
+    let names = zip_names(&zip)?;
+    for wanted in ["header.json", "crash.json", "journal.jsonl", "doctor.json"] {
+        assert!(names.iter().any(|name| name == wanted), "{wanted} is not in {names:?}");
+    }
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip)?)?;
+    let crash: Value = serde_json::from_reader(archive.by_name("crash.json")?)?;
+    assert_eq!(crash["message"].as_str(), Some("crash-test: deliberate panic"));
+
+    // The crashed session is listed, and `report` packages it again to the asked file.
+    let list = scratch.run(&["report", "--list"])?;
+    assert!(stdout(&list).contains("crash-test  seed 0  update 0  marks 0  crashed"), "{}", stdout(&list));
+    let again = scratch.path().join("again.zip");
+    let report = scratch.run(&["report", "--session", "latest", "--out", &again.to_string_lossy()])?;
+    assert!(report.status.success(), "{}", stderr(&report));
+    assert!(zip_names(&again)?.iter().any(|name| name == "crash.json"));
+    assert!(stdout(&report).contains("attach it to the bug report"), "{}", stdout(&report));
+    Ok(())
+}
+
+#[cfg(feature = "report")]
+#[test]
+fn report_without_a_session_says_so() -> TestResult {
+    let scratch = Scratch::new("report-empty")?;
+    let output = scratch.run(&["report"])?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("no recorded sessions"), "{}", stderr(&output));
+    let list = scratch.run(&["report", "--list"])?;
+    assert!(list.status.success() && stdout(&list).contains("no recorded sessions"), "{}", stdout(&list));
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn debug_tools_lists_the_mcp_tools_with_their_schemas() -> TestResult {
+    let scratch = Scratch::new("debug-tools")?;
+    let output = scratch.run(&["debug", "tools", "--json"])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let tools: Value = serde_json::from_slice(&output.stdout)?;
+    let tools = tools.as_array().ok_or("not an array")?;
+    let world_step = tools.iter().find(|tool| tool["name"] == "world_step").ok_or("no world_step")?;
+    assert!(world_step["input_schema"]["properties"]["passes"].is_object(), "{world_step}");
+    assert!(stdout(&scratch.run(&["debug", "tools"])?).contains("frame_capture"));
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn debug_run_refuses_a_bad_scenario_and_records_a_failed_call() -> TestResult {
+    let scratch = Scratch::new("debug-run-bad")?;
+    let bad = scratch.path().join("bad.jsonl");
+    std::fs::write(&bad, "// comment\n{\"tool\": \"nope\"}\n")?;
+    let output = scratch.run(&["debug", "run", &bad.to_string_lossy()])?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("line 2: unknown tool `nope`"), "{}", stderr(&output));
+
+    // Without a world, a step fails: the failure is in results.jsonl and ends the run (exit 1).
+    let failing = scratch.path().join("failing.jsonl");
+    std::fs::write(&failing, "{\"tool\": \"world_step\", \"args\": {\"passes\": 1}}\n{\"tool\": \"list_items\"}\n")?;
+    let out = scratch.path().join("out");
+    let output = scratch.run(&["debug", "run", &failing.to_string_lossy(), "--out", &out.to_string_lossy()])?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let results = std::fs::read_to_string(out.join("results.jsonl"))?;
+    assert_eq!(results.lines().count(), 1, "the run stops at the first failure: {results}");
+    let line: Value = serde_json::from_str(results.trim())?;
+    assert_eq!((line["ok"].as_bool(), line["line"].as_u64()), (Some(false), Some(1)), "{line}");
+
+    // `--keep-going` plays on, and a call that needs no world works without one.
+    let kept = scratch.path().join("kept");
+    let output =
+        scratch.run(&["debug", "run", &failing.to_string_lossy(), "--out", &kept.to_string_lossy(), "--keep-going"])?;
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(kept.join("results.jsonl"))?.lines().count(), 2);
+    Ok(())
+}
+
+#[cfg(all(feature = "debug", feature = "window"))]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn debug_run_plays_a_scenario_and_saves_a_frame() -> TestResult {
+    let content = std::env::var_os("OPENOSAKA_CONTENT").map(PathBuf::from).ok_or("OPENOSAKA_CONTENT is not set")?;
+    let scratch = Scratch::new("debug-run")?;
+    let scenario = scratch.path().join("s.jsonl");
+    std::fs::write(
+        &scenario,
+        "{\"tool\":\"world_start\",\"args\":{\"seed\":7}}\n\
+         {\"tool\":\"world_step\",\"args\":{\"passes\":600}}\n\
+         {\"tool\":\"frame_capture\",\"save\":\"u600.png\"}\n",
+    )?;
+    let out = scratch.path().join("out");
+    let output = scratch.run(&[
+        "--content",
+        &content.to_string_lossy(),
+        "debug",
+        "run",
+        &scenario.to_string_lossy(),
+        "--out",
+        &out.to_string_lossy(),
+    ])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let results = std::fs::read_to_string(out.join("results.jsonl"))?;
+    let lines: Vec<Value> = results.lines().map(serde_json::from_str).collect::<Result<_, _>>()?;
+    assert_eq!(lines.len(), 3);
+    assert!(lines.iter().all(|line| line["ok"] == true), "{results}");
+    assert_eq!(lines[2]["result"]["image"].as_str(), Some("u600.png"), "{results}");
+    assert_eq!(lines[1]["result"]["state"]["updates"].as_u64(), Some(600), "{results}");
+    let png = std::fs::read(out.join("u600.png"))?;
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "not a PNG");
+    Ok(())
+}
+
+/// A folder with `frame.png` (4x4, one flat colour with `changed` set to another) and a `trace.jsonl` of two lines.
+#[cfg(feature = "debug")]
+fn capture_folder(path: &Path, changed: Option<(u32, u32)>, second_line: &str) -> TestResult {
+    std::fs::create_dir_all(path)?;
+    let mut frame = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+    if let Some((x, y)) = changed {
+        frame.put_pixel(x, y, image::Rgba([200, 20, 30, 255]));
+    }
+    frame.save_with_format(path.join("frame.png"), image::ImageFormat::Png)?;
+    std::fs::write(path.join("trace.jsonl"), format!("{{\"u\":1,\"state\":{{\"money\":5}}}}\n{second_line}\n"))?;
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn debug_compare_reports_the_differing_pixel_and_json_pointer() -> TestResult {
+    let scratch = Scratch::new("debug-compare")?;
+    let (a, b, c) = (scratch.path().join("a"), scratch.path().join("b"), scratch.path().join("c"));
+    capture_folder(&a, None, "{\"u\":2,\"state\":{\"money\":6}}")?;
+    capture_folder(&b, None, "{\"u\":2,\"state\":{\"money\":6}}")?;
+    capture_folder(&c, Some((2, 1)), "{\"u\":2,\"state\":{\"money\":7}}")?;
+    let (a, b, c) =
+        (a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned(), c.to_string_lossy().into_owned());
+
+    let same = scratch.run(&["debug", "compare", &a, &b, "--json"])?;
+    assert!(same.status.success(), "{}", stderr(&same));
+    assert_eq!(serde_json::from_slice::<Value>(&same.stdout)?["identical"], true);
+
+    let out = scratch.path().join("diff");
+    let different = scratch.run(&["debug", "compare", &a, &c, "--json", "--out", &out.to_string_lossy()])?;
+    assert_eq!(different.status.code(), Some(1), "{}", stderr(&different));
+    let report: Value = serde_json::from_slice(&different.stdout)?;
+    assert_eq!(report["identical"], false);
+    let files = report["files"].as_array().ok_or("no files")?;
+    let frame = files.iter().find(|file| file["path"] == "frame.png").ok_or("no frame.png")?;
+    assert_eq!((frame["differing_pixels"].as_u64(), frame["max_delta"].as_u64()), (Some(1), Some(190)), "{frame}");
+    assert_eq!(frame["bbox"], serde_json::json!({ "x": 2, "y": 1, "width": 1, "height": 1 }));
+    assert!(out.join("frame.png.diff.png").is_file());
+    let trace = files.iter().find(|file| file["path"] == "trace.jsonl").ok_or("no trace.jsonl")?;
+    assert_eq!(trace["first_difference"]["line"], 2, "{trace}");
+    assert_eq!(trace["first_difference"]["pointers"], serde_json::json!(["/state/money"]));
+
+    // Under a tolerance above the largest delta the pixels count as equal, and a missing file is named.
+    std::fs::remove_file(Path::new(&c).join("trace.jsonl"))?;
+    let tolerant = scratch.run(&["debug", "compare", &a, &c, "--json", "--tolerance", "200"])?;
+    let report: Value = serde_json::from_slice(&tolerant.stdout)?;
+    assert_eq!(report["only_a"], serde_json::json!(["trace.jsonl"]), "{report}");
+    assert_eq!(report["files"][0]["differing_pixels"], 0);
+    Ok(())
+}
+
+/// Lowercase hex BLAKE3 digest.
+fn blake3_hex(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
+}

@@ -1,0 +1,420 @@
+//! The only module with `unsafe`: hand-written `extern "system"` Win32 declarations (no `windows-sys`) and
+//! thin safe wrappers. Written from documentation, NOT
+//! native-verified. 64-bit only (`GetWindowLongPtrW`).
+#![allow(
+    clippy::upper_case_acronyms,
+    reason = "Win32 type names (RECT, GUID, WNDCLASSW) are kept as the API spells them; Windows-only code Linux CI cannot check, so an `expect` could not be verified"
+)]
+#[cfg(not(target_pointer_width = "64"))]
+compile_error!("the Windows wallpaper frontend supports 64-bit Windows only");
+
+use std::{
+    ffi::c_void,
+    ptr,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU32, Ordering},
+    },
+};
+
+use super::logic::{Hwnd, Layout, Notice, Probe, Rect};
+
+#[repr(C)]
+#[derive(Default)]
+struct RECT {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GUID {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+/// `POWERBROADCAST_SETTING`: `data` is the first byte of `data_length` bytes.
+#[repr(C)]
+struct PowerBroadcastSetting {
+    power_setting: GUID,
+    data_length: u32,
+    data: [u8; 1],
+}
+
+#[repr(C)]
+struct WNDCLASSW {
+    style: u32,
+    wnd_proc: Option<unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize>,
+    cls_extra: i32,
+    wnd_extra: i32,
+    instance: isize,
+    icon: isize,
+    cursor: isize,
+    background: isize,
+    menu_name: *const u16,
+    class_name: *const u16,
+}
+
+#[repr(C)]
+struct OSVERSIONINFOW {
+    size: u32,
+    major: u32,
+    minor: u32,
+    build: u32,
+    platform: u32,
+    csd_version: [u16; 128],
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn FindWindowW(class: *const u16, title: *const u16) -> Hwnd;
+    fn FindWindowExW(parent: Hwnd, after: Hwnd, class: *const u16, title: *const u16) -> Hwnd;
+    fn SendMessageTimeoutW(
+        hwnd: Hwnd,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        flags: u32,
+        timeout: u32,
+        result: *mut usize,
+    ) -> isize;
+    fn EnumWindows(callback: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
+    fn SetParent(child: Hwnd, parent: Hwnd) -> Hwnd;
+    fn GetParent(hwnd: Hwnd) -> Hwnd;
+    fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
+    fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
+    fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    fn GetWindowRect(hwnd: Hwnd, rect: *mut RECT) -> i32;
+    fn SetLayeredWindowAttributes(hwnd: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
+    fn RegisterClassW(class: *const WNDCLASSW) -> u16;
+    fn CreateWindowExW(
+        ex_style: u32,
+        class: *const u16,
+        name: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        parent: Hwnd,
+        menu: isize,
+        instance: isize,
+        param: *const c_void,
+    ) -> Hwnd;
+    fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
+    fn DestroyWindow(hwnd: Hwnd) -> i32;
+    fn RegisterWindowMessageW(name: *const u16) -> u32;
+    fn RegisterPowerSettingNotification(recipient: isize, guid: *const GUID, flags: u32) -> isize;
+    fn UnregisterPowerSettingNotification(handle: isize) -> i32;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> isize;
+}
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHQueryUserNotificationState(state: *mut i32) -> i32;
+}
+
+#[link(name = "wtsapi32")]
+unsafe extern "system" {
+    fn WTSRegisterSessionNotification(hwnd: Hwnd, flags: u32) -> i32;
+    fn WTSUnRegisterSessionNotification(hwnd: Hwnd) -> i32;
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32;
+}
+
+const PROGMAN_SPAWN_WORKER: u32 = 0x052C;
+const SMTO_ABORTIFHUNG: u32 = 0x0002;
+const GWL_STYLE: i32 = -16;
+const GWL_EXSTYLE: i32 = -20;
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_VISIBLE: u32 = 0x1000_0000;
+const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
+const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+const WS_EX_TOOLWINDOW: isize = 0x80;
+const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+const WS_EX_TRANSPARENT: isize = 0x20;
+const WS_EX_LAYERED: isize = 0x0008_0000;
+const LWA_ALPHA: u32 = 2;
+const SWP_NOZORDER: u32 = 0x0004;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const SWP_FRAMECHANGED: u32 = 0x0020;
+const SWP_SHOWWINDOW: u32 = 0x0040;
+const HWND_BOTTOM: Hwnd = 1;
+const WM_DISPLAYCHANGE: u32 = 0x007E;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+const NOTIFY_FOR_THIS_SESSION: u32 = 0;
+const DEVICE_NOTIFY_WINDOW_HANDLE: u32 = 0;
+
+const GUID_SESSION_DISPLAY_STATUS: GUID =
+    GUID { data1: 0x2B84_C20E, data2: 0xAD23, data3: 0x4DDF, data4: [0x93, 0xDB, 0x05, 0xFF, 0xBD, 0x7E, 0xFC, 0xA5] };
+const GUID_POWER_SAVING_STATUS: GUID =
+    GUID { data1: 0xE009_58C0, data2: 0xC213, data3: 0x4ACE, data4: [0xAC, 0x77, 0xFE, 0xCC, 0xED, 0x2E, 0xEE, 0xA5] };
+/// Value as printed by Microsoft's (prerelease-marked) power setting GUID page; UNKNOWN on real Windows.
+const GUID_ENERGY_SAVER_STATUS: GUID =
+    GUID { data1: 0x550E_8400, data2: 0xE29B, data3: 0x41D4, data4: [0xA7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00] };
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+
+fn nonzero(hwnd: Hwnd) -> Option<Hwnd> {
+    (hwnd != 0).then_some(hwnd)
+}
+
+fn find_window(class: &str) -> Option<Hwnd> {
+    let class = wide(class);
+    // SAFETY: `class` is a NUL-terminated UTF-16 string alive for the call; a null title is allowed.
+    nonzero(unsafe { FindWindowW(class.as_ptr(), ptr::null()) })
+}
+
+fn find_child(parent: Hwnd, after: Hwnd, class: &str) -> Option<Hwnd> {
+    let class = wide(class);
+    // SAFETY: as `find_window`; handles are plain values, invalid ones make the call return null.
+    nonzero(unsafe { FindWindowExW(parent, after, class.as_ptr(), ptr::null()) })
+}
+
+unsafe extern "system" fn classic_worker_proc(hwnd: Hwnd, lparam: isize) -> i32 {
+    if find_child(hwnd, 0, "SHELLDLL_DefView").is_none() {
+        return 1;
+    }
+    // SAFETY: `lparam` is the `&mut Option<Hwnd>` that `probe` passed to this `EnumWindows` call,
+    // which runs the callback synchronously on the same thread.
+    let slot = unsafe { &mut *(lparam as *mut Option<Hwnd>) };
+    *slot = find_child(0, hwnd, "WorkerW");
+    0
+}
+
+/// Asks Progman to spawn the wallpaper WorkerW (`0x052C`, wParam `0xD`, lParam 1 then 0; the exact
+/// parameters per build are UNKNOWN) and reports the shell window tree.
+pub fn probe() -> Probe {
+    let progman = find_window("Progman");
+    if let Some(progman) = progman {
+        for lparam in [1, 0] {
+            let mut result = 0usize;
+            // SAFETY: valid handle value, `result` outlives the call; SMTO_ABORTIFHUNG bounds the wait.
+            unsafe {
+                SendMessageTimeoutW(progman, PROGMAN_SPAWN_WORKER, 0xD, lparam, SMTO_ABORTIFHUNG, 1000, &mut result)
+            };
+        }
+    }
+    let mut classic_worker: Option<Hwnd> = None;
+    // SAFETY: the callback only dereferences the pointer to `classic_worker`, which lives past the call.
+    unsafe { EnumWindows(classic_worker_proc, &mut classic_worker as *mut _ as isize) };
+    Probe {
+        progman,
+        classic_worker,
+        progman_worker: progman.and_then(|p| find_child(p, 0, "WorkerW")),
+        progman_defview: progman.and_then(|p| find_child(p, 0, "SHELLDLL_DefView")),
+    }
+}
+
+/// Windows build number (`RtlGetVersion`, unaffected by manifest shimming); 0 if the call fails.
+pub fn windows_build() -> u32 {
+    // SAFETY: `info` is a valid, correctly sized OSVERSIONINFOW with `size` set as the API requires.
+    unsafe {
+        let mut info = OSVERSIONINFOW {
+            size: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+            major: 0,
+            minor: 0,
+            build: 0,
+            platform: 0,
+            csd_version: [0; 128],
+        };
+        if RtlGetVersion(&mut info) == 0 { info.build } else { 0 }
+    }
+}
+
+/// Window rectangle in screen coordinates.
+pub fn window_rect(hwnd: Hwnd) -> Option<Rect> {
+    let mut rect = RECT::default();
+    // SAFETY: `rect` is a valid out pointer.
+    (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then_some(Rect {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    })
+}
+
+/// Moves and sizes the child to `screen` (screen coordinates), converting to the parent's client
+/// area, and keeps the layout's z-order. `show` also maps the window.
+pub fn place(hwnd: Hwnd, layout: &Layout, screen: Rect, show: bool) -> Result<(), String> {
+    let parent = layout.parent();
+    let origin = window_rect(parent).ok_or("cannot read the wallpaper parent window rectangle")?;
+    let rel = screen.relative_to((origin.left, origin.top));
+    let mut flags = SWP_NOACTIVATE | SWP_FRAMECHANGED | if show { SWP_SHOWWINDOW } else { 0 };
+    let after = match *layout {
+        Layout::Classic { .. } => {
+            flags |= SWP_NOZORDER;
+            0
+        }
+        Layout::ProgmanChild { below, .. } => below.unwrap_or(HWND_BOTTOM),
+    };
+    // SAFETY: plain handle values and integers; failure is reported through the return value.
+    if unsafe { SetWindowPos(hwnd, after, rel.left, rel.top, screen.width() as i32, screen.height() as i32, flags) }
+        == 0
+    {
+        return Err("SetWindowPos failed".to_owned());
+    }
+    Ok(())
+}
+
+/// Re-parents `hwnd` under the layout's parent as a non-interactive, non-activating child and
+/// places it on `screen`. The 24H2 layout is layered with alpha 255 (Microsoft guidance via the
+/// Lively issue; UNKNOWN whether presentation works on it).
+pub fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect) -> Result<(), String> {
+    // SAFETY: plain handle values; SetParent returns the previous parent (null for a top-level
+    // window), so success is verified with GetParent. Style words are rewritten as documented
+    // for a popup -> child conversion (SetParent first, then styles, then SetWindowPos).
+    unsafe {
+        SetParent(hwnd, layout.parent());
+        if GetParent(hwnd) != layout.parent() {
+            return Err("SetParent did not attach the wallpaper window".to_owned());
+        }
+        SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN) as isize);
+        let mut ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT;
+        if layout.layered() {
+            ex |= WS_EX_LAYERED;
+        }
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        if layout.layered() && SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) == 0 {
+            return Err("SetLayeredWindowAttributes failed".to_owned());
+        }
+    }
+    place(hwnd, layout, screen, true)
+}
+
+/// `SHQueryUserNotificationState` value (1..=7), or `None` if the call fails.
+pub fn shell_notification_state() -> Option<i32> {
+    let mut state = 0;
+    // SAFETY: `state` is a valid out pointer; an HRESULT >= 0 means it was written.
+    (unsafe { SHQueryUserNotificationState(&mut state) } >= 0).then_some(state)
+}
+
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static SINK: OnceLock<Box<dyn Fn(Notice) + Send + Sync>> = OnceLock::new();
+
+/// Reads a power-setting notification into a [`Notice`].
+///
+/// # Safety
+/// `lparam` must be the `lParam` of a `WM_POWERBROADCAST` / `PBT_POWERSETTINGCHANGE` message.
+unsafe fn power_notice(lparam: isize) -> Option<Notice> {
+    // SAFETY: for PBT_POWERSETTINGCHANGE, lParam points to a POWERBROADCAST_SETTING valid for the
+    // duration of the message whose `data_length` bytes follow `data`.
+    let setting = unsafe { &*(lparam as *const PowerBroadcastSetting) };
+    if (setting.data_length as usize) < 4 {
+        return None;
+    }
+    let value = unsafe { ptr::addr_of!(setting.data).cast::<u32>().read_unaligned() };
+    let guid = setting.power_setting;
+    if guid == GUID_SESSION_DISPLAY_STATUS {
+        Some(Notice::DisplayOff(value == 0))
+    } else if guid == GUID_POWER_SAVING_STATUS {
+        Some(Notice::BatterySaver(value != 0))
+    } else if guid == GUID_ENERGY_SAVER_STATUS {
+        Some(Notice::EnergySaver(value != 0))
+    } else {
+        None
+    }
+}
+
+unsafe extern "system" fn helper_proc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    let taskbar_created = TASKBAR_CREATED.load(Ordering::Relaxed);
+    let notice = match msg {
+        _ if taskbar_created != 0 && msg == taskbar_created => Some(Notice::ExplorerRestarted),
+        WM_DISPLAYCHANGE => Some(Notice::DisplayChange),
+        WM_WTSSESSION_CHANGE => super::logic::session_lock(wparam).map(Notice::SessionLock),
+        // SAFETY: msg/wparam identify a PBT_POWERSETTINGCHANGE message, as `power_notice` requires.
+        WM_POWERBROADCAST if wparam == PBT_POWERSETTINGCHANGE => unsafe { power_notice(lparam) },
+        _ => None,
+    };
+    if let (Some(notice), Some(sink)) = (notice, SINK.get()) {
+        sink(notice);
+    }
+    // SAFETY: forwards the unmodified message of this window procedure.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Hidden top-level window that receives `TaskbarCreated` (broadcast to top-level windows only),
+/// display changes, session lock and power-setting notices, and forwards them to a sink. Must be
+/// created on the thread that pumps messages (the winit event loop thread).
+pub struct Helper {
+    hwnd: Hwnd,
+    power: Vec<isize>,
+    session: bool,
+}
+
+impl Helper {
+    pub fn create(sink: impl Fn(Notice) + Send + Sync + 'static) -> Result<Self, String> {
+        SINK.set(Box::new(sink)).map_err(|_| "notification helper already created".to_owned())?;
+        let class = wide("OpenOsakaWallpaperHelper");
+        let message = wide("TaskbarCreated");
+        // SAFETY: strings are NUL-terminated and outlive the calls; the class and window procedure
+        // are valid for the process lifetime; zero-sized hidden popup window is never shown.
+        let (hwnd, power, session) = unsafe {
+            TASKBAR_CREATED.store(RegisterWindowMessageW(message.as_ptr()), Ordering::Relaxed);
+            let instance = GetModuleHandleW(ptr::null());
+            let class_def = WNDCLASSW {
+                style: 0,
+                wnd_proc: Some(helper_proc),
+                cls_extra: 0,
+                wnd_extra: 0,
+                instance,
+                icon: 0,
+                cursor: 0,
+                background: 0,
+                menu_name: ptr::null(),
+                class_name: class.as_ptr(),
+            };
+            if RegisterClassW(&class_def) == 0 {
+                return Err("RegisterClassW failed for the notification helper".to_owned());
+            }
+            let hwnd =
+                CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_POPUP, 0, 0, 0, 0, 0, 0, instance, ptr::null());
+            if hwnd == 0 {
+                return Err("CreateWindowExW failed for the notification helper".to_owned());
+            }
+            let session = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) != 0;
+            let power = [&GUID_SESSION_DISPLAY_STATUS, &GUID_POWER_SAVING_STATUS, &GUID_ENERGY_SAVER_STATUS]
+                .into_iter()
+                .map(|guid| RegisterPowerSettingNotification(hwnd, guid, DEVICE_NOTIFY_WINDOW_HANDLE))
+                .collect::<Vec<_>>();
+            (hwnd, power, session)
+        };
+        eprintln!(
+            "helper window ready (session notifications {}; power notifications registered {}/3)",
+            if session { "on" } else { "FAILED" },
+            power.iter().filter(|handle| **handle != 0).count()
+        );
+        Ok(Self { hwnd, power: power.into_iter().filter(|handle| *handle != 0).collect(), session })
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        // SAFETY: handles were created in `create` and are released once here.
+        unsafe {
+            for handle in &self.power {
+                UnregisterPowerSettingNotification(*handle);
+            }
+            if self.session {
+                WTSUnRegisterSessionNotification(self.hwnd);
+            }
+            DestroyWindow(self.hwnd);
+        }
+    }
+}

@@ -1,0 +1,198 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/banner-light.png">
+  <img alt="OpenOsaka: a native Rust reimplementation of Ayumu Kasuga's Mail Order Life" src="assets/brand/banner-light.png" width="100%">
+</picture>
+
+<br>
+
+![Rust stable](https://img.shields.io/badge/Rust-stable-B81D24?style=flat-square&logo=rust&logoColor=white&labelColor=211C1A)
+![wgpu, Vulkan and OpenGL](https://img.shields.io/badge/renderer-wgpu%20%C2%B7%20Vulkan%20%2F%20OpenGL-5276C2?style=flat-square&labelColor=211C1A)
+![Wayland and Windows wallpaper](https://img.shields.io/badge/wallpaper-Wayland%20%2B%20Windows-4E7D5B?style=flat-square&labelColor=211C1A)
+![Your own copy required](https://img.shields.io/badge/original%20game-bring%20your%20own%20copy-D99B00?style=flat-square&labelColor=211C1A)
+
+[Quick start](#quick-start) · [Wallpaper mode](#wallpaper-mode) · [Mods](#mods) · [MCP debugging](#debugging-with-mcp) · [Cargo features](#cargo-features) · [Development](#development)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/features-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/features-light.png">
+  <img alt="Import once, run as a live wallpaper, extend with mods and MCP" src="assets/brand/features-light.png" width="100%">
+</picture>
+
+OpenOsaka aims to reproduce the gameplay of an original desktop game, subtly modernized and optimized. It runs from
+content imported once from your own copy of the original, and it can run as an animated desktop wallpaper.
+
+The importer only reads the original game files and never modifies them.
+
+## Screenshots
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/screenshots-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/screenshots-light.png">
+  <img alt="Osaka in the opening pose, in the apartment at 10:00 and at 20:00" src="assets/brand/screenshots-light.png" width="100%">
+</picture>
+
+Rendered by OpenOsaka from imported content.
+
+## Requirements
+
+- Rust, stable toolchain (`rust-toolchain.toml`).
+- Linux: `libasound2-dev`, `libopus-dev`, `pkg-config` (ALSA and Opus headers for the audio feature).
+- A Vulkan or OpenGL capable GPU and driver. Select the backend with `--set display.backend=auto|vulkan|opengl` (or `openosaka config set display.backend vulkan`).
+- Your own copy of the original game, for the one-time import.
+
+## Quick start
+
+```sh
+cargo build --release -p openosaka-app
+```
+
+Import the original game once. This converts it to open content under `<content>/base` and writes the settings file:
+
+```sh
+target/release/openosaka import --game /path/to/original/game
+```
+
+Run the game window (`openosaka` without a command is the same as `openosaka play`):
+
+```sh
+target/release/openosaka
+```
+
+Without imported content, a terminal run asks for the original game folder and imports it first; without a terminal it
+exits with status 2 and prints the import command. The first run creates a documented settings file at the default
+location (see below). Edit it, or use `openosaka config`, to change behaviour; OpenOsaka never overwrites an existing file.
+
+`openosaka --help` lists the commands: `play`, `import`, `config`, `mod`, `doctor`, `report`, `completions` and the
+developer suite `debug`. `openosaka --version` prints the commit the binary was built from and its features, and
+`openosaka completions bash|zsh|fish|powershell|elvish` prints a shell completion script.
+
+### Settings file
+
+| Platform | Location |
+|---|---|
+| Linux | `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `~/.config/openosaka/settings.toml` |
+| Windows | `%APPDATA%\OpenOsaka\settings.toml` |
+
+The file is TOML in sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`,
+`[controls]`, `[debug]`); every setting is a `section.key` (for example `display.vsync = false`) and the generated file
+documents each one with its accepted values and default. Unknown sections, unknown keys and values of the wrong type are
+errors that name the key. A `settings.conf` of the old flat format is not read (the app only warns about it).
+
+Every command accepts `--config FILE` to use another file, `--content DIR` for the imported content and
+`-s/--set KEY=VALUE` (repeatable, for example `--set display.vsync=off`) to override one setting for that run.
+Precedence: defaults < file < `--set` < `--content`. `openosaka-wallpaper` accepts the same options.
+
+Change settings without opening the file:
+
+```sh
+openosaka config show                      # settings that differ from the defaults, and where each comes from (--all, --json)
+openosaka config set display.backend vulkan
+openosaka config get display.backend
+openosaka config reset display.backend     # one key back to its default (--all --yes: the whole file)
+openosaka config explain [display.backend] # values, default and documentation
+openosaka config path | edit               # print the file; open it in $VISUAL/$EDITOR and check it afterwards
+```
+
+`openosaka doctor` checks the installation (build, settings, imported content and its fingerprint, mods, the profile
+folder, graphics, sound, the wallpaper plugin, the session journal) and prints the command that fixes each problem;
+`doctor --json` gives the same for tools, and it exits with status 1 when a check fails.
+
+### Reporting a bug
+
+Every play session is recorded in a small journal under `<state>/sessions/` (the inputs and a digest of the game state
+every 600 updates; the last 10 sessions are kept; `debug.journal = false` turns it off), so a developer can replay what
+happened. In the window, `F12` (`controls.report_key`) marks the moment with a screenshot. `openosaka report --list`
+shows the sessions and `openosaka report` packages the latest one, with your settings file and the `doctor` output,
+into a zip to attach to the bug report; a crash packages its session by itself. The zip contains your settings, file
+paths and save progress.
+
+### Wallpaper mode
+
+The wallpaper frontend is a separate executable. Build it next to `openosaka`:
+
+```sh
+cargo build --release -p openosaka-app -p openosaka-wallpaper
+```
+
+Then set `display.mode = "wallpaper"` in the settings file and run `openosaka`. `openosaka` replaces itself with
+`openosaka-wallpaper` (on Windows it spawns it). Wallpaper keys (`wallpaper.output`, `wallpaper.fps`,
+`wallpaper.idle_pause_s`) are documented in the generated settings file. You can also run `openosaka-wallpaper` directly.
+On Wayland, after `wallpaper.idle_pause_s` seconds without input the wallpaper stops drawing, releases its GPU memory
+(the last frame stays on screen) and keeps the simulation running; the next input rebuilds the GPU state (about a
+quarter of a second).
+
+## Mods
+
+Mods are installed into the mods directory (`paths.mods` in the settings; by default `mods` next to the content directory):
+
+```sh
+openosaka mod add <folder|zip>   # install and convert a mod
+openosaka mod build [id]         # rebuild converted mods
+openosaka mod list               # list installed mods
+```
+
+The modding guide is the project wiki, starting at [docs/Home.md](docs/Home.md).
+
+`--content` and `--config` are global options. Run `openosaka mod --help` for details.
+
+## Debugging with MCP
+
+`openosaka debug mcp` runs an MCP debug server over stdio: an MCP client or AI agent can start a world, step time, force actions
+and animations, change state, drain events and capture frames. Register it as a stdio server:
+
+```json
+{"mcpServers": {"openosaka": {"command": "/path/to/openosaka", "args": ["debug", "mcp", "--content", "/path/to/content"]}}}
+```
+
+Call `world_start` first; time advances only in `world_step`. `frame_capture` returns a PNG and needs the `window`
+feature. `openosaka debug mcp --help` lists every tool. `openosaka debug` lists the other developer commands.
+
+## Cargo features
+
+Every optional module is a Cargo feature. The `openosaka-app` default enables all of them.
+
+| Feature (crate) | Enables |
+|---|---|
+| `audio` (`openosaka-app`, `openosaka-runtime`, `openosaka-wallpaper`) | sound; without it `audio=on` is reported and sound stays off |
+| `modern` (`openosaka-runtime`, `openosaka-wallpaper`, `openosaka-scene`) | `modern-physics` and `modern-visuals`: hair and cloth contacts, frame interpolation, smooth transitions |
+| `window` (`openosaka-app`) | the game window; without it only `play --headless`, `import` and `mod` remain |
+| `import` (`openosaka-app`) | the `import` subcommand |
+| `mods` (`openosaka-app`, needs `import`) | the `mod` subcommand |
+| `reference` (`openosaka-app`, needs `window`) | the reference-capture tool (`debug reference`) |
+| `wallpaper` (`openosaka-app`) | `mode=wallpaper`, which launches `openosaka-wallpaper` |
+| `debug` (`openosaka-app`, includes `report`) | the `debug` subcommands: the MCP debug server (`openosaka debug mcp`), `debug replay` of a recorded session or report zip; its `frame_capture` tool also needs `window` |
+| `report` (`openosaka-app`) | the `report` subcommand and the crash report |
+
+A headless build without a window, sound or mods, for example on a server:
+
+```sh
+cargo build --release -p openosaka-app --no-default-features --features import
+```
+
+Without `window`, `openosaka play --headless N` and `import` still work. Build with `--features audio` as
+well to get sound.
+
+The full feature map, with the code each feature gates, is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Development
+
+```sh
+cargo clippy --workspace --all-targets --offline -- -D warnings
+cargo test --workspace --release --offline
+```
+
+- [AGENTS.md](AGENTS.md): conventions and workflow for contributors and coding agents.
+- [ARCHITECTURE.md](ARCHITECTURE.md): crate layout, data flow and feature gates.
+- [GLOSSARY.md](GLOSSARY.md): project terms.
+
+## Credits
+
+OpenOsaka is an unofficial fan project and is not affiliated with the original authors. *Ayumu Kasuga's Mail Order Life*
+was created by hirahira.net; Ayumu Kasuga and *Azumanga Daioh* were created by Kiyohiko Azuma. This repository contains
+no original game files: you import your own copy (see [Quick start](#quick-start)). The screenshots are frames rendered by
+OpenOsaka from imported content, and the item stickers are drawings traced from renders of the game's item models.

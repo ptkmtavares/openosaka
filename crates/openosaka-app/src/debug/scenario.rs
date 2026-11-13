@@ -1,0 +1,233 @@
+//! Scenarios: a text file of tool calls, one JSON object per line, that `debug run` plays against a world thread.
+//!
+//! ```text
+//! // blank lines and lines that start with `//` are ignored
+//! {"tool": "world_start", "args": {"seed": 7}}
+//! {"tool": "world_step", "args": {"passes": 600}}
+//! {"tool": "frame_capture", "save": "u{i}.png", "repeat": 1}
+//! ```
+//!
+//! `args`, `save` and `repeat` are optional. `save` is a path inside the output directory (`{i}` stands for the
+//! 0-based repetition index): the PNG of `frame_capture`, the pretty JSON result of any other tool. The commands that
+//! start a world of their own (`trace`, `capture`) reuse [`parse`] and [`execute`] to play a scenario inside it.
+use std::{
+    error::Error,
+    fs::{self, File},
+    io::{BufWriter, Write},
+    path::{Component, Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use openosaka_config::cli::SettingsArgs;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{
+    client::Client,
+    engine::{Output, Setup},
+    tools,
+};
+use crate::cli::RunArgs;
+
+/// The file in the output directory that has one line per call.
+const RESULTS_FILE: &str = "results.jsonl";
+
+/// The placeholder in `save` that stands for the repetition index.
+const INDEX_PLACEHOLDER: &str = "{i}";
+
+/// One line of a scenario file.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Line {
+    tool: String,
+    #[serde(default)]
+    args: Value,
+    save: Option<String>,
+    repeat: Option<u32>,
+}
+
+/// One validated scenario line.
+pub(super) struct Step {
+    /// The line number in the scenario file (1-based, counting blank and comment lines).
+    pub line: usize,
+    pub tool: String,
+    pub args: Value,
+    /// The path to save the result at, relative to the output directory; may hold `{i}`.
+    pub save: Option<String>,
+    /// How many times the call runs (at least 1).
+    pub repeat: u32,
+    /// Whether the line named `repeat` (its results then carry the repetition index).
+    repeated: bool,
+}
+
+/// Parses a scenario. Every line is checked up front (JSON shape, tool name and arguments, the `save` path), so a
+/// scenario fails before it runs rather than half way.
+pub(super) fn parse(text: &str) -> Result<Vec<Step>, String> {
+    let mut steps = Vec::new();
+    for (index, raw) in text.lines().enumerate() {
+        let line = index + 1;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        let parsed: Line = serde_json::from_str(trimmed).map_err(|error| format!("line {line}: {error}"))?;
+        tools::request(&parsed.tool, parsed.args.clone()).map_err(|error| format!("line {line}: {error}"))?;
+        if let Some(save) = &parsed.save {
+            check_save(save).map_err(|error| format!("line {line}: {error}"))?;
+        }
+        let repeat = parsed.repeat.unwrap_or(1);
+        if repeat == 0 {
+            return Err(format!("line {line}: `repeat` must be at least 1"));
+        }
+        steps.push(Step {
+            line,
+            tool: parsed.tool,
+            args: parsed.args,
+            save: parsed.save,
+            repeat,
+            repeated: parsed.repeat.is_some(),
+        });
+    }
+    Ok(steps)
+}
+
+/// `save` stays inside the output directory: a relative path of plain names.
+fn check_save(save: &str) -> Result<(), String> {
+    let plain = Path::new(save).components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+    if save.is_empty() || !plain {
+        return Err(format!("`save` {save:?} must be a relative path inside the output directory, without `..`"));
+    }
+    Ok(())
+}
+
+/// Plays `steps` on `client`, writing one line per call to `results` and the saved files under `out`.
+///
+/// Prints `line <n> <tool> ok` or `failed: <error>` to stderr for each call. A failed call stops the run unless
+/// `keep_going`. Returns how many calls failed; an `Err` is a problem with the output files, which always ends the run.
+pub(super) fn execute(
+    client: &Client,
+    steps: &[Step],
+    out: &Path,
+    keep_going: bool,
+    results: &mut dyn Write,
+) -> Result<u32, String> {
+    let mut failed = 0;
+    for step in steps {
+        for repetition in 0..step.repeat {
+            let request = tools::request(&step.tool, step.args.clone())?;
+            let save = step.save.as_ref().map(|save| save.replace(INDEX_PLACEHOLDER, &repetition.to_string()));
+            let mut entry = json!({ "line": step.line, "tool": step.tool });
+            if step.repeated {
+                entry["i"] = json!(repetition);
+            }
+            match client.call(request) {
+                Ok(output) => {
+                    entry["ok"] = json!(true);
+                    match output {
+                        Output::Json(value) => {
+                            if let Some(save) = &save {
+                                write_file(
+                                    out,
+                                    save,
+                                    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?.as_bytes(),
+                                )?;
+                            }
+                            entry["result"] = value;
+                        }
+                        Output::Image { png, info } => {
+                            if let Some(save) = &save {
+                                write_file(out, save, &png)?;
+                            }
+                            entry["result"] = json!({ "image": save, "info": info });
+                        }
+                    }
+                    eprintln!("line {} {} ok", step.line, step.tool);
+                }
+                Err(error) => {
+                    failed += 1;
+                    eprintln!("line {} {} failed: {error}", step.line, step.tool);
+                    entry["ok"] = json!(false);
+                    entry["error"] = json!(error);
+                }
+            }
+            writeln!(results, "{entry}")
+                .and_then(|()| results.flush())
+                .map_err(|error| format!("{RESULTS_FILE}: {error}"))?;
+            if failed > 0 && !keep_going {
+                return Ok(failed);
+            }
+        }
+    }
+    Ok(failed)
+}
+
+/// Writes `bytes` to `relative` under `out`, creating the folders in between.
+fn write_file(out: &Path, relative: &str, bytes: &[u8]) -> Result<(), String> {
+    let path = out.join(relative);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// `debug run`: plays the scenario file in a world of its own and prints the output directory.
+pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box<dyn Error>> {
+    let text = fs::read_to_string(&args.scenario).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
+    let steps = parse(&text).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
+    let settings = settings_args.load()?;
+    openosaka_runtime::warn_compiled_out(&settings);
+    let out = match args.out {
+        Some(out) => out,
+        None => default_out(),
+    };
+    fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+    let mut results = BufWriter::new(
+        File::create(out.join(RESULTS_FILE))
+            .map_err(|error| format!("{}: {error}", out.join(RESULTS_FILE).display()))?,
+    );
+    let client = Client::start(Setup::new(&settings, settings_args.config.clone()))?;
+    let failed = execute(&client, &steps, &out, args.keep_going, &mut results)?;
+    drop(client);
+    results.flush()?;
+    println!("{}", out.display());
+    if failed > 0 {
+        return Err(format!("{failed} call(s) failed; see {}", out.join(RESULTS_FILE).display()).into());
+    }
+    Ok(())
+}
+
+/// `openosaka-run-<unix time>` in the current directory.
+fn default_out() -> PathBuf {
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
+    PathBuf::from(format!("openosaka-run-{seconds}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn blank_and_comment_lines_are_skipped_and_line_numbers_count_them() {
+        let steps =
+            parse("// setup\n\n{\"tool\": \"world_start\", \"args\": {\"seed\": 7}}\n{\"tool\": \"world_state\"}\n")
+                .unwrap();
+        assert_eq!(steps.iter().map(|step| step.line).collect::<Vec<_>>(), [3, 4]);
+        assert!(steps.iter().all(|step| step.repeat == 1));
+    }
+
+    #[test]
+    fn bad_lines_are_refused_with_their_number() {
+        for (text, needle) in [
+            ("{\"tool\": \"nope\"}", "line 1: unknown tool"),
+            ("{\"tool\": \"world_step\"}", "line 1: tool `world_step`: invalid arguments"),
+            ("\n{\"tool\": \"world_state\", \"save\": \"/tmp/x\"}", "line 2: `save`"),
+            ("{\"tool\": \"world_state\", \"save\": \"../x\"}", "line 1: `save`"),
+            ("{\"tool\": \"world_state\", \"repeat\": 0}", "line 1: `repeat`"),
+            ("{\"tool\": \"world_state\", \"extra\": 1}", "line 1:"),
+            ("not json", "line 1:"),
+        ] {
+            let message = parse(text).err().unwrap();
+            assert!(message.contains(needle), "{text:?}: {message}");
+        }
+    }
+}

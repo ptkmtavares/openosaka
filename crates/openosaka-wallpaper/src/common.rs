@@ -1,0 +1,301 @@
+//! Platform-independent startup of the wallpaper frontends: CLI + settings (same discovery and
+//! precedence as `openosaka play`), world loading, presentation pacing and the periodic
+//! observability line. Frontends supply only the surface, the event wait and the present call.
+use std::{
+    error::Error,
+    io,
+    path::PathBuf,
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
+
+use clap::{CommandFactory, FromArgMatches, Parser};
+use openosaka_config::{
+    Pacing, Persistence, Settings,
+    cli::{PersistenceArgs, SettingsArgs},
+    default_path, old_format_warning,
+};
+use openosaka_content::ContentStore;
+use openosaka_runtime::{CameraPointer, WorldInput, WorldSpec, journal::JournalSpec, with_world};
+
+/// The `--version` text, built once at startup (clap keeps `&'static str`).
+static LONG_VERSION: LazyLock<String> = LazyLock::new(|| openosaka_runtime::build_info(&[]).long_version());
+
+/// The command line of `openosaka-wallpaper`; `openosaka` starts it with the same settings and profile options when
+/// `display.mode = "wallpaper"`.
+#[derive(Parser, Debug)]
+#[command(
+    name = "openosaka-wallpaper",
+    about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
+    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (30 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; Wayland: after that long without input, stop drawing and release the GPU context, rebuilt on the next input; the simulation keeps running), audio.enabled, audio.volume, display.fit = \"bars\"|\"expand\" (expand fills an output wider than the canvas, e.g. 16:9: the 3D view widens at the same vertical FOV, camera and overlays keep the original canvas, centred).\n\
+Audio is off in wallpaper mode unless settings.toml says audio.enabled = true.\n\
+Progress persists in the shared native profile by default (settings game.persistence and paths.save_dir); one session owns it, so a second exits busy: use --persistence off or another --save-dir. A handled SIGINT/SIGTERM saves before exiting."
+)]
+pub struct WallpaperCli {
+    #[command(flatten)]
+    pub settings: SettingsArgs,
+    /// Seed of the game's random numbers (default: a new random seed)
+    #[arg(long, value_name = "N")]
+    pub seed: Option<u32>,
+    #[command(flatten)]
+    pub persistence: PersistenceArgs,
+}
+
+/// Parses the process arguments; a usage error, `--help` and `--version` print and exit here.
+pub fn parse_cli() -> WallpaperCli {
+    let matches =
+        WallpaperCli::command().version(env!("CARGO_PKG_VERSION")).long_version(LONG_VERSION.as_str()).get_matches();
+    match WallpaperCli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(error) => error.exit(),
+    }
+}
+
+/// Parsed command line merged over the settings file (defaults < file < CLI).
+pub struct Run {
+    pub settings: Settings,
+    /// Imported content directory (`Settings::content_dir`).
+    pub content: PathBuf,
+    pub seed: Option<u32>,
+    /// Resolved profile (ordinary runs default on); `None` is stateless.
+    pub persistence: Option<Persistence>,
+    /// Where this session is journaled (`debug.journal`); `None` records nothing.
+    pub journal: Option<JournalSpec>,
+}
+
+impl Run {
+    /// Minimum time between presents; `None` presents at the display rate.
+    pub fn min_interval(&self) -> Option<Duration> {
+        min_interval(self.settings.wallpaper_fps)
+    }
+
+    /// Loads the content like `openosaka play` and calls `run` with the world input. The
+    /// input's `pointer` is the (never written) default pointer, clicks are empty, pacing is
+    /// modern, and audio is off unless `settings.audio` is explicit.
+    pub fn with_world<R>(
+        &self,
+        pointer: &CameraPointer,
+        run: impl FnOnce(WorldInput<'_>) -> Result<R, Box<dyn Error>>,
+    ) -> Result<R, Box<dyn Error>> {
+        let content = ContentStore::open_with_mods(&self.content, &self.settings.mods_dir())
+            .map_err(|error| format!("content at {}: {error}", self.content.display()))?;
+        let spec = WorldSpec {
+            content: &content,
+            seed: self.seed,
+            world_seconds: None,
+            pacing: Pacing::Modern,
+            visual: self.settings.visual,
+            // Gameplay settings apply; the wallpaper has no menu, no startup pause and resolves no menu members.
+            resolution: self.settings.resolution,
+            camera_auto: self.settings.camera_auto,
+            hirahira: self.settings.hirahira,
+            menu: false,
+            initialize: false,
+            clip: false,
+            audio: Some(self.settings.audio.unwrap_or(false)),
+            volume: self.settings.volume,
+            headless: false,
+            clicks: Vec::new(),
+            pointer,
+            persistence: self.persistence.clone(),
+            autobuy_ms: self.settings.autobuy.then_some(self.settings.autobuy_windup_ms),
+            quiet: false,
+            journal: self.journal.clone(),
+        };
+        with_world(spec, run)
+    }
+}
+
+impl WallpaperCli {
+    /// The run these arguments describe: the settings file with the command-line overrides, the imported content
+    /// directory and the resolved profile (ordinary runs default on).
+    pub fn into_run(self) -> Result<Run, io::Error> {
+        let old_format = default_path(|key| std::env::var_os(key), cfg!(windows))
+            .filter(|_| self.settings.config.is_none())
+            .and_then(|path| old_format_warning(&path));
+        let settings = self.settings.load()?;
+        let mut warnings: Vec<String> = old_format.into_iter().collect();
+        warnings.extend(openosaka_runtime::warn_compiled_out(&settings));
+        let persistence = settings
+            .persistence(self.persistence.into_cli(), false, |key| std::env::var_os(key), cfg!(windows))
+            .map_err(invalid)?;
+        let journal = JournalSpec::for_play(
+            "wallpaper",
+            openosaka_runtime::build_info(&[]),
+            &settings,
+            &self.settings.overrides(),
+            warnings,
+        );
+        Ok(Run { content: settings.content_dir().map_err(invalid)?, seed: self.seed, persistence, journal, settings })
+    }
+}
+
+/// Invalid-input error carrying `message`.
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+/// Rejects settings the wallpaper frontend cannot honour. `mode` is not checked: openosaka
+/// launches this executable for `display.mode = "wallpaper"`, and starting it directly is equally valid.
+pub fn check_mode(settings: &Settings) -> Result<(), io::Error> {
+    if settings.pacing != Pacing::Modern {
+        return Err(invalid("wallpaper mode requires game.pacing = \"modern\""));
+    }
+    Ok(())
+}
+
+pub fn min_interval(fps: u32) -> Option<Duration> {
+    (fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(fps)))
+}
+
+/// Whether `name` is selected by `wallpaper_output` (`None` = all).
+pub fn output_selected(filter: Option<&str>, name: &str) -> bool {
+    filter.is_none_or(|wanted| wanted == name)
+}
+
+/// Early-arrival tolerance: a callback this close before the deadline presents now, so jitter
+/// does not push a 30 FPS cap on a 60 Hz output to 20 FPS.
+const SLACK: Duration = Duration::from_millis(2);
+
+/// Presentation cap on a nominal time grid (`due` advances by the interval, not by the actual
+/// present time, so frame-callback jitter does not accumulate).
+pub struct Pacer {
+    interval: Option<Duration>,
+    due: Option<Instant>,
+}
+
+impl Pacer {
+    pub fn new(interval: Option<Duration>) -> Self {
+        Self { interval, due: None }
+    }
+
+    /// `None`: present now. `Some(t)`: not before `t` (use as the wait deadline).
+    pub fn wait_until(&self, now: Instant) -> Option<Instant> {
+        let due = self.due?;
+        (now + SLACK < due).then(|| due - SLACK)
+    }
+
+    /// The nominal time of the next present (`None` before the first, or without a cap).
+    pub fn due(&self) -> Option<Instant> {
+        self.due
+    }
+
+    pub fn presented(&mut self, now: Instant) {
+        let Some(interval) = self.interval else { return };
+        let next = self.due.map_or(now + interval, |due| due + interval);
+        self.due = Some(if next + interval <= now { now + interval } else { next });
+    }
+}
+
+/// Interval between `Stats` lines.
+pub const STATS_PERIOD: Duration = Duration::from_secs(10);
+
+/// Counts presents and simulation updates; yields a line about every 10 s.
+pub struct Stats {
+    started: Instant,
+    presents: u64,
+    updates: u64,
+    window_start: Instant,
+    window_presents: u64,
+    window_updates: u64,
+}
+
+impl Stats {
+    pub fn new() -> Self {
+        let now = Instant::now();
+        Self { started: now, presents: 0, updates: 0, window_start: now, window_presents: 0, window_updates: 0 }
+    }
+
+    pub fn present(&mut self) {
+        self.presents += 1;
+    }
+
+    pub fn presents(&self) -> u64 {
+        self.presents
+    }
+
+    /// Latest simulation update count seen in a published frame.
+    pub fn updates(&mut self, updates: u64) {
+        self.updates = self.updates.max(updates);
+    }
+
+    /// `Some(line)` once at least 10 s passed since the previous line.
+    pub fn line(&mut self, now: Instant) -> Option<String> {
+        let seconds = now.duration_since(self.window_start).as_secs_f64();
+        if seconds < STATS_PERIOD.as_secs_f64() {
+            return None;
+        }
+        let line = format!(
+            "stats t={:.0}s: {:.2} presents/s, {:.2} updates/s ({} presents, {} updates total)",
+            now.duration_since(self.started).as_secs_f64(),
+            (self.presents - self.window_presents) as f64 / seconds,
+            (self.updates - self.window_updates) as f64 / seconds,
+            self.presents,
+            self.updates,
+        );
+        self.window_start = now;
+        self.window_presents = self.presents;
+        self.window_updates = self.updates;
+        Some(line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interval_cap() {
+        assert_eq!(min_interval(0), None);
+        assert_eq!(min_interval(30), Some(Duration::from_secs_f64(1.0 / 30.0)));
+        let mut pacer = Pacer::new(min_interval(30));
+        let t = Instant::now();
+        assert_eq!(pacer.wait_until(t), None);
+        pacer.presented(t);
+        // Callbacks at 60 Hz: the 2nd (16.7 ms) is skipped, the 3rd (33.2 ms, jittered early) presents.
+        assert!(pacer.wait_until(t + Duration::from_micros(16_700)).is_some());
+        assert_eq!(pacer.wait_until(t + Duration::from_micros(33_200)), None);
+        pacer.presented(t + Duration::from_micros(33_200));
+        // The grid stays nominal: next due is t + 66.7 ms, not 33.2 + 33.3.
+        assert_eq!(pacer.wait_until(t + Duration::from_micros(66_700)), None);
+        assert!(pacer.wait_until(t + Duration::from_micros(50_000)).is_some());
+        // Far behind: resumes from now, no catch-up burst.
+        let late = t + Duration::from_secs(5);
+        pacer.presented(late);
+        assert!(pacer.wait_until(late + Duration::from_millis(5)).is_some());
+        assert_eq!(Pacer::new(None).wait_until(t), None);
+    }
+
+    #[test]
+    fn output_filter() {
+        assert!(output_selected(None, "DP-1"));
+        assert!(output_selected(Some("DP-1"), "DP-1"));
+        assert!(!output_selected(Some("DP-1"), "eDP-1"));
+    }
+
+    #[test]
+    fn stats_line_every_10s() {
+        let mut stats = Stats::new();
+        let t0 = stats.window_start;
+        for _ in 0..300 {
+            stats.present();
+        }
+        stats.updates(620);
+        assert!(stats.line(t0 + Duration::from_secs(5)).is_none());
+        let line = stats.line(t0 + Duration::from_secs(10)).unwrap();
+        assert!(line.contains("30.00 presents/s") && line.contains("62.00 updates/s"), "{line}");
+        assert!(stats.line(t0 + Duration::from_secs(11)).is_none());
+    }
+
+    #[test]
+    fn arguments_are_settings_seed_and_persistence_only() {
+        let parse = |args: &[&str]| {
+            WallpaperCli::try_parse_from(["openosaka-wallpaper"].into_iter().chain(args.iter().copied()))
+        };
+        let cli = parse(&["--seed", "3", "--set", "display.vsync=off", "--persistence", "off"]).unwrap();
+        assert_eq!((cli.seed, cli.persistence.persistence), (Some(3), Some(false)));
+        assert!(parse(&["--bogus"]).is_err());
+        assert!(parse(&["--seed", "x"]).is_err());
+        assert!(parse(&["--headless", "1"]).is_err(), "window-only options belong to openosaka");
+    }
+}

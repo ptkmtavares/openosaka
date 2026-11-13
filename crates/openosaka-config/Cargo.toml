@@ -1,0 +1,15 @@
+[package]
+name = "openosaka-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+clap.workspace = true
+toml.workspace = true
+
+[features]
+test-support = []
+
+[lints]
+workspace = true

@@ -1,0 +1,381 @@
+//! Tool parameters: the JSON schemas an agent sees, and their mapping to the world thread's [`Request`]s (one
+//! `into_request` per tool, called by the MCP server and by the scenario dispatcher alike).
+use std::path::{Path, PathBuf};
+
+use openosaka_runtime::{
+    MenuCommand,
+    session::{self, Canvas, Command, Needs, Setting, Timing, WorldState},
+};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use super::{
+    bundle::Bundle,
+    engine::{ReplayStart, Request, StartRequest},
+    view,
+};
+
+/// The canvas the world simulates at (clicks and the captured frame are in its pixels).
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum CanvasName {
+    /// 640x480.
+    Small,
+    /// 800x600.
+    Medium,
+    /// 1280x1024.
+    Big,
+}
+
+impl CanvasName {
+    pub(super) fn window_config(self) -> u8 {
+        match self {
+            Self::Small => 0,
+            Self::Medium => 1,
+            Self::Big => 2,
+        }
+    }
+
+    pub(super) fn canvas(self) -> Canvas {
+        match self {
+            Self::Small => Canvas::Small,
+            Self::Medium => Canvas::Medium,
+            Self::Big => Canvas::Big,
+        }
+    }
+}
+
+/// When a forced action runs.
+#[derive(Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum When {
+    /// Abandon the running action and the queue; the new one starts at the next update (default).
+    #[default]
+    Now,
+    /// Queue it behind the running action and whatever is queued.
+    Next,
+}
+
+impl From<When> for Timing {
+    fn from(when: When) -> Self {
+        match when {
+            When::Now => Self::Now,
+            When::Next => Self::Next,
+        }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct WorldStart {
+    /// Game RNG seed; the same seed and the same calls reproduce the same world.
+    pub seed: u32,
+    /// A profile directory (native save) to start from and publish progress to. Omit for the original's fresh
+    /// start, which reads and writes nothing.
+    pub profile: Option<String>,
+    /// Canvas size; default medium (800x600).
+    pub canvas: Option<CanvasName>,
+    /// Seconds of the game day to start at, 0..86400; default 18:00.
+    pub start_time: Option<f32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct WorldReplay {
+    /// A recorded session folder, or the zip `openosaka report` made of one.
+    pub bundle: String,
+    /// Replay up to this update; default: the end of the recording.
+    pub until: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct WorldStep {
+    /// Ticks to advance; one tick is one engine update at speed 1 (see `set_simulation`). At most 1000000.
+    pub passes: u32,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct ForceAction {
+    /// Registry action name (see `list_actions`).
+    pub action: String,
+    /// The action's command tokens: `"300t"` for a clip that runs 300 ticks, `"x"` `"z"` for a walk target.
+    pub params: Option<Vec<String>>,
+    /// Default `now`.
+    pub timing: Option<When>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct PlayAnimation {
+    /// Animation clip name (see `list_animations`).
+    pub clip: String,
+    /// Milliseconds of animation to play.
+    pub duration_ms: u32,
+    /// Default `now`.
+    pub timing: Option<When>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct WalkTo {
+    /// Room position.
+    pub x: f32,
+    /// Room position.
+    pub z: f32,
+    /// Default `now`.
+    pub timing: Option<When>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct SetAutonomy {
+    /// `false`: the actor stops choosing its own actions; only forced ones run and it idles in between.
+    pub enabled: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct SetActor {
+    /// First need word (the supplier's `+50` float; the source does not name its meaning).
+    pub need_50: Option<f32>,
+    /// Second need word (`+54`).
+    pub need_54: Option<f32>,
+    /// Third need word (`+58`).
+    pub need_58: Option<f32>,
+    /// The sleeping flag only; it plays no transition (force `sleepIn` for that).
+    pub sleeping: Option<bool>,
+    /// The actor's money.
+    pub money: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct SetTime {
+    /// Seconds of the game day, 0..86400; the lighting follows at once.
+    pub clock_seconds: Option<f32>,
+    /// Game seconds per real second (the source's default is 120).
+    pub time_ratio: Option<f32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct SetSimulation {
+    /// Engine updates per tick, above 0 and at most 64 (fractions allowed).
+    pub speed: Option<f32>,
+    /// A paused world advances no update.
+    pub paused: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct ItemKey {
+    /// Receiver key (see `list_items`).
+    pub key: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct ShopClick {
+    /// Canvas pixel.
+    pub x: i32,
+    /// Canvas pixel.
+    pub y: i32,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ConfigSet {
+    /// Quaternion transition layer over action boundaries.
+    pub smooth_transitions: Option<bool>,
+    /// Room-light transition.
+    pub smooth_lighting: Option<bool>,
+    /// The modern hair and dress (one solver over the analytic body and room volumes); switching it rebuilds the
+    /// collider world and restarts the hair.
+    pub secondary_physics: Option<bool>,
+    /// Menu HirahiraMode.
+    pub hirahira: Option<bool>,
+    /// Menu CameraMode (the automatic camera).
+    pub automatic_camera: Option<bool>,
+    /// Menu Window&Clip: the square clipped canvas.
+    pub window_clip: Option<bool>,
+    /// Menu SoundMode. A debug world has no audio device, so this is refused.
+    pub sound: Option<bool>,
+    /// Menu Resolution: the canvas the world simulates at.
+    pub canvas: Option<CanvasName>,
+}
+
+impl ConfigSet {
+    pub(super) fn commands(&self) -> Vec<Command> {
+        let mut commands = Vec::new();
+        let options = [
+            self.smooth_transitions.map(Setting::SmoothTransitions),
+            self.smooth_lighting.map(Setting::SmoothLighting),
+            self.secondary_physics.map(Setting::SecondaryPhysics),
+        ];
+        commands.extend(options.into_iter().flatten().map(Command::SetOption));
+        let rows = [
+            self.hirahira.map(MenuCommand::Hirahira),
+            self.automatic_camera.map(MenuCommand::Camera),
+            self.window_clip.map(MenuCommand::Clip),
+            self.sound.map(MenuCommand::Sound),
+            self.canvas.map(|canvas| MenuCommand::Resolution(canvas.window_config())),
+        ];
+        commands.extend(rows.into_iter().flatten().map(Command::Menu));
+        commands
+    }
+}
+
+/// A list of commands computed from the world's current state (for partial updates).
+pub(super) type Commands = Box<dyn FnOnce(&WorldState) -> Vec<Command> + Send>;
+
+/// A request that applies `commands`, which are computed from the world's state when it runs.
+fn commands(build: impl FnOnce(&WorldState) -> Vec<Command> + Send + 'static) -> Request {
+    Request::Commands(Box::new(build))
+}
+
+/// A request that applies one command.
+pub(super) fn just(command: Command) -> Request {
+    commands(move |_| vec![command])
+}
+
+/// `list_actions`: every registry action.
+pub(super) fn list_actions() -> Request {
+    Request::Static(view::actions(&session::actions(), false))
+}
+
+/// `list_animations`: the clip and wrapper actions.
+pub(super) fn list_animations() -> Request {
+    Request::Static(view::actions(&session::actions(), true))
+}
+
+/// `list_items`: every receiver.
+pub(super) fn list_items() -> Request {
+    Request::Static(view::items(&session::items()))
+}
+
+impl WorldStart {
+    /// The `world_start` request.
+    pub(super) fn into_request(self) -> Request {
+        Request::Start(StartRequest {
+            seed: self.seed,
+            profile: self.profile.map(PathBuf::from),
+            canvas: self.canvas,
+            start_time: self.start_time,
+            replay: None,
+        })
+    }
+}
+
+impl WorldReplay {
+    /// The `world_replay` request: reads the recording (a file error is the refusal) and starts its world replayed up
+    /// to `until`.
+    pub(super) fn into_request(self) -> Result<Request, String> {
+        let bundle = Bundle::open(Path::new(&self.bundle))?;
+        Ok(Request::Start(StartRequest {
+            seed: bundle.header.seed,
+            profile: None,
+            canvas: None,
+            start_time: None,
+            replay: Some(ReplayStart { bundle: Box::new(bundle), run: true, until: self.until }),
+        }))
+    }
+}
+
+impl WorldStep {
+    /// The `world_step` request.
+    pub(super) fn into_request(self) -> Request {
+        Request::Step(self.passes)
+    }
+}
+
+impl ForceAction {
+    /// The `force_action` request.
+    pub(super) fn into_request(self) -> Request {
+        just(Command::ForceAction {
+            action: self.action,
+            params: self.params.unwrap_or_default(),
+            timing: self.timing.unwrap_or_default().into(),
+        })
+    }
+}
+
+impl PlayAnimation {
+    /// The `play_animation` request.
+    pub(super) fn into_request(self) -> Request {
+        just(Command::PlayClip {
+            clip: self.clip,
+            duration_ms: self.duration_ms,
+            timing: self.timing.unwrap_or_default().into(),
+        })
+    }
+}
+
+impl WalkTo {
+    /// The `walk_to` request.
+    pub(super) fn into_request(self) -> Request {
+        just(Command::WalkTo { x: self.x, z: self.z, timing: self.timing.unwrap_or_default().into() })
+    }
+}
+
+impl SetAutonomy {
+    /// The `set_autonomy` request.
+    pub(super) fn into_request(self) -> Request {
+        just(Command::SetAutonomy(self.enabled))
+    }
+}
+
+impl SetActor {
+    /// The `set_actor` request: a need word that is not given keeps its current value.
+    pub(super) fn into_request(self) -> Request {
+        commands(move |state| {
+            let mut commands = Vec::new();
+            if self.need_50.is_some() || self.need_54.is_some() || self.need_58.is_some() {
+                let now = state.needs;
+                commands.push(Command::SetNeeds(Needs {
+                    f50: self.need_50.unwrap_or(now.f50),
+                    f54: self.need_54.unwrap_or(now.f54),
+                    f58: self.need_58.unwrap_or(now.f58),
+                }));
+            }
+            commands.extend(self.sleeping.map(Command::SetSleeping));
+            commands.extend(self.money.map(Command::SetMoney));
+            commands
+        })
+    }
+}
+
+impl SetTime {
+    /// The `set_time` request.
+    pub(super) fn into_request(self) -> Request {
+        commands(move |_| {
+            let mut commands = Vec::new();
+            commands.extend(self.time_ratio.map(Command::SetTimeRatio));
+            commands.extend(self.clock_seconds.map(|seconds| Command::SetClock { seconds }));
+            commands
+        })
+    }
+}
+
+impl SetSimulation {
+    /// The `set_simulation` request.
+    pub(super) fn into_request(self) -> Request {
+        commands(move |_| {
+            let mut commands = Vec::new();
+            commands.extend(self.speed.map(Command::SetSpeed));
+            commands.extend(self.paused.map(Command::SetPaused));
+            commands
+        })
+    }
+}
+
+impl ItemKey {
+    /// The request of an item tool: `command` builds the session command from the item key (`item_grant`:
+    /// `Command::GrantItem`, `item_revoke`: `Command::RevokeItem`, `shop_offer`: `Command::ForceOffer`).
+    pub(super) fn into_request(self, command: fn(String) -> Command) -> Request {
+        just(command(self.key))
+    }
+}
+
+impl ShopClick {
+    /// The `shop_click` request.
+    pub(super) fn into_request(self) -> Request {
+        just(Command::Click { x: self.x, y: self.y })
+    }
+}
+
+impl ConfigSet {
+    /// The `config_set` request.
+    pub(super) fn into_request(self) -> Request {
+        commands(move |_| self.commands())
+    }
+}

@@ -1,0 +1,54 @@
+//! Optional wallpaper frontend: `openosaka-app` stays free of it.
+//!
+//! Modules: `common` (CLI, `Pacer`), `linux` (Wayland layer shell: `wall`, `handlers`, `idle`, `surface`, `sys`),
+//! `windows` (`app`, `ffi`, `logic`).
+//! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
+//! and to the GPU only through `openosaka-render`.
+mod common;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(any(windows, test))]
+mod windows;
+
+use std::{path::PathBuf, process, sync::OnceLock};
+
+/// The session directory of this run, once its journal exists: where the crash hook writes `crash.json`.
+static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+fn main() {
+    // SAFETY: first statement of `main`, before any thread is spawned.
+    #[cfg(all(feature = "audio", target_os = "linux"))]
+    unsafe {
+        openosaka_runtime::export_pulse_server()
+    };
+    openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(crashed));
+    if let Err(error) = run() {
+        eprintln!("openosaka-wallpaper: {error}");
+        process::exit(1);
+    }
+}
+
+/// After a crash the session journal is on disk; `openosaka report` packages it.
+fn crashed(session: &std::path::Path) {
+    eprintln!(
+        "openosaka-wallpaper crashed; the session journal is in {} (`openosaka report` packages it)",
+        session.display()
+    );
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let run = common::parse_cli().into_run()?;
+    if let Some(journal) = &run.journal {
+        // Set once per process: nothing else sets it.
+        drop(SESSION_DIR.set(journal.dir.clone()));
+    }
+    #[cfg(target_os = "linux")]
+    return linux::run(run);
+    #[cfg(windows)]
+    return windows::run(run);
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = run;
+        Err("openosaka-wallpaper supports only Linux (Wayland layer shell) and Windows".into())
+    }
+}

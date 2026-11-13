@@ -1,0 +1,349 @@
+use crate::support::{Tree, ZERO};
+use openosaka_content::{BuildRecord, ContentError, ContentStore, SourceHash, hash_file};
+
+fn ids(store: &ContentStore) -> Vec<&str> {
+    store.mods().iter().map(|m| m.id.as_str()).collect()
+}
+
+#[test]
+fn later_mod_wins_and_origin_reports_it() {
+    let t = Tree::new("later-wins");
+    t.base(&[("models/OSAKA", "glb", b"base-model"), ("textures/FACE", "ktx2", b"base-face")], &[]);
+    t.install("a", &[("textures/FACE", "ktx2", b"a-face")], &[]);
+    t.install("b", &[("textures/FACE", "ktx2", b"b-face"), ("textures/NEW", "ktx2", b"b-new")], &[]);
+    t.order("a\nb\n");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["a", "b"]);
+    assert_eq!(store.mods()[0].name, "Mod a");
+    assert_eq!(store.mods()[1].version, "1.0");
+    assert_eq!(store.mods()[1].root, t.built("b"));
+    assert!(store.warnings().is_empty(), "{:?}", store.warnings());
+    assert_eq!(store.read_bytes("textures/FACE", "ktx2").expect("face"), b"b-face");
+    assert_eq!(store.read_bytes("models/OSAKA", "glb").expect("model"), b"base-model");
+    assert_eq!(store.origin("textures/FACE"), Some("b"));
+    assert_eq!(store.origin("textures/NEW"), Some("b"));
+    assert_eq!(store.origin("models/OSAKA"), Some("base"));
+    assert_eq!(store.origin("models/NOPE"), None);
+    let roots = store.roots();
+    assert_eq!(roots.len(), 3);
+    assert_eq!(roots[0], t.content().join("base"));
+    assert_eq!(roots[2], t.built("b"));
+}
+
+#[test]
+fn case_insensitive_override_keeps_base_spelling() {
+    let t = Tree::new("case");
+    t.base(
+        &[("textures/OSAKA_FACE_3", "ktx2", b"base"), ("ui/cursor_move", "ktx2", b"cur")],
+        &[("ui/cursor_move", [1, 2])],
+    );
+    t.install(
+        "m",
+        &[("textures/osaka_face_3", "ktx2", b"mod"), ("ui/CURSOR_MOVE", "ktx2", b"cur2")],
+        &[("ui/CURSOR_MOVE", [3, 4])],
+    );
+    t.order("m");
+    let store = t.open();
+
+    assert_eq!(store.list_prefix("textures/"), ["textures/OSAKA_FACE_3"]);
+    assert_eq!(store.list_prefix("ui/"), ["ui/cursor_move"]);
+    for spelling in ["textures/OSAKA_FACE_3", "textures/osaka_face_3", "Textures/Osaka_Face_3"] {
+        assert_eq!(store.read_bytes(spelling, "ktx2").expect(spelling), b"mod", "{spelling}");
+        assert_eq!(store.origin(spelling), Some("m"), "{spelling}");
+    }
+    assert_eq!(store.cursor_hotspot("ui/cursor_move"), Some([3, 4]));
+    assert_eq!(store.cursor_hotspot("UI/CURSOR_MOVE"), Some([3, 4]));
+    let wrong = store.read_bytes("textures/osaka_face_3", "glb").expect_err("extension still checked");
+    assert!(matches!(wrong, ContentError::Contract(_)), "{wrong}");
+}
+
+#[test]
+fn list_prefix_merges_layers_sorted() {
+    let t = Tree::new("merge");
+    t.base(&[("textures/B", "ktx2", b"1"), ("textures/D", "ktx2", b"1"), ("sounds/s", "opus", b"1")], &[]);
+    t.install("m", &[("textures/A", "ktx2", b"2"), ("textures/d", "ktx2", b"2"), ("textures/c", "ktx2", b"2")], &[]);
+    t.order("m");
+    let store = t.open();
+
+    assert_eq!(store.list_prefix("textures/"), ["textures/A", "textures/B", "textures/D", "textures/c"]);
+    assert_eq!(store.list_prefix("TEXTURES/b"), ["textures/B"]);
+    assert_eq!(store.list_prefix("sounds/"), ["sounds/s"]);
+    assert!(store.list_prefix("anims/").is_empty());
+}
+
+#[test]
+fn stale_mod_is_ignored_with_warning() {
+    let t = Tree::new("stale");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install("fresh", &[("textures/X", "ktx2", b"x")], &[]);
+    t.install("old", &[("textures/FACE", "ktx2", b"mod")], &[]);
+    t.order("fresh\nold\n");
+    assert_eq!(ids(&t.open()), ["fresh", "old"]);
+
+    let mut bytes = std::fs::read(t.mods().join("old/files/0.bin")).expect("read source");
+    bytes[0] ^= 1;
+    std::fs::write(t.mods().join("old/files/0.bin"), bytes).expect("alter source");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["fresh"]);
+    assert_eq!(store.warnings().len(), 1, "{:?}", store.warnings());
+    assert!(store.warnings()[0].contains("openosaka mod build old"), "{}", store.warnings()[0]);
+    assert_eq!(store.read_bytes("textures/FACE", "ktx2").expect("face"), b"base");
+    assert_eq!(store.origin("textures/FACE"), Some("base"));
+    assert_eq!(store.origin("textures/X"), Some("fresh"));
+
+    // A file added to or removed from the source also makes it stale.
+    t.install("old", &[("textures/FACE", "ktx2", b"mod")], &[]);
+    std::fs::write(t.mods().join("old/extra.txt"), "x").expect("add source file");
+    assert_eq!(ids(&t.open()), ["fresh"]);
+    std::fs::remove_file(t.mods().join("old/extra.txt")).expect("remove extra");
+    std::fs::remove_file(t.mods().join("old/files/0.bin")).expect("remove source file");
+    assert_eq!(ids(&t.open()), ["fresh"]);
+}
+
+#[test]
+fn missing_build_toml_is_ignored() {
+    let t = Tree::new("no-build");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install("m", &[("textures/FACE", "ktx2", b"mod")], &[]);
+    t.order("m\n");
+    std::fs::remove_file(t.built("m").join("build.toml")).expect("remove build.toml");
+    let store = t.open();
+
+    assert!(store.mods().is_empty());
+    assert_eq!(store.warnings().len(), 1, "{:?}", store.warnings());
+    assert!(store.warnings()[0].contains("openosaka mod build m"), "{}", store.warnings()[0]);
+    assert_eq!(store.origin("textures/FACE"), Some("base"));
+
+    // No converted layer at all, and a layer whose source vanished, are ignored the same way.
+    t.install("gone", &[("textures/G", "ktx2", b"g")], &[]);
+    t.order("m\ngone\n");
+    std::fs::remove_dir_all(t.mods().join("gone")).expect("delete source");
+    let store = t.open();
+    assert!(store.mods().is_empty());
+    assert_eq!(store.warnings().len(), 2, "{:?}", store.warnings());
+    std::fs::remove_dir_all(t.built("gone")).expect("delete layer");
+    assert_eq!(t.open().warnings().len(), 2);
+}
+
+#[test]
+fn order_txt_tolerates_blank_comment_crlf_duplicates_and_missing_ids() {
+    let t = Tree::new("order");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install("a", &[("textures/FACE", "ktx2", b"a")], &[]);
+    t.install("b", &[("textures/FACE", "ktx2", b"b")], &[]);
+    t.order("\r\n# comment\r\n\r\n  a  \r\na\r\nghost\r\nBad Id\r\n../escape\r\nb");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["a", "b"]);
+    // Repeated `a`, missing `ghost`, invalid `Bad Id` and `../escape`: one warning each.
+    assert_eq!(store.warnings().len(), 4, "{:?}", store.warnings());
+    assert!(store.warnings().iter().any(|w| w.contains("ghost")));
+    assert_eq!(store.origin("textures/FACE"), Some("b"));
+
+    t.order("");
+    let store = t.open();
+    assert!(store.mods().is_empty() && store.warnings().is_empty());
+}
+
+#[test]
+fn mod_with_behavior_section_or_api_2_is_ignored() {
+    let t = Tree::new("api");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    for id in ["good", "behavior", "api2", "buildapi2", "wrongid", "notoml"] {
+        t.install(id, &[("textures/FACE", "ktx2", id.as_bytes())], &[]);
+    }
+    let mod_toml =
+        |id: &str, api: u32, extra: &str| format!("api = {api}\nid = \"{id}\"\nname = \"n\"\nversion = \"1\"\n{extra}");
+    std::fs::write(t.built("behavior").join("mod.toml"), mod_toml("behavior", 1, "\n[behavior]\nscript = \"x\"\n"))
+        .expect("write");
+    std::fs::write(t.built("api2").join("mod.toml"), mod_toml("api2", 2, "")).expect("write");
+    std::fs::write(t.built("wrongid").join("mod.toml"), mod_toml("other", 1, "")).expect("write");
+    std::fs::remove_file(t.built("notoml").join("mod.toml")).expect("remove");
+    let mut record = BuildRecord::read(&t.built("buildapi2")).expect("read build.toml");
+    record.api = 2;
+    record.write(&t.built("buildapi2")).expect("write build.toml");
+    t.order("behavior\napi2\nbuildapi2\nwrongid\nnotoml\ngood\n");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["good"]);
+    assert_eq!(store.warnings().len(), 5, "{:?}", store.warnings());
+    assert_eq!(store.origin("textures/FACE"), Some("good"));
+}
+
+#[test]
+fn broken_layer_manifest_ignores_only_that_mod() {
+    let t = Tree::new("broken");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    for id in ["garbage", "unsafe", "dupe", "format2", "good"] {
+        t.install(id, &[("textures/OK", "ktx2", id.as_bytes())], &[]);
+    }
+    let write = |id: &str, text: String| std::fs::write(t.built(id).join("content.toml"), text).expect("write");
+    write("garbage", "this is = not [toml".to_owned());
+    let entry = |logical: &str, file: &str| {
+        format!("\n[[resources]]\nlogical = \"{logical}\"\nfile = \"{file}\"\nblake3 = \"{ZERO}\"\n")
+    };
+    let head = "format = 1\nimporter = \"0.1.0\"\nsource = []\ncursors = []\n";
+    write("unsafe", format!("{head}{}", entry("../evil", "../evil.glb")));
+    write(
+        "dupe",
+        format!("{head}{}{}", entry("textures/A", "textures/A.ktx2"), entry("textures/a", "textures/a.ktx2")),
+    );
+    write("format2", head.replace("format = 1", "format = 2"));
+    t.order("garbage\nunsafe\ndupe\nformat2\ngood\n");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["good"]);
+    assert_eq!(store.warnings().len(), 4, "{:?}", store.warnings());
+    assert_eq!(store.origin("textures/OK"), Some("good"));
+    assert_eq!(store.origin("textures/A"), None, "nothing of a rejected layer is applied");
+}
+
+#[test]
+fn layer_resource_missing_on_disk_fails_only_when_loaded() {
+    let t = Tree::new("missing-file");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install("m", &[("textures/FACE", "ktx2", b"mod")], &[]);
+    t.order("m");
+    std::fs::remove_file(t.built("m").join("textures/FACE.ktx2")).expect("remove layer file");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["m"]);
+    assert!(store.warnings().is_empty());
+    let err = store.read_bytes("textures/FACE", "ktx2").expect_err("file is gone");
+    assert!(matches!(err, ContentError::Io(_)), "{err}");
+}
+
+#[test]
+fn zip_source_freshness_hashes_the_zip() {
+    let t = Tree::new("zip");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install("z", &[("textures/FACE", "ktx2", b"mod")], &[]);
+    std::fs::remove_dir_all(t.mods().join("z")).expect("drop folder source");
+    let zip = t.mods().join("z.zip");
+    std::fs::write(&zip, b"PK-not-really-a-zip-but-hashed-as-bytes").expect("write zip");
+    let record = BuildRecord {
+        api: 1,
+        importer: "0.1.0".to_owned(),
+        sources: vec![SourceHash { path: "z.zip".to_owned(), blake3: hash_file(&zip).expect("hash zip") }],
+    };
+    record.write(&t.built("z")).expect("write build.toml");
+    t.order("z");
+
+    assert!(record.is_fresh(&zip).expect("fresh check"));
+    assert_eq!(BuildRecord::read(&t.built("z")).expect("read back"), record);
+    assert_eq!(ids(&t.open()), ["z"]);
+
+    let mut bytes = std::fs::read(&zip).expect("read zip");
+    bytes[5] ^= 0x10;
+    std::fs::write(&zip, bytes).expect("alter zip");
+    assert!(!record.is_fresh(&zip).expect("stale check"));
+    let store = t.open();
+    assert!(store.mods().is_empty());
+    assert!(store.warnings()[0].contains("openosaka mod build z"), "{:?}", store.warnings());
+}
+
+#[test]
+fn no_mods_dir_means_base_only() {
+    let t = Tree::new("none");
+    t.base(&[("models/OSAKA", "glb", b"base")], &[]);
+    let store = t.open();
+
+    assert!(store.mods().is_empty());
+    assert!(store.warnings().is_empty());
+    assert_eq!(store.roots(), [t.content().join("base").as_path()]);
+    assert_eq!(store.origin("models/OSAKA"), Some("base"));
+    assert_eq!(store.list_prefix("models/"), ["models/OSAKA"]);
+
+    // A mods dir without order.txt, and an explicit mods dir that does not exist, are base only too.
+    std::fs::create_dir_all(t.mods()).expect("create mods");
+    assert!(t.open().mods().is_empty());
+    let other = ContentStore::open_with_mods(&t.content(), &t.root.join("elsewhere")).expect("open");
+    assert!(other.mods().is_empty() && other.warnings().is_empty());
+}
+
+#[test]
+fn open_before_applies_only_earlier_layers() {
+    let t = Tree::new("before");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    for id in ["a", "b", "c"] {
+        t.install(id, &[("textures/FACE", "ktx2", id.as_bytes())], &[]);
+    }
+    t.order("a\nb\nc\n");
+    std::fs::write(t.mods().join("b/mod.toml"), "changed").expect("make b stale");
+
+    let upto_b = ContentStore::open_before(&t.content(), &t.mods(), "b").expect("open before b");
+    assert_eq!(ids(&upto_b), ["a"]);
+    assert!(upto_b.warnings().is_empty(), "{:?}", upto_b.warnings());
+    assert_eq!(upto_b.origin("textures/FACE"), Some("a"));
+
+    let first = ContentStore::open_before(&t.content(), &t.mods(), "a").expect("open before a");
+    assert!(first.mods().is_empty());
+    assert_eq!(first.origin("textures/FACE"), Some("base"));
+
+    // An id that is not in order.txt yet (the mod being installed) sees every listed layer, stale ones excluded.
+    let all = ContentStore::open_before(&t.content(), &t.mods(), "new").expect("open before new");
+    assert_eq!(ids(&all), ["a", "c"]);
+    assert_eq!(all.warnings().len(), 1);
+}
+
+#[test]
+fn broken_base_still_fails_to_open() {
+    let t = Tree::new("bad-base");
+    std::fs::write(t.content().join("base/content.toml"), "format = 2\n").expect("write");
+    assert!(matches!(ContentStore::open(&t.content()), Err(ContentError::Format(_) | ContentError::Contract(_))));
+}
+
+#[test]
+fn base_only_drops_every_layer_and_keeps_the_mods_directory() {
+    let t = Tree::new("base-only");
+    t.base(&[("textures/FACE", "ktx2", b"base-face")], &[]);
+    t.install("a", &[("textures/FACE", "ktx2", b"a-face")], &[]);
+    t.order("a\nmissing\n");
+    let store = t.open();
+    assert_eq!(ids(&store), ["a"]);
+    assert_eq!(store.warnings().len(), 1);
+
+    let base = store.base_only().expect("base only");
+    assert!(base.mods().is_empty());
+    assert!(base.warnings().is_empty(), "{:?}", base.warnings());
+    assert_eq!(base.roots(), [t.content().join("base")]);
+    assert_eq!(base.mods_dir(), store.mods_dir());
+    assert_eq!(base.origin("textures/FACE"), Some("base"));
+    assert_eq!(base.read_bytes("textures/FACE", "ktx2").expect("face"), b"base-face");
+}
+
+#[test]
+fn utf8_bom_in_order_txt_does_not_drop_the_first_mod() {
+    let t = Tree::new("order-bom");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install("a", &[("textures/FACE", "ktx2", b"a")], &[]);
+    t.install("b", &[("textures/FACE", "ktx2", b"b")], &[]);
+    t.order("\u{feff}a\r\nb\r\n");
+    let store = t.open();
+    assert_eq!(ids(&store), ["a", "b"]);
+    assert!(store.warnings().is_empty(), "{:?}", store.warnings());
+    // A BOM before a comment line is harmless too.
+    t.order("\u{feff}# order\na\n");
+    assert_eq!(ids(&t.open()), ["a"]);
+}
+
+#[test]
+fn a_mods_patch_makes_it_the_origin_of_the_model() {
+    let t = Tree::new("model-origin");
+    t.base(&[("models/ROOM", "glb", b"base-room"), ("models/CHAIR", "glb", b"base-chair")], &[]);
+    t.install("a", &[("models/ROOM.meshes", "glb", b"patch")], &[]);
+    t.install("b", &[("models/CHAIR.materials", "glb", b"patch"), ("models/CHAIR", "glb", b"b-chair")], &[]);
+    t.install("c", &[("models/CHAIR.meshes", "glb", b"patch")], &[]);
+    t.order("a\nb\nc\n");
+    let store = t.open();
+
+    // `origin` follows the file the name resolves to; a patch does not move it.
+    assert_eq!(store.origin("models/ROOM"), Some("base"));
+    assert_eq!(store.model_origin("models/ROOM"), Some("a"), "the patch of `a` changes the meshes");
+    assert_eq!(store.model_origin("Models/room"), Some("a"), "any spelling");
+    // The replacement of `b` discards the patch of a lower layer; the patch of `c` above it counts.
+    assert_eq!(store.model_origin("models/CHAIR"), Some("c"));
+    assert_eq!(store.model_origin("models/NOPE"), None);
+}

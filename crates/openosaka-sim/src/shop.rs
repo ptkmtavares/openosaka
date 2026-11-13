@@ -1,0 +1,407 @@
+use crate::walk::{capture_root, chain_matrix};
+use crate::{
+    audio_event::AudioEvent,
+    controller::{Clip, content_clip_period},
+    registry::RegistryError,
+    simulation::Items,
+};
+
+/// TV presentation clips (source members `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`).
+const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
+const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
+/// Sale-board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
+const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
+const ANIMATION_SCALE: f32 = f32::from_bits(0x3d75_c28f);
+const COUNTDOWN_RATE: f32 = 14.2497;
+const CLOSE_AFTER_MS: f32 = 2000.0;
+/// `0.2625f` (`4e5638`, bytes `66 66 86 3e`): the TV root skew factor of `004259c1`.
+const TV_SKEW: f32 = f32::from_bits(0x3e86_6666);
+/// Spin global `0x51d554` gains `0.01` per shop update (`4e4374`).
+const SPIN_STEP: f32 = 0.01;
+/// `00424590` extracts successive wheel quotients (`4e4368` = 0.1f).
+const DIAL_TENTH: f32 = f32::from_bits(0x3d_cc_cc_cd);
+/// `004244f0` constants: threshold 0 (`4e3620`), 0.03 (`4e5618`), 3.5 (`4e5614`),
+/// pi (`4e5610`), 0.05 (`4e560c`) and 0.3 (`4e5608`).
+const DIAL_EASE_RATE: f32 = f32::from_bits(0x3c_f5_c8_d9);
+const DIAL_EASE_LIMIT: f32 = f32::from_bits(0x40_60_00_00);
+const DIAL_EASE_BASE: f32 = f32::from_bits(0x3e_99_99_9a);
+const DIAL_EASE_CURVE_RATE: f32 = f32::from_bits(0x3d_4c_cc_cd);
+const DIAL_PI: f32 = f32::from_bits(0x40_49_0f_da);
+/// Root units per client pixel: the original stores one 100-unit step per pixel.
+const PIXEL_TO_UNIT: f32 = 100.0;
+/// Half of the 640x480 reference client viewport (320x240); the TV open root is placed around it.
+const REFERENCE_CENTER_X: f32 = 320.0;
+const REFERENCE_CENTER_Y: f32 = 240.0;
+/// Pixel inset added to each half-viewport size in `open_root`, as found in the original placement code.
+const OPEN_ROOT_INSET: f32 = 68.0;
+/// Root-unit offset added after the Y placement in `open_root`.
+const OPEN_ROOT_Y_OFFSET: f32 = 50.0;
+/// Root-unit extents of the click region in `hit_test`: X in [HIT_X_MIN, 0), Y in [0, HIT_Y_MAX).
+const HIT_X_MIN: f32 = -32_000.0;
+const HIT_Y_MAX: f32 = 24_000.0;
+/// Root-unit offsets used by `centre_click`, the inverse of the hit region's centre.
+const CENTRE_X_UNITS: f32 = 16_000.0;
+const CENTRE_Y_UNITS: f32 = 12_000.0;
+/// Rate assigned to each dial wheel when it is loaded.
+const DIAL_INITIAL_RATE: f32 = 1000.0;
+/// Each dial wheel shows one decimal digit, so its position wraps every ten units.
+const DIAL_WHEEL_PERIOD: f32 = 10.0;
+
+/// Local TRS of the TV element chain stored at the TV clip object's construction (`00403040` copies
+/// `00402c10` into object `+18`): identity rotation and `TVwaku`'s HGM local translation
+/// `(-16000, 11919.09375, 10000)` (live words `c67a0000 463a3c60 461c4000` at `+0x48..+0x50`).
+const TV_CHAIN_TRANSLATION: [f32; 3] =
+    [f32::from_bits(0xc67a_0000), f32::from_bits(0x463a_3c60), f32::from_bits(0x461c_4000)];
+const TV_CHAIN: [[f32; 9]; 1] =
+    [[TV_CHAIN_TRANSLATION[0], TV_CHAIN_TRANSLATION[1], TV_CHAIN_TRANSLATION[2], 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+
+/// TV root translation `[S+64]+0x5c` / `+0x74` written by the open routine `004259c1`, in HGM units, for a
+/// client viewport: the `0.2625f` skew, one 100-unit step per pixel. Evaluated in f32 per operation, as
+/// the original stores it: (1600, -1550) at 640x480 and (-4300, 2350) at 800x600. This is the root of the
+/// open frame only; the first shop pass replaces it (`tv_root`).
+pub fn open_root(viewport: (u32, u32)) -> [f32; 2] {
+    let half_width = (viewport.0 / 2) as f32;
+    let half_height = (viewport.1 / 2) as f32;
+    let skew = TV_SKEW * (viewport.0 as f32) / 2.0;
+    let x = ((skew - (half_width + OPEN_ROOT_INSET)) + REFERENCE_CENTER_X) * PIXEL_TO_UNIT;
+    let y = (((half_height + OPEN_ROOT_INSET) - skew) - REFERENCE_CENTER_Y) * PIXEL_TO_UNIT + OPEN_ROOT_Y_OFFSET;
+    [x, y]
+}
+
+/// Live TV root node translation at the end of every shop call after the first. Each `00425ad0` call advances the
+/// two clip controllers `S+8c` (`tsu_hanTV`/ending clip) then `S+90` (`TVAnimateTexture`). On the first call each
+/// controller's clip object runs its setter `004031f0` (non-`continue` path `00403329..004033d5`) on the
+/// then-current root, capturing `T = inverse(stored chain) * (chain * L)` with `L` the root element's local
+/// matrix, and the clip update `0040371b..0040372a` writes the origin of `T` to the root element
+/// (`FSTP [root+0x5c]`) every call, `S+90` last. So the root at the click gate `00425c58` is the capture applied
+/// twice. Reuses the bit-exact `walk::capture_root` setter port: (1600, -1550) stays exact at 640x480, 800x600
+/// gives x = `0xc5865ffe` and 1280x1024 gives `0xc6abdffc` (`0xc6abdffe` after `S+8c` alone) -- the words the
+/// original reads (live scans at 800x600 and 1280x1024).
+pub fn tv_root(viewport: (u32, u32)) -> [f32; 2] {
+    let [mut x, y] = open_root(viewport);
+    let stored = chain_matrix(TV_CHAIN.iter());
+    for _controller in 0..2 {
+        let instance = [x, y, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        #[expect(clippy::expect_used, reason = "the TV chain matrix is a pure translation and always inverts")]
+        let (position, _) = capture_root(&instance, TV_CHAIN.iter(), &stored)
+            .expect("the TV chain matrix is a pure translation and always inverts");
+        x = position[0];
+    }
+    [x, y]
+}
+
+/// Open and live TV roots of one viewport, derived once (the viewport is fixed for a world) instead of per
+/// update/click.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShopRoots {
+    open: [f32; 2],
+    live: [f32; 2],
+}
+
+impl ShopRoots {
+    /// Roots from the viewport: open and live TV positions.
+    pub fn new(viewport: (u32, u32)) -> Self {
+        Self { open: open_root(viewport), live: tv_root(viewport) }
+    }
+
+    /// Draw root after `updates` completed shop updates: the open writer's value on the open frame
+    /// (`updates == 0`), the live root afterwards.
+    pub fn tv(&self, updates: u32) -> [f32; 2] {
+        if updates == 0 { self.open } else { self.live }
+    }
+
+    /// Root word read by the balloon vertex stores `00425b2d`/`00425b42` of the latest shop call. The first call
+    /// (`updates == 1`) stores them before the clip setter mutates the root, so it still reads the open writer's
+    /// value; every later call reads the live root. (`updates == 0` has no balloon tip.)
+    pub fn balloon(&self, updates: u32) -> [f32; 2] {
+        if updates <= 1 { self.open } else { self.live }
+    }
+}
+
+/// One update's shop pointer input.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShopInput {
+    /// Left-button press position in integer client pixels, when a press began this update.
+    pub click: Option<(i32, i32)>,
+    /// Client size of the viewport that `click` refers to (the `W+0x18` object's width and height).
+    pub viewport: (u32, u32),
+}
+
+/// Shop candidate: item key, price and ending flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShopCandidate<'a> {
+    /// Item key.
+    pub key: &'a str,
+    /// Price in money units.
+    pub price: u32,
+    /// `R.vt+0c()` ending receiver; selects `tsu_hanTVEnding` with the `infinit` token.
+    pub v0c: bool,
+}
+
+/// Renderer-independent state needed to present the TV shop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShopView<'a> {
+    /// Whether the shop is open.
+    pub open: bool,
+    /// Shop state machine value.
+    pub state: i32,
+    /// Timer in milliseconds.
+    pub timer_ms: f32,
+    /// Money value shown on the dial.
+    pub displayed_money: f32,
+    /// Eight display digits (`0` = most significant), sampled before the countdown in this update.
+    pub dial_targets: [u8; 8],
+    /// Returned rotation positions from the current `(value, rate)` dial-controller updates.
+    pub dial_positions: [f32; 8],
+    /// Candidate being offered, if any.
+    pub candidate: Option<ShopCandidate<'a>>,
+    /// Active updates since the shop opened; `0` is the open frame (before the first update).
+    pub updates: u32,
+    /// Current cap spin angle source (`0.01` per shop update).
+    pub spin: f32,
+    /// Current selected TV clip cursor.
+    pub tv_clip_time: f32,
+    /// `TVAnimateTexture` clip cursor (not lagged).
+    pub animate_clip_time: f32,
+}
+
+/// One `S+24+8k` dial `(value, rate)` pair.
+#[derive(Debug, Clone, Copy, Default)]
+struct DialWheel {
+    value: f32,
+    rate: f32,
+}
+
+impl DialWheel {
+    /// `004244f0`: stores the digit quotient, while returning the eased position modulo ten.
+    fn update(&mut self, target: f32, dt: f32) -> f32 {
+        let mut position = target;
+        if target < self.value {
+            self.rate = 0.0;
+        } else {
+            let phase = self.rate * DIAL_EASE_RATE;
+            if (0.0..DIAL_EASE_LIMIT).contains(&phase) {
+                let cosine = (phase * DIAL_PI).cos();
+                let mut offset = DIAL_EASE_BASE - phase * DIAL_EASE_CURVE_RATE;
+                offset *= cosine;
+                offset *= cosine;
+                offset *= cosine;
+                position -= offset;
+                self.rate += dt;
+            }
+        }
+        self.value = target;
+        position % DIAL_WHEEL_PERIOD
+    }
+}
+
+/// TV shopping object `actor+0xb8`, including its update return (AL) and close timer.
+#[derive(Debug)]
+pub struct Shop<'a> {
+    normal_period: f32,
+    ending_period: f32,
+    animate_period: f32,
+    clip: Clip,
+    animate: Clip,
+    open: bool,
+    initialized: bool,
+    candidate: Option<ShopCandidate<'a>>,
+    state: i32,
+    timer_ms: f32,
+    displayed_money: f32,
+    dial_targets: [u8; 8],
+    dial_wheels: [DialWheel; 8],
+    dial_positions: [f32; 8],
+    updates: u32,
+    spin: f32,
+    /// Audio calls of updates since the owner last took them; not simulation state.
+    pub(crate) audio: Vec<AudioEvent>,
+}
+
+impl<'a> Shop<'a> {
+    /// Loads the clip periods of `S+8c` and `S+90` from `store` (`anims/<group>.glb`).
+    pub fn new(store: &openosaka_content::ContentStore) -> Result<Self, RegistryError> {
+        let normal_period = content_clip_period(store, NORMAL_CLIP_GROUP)?;
+        let ending_period = content_clip_period(store, ENDING_CLIP_GROUP)?;
+        let animate_period = content_clip_period(store, ANIMATE_CLIP_GROUP)?;
+        Ok(Self::with_periods(normal_period, ending_period, animate_period))
+    }
+
+    fn with_periods(normal_period: f32, ending_period: f32, animate_period: f32) -> Self {
+        Self {
+            normal_period,
+            ending_period,
+            animate_period,
+            clip: Clip::new(normal_period),
+            animate: Clip::new(animate_period),
+            open: false,
+            initialized: false,
+            candidate: None,
+            state: 0,
+            timer_ms: 0.0,
+            displayed_money: 0.0,
+            dial_targets: [0; 8],
+            dial_wheels: [DialWheel { value: 0.0, rate: DIAL_INITIAL_RATE }; 8],
+            dial_positions: [0.0; 8],
+            updates: 0,
+            spin: 0.0,
+            audio: Vec::new(),
+        }
+    }
+
+    /// Open `004257a0`: copy the wallet to the display and choose the normal or ending TV clip.
+    pub fn open(&mut self, key: &'a str, price: u32, ending: bool, balance: u32) {
+        self.open = true;
+        self.initialized = false;
+        self.candidate = Some(ShopCandidate { key, price, v0c: ending });
+        self.state = 0;
+        self.timer_ms = 0.0;
+        self.displayed_money = balance as f32;
+        self.dial_targets = dial_targets(self.displayed_money);
+        let values = dial_values(self.displayed_money);
+        self.dial_wheels = values.map(|value| DialWheel { value, rate: DIAL_INITIAL_RATE });
+        self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].value % DIAL_WHEEL_PERIOD);
+        self.updates = 0;
+        self.spin = 0.0;
+        self.clip = if ending {
+            Clip::with_state(self.ending_period.trunc() as i32, 0.0, 1000.0)
+        } else {
+            Clip::new(self.normal_period)
+        };
+        self.animate = Clip::new(self.animate_period);
+    }
+
+    /// Whether the shop is open.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Debug: lets a waiting offer run out now: the state a finished TV clip leaves (`-1`) with the close timer
+    /// elapsed, so the next update closes the shop through the normal path. A bought offer is left to finish.
+    pub fn expire(&mut self) -> bool {
+        let waiting = self.open && self.state == 0;
+        if waiting {
+            self.state = -1;
+            self.timer_ms = CLOSE_AFTER_MS;
+        }
+        waiting
+    }
+
+    /// One `00425ad0` update. Returns the source AL: active updates are 1; the close update is 0.
+    pub fn update(&mut self, dt: f32, input: ShopInput, balance: &mut u32, items: &mut Items<'_>) -> bool {
+        if !self.open {
+            return false;
+        }
+
+        self.dial_targets = dial_targets(self.displayed_money);
+        let values = dial_values(self.displayed_money);
+        self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].update(values[index], dt));
+        if !self.initialized {
+            self.initialized = true;
+            self.audio.push(AudioEvent::Cue("tvJingle"));
+        }
+        let clip_finished = !self.clip.advance(dt.trunc() * ANIMATION_SCALE);
+        self.animate.advance(dt.trunc() * ANIMATION_SCALE);
+        if self.state == 0 && clip_finished {
+            self.state = -1;
+        }
+
+        if self.state == 0 && input.click.is_some_and(|click| Self::hit_test(click, input.viewport)) {
+            #[expect(
+                clippy::expect_used,
+                reason = "open implies a candidate: open is set only by Shop::open, which stores Some, and the candidate is cleared only together with open = false"
+            )]
+            let candidate = self.candidate.expect("open shop has a candidate");
+            *balance = (*balance).wrapping_sub(candidate.price);
+            items.activate(candidate.key);
+            self.state = 1;
+            self.audio.push(AudioEvent::Cue("tvRegi"));
+        }
+
+        if self.state == 1 {
+            self.displayed_money -= dt * COUNTDOWN_RATE;
+            if self.displayed_money < *balance as f32 {
+                self.displayed_money = *balance as f32;
+                self.state = 2;
+            }
+        } else if self.state != 0 {
+            self.timer_ms += dt;
+            if self.timer_ms > CLOSE_AFTER_MS {
+                self.open = false;
+                self.candidate = None;
+                return false;
+            }
+        }
+        self.updates += 1;
+        self.spin += SPIN_STEP;
+        true
+    }
+
+    /// `426860` with `004267e0`/`00426820`: integer client pixel → TV root space (100 units per
+    /// pixel, `dim/2` of the viewport subtracted), then the source bounds `-32000 <= X < 0` and
+    /// `0 <= Y < 24000`. The root word read is the live node root (`tv_root`): the setter capture
+    /// runs in the first `00425ad0` call before its `00425c58` click gate (546 recorded hit calls at 800x600,
+    /// tolerance-free replay of `00426860`).
+    pub fn hit_test(click: (i32, i32), viewport: (u32, u32)) -> bool {
+        let root = tv_root(viewport);
+        let half_width = (viewport.0 / 2) as i32;
+        let half_height = (viewport.1 / 2) as i32;
+        let x = (click.0 - half_width) as f32 * PIXEL_TO_UNIT - root[0];
+        let y = (half_height - click.1) as f32 * PIXEL_TO_UNIT - root[1];
+        (HIT_X_MIN..0.0).contains(&x) && (0.0..HIT_Y_MAX).contains(&y)
+    }
+
+    /// Client pixel at the centre of the `hit_test` region (inverse of its arithmetic); the autobuy click.
+    pub fn centre_click(viewport: (u32, u32)) -> (i32, i32) {
+        let root = tv_root(viewport);
+        let x = (viewport.0 / 2) as f32 + (root[0] - CENTRE_X_UNITS) / PIXEL_TO_UNIT;
+        let y = (viewport.1 / 2) as f32 - (root[1] + CENTRE_Y_UNITS) / PIXEL_TO_UNIT;
+        (x.round() as i32, y.round() as i32)
+    }
+
+    /// Presentation state snapshot.
+    pub fn view(&self) -> ShopView<'a> {
+        ShopView {
+            open: self.open,
+            state: self.state,
+            timer_ms: self.timer_ms,
+            displayed_money: self.displayed_money,
+            dial_targets: self.dial_targets,
+            dial_positions: self.dial_positions,
+            candidate: self.candidate,
+            updates: self.updates,
+            spin: self.spin,
+            tv_clip_time: self.clip.cursor(),
+            animate_clip_time: self.animate.cursor(),
+        }
+    }
+}
+
+fn dial_targets(money: f32) -> [u8; 8] {
+    let value = money.trunc() as u32;
+    std::array::from_fn(|index| ((value / DIAL_DIVISORS[index]) % 10) as u8)
+}
+
+const DIAL_DIVISORS: [u32; 8] = [10_000_000, 1_000_000, 100_000, 10_000, 1_000, 100, 10, 1];
+
+/// Per-wheel target quotients from `00424590`, in draw order (`k = 0` is the whole amount).
+fn dial_values(money: f32) -> [f32; 8] {
+    let mut value = money;
+    std::array::from_fn(|_| {
+        let quotient = value;
+        value = (value * DIAL_TENTH).trunc();
+        quotient
+    })
+}
+
+#[cfg(test)]
+mod autobuy_tests {
+    use super::Shop;
+
+    #[test]
+    fn centre_click_hits_for_every_canvas() {
+        for viewport in [(640, 480), (800, 600), (1280, 1024), (600, 480)] {
+            assert!(Shop::hit_test(Shop::centre_click(viewport), viewport), "{viewport:?}");
+        }
+    }
+}

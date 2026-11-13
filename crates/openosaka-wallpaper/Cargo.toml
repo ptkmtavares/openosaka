@@ -1,0 +1,31 @@
+[package]
+name = "openosaka-wallpaper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["audio", "modern"]
+audio = ["openosaka-runtime/audio"]
+modern = ["modern-physics", "modern-visuals"]
+modern-physics = ["openosaka-runtime/modern-physics"]
+modern-visuals = ["openosaka-runtime/modern-visuals"]
+
+[dependencies]
+clap.workspace = true
+openosaka-config.workspace = true
+openosaka-content.workspace = true
+openosaka-render.workspace = true
+openosaka-runtime.workspace = true
+openosaka-scene.workspace = true
+raw-window-handle.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+smithay-client-toolkit.workspace = true
+wayland-backend.workspace = true
+
+[target."cfg(windows)".dependencies]
+winit.workspace = true
+
+[lints]
+workspace = true

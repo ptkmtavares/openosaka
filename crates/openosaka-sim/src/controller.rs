@@ -1,0 +1,456 @@
+//! Original action controller (`00402170`), queue selector (`00401eb0`) and clip object
+//! (`00403040`/`004031f0`/`00403460`).
+//! Arithmetic follows the sampled live x87 control word `007f`.
+use crate::action::Command;
+use crate::actor::ActorState;
+use crate::registry::RegistryError;
+use openosaka_content::{ClipGroup, ContentStore};
+use std::collections::VecDeque;
+
+/// Original callback-dt to animation-dt factor (`00505300`).
+const ANIMATION_SCALE: u32 = 0x3d75_c28f;
+
+/// Period of one clip group: `f32(last.start + last.duration)` shared by its tracks (the HGA group period; the
+/// importer copies the source segments unchanged). Returns `None` if the clip has no tracks or its tracks disagree.
+pub fn group_period(clip: &ClipGroup) -> Option<f32> {
+    let mut period = None;
+    for track in &clip.tracks {
+        let total = track.segments.iter().fold(0.0f32, |start, segment| start + segment.duration);
+        match period {
+            None => period = Some(total),
+            Some(existing) if existing.to_bits() == total.to_bits() => {}
+            Some(_) => return None,
+        }
+    }
+    period
+}
+
+/// Period of a clip group read from `store` (`anims/<group>.glb`).
+pub fn content_clip_period(store: &ContentStore, group: &str) -> Result<f32, RegistryError> {
+    let clip = store.load_anim(group).map_err(|error| RegistryError(format!("{group}: {error}")))?;
+    group_period(&clip).ok_or_else(|| RegistryError(format!("group {group} has no consistent period")))
+}
+
+/// Renderer-independent observation of an active walk's motion contract.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WalkMotion {
+    /// Walk target position `+94..+9c`.
+    pub target: [f32; 3],
+    /// Unit walk direction `+7c..+84`.
+    pub direction: [f32; 3],
+    /// Whether the walk is stopped `+78`.
+    pub stopped: bool,
+}
+
+/// One registered action object (`map[name]+0x1c`) with its original virtual hooks.
+pub trait Action {
+    /// Setter `vt+08` with the queued command tokens.
+    fn set(&mut self, tokens: &[String], actor: &mut ActorState<'_>) -> Result<(), ControllerError>;
+    /// Prepare `vt+10(blending)`.
+    fn prepare(&mut self, _blending: bool, _actor: &mut ActorState<'_>) {}
+    /// Update `vt+14(dt, additive, weight)`; returns whether the action keeps running.
+    fn update(&mut self, dt: f32, additive: bool, weight: f32, actor: &mut ActorState<'_>) -> bool;
+    /// Finish `vt+18(blending)`.
+    fn finish(&mut self, _blending: bool, _actor: &mut ActorState<'_>) {}
+    /// Retire hook `vt+0c`: called on the previous action (`+0x10`) once the controller has finished the current one
+    /// (`00402403`); a no-op for clips (`00475720`).
+    fn retire(&mut self, _actor: &mut ActorState<'_>) {}
+    /// Observable original words: cursor `+58`, position `+64..+6c`, yaw `+70`, stopped `+78`,
+    /// projection `+88` (the last two are zero for clips).
+    fn words(&self) -> [u32; 7];
+    /// Walk motion contract, or `None` for non-walk actions.
+    fn walk_motion(&self) -> Option<WalkMotion> {
+        None
+    }
+}
+
+/// Clip action object (vtable `004e3650`).
+#[derive(Debug, Clone)]
+pub struct Clip {
+    frames: i32,
+    cursor: f32,
+    multiplier: f32,
+}
+
+impl Clip {
+    /// Constructor `00403040`: `+5c = trunc(group period)`, cursor 0, multiplier 1.
+    pub fn new(period: f32) -> Self {
+        Self { frames: period.trunc() as i32, cursor: 0.0, multiplier: 1.0 }
+    }
+    /// Clip cursor `+58`.
+    pub fn cursor(&self) -> f32 {
+        self.cursor
+    }
+    /// Integer query time passed to group application (`00403507`).
+    pub fn query_time(&self) -> f32 {
+        self.cursor.trunc()
+    }
+    /// Resumes a clip from explicit original fields `+5c` frames, `+58` cursor, `+60` multiplier.
+    pub fn with_state(frames: i32, cursor: f32, multiplier: f32) -> Self {
+        Self { frames, cursor, multiplier }
+    }
+    /// Frame count `+5c`.
+    pub fn frames(&self) -> i32 {
+        self.frames
+    }
+}
+
+impl Clip {
+    /// Setter `004031f0` timing part (instance-root capture is done by the owning action).
+    pub fn set_tokens(&mut self, tokens: &[String]) {
+        self.multiplier = 1.0;
+        let mut start = 0.0;
+        if let Some(first) = tokens.first() {
+            match first.as_str() {
+                "infinit" => self.multiplier = 1000.0,
+                "last" => start = self.frames as f32,
+                token => {
+                    let value = parse_float_prefix(token);
+                    self.multiplier = value;
+                    if token.ends_with('t') {
+                        self.multiplier = (f32::from_bits(ANIMATION_SCALE) / self.frames as f32) * value;
+                    }
+                }
+            }
+        }
+        if tokens.get(1).map(String::as_str) == Some("continue") {
+            start = self.cursor;
+            self.multiplier += self.cursor / self.frames as f32;
+        }
+        self.cursor = start;
+    }
+
+    /// Cursor step of `00403460`: false on negative sum or at/after `trunc(frames*mult)-1`.
+    pub fn advance(&mut self, dt: f32) -> bool {
+        let sum = self.cursor + dt;
+        self.cursor = sum;
+        let bound = (((self.frames as f32) * self.multiplier).trunc() as i32 - 1) as f32;
+        if sum < 0.0 {
+            self.cursor = 0.0;
+            false
+        } else if sum < bound {
+            true
+        } else {
+            self.cursor = bound;
+            false
+        }
+    }
+}
+
+/// CRT `atof` prefix semantics for the original's ASCII decimal tokens.
+pub(crate) fn parse_float_prefix(token: &str) -> f32 {
+    let end = token
+        .char_indices()
+        .take_while(|(index, c)| c.is_ascii_digit() || *c == '.' || (*index == 0 && (*c == '-' || *c == '+')))
+        .map(|(index, c)| index + c.len_utf8())
+        .last()
+        .unwrap_or(0);
+    token[..end].parse::<f64>().map_or(0.0, |value| value as f32)
+}
+
+/// Result of the owner predicate `vt+0c` (`0044c330`) for one consumed command.
+pub enum Predicate {
+    /// Mode 0: dispatch the node to its object setter.
+    Dispatch,
+    /// Mode 1: replace the node and retry it.
+    Replace(Command),
+    /// Mode 2: insert before the node and restart there.
+    Insert(Command),
+}
+
+/// Why the controller cannot run what it was given: the data the action objects or the queue were built from cannot
+/// be executed. The world cannot continue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControllerError {
+    /// A queued command names an action that is not in the registry.
+    UnregisteredAction(String),
+    /// An action's construction chain has no inverse, so its root cannot be captured.
+    NonInvertibleRoot,
+}
+
+impl std::fmt::Display for ControllerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnregisteredAction(name) => write!(f, "queued command `{name}` has no registered action object"),
+            Self::NonInvertibleRoot => {
+                f.write_str("an action's construction chain is not invertible, so its root cannot be captured")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ControllerError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Node {
+    name: String,
+    tokens: Vec<String>,
+}
+
+/// Registered objects by original command name.
+pub struct Objects<'a> {
+    entries: Vec<(&'static str, Box<dyn Action + 'a>)>,
+}
+
+impl<'a> Objects<'a> {
+    /// Wraps the registered action objects in registry order.
+    pub fn new(entries: Vec<(&'static str, Box<dyn Action + 'a>)>) -> Self {
+        Self { entries }
+    }
+    /// Index of the registered action object named `name`.
+    fn index(&self, name: &str) -> Result<usize, ControllerError> {
+        self.entries
+            .iter()
+            .position(|(entry, _)| *entry == name)
+            .ok_or_else(|| ControllerError::UnregisteredAction(name.to_owned()))
+    }
+    /// Registry membership (`map[name]` lookup `00417720`).
+    pub fn contains(&self, name: &str) -> bool {
+        self.entries.iter().any(|(entry, _)| *entry == name)
+    }
+    /// Name of the registered object at `index`.
+    pub fn name(&self, index: usize) -> &'static str {
+        self.entries[index].0
+    }
+    /// Mutable access to the object at `index`.
+    pub fn get_mut(&mut self, index: usize) -> &mut (dyn Action + 'a) {
+        self.entries[index].1.as_mut()
+    }
+    /// Observable words of the object at `index`.
+    pub fn snapshot(&self, index: usize) -> [u32; 7] {
+        self.entries[index].1.words()
+    }
+    /// Walk motion of the object at `index`, if it is a walk.
+    pub fn walk_motion(&self, index: usize) -> Option<WalkMotion> {
+        self.entries[index].1.walk_motion()
+    }
+}
+
+/// Controller owner state (`+10..+40` and queue `+24`).
+#[derive(Debug, Default)]
+pub struct Controller {
+    queue: VecDeque<Node>,
+    deferred: Option<usize>,
+    current: Option<usize>,
+    state: u8,
+    pending: Option<usize>,
+    pending_valid: bool,
+    blend: bool,
+    blend_start: f32,
+    bound: f32,
+    progress: f32,
+}
+
+impl Controller {
+    /// Queue insertion `00401b60`: `blend` is enqueued without a lookup; any other name absent
+    /// from the registry is rejected (`AL=0`, `00401bb7`) and nothing is queued.
+    pub fn push(&mut self, command: &Command, objects: &Objects<'_>) -> bool {
+        if command.name != "blend" && !objects.contains(command.name) {
+            return false;
+        }
+        self.queue.push_back(Node { name: command.name.to_string(), tokens: command.params.clone() });
+        true
+    }
+    /// Debug: abandons the running action and the queue, taking the transition an action that completes takes
+    /// (the action is retired at the next update and the next queued command is consumed). The pose is not
+    /// finished: the next action starts from wherever this one stopped.
+    pub fn interrupt(&mut self) {
+        self.queue.clear();
+        self.pending = None;
+        self.pending_valid = false;
+        if let Some(current) = self.current.take() {
+            self.deferred = Some(current);
+        }
+        self.state = 0;
+        self.blend = false;
+    }
+    /// True when no command is queued.
+    pub fn queue_is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+    /// Number of queued commands.
+    pub fn queue_len(&self) -> usize {
+        self.queue.len()
+    }
+    /// Names of queued commands, in order.
+    pub fn queue_names(&self) -> Vec<&str> {
+        self.queue.iter().map(|node| node.name.as_str()).collect()
+    }
+    /// Index of the running action.
+    pub fn current(&self) -> Option<usize> {
+        self.current
+    }
+    /// Index of the pending action.
+    pub fn pending(&self) -> Option<usize> {
+        self.pending
+    }
+    /// Index of the action awaiting deferred release.
+    pub fn deferred(&self) -> Option<usize> {
+        self.deferred
+    }
+    /// Controller state: 0 idle, 1 running, 2 blending.
+    pub fn state(&self) -> u8 {
+        self.state
+    }
+    /// Blend bound for the current transition.
+    pub fn bound(&self) -> f32 {
+        self.bound
+    }
+    /// Blend progress for the current transition.
+    pub fn progress(&self) -> f32 {
+        self.progress
+    }
+    /// Blend start time for the current transition.
+    pub fn blend_start(&self) -> f32 {
+        self.blend_start
+    }
+    /// Whether a blend is in progress.
+    pub fn blending(&self) -> bool {
+        self.blend
+    }
+
+    /// Peek mode of `00401eb0`: (preceding blend found, first mapped object).
+    fn peek(&self, objects: &Objects<'_>) -> Result<(bool, Option<usize>), ControllerError> {
+        let mut found = false;
+        for node in &self.queue {
+            if node.name == "blend" {
+                found = true;
+            } else {
+                return Ok((found, Some(objects.index(&node.name)?)));
+            }
+        }
+        Ok((found, None))
+    }
+
+    /// Consume mode of `00401eb0`.
+    fn consume(
+        &mut self,
+        objects: &mut Objects<'_>,
+        actor: &mut ActorState<'_>,
+        predicate: &mut dyn FnMut(&ActorState<'_>, &str, &Command) -> Predicate,
+    ) -> Result<Option<usize>, ControllerError> {
+        let mut index = 0;
+        let mut chosen = None;
+        while index < self.queue.len() {
+            if self.queue[index].name == "blend" {
+                let tokens = &self.queue[index].tokens;
+                self.blend_start = tokens.first().map_or(0.0, |t| parse_float_prefix(t));
+                self.bound = tokens.get(1).map_or(0.0, |t| parse_float_prefix(t));
+                self.blend = true;
+                index += 1;
+                continue;
+            }
+            let object = objects.index(&self.queue[index].name)?;
+            let context = self.deferred.map_or("", |deferred| objects.name(deferred));
+            let node = &self.queue[index];
+            let command = Command { name: objects.name(object), params: node.tokens.clone() };
+            match predicate(actor, context, &command) {
+                Predicate::Replace(output) => {
+                    self.queue[index] = Node { name: output.name.to_string(), tokens: output.params };
+                }
+                Predicate::Insert(output) => {
+                    self.queue.insert(index, Node { name: output.name.to_string(), tokens: output.params });
+                }
+                Predicate::Dispatch => {
+                    objects.get_mut(object).set(&self.queue[index].tokens, actor)?;
+                    chosen = Some(object);
+                    index += 1;
+                    break;
+                }
+            }
+        }
+        self.queue.drain(..index);
+        Ok(chosen)
+    }
+
+    /// One controller update `00402170(dt)`.
+    ///
+    /// # Errors
+    /// A queued command names an action that is not registered, or an action's setter cannot capture its root.
+    #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
+    pub fn update(
+        &mut self,
+        dt: f32,
+        objects: &mut Objects<'_>,
+        actor: &mut ActorState<'_>,
+        predicate: &mut dyn FnMut(&ActorState<'_>, &str, &Command) -> Predicate,
+    ) -> Result<(), ControllerError> {
+        let dt_animation = dt * f32::from_bits(ANIMATION_SCALE);
+        if self.state == 0 {
+            if !self.pending_valid {
+                self.pending = self.consume(objects, actor, predicate)?;
+                self.pending_valid = self.pending.is_some();
+            }
+            self.current = self.pending.take();
+            self.state = u8::from(self.pending_valid);
+            self.pending_valid = false;
+        }
+        // Original004021d7 returns before deferred release when selection leaves state zero.
+        if self.state == 0 {
+            return Ok(());
+        }
+        let mut done = false;
+        if self.state == 2 {
+            if !self.pending_valid {
+                self.pending = self.consume(objects, actor, predicate)?;
+                // The queue holds the non-blend command `peek` saw, so a consume finds an object; were it ever empty,
+                // the flag must still say so, or the next idle update would enter state 1 with no current action.
+                self.pending_valid = self.pending.is_some();
+            }
+            let ratio = self.progress / self.bound;
+            // Proof: state 2 is entered only from state 1 (where `current` is Some) and left only together with
+            // `current.take()` (end of this update) or `interrupt`, which also resets the state to 0.
+            #[expect(
+                clippy::expect_used,
+                reason = "state 2 is entered only from state 1, which has a current action; see the proof above"
+            )]
+            let current = self.current.expect("blend state has a current action");
+            objects.get_mut(current).prepare(true, actor);
+            if let Some(pending) = self.pending {
+                objects.get_mut(pending).prepare(true, actor);
+            }
+            actor.pose.begin_blend();
+            objects.get_mut(current).update(0.0, true, 1.0 - ratio, actor);
+            if let Some(pending) = self.pending {
+                objects.get_mut(pending).update(0.0, true, ratio, actor);
+            }
+            actor.pose.end_blend();
+            if let Some(pending) = self.pending {
+                objects.get_mut(pending).finish(true, actor);
+            }
+            objects.get_mut(current).finish(true, actor);
+            self.progress += dt_animation;
+            done = !(self.progress < self.bound - 1.0);
+        } else if self.state == 1 {
+            // Proof: `state` becomes 1 only in the idle branch above, from `pending_valid`. `pending_valid` is set
+            // only as `pending.is_some()` (both assignments) and cleared with `pending` (`interrupt`, the idle
+            // `take`), so it implies `pending` is Some, and that branch moves it into `current`. `current` is
+            // cleared only together with `state = 0` (end of this update and `interrupt`).
+            #[expect(
+                clippy::expect_used,
+                reason = "state 1 is entered only with a consumed current action; see the proof above"
+            )]
+            let current = self.current.expect("running state has a current action");
+            objects.get_mut(current).prepare(false, actor);
+            if !objects.get_mut(current).update(dt_animation, false, 1.0, actor) {
+                match self.peek(objects)? {
+                    (true, Some(next)) if objects.name(next) != objects.name(current) => {
+                        self.progress = 1.0;
+                        self.state = 2;
+                    }
+                    _ => done = true,
+                }
+            }
+            objects.get_mut(current).finish(false, actor);
+        }
+        if let Some(retired) = self.deferred.take() {
+            objects.get_mut(retired).retire(actor);
+        }
+        if done {
+            self.deferred = self.current.take();
+            self.state = 0;
+            self.blend = false;
+        }
+        Ok(())
+    }
+}

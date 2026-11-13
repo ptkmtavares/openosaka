@@ -1,0 +1,43 @@
+[package]
+name = "openosaka-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["audio", "modern"]
+# Source cue playback (rodio/cpal). Without it a requested `audio=on` is reported and sound stays off.
+audio = ["dep:openosaka-audio"]
+modern = ["modern-physics", "modern-visuals"]
+# Modern secondary physics for hair and dress (`openosaka-scene/modern-physics`).
+modern-physics = ["openosaka-scene/modern-physics"]
+# Smooth transitions and lighting (`world/visual.rs`, `world/lighting.rs`) and frame interpolation (`openosaka-scene/modern-visuals`).
+modern-visuals = ["openosaka-scene/modern-visuals"]
+# The transition and dress audits as library entry points (`openosaka_runtime::audit`, `debug audit` in `openosaka-app`); the audits
+# also need `modern-visuals` (the dress audit `modern-physics` too). The `#[ignore]`d audit tests need no feature.
+audit = []
+
+[dependencies]
+# The session journal's content fingerprint (BLAKE3 of `base/content.toml`).
+blake3.workspace = true
+openosaka-audio = { workspace = true, optional = true }
+openosaka-config.workspace = true
+openosaka-content.workspace = true
+openosaka-core.workspace = true
+# Saves only: the native profile codec (`native_save`); the legacy `tsu_han.dat` reader lives in `openosaka-import`.
+openosaka-formats.workspace = true
+openosaka-scene.workspace = true
+openosaka-sim.workspace = true
+# The session journal's files (`journal.rs`) and the bug report's `BuildInfo`.
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Integration tests load the reference clips.
+openosaka-scene = { workspace = true, features = ["reference"] }
+# Integration tests read the content sound members directly.
+openosaka-audio.workspace = true
+openosaka-config = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

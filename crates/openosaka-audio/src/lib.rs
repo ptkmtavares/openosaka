@@ -1,0 +1,648 @@
+//! Content sound members and PCM playback, independent of simulation and render.
+//!
+//! Modules: `content` (loading `Member`s from `openosaka-content`), `pulse` (Linux:
+//! libpulse-style server lookup for cpal); the `Audio` engine is defined here.
+//! Depends only on `openosaka-content` (plus rodio/cpal); must not depend on `openosaka-formats`, `openosaka-import`,
+//! `openosaka-sim`, `openosaka-scene`, `openosaka-render` or `openosaka-runtime`.
+//!
+//! Source facts: `PlayCue` plays a sound00 member by key and
+//! misses silently on an unknown key; `PlayMusic` plays ED_MIX_MASTER once; `StopAll`
+//! stops everything; SoundMode off drops every play request but assets still load. The ending track is 131 s of
+//! stereo PCM (24 MiB), so it is not loaded with the cues: [`Audio::load_music`] decodes it on its own thread when
+//! the ending starts, [`Audio::play_music`] takes the result and [`Audio::unload_music`] frees it.
+mod content;
+#[cfg(target_os = "linux")]
+mod pulse;
+#[cfg(target_os = "linux")]
+pub use pulse::export_pulse_server;
+
+use std::cell::{Cell, RefCell};
+
+pub use content::{MusicSource, load_content_members, load_music_member};
+use openosaka_content::{AudioError, CUES, MUSIC_MEMBER, Member, cue_member};
+
+use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source};
+use std::num::NonZero;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// A join of the ending-track decode that waits longer than this at `PlayMusic` is printed to stderr: the decode
+/// (about 250 ms) starts at `Download`, 1261 updates earlier, so a wait means the run is fast-forwarded. Our
+/// diagnostic threshold, not a source value.
+const MUSIC_WAIT_REPORT: Duration = Duration::from_millis(50);
+
+/// What a new voice does to voices already playing. The source behavior is an
+/// UNRESOLVED question: LIKELY primary-segment replacement (DirectMusic docs,
+/// not observed), overlap unproven. There is deliberately no `Default`; the
+/// caller must choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoicePolicy {
+    /// A new cue or music stops every voice that is still playing.
+    ReplacePrimary,
+    /// New voices mix over those already playing.
+    Parallel,
+}
+
+/// Clears room for one new voice according to `policy`.
+fn make_room<V>(policy: VoicePolicy, voices: &mut Vec<V>, finished: impl Fn(&V) -> bool) {
+    match policy {
+        VoicePolicy::ReplacePrimary => voices.clear(),
+        VoicePolicy::Parallel => voices.retain(|voice| !finished(voice)),
+    }
+}
+
+/// Audio playback engine: prepared PCM buffers and the voices playing them; silent when disabled.
+pub struct Audio {
+    policy: VoicePolicy,
+    /// Cue PCM taken at `open`, plus the music while it is loaded; voices clone these at cursor 0.
+    buffers: Vec<(String, Pcm16)>,
+    /// The decode of the ending track while it runs (see [`Audio::load_music`]).
+    decoding: Option<JoinHandle<Result<Member, AudioError>>>,
+    volume: f32,
+    paused: Cell<bool>,
+    /// The newest voice is a menu cue: the pause request that follows it (menu open) must not silence it.
+    last_is_cue: Cell<bool>,
+    /// `Some` exactly while enabled; dropping it ends all playback.
+    output: Option<MixerDeviceSink>,
+    /// Dropping a `Player` stops its sound.
+    voices: RefCell<Vec<Player>>,
+}
+
+/// Opens the first working output: each audio system in cpal's order (Linux: PulseAudio, JACK, ALSA), its
+/// default device first and then the others. Every failed attempt is given to `note` (a line without line ending) so
+/// a silent machine can be diagnosed. Returns the sink and its `system / device` name.
+fn find_output(note: &mut impl FnMut(String)) -> Result<(MixerDeviceSink, String), AudioError> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    for &id in rodio::cpal::ALL_HOSTS {
+        let system = id.name();
+        let host = match rodio::cpal::host_from_id(id) {
+            Ok(host) => host,
+            Err(error) => {
+                note(format!("audio: {system} unavailable: {error}"));
+                continue;
+            }
+        };
+        let default = host.default_output_device();
+        let default_id = default.as_ref().and_then(|device| device.id().ok());
+        let others = host
+            .output_devices()
+            .into_iter()
+            .flatten()
+            .filter(|device| default_id.is_none() || device.id().ok() != default_id)
+            .filter(|device| device.description().is_ok_and(|desc| desc.driver() != Some("null")));
+        let mut tried = false;
+        for device in default.into_iter().chain(others) {
+            tried = true;
+            let name =
+                device.description().map(|desc| desc.name().to_owned()).unwrap_or_else(|_| "unnamed device".to_owned());
+            match DeviceSinkBuilder::from_device(device).and_then(|builder| builder.open_sink_or_fallback()) {
+                Ok(mut stream) => {
+                    stream.log_on_drop(false);
+                    return Ok((stream, format!("{system} / {name}")));
+                }
+                Err(error) => note(format!("audio: {system} / {name} failed: {error}")),
+            }
+        }
+        if !tried {
+            note(format!("audio: {system} has no output device"));
+        }
+    }
+    Err(AudioError::Device)
+}
+
+/// [`find_output`] for playback: every failed attempt and the device that works are printed to stderr.
+fn open_device() -> Result<MixerDeviceSink, AudioError> {
+    let (stream, name) = find_output(&mut |line| eprintln!("{line}"))?;
+    eprintln!("audio: playing through {name}");
+    Ok(stream)
+}
+
+/// Opens the output device the way [`Audio::open`] does, without printing, and closes it again. Returns the
+/// `system / device` name that works; the error lists every attempt that failed.
+pub fn probe_output() -> Result<String, String> {
+    let mut attempts = Vec::new();
+    match find_output(&mut |line| attempts.push(line)) {
+        Ok((_stream, name)) => Ok(name),
+        Err(error) => {
+            attempts.push(error.to_string());
+            Err(attempts.join("; "))
+        }
+    }
+}
+
+/// Largest volume percentage; 100 percent is unity gain.
+const MAX_VOLUME_PERCENT: u8 = 100;
+/// Magnitude of the most negative i16 sample (2^15). Dividing by it maps PCM16 onto [-1, 1).
+const I16_FULL_SCALE: f32 = 32768.0;
+
+fn percent_to_gain(percent: u8) -> f32 {
+    f32::from(percent.min(MAX_VOLUME_PERCENT)) / f32::from(MAX_VOLUME_PERCENT)
+}
+
+/// PCM16 kept as i16 (half the memory of f32) and normalized per sample at playback; clones share the PCM. The
+/// samples stay in the `Vec` the decoder produced (`Arc<[i16]>::from` would copy them).
+#[derive(Clone)]
+struct Pcm16 {
+    data: Arc<Vec<i16>>,
+    pos: usize,
+    channels: ChannelCount,
+    sample_rate: SampleRate,
+    duration: Duration,
+}
+
+impl Iterator for Pcm16 {
+    type Item = f32;
+
+    #[inline]
+    fn next(&mut self) -> Option<f32> {
+        let sample = *self.data.get(self.pos)?;
+        self.pos += 1;
+        Some(f32::from(sample) * (1.0 / I16_FULL_SCALE))
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.data.len() - self.pos;
+        (remaining, Some(remaining))
+    }
+}
+
+impl ExactSizeIterator for Pcm16 {}
+
+impl Source for Pcm16 {
+    fn current_span_len(&self) -> Option<usize> {
+        Some(self.data.len().saturating_sub(self.pos))
+    }
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+    fn sample_rate(&self) -> SampleRate {
+        self.sample_rate
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        Some(self.duration)
+    }
+}
+
+/// Rejects what the duration math below would divide by zero on, and takes the samples of `member` without copying.
+fn prepare(member: Member) -> Result<(String, Pcm16), AudioError> {
+    let (Some(channels), Some(sample_rate)) = (NonZero::new(member.channels), NonZero::new(member.sample_rate)) else {
+        return Err(AudioError::Wav(format!(
+            "{}: channels={} sample_rate={} must be nonzero",
+            member.name, member.channels, member.sample_rate
+        )));
+    };
+    let duration_ns =
+        1_000_000_000u64 * member.samples.len() as u64 / u64::from(sample_rate.get()) / u64::from(channels.get());
+    let pcm = Pcm16 {
+        data: Arc::new(member.samples),
+        pos: 0,
+        channels,
+        sample_rate,
+        duration: Duration::from_nanos(duration_ns),
+    };
+    Ok((member.name, pcm))
+}
+
+impl Audio {
+    /// `members` must contain every cue member; [`MUSIC_MEMBER`] is optional here (see [`Audio::load_music`]). When
+    /// `enabled` the first working output device is opened and failure is an error; when disabled no device is
+    /// touched. `volume_percent` (clamped to 100) is a modern master gain, not a proved original curve.
+    pub fn open(
+        enabled: bool,
+        volume_percent: u8,
+        policy: VoicePolicy,
+        members: Vec<Member>,
+    ) -> Result<Self, AudioError> {
+        for name in CUES.iter().map(|&(_, member)| member) {
+            if !members.iter().any(|member| member.name == name) {
+                return Err(AudioError::MissingMember(name));
+            }
+        }
+        let mut buffers: Vec<(String, Pcm16)> = Vec::with_capacity(members.len());
+        for member in members {
+            if buffers.iter().any(|(prepared, _)| *prepared == member.name) {
+                continue;
+            }
+            buffers.push(prepare(member)?);
+        }
+        let output = if enabled { Some(open_device()?) } else { None };
+        Ok(Self {
+            policy,
+            buffers,
+            decoding: None,
+            volume: percent_to_gain(volume_percent),
+            paused: Cell::new(false),
+            last_is_cue: Cell::new(false),
+            output,
+            voices: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// Whether an output device is open, so cues can play.
+    pub fn enabled(&self) -> bool {
+        self.output.is_some()
+    }
+
+    /// Whether `key` resolves (via [`CUES`] or directly by member name) to a loaded sound buffer.
+    pub fn has_cue(&self, key: &str) -> bool {
+        self.buffer(cue_member(key).unwrap_or(key)).is_some()
+    }
+
+    /// Source `PlayCue`: false for disabled engine or unknown key.
+    /// Resolves [`CUES`] first, then falls back to direct member name lookup.
+    pub fn play_cue(&self, key: &str) -> bool {
+        self.start_voice(cue_member(key).unwrap_or(key), false)
+    }
+
+    /// Source `PlayMusic`: plays ED_MIX_MASTER once. A decode started by [`Audio::load_music`] that is still running
+    /// is joined first (the one place the caller waits for it; a wait over [`MUSIC_WAIT_REPORT`] is printed to
+    /// stderr). False when disabled or when no music was loaded.
+    pub fn play_music(&mut self) -> bool {
+        self.take_decoded_music();
+        self.start_voice(MUSIC_MEMBER, false)
+    }
+
+    /// Whether the ending track is loaded or its decode is running: [`Audio::load_music`] would do nothing.
+    pub fn music_requested(&self) -> bool {
+        self.decoding.is_some() || self.buffers.iter().any(|(name, _)| name == MUSIC_MEMBER)
+    }
+
+    /// Whether [`MUSIC_MEMBER`] is loaded (decoded and taken) and so [`Audio::play_music`] starts it at once.
+    pub fn has_music(&self) -> bool {
+        self.buffers.iter().any(|(name, _)| name == MUSIC_MEMBER)
+    }
+
+    /// Source `Download`: starts decoding the ending track on its own thread; the caller never waits for it here.
+    /// Nothing happens while the track is loaded or its decode is running, so a repeated request starts no second
+    /// decode. The result is taken by [`Audio::play_music`].
+    pub fn load_music(&mut self, source: MusicSource) {
+        self.load_music_with(move || source.decode());
+    }
+
+    /// [`Audio::load_music`] with the decode given as a closure.
+    fn load_music_with(&mut self, decode: impl FnOnce() -> Result<Member, AudioError> + Send + 'static) {
+        if self.music_requested() {
+            return;
+        }
+        match std::thread::Builder::new().name("ending-music".to_owned()).spawn(decode) {
+            Ok(handle) => self.decoding = Some(handle),
+            Err(error) => eprintln!("audio: the ending music cannot be decoded: no thread: {error}"),
+        }
+    }
+
+    /// Joins a running decode and files its track as the music buffer; a failed decode is printed to stderr and
+    /// leaves the engine without music.
+    fn take_decoded_music(&mut self) {
+        let Some(handle) = self.decoding.take() else { return };
+        let finished = handle.is_finished();
+        let started = Instant::now();
+        let decoded = handle.join();
+        let waited = started.elapsed();
+        if !finished && waited > MUSIC_WAIT_REPORT {
+            eprintln!("audio: the ending music was still decoding at PlayMusic; waited {waited:?}");
+        }
+        match decoded {
+            Ok(Ok(member)) => match prepare(member) {
+                Ok(prepared) => self.buffers.push(prepared),
+                Err(error) => eprintln!("audio: the ending music cannot be used: {error}"),
+            },
+            Ok(Err(error)) => eprintln!("audio: the ending music cannot be decoded: {error}"),
+            Err(_) => eprintln!("audio: the ending music decode thread panicked"),
+        }
+    }
+
+    /// Releases the ending track (source `StopAll` / unload). A decode still running is abandoned: its thread ends
+    /// by itself and drops the result. A voice still playing the track keeps its share of the PCM until it ends or
+    /// is stopped ([`Audio::stop_all`]).
+    pub fn unload_music(&mut self) {
+        self.decoding = None;
+        self.buffers.retain(|(name, _)| name != MUSIC_MEMBER);
+    }
+
+    /// Menu cue (`kettei`, `cancel`, `open`; `457fa0`) while the game is paused: audible at once, with the same
+    /// primary-voice replacement as every cue. Paused game voices are replaced, never resumed or restarted.
+    pub fn play_menu_cue(&self, key: &str) -> bool {
+        self.start_voice(cue_member(key).unwrap_or(key), true)
+    }
+
+    /// Pauses or resumes existing voices without replacing their sinks or cursors.
+    /// Voices started while paused inherit the requested pause state.
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.set(paused);
+        let voices = self.voices.borrow();
+        let keep = usize::from(paused && self.last_is_cue.get());
+        for voice in &voices[..voices.len() - keep] {
+            if paused {
+                voice.pause();
+            } else {
+                voice.play();
+            }
+        }
+    }
+
+    /// Source `StopAll`.
+    pub fn stop_all(&self) {
+        self.voices.borrow_mut().clear();
+    }
+
+    /// Source `SetEnabled`: disabling stops everything and releases the device; enabling
+    /// opens it (error leaves the engine disabled).
+    pub fn set_enabled(&mut self, enabled: bool) -> Result<(), AudioError> {
+        match (enabled, self.output.is_some()) {
+            (true, false) => self.output = Some(open_device()?),
+            (false, true) => {
+                self.voices.get_mut().clear();
+                self.output = None;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Modern master gain, `percent` clamped to 100. Not a proved original curve (the
+    /// source sets no volume); applies to voices already playing.
+    pub fn set_volume_percent(&mut self, percent: u8) {
+        self.volume = percent_to_gain(percent);
+        for voice in self.voices.get_mut().iter() {
+            voice.set_volume(self.volume);
+        }
+    }
+
+    /// Fresh cursor-0 clone of a prepared member; shares the PCM, copies nothing.
+    fn buffer(&self, name: &str) -> Option<Pcm16> {
+        self.buffers.iter().find(|(prepared, _)| prepared == name).map(|(_, buffer)| buffer.clone())
+    }
+
+    /// The only place a voice starts.
+    fn start_voice(&self, name: &str, while_paused: bool) -> bool {
+        let Some(output) = &self.output else { return false };
+        let Some(buffer) = self.buffer(name) else { return false };
+        let mut voices = self.voices.borrow_mut();
+        make_room(self.policy, &mut *voices, Player::empty);
+        let sink = Player::connect_new(output.mixer());
+        sink.set_volume(self.volume);
+        if self.paused.get() && !while_paused {
+            sink.pause();
+        }
+        sink.append(buffer);
+        voices.push(sink);
+        self.last_is_cue.set(while_paused);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn members() -> Vec<Member> {
+        CUES.iter()
+            .map(|&(_, name)| name)
+            .chain([MUSIC_MEMBER])
+            .map(|name| Member { name: name.into(), channels: 1, sample_rate: 44100, samples: vec![0; 4] })
+            .collect()
+    }
+
+    #[test]
+    fn replace_primary_drops_every_previous_voice_even_unfinished() {
+        let mut voices = vec![1, 2, 3];
+        make_room(VoicePolicy::ReplacePrimary, &mut voices, |_| false);
+        assert!(voices.is_empty());
+    }
+
+    #[test]
+    fn parallel_keeps_unfinished_voices_and_prunes_finished() {
+        let mut voices = vec![1, 2, 3, 4];
+        make_room(VoicePolicy::Parallel, &mut voices, |v| v % 2 == 0);
+        assert_eq!(voices, [1, 3]);
+    }
+
+    #[test]
+    fn disabled_engine_opens_no_device_and_plays_nothing() {
+        let mut audio = Audio::open(false, 80, VoicePolicy::Parallel, members()).unwrap();
+        assert!(!audio.enabled());
+        assert!(!audio.play_cue("kettei"));
+        assert!(!audio.play_music());
+        audio.stop_all();
+        audio.set_volume_percent(250);
+        assert_eq!(audio.volume, 1.0);
+        audio.set_enabled(false).unwrap();
+        assert!(!audio.enabled());
+    }
+
+    #[test]
+    fn unknown_cue_is_false_and_missing_member_is_an_error() {
+        let audio = Audio::open(false, 100, VoicePolicy::ReplacePrimary, members()).unwrap();
+        assert!(!audio.play_cue("nope"));
+        let mut partial = members();
+        partial.retain(|member| member.name != "CANSEL");
+        match Audio::open(false, 100, VoicePolicy::ReplacePrimary, partial) {
+            Err(AudioError::MissingMember("CANSEL")) => {}
+            other => panic!("expected MissingMember(CANSEL), got {:?}", other.err()),
+        }
+    }
+
+    #[test]
+    fn open_rejects_zero_channels_or_rate_without_device() {
+        for (channels, sample_rate) in [(0, 44100), (1, 0)] {
+            let mut bad = members();
+            bad[0].channels = channels;
+            bad[0].sample_rate = sample_rate;
+            match Audio::open(false, 100, VoicePolicy::Parallel, bad) {
+                Err(AudioError::Wav(_)) => {}
+                other => panic!("expected Wav error, got {:?}", other.err()),
+            }
+        }
+    }
+
+    #[test]
+    fn conversion_keeps_the_first_member_when_names_repeat() {
+        let mut all = members();
+        all[1].samples = vec![16384];
+        let name = all[1].name.clone();
+        all.push(Member { name: name.clone(), channels: 1, sample_rate: 44100, samples: vec![-16384] });
+        let audio = Audio::open(false, 100, VoicePolicy::Parallel, all).unwrap();
+        assert_eq!(audio.buffer(&name).unwrap().next(), Some(0.5));
+    }
+
+    #[test]
+    fn buffers_are_normalized_and_each_voice_starts_at_cursor_zero() {
+        let mut all = members();
+        all[0].samples = vec![i16::MIN, 0, 16384, i16::MAX];
+        let name = all[0].name.clone();
+        let audio = Audio::open(false, 100, VoicePolicy::Parallel, all).unwrap();
+        let mut first = audio.buffer(&name).unwrap();
+        assert_eq!(first.next(), Some(-1.0));
+        assert_eq!(first.next(), Some(0.0));
+        let mut second = audio.buffer(&name).unwrap();
+        assert_eq!(second.next(), Some(-1.0));
+        assert_eq!(first.next(), Some(0.5));
+        assert_eq!(first.next(), Some(f32::from(i16::MAX) / 32768.0));
+        assert_eq!(second.next(), Some(0.0));
+        assert!(audio.buffer("nope").is_none());
+    }
+
+    #[test]
+    fn pcm16_source_matches_the_old_f32_conversion() {
+        let pcm = [i16::MIN, -1, 0, 1, 16384, 12345, i16::MAX];
+        let mut all = members();
+        all[0].samples = pcm.to_vec();
+        let name = all[0].name.clone();
+        let audio = Audio::open(false, 100, VoicePolicy::Parallel, all).unwrap();
+        let old: Vec<u32> = pcm.iter().map(|&s| (f32::from(s) * (1.0 / 32768.0)).to_bits()).collect();
+        let new: Vec<u32> = audio.buffer(&name).unwrap().map(f32::to_bits).collect();
+        assert_eq!(old, new);
+    }
+
+    #[test]
+    fn extra_members_are_indexed_and_resolved_by_name() {
+        let mut all = members();
+        all.push(Member {
+            name: "MOD_CUSTOM_BEEP".into(),
+            channels: 1,
+            sample_rate: 48_000,
+            samples: vec![16384; 480],
+        });
+        let audio = Audio::open(false, 100, VoicePolicy::ReplacePrimary, all).unwrap();
+        assert!(audio.has_cue("tvJingle"));
+        assert!(audio.has_cue("AZU_005"));
+        assert!(audio.has_cue("MOD_CUSTOM_BEEP"));
+        assert!(!audio.has_cue("UNKNOWN_SOUND"));
+        assert!(!audio.play_cue("MOD_CUSTOM_BEEP"));
+        assert!(!audio.play_menu_cue("MOD_CUSTOM_BEEP"));
+        assert_eq!(audio.buffer("MOD_CUSTOM_BEEP").unwrap().next(), Some(0.5));
+    }
+
+    fn music(samples: Vec<i16>) -> Member {
+        Member { name: MUSIC_MEMBER.into(), channels: 2, sample_rate: 48_000, samples }
+    }
+
+    /// A disabled engine (no device) without the ending track, as the runtime opens it.
+    fn audio_without_music() -> Audio {
+        let mut without = members();
+        without.retain(|member| member.name != MUSIC_MEMBER);
+        Audio::open(false, 100, VoicePolicy::ReplacePrimary, without).unwrap()
+    }
+
+    fn first_sample(audio: &Audio) -> Option<f32> {
+        audio.buffer(MUSIC_MEMBER).and_then(|mut pcm| pcm.next())
+    }
+
+    #[test]
+    fn the_music_is_not_required_to_open() {
+        let mut audio = audio_without_music();
+        assert!(!audio.music_requested());
+        assert!(!audio.has_music());
+        assert!(!audio.has_cue(MUSIC_MEMBER));
+        assert!(!audio.play_music());
+    }
+
+    #[test]
+    fn a_decode_started_at_load_is_filed_at_play_and_freed_at_unload() {
+        let mut audio = audio_without_music();
+        audio.load_music_with(|| Ok(music(vec![16384, -16384])));
+        assert!(audio.music_requested());
+        // No device: nothing plays, but the play request takes the decoded track.
+        assert!(!audio.play_music());
+        assert!(audio.has_music());
+        assert_eq!(first_sample(&audio), Some(0.5));
+        assert!(audio.decoding.is_none());
+        audio.unload_music();
+        assert!(!audio.music_requested());
+        audio.unload_music();
+    }
+
+    #[test]
+    fn a_repeated_load_starts_no_second_decode() {
+        let started = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut audio = audio_without_music();
+        for _ in 0..3 {
+            let started = Arc::clone(&started);
+            audio.load_music_with(move || {
+                started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(music(vec![16384]))
+            });
+        }
+        audio.play_music();
+        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 1, "while the decode runs or is waiting");
+        let again = Arc::clone(&started);
+        audio.load_music_with(move || {
+            again.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(music(vec![16384]))
+        });
+        audio.play_music();
+        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 1, "while the track is loaded");
+        audio.unload_music();
+        let after = Arc::clone(&started);
+        audio.load_music_with(move || {
+            after.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(music(vec![-16384]))
+        });
+        audio.play_music();
+        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 2, "after an unload the next load decodes again");
+        assert_eq!(first_sample(&audio), Some(-0.5));
+    }
+
+    #[test]
+    fn an_unload_abandons_a_decode_that_is_still_running() {
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let mut audio = audio_without_music();
+        audio.load_music_with(move || {
+            let _ = hold.recv();
+            Ok(music(vec![16384]))
+        });
+        assert!(audio.music_requested());
+        audio.unload_music();
+        assert!(!audio.music_requested(), "the abandoned decode is not requested any more");
+        release.send(()).unwrap();
+        assert!(!audio.play_music());
+        assert!(!audio.has_music(), "an abandoned result is dropped, never filed");
+    }
+
+    #[test]
+    fn a_failed_or_unusable_decode_leaves_no_music() {
+        let mut audio = audio_without_music();
+        audio.load_music_with(|| Err(AudioError::Pack("no such file".into())));
+        assert!(!audio.play_music());
+        assert!(!audio.has_music());
+        let mut silent = music(vec![0; 4]);
+        silent.channels = 0;
+        audio.load_music_with(move || Ok(silent));
+        assert!(!audio.play_music());
+        assert!(!audio.has_music());
+        audio.load_music_with(|| panic!("the decode thread panics"));
+        assert!(!audio.play_music());
+        assert!(!audio.has_music());
+    }
+
+    #[test]
+    fn the_pcm_of_a_member_is_taken_without_a_copy() {
+        let samples = vec![1i16; 1000];
+        let address = samples.as_ptr();
+        let (_, pcm) = prepare(music(samples)).unwrap();
+        assert_eq!(pcm.data.as_ptr(), address);
+    }
+
+    /// The ending track decoded on its own thread is, sample for sample, the track decoded at once: a voice started
+    /// at `PlayMusic` plays the same PCM whichever way it was loaded.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_background_decode_gives_the_samples_of_an_eager_decode() {
+        let dir = std::env::var_os("OPENOSAKA_CONTENT").expect("OPENOSAKA_CONTENT is not set");
+        let store = openosaka_content::ContentStore::open(std::path::Path::new(&dir)).unwrap();
+        let eager = load_music_member(&store).unwrap();
+        let mut audio = audio_without_music();
+        audio.load_music(MusicSource::from_store(&store));
+        assert!(!audio.has_music(), "the track is taken at PlayMusic, not at Download");
+        audio.play_music();
+        let (_, pcm) = audio.buffers.iter().find(|(name, _)| name == MUSIC_MEMBER).unwrap();
+        assert_eq!((pcm.channels.get(), pcm.sample_rate.get()), (eager.channels, eager.sample_rate));
+        assert_eq!(pcm.data.as_slice(), eager.samples.as_slice());
+        let played: Vec<f32> = audio.buffer(MUSIC_MEMBER).unwrap().take(4096).collect();
+        let expected: Vec<f32> =
+            eager.samples.iter().take(4096).map(|&s| f32::from(s) * (1.0 / I16_FULL_SCALE)).collect();
+        assert_eq!(played, expected);
+    }
+}

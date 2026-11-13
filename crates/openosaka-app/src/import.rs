@@ -1,0 +1,382 @@
+//! `openosaka import [--game DIR] [--save FILE] [--save-dir DIR]`: one-time conversion of the original game into open
+//! content (`openosaka-import`), plus the import of `tsu_han.cfg` into the settings file and of `tsu_han.dat` into the
+//! native profile. The original directory is only read. `--save FILE` without `--game` only seeds the profile (no
+//! content, no settings). The global `--content DIR` and `--config FILE` place the content and the settings file.
+
+use std::{
+    collections::BTreeSet,
+    error::Error,
+    io,
+    path::{Path, PathBuf},
+};
+
+use openosaka_config::{Change, PersistenceCli, Settings, cli::SettingsArgs, defined_keys, window_mode_pairs};
+use openosaka_runtime::persistence::PRIMARY;
+
+use crate::cli::ImportArgs;
+
+/// The profile the legacy save is imported into: `--save-dir` wins over the settings file, then the default state directory.
+fn save_target(
+    settings: &Settings,
+    cli_save_dir: Option<PathBuf>,
+) -> Result<Option<openosaka_config::Persistence>, String> {
+    settings.persistence(
+        PersistenceCli { save_dir: cli_save_dir, ..PersistenceCli::default() },
+        false,
+        |key| std::env::var_os(key),
+        cfg!(windows),
+    )
+}
+
+/// The original game directory is never written: refuses a profile directory that resolves to or under it.
+fn ensure_outside(game: &Path, dir: &Path, what: &str) -> Result<(), Box<dyn Error>> {
+    if openosaka_import::is_within(dir, game)? {
+        return Err(format!(
+            "{what} {} is inside the original game directory {}; choose another location",
+            dir.display(),
+            game.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// `tsu_han.cfg`: comment/value line pairs written by `00415c40` in a fixed order of 11 integers
+/// (ShaderMode, WindowConfig, WindowMode, TopmostMode, FixMode, InitX, InitY, SoundMode,
+/// CameraMode, HirahiraMode, ClearMode). Comments are not ASCII-only (CP932), so lines are bytes.
+fn cfg_values(cfg: &[u8]) -> Result<Vec<i32>, String> {
+    let values = cfg
+        .split(|&byte| byte == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .filter(|line| !line.is_empty() && !line.starts_with(b"//"))
+        .map(|line| {
+            std::str::from_utf8(line)
+                .ok()
+                .and_then(|text| text.parse().ok())
+                .ok_or_else(|| format!("tsu_han.cfg value {:?} is not an integer", String::from_utf8_lossy(line)))
+        })
+        .collect::<Result<Vec<i32>, String>>()?;
+    if values.len() != 11 {
+        return Err(format!("tsu_han.cfg has {} values, expected 11", values.len()));
+    }
+    Ok(values)
+}
+
+/// Settings implied by the 11 `tsu_han.cfg` integers (ShaderMode, WindowConfig, WindowMode, TopmostMode, FixMode,
+/// InitX, InitY, SoundMode, CameraMode, HirahiraMode, ClearMode), restricted to keys not in `defined`. ShaderMode,
+/// InitX/InitY and ClearMode are not settings. Returns the changes (dotted key, command-line text) and the warnings.
+fn cfg_changes(values: &[i32], defined: &BTreeSet<String>) -> (Vec<(&'static str, &'static str)>, Vec<String>) {
+    let on = |value: bool| if value { "on" } else { "off" };
+    let mut all: Vec<(&'static str, &'static str)> = Vec::new();
+    let mut warnings = Vec::new();
+    match values[1] {
+        0 => all.push(("display.resolution", "small")),
+        1 => all.push(("display.resolution", "medium")),
+        2 => all.push(("display.resolution", "big")),
+        other => warnings.push(format!("tsu_han.cfg WindowConfig={other} is not 0/1/2; resolution not written")),
+    }
+    all.push(("audio.enabled", on(values[7] == 1)));
+    all.push(("display.camera", if values[8] != 0 { "auto" } else { "manual" }));
+    all.push(("game.hirahira", on(values[9] == 1)));
+    all.push(("window.fix_position", on(values[4] != 0)));
+    all.push(("window.topmost", on(values[3] != 0)));
+    match u8::try_from(values[2]) {
+        Ok(mode @ 0..=2) => all.extend(window_mode_pairs(mode)),
+        _ => warnings.push(format!("tsu_han.cfg WindowMode={} is not 0/1/2; fullscreen/clip not written", values[2])),
+    }
+    // The window shape is one setting (display.fullscreen + window.clip): a user-set half keeps both halves untouched.
+    let shape_defined = defined.contains("display.fullscreen") || defined.contains("window.clip");
+    all.retain(|(key, _)| {
+        !(defined.contains(*key) || shape_defined && matches!(*key, "display.fullscreen" | "window.clip"))
+    });
+    (all, warnings)
+}
+
+fn read_optional(path: &Path, what: &str, warnings: &mut Vec<String>) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            warnings.push(format!("{what} not found at {}; skipped", path.display()));
+            Ok(None)
+        }
+        Err(error) => Err(format!("{}: {error}", path.display()).into()),
+    }
+}
+
+/// The settings location and content directory an import of the game writes to.
+struct Layout {
+    settings_path: PathBuf,
+    content: PathBuf,
+}
+
+impl Layout {
+    fn new(settings: &Settings, content: Option<&Path>) -> Result<Self, Box<dyn Error>> {
+        let settings_path = settings
+            .source
+            .clone()
+            .or_else(|| openosaka_config::default_path(|key| std::env::var_os(key), cfg!(windows)));
+        let settings_path = settings_path.ok_or("no settings file location; pass --config FILE")?;
+        let settings_dir = std::path::absolute(&settings_path)?.parent().map(Path::to_path_buf).unwrap_or_default();
+        let content = std::path::absolute(
+            content
+                .map(Path::to_path_buf)
+                .or_else(|| settings.content.clone())
+                .unwrap_or_else(|| settings_dir.join("content")),
+        )?;
+        Ok(Self { settings_path, content })
+    }
+}
+
+/// The content and settings half of the import: converts the game into `layout.content` and writes the settings
+/// (`tsu_han.cfg` values for keys not yet defined, plus `content`).
+fn import_game(
+    game: &Path,
+    layout: &Layout,
+    settings: Settings,
+    warnings: &mut Vec<String>,
+) -> Result<(), Box<dyn Error>> {
+    let Layout { settings_path, content } = layout;
+    // 1. Content.
+    let outcome = openosaka_import::import_game(game, content)?;
+    let manifest = outcome.manifest;
+    let mut kinds: Vec<(&str, usize)> = Vec::new();
+    for resource in &manifest.resources {
+        let kind = resource.logical.split('/').next().unwrap_or("");
+        match kinds.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, n)) => *n += 1,
+            None => kinds.push((kind, 1)),
+        }
+    }
+    println!("content: {} resources written to {}", manifest.resources.len(), content.join("base").display());
+    for (kind, n) in &kinds {
+        println!("  {kind}: {n}");
+    }
+
+    // 2./4. Settings: tsu_han.cfg values for keys not yet defined, plus `paths.content`.
+    warnings.extend(outcome.warnings);
+    let existing = match std::fs::read_to_string(settings_path) {
+        Ok(text) => defined_keys(&text).map_err(|message| format!("{}: {message}", settings_path.display()))?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeSet::new(),
+        Err(error) => return Err(format!("{}: {error}", settings_path.display()).into()),
+    };
+    let mut changes: Vec<(&str, String)> = Vec::new();
+    if let Some(cfg) = read_optional(&game.join("tsu_han.cfg"), "tsu_han.cfg", warnings)? {
+        let values = cfg_values(&cfg)?;
+        let (pairs, cfg_warnings) = cfg_changes(&values, &existing);
+        warnings.extend(cfg_warnings);
+        changes.extend(pairs.into_iter().map(|(k, v)| (k, v.to_owned())));
+    }
+    if existing.contains("paths.content") {
+        if settings.content.as_deref() != Some(content.as_path()) {
+            warnings.push(format!(
+                "settings already define paths.content; left unchanged (the new content is in {})",
+                content.display()
+            ));
+        }
+    } else {
+        changes.push(("paths.content", content.to_string_lossy().into_owned()));
+    }
+    let edits: Vec<Change<'_>> = changes.iter().map(|(key, value)| Change::Set(key, value)).collect();
+    let settings =
+        if settings.source.is_some() { settings } else { Settings { source: Some(settings_path.clone()), ..settings } };
+    settings.update(&edits, std::slice::from_ref(&game.to_path_buf()))?;
+    if changes.is_empty() {
+        println!("settings: {} unchanged", settings_path.display());
+    } else {
+        println!("settings: wrote to {}:", settings_path.display());
+        for (key, value) in &changes {
+            println!("  {key} = {value}");
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
+    if args.game.is_none() && args.save.is_none() {
+        return Err("import requires --game DIR or --save FILE".into());
+    }
+    if args.game.is_none() && settings_args.content.is_some() {
+        return Err("--content needs --game DIR (without --game only the profile is seeded)".into());
+    }
+    let game = args.game.as_deref().map(std::path::absolute).transpose()?;
+    let settings = match &settings_args.config {
+        Some(path) if path.exists() => Settings::load(Some(path))?,
+        Some(path) => Settings { source: Some(path.clone()), ..Settings::default() },
+        None => Settings::load(None)?,
+    };
+    // Without `--game` only the profile is seeded: no settings location, content or `tsu_han.cfg` is involved.
+    let layout = game.as_ref().map(|_| Layout::new(&settings, settings_args.content.as_deref())).transpose()?;
+
+    // Targets, printed before anything is written.
+    let persistence = save_target(&settings, args.save_dir.clone())?;
+    if let (Some(game), Some(p)) = (&game, &persistence) {
+        ensure_outside(game, &p.dir, "save directory")?;
+    }
+    println!("targets:");
+    if let Some(layout) = &layout {
+        println!("  content:  {}", layout.content.join("base").display());
+        println!("  settings: {}", layout.settings_path.display());
+    }
+    let has_save = persistence.as_ref().is_some_and(|p| p.dir.join(PRIMARY).exists());
+    match &persistence {
+        Some(p) if has_save => println!("  profile:  {} (already has a save: kept unchanged)", p.dir.display()),
+        Some(p) => println!("  profile:  {} (no save yet: seeded from the legacy save)", p.dir.display()),
+        None => println!("  profile:  persistence is off in the settings: the legacy save is not imported"),
+    }
+
+    // The legacy save (`--save FILE`, else `<game>/tsu_han.dat`) is read and converted by `openosaka-import` before
+    // anything is written, so a bad file fails early.
+    let mut warnings = Vec::new();
+    let legacy = match (&args.save, &game) {
+        (Some(path), _) => Some(openosaka_import::legacy_save::read_bounded(path)?),
+        (None, Some(game)) => match openosaka_import::legacy_save::read_bounded(&game.join("tsu_han.dat")) {
+            Err(openosaka_import::ImportError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                warnings.push(format!("tsu_han.dat not found at {}; skipped", game.join("tsu_han.dat").display()));
+                None
+            }
+            other => Some(other?),
+        },
+        (None, None) => return Err("import requires --game DIR or --save FILE".into()),
+    };
+    let native = match (&legacy, &persistence) {
+        (Some(dat), Some(_)) if !has_save => {
+            let (image, dropped) = openosaka_import::legacy_save::to_native_image_with_dropped(dat)?;
+            if dropped > 0 {
+                warnings.push(format!("legacy save: {dropped} unknown item record(s) dropped"));
+            }
+            Some(image)
+        }
+        _ => None,
+    };
+
+    if let (Some(game), Some(layout)) = (&game, &layout) {
+        import_game(game, layout, settings, &mut warnings)?;
+    }
+
+    // 3. Legacy save: installed (already converted above) as the profile's native save.
+    match (legacy, persistence) {
+        (None, _) => println!("save: not imported"),
+        (Some(_), None) => println!("save: persistence is off in the settings; not imported"),
+        (Some(_), Some(persistence)) if has_save => {
+            println!("save: {} already has a native save; kept unchanged", persistence.dir.display())
+        }
+        (Some(_), Some(persistence)) => {
+            let image = native.ok_or("internal error: the legacy save was not converted")?;
+            openosaka_runtime::install_profile_image(&persistence.dir, &image)?;
+            println!("save: legacy save imported into {}", persistence.dir.display());
+        }
+    }
+    for warning in &warnings {
+        eprintln!("warning: {warning}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("openosaka-app-import-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn save_dir_flag_overrides_settings_value() {
+        let dir = scratch("savedir");
+        let path = dir.join("settings.toml");
+        std::fs::write(&path, "[paths]\nsave_dir = \"from-file\"\n").unwrap();
+        let settings = Settings::load(Some(&path)).unwrap();
+        let from_file = save_target(&settings, None).unwrap().unwrap();
+        assert_eq!(from_file.dir, dir.join("from-file"));
+        let cli = save_target(&settings, Some(PathBuf::from("from-cli"))).unwrap().unwrap();
+        assert_eq!(cli.dir, PathBuf::from("from-cli"));
+        assert!(!cli.recover);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn import_needs_a_source_and_content_needs_the_game() {
+        let none = ImportArgs::default();
+        assert!(run(&none, &SettingsArgs::default()).is_err(), "neither --game nor --save");
+        let save = ImportArgs { save: Some("legacy.dat".into()), ..ImportArgs::default() };
+        let content = SettingsArgs { content: Some("c".into()), ..SettingsArgs::default() };
+        let error = run(&save, &content).unwrap_err().to_string();
+        assert!(error.contains("--content needs --game"), "{error}");
+    }
+
+    #[test]
+    #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
+    fn a_legacy_save_without_game_seeds_an_empty_profile_and_never_changes_it() {
+        let game = std::env::var_os("OPENOSAKA_ORIGINAL")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("OPENOSAKA_ORIGINAL is not set: point it at the original game directory"));
+        let legacy = game.join("tsu_han.dat");
+        let dir = scratch("profile-only");
+        let (config, profile) = (dir.join("settings.toml"), dir.join("profile"));
+        let run_import = || {
+            run(
+                &ImportArgs { save: Some(legacy.clone()), save_dir: Some(profile.clone()), ..ImportArgs::default() },
+                &SettingsArgs { config: Some(config.clone()), ..SettingsArgs::default() },
+            )
+        };
+        run_import().expect("profile-only import");
+        let saved = std::fs::read(profile.join(PRIMARY)).expect("the profile holds a native save");
+        assert!(!config.exists(), "the settings file is not written without --game");
+        assert!(!dir.join("content").exists(), "no content is converted without --game");
+        // A profile that already has a save is never changed.
+        run_import().expect("second import");
+        assert_eq!(std::fs::read(profile.join(PRIMARY)).unwrap(), saved);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn save_dir_under_the_game_directory_is_refused() {
+        let dir = scratch("guard");
+        let game = dir.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        for inside in [game.clone(), game.join("saves"), game.join("a/b")] {
+            let err = ensure_outside(&game, &inside, "save directory").unwrap_err().to_string();
+            assert!(err.contains("inside the original game directory"), "{err}");
+        }
+        ensure_outside(&game, &dir.join("saves"), "save directory").unwrap();
+        // A sibling that merely shares the name prefix is outside.
+        ensure_outside(&game, &dir.join("game2"), "save directory").unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cfg_maps_to_settings_without_overwriting() {
+        let dir = scratch("cfg");
+        let path = dir.join("settings.toml");
+        std::fs::write(&path, "[audio]\nenabled = false\n").unwrap();
+        // ShaderMode, WindowConfig, WindowMode, TopmostMode, FixMode, InitX, InitY, SoundMode, CameraMode, Hirahira, Clear
+        let values = [1, 2, 0, 1, 0, 10, 20, 1, 0, 1, 0];
+        let settings = Settings::load(Some(&path)).unwrap();
+        let defined = defined_keys(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let (pairs, warnings) = cfg_changes(&values, &defined);
+        assert!(warnings.is_empty());
+        let changes: Vec<Change<'_>> = pairs.iter().map(|(key, value)| Change::Set(key, value)).collect();
+        settings.update(&changes, &[]).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("enabled = false") && !text.contains("enabled = true"), "{text}");
+        for line in [
+            "resolution = \"big\"",
+            "camera = \"manual\"",
+            "hirahira = true",
+            "fix_position = false",
+            "topmost = true",
+            "fullscreen = \"windowed\"",
+            "clip = true",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line} missing in {text}");
+        }
+        assert!(!text.contains("InitX") && !text.contains("shader"));
+        let (pairs, warnings) = cfg_changes(&[0, 7, 9, 0, 0, 0, 0, 0, 1, 0, 0], &BTreeSet::new());
+        assert_eq!(warnings.len(), 2);
+        assert!(!pairs.iter().any(|(k, _)| matches!(*k, "display.resolution" | "display.fullscreen" | "window.clip")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

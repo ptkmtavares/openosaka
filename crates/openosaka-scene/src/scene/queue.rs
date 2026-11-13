@@ -1,0 +1,439 @@
+use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) struct QueuedSceneEntry {
+    pub(super) queue_index: usize,
+    pub(super) asset_index: usize,
+    pub(super) mesh_index: usize,
+    pub(super) world: Mat4,
+    pub(super) camera: CameraMatrices,
+    pub(super) signed_depth: f32,
+}
+
+pub(super) struct ResolvedSceneQueue<'source> {
+    /// Construction (traversal at rest) position; a re-parent that has no anchor entry restores by it.
+    pub(super) home: usize,
+    /// Currently queued away from its construction position by a re-parent to a non-source parent.
+    pub(super) displaced: bool,
+    pub(super) asset_index: usize,
+    pub(super) mesh_index: usize,
+    pub(super) transform_node: PoseNodeId,
+    pub(super) source_mesh: &'source str,
+    pub(super) source_transform: &'source str,
+    pub(super) context_slot: u32,
+    pub(super) far: f32,
+    pub(super) bucket_count: usize,
+    pub(super) submeshes: Vec<usize>,
+    pub(super) materials: Vec<SceneMaterialOwner>,
+}
+
+// Material owner values derive from the HGM material, its bound texture and the loader contract
+// (`0045f080`/`0046a900`); the only captured exception is one geometry `+0x41` bit.
+/// The only geometry whose `+0x41` is 1 in the captures (60/61 snapshots are 0); its
+/// rule is UNKNOWN beyond the name.
+const GEOMETRY_FLAG41_SET: &str = "room_windowGlassShape_025";
+
+pub(super) fn source_material_owner(
+    material: &MaterialDef,
+    geometry: &GeometryDef,
+    texture_alpha: bool,
+) -> SceneMaterialOwner {
+    SceneMaterialOwner {
+        source_material: material.name.to_owned(),
+        source_geometry: geometry.name.to_owned(),
+        rgb: [material.rgba[0], material.rgba[1], material.rgba[2]],
+        // `+0x40` of the skinned clones (types 3/4/7) is never initialised (Wine debug-heap fill in the
+        // captures); the derivable value is `1 - alpha` (a deliberate modern-presentation choice).
+        transparency: 1.0 - material.rgba[3],
+        // Loader `0045f080` stores `+0x78 = 1.0` for every material type except 0; the HGM tuple's w is 0.
+        extra: material.extra.map(|[x, y, z, _]| [x, y, z, 1.0]),
+        flags: [
+            // `+0x60` = bound texture `+0x44` (`00469cb0`), set by `00468340` from the D3D surface format.
+            u8::from(texture_alpha),
+            // `+0x61` = `rgba[3] != 1.0`: 61/61 fixture snapshots.
+            u8::from(material.rgba[3] != 1.0),
+            u8::from(source_name_matches(GEOMETRY_FLAG41_SET, &geometry.name)),
+        ],
+        fade_slot: TIME_OF_DAY_MATERIAL_OWNERS.iter().position(|names| names.contains(&material.name.as_str())),
+    }
+}
+
+/// Enqueues every mesh of the subtree in HGM pre-order. Selection is by the transform render gates at
+/// preparation time (`PoseState::render_enabled`), as the traversal guard does in the original.
+fn append_scene_node_queues<'source>(
+    assets: &'source SceneAssets,
+    pose: &PoseState<'source>,
+    asset_index: usize,
+    scene_node_index: usize,
+    parent_transform: Option<usize>,
+    queues: &mut Vec<ResolvedSceneQueue<'source>>,
+) -> Result<(), SceneError> {
+    let asset = &assets.assets[asset_index];
+    let scene_node = &asset.model.nodes[scene_node_index];
+    let (current_transform, mesh_index) = match scene_node.reference {
+        NodeReference::Transform(transform) => (Some(transform), None),
+        NodeReference::Mesh(mesh) => (parent_transform, Some(mesh)),
+    };
+
+    if let Some(mesh_index) = mesh_index {
+        let transform_index = parent_transform.ok_or_else(|| {
+            SceneError(format!("{}/{}: source mesh has no hierarchy transform parent", asset.name, scene_node.name))
+        })?;
+        let transform_node = pose.node_for_transform(asset_index, transform_index)?;
+        let source_transform = asset.model.transforms[transform_index].name.as_str();
+        let mesh = &asset.model.meshes[mesh_index];
+        let mut submeshes = Vec::with_capacity(mesh.submeshes.len());
+        let mut materials = Vec::with_capacity(mesh.submeshes.len());
+        for (submesh_index, submesh) in mesh.submeshes.iter().enumerate() {
+            let material = &asset.model.materials[submesh.material_index];
+            let geometry = &asset.model.geometries[submesh.geometry_index];
+            submeshes.push(submesh_index);
+            materials.push(source_material_owner(
+                material,
+                geometry,
+                assets.material_texture_has_alpha(asset_index, submesh.material_index)?,
+            ))
+        }
+        if !submeshes.is_empty() {
+            queues.push(ResolvedSceneQueue {
+                home: queues.len(),
+                displaced: false,
+                asset_index,
+                mesh_index,
+                transform_node,
+                source_mesh: &mesh.name,
+                source_transform,
+                context_slot: QUEUE_CONTEXT_SLOT,
+                far: QUEUE_FAR,
+                bucket_count: QUEUE_BUCKET_COUNT,
+                submeshes,
+                materials,
+            });
+        }
+    }
+
+    for &child in &scene_node.children {
+        append_scene_node_queues(assets, pose, asset_index, child, current_transform, queues)?;
+    }
+    Ok(())
+}
+
+pub(super) fn append_asset_scene_queues<'source>(
+    assets: &'source SceneAssets,
+    pose: &PoseState<'source>,
+    asset_index: usize,
+    queues: &mut Vec<ResolvedSceneQueue<'source>>,
+) -> Result<(), SceneError> {
+    for &root in &assets.assets[asset_index].model.roots {
+        append_scene_node_queues(assets, pose, asset_index, root, None, queues)?;
+    }
+    Ok(())
+}
+
+pub(super) fn append_actor_scene_queues<'source>(
+    assets: &'source SceneAssets,
+    pose: &PoseState<'source>,
+    asset_index: usize,
+    queues: &mut Vec<ResolvedSceneQueue<'source>>,
+) -> Result<(), SceneError> {
+    let model = &assets.assets[asset_index].model;
+    let root = model
+        .nodes
+        .iter()
+        .position(|node| node.name == "osaka2002")
+        .ok_or_else(|| SceneError("OSAKA/osaka2002: actor hierarchy root is missing".into()))?;
+    append_scene_node_queues(assets, pose, asset_index, root, None, queues)
+}
+
+pub(super) fn resolve_time_of_day_gate(
+    assets: &SceneAssets,
+    pose: &PoseState<'_>,
+    queues: &[ResolvedSceneQueue<'_>],
+    owner: &str,
+) -> Option<PoseNodeId> {
+    for asset in 0..assets.assets.len() {
+        if let Some(node) = pose.find_node(asset, owner) {
+            return Some(node);
+        }
+    }
+    queues.iter().find_map(|queue| {
+        queue
+            .materials
+            .iter()
+            .any(|material| material.source_geometry == owner || material.source_material == owner)
+            .then_some(queue.transform_node)
+    })
+}
+
+pub(super) fn source_name_matches(source: &str, hgm_name: &str) -> bool {
+    source == hgm_name || strip_instance_suffix(source) == hgm_name || source == strip_instance_suffix(hgm_name)
+}
+
+pub(super) fn resolve_pose_node(
+    assets: &SceneAssets,
+    pose: &PoseState<'_>,
+    name: &str,
+    preferred_asset: Option<usize>,
+) -> Result<PoseNodeId, SceneError> {
+    let normalized = strip_instance_suffix(name);
+    if let Some(asset) = preferred_asset
+        && let Some(node) = pose.find_node(asset, name).or_else(|| pose.find_node(asset, normalized))
+    {
+        return Ok(node);
+    }
+    let mut found = None;
+    for asset in 0..assets.assets.len() {
+        if let Some(node) = pose.find_node(asset, name).or_else(|| pose.find_node(asset, normalized)) {
+            if found.is_some() {
+                return Err(SceneError(format!(
+                    "source transform {name:?} resolves in multiple HGM assets; an exact owner is required"
+                )));
+            }
+            found = Some(node);
+        }
+    }
+    found.ok_or_else(|| SceneError(format!("source transform {name:?} is absent from selected HGM assets")))
+}
+
+#[cfg(feature = "reference")]
+pub(super) fn resolve_mesh_asset(
+    assets: &SceneAssets,
+    pose: &PoseState<'_>,
+    source_mesh: &str,
+    source_transform: &str,
+) -> Result<(usize, usize), SceneError> {
+    let transform = strip_instance_suffix(source_transform);
+    let mut matching = None;
+    let mut matching_count = 0;
+    for (asset_index, asset) in assets.assets.iter().enumerate() {
+        if pose.find_node(asset_index, source_transform).or_else(|| pose.find_node(asset_index, transform)).is_none() {
+            continue;
+        }
+        for (mesh_index, mesh) in asset.model.meshes.iter().enumerate() {
+            if source_name_matches(source_mesh, &mesh.name) {
+                matching = Some((asset_index, mesh_index));
+                matching_count += 1;
+            }
+        }
+    }
+    match (matching_count, matching) {
+        (1, Some(only)) => Ok(only),
+        (0, _) => Err(SceneError(format!(
+            "source mesh {source_mesh:?} / transform {source_transform:?}: exact HGM mesh/transform join is absent"
+        ))),
+        _ => Err(SceneError(format!(
+            "source mesh {source_mesh:?} / transform {source_transform:?}: exact HGM mesh/transform join is ambiguous"
+        ))),
+    }
+}
+
+#[cfg(feature = "reference")]
+pub(super) fn resolve_queue_submeshes(
+    assets: &SceneAssets,
+    pose: &PoseState<'_>,
+    inputs: &ReferenceInputs,
+) -> Result<Vec<Vec<usize>>, SceneError> {
+    let mut resolved = Vec::with_capacity(inputs.queue.len());
+    for (queue_index, queue) in inputs.queue.iter().enumerate() {
+        let (asset_index, mesh_index) =
+            resolve_mesh_asset(assets, pose, &queue.source_mesh, &queue.source_transform)
+                .map_err(|error| SceneError(format!("queue-inputs sequence {}: {error}", queue.sequence)))?;
+        let asset = &assets.assets[asset_index];
+        let mesh = &asset.model.meshes[mesh_index];
+        let material_rows = &inputs.queue_materials[queue_index];
+        let mut used = vec![false; mesh.submeshes.len()];
+        let mut submesh_indices = Vec::with_capacity(material_rows.len());
+        for &material_index in material_rows {
+            let material_input = &inputs.materials[material_index];
+            if material_input.phase != queue.phase {
+                return Err(SceneError(format!(
+                    "queue-inputs sequence {} material {}: callback crosses the enqueue phase",
+                    queue.sequence, material_input.sequence
+                )));
+            }
+            let submesh_index = mesh
+                .submeshes
+                .iter()
+                .enumerate()
+                .find_map(|(index, submesh)| {
+                    if used[index] {
+                        return None;
+                    }
+                    let material = &asset.model.materials[submesh.material_index];
+                    let geometry = &asset.model.geometries[submesh.geometry_index];
+                    (source_name_matches(&material_input.source_material, &material.name)
+                        && source_name_matches(&material_input.source_geometry, &geometry.name))
+                    .then_some(index)
+                })
+                .ok_or_else(|| {
+                    SceneError(format!(
+                        "queue-inputs sequence {} material {} {}/{}: exact unmatched HGM submesh is missing",
+                        queue.sequence,
+                        material_input.sequence,
+                        material_input.source_material,
+                        material_input.source_geometry
+                    ))
+                })?;
+            used[submesh_index] = true;
+            submesh_indices.push(submesh_index);
+        }
+        resolved.push(submesh_indices);
+    }
+    Ok(resolved)
+}
+
+#[cfg(feature = "reference")]
+pub(super) fn resolve_skin_consumer_nodes(
+    assets: &SceneAssets,
+    pose: &PoseState<'_>,
+    inputs: &ReferenceInputs,
+    queue_submeshes: &[Vec<usize>],
+) -> Result<Vec<PoseNodeId>, SceneError> {
+    let mut nodes = vec![None; inputs.skin_consumers.len()];
+    for (&(queue_sequence, material_sequence, phase), consumer_indices) in &inputs.skin_consumers_by_draw {
+        let queue_index =
+            inputs.queue.iter().position(|input| input.sequence == queue_sequence && input.phase == phase).ok_or_else(
+                || {
+                    SceneError(format!(
+                        "skin palette queue sequence {queue_sequence} phase {phase}: source enqueue is missing"
+                    ))
+                },
+            )?;
+        let queue = &inputs.queue[queue_index];
+        let (asset_index, mesh_index) =
+            resolve_mesh_asset(assets, pose, &queue.source_mesh, &queue.source_transform)
+                .map_err(|error| SceneError(format!("skin palette queue sequence {queue_sequence}: {error}")))?;
+        let asset = &assets.assets[asset_index];
+        let mesh = &asset.model.meshes[mesh_index];
+        let material_callback_index = inputs.queue_materials[queue_index]
+            .iter()
+            .copied()
+            .find(|&index| inputs.materials[index].sequence == material_sequence)
+            .ok_or_else(|| {
+                SceneError(format!(
+                    "skin palette queue {queue_sequence} material {material_sequence}: exact callback span is missing"
+                ))
+            })?;
+        let material_ordinal = inputs.queue_materials[queue_index]
+            .iter()
+            .position(|&index| index == material_callback_index)
+            .ok_or_else(|| {
+                SceneError(format!(
+                    "skin palette queue {queue_sequence} material {material_sequence}: callback ordinal is missing"
+                ))
+            })?;
+        let submesh_index = *queue_submeshes[queue_index].get(material_ordinal).ok_or_else(|| {
+            SceneError(format!(
+                "skin palette queue {queue_sequence} material {material_sequence}: exact HGM submesh join is missing"
+            ))
+        })?;
+        let submesh = mesh.submeshes.get(submesh_index).ok_or_else(|| {
+            SceneError(format!("skin palette queue {queue_sequence}: HGM submesh {submesh_index} is missing"))
+        })?;
+        let material = &asset.model.materials[submesh.material_index];
+        let geometry = &asset.model.geometries[submesh.geometry_index];
+        let material_input = &inputs.materials[material_callback_index];
+        if !source_name_matches(&material_input.source_material, &material.name)
+            || !source_name_matches(&material_input.source_geometry, &geometry.name)
+        {
+            return Err(SceneError(format!(
+                "skin palette queue {queue_sequence} material {material_sequence}: input {}/{} differs from HGM {}/{}",
+                material_input.source_material, material_input.source_geometry, material.name, geometry.name
+            )));
+        }
+        let bones = &asset.material_bones[submesh.material_index];
+        if consumer_indices.len() != material.bone_names.len() || consumer_indices.len() != bones.len() {
+            return Err(SceneError(format!(
+                "skin palette queue {queue_sequence} material {material_sequence} {}/{}: {} direct source getters do not cover {} HGM bone slots",
+                asset.name,
+                material.name,
+                consumer_indices.len(),
+                bones.len()
+            )));
+        }
+        for (bone_index, &consumer_index) in consumer_indices.iter().enumerate() {
+            let consumer = &inputs.skin_consumers[consumer_index];
+            let bone_name = material.bone_names[bone_index].as_str();
+            if consumer.queue_sequence != queue_sequence
+                || consumer.material_sequence != material_sequence
+                || consumer.phase != phase
+                || !source_name_matches(&consumer.node, bone_name)
+                || !source_name_matches(&consumer.source_mesh, &mesh.name)
+                || !source_name_matches(&consumer.source_material, &material.name)
+                || !source_name_matches(&consumer.source_geometry, &geometry.name)
+            {
+                return Err(SceneError(format!(
+                    "skin-consumer-inputs sequence {} prep {} pointer pair {:#x}/{:#x}: ordered source bone {:?} does not match HGM slot {} {:?}",
+                    consumer.sequence,
+                    consumer.preparation_sequence,
+                    consumer.material_pointer,
+                    consumer.geometry_pointer,
+                    consumer.node,
+                    bone_index,
+                    bone_name
+                )));
+            }
+            let binding = bones[bone_index];
+            let node = pose.node_for_transform(binding.asset, binding.transform).map_err(|error| {
+                SceneError(format!(
+                    "skin-consumer-inputs sequence {} HGM bone {:?}: {error}",
+                    consumer.sequence, bone_name
+                ))
+            })?;
+            if nodes[consumer_index].replace(node).is_some() {
+                return Err(SceneError(format!(
+                    "skin-consumer-inputs sequence {}: HGM bone binding was assigned twice",
+                    consumer.sequence
+                )));
+            }
+        }
+    }
+    nodes
+        .into_iter()
+        .enumerate()
+        .map(|(index, node)| {
+            node.ok_or_else(|| {
+                SceneError(format!("skin-consumer-inputs row {} has no exact HGM bone binding", index + 1))
+            })
+        })
+        .collect()
+}
+
+pub(super) fn depth_bucket(signed_depth: f32, far: f32, buckets: usize, pass: QueuePass) -> Result<u32, SceneError> {
+    if !signed_depth.is_finite() || !far.is_finite() || far <= 0.0 || buckets == 0 || buckets > u32::MAX as usize {
+        return Err(SceneError("source queue has invalid signed depth, far plane, or bucket count".into()));
+    }
+    let width = far / buckets as f32;
+    if !width.is_finite() || width <= 0.0 {
+        return Err(SceneError("source queue far/bucket width is invalid".into()));
+    }
+    let raw = match pass {
+        QueuePass::Primary => (-signed_depth / width).trunc(),
+        QueuePass::Secondary => (signed_depth / width).trunc() + buckets as f32,
+    };
+    let maximum = buckets - 1;
+    if !raw.is_finite() || raw < i64::MIN as f32 || raw > i64::MAX as f32 {
+        return Err(SceneError("source queue depth bucket does not fit signed integer range".into()));
+    }
+    Ok((raw as i64).clamp(0, maximum as i64) as u32)
+}
+
+#[cfg(feature = "reference")]
+pub(super) fn sequence_list(raw: &str, context: &str) -> Result<Vec<u64>, SceneError> {
+    if raw.is_empty() {
+        return Err(SceneError(format!("{context}: expected a non-empty sequence list")));
+    }
+    raw.split(',').map(|word| parse_value(word, context)).collect()
+}
+
+/// Largest value of an 8-bit colour channel.
+const CHANNEL_MAX: f32 = 255.0;
+
+pub(super) fn argb_rgba(color: u32) -> [f32; 4] {
+    [
+        ((color >> 16) & 0xff) as f32 / CHANNEL_MAX,
+        ((color >> 8) & 0xff) as f32 / CHANNEL_MAX,
+        (color & 0xff) as f32 / CHANNEL_MAX,
+        ((color >> 24) & 0xff) as f32 / CHANNEL_MAX,
+    ]
+}

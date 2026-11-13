@@ -1,0 +1,16 @@
+[package]
+name = "openosaka-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+openosaka-content.workspace = true
+openosaka-core.workspace = true
+
+[dev-dependencies]
+openosaka-scene.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

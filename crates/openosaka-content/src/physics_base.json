@@ -1,0 +1,41 @@
+{
+  "OSAKA": {
+    "body_mesh": "osaka2003EShape",
+    "capsules": [
+      {"from": "sholderL1", "to": "udeL1", "meets": ["hair"], "ignore_skin": true},
+      {"from": "udeL1", "to": "udeL2", "meets": ["hair"], "ignore_skin": true},
+      {"from": "udeL2", "to": "teL", "meets": [], "ignore_skin": true},
+      {"from": "teL", "to": "yubiL2", "radius": 5.5, "meets": [], "ignore_skin": true},
+      {"from": "sholderR1", "to": "udeR1", "meets": ["hair"], "ignore_skin": true},
+      {"from": "udeR1", "to": "udeR2", "meets": ["hair"], "ignore_skin": true},
+      {"from": "udeR2", "to": "teR", "meets": [], "ignore_skin": true},
+      {"from": "teR", "to": "yubiR2", "radius": 5.5, "meets": [], "ignore_skin": true},
+      {"from": "koshi", "to": "spine1", "radius": 9.4, "meets": ["hair"]},
+      {"from": "spine1", "to": "spine2", "meets": ["hair", "dress"]},
+      {"from": "spine2", "to": "neck", "meets": ["hair", "dress"]},
+      {"from": "LegL2", "to": "ashiL1", "meets": ["dress"]},
+      {"from": "LegR2", "to": "ashiR1", "meets": ["dress"]},
+      {"from": "ashiL1", "to": "ashiL2", "meets": ["dress"]},
+      {"from": "ashiR1", "to": "ashiR2", "meets": ["dress"]}
+    ]
+  },
+  "ROOM": {
+    "volumes": [
+      {"geometry": "roomShape_003", "cut": {"top": 10.0}},
+      {"geometry": "deskShape2003_035", "cut": {"top": 8.0}},
+      {"geometry": "Bed2003CVCShape_029", "cut": "whole"},
+      {"geometry": "Bed2003CVCShape_030", "cut": "whole"},
+      {"geometry": "Bed2003CVCShape_031", "cut": "whole"}
+    ]
+  },
+  "KOTATSU": {
+    "volumes": [
+      {"geometry": "kotatsuBodyShape_004", "cut": "whole"}
+    ]
+  },
+  "CHAIR": {
+    "volumes": [
+      {"geometry": "chairShape_000", "cut": {"top": 6.0}}
+    ]
+  }
+}

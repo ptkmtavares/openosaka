@@ -1,0 +1,569 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use openosaka_scene::scene::{PreparedDraw, PreparedScene, SceneAssets, VertexSource};
+use wgpu::util::DeviceExt;
+
+use crate::{
+    RenderError, TextureSampling,
+    constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
+    context::with_error_scopes,
+    pipelines::{create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout, vertex_stride},
+    validate::validate_draw,
+};
+
+static NEXT_RESOURCES_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) struct GpuTexture {
+    _texture: wgpu::Texture,
+    pub(crate) view: wgpu::TextureView,
+}
+
+#[cfg(test)]
+impl GpuTexture {
+    pub(crate) fn texture(&self) -> &wgpu::Texture {
+        &self._texture
+    }
+}
+
+pub(crate) struct IndexBuffer {
+    pub(crate) buffer: wgpu::Buffer,
+    pub(crate) count: u32,
+}
+
+pub(crate) struct GeometryBuffers {
+    pub(crate) vertex: wgpu::Buffer,
+    pub(crate) vertex_count: u32,
+    pub(crate) stride: usize,
+    pub(crate) index: IndexBuffer,
+}
+
+/// Everything a scene draws from that does not depend on the surface: pipelines, textures, geometry buffers.
+/// Shared by every presenter of one [`crate::GpuContext`]; per-presenter state lives in `UniformSlots`.
+pub(crate) struct SceneResources {
+    /// Unique per built instance; `UniformSlots` record it so they never outlive the resources they bind.
+    pub(crate) id: u64,
+    pub(crate) pipelines: Vec<wgpu::RenderPipeline>,
+    pub(crate) scene_layout: wgpu::BindGroupLayout,
+    pub(crate) frame_layout: wgpu::BindGroupLayout,
+    /// Linear repeat sampler shared by every texture (see `SceneResources::new`).
+    pub(crate) sampler: wgpu::Sampler,
+    pub(crate) textures: Vec<GpuTexture>,
+    pub(crate) geometry_buffers: Vec<Vec<Option<GeometryBuffers>>>,
+    /// GPU buffers of generated geometry (no HGM source): the balloon triangle.
+    pub(crate) generated: Option<GeometryBuffers>,
+    generated_tip_words: Option<[u32; 2]>,
+    pub(crate) uniform_stride: u64,
+    /// Offset of the bone palette binding in a presenter's frame buffer: the frame constants rounded up to the
+    /// device's uniform offset alignment.
+    pub(crate) frame_palette_offset: u64,
+    /// Rows between two valid palette window offsets: the device's uniform offset alignment in palette rows.
+    pub(crate) palette_align_rows: usize,
+    pub(crate) draw_capacity: usize,
+    uploaded_cloth_revision: Option<(u64, u64)>,
+    validated_revision: Option<(u64, u64)>,
+}
+
+impl SceneResources {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        depth_format: wgpu::TextureFormat,
+        assets: &SceneAssets,
+        scene: &PreparedScene<'_, '_>,
+        sampling: TextureSampling,
+    ) -> Result<Self, RenderError> {
+        with_error_scopes(device, "creating renderer resources", || {
+            Self::build(device, queue, depth_format, assets, scene, sampling)
+        })
+    }
+
+    fn build(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        depth_format: wgpu::TextureFormat,
+        assets: &SceneAssets,
+        scene: &PreparedScene<'_, '_>,
+        sampling: TextureSampling,
+    ) -> Result<Self, RenderError> {
+        if scene.draws.is_empty() {
+            return Err(RenderError("prepared scene contains no source draws".into()));
+        }
+        if assets.textures.is_empty() {
+            return Err(RenderError("resolved source texture catalog is empty".into()));
+        }
+        let limits = device.limits();
+        for (what, bytes) in
+            [("draw block", DRAW_BLOCK_BYTES), ("frame constants", FRAME_BLOCK_BYTES), ("bone palette", PALETTE_BYTES)]
+        {
+            if bytes > limits.max_uniform_buffer_binding_size {
+                return Err(RenderError(format!(
+                    "device uniform binding limit {} is below the source {what} size {bytes}",
+                    limits.max_uniform_buffer_binding_size
+                )));
+            }
+        }
+        let alignment = u64::from(limits.min_uniform_buffer_offset_alignment.max(1));
+        let uniform_stride =
+            align_up(DRAW_BLOCK_BYTES, alignment).ok_or_else(|| RenderError("uniform stride overflow".into()))?;
+        let frame_palette_offset = align_up(FRAME_BLOCK_BYTES, alignment)
+            .ok_or_else(|| RenderError("frame palette offset overflow".into()))?;
+        // Every source submesh can become a draw when traversal gates change, so the dynamic
+        // uniform buffer covers all of them, not only the first prepared scene's draws.
+        let draw_capacity = assets
+            .assets
+            .iter()
+            .flat_map(|asset| &asset.model.meshes)
+            .map(|mesh| mesh.submeshes.len())
+            .sum::<usize>()
+            .max(scene.draws.len());
+        let uniform_bytes = uniform_stride
+            .checked_mul(draw_capacity as u64)
+            .ok_or_else(|| RenderError("uniform buffer size overflow".into()))?;
+        if uniform_bytes > limits.max_buffer_size {
+            return Err(RenderError(format!(
+                "source constant buffer size {uniform_bytes} exceeds device limit {}",
+                limits.max_buffer_size
+            )));
+        }
+        let last_dynamic_offset = uniform_stride
+            .checked_mul((draw_capacity - 1) as u64)
+            .ok_or_else(|| RenderError("last dynamic uniform offset overflow".into()))?;
+        if last_dynamic_offset > u64::from(u32::MAX) {
+            return Err(RenderError(format!(
+                "last dynamic uniform offset {last_dynamic_offset} exceeds wgpu's u32 offset limit"
+            )));
+        }
+        usize::try_from(uniform_bytes)
+            .map_err(|_| RenderError("uniform buffer does not fit host address space".into()))?;
+
+        let scene_layout = scene_bind_layout(device);
+        let frame_layout = frame_bind_layout(device);
+        let pipelines = create_scene_pipelines(device, depth_format, &scene_layout, &frame_layout);
+        // CONFIRMED in the original's effective pipeline: every texture is bound with mip count 1, so it samples
+        // level 0 only. `mipmaps=off` (default) keeps exactly that: one uploaded level and
+        // `lod_max_clamp` 0. `mipmaps=on` is opt-in: scene textures upload the content's whole
+        // chain and the sampler may reach every level (trilinear); UI and mask textures stay one level, so the
+        // shared sampler still reads their level 0 only.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some(if sampling.mipmaps {
+                "source mip chain linear repeat sampler"
+            } else {
+                "source level-0 linear repeat sampler"
+            }),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            lod_min_clamp: 0.0,
+            lod_max_clamp: if sampling.mipmaps { MAX_LOD_CLAMP } else { 0.0 },
+            compare: None,
+            anisotropy_clamp: 1,
+            border_color: None,
+        });
+        let mut textures = Vec::with_capacity(assets.textures.len());
+        let mut staged = 0usize;
+        for texture in &assets.textures {
+            let mipmaps = sampling.mipmaps && !texture.ui;
+            // The renderer owns the pixels: decoded here, written to the GPU and dropped, so a simulation that never
+            // draws holds none and a rebuilt context decodes again from the scene's encoded image.
+            let levels = openosaka_content::TextureLevels::for_mipmaps(mipmaps);
+            let pixels =
+                texture.image.decode(levels).map_err(|error| RenderError(format!("{}: {error}", texture.name)))?;
+            textures.push(upload_texture(device, queue, &limits, &texture.name, &pixels, mipmaps)?);
+            staged += uploaded_bytes(&pixels, mipmaps);
+            if staged >= UPLOAD_BATCH_BYTES {
+                flush_uploads(device, queue)?;
+                staged = 0;
+            }
+        }
+
+        let mut geometry_buffers: Vec<Vec<Option<GeometryBuffers>>> = assets
+            .assets
+            .iter()
+            .map(|asset| std::iter::repeat_with(|| None).take(asset.model.geometries.len()).collect())
+            .collect();
+        let mut generated: Option<GeometryBuffers> = None;
+        let mut generated_tip_words = None;
+        for draw in &scene.draws {
+            prepare_geometry(
+                device,
+                queue,
+                assets,
+                draw,
+                &mut geometry_buffers,
+                &mut generated,
+                &mut generated_tip_words,
+            )?;
+            validate_draw(scene, draw, textures.len(), &geometry_buffers, &generated)?;
+        }
+        Ok(Self {
+            id: NEXT_RESOURCES_ID.fetch_add(1, Ordering::Relaxed),
+            pipelines,
+            scene_layout,
+            frame_layout,
+            sampler,
+            textures,
+            geometry_buffers,
+            generated,
+            generated_tip_words,
+            uniform_stride,
+            frame_palette_offset,
+            palette_align_rows: usize::try_from(alignment).unwrap_or(usize::MAX).div_ceil(ROW_BYTES).max(1),
+            draw_capacity,
+            uploaded_cloth_revision: None,
+            validated_revision: Some((scene.producer_id, scene.revision)),
+        })
+    }
+
+    /// Uploads geometry of draws not seen before (gate changes) and validates them, once per scene revision.
+    pub(crate) fn prepare_frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        assets: &SceneAssets,
+        scene: &PreparedScene<'_, '_>,
+    ) -> Result<(), RenderError> {
+        let revision = (scene.producer_id, scene.revision);
+        if self.validated_revision != Some(revision) {
+            for draw in &scene.draws {
+                prepare_geometry(
+                    device,
+                    queue,
+                    assets,
+                    draw,
+                    &mut self.geometry_buffers,
+                    &mut self.generated,
+                    &mut self.generated_tip_words,
+                )?;
+                validate_draw(scene, draw, self.textures.len(), &self.geometry_buffers, &self.generated)?;
+            }
+            self.validated_revision = Some(revision);
+        }
+        Ok(())
+    }
+
+    /// Uploads the solver output of every dynamic cloth draw unless `scene`'s revision is already on the GPU.
+    pub(crate) fn upload_cloth(&self, queue: &wgpu::Queue, scene: &PreparedScene<'_, '_>) -> Result<bool, RenderError> {
+        let scene_revision = (scene.producer_id, scene.revision);
+        if self.uploaded_cloth_revision == Some(scene_revision) {
+            return Ok(false);
+        }
+        let mut uploaded = false;
+        for draw in &scene.draws {
+            if draw.vertex_source != VertexSource::DynamicCloth {
+                continue;
+            }
+            let cloth_index =
+                draw.cloth_index.ok_or_else(|| RenderError("type-7 cloth draw has no source solver index".into()))?;
+            let cloth = scene
+                .cloths
+                .get(cloth_index)
+                .ok_or_else(|| RenderError(format!("type-7 cloth draw references missing solver {cloth_index}")))?;
+            let output = cloth.output_vertices();
+            let geometry = self
+                .geometry_buffers
+                .get(draw.asset_index)
+                .and_then(|asset| asset.get(draw.geometry_index))
+                .and_then(Option::as_ref)
+                .ok_or_else(|| RenderError("type-7 cloth GPU geometry was not preallocated".into()))?;
+            if geometry.stride != draw_layout(draw).0
+                || usize::try_from(geometry.vertex_count).ok().and_then(|count| count.checked_mul(geometry.stride))
+                    != Some(output.len())
+            {
+                return Err(RenderError(format!(
+                    "type-7 cloth GPU geometry {}/{} does not match its {}-byte solver output",
+                    draw.asset_index,
+                    draw.geometry_index,
+                    output.len()
+                )));
+            }
+            queue.write_buffer(&geometry.vertex, 0, output);
+            uploaded = true;
+        }
+        Ok(uploaded)
+    }
+
+    /// Records that the GPU geometry holds `scene`'s cloth output (after a successful present).
+    pub(crate) fn mark_cloth_uploaded(&mut self, scene: &PreparedScene<'_, '_>) {
+        self.uploaded_cloth_revision = Some((scene.producer_id, scene.revision));
+    }
+}
+
+/// GPU buffers of a draw: the generated slot for generated draws, else its model geometry slot.
+pub(crate) fn draw_buffers<'a>(
+    generated: &'a Option<GeometryBuffers>,
+    geometry_buffers: &'a [Vec<Option<GeometryBuffers>>],
+    draw: &PreparedDraw<'_, '_>,
+) -> Option<&'a GeometryBuffers> {
+    if draw.generated {
+        generated.as_ref()
+    } else {
+        geometry_buffers.get(draw.asset_index)?.get(draw.geometry_index)?.as_ref()
+    }
+}
+
+/// Upper bound of the sampler's level of detail with `mipmaps=on`: wgpu's own default, far above any chain
+/// (a 16384 px texture has 15 levels).
+const MAX_LOD_CLAMP: f32 = 32.0;
+
+/// Levels uploaded for a texture whose content has `mips_available` of them: all of them with `enabled`, else only
+/// level 0 (the original's one-level footprint). Never below one.
+pub(crate) fn texture_level_count(mips_available: usize, enabled: bool) -> u32 {
+    if enabled { u32::try_from(mips_available).unwrap_or(u32::MAX).max(1) } else { 1 }
+}
+
+/// Texel bytes `upload_texture` writes for `texture` with the same `mipmaps` flag.
+fn uploaded_bytes(texture: &openosaka_content::DecodedTexture, mipmaps: bool) -> usize {
+    let levels = texture_level_count(texture.mips.len(), mipmaps) as usize;
+    texture.mips.iter().take(levels).map(Vec::len).sum()
+}
+
+/// Texture bytes written between two flushes of the queue during the first upload. wgpu copies each `write_texture`
+/// into its own host-visible staging buffer and frees it only once the submission that carries it has completed, so
+/// without a flush the whole catalogue (22.5 MiB at level 0) is staged at once; flushing about every 4 MiB bounds
+/// that transient to one batch, for about six waits on an idle GPU.
+pub(crate) const UPLOAD_BATCH_BYTES: usize = 4 * 1024 * 1024;
+
+/// Submits the pending texture writes and waits for them, which releases their staging buffers.
+fn flush_uploads(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), RenderError> {
+    queue.submit(std::iter::empty());
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map(drop)
+        .map_err(|error| RenderError::context("waiting for texture uploads", error))
+}
+
+/// Uploads one RGBA8 texture: level 0 only, or with `mipmaps` the content's whole chain
+/// ([`texture_level_count`], level `i` is `max(1, w >> i) x max(1, h >> i)`).
+pub(crate) fn upload_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    limits: &wgpu::Limits,
+    name: &str,
+    texture: &openosaka_content::DecodedTexture,
+    mipmaps: bool,
+) -> Result<GpuTexture, RenderError> {
+    let (width, height) = (texture.width, texture.height);
+    if width == 0 || height == 0 || width > limits.max_texture_dimension_2d || height > limits.max_texture_dimension_2d
+    {
+        return Err(RenderError(format!("{name}: invalid or unsupported RGBA8 texture extent {width}x{height}")));
+    }
+    if texture.mips.is_empty() {
+        return Err(RenderError(format!("{name}: texture has no level 0")));
+    }
+    let levels = texture_level_count(texture.mips.len(), mipmaps);
+    if levels > width.max(height).ilog2() + 1 {
+        return Err(RenderError(format!("{name}: {levels} levels exceed the mip chain of {width}x{height}")));
+    }
+    let level_extent = |level: u32| ((width >> level).max(1), (height >> level).max(1));
+    for (level, rgba) in (0..levels).zip(&texture.mips) {
+        let (level_width, level_height) = level_extent(level);
+        let expected = u64::from(level_width) * u64::from(level_height) * crate::RGBA_BYTES as u64;
+        if usize::try_from(expected).ok() != Some(rgba.len()) {
+            return Err(RenderError(format!(
+                "{name}: level {level} has {} bytes, expected {expected} for {level_width}x{level_height}",
+                rgba.len()
+            )));
+        }
+    }
+    let image = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(name),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | if cfg!(test) { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() },
+        view_formats: &[],
+    });
+    for (level, rgba) in (0..levels).zip(&texture.mips) {
+        let (level_width, level_height) = level_extent(level);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &image,
+                mip_level: level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(level_width * 4),
+                rows_per_image: Some(level_height),
+            },
+            wgpu::Extent3d { width: level_width, height: level_height, depth_or_array_layers: 1 },
+        );
+    }
+    let view = image.create_view(&wgpu::TextureViewDescriptor::default());
+    Ok(GpuTexture { _texture: image, view })
+}
+
+/// One existing generated slot serves the balloon and ending mask. Equal counts do not imply equal
+/// contents: refresh the balloon's 60 bytes only when its consumed XY words differ.
+pub(crate) fn prepare_generated_geometry(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    draw: &PreparedDraw<'_, '_>,
+    generated: &mut Option<GeometryBuffers>,
+    previous_tip: &mut Option<[u32; 2]>,
+) -> Result<(), RenderError> {
+    let source = draw.geometry.selected_vertices();
+    let tip = if source.len() == 60 {
+        Some(draw.balloon_tip.map(|tip| tip.map(f32::to_bits)).unwrap_or_else(|| {
+            [
+                u32::from_le_bytes([source[40], source[41], source[42], source[43]]),
+                u32::from_le_bytes([source[44], source[45], source[46], source[47]]),
+            ]
+        }))
+    } else {
+        None
+    };
+    let fits = generated.as_ref().is_some_and(|buffers| {
+        buffers.vertex_count == draw.vertex_count
+            && buffers.stride == vertex_stride(draw.shader_family)
+            && buffers.index.count == draw.geometry.index_count
+    });
+    if fits && *previous_tip == tip {
+        return Ok(());
+    }
+    let mut scratch = [0u8; 60];
+    let bytes = draw
+        .generated_vertex_bytes(&mut scratch)
+        .map_err(|error| RenderError::context("generated overlay upload", error))?;
+    if let Some(buffers) = generated.as_ref().filter(|_| fits) {
+        queue.write_buffer(&buffers.vertex, 0, bytes);
+    } else {
+        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("generated overlay vertex stream"),
+            contents: bytes,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST
+                | if cfg!(test) { wgpu::BufferUsages::COPY_SRC } else { wgpu::BufferUsages::empty() },
+        });
+        let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("generated overlay Uint16 index stream"),
+            contents: &draw.geometry.index_bytes,
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        *generated = Some(GeometryBuffers {
+            vertex,
+            vertex_count: draw.vertex_count,
+            stride: vertex_stride(draw.shader_family),
+            index: IndexBuffer { buffer: index, count: draw.geometry.index_count },
+        });
+    }
+    *previous_tip = tip;
+    Ok(())
+}
+
+fn prepare_geometry(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    assets: &SceneAssets,
+    draw: &PreparedDraw<'_, '_>,
+    geometry_buffers: &mut [Vec<Option<GeometryBuffers>>],
+    generated: &mut Option<GeometryBuffers>,
+    generated_tip_words: &mut Option<[u32; 2]>,
+) -> Result<(), RenderError> {
+    if draw.generated {
+        return prepare_generated_geometry(device, queue, draw, generated, generated_tip_words);
+    }
+    let asset = assets.assets.get(draw.asset_index).ok_or_else(|| {
+        RenderError(format!("draw {} references missing asset {}", draw.queue_sequence, draw.asset_index))
+    })?;
+    let geometry = asset.model.geometries.get(draw.geometry_index).ok_or_else(|| {
+        RenderError(format!("draw {} references missing geometry {}", draw.queue_sequence, draw.geometry_index))
+    })?;
+    if !std::ptr::eq(geometry, draw.geometry) {
+        return Err(RenderError(format!(
+            "draw {} geometry id does not identify its borrowed model geometry",
+            draw.queue_sequence
+        )));
+    }
+    let mesh = asset.model.meshes.get(draw.mesh_index).ok_or_else(|| {
+        RenderError(format!("draw {} references missing mesh {}", draw.queue_sequence, draw.mesh_index))
+    })?;
+    let submesh = mesh.submeshes.get(draw.submesh_index).ok_or_else(|| {
+        RenderError(format!("draw {} references missing submesh {}", draw.queue_sequence, draw.submesh_index))
+    })?;
+    let material = asset.model.materials.get(draw.material_index).ok_or_else(|| {
+        RenderError(format!("draw {} references missing material {}", draw.queue_sequence, draw.material_index))
+    })?;
+    if !std::ptr::eq(mesh, draw.mesh)
+        || !std::ptr::eq(submesh, draw.submesh)
+        || !std::ptr::eq(material, draw.material)
+        || submesh.geometry_index != draw.geometry_index
+        || submesh.material_index != draw.material_index
+    {
+        return Err(RenderError(format!(
+            "draw {} source mesh/submesh/material ids do not identify their borrowed model records",
+            draw.queue_sequence
+        )));
+    }
+    if geometry.vertex_count != draw.vertex_count || geometry.index_count != draw.index_count {
+        return Err(RenderError(format!(
+            "draw {} index/vertex counts do not match its model geometry",
+            draw.queue_sequence
+        )));
+    }
+    let expected_stride = draw_layout(draw).0;
+    if geometry.stride as usize != expected_stride {
+        return Err(RenderError(format!(
+            "{}/{}: shader family {:?} requires stride {expected_stride}, source stride is {}",
+            asset.name, geometry.name, draw.shader_family, geometry.stride
+        )));
+    }
+    let vertex_bytes = geometry.selected_vertices();
+    let expected_vertex_bytes = (draw.vertex_count as usize)
+        .checked_mul(expected_stride)
+        .ok_or_else(|| RenderError(format!("draw {} vertex byte count overflows", draw.queue_sequence)))?;
+    if vertex_bytes.len() != expected_vertex_bytes {
+        return Err(RenderError(format!(
+            "{}/{}: source vertex bytes {} do not match {} vertices at stride {}",
+            asset.name,
+            geometry.name,
+            vertex_bytes.len(),
+            draw.vertex_count,
+            expected_stride
+        )));
+    }
+
+    let asset_buffers = geometry_buffers
+        .get_mut(draw.asset_index)
+        .and_then(|asset| asset.get_mut(draw.geometry_index))
+        .ok_or_else(|| RenderError("source geometry GPU slot is missing".into()))?;
+    if let Some(geometry_buffers) = asset_buffers {
+        if geometry_buffers.vertex_count != draw.vertex_count || geometry_buffers.stride != expected_stride {
+            return Err(RenderError(format!(
+                "draw {} reuses a source geometry with conflicting vertex layout",
+                draw.queue_sequence
+            )));
+        }
+    } else {
+        let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("model vertex stream"),
+            contents: vertex_bytes,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("model Uint16 index stream"),
+            contents: &geometry.index_bytes,
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        *asset_buffers = Some(GeometryBuffers {
+            vertex,
+            vertex_count: draw.vertex_count,
+            stride: expected_stride,
+            index: IndexBuffer { buffer: index, count: geometry.index_count },
+        });
+    }
+    Ok(())
+}
+
+fn align_up(value: u64, alignment: u64) -> Option<u64> {
+    value.checked_add(alignment - 1).map(|value| value / alignment * alignment)
+}

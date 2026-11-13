@@ -1,0 +1,156 @@
+# Secondary Physics
+
+Hair and clothes react to the body and to the room. The game describes the things they react to with a small set of data
+carried in `extras.openosaka.physics` (see [Model Extras](Model-Extras)):
+
+- capsules: the body, a segment between two bones with a radius;
+- volumes: the furniture, the box of a mesh of the model;
+- the body: the skinned mesh a garment is held outside of;
+- cloth profiles: how one garment behaves.
+
+All lengths are in the world units of the models.
+
+## Replacement rule
+
+A model that carries any `physics` block replaces the game's built-in description for its name as a whole (the built-in ones
+are for `OSAKA`, `ROOM`, `KOTATSU` and `CHAIR`). A model without `physics` keeps the built-in one.
+A mod that replaces `OSAKA` and writes `physics` for one capsule therefore loses all the other built-in capsules, the
+volumes and the body mesh. Describe the whole thing, or none of it.
+
+A garment with no `physics` is simulated with the default `skirt` profile.
+
+## Where each block goes
+
+| Where | Block | Meaning |
+|---|---|---|
+| a material that has `cloth` | `physics: { ... }` | the cloth profile of that material (see below) |
+| a node (a bone, an empty or a mesh) | `physics.capsule` | a capsule from the bone of this node to the bone `to` |
+| a node with a mesh | `physics.volume` | the box of the node's mesh is a volume of the room |
+| a node with a mesh | `physics.body` | this mesh is the body the garment is held outside of |
+
+A node's `physics` block accepts only the keys `capsule`, `volume` and `body`. `volume` and `body` on a node without a mesh are
+refused. `physics: {}` is a valid explicit empty description (it replaces the built-in one with nothing).
+
+### Capsule
+
+`physics.capsule` is `{ "to": "boneName", "radius": 5.0, "meets": ["dress"], "ignore_skin": false }`:
+
+| Key | Meaning |
+|---|---|
+| `to` | Required. The bone at the other end. Both bones (this node and `to`) must exist in the model |
+| `radius` | Optional, 0.01 to 100. Without it the game derives the radius from the skin of the actor when it loads: the 90th percentile of the distance, in the bind pose, of the vertices this bone carries the most, to the segment. It needs at least 8 such vertices and a bind matrix on both bones, otherwise the capsule is skipped with a warning |
+| `meets` | Optional list with `"hair"` and/or `"dress"` (at most two). It says who collides with the capsule. Without it the capsule is for the dress, and a garment that has a point pinned to the body inside the capsule does not collide with it (a skirt hung from the waist cannot collide with the waist). With a list, the list is taken as written, with no such exception; the hair never has the exception |
+| `ignore_skin` | Optional boolean. With `true`, the garment's hold on the body skin ignores the skin carried by the two bones of the capsule and every bone below them in the skeleton (for an arm: the hand and the fingers) |
+
+A model has at most 26 capsules.
+
+### Volume
+
+`physics.volume` on a node with a mesh makes every geometry of that mesh a volume of the room. Its value is:
+
+- `"whole"` (or `true`): the whole bounding box of the geometry;
+- `{ "top": t }`: only the top `t` units, `t` from 0.01 to 100 (the box reaches below its own bottom when the mesh is flatter than `t`);
+- `{ "cut": "whole" }` or `{ "cut": { "top": t } }`: the same two forms, written the long way.
+
+A model has at most 64 volumes. A volume follows the node of its mesh, so furniture that the game hides or moves takes it along.
+The world as a whole also holds 64 volumes; the base ones are placed first and a mod's volume that does not fit is skipped with a warning.
+
+### Body
+
+`physics.body: true` (or `1`) marks the mesh of the node as the body skin. A model has one; a second one is refused. The body
+mesh must have the 64-byte, four-weight vertices of the base body (the converter writes them for a marked mesh of a whole model;
+see [Models](Models)). A [mesh patch](Mesh-Patches) that replaces the body mesh has to keep that layout.
+
+## Cloth profile
+
+`physics` on a material with `cloth` is a profile. Every field is optional, and `class` only fills in the defaults: a field you
+write wins.
+
+| Field | Range | Default (`skirt`) |
+|---|---|---|
+| `class` | `"skirt"` or `"free"` | `"skirt"` |
+| `meets` | list of `"hair"`, `"dress"` (at most 2) | `["dress"]` |
+| `clearance` | 0 to 2 | 0.05 |
+| `friction` | 0 to 1 | 0.5 |
+| `stick` | 0 to 16 | 4.0 |
+| `max_push` | 0.1 to 16 | 1.5 |
+| `drag` | 0 to 2 | 0.5 |
+| `passes` | whole number, 1 to 4 | 1 |
+| `compression` | 0 to 1 | 0 |
+| `retain` | 0 to 1 | 0 |
+| `gravity` | `"shared"` or `"world"` | `"shared"` |
+| `swing` | object or `null` | see below |
+| `silhouette` | a number, an object or `null` | see below |
+| `skin` | object or `null` | see below |
+| `sleep` | object | see below |
+
+On a profile, `meets` lists which capsules (by their tag) the garment collides with. `clearance` is the thickness the cloth keeps from a
+surface, `friction` and `stick` set how contacts rub, and `max_push` and `drag` bound how deep a body shape may push a point.
+
+`"free"` is a free garment such as a ribbon: world gravity (`"world"`), and no `swing`, `silhouette` or `skin`. Everything else is the
+skirt's.
+
+An object field overrides the preset's block field by field. `null` switches the block off. For a `free` garment, writing one of
+the three blocks switches it on, starting from the skirt's values.
+
+| Block | Fields (range) | Skirt values |
+|---|---|---|
+| `swing` | `frequency` (0 to 1), `damping` (0 to 4), `carry` (0 to 1), `slack` (0 to 1000), `limit` (0 to 1000), `sharpness` (whole, 0 to 8) | 0.12, 0.7, 0.5, 0.5, 2.0, 2 |
+| `silhouette` | a number is the `distance`; or an object with `distance` (0 to 1000) and `rigid_near` (0 to 1000) | 10, 18 |
+| `skin` | `offset` (0 to 16), `rows` (1 to 16), `tightness` (0 to 16) | 1, 3, 1 |
+| `sleep` | `motion`, `moved`, `drift` (each 0 to 16), `after` (whole, 0 to 1000), `swing` (`[offset, speed]`, each 0 to 16) | 0.05, 0.02, 0.1, 3, [0.3, 0.02] |
+
+`gravity: "shared"` is the original's gravity plus the force of the leg helpers; `"world"` is the original's constant gravity
+alone. The model has at most 64 profiles. A profile for a material that has no `cloth` is refused.
+
+`mod build` refuses unknown keys, wrong types, numbers out of range and non-finite numbers, naming the material or
+the node.
+
+A skirt is the right start for any garment that hangs from the body. Change one field at a time and look at the result in the game.
+
+## Links without `groups`
+
+A cloth with no `groups` (the normal case from Blender, which cannot write vertex indices) gets its links when the game builds it:
+
+- every edge of every triangle becomes a link, once; degenerate and repeated triangles are discarded;
+- vertices the exporter duplicated (UV seams, hard edges) that sit at the same place (within 0.01 units of the mesh) and have the
+  same bones and weights are welded by links of zero length, so the garment does not tear along the seam.
+
+The mesh needs at least one triangle. If you list `groups`, the game uses what it says instead (and its length must match the
+vertices). Use `groups` for links the mesh does not give you, such as a brace between two rows. A cloth geometry has at most
+4096 vertices.
+
+## Refusals and warnings
+
+`mod build` refuses, naming the material or node:
+
+- unknown keys, wrong types, out-of-range numbers;
+- more than 26 capsules, 64 volumes or 64 profiles in a model; names longer than 256 bytes;
+- a cloth with more than 4096 vertices, or with no link at all (`groups` with no target, or no `groups` and no triangle);
+- a `dynamics_bone` that is not in the material's palette;
+- a cloth of type 6 whose vertices are not 56 bytes (weigh at most two joints per vertex) or of type 7 whose vertices are not
+  60 bytes (three);
+- a body mesh that does not have 64-byte vertices;
+- a capsule, volume or body that names a bone, geometry or mesh the model itself does not have;
+- `physics` in a mesh patch (use the whole model).
+
+`mod build` checks the description against its own model. When the game builds the world, it skips a collider that a mod's
+description names and the actor cannot resolve, and prints one line on the terminal (standard error) for each:
+
+```text
+warning: <mod>/<model>: collider capsule <from>-><to> skipped: bone <name> is missing
+```
+
+The rest of the physics runs. The same happens for a capsule whose radius cannot be derived and for a volume that does not fit
+in the 64 of the world. On a base model the same condition is an error, since the built-in description has to resolve.
+
+## Hair
+
+The hair of a mod's `OSAKA` always derives the half-width of its nine strands from the skinned hair strip (the largest distance
+from a strand's guide to the strip vertices it carries). If a strand carries no vertex its width is 0, and the game prints
+`warning: ... hair strand radii are 0` with the reason. The strand widths cannot be set from glTF.
+
+## What `mod build` does not prove
+
+`mod build` checks names, indices and limits. It does not check that hair or cloth behaves well. A hair mesh with a stray
+vertex far away, or a skirt with the wrong dynamics bone, can still look wrong. See [Troubleshooting](Troubleshooting).

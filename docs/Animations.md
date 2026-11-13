@@ -1,0 +1,150 @@
+# Animations
+
+An animation mod replaces a clip: `anims/<GROUP>.glb`, for example `anims/osakaWalk04.glb`. `<GROUP>` is the name of an
+existing clip; list `<content>/base/anims/` to see them. The game asks for a clip by the spelling the base content uses, and
+`mod build` writes that spelling into the converted file, so `anims/osakawalk04.glb` still replaces `osakaWalk04`. Only
+`.glb` files are accepted under `anims/`. A mod replaces existing clips; it cannot add new actions (see [Home](Home)).
+
+There are two ways to provide one:
+
+1. A glTF animation with standard `translation`, `rotation` and `scale` channels. This is what an animation tool exports.
+   `mod build` converts it. Most mods use this.
+2. A file that already carries `OPENOSAKA_scalar_tracks`, the format the game reads. `mod build` validates it and copies it
+   as it is. It is for advanced users, and it is the only way to drive things a glTF channel cannot express (see below).
+
+## Converting a glTF animation
+
+The input file must have exactly one animation. Every channel targets a node by name. Animations bind to the nodes of
+whatever model has a node with that name when the game runs, so a node that exists in the file but not in the model is
+accepted and does nothing.
+
+What is accepted:
+
+- paths `translation`, `rotation` and `scale`; interpolation `LINEAR` (default) or `STEP`;
+- keys with non-negative, strictly increasing times and finite values; all key accessors `FLOAT` (normalized integers are not
+  supported), not sparse, in buffer 0 (the BIN chunk of the `.glb`);
+- named nodes: two different animated nodes with the same name, or two channels for the same node and path, are refused;
+- the clip period is the largest key time, and it must be greater than zero.
+
+What is refused, with a message that names the channel: `CUBICSPLINE` interpolation, a `weights` channel (morph targets) or any
+other path, sparse accessors, a zero-length quaternion, key times that do not increase, values that are not finite, an
+animation with no channels, a file with more than one animation, a file with no animation at all, and a node that has no name.
+
+### It is an approximation
+
+The game holds a rotation as three Euler angles in radians (composed `Rz · Ry · Rx`) and interpolates each linearly, while glTF
+interpolates a quaternion. The converter therefore resamples every rotation channel until the converted rotation is within
+0.05 degrees of the one in the file (it aims a little under it: 0.04 degrees), subdividing each interval where the error is
+worst. It limits a curve to 16 384 segments per component and refuses the file when a rotation needs more ("smooth or
+simplify the curve"). Translation and scale are linear in both worlds and are copied as they are.
+
+Other details of the conversion:
+
+- Only the components of the channels the file has become tracks (translation 0-2, rotation 3-5, scale 6-8). The target model
+  keeps its own value for the components you do not animate; nothing is pinned to a rest pose.
+- Before the first key and after the last one the value is held, so every curve covers the whole period.
+- `STEP` holds a value and then jumps; the jump is written as a very short ramp (1/1000 of the interval) that ends on the next key.
+- Limits on the work: at most 2^20 keys per accessor and 4 Mi keys in a file.
+
+A converted clip drives joints correctly because `mod build` looks up, for each animated node name, whether the base models have
+a plain node or a skin joint of that name and writes the matching `target_type` (4 or 11). A name no base model has is written as
+a plain node.
+
+## `OPENOSAKA_scalar_tracks`
+
+The game reads exact curves from the glTF extension `OPENOSAKA_scalar_tracks` at the root of the GLB:
+
+```json
+{
+  "extensionsUsed": ["OPENOSAKA_scalar_tracks"],
+  "extensions": {
+    "OPENOSAKA_scalar_tracks": {
+      "group": "osakaWalk04",
+      "period": 1.2,
+      "tracks": [
+        { "target": { "node": "osakaRoot" }, "target_type": 4, "component": 0,
+          "curve": "osakaRoot.tx", "mode": 0, "segments": 3 }
+      ]
+    }
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `group` | The clip name. It must equal the spelling the game asks for (the base content's), or the file is refused |
+| `period` | Length of the clip in seconds; finite and greater than zero. The game uses it as the length of the action. Write every curve so that its segment durations add up to the period |
+| `tracks` | A non-empty list |
+| `target` | A single-key object: `{"node": name}`, `{"material": name}` or `{"texture": name}` |
+| `target_type` | The kind of record the track drives (see the table below) |
+| `component` | Which scalar of the target the track drives |
+| `curve` | A non-empty name for the curve (any text; it appears in messages) |
+| `mode` | Must be `0` |
+| `segments` | The index of an accessor of type `VEC3`, component type `FLOAT`, one `(duration, delta, base)` triple per segment |
+
+In the example, `segments` is an accessor index; the buffer, views and accessors are left out.
+
+A segment covers `duration` seconds and its value is `base + (t - start) / duration * delta`, where `start` is the sum of the
+durations before it. All three numbers must be finite, and a curve needs at least one segment.
+
+Pairs of `target_type` and `component` the game drives:
+
+| Target | `target_type` | `component` | Drives |
+|---|---|---|---|
+| node | 4 (plain node) or 11 (skin joint) | 0, 1, 2 | translation x, y, z |
+| node | 4 or 11 | 3, 4, 5 | rotation x, y, z, in radians (Euler, composed `Rz · Ry · Rx`) |
+| node | 4 or 11 | 6, 7, 8 | scale x, y, z |
+| node | 4 or 11 | 13 | the node's render gate: 0 hides the node and everything under it |
+| texture | 3 | 14 | the frame selector of the face texture (see below) |
+| texture | 3 | 15 to 19 | texture UV channels, in order `tu`, `tv`, `rw`, `su`, `sv` |
+| material | 1 | 20 | the material's transparency |
+
+The `target_type` of a node track has to match the kind of the node in the model that plays the clip (4 for a plain node, 11 for
+a skin joint), or the game refuses the track. Use only the pairs above.
+
+A clip converted from a glTF animation only has node components 0 to 8. To drive a render gate, the face selector or a material,
+you have to write the extension yourself.
+
+## Sound cues
+
+Cue nodes fire sounds. They are nodes of the animated models named after a cue. When the render gate of one of them
+(component 13) is nonzero, the game plays the cue's sound every update while it stays open, and then visits the node's
+children. A gate of zero ends the visit. The 18 cue nodes and their sounds:
+
+| Node | Cue | Sound (`sounds/<name>`) |
+|---|---|---|
+| `lightSaberSound` | `lightSaber` | `S_001` |
+| `teleporterSound0` | `teleporterIn` | `ESP_001` |
+| `teleporterSound1` | `teleporterOut` | `ESP_000` |
+| `congaSound0` | `conga0` | `CONGA1` |
+| `congaSound1` | `conga1` | `CONGA3B` |
+| `congaSound2` | `conga2` | `CONGA4` |
+| `congaSound3` | `conga3` | `CONGA2` |
+| `otamaSound` | `otama` | `OTAMA` |
+| `bodyBladeSound` | `bodyBlade` | `HELI2` |
+| `doorOutSound` | `doorOut` | `LF001_EL` |
+| `doorInSound` | `doorIn` | `LF010_EL` |
+| `chairSound0` | `chair0` | `KO` |
+| `chairSound1` | `chair1` | `GA` |
+| `furoSound0` | `furo0` | `ZABAR` |
+| `furoSound1` | `furo1` | `PITYA_1` |
+| `furoSound2` | `furo2` | `PITYA_2` |
+| `furoSound3` | `furo3` | `HANAUTA_1` |
+| `tvBrokenSound` | `tvBroken` | `BAKUHATU` |
+
+The remaining cues (`tvJingle`, `tvRegi`, `chime`, `kettei`, `cancel`, `open`) have no node and are played by the game itself.
+To replace the sound files, see [Sounds](Sounds). The 24 cue sounds and the music member `ED_MIX_MASTER` must always exist.
+
+A replacement model for something that carries cue nodes must keep those node names.
+
+## The `osaka_face` selector
+
+The face of `OSAKA` is a numbered texture sequence, `textures/OSAKA_FACE_1` to `textures/OSAKA_FACE_12`. A clip selects the
+frame with a texture track on the target `osaka_face` (`target_type` 3, component 14), whose value is the frame number (1
+selects `OSAKA_FACE_1`; the whole part is used and a value outside 1 to 12 is clamped). Replacing a frame is a plain texture
+replacement (see [Textures and UI](Textures-and-UI)); the selector itself can only be written with
+`OPENOSAKA_scalar_tracks`.
+
+## What is not checked
+
+`mod build` proves that a converted clip decodes. It cannot tell whether the clip looks right, so check a new walk or pose in the game.

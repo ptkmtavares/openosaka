@@ -1,0 +1,272 @@
+# Architecture
+
+## Bird's-eye view
+
+OpenOsaka is a Rust reimplementation of *Ayumu Kasuga's Mail Order Life*. The goal is the same gameplay (economy, actions, shop, items,
+endings) with subtle modernization and optimization. It is not a bit-exact reproduction of the original binaries, and
+the original game is never run or shipped. Behavior is kept honest by tests and by maintainer approval for any gameplay
+change (see [AGENTS.md](AGENTS.md)).
+
+The data path runs in one direction. The original game is read once by the importer (`openosaka-import`, reached only
+through `openosaka import`), which writes open content: GLB models and clips, KTX2 textures, Opus sounds under
+`<content>/base`. Optional mods are converted by `openosaka mod add|build` into layers under `mods/.built/<id>`. At
+run time `openosaka-content` assembles these into one read-only `ContentStore`, and `openosaka-runtime` builds a world from it:
+the simulation (`openosaka-sim`) and the scene (`openosaka-scene`: animation, camera, secondary physics). Frontends drive that
+world: the window and headless runs in `openosaka-app` (`play`), the Wayland/Windows wallpaper in `openosaka-wallpaper`, and the
+MCP debug server (`openosaka debug mcp`). Rendering (`openosaka-render`, wgpu) turns the presented scene into pixels.
+
+Terms such as *pass*, *update*, *layer* and *profile* are defined in [GLOSSARY.md](GLOSSARY.md). This file names the
+code; it does not repeat the rules, which live in [AGENTS.md](AGENTS.md).
+
+## Crate map
+
+Normal dependencies of the default feature set (`cargo tree --workspace --offline -e normal --depth 1`). Dashed edges
+exist only when the named Cargo feature is on; see [Cargo features](#cargo-features).
+
+```mermaid
+graph TD
+    core[openosaka-core]
+    formats[openosaka-formats] --> core
+    content[openosaka-content] --> core
+    config[openosaka-config]
+    scene[openosaka-scene] --> content
+    scene --> core
+    sim[openosaka-sim] --> content
+    sim --> core
+    audio[openosaka-audio] --> content
+    render[openosaka-render] --> content
+    render --> core
+    render --> scene
+    render --> config
+    runtime[openosaka-runtime] --> content
+    runtime --> core
+    runtime --> formats
+    runtime --> scene
+    runtime --> sim
+    runtime --> config
+    runtime -.->|audio| audio
+    import[openosaka-import] --> formats
+    import --> content
+    import --> core
+    import --> sim
+    app[openosaka-app] --> runtime
+    app --> content
+    app --> config
+    app -.->|import| import
+    app -.->|window| render
+    app -.->|window| scene
+    app -.->|window| sim
+    app -.->|debug| rmcp[rmcp, external]
+    wall[openosaka-wallpaper] --> runtime
+    wall --> content
+    wall --> render
+    wall --> scene
+    wall --> config
+```
+
+Test fixtures are not drawn; test helpers read `OPENOSAKA_CONTENT` and do not import the importer. Test variables: [Testing](#testing).
+
+Rules enforced by the manifests:
+
+- Only `openosaka-app` depends on `openosaka-import`. Nothing else reaches importer code.
+- `openosaka-content`, `openosaka-scene`, `openosaka-sim`, `openosaka-audio`, `openosaka-render` and `openosaka-wallpaper` do not depend on
+  `openosaka-import`.
+- `openosaka-formats` is reached through `openosaka-runtime` (the native profile codec) and `openosaka-import` (original formats and
+  the legacy `tsu_han.dat` reader). The runtime never reads the legacy save: `openosaka import` converts it with
+  `openosaka_import::legacy_save::to_native_image` and installs the image with `openosaka_runtime::install_profile_image`.
+
+| Crate | Owns | Must not depend on |
+|---|---|---|
+| `openosaka-core` | `math` (bit-exact SDK matrix math), `curve` (cached HGA curve sampling), `save` (keyed item states and the persisted progression view), `VertexLayout`, `OSAKA_ROOT_SCALE` | any other `osaka-*` |
+| `openosaka-formats` | checked parsers of original formats: HGM, HGA, TGA, packs, saves, PE resources | `osaka-*` other than `openosaka-core`; platform, GPU, audio |
+| `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer | original formats, importer; platform, GPU, audio |
+| `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing`, `MODERN_KEYS` | any other `osaka-*` |
+| `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`) | formats, import, render, runtime, audio, config; platform |
+| `openosaka-scene` | asset ownership, camera, pose, secondary physics, `PreparedScene`, `BlendPlan` | formats, import, sim, render, runtime, audio, config; GPU, windowing |
+| `openosaka-audio` | PCM playback of content sound members (`Audio`, rodio/cpal); `load_content_members` reads the cues from the store. The ending track (24 MiB of PCM) is not among them: the runtime starts `Audio::load_music` at the `LoadMusic` event, which decodes it on its own thread, `play_music` takes the result (joining only a decode still running) and `unload_music` frees it | formats, import, sim, scene, render, runtime |
+| `openosaka-import` | one-time importer. `import_game` turns the original packs (`source::SourcePacks`) into `<content>/base` (GLB, KTX2, Ogg Opus). `legacy_save` converts `tsu_han.dat` into a native profile image through the `openosaka-sim` item registry. `modpack` (`add`, `build`, `list`) validates mods against `openosaka-content`'s loaders and the model contract. Mod inputs: PNG and KTX2 textures, WAV sounds (own strict parser; Opus passes through), glTF/GLB models, and glTF animations with TRS channels converted to `OPENOSAKA_scalar_tracks` | scene (dev only), render, runtime, audio, config; platform |
+| `openosaka-render` | wgpu `GpuContext`, `Presenter`, shaders (`shaders/scene.wgsl`), pipelines, splash. `GpuContext::headless` plus an offscreen `Presenter` read pixels back without a window | formats, import, sim, audio, runtime |
+| `openosaka-runtime` | the autonomous world built from a `ContentStore` (`with_world`, with a base-only retry when a mod layer breaks the world). The pass thread and the `Shared` mailbox. Persistence (profile saves with a lock). The session journal (`journal.rs`: the header, the per-update inputs and state digests of a play session, the retention, the crash hook; the world records into it through `WorldSpec::journal`). `Session` (see below). `build_info` (version, commit, profile, features; `build.rs` reads the commit) | import, render; windowing, GPU |
+| `openosaka-app` | the clap command tree (`cli.rs`), the window frontend (`play`), headless and capture runs, the `import` and `mod add|build|list` subcommands, and `debug` (`debug mcp` is a stdio MCP server that drives one `Session` on a dedicated thread) | `openosaka-wallpaper` |
+| `openosaka-wallpaper` | the optional Wayland and Windows wallpaper executable | import, formats; nothing may depend on it |
+
+## Cargo features
+
+Every optional module is a Cargo feature. All are in `default`, so the default build is the full game. A build without
+a feature leaves its dependencies out (`cargo check -p <crate> --no-default-features`). Workspace dependencies on
+`openosaka-runtime`, `openosaka-scene` and `openosaka-import` set `default-features = false`; each consumer names what it needs.
+
+| Crate | Feature | Gates | When left out |
+|---|---|---|---|
+| `openosaka-runtime` | `audio` | `openosaka-audio` (rodio/cpal), `Autonomous.audio`, `AudioSetup` | sound stays off; the menu Sound control reports the missing feature; sim audio events are drained and dropped |
+| `openosaka-runtime` | `modern-physics` | forwards `openosaka-scene/modern-physics`; the `set_secondary_physics` call | hair and cloth run the original secondary motion alone |
+| `openosaka-runtime` | `modern-visuals` | forwards `openosaka-scene/modern-visuals`; `world/transition.rs` (the transition policy: `Transition`, over the inertialized nodes of `world/visual.rs`), `world/lighting.rs` (lamp transition), `PreviousFrame`/`Frame.previous`, `publish_span`, `MAX_BLEND_TICKS` | `world/identity.rs` is compiled in their place (the same interface, `world/presentation.rs`, which `Autonomous::pass` speaks to in every build): the authoritative pose and lighting are presented; no previous frame is kept |
+| `openosaka-runtime` | `modern` | `modern-physics` + `modern-visuals` | both off |
+| `openosaka-scene` | `modern-physics` | `secondary_solver.rs` (`Solver`: the shared hair and dress solver, position-based Verlet with Gauss-Seidel links, drag and a pull toward a rest position), `scene/colliders.rs` (`ColliderWorld`: fitted body capsules, the room boxes, the body skin and the epoch refresh, `SecondaryStats`, `Penetration`), `scene/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin lists, found from the world and projected against it), `scene/colliders/witness.rs` (`BodyWitness`: a collider world of its own kept for observers, with `secondary_physics` on or off), `scene/body_skin.rs` (`BodySkin`: the skinned body mesh the dress is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/modern_cloth.rs` (the modern dress: `DynamicCloth::update_modern`, its `ModernCloth` state; the shared skeleton is `DynamicCloth::update_with`), `AutonomousScene::{set_secondary_physics, secondary_stats, hair_guides_head_local, hair_roots_head_local, body_skin, hair_penetration, cloth_penetrations, body_witness, observe_body}` | no modern hair or dress and no collider world (the `secondary.rs` base solvers and `secondary/source_cloth.rs`, the original dress, stay; with nothing smoothed, bit for bit) |
+| `openosaka-scene` | `modern-visuals` | `blend.rs`, `scene/blend_plan.rs` (`BlendPlan`), `PreparedCloth::blend_into` | nothing blends two presented states |
+| `openosaka-scene` | `modern` | `modern-physics` + `modern-visuals` | both off |
+| `openosaka-scene` | `reference` | `scene/reference/` (replay of the original source fixtures) | no reference-capture tool |
+| `openosaka-import` | `mods` | `modpack`, `zip`, `image` | no `mod add|build|list` |
+| `openosaka-app` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
+| `openosaka-app` | `window` | `openosaka-render`, `openosaka-scene`, `openosaka-sim`, `winit`, `raw-window-handle`, `x11rb`, and the window, present, splash, hud, input, menu, cursor and shape modules | headless only: `play --headless`, `import`, `mod`, `debug mcp` without frame capture |
+| `openosaka-app` | `import` | `openosaka-import`, the `import` subcommand | no `import` |
+| `openosaka-app` | `mods` (needs `import`) | `openosaka-import/mods`, the `mod` subcommand | no `mod` |
+| `openosaka-app` | `reference` (needs `window`) | `openosaka-scene/reference`, the reference-capture tool | no reference tool |
+| `openosaka-app` | `wallpaper` | the `mode=wallpaper` plugin launcher | `mode=wallpaper` runs as an ordinary window |
+| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `image` (PNG), `openosaka-runtime/audit`, the `debug` subcommands (`debug mcp` in `src/mcp/`) | no `debug` subcommands; `frame_capture` also needs `window` and returns an error naming the feature without it |
+| `openosaka-app` | `report` | `zip`, `image`, `serde`, `serde_json`; the `report` subcommand and the crash report | no `report` subcommand |
+| `openosaka-runtime` | `audit` | the transition and dress audits as library entry points (`debug audit`) | no audits in the library |
+| `openosaka-app` | `modern-physics`, `modern-visuals`, `modern` | forward the `openosaka-runtime` features; `modern-visuals` also gates the window's frame interpolation (`present.rs`, `window.rs`) | as in `openosaka-runtime`; no interpolation |
+| `openosaka-wallpaper` | `audio`, `modern-physics`, `modern-visuals`, `modern` | forward the `openosaka-runtime` features | as in `openosaka-runtime` |
+
+A request for a module that the build left out prints
+`warning: <request> is unavailable: this build has no `<feature>` feature` on stderr (`compiled_out` in
+`crates/openosaka-app/src/main.rs`; `openosaka-runtime` words its own `audio=on` warning). The run continues without the module
+where it can (`audio=on`, `mode=wallpaper`). `import`, `mod`, `report`, the `debug` subcommands, the reference tool and a window run exit non-zero,
+because there is nothing else to run. The settings keys `smooth_transitions`, `smooth_lighting`, `secondary_physics` and
+`interpolation` (`openosaka_config::MODERN_KEYS`) are honored only with `modern-visuals` or
+`modern-physics`. Set to `on` without the feature, they are listed by `Settings::modern_on`, and
+`openosaka_runtime::warn_compiled_out` prints a warning that the key stays off. The app calls it after loading the
+settings. Unset keys stay silent. `autobuy`, `simulation_speed` and `pacing_mode` are runtime
+configuration, not features.
+
+## Mods and content layers
+
+`ContentStore` is layered: `content/base`, then the converted mod layers `mods/.built/<id>` listed in `mods/order.txt`.
+The `mods=` settings key sets the mods directory, which defaults to `mods` next to `content`. The runtime reads only
+converted layers, and only when `build.toml` matches the BLAKE3 hash of the mod's source. A missing, stale or invalid
+layer is left out with a warning; `openosaka mod build <id>` rebuilds it. Mods enter only through
+`openosaka mod add|build` (`openosaka-import::modpack`). Nobody edits `.built/` by hand, and the game never converts a mod.
+Names are looked up ASCII case-insensitively, and the base spelling is kept.
+
+A mod can pass `mod build` and still break the assembled world. `openosaka_runtime::with_world` then prints the error with
+the layer ids to stderr and retries once on `ContentStore::base_only` (`WorldInput::fallback` carries the message).
+A mod model may carry its own secondary-physics descriptor in `extras.openosaka.physics` (`openosaka_content::physics::PhysicsDef`):
+a cloth profile on a material that has `cloth`, a capsule, volume or body block on a node. `extras.openosaka` may be an object
+or a String of JSON (what Blender can author, at most 1 MiB, booleans as 1/0). `modpack::model_in` validates the blocks with
+the `openosaka-content` parsers and re-emits them; `decode_glb_model` assembles `ModelAsset::physics` (`None` falls back to the
+embedded `physics_base.json` entry of the same name, `Some` replaces it wholesale) and `validate_model` checks its counts and
+names. A mod's collider that names something its model lacks is skipped with a warning (`Physics::skipped`), never a failure.
+The end-to-end mod tests (mods installed on the imported base) are in `crates/openosaka-app/tests/mods_end_to_end.rs`.
+
+## Runtime threads and data flow
+
+```mermaid
+sequenceDiagram
+    participant P as pass thread (world/passes.rs run_passes)
+    participant S as Shared mailbox (world/shared.rs)
+    participant F as frontend presenter
+    participant G as GpuContext::draw
+    F->>S: set_present_due_us (the wallpaper; the window sets it to MAX while hidden)
+    P->>S: read present_due_us
+    P->>P: Autonomous::pass (always); prepare scene only near the due time
+    P->>S: publish Frame, wake(Wake::Pass)
+    S-->>F: wake
+    F->>S: take latest Frame (skip if unchanged)
+    F->>G: draw(&mut Presenter, assets, scene, overlay)
+```
+
+- `present_due_us` is `0` by default, which means "prepare every pass". The pass thread skips the scene preparation
+  for passes that are far from the next presentation and keeps the simulation running. `u64::MAX` means nothing will
+  be presented. The window sets it while it is hidden: `WindowEvent::Occluded` (X11, Windows, macOS) or, on Wayland,
+  where winit emits neither `Occluded` nor a minimized state, a redraw that went unanswered for
+  `REDRAW_UNANSWERED` (`simulate/present.rs`). The window asks for a frame callback with the commit itself
+  (`Presenter::set_pre_present`, run right before `SurfaceTexture::present`), at most every
+  `FRAME_CALLBACK_EVERY`, and only in modern pacing without a capture; a compositor that throttles a hidden window's
+  callbacks (niri: about one a second) then stops delivering `RedrawRequested`. The next `RedrawRequested` or
+  `Occluded(false)` sets it back to `0`; the simulation and its speed are never affected.
+
+## Session driver and MCP
+
+`openosaka_runtime::world::session::Session<'s>` is a scoped, headless driver of one world. It borrows the loaded content,
+so it cannot outlive it. `Session::with(content, config, |session| ...)` builds the world, runs the closure with the
+session, and ends the world when the closure returns. Its methods:
+
+- `step(ticks)`: advances the world by `ticks` ticks at the session speed (nothing while paused).
+- `command(command)`: applies a command now. It shows in `state()` at once; inputs reach the simulation at the next update.
+- `state()`: the world as it is now.
+- `drain_events()`: takes the events recorded since the last call.
+- `physics()`: the presentation physics summary (`world/physics.rs`): per-garment reach, pinned and loose points, the presented body's distance from the authoritative one, and the collider world's `SecondaryStats`. `WorldState::reach` derives from the same pieces.
+- `frame()`: the presented scene of the current state. With `modern-visuals` it chains `Frame::previous` (the frame handed out before, if it was 1 to `MAX_BLEND_TICKS` updates earlier), so `BlendPlan` and the cloth blend run headless when it is called once per tick.
+
+A session has no pass thread. Passes run inside `step`, so the caller controls time.
+
+`openosaka debug mcp` is an adapter over `Session`, not a second simulation. The MCP tool handlers (`crates/openosaka-app/src/mcp/server.rs`)
+send a `Request` over an `mpsc` channel to one dedicated thread named `openosaka-world` (`mcp/worker.rs`). That thread owns the
+session, builds each world with `Session::with`, and handles requests in order. `world_start` while a world runs replaces
+it: the running world ends, then the new one starts on the same thread. `frame_capture` renders the current state
+offscreen through `GpuContext::headless` on the same thread. The MCP server runs on a current-thread tokio runtime on
+the main thread. Only the protocol may reach stdout; diagnostics go to stderr.
+
+Replay (`crates/openosaka-app/src/debug/{bundle,replay}.rs`) reuses the same thread. A `Bundle` is a session folder or an `openosaka report` zip (`header.json`, `journal.jsonl`, `start.osaka`, `marks/`, `crash.json`). `world_start` with a `StartRequest::replay` builds the world from the header instead of the request: the settings map rebuilds the `Settings` (so `display.resolution`, `game.hirahira`, `display.camera`, `modern.*` and, for a window run only, `window.clip` reach the `SessionConfig`), the recorded seed and start time apply, and a recorded `start.osaka` is replayed from a temporary profile folder. `Request::ReplayTo(update)` then steps the session to each journal entry and feeds it back (`Command::Pointer`, `Command::Menu`) or compares it (the `Check` entries against `WorldState::rng` and `pose_digest`). The entries are ordered by update with the state check first, because the journal file writes the check of update `u + 1` before the input of update `u`. A world that was stepped past an entry refuses (`start the replay again`); a divergence is reported as `first_divergence`, never skipped. The tools are `openosaka debug replay` and MCP `world_replay`.
+
+## Invariants
+
+- Same seed, same build: the simulation is deterministic within one build.
+- Gameplay is preserved (economy, actions, shop, items, endings). Behavior tests cover it. Gameplay changes need an
+  maintainer approval first (see [AGENTS.md](AGENTS.md)).
+- No platform, windowing or GPU dependency in `openosaka-formats`, `openosaka-core`, `openosaka-content`, `openosaka-sim`, `openosaka-scene`.
+- The importer is reachable only from `openosaka-app`. The runtime reads only imported content (`<content>/base`) and freshly
+  built mod layers.
+- Table order in `openosaka-sim/src/registry/table.rs` is behavior.
+- MCP is an adapter over `Session`. It never runs a second simulation, and nothing but protocol goes to MCP stdout.
+- A compiled-out request prints a warning; it never fails silently.
+
+## Decision rationale
+
+- **Cargo features, not traits, for optional modules.** Audio, the window, the importer and MCP have heavy, platform-specific
+  dependencies; a feature removes them at compile time.
+- **`Session` is scoped.** `Session::with` borrows the content and ends the world when it returns. The scene is
+  single-threaded and not `Send`, so the MCP thread owns it. A scope makes it impossible to keep a session that outlives its content.
+- **The importer is isolated.** It is the only code that knows the original formats and the legacy save. Keeping it out of
+  the runtime crates means the game never converts data at run time, and a change to the importer cannot change what
+  the game reads.
+- **wgpu, Vulkan first, GL fallback.** `Backend::Auto` tries Vulkan, then GL (`openosaka-render/src/context.rs`).
+- **Wallpaper prepares near presentation.** A wallpaper is mostly idle. Scene preparation runs only near the next
+  presentation time, so the pass thread keeps the simulation going at low cost. While the user is idle
+  (`wallpaper_idle_pause`, `ext-idle-notify-v1`) the Linux wallpaper also drops its `GpuContext` and presenters and
+  rebuilds them on the next present (`Wall::release_gpu`), so an idle wallpaper holds no GPU memory.
+- **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag,
+  encoded bytes); `openosaka-render` decodes the levels it samples when it uploads, and again when a context is rebuilt.
+  A simulation that never draws (headless, MCP without a capture) decodes no pixels. The consequence: a KTX2 texture
+  that does not decode fails at the first draw, not at `SceneAssets::resolve`. The importer therefore decodes every
+  texture it writes (`import_game`), and `mod add|build` decodes every mod texture, so a content directory built by
+  this tree is already checked before any run.
+
+## Where to change X
+
+- **Settings key:** `crates/openosaka-config/src/lib.rs` (`Settings`, `Default`, `parse`, `describe`, the key table in the crate docs), `crates/openosaka-config/src/write.rs` if written back; help text in `crates/openosaka-app/src/main.rs` and `USAGE` in `crates/openosaka-wallpaper/src/common.rs`.
+- **Sim action or registry entry:** `crates/openosaka-sim/src/registry/table.rs` (entries), `registry/mod.rs`; action behavior in `crates/openosaka-sim/src/actor/actions.rs`; callbacks in `crates/openosaka-sim/src/callbacks/{actions,effects}.rs`.
+- **Action script (the commands a selected key queues):** `crates/openosaka-sim/src/action/table.rs` (`SCRIPTS`: one list of `Step`s per key); a new step kind goes in `Step` and `run` in `crates/openosaka-sim/src/action.rs`. The draw order of a script is the order of its steps, and `crates/openosaka-sim/tests/it/action_table.rs` digests the commands and RNG state of every key: a deliberate script change updates the recorded digest.
+- **Session command:** `crates/openosaka-runtime/src/world/session.rs` (`Command`, `command`).
+- **Session observation of physics and transitions:** `crates/openosaka-runtime/src/world/physics.rs` (`Physics`, `ClothPiece`, `BodyDeviation`; `Session::physics`), shown by MCP `world_state` in `view.rs`.
+- **What the actor shows at a pose boundary:** `crates/openosaka-runtime/src/world/transition.rs` (`Transition::present`, `Step`; `KoshiBasis`, `KoshiShift`, `PoseBoundary`), with the node math in `world/visual.rs`. `Autonomous::pass` only calls it. A real teleport (a door or teleporter action, `openosaka_sim::registry::Entry::teleports`) that relocates the body (the instance steps more than `RELOCATION_MIN`, or koshi pops out of the room) is a cut for every bone, prop and the instance (presented = authoritative at that update); every other boundary, the bed and the chair included, blends. `present` returns the presented instance and a `BodyEvent` (`openosaka_scene::secondary`): `Glide` while the layer carries the body from where it was to the authoritative pose (smoothing on, the update is no reset of the layer, and the presented instance or a presented bone differs from the authoritative one), `Authoritative` when the presented pose is the authoritative one bit for bit. The scene hands it to its cloth updates through `AuthoritativePose::body`; the dress decides its reset and its carry from the presented pose and this event alone (`DynamicCloth::update_with`), the scene keeps no second, authoritative pose. `transition_audit.rs` (tier 2, `--ignored`) measures it (pose, garment reach, body deviation) over natural play, the action builders' own queues (`natural-sequence`) and the forced pair matrix; the first two are gated strictly, the forced matrix only for `introduced` and `defect` rows (module docs).
+- **MCP tool:** `crates/openosaka-app/src/mcp/server.rs` (the `#[tool]` method), `params.rs` (its parameters), `worker.rs` (the `Request` variant and `handle`), `view.rs` (the JSON shape).
+- **Scene draw or shader family:** `ShaderFamily` in `crates/openosaka-scene/src/scene/prepared.rs`; shaders in `crates/openosaka-render/src/shaders/scene.wgsl`; pipelines in `crates/openosaka-render/src/pipelines.rs`; per-draw constants in `crates/openosaka-render/src/constants.rs`.
+- **Wallpaper scheduling:** pass side in `crates/openosaka-runtime/src/world/passes.rs` and `world/shared.rs`; Linux presenter in `crates/openosaka-wallpaper/src/linux/{mod,wall,idle}.rs`; pacer in `crates/openosaka-wallpaper/src/common.rs`; Windows in `crates/openosaka-wallpaper/src/windows/app.rs`.
+
+## Testing
+
+[AGENTS.md](AGENTS.md) defines the test tiers and the commands to run them. Tier 1 needs no local files. Tier 2 tests are
+`#[ignore]`d and need local data, given through environment variables:
+
+- `OPENOSAKA_CONTENT`: the imported content directory (`<content>/base`). Read by unit-test helpers in `openosaka-scene`, `openosaka-sim`, `openosaka-render`, `openosaka-runtime`, and by `openosaka-app`, `openosaka-audio` and `openosaka-content` tests.
+- `OPENOSAKA_ORIGINAL`: the original game directory, read-only. Used by `openosaka-import`'s tests and by tests that load `tsu_han.dat`.
+- `OPENOSAKA_RUNTIME`: the local fixture tree (source fixtures, frozen references). Read only; tests never regenerate it.
+- `OPENOSAKA_REVERSE`: reverse-engineering evidence (the `verification/<name>.json` receipts and captures). Read only by `openosaka-sim` tests (`tests/it/common.rs`, `ending_draws.rs`, `shopping.rs`, `sound_cues.rs`, `tv_overlay.rs`).
+
+Test locations: `crates/openosaka-runtime/tests/it/session.rs` and `session_debug.rs` (the `Session` driver), `visual_physics.rs` (dress, body and blend through the `Session`: tier 2, compared with the same run with the modern presentation off),
+`crates/openosaka-app/tests/mods_end_to_end.rs` (mods on the imported base), `content_cutover_parity.rs`, and `crates/openosaka-app/tests/mcp.rs` (MCP end to end). The two audits are library entry points (`openosaka_runtime::audit`, feature `audit`: option structs, `transition_audit` and `dress_audit` returning the report files and the failed gates) run by `openosaka debug audit transitions|dress` with one flag per knob; two `#[ignore]` tests of the runtime library run them with the default options, `--lib transition_audit -- --ignored` and `--lib dress_audit -- --ignored`: `crates/openosaka-runtime/src/world/transition_audit.rs` (the discontinuities of the presented pose at animation boundaries, writes `transition-audit.md` and `.json`) and `world/dress_audit.rs` (what the eye sees of the dress against the body capsules and the skinned body mesh, for `modern`, `modern-nosmooth` and `original`; writes `dress-audit.md` and `.json`). The audits need `modern-visuals` (the dress audit `modern-physics` too).
+
+The one tier-1 gameplay suite is `crates/openosaka-sim/tests/it/synthetic_world.rs`: it writes a synthetic content store (one
+clip per registry group, a two-transform OSAKA) to a temp directory and runs the real `Simulation` on it (seeded
+determinism, clock, debug setters, shop purchase, ending start). The `Session` world cannot be built that way: it loads 40
+models and 232 textures with source-specific node, geometry and texture names, so everything that needs a `Session`
+(command validation, MCP tools) is tier 2.
+
+Compiled-out requests are tier 1 and run only in the builds that leave the feature out: `openosaka-runtime/src/lib.rs`
+(`modern-physics`, `modern-visuals` keys) and `world/build.rs` (`audio=on`) as `--lib` unit tests, and
+`crates/openosaka-app/tests/compiled_out.rs` (`import`, `mods`, `debug`, `report`, `reference`, `window`, `wallpaper`) as one test
+per feature. CI's `features` job runs them with `cargo test -p openosaka-runtime --no-default-features --lib` and
+`cargo test -p openosaka-app --no-default-features --test compiled_out`; the default `cargo test --workspace` asserts the
+opposite (nothing reported) for the runtime keys.

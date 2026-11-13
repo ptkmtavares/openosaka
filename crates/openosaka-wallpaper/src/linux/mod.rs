@@ -1,0 +1,258 @@
+//! Wayland wlr-layer-shell wallpaper frontend (Niri target).
+//!
+//! One background layer surface per selected `wl_output`, each with its own `openosaka_render::Presenter`. Presenters
+//! share `openosaka_render::GpuContext`s (one wgpu instance, device and GPU copy of the scene resources): an output
+//! attaches to the first context whose adapter can present to it, and only creates another when none can. The pass thread
+//! (`modern_passes`) steps the simulation at its own rate and publishes into the 1-slot mailbox;
+//! this thread only presents. It presents on `wl_surface.frame` callbacks, at most `wallpaper_fps`
+//! times per second, and otherwise blocks in `poll(2)` on the Wayland socket plus a wake socket.
+mod handlers;
+mod idle;
+mod surface;
+mod sys;
+mod wall;
+
+use std::{
+    error::Error,
+    os::fd::AsRawFd,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use openosaka_config::{Backend, Fit};
+use openosaka_render::{
+    GpuContext, GpuProfile, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
+};
+use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, Shared, Wake, end_passes, modern_passes};
+use openosaka_scene::scene::SceneAssets;
+use smithay_client_toolkit::{
+    compositor::{CompositorHandler, CompositorState, Region},
+    delegate_compositor, delegate_layer, delegate_output, delegate_registry,
+    output::{OutputHandler, OutputState},
+    reexports::{
+        client::{
+            Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
+            globals::registry_queue_init,
+            protocol::{wl_output, wl_surface},
+        },
+        protocols::wp::{
+            fractional_scale::v1::client::{
+                wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+                wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+            },
+            viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
+        },
+    },
+    registry::{ProvidesRegistryState, RegistryState},
+    registry_handlers,
+    shell::{
+        WaylandSurface,
+        wlr_layer::{
+            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+        },
+    },
+};
+
+use crate::common::{Pacer, Run, Stats, output_selected};
+use surface::{Display, Surface};
+use wayland_backend::client::WaylandError;
+
+use wall::Wall;
+
+/// Upper bound on one wait: keeps the periodic stats line coming while nothing is presented.
+const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
+
+pub fn run(run: Run) -> Result<(), Box<dyn Error>> {
+    crate::common::check_mode(&run.settings)?;
+    let connection =
+        Connection::connect_to_env().map_err(|error| format!("cannot connect to a Wayland compositor: {error}"))?;
+    let (globals, mut queue) =
+        registry_queue_init::<Wall>(&connection).map_err(|error| format!("reading the Wayland registry: {error}"))?;
+    let qh = queue.handle();
+    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|error| {
+        format!("the compositor does not provide zwlr_layer_shell_v1 ({error}); wallpaper mode needs a layer-shell compositor and never falls back to a window")
+    })?;
+    let compositor =
+        CompositorState::bind(&globals, &qh).map_err(|error| format!("wl_compositor is not available: {error}"))?;
+    // Optional: without both, the integer output scale is used.
+    let fractional = globals.bind::<WpFractionalScaleManagerV1, _, _>(&qh, 1..=1, ()).ok();
+    let viewporter = globals.bind::<WpViewporter, _, _>(&qh, 1..=1, ()).ok();
+    let display = Display::new(&connection)?;
+    let wake = sys::Wake::new()?;
+    wake.stop_on_signals();
+    let pointer = CameraPointer::default();
+    let mut wall = Wall {
+        registry: RegistryState::new(&globals),
+        outputs: OutputState::new(&globals, &qh),
+        compositor,
+        layer_shell,
+        fractional,
+        viewporter,
+        display,
+        outs: Vec::new(),
+        contexts: Vec::new(),
+        filter: run.settings.wallpaper_output.clone().filter(|name| name != "all"),
+        interval: run.min_interval(),
+        backend: run.settings.backend,
+        fit: run.settings.fit,
+        sampling: TextureSampling { mipmaps: run.settings.mipmaps },
+        canvas: (0, 0),
+        stats: Stats::new(),
+        failure: None,
+        idle: false,
+        pending_due: None,
+        awaiting_frame: false,
+    };
+    // Outputs and their names arrive within two roundtrips; a filter that matches none is an error.
+    for _ in 0..2 {
+        queue.roundtrip(&mut wall).map_err(|error| format!("Wayland roundtrip: {error}"))?;
+    }
+    if wall.outs.is_empty() {
+        let names: Vec<String> = wall.outputs.outputs().filter_map(|output| wall.outputs.info(&output)?.name).collect();
+        return Err(format!(
+            "no output matches wallpaper_output={:?}; available outputs: {}",
+            wall.filter.as_deref().unwrap_or("all"),
+            names.join(", ")
+        )
+        .into());
+    }
+    println!(
+        "wallpaper: fractional scale {}, fps cap {}, output {}",
+        if wall.fractional.is_some() && wall.viewporter.is_some() {
+            "available"
+        } else {
+            "unavailable (integer scale)"
+        },
+        run.settings.wallpaper_fps,
+        wall.filter.as_deref().unwrap_or("all"),
+    );
+    if run.settings.wallpaper_idle_pause > 0 {
+        idle::bind(&globals, &qh, run.settings.wallpaper_idle_pause);
+    }
+    run.with_world(&pointer, |input| {
+        wall.canvas = input.viewport;
+        let shared = Shared::new(false);
+        shared.set_speed_milli(run.settings.speed_milli);
+        let first_frame = AtomicBool::new(false);
+        // The event loop skipped an output because its frame was unchanged: the next published frame wakes it.
+        let awaiting = AtomicBool::new(false);
+        let failure = Mutex::new(None::<String>);
+        let notify = |message: Wake| match message {
+            Wake::Pass => {
+                // Presents are driven by frame callbacks; only the first frame (renderer creation waits for a
+                // scene) and a frame an idle-skipped output waits for need a wake.
+                if !first_frame.swap(true, Ordering::Relaxed) || awaiting.swap(false, Ordering::Relaxed) {
+                    wake.notify();
+                }
+                !shared.stop.load(Ordering::Relaxed)
+            }
+            Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => true,
+            Wake::Failed(error) => {
+                *failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+                wake.notify();
+                false
+            }
+        };
+        let start = Instant::now();
+        let assets = input.assets;
+        thread::scope(|scope| {
+            let _unwind = FinishOnUnwind(&shared);
+            let pass = scope.spawn(|| modern_passes(input, &shared, &notify, start, None));
+            let result = event_loop(
+                &connection,
+                &mut queue,
+                &mut wall,
+                &wake,
+                &shared,
+                Link { failure: &failure, awaiting: &awaiting, start },
+                assets,
+            );
+            // A handled SIGINT/SIGTERM returns `Ok` from the loop: the pass thread saves on that normal end
+            // and its result, shutdown save included, comes back through the join. Errors skip the save.
+            end_passes(&shared, pass, result)
+        })
+    })
+}
+
+/// What the pass thread's notify closure shares with the event loop.
+struct Link<'a> {
+    failure: &'a Mutex<Option<String>>,
+    /// Set when an output was skipped for an unchanged frame: the next published frame wakes the loop.
+    awaiting: &'a AtomicBool,
+    /// Origin of the pass clock (`Shared::set_present_due_us` is relative to it).
+    start: Instant,
+}
+
+fn event_loop(
+    connection: &Connection,
+    queue: &mut EventQueue<Wall>,
+    wall: &mut Wall,
+    wake: &sys::Wake,
+    shared: &Shared<'_>,
+    link: Link<'_>,
+    assets: &SceneAssets,
+) -> Result<(), Box<dyn Error>> {
+    let Link { failure, awaiting, start } = link;
+    let qh = queue.handle();
+    let mut frame: Option<Frame<'_>> = None;
+    loop {
+        queue.dispatch_pending(wall)?;
+        if let Some(error) =
+            wall.failure.take().or_else(|| failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take())
+        {
+            return Err(error.into());
+        }
+        if let Some(us) = wall.pending_due.take() {
+            shared.set_present_due_us(us);
+        }
+        if sys::stopped() {
+            println!("stopping on signal");
+            return Ok(());
+        }
+        if let Some(newest) = shared.take() {
+            wall.stats.updates(newest.updates);
+            frame = Some(newest);
+        }
+        let deadline = match &frame {
+            Some(frame) => wall.service(&qh, assets, frame)?,
+            None => None,
+        };
+        shared.presented.store(wall.stats.presents(), Ordering::Relaxed);
+        awaiting.store(wall.awaiting_frame, Ordering::Relaxed);
+        // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there. An
+        // output that is due but already shows the newest frame asks for one now: after a stall longer than
+        // `STALE_PRESENT_US` (output covered) the old due would otherwise never prepare another frame.
+        if wall.interval.is_some() && !wall.idle {
+            let now = Instant::now();
+            let next = wall.outs.iter().filter_map(|out| out.pacer.due()).filter(|due| *due > now).min();
+            if let Some(due) = next.or(wall.awaiting_frame.then_some(now)) {
+                shared.set_present_due_us(due.saturating_duration_since(start).as_micros() as u64);
+            }
+        }
+        connection.flush()?;
+        // Another thread (the Vulkan WSI) may already have queued events for us.
+        let Some(guard) = queue.prepare_read() else { continue };
+        let now = Instant::now();
+        let timeout = deadline.map_or(STATS_EVERY, |at| at.saturating_duration_since(now).min(STATS_EVERY));
+        let ready = sys::wait([guard.connection_fd().as_raw_fd(), wake.fd()], Some(timeout));
+        if ready[0] {
+            match guard.read() {
+                Ok(_) => {}
+                Err(WaylandError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            drop(guard);
+        }
+        if ready[1] {
+            wake.drain();
+        }
+        if let Some(line) = wall.stats.line(Instant::now()) {
+            println!("{line}");
+        }
+    }
+}

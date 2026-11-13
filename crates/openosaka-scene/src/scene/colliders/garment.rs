@@ -1,0 +1,371 @@
+//! One garment against the collider world: what its stages can touch, found once per update ([`Garment::begin`]), and the
+//! projection of its loose points out of it ([`Garment::project`]).
+//!
+//! The garment owns this state, not the world: the candidate pairs, the contact settings of its [`Contact`], the pins it has found
+//! and its hold on the skin of the body mesh are the garment's, so garments of one size never share them and the world
+//! ([`ColliderWorld`]: the body shapes, the room volumes, the skin it is held outside of, the epoch refresh) knows nothing of how
+//! many garments there are. The world is only read by `begin` and counted into by `project`.
+use openosaka_content::physics::SkinHold;
+use openosaka_core::math::Vec3;
+
+use super::{
+    Bounds, Capsule, ColliderWorld, Contact, MAX_SHAPES, MAX_VOLUMES, NO_SHAPE, PAIRS_HINT, Points, ROUNDS, Shape,
+    bounds_of, contains, dot, exit, held_by_pins, length_of, settle, slide, slots, within,
+};
+use crate::{
+    scene::body_skin::GarmentSkin,
+    secondary::{add3, scale3, sub3},
+};
+
+/// What a garment's coming stages can touch, found once by [`Garment::begin`]: the shapes (at the start and the end of the
+/// update) and the pairs of a shape and a point within reach of it, and the room volumes near the garment with the points within
+/// reach of each. The stages then test only those pairs. Scratch of the garment: the first update allocates it, the next ones do
+/// not.
+pub(crate) struct Garment {
+    count: usize,
+    from: [Shape; MAX_SHAPES],
+    to: [Shape; MAX_SHAPES],
+    /// Per shape: where a point can touch it during the update.
+    window: [Bounds; MAX_SHAPES],
+    /// `(shape, point)`, in point order.
+    shapes: Vec<(u8, u16)>,
+    live: [usize; MAX_VOLUMES],
+    lives: usize,
+    /// `(slot in live, point)`.
+    volumes: Vec<(u8, u16)>,
+    /// Per point: the bits of the `live` slots whose volume is near it (a push is cut only by those).
+    near: Vec<u64>,
+    /// Deepest a body shape may push a point of this garment in one substep.
+    max_push: f32,
+    /// How much deeper the body may push a point it drags along, see [`Garment::drag`].
+    drive: f32,
+    /// Static friction of this garment's contacts ([`Contact`]).
+    stick: f32,
+    friction: f32,
+    /// The hold outside the skin of the body mesh, if this garment has one, and the lists of its points against that skin.
+    skin: Option<SkinHold>,
+    lists: GarmentSkin,
+    /// Per point: how much of the push out of the body it takes (1 where the list is short), see [`SkinHold::tightness`].
+    share: Vec<f32>,
+    /// Bit `slot` set: the body capsule `slot` holds a pinned point of this garment (the capsule inflated by its radius, at the
+    /// garment's first update). Found by the first `begin` of a garment that has the pins ([`Contact::pins`]) and kept: `None`
+    /// until then. The capsules among them that derive it (`BodyShape::pins`) are not this garment's colliders.
+    pinned: Option<u32>,
+    /// A round that moved a point by this much or less has settled it ([`Contact::settled`]).
+    settled: f32,
+    /// The points as the substep started, for the room pass of [`Garment::project`].
+    entered: Vec<Vec3>,
+}
+
+impl Garment {
+    /// A garment that has met no world yet.
+    pub(crate) fn new() -> Self {
+        Self {
+            count: 0,
+            from: [NO_SHAPE; MAX_SHAPES],
+            to: [NO_SHAPE; MAX_SHAPES],
+            window: [[[0.0; 3]; 2]; MAX_SHAPES],
+            shapes: Vec::new(),
+            live: [0; MAX_VOLUMES],
+            lives: 0,
+            volumes: Vec::new(),
+            near: Vec::new(),
+            max_push: f32::MAX,
+            drive: 0.0,
+            stick: 0.0,
+            friction: 0.0,
+            skin: None,
+            lists: GarmentSkin::default(),
+            share: Vec::new(),
+            pinned: None,
+            settled: 0.0,
+            entered: Vec::new(),
+        }
+    }
+
+    /// The capacity of a dress (a dress touches a few hundred pairs per update), reserved by the first `begin`.
+    fn reserve(&mut self) {
+        self.shapes.reserve(PAIRS_HINT);
+        self.volumes.reserve(PAIRS_HINT);
+        self.near.reserve(PAIRS_HINT);
+        self.share.reserve(PAIRS_HINT);
+        self.entered.reserve(PAIRS_HINT);
+    }
+
+    /// The body capsules that hold a pinned point of this garment, `None` before its first update (see the field `pinned`).
+    pub(crate) fn pinned(&self) -> Option<u32> {
+        self.pinned
+    }
+
+    /// The pairs of a shape and a point, and the room volumes, that the last [`begin`](Self::begin) found.
+    pub(crate) fn last_counts(&self) -> (u32, u32) {
+        let count = |len: usize| u32::try_from(len).unwrap_or(u32::MAX);
+        (count(self.shapes.len()), count(self.lives))
+    }
+
+    /// How much deeper than the push cap the body may push a point it drags along, in the stages of this garment after the last
+    /// [`begin`](Self::begin) (units; zero by default): a point the body carries with it travels that much more than a free one in
+    /// a substep, so it is let be pushed that much deeper. A point already deep at the start of the substep is not.
+    pub(crate) fn drag(&mut self, drive: f32) {
+        self.drive = drive;
+    }
+
+    /// Start of the stages of the garment in this update: finds what they can touch in `world`. `helpers` are the garment's own
+    /// shapes at the start and the end of the update (the dress's thigh and hip colliders); `points` are where the loose points
+    /// are now; `share` is per point how much of the push out of the body's skin it takes (1 where the list is short, and for
+    /// all of the hair: see `skin_shares` for the dress). Costs one pass over the points per shape and volume near them; the
+    /// stages then test only the pairs found.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the world joins the six facts the garment's candidates are found from"
+    )]
+    pub(crate) fn begin(
+        &mut self,
+        world: &ColliderWorld,
+        contact: Contact,
+        helpers: Option<(&[Shape], &[Shape])>,
+        points: &[Vec3],
+        radius: &[f32],
+        loose: &[bool],
+        share: &[f32],
+    ) {
+        if self.shapes.capacity() == 0 {
+            self.reserve();
+        }
+        let (push_reach, lengths) = (world.push_reach(), world.lengths);
+        self.shapes.clear();
+        self.volumes.clear();
+        self.near.clear();
+        self.near.resize(points.len(), 0);
+        (self.max_push, self.stick, self.friction) = (contact.max_push, contact.stick, contact.friction);
+        self.settled = contact.settled;
+        self.drive = 0.0;
+        self.count = 0;
+        self.lives = 0;
+        self.share.clear();
+        self.share.extend_from_slice(share);
+        self.skin = contact.skin;
+        if contact.pins && self.pinned.is_none() {
+            self.pinned = Some(held_by_pins(&world.current[..world.body.len()], points, loose));
+        }
+        let excluded = self.pinned.map_or(0, |held| held & world.derivable);
+        if let (Some(_), Some(skin)) = (contact.skin, world.skin.as_ref()) {
+            skin.prepare(&mut self.lists, points, loose);
+        }
+        let reach = (0..points.len()).filter(|&i| loose[i]).fold(0.0_f32, |reach, i| reach.max(radius[i]));
+        let own = world
+            .body
+            .iter()
+            .enumerate()
+            .filter(|&(slot, shape)| shape.counts(contact.meets) && excluded >> slot & 1 == 0)
+            .map(|(slot, _)| (world.previous[slot], world.current[slot]));
+        let theirs = helpers.into_iter().flat_map(|(from, to)| from.iter().copied().zip(to.iter().copied()));
+        for (from, to) in own.chain(theirs) {
+            if self.count == MAX_SHAPES {
+                break;
+            }
+            let slot = self.count;
+            self.from[slot] = from;
+            self.to[slot] = to;
+            self.count += 1;
+            let (a, b) = (from.bounds(reach + lengths.travel), to.bounds(reach + lengths.travel));
+            self.window[slot] = [
+                core::array::from_fn(|axis| a[0][axis].min(b[0][axis])),
+                core::array::from_fn(|axis| a[1][axis].max(b[1][axis])),
+            ];
+        }
+        // The box of the loose points: a shape or volume whose window misses it can pass no point, so its per-point tests
+        // are skipped (a NaN bound misses it, as it fails `within` for every point).
+        let area = bounds_of((0..points.len()).filter(|&i| loose[i]).map(|i| points[i]));
+        let overlaps =
+            |window: &Bounds| (0..3).all(|axis| window[0][axis] <= area[1][axis] && window[1][axis] >= area[0][axis]);
+        // The box test is cheap and loose (a thigh's box is mostly air): what passes it must also be near the shape at the
+        // start, the middle or the end of the update.
+        let mut boxed = 0_u64;
+        let mut swept = [[Capsule::of(&NO_SHAPE); 3]; MAX_SHAPES];
+        for (slot, capsules) in swept.iter_mut().enumerate().take(self.count) {
+            if overlaps(&self.window[slot]) {
+                boxed |= 1 << slot;
+                *capsules =
+                    [0.0, 0.5, 1.0].map(|alpha| Capsule::of(&Shape::at(&self.from[slot], &self.to[slot], alpha)));
+            }
+        }
+        // The pairs are pushed point by point, in ascending point order: `project` relies on it to take the pairs of the first
+        // points of the set as the front of the list.
+        if boxed != 0 {
+            for i in (0..points.len()).filter(|&i| loose[i]) {
+                for slot in slots(boxed).filter(|&slot| within(&self.window[slot], points[i])) {
+                    let near = swept[slot].iter().any(|capsule| {
+                        let away = sub3(points[i], capsule.nearest(points[i]));
+                        let limit = capsule.radius + radius[i] + lengths.travel;
+                        dot(away, away) <= limit * limit
+                    });
+                    if near {
+                        self.shapes.push((slot as u8, i as u16));
+                    }
+                }
+            }
+        }
+        for (index, volume) in world.volumes.iter().enumerate().filter(|(_, volume)| volume.active) {
+            if self.lives == MAX_VOLUMES {
+                break;
+            }
+            let margin = reach + lengths.travel.max(push_reach);
+            let window: Bounds = [volume.world[0].map(|v| v - margin), volume.world[1].map(|v| v + margin)];
+            let slot = self.lives;
+            self.live[slot] = index;
+            self.lives += 1;
+            if !overlaps(&window) {
+                continue;
+            }
+            for i in (0..points.len()).filter(|&i| loose[i] && within(&window, points[i])) {
+                self.volumes.push((slot as u8, i as u16));
+                self.near[i] |= 1 << slot;
+            }
+        }
+    }
+
+    /// Holds the loose points out of `world` at `alpha` of the way through the update (the body moves during it), for the
+    /// candidates of the last [`begin`](Self::begin). `points` are the points that call was given or the first ones of them (the
+    /// hair projects its guides after the guides and the segment middles it found the candidates of): the pairs are found in point
+    /// order, so those of the first points are the front of the list. Contacts are counted into the world's
+    /// [`SecondaryStats`](super::SecondaryStats).
+    pub(crate) fn project(&mut self, world: &mut ColliderWorld, set: Points<'_>, alpha: f32) {
+        let Points { points, previous, radius, .. } = set;
+        let lengths = world.lengths;
+        let shapes = &self.shapes[..self.shapes.partition_point(|&(_, point)| usize::from(point) < points.len())];
+        // Nothing within reach of any point: no pass below has anything to move or to count.
+        if shapes.is_empty() && self.volumes.is_empty() && self.skin.is_none() {
+            return;
+        }
+        let mut now = [Capsule::of(&NO_SHAPE); MAX_SHAPES];
+        for (slot, capsule) in now.iter_mut().enumerate().take(self.count) {
+            *capsule = Capsule::of(&Shape::at(&self.from[slot], &self.to[slot], alpha));
+        }
+        let (volumes, near, live) = (&world.volumes, &self.near, &self.live);
+        let allowed = |i: usize, from: Vec3, push: Vec3, r: f32| {
+            slots(near[i]).fold(push, |push, slot| slide(&volumes[live[slot]].world, r, from, push, &lengths))
+        };
+        let mut moved = 0;
+        let mut dropped = 0;
+        let mut intruded = 0;
+        // The room is judged by where the point stood at the start of the substep, which the body pass must not disturb.
+        let entered = &mut self.entered;
+        entered.clear();
+        entered.extend_from_slice(previous);
+        let mut cursor = 0;
+        while cursor < shapes.len() {
+            let i = usize::from(shapes[cursor].1);
+            let end = cursor + shapes[cursor..].iter().take_while(|pair| usize::from(pair.1) == i).count();
+            let r = radius[i];
+            let tightness =
+                self.skin.map_or(0.0, |hold| hold.tightness) * (1.0 - self.share.get(i).copied().unwrap_or(1.0));
+            // The shapes that hold the point add their pushes up (to at most the deepest one's), and the sum is applied once: one shape after the
+            // other would throw a point in the crease between two of them across both (a kick its links undo, and
+            // again). The sum is cut to what the room allows, and a few rounds follow it out of the shapes.
+            for _ in 0..ROUNDS {
+                let mut push = [0.0_f32; 3];
+                let mut deepest = 0.0_f32;
+                for &(slot, _) in &shapes[cursor..end] {
+                    let shape = &now[usize::from(slot)];
+                    let q = shape.nearest(points[i]);
+                    let away = sub3(points[i], q);
+                    let squared = dot(away, away);
+                    let limit = shape.radius + r - tightness;
+                    // The contact band: a point within the skin of the surface is held at the skin (resting contact).
+                    let band = limit + lengths.skin;
+                    if squared >= band * band {
+                        continue;
+                    }
+                    let distance = squared.sqrt();
+                    let depth = band - distance;
+                    // A push is the whole depth up to half the cap and fades to nothing at the cap: a hard cut would
+                    // flip a point sitting on it between being pushed and left every update.
+                    // A point the body drags along (not one it left deep before) is let be pushed `drive` deeper.
+                    let before = sub3(entered[i], shape.nearest(entered[i]));
+                    let held = band - dot(before, before).sqrt() > 0.5 * self.max_push;
+                    let cap = self.max_push + if held { 0.0 } else { self.drive };
+                    let travel = if depth <= 0.5 * cap { depth } else { (cap - depth).max(0.0) };
+                    if travel <= 0.0 {
+                        continue;
+                    }
+                    let normal = if distance > f32::EPSILON { scale3(away, 1.0 / distance) } else { [0.0, 1.0, 0.0] };
+                    push = add3(push, scale3(normal, travel));
+                    deepest = deepest.max(travel);
+                }
+                // Two shapes on the same side must not push twice as far as the deeper one needs.
+                let wanted = length_of(push);
+                if wanted <= 0.0 {
+                    break;
+                }
+                let push = if wanted > deepest { scale3(push, deepest / wanted) } else { push };
+                let wanted = wanted.min(deepest);
+                let slid = allowed(i, points[i], push, r);
+                let travelled = length_of(slid);
+                if slid != push {
+                    dropped += 1;
+                    if travelled <= 0.0 {
+                        break;
+                    }
+                }
+                let target = add3(points[i], slid);
+                if slots(self.near[i]).any(|slot| {
+                    let world = &volumes[self.live[slot]].world;
+                    contains(world, r - lengths.intruded_slack, target) && !contains(world, r, points[i])
+                }) {
+                    intruded += 1;
+                }
+                let normal = scale3(push, 1.0 / wanted);
+                points[i] = target;
+                settle(target, &mut previous[i], normal, travelled, self.stick, self.friction);
+                moved += 1;
+                if travelled <= self.settled {
+                    break;
+                }
+            }
+            cursor = end;
+        }
+        // The skinned body mesh, after the shapes: a point still inside the skin is brought out along the normal of its
+        // plane, unless the room cuts the push.
+        if let Some(hold) = self.skin {
+            for i in 0..points.len() {
+                let Some((normal, gap)) = self.lists.contact(i, points[i]) else { continue };
+                let depth = hold.offset + radius[i] - gap;
+                if depth > lengths.skin_push {
+                    continue;
+                }
+                let depth = depth * self.share.get(i).copied().unwrap_or(1.0);
+                if depth <= lengths.skin_deadband {
+                    continue;
+                }
+                let push = scale3(normal, depth);
+                let slid = allowed(i, points[i], push, radius[i]);
+                // The room wins: a push it cuts is dropped, not half done (a point caught between the skin and a surface
+                // would be shoved back and forth).
+                if slid != push {
+                    dropped += 1;
+                    continue;
+                }
+                points[i] = add3(points[i], slid);
+                settle(points[i], &mut previous[i], normal, depth, self.stick, self.friction);
+                moved += 1;
+            }
+        }
+        let count = points.len();
+        for &(slot, i) in self.volumes.iter().filter(|&&(_, i)| usize::from(i) < count) {
+            let i = usize::from(i);
+            let volume = &volumes[self.live[usize::from(slot)]];
+            let Some((axis, direction, distance)) =
+                exit(&volume.world, radius[i] + lengths.skin, points[i], entered[i], &lengths)
+            else {
+                continue;
+            };
+            let mut normal = [0.0; 3];
+            normal[axis] = direction;
+            points[i][axis] += direction * distance;
+            settle(points[i], &mut previous[i], normal, distance, self.stick, self.friction);
+            moved += 1;
+        }
+        world.count_contacts(moved, dropped, intruded);
+    }
+}

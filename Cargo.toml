@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+[workspace.dependencies]
+# Linux: every audio system cpal offers that does not stop the game from starting, tried in order by
+# `openosaka_audio::open_device` (PulseAudio, JACK, ALSA); the first that opens wins. PulseAudio is pure Rust and JACK
+# is loaded with dlopen at runtime. cpal's `pipewire` host is left out: it links libpipewire-0.3 at build time, so
+# the binary would not start on a system without it; PipeWire is still reached through pipewire-pulse/jack/alsa.
+cpal = { version = "=0.18.2", features = ["jack", "pulseaudio"] }
+openosaka-app = { path = "crates/openosaka-app" }
+openosaka-audio = { path = "crates/openosaka-audio" }
+openosaka-config = { path = "crates/openosaka-config" }
+openosaka-content = { path = "crates/openosaka-content" }
+openosaka-core = { path = "crates/openosaka-core" }
+openosaka-formats = { path = "crates/openosaka-formats" }
+openosaka-import = { path = "crates/openosaka-import", default-features = false }
+openosaka-render = { path = "crates/openosaka-render" }
+openosaka-runtime = { path = "crates/openosaka-runtime", default-features = false }
+openosaka-scene = { path = "crates/openosaka-scene", default-features = false }
+openosaka-sim = { path = "crates/openosaka-sim" }
+openosaka-wallpaper = { path = "crates/openosaka-wallpaper" }
+# Content importer (openosaka-import): GLB / KTX2 UASTC / Ogg Opus writers and their readers.
+basis-universal = "0.3"
+basisu = "0.1"
+blake3 = "1"
+gltf = { version = "1", default-features = false }
+gltf-json = { version = "1", features = ["names"] }
+ktx2 = "0.5"
+ogg = "0.9"
+# 0.4 builds a bundled libopus with cmake (absent); 0.3 links the system libopus through pkg-config.
+opus = "0.3"
+raw-window-handle = "0.6"
+rubato = "5"
+# WAV members are parsed by `openosaka-formats`; rodio only plays `SamplesBuffer`s, so no rodio decoder is enabled.
+rodio = { version = "=0.23.0", default-features = false, features = ["playback"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smithay-client-toolkit = { version = "=0.19.2", default-features = false }
+# Real libwayland proxies: wgpu/Vulkan needs the wl_display and wl_surface C pointers.
+wayland-backend = { version = "=0.3.17", features = ["client_system"] }
+toml = "1"
+wgpu = { version = "=29.0.3", default-features = false, features = ["gles", "parking_lot", "std", "vulkan", "wgsl"] }
+winit = "=0.30.13"
+zstd = "0.13"
+# Mod archives (openosaka-import): reading and, in tests, writing `.zip`; deflate + stored entries are all a mod needs. The
+# openosaka-app `report` feature writes (deflate) and `debug replay` reads the bug-report zip.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# PNG decoder (mod texture inputs in openosaka-import) and encoder (the MCP frame capture and the bug-mark screenshots in openosaka-app); no other formats.
+image = { version = "0.25", default-features = false, features = ["png"] }
+x11rb = { version = "0.13", default-features = false, features = ["shape"] }
+# openosaka-app `mcp` feature: the MCP debug server over stdio. tokio is only the runtime rmcp needs (one current-thread
+# runtime); the game itself stays synchronous. schemars derives the tool parameter schemas.
+rmcp = { version = "=3.8.0", default-features = false, features = ["server", "transport-io", "macros"] }
+schemars = { version = "1", features = ["derive"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
+# Command-line parsing of openosaka-app and openosaka-wallpaper.
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "color"] }
+# Shell completion scripts (`openosaka completions SHELL`).
+clap_complete = "4"
+
+[workspace.lints.clippy]
+perf = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+allow_attributes_without_reason = "deny"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "deny"
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+# The asset-backed tests run thousands of simulation updates; unoptimized they dominate `cargo test`.
+[profile.test]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+# Remove debug symbols (reduces size by 50–70%)
+strip = "symbols"
+# Link-time optimization removes dead code across crates
+lto = "fat"
+# Disable stack unwinding to save space
+panic = "abort"
+# Maximize optimization at the cost of a longer build
+codegen-units = 1

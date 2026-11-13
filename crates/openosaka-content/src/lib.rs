@@ -1,0 +1,35 @@
+//! Imported game content: decoded models, animations, textures, sounds, and the store that loads them.
+
+/// Scalar animation tracks and clip groups decoded from GLB animation data.
+pub mod anim;
+pub mod contract;
+pub mod cue;
+/// Error type shared by content loading.
+pub mod error;
+mod layers;
+/// Decoded model assets: nodes, transforms, materials, geometry, and meshes.
+pub mod model;
+pub mod patch;
+/// The facts the modern secondary physics reads about a model: body capsules, room volumes, hair, garment profiles.
+pub mod physics;
+/// Decoded sound members and the audio error type.
+pub mod sound;
+/// Content store that resolves logical names to files under the content root and decodes them.
+pub mod store;
+/// Decoded texture images and their mip chains.
+pub mod texture;
+/// UI clip masks and cursor images decoded from content.
+pub mod ui;
+
+pub use anim::{ClipGroup, CurveSegment, ScalarTrack, TargetKind};
+pub use cue::{CUES, MUSIC_MEMBER, cue_member};
+pub use error::{ContentError, Result};
+pub use layers::{BuildRecord, ModInfo, SourceHash, hash_file, is_valid_mod_id};
+pub use model::{
+    ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
+    SubmeshDef, TextureRecord, TransformNode,
+};
+pub use sound::{AudioError, DecodedSound, Member};
+pub use store::ContentStore;
+pub use texture::{DecodedTexture, TextureImage, TextureLevels};
+pub use ui::{ClipMask, CursorImage};

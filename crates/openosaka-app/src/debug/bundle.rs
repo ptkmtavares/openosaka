@@ -1,0 +1,202 @@
+//! A recorded session read into memory: what `debug replay` and the `world_replay` tool replay.
+//!
+//! A bundle is either a session folder (`<state>/sessions/<id>/`) or the zip `openosaka report` made of one (the same
+//! files at the zip's root, plus `settings.toml` and `doctor.json`). See `openosaka_runtime::journal` for the files.
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+use openosaka_config::{Settings, keys};
+use openosaka_runtime::journal::{
+    self, CRASH_FILE, Entry, EntryKind, HEADER_FILE, Header, JOURNAL_FILE, JOURNAL_FORMAT, START_IMAGE_FILE, UNSET,
+};
+use serde_json::Value;
+use zip::{ZipArchive, result::ZipError};
+
+/// The most bytes one file of a bundle may have; a zip is untrusted input, so a bigger member is refused instead of
+/// being read into memory.
+const MAX_MEMBER_BYTES: u64 = 1 << 30;
+
+/// One in-game bug mark (`controls.report_key`).
+pub(super) struct Mark {
+    /// 1-based number of the mark in its session.
+    pub index: u32,
+    /// The update the marked frame was at.
+    pub update: u64,
+    /// The screenshot the player's window took; `None` when the build had no `report` feature or the file is missing.
+    pub screenshot: Option<Vec<u8>>,
+}
+
+/// A recorded session.
+pub(super) struct Bundle {
+    /// The session id (`<unix>-<pid>`) or the zip's name without extension.
+    pub name: String,
+    pub header: Header,
+    /// The journal's entries in the order a replay feeds them: by update, and at one update the state check before
+    /// the inputs (the check is taken after the update that ends at `u`; the inputs are for the update that starts at
+    /// `u`). The journal file itself has the check of update `u + 1` before the input of update `u`.
+    pub entries: Vec<Entry>,
+    /// The native save the world started from; `None` for a fresh start.
+    pub start_image: Option<Vec<u8>>,
+    pub marks: Vec<Mark>,
+    /// `crash.json`, when the session ended with a panic.
+    pub crash: Option<Value>,
+}
+
+/// Where the files of a bundle are read from.
+enum Source {
+    Dir(PathBuf),
+    Zip(ZipArchive<File>),
+}
+
+impl Source {
+    /// The file `name` (a `/`-separated path inside the bundle); `None` when it is not there.
+    fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        match self {
+            Self::Dir(dir) => {
+                let path = dir.join(name);
+                match File::open(&path) {
+                    Ok(file) => read_limited(file, &path.display().to_string()).map(Some),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Err(error) => Err(format!("{}: {error}", path.display())),
+                }
+            }
+            Self::Zip(archive) => match archive.by_name(name) {
+                Ok(file) => read_limited(file, name).map(Some),
+                Err(ZipError::FileNotFound) => Ok(None),
+                Err(error) => Err(format!("{name}: {error}")),
+            },
+        }
+    }
+
+    fn require(&mut self, name: &str) -> Result<Vec<u8>, String> {
+        self.read(name)?.ok_or_else(|| format!("no {name} in the session"))
+    }
+}
+
+/// All of `reader`, up to [`MAX_MEMBER_BYTES`].
+fn read_limited(reader: impl Read, what: &str) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader.take(MAX_MEMBER_BYTES + 1).read_to_end(&mut bytes).map_err(|error| format!("{what}: {error}"))?;
+    if bytes.len() as u64 > MAX_MEMBER_BYTES {
+        return Err(format!("{what}: larger than {MAX_MEMBER_BYTES} bytes"));
+    }
+    Ok(bytes)
+}
+
+impl Bundle {
+    /// Reads the session folder or report zip at `path`. A journal of another format is refused.
+    pub(super) fn open(path: &Path) -> Result<Self, String> {
+        let mut source =
+            if path.is_dir() {
+                Source::Dir(path.to_path_buf())
+            } else {
+                let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+                Source::Zip(ZipArchive::new(file).map_err(|error| {
+                    format!("{}: neither a session folder nor a report zip ({error})", path.display())
+                })?)
+            };
+        let name = path
+            .file_stem()
+            .or_else(|| path.file_name())
+            .map_or_else(|| "session".to_owned(), |name| name.to_string_lossy().into_owned());
+
+        let header_bytes = source.require(HEADER_FILE)?;
+        check_format(&header_bytes)?;
+        let header = journal::parse_header(&header_bytes)?;
+        let text =
+            String::from_utf8(source.require(JOURNAL_FILE)?).map_err(|_| format!("{JOURNAL_FILE}: not valid UTF-8"))?;
+        let mut entries = journal::parse_entries(&text)?;
+        // Stable: the entries of one update keep their file order, the state check first.
+        entries.sort_by_key(|entry| (entry.u, !matches!(entry.kind, EntryKind::Check { .. })));
+
+        let start_image = match &header.profile.start_image {
+            Some(file) => Some(source.require(file).map_err(|error| format!("{error} (header.profile.start_image)"))?),
+            None => source.read(START_IMAGE_FILE)?,
+        };
+        let mut marks = Vec::new();
+        for entry in &entries {
+            if let EntryKind::Mark { index, screenshot } = &entry.kind {
+                let screenshot = match screenshot {
+                    Some(file) => source.read(file)?,
+                    None => None,
+                };
+                marks.push(Mark { index: *index, update: entry.u, screenshot });
+            }
+        }
+        let crash = match source.read(CRASH_FILE)? {
+            Some(bytes) => Some(serde_json::from_slice(&bytes).map_err(|error| format!("{CRASH_FILE}: {error}"))?),
+            None => None,
+        };
+        Ok(Self { name, header, entries, start_image, marks, crash })
+    }
+
+    /// The update of the last journal entry: where a replay without a target ends.
+    pub(super) fn end_update(&self) -> u64 {
+        self.entries.last().map_or(0, |entry| entry.u)
+    }
+
+    /// How the recorded session ended: its `End` entry, if it wrote one (a crash or a kill does not).
+    pub(super) fn end(&self) -> Option<&Entry> {
+        self.entries.iter().rev().find(|entry| matches!(entry.kind, EntryKind::End { .. }))
+    }
+
+    /// The settings the session ran with, rebuilt from the header's registry map. A key this build does not know (the
+    /// session came from a newer build) and the `paths.*` keys (they name the recorder's files) are skipped.
+    pub(super) fn settings(&self) -> Result<Settings, String> {
+        let mut settings = Settings::default();
+        for (name, literal) in &self.header.settings {
+            let Some(key) = keys::key(name) else { continue };
+            if literal == UNSET || key.section() == "paths" {
+                continue;
+            }
+            let value = literal_value(literal).map_err(|error| format!("header setting `{name}`: {error}"))?;
+            key.apply(&mut settings, &value, Path::new("")).map_err(|error| format!("header setting: {error}"))?;
+        }
+        Ok(settings)
+    }
+}
+
+/// The header is refused when its `format` is not [`JOURNAL_FORMAT`]; this runs before the header is deserialized, so
+/// a newer format with other fields still gets this message.
+fn check_format(header: &[u8]) -> Result<(), String> {
+    let value: Value = serde_json::from_slice(header).map_err(|error| format!("{HEADER_FILE}: {error}"))?;
+    match value.get("format").and_then(Value::as_u64) {
+        Some(format) if format == u64::from(JOURNAL_FORMAT) => Ok(()),
+        Some(format) => {
+            Err(format!("journal format {format} is not supported by this build (expects {JOURNAL_FORMAT})"))
+        }
+        None => Err(format!("{HEADER_FILE}: no `format`; expected journal format {JOURNAL_FORMAT}")),
+    }
+}
+
+/// A TOML literal (`"vulkan"`, `true`, `[1.0, 2.0]`) as a value.
+fn literal_value(literal: &str) -> Result<toml::Value, String> {
+    let mut table: toml::Table = format!("value = {literal}").parse().map_err(|error| format!("{literal}: {error}"))?;
+    table.remove("value").ok_or_else(|| format!("{literal}: not a value"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_format, literal_value};
+
+    #[test]
+    fn another_journal_format_is_refused_with_the_format() {
+        assert_eq!(
+            check_format(br#"{"format": 2, "anything": 1}"#).unwrap_err(),
+            "journal format 2 is not supported by this build (expects 1)"
+        );
+        assert!(check_format(br#"{"format": 1}"#).is_ok());
+        assert!(check_format(b"{}").unwrap_err().contains("no `format`"));
+    }
+
+    #[test]
+    fn header_literals_read_back_as_toml_values() {
+        assert_eq!(literal_value("\"vulkan\"").unwrap().as_str(), Some("vulkan"));
+        assert_eq!(literal_value("true").unwrap().as_bool(), Some(true));
+        assert_eq!(literal_value("[1.0, 2.0]").unwrap().as_array().map(Vec::len), Some(2));
+        assert!(literal_value("nonsense here").is_err());
+    }
+}
