@@ -277,12 +277,18 @@ fn upload_texture_writes_the_whole_chain_only_when_mipmaps_are_enabled() {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(descriptor);
-    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        compatible_surface: None,
-        power_preference: wgpu::PowerPreference::LowPower,
-        force_fallback_adapter: false,
-    }))
-    .unwrap();
+    // Like `GpuContext::headless`: the hardware adapter, else the software one (lavapipe on a hosted runner).
+    let adapter = [false, true]
+        .into_iter()
+        .find_map(|software| {
+            block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: None,
+                power_preference: wgpu::PowerPreference::LowPower,
+                force_fallback_adapter: software,
+            }))
+            .ok()
+        })
+        .expect("a Vulkan adapter, hardware or software");
     let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
     let limits = device.limits();
     let texture = openosaka_content::DecodedTexture {
