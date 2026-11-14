@@ -1,6 +1,6 @@
 use super::catalog;
+use crate::original::decode_pack;
 use openosaka_core::CoreError;
-use openosaka_formats::decode_pack;
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};

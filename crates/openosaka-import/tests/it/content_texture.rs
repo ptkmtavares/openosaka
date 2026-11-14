@@ -1,8 +1,8 @@
 use crate::common::base_content;
 use openosaka_content::ContentStore;
-use openosaka_formats::parse_clipper;
-use openosaka_formats::pe_resource::{cursor, startup_bitmap};
-use openosaka_formats::tga::{TexturePixels, decode_tga};
+use openosaka_import::original::parse_clipper;
+use openosaka_import::original::pe_resource::{cursor, startup_bitmap};
+use openosaka_import::original::tga::{TexturePixels, decode_tga};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_testkit::original;

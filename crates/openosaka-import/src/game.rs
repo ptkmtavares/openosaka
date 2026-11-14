@@ -1,5 +1,8 @@
 //! Whole-game import: reads every pack the catalog names, converts it and publishes `<content>/base` atomically.
 
+use crate::original::hga::parse_hga;
+use crate::original::hgm::{Hgm, parse_hgm_with_texture_imports};
+use crate::original::tga::decode_tga;
 use crate::source::catalog::PACKS;
 use crate::source::sound_catalog::{SOUND00, SOUND01};
 use crate::source::{DecodedPack, SourcePacks};
@@ -9,9 +12,6 @@ use crate::{
 };
 use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_core::fs::replace_dir;
-use openosaka_formats::hga::parse_hga;
-use openosaka_formats::hgm::{Hgm, parse_hgm_with_texture_imports};
-use openosaka_formats::tga::decode_tga;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
@@ -58,7 +58,7 @@ const PAR_THREADS: usize = 6;
 const TGA_PIXEL_DEPTH_AT: usize = 16;
 /// Pixel depth of a TGA with an alpha channel (32 bits: BGRA).
 const TGA_ALPHA_DEPTH: u8 = 32;
-/// Floats per transform record: the nine scalars read into `Transform::scalars` by `openosaka-formats`.
+/// Floats per transform record: the nine scalars read into `Transform::scalars` by `original::hgm`.
 const TRANSFORM_SCALARS: usize = 9;
 /// Runs `f` over `items` on up to 6 threads; results come back in input order, so output is deterministic.
 fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
@@ -247,7 +247,7 @@ fn build(game: &Path, out: &Path) -> Result<ContentManifest> {
     }
     fail_duplicates("animation group", seen)?;
     let rest = |name: &str| owners.get(name).copied();
-    let groups: Vec<(&openosaka_formats::hga::Hga<'_>, &str)> =
+    let groups: Vec<(&crate::original::hga::Hga<'_>, &str)> =
         hgas.iter().flat_map(|h| h.groups.iter().map(move |g| (h, g.name))).collect();
     let glbs = par_map(&groups, |(hga, group)| group_to_glb(hga, group, &rest));
     for ((_, group), glb) in groups.iter().zip(glbs) {

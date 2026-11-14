@@ -2,9 +2,9 @@ use std::fs::File;
 
 use openosaka_content::native_save::parse_native_save;
 use openosaka_content::save::ItemKey;
-use openosaka_formats::save::parse_save;
 use openosaka_import::ImportError;
 use openosaka_import::legacy_save::{MAX_BYTES, read_bounded, to_native_image, to_native_image_with_dropped};
+use openosaka_import::original::save::parse_save;
 use openosaka_testkit::{Scratch, original};
 
 /// The original game's `tsu_han.dat` (read only).

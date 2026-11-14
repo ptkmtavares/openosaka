@@ -3,8 +3,8 @@
 //! `translation`/`rotation`/`scale` channels are an error-bounded *preview* for Blender and other tools.
 use std::collections::{BTreeMap, HashMap};
 
+use crate::original::hga::{Hga, HgaControl, HgaCurve};
 use openosaka_core::curve::CachedCurve;
-use openosaka_formats::hga::{Hga, HgaControl, HgaCurve};
 use serde_json::{Value, json};
 
 use crate::model::{Bin, FLOAT, GLB_CHUNK_ALIGN, glb, num, rotation};

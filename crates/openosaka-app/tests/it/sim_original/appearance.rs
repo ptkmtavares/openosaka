@@ -2,7 +2,7 @@
 //! driven by the original game's save (`OPENOSAKA_ORIGINAL`).
 
 use super::common::{legacy_save, osaka, store};
-use openosaka_formats::save::parse_save;
+use openosaka_import::original::save::parse_save;
 use openosaka_sim::action::Command;
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;

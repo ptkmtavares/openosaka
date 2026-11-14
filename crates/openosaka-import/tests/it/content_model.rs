@@ -3,7 +3,7 @@ use openosaka_content::model::{NodeReference, PrimitiveMode, ShaderKind, decode_
 use openosaka_content::vertex_layout;
 use openosaka_content::{ContentError, ContentStore};
 use openosaka_core::math::{bind_matrix, local_matrix, multiply};
-use openosaka_formats::hgm::{GeometryData, Hgm, NodeReference as HgmNodeRef, parse_hgm_with_texture_imports};
+use openosaka_import::original::hgm::{GeometryData, Hgm, NodeReference as HgmNodeRef, parse_hgm_with_texture_imports};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_testkit::original;

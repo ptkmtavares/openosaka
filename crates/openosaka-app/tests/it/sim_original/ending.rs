@@ -4,7 +4,7 @@
 
 use super::common::{legacy_save, osaka, store};
 use openosaka_content::save::{ItemKey, SavedItem};
-use openosaka_formats::save::{SaveFile, parse_save};
+use openosaka_import::original::save::{SaveFile, parse_save};
 use openosaka_sim::{
     ending::{EndingScene, Phase},
     scheduler::INTERVAL_MS,

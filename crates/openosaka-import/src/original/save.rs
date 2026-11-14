@@ -2,7 +2,7 @@
 //! Loader `0045a1e0`, dispatch `004597b0`, callback `0040d410`, actor `004450d0`,
 //! map `00422990`, compact strings `004c9267`/`004c92be`.
 //! Field semantics beyond the item map remain UNKNOWN and are preserved as raw words.
-use crate::{ErrorKind, FormatError, Reader};
+use super::{ErrorKind, FormatError, Reader};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 
 #[derive(Debug, PartialEq, Eq)]

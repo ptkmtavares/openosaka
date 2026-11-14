@@ -12,11 +12,11 @@
 //! is the single-channel mask, taken from the luminance of the image.
 
 use super::reject;
+use crate::original::tga::TexturePixels;
 use crate::texture::{encode_lossless_r8_no_mips, encode_lossless_rgba_no_mips, encode_texture};
 use crate::{ImportError, Result};
 use openosaka_content::texture::{MAX_DECODED_BYTES, decode_ktx2_rgba};
 use openosaka_content::ui::decode_clip_mask;
-use openosaka_formats::tga::TexturePixels;
 use std::io::Cursor;
 use std::path::Path;
 

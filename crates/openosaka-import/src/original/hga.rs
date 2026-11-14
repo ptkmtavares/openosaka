@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use crate::{ErrorKind, FormatError, Reader};
+use super::{ErrorKind, FormatError, Reader};
 
 #[derive(Debug)]
 /// Parsed HGA animation member: curves, controls and groups borrowed from the source bytes.

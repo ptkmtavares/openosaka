@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use openosaka_content::{VertexLayout, vertex_layout};
 use openosaka_core::math::{bind_matrix, local_matrix, multiply};
-use openosaka_formats::hgm::{GeometryData, Hgm, NodeReference, parse_hgm_with_texture_imports};
+use openosaka_import::original::hgm::{GeometryData, Hgm, NodeReference, parse_hgm_with_texture_imports};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::{ImportError, model_to_glb};
@@ -272,7 +272,7 @@ fn rest_globals(hgm: &Hgm<'_>) -> Vec<[f32; 16]> {
     globals
 }
 
-fn skin_layout(geometry: &openosaka_formats::hgm::Geometry<'_>) -> VertexLayout {
+fn skin_layout(geometry: &openosaka_import::original::hgm::Geometry<'_>) -> VertexLayout {
     vertex_layout(geometry.mask, geometry.stride.unwrap()).expect("qualified layout")
 }
 

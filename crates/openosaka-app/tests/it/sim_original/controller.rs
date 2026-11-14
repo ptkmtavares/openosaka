@@ -1,5 +1,5 @@
 use openosaka_content::save::ItemKey;
-use openosaka_formats::save::parse_save;
+use openosaka_import::original::save::parse_save;
 use openosaka_sim::action::Command;
 use openosaka_sim::actor::ActorState;
 use openosaka_sim::controller::Controller;

@@ -1,7 +1,8 @@
 //! One-time importer converting the original game's packs into open formats (GLB, KTX2, Ogg Opus). The only crate
 //! that reads the original game (`source`: pack catalogs, `SourcePacks`, sound packs).
-//! Depends only on `openosaka-formats`, `openosaka-core`, `openosaka-content` and, for the legacy save conversion, `openosaka-sim`
-//! (the item registry); never on render, runtime, scene or any GPU/window code.
+//! Depends only on `openosaka-core`, `openosaka-content` and, for the legacy save conversion, `openosaka-sim` (the item
+//! registry); never on render, runtime, scene or any GPU/window code. The parsers of the original formats are its own
+//! (`original`).
 //!
 //!
 //! Media dependency decisions (validated by `tests/it/spike.rs`):
@@ -24,6 +25,8 @@ mod manifest;
 mod model;
 #[cfg(feature = "mods")]
 pub mod modpack;
+/// Checked parsers for the original game's file formats (HGM, HGA, TGA, packs, PE resources, the legacy save).
+pub mod original;
 mod sound;
 pub mod source;
 mod texture;

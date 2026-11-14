@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 
 use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_content::{ContentStore, ModelAsset};
-use openosaka_formats::save::{SaveFile, parse_save};
+use openosaka_import::original::save::{SaveFile, parse_save};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};
 use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
 use openosaka_sim::registry::{self, ENTRIES, Kind};

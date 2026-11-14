@@ -7,9 +7,9 @@
 //! in a KTX2 container written here.
 
 use crate::model::U32_BYTES;
+use crate::original::tga::TexturePixels;
 use crate::{ImportError, Result};
 use basis_universal::{BasisTextureFormat, ColorSpace, Compressor, CompressorParams, encoder_init};
-use openosaka_formats::tga::TexturePixels;
 use std::borrow::Cow;
 
 const VK_FORMAT_UNDEFINED: u32 = 0;

@@ -1,7 +1,7 @@
 //! Selected true-color TGA data decoded to canonical top-left RGBA8.
 //! Pixel normalization was checked independently against the original's decoder.
 
-use crate::{ErrorKind, FormatError, Reader};
+use super::{ErrorKind, FormatError, Reader};
 
 // CONFIRMED corpus ceiling: all 252 source images are at most 512×512 pixels.
 // This decoder intentionally supports that corpus, not arbitrary-sized TGA.

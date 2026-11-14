@@ -7,9 +7,3 @@ publish.workspace = true
 
 [lints]
 workspace = true
-
-[dependencies]
-openosaka-content.workspace = true
-
-[dev-dependencies]
-openosaka-testkit.workspace = true

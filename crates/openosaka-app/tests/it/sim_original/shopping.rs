@@ -1,7 +1,7 @@
 //! Item element gates of the simulation, checked against the original save and scene table.
 
 use super::common::{legacy_save, osaka, store};
-use openosaka_formats::save::parse_save;
+use openosaka_import::original::save::parse_save;
 use openosaka_sim::{
     items,
     scheduler::INTERVAL_MS,

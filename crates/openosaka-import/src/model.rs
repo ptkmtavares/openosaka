@@ -2,9 +2,9 @@
 //! skin per model, explicit 4-lane skin weights, `extras.openosaka` carrying the engine-only facts.
 use std::collections::{BTreeMap, btree_map::Entry};
 
+use crate::original::hgm::{GeometryData, Hgm, Material, NodeReference};
 use openosaka_content::{VertexLayout, vertex_layout};
 use openosaka_core::math::bind_matrix;
-use openosaka_formats::hgm::{GeometryData, Hgm, Material, NodeReference};
 use serde_json::{Map, Number, Value, json};
 
 use crate::vertex::{SkinLanes, field, skin_lanes};

@@ -13,8 +13,8 @@ pub use wav::parse_member;
 
 use std::collections::HashMap;
 
+use crate::original::hga::{Hga, HgaCurve};
 use openosaka_core::curve::CachedCurve;
-use openosaka_formats::hga::{Hga, HgaCurve};
 
 /// The precomputed curve of an HGA scalar curve: its `(duration, delta, base)` segments in source order.
 pub fn cached_curve<'a>(curve: &HgaCurve<'a>) -> Result<CachedCurve<'a>, SourceError> {

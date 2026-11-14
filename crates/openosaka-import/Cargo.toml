@@ -14,7 +14,6 @@ mods = ["dep:zip", "dep:png"]
 # Mod builds validate and merge against the runtime's loaders and contract (`openosaka-content` only dev-depends back on this crate).
 openosaka-content.workspace = true
 openosaka-core.workspace = true
-openosaka-formats.workspace = true
 openosaka-sim.workspace = true
 basis-universal.workspace = true
 basisu.workspace = true

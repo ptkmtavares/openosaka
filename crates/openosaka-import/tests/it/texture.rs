@@ -1,4 +1,4 @@
-use openosaka_formats::tga::{TexturePixels, decode_tga};
+use openosaka_import::original::tga::{TexturePixels, decode_tga};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::{encode_lossless_r8, encode_lossless_rgba, encode_texture};

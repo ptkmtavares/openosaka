@@ -1,5 +1,5 @@
-use openosaka_formats::hgm::{GeometryData, NodeReference, parse_hgm_with_texture_imports};
-use openosaka_formats::{ErrorKind, FormatError, parse_hgm};
+use openosaka_import::original::hgm::{GeometryData, NodeReference, parse_hgm_with_texture_imports};
+use openosaka_import::original::{ErrorKind, FormatError, parse_hgm};
 
 fn word(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());

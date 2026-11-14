@@ -26,7 +26,6 @@ exist only when the named Cargo feature is on; see [Cargo features](#cargo-featu
 ```mermaid
 graph TD
     core[openosaka-core]
-    formats[openosaka-formats] --> content
     content[openosaka-content]
     config[openosaka-config]
     scene[openosaka-scene] --> content
@@ -44,8 +43,7 @@ graph TD
     runtime --> sim
     runtime --> config
     runtime -.->|audio| audio
-    import[openosaka-import] --> formats
-    import --> content
+    import[openosaka-import] --> content
     import --> core
     import --> sim
     app[openosaka-app] --> runtime
@@ -70,25 +68,23 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 - Only `openosaka-app` depends on `openosaka-import`. Nothing else reaches importer code.
 - `openosaka-content`, `openosaka-scene`, `openosaka-sim`, `openosaka-audio`, `openosaka-render` and `openosaka-wallpaper` do not depend on
   `openosaka-import`.
-- `openosaka-formats` is reached only through `openosaka-import` (original formats and the legacy `tsu_han.dat` reader). The native
-  profile codec (`openosaka_content::native_save`) is what the runtime links. The runtime never reads the legacy save:
-  `openosaka import` converts it with `openosaka_import::legacy_save::to_native_image` and installs the image with
-  `openosaka_runtime::install_profile_image`.
+- The parsers of the original formats (`openosaka_import::original`) are the importer's: the game links only the native profile
+  codec (`openosaka_content::native_save`). The runtime never reads the legacy save: `openosaka import` converts it with
+  `openosaka_import::legacy_save::to_native_image` and installs the image with `openosaka_runtime::install_profile_image`.
 
 | Crate | Owns | Must not depend on |
 |---|---|---|
 | `openosaka-core` | `math` (bit-exact SDK matrix math and the one vector module), `curve` (cached HGA curve sampling), `fs` (`replace_file`, `replace_dir`: the crash-safe replacement the importer's `order.txt`, `base` and mod-layer swaps use) | any other `osaka-*` |
-| `openosaka-formats` | checked parsers of original formats: HGM, HGA, TGA, packs, the legacy `tsu_han.dat` save, PE resources | `osaka-*` other than `openosaka-content` (the save item types); platform, GPU, audio |
 | `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer; `VertexLayout`/`vertex_layout` (the qualified source vertex layouts) and `OSAKA_ROOT_SCALE` (`contract`); `save` (`ItemKey`, `SavedItem`, `ProgressView`: keyed item states and the persisted progression view) and `native_save` (the profile image codec, `OPENOSV` v1) | any other `osaka-*`; original formats, importer; platform, GPU, audio |
 | `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing` | any other `osaka-*` |
-| `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`) | formats, import, render, runtime, audio, config; platform |
-| `openosaka-scene` | asset ownership, camera, pose, secondary physics, `PreparedScene`, `BlendPlan` | formats, import, sim, render, runtime, audio, config; GPU, windowing |
-| `openosaka-audio` | PCM playback of content sound members (`Audio`, rodio/cpal); `load_content_members` reads the cues from the store. The ending track (24 MiB of PCM) is not among them: the runtime starts `Audio::load_music` at the `LoadMusic` event, which decodes it on its own thread, `play_music` takes the result (joining only a decode still running) and `unload_music` frees it | formats, import, sim, scene, render, runtime |
-| `openosaka-import` | one-time importer. `import_game` turns the original packs (`source::SourcePacks`) into `<content>/base` (GLB, KTX2, Ogg Opus). `legacy_save` converts `tsu_han.dat` into a native profile image through the `openosaka-sim` item registry. `modpack` (`add`, `build`, `list`) validates mods against `openosaka-content`'s loaders and the model contract. Mod inputs: PNG and KTX2 textures, WAV sounds (own strict parser; Opus passes through), glTF/GLB models, and glTF animations with TRS channels converted to `OPENOSAKA_scalar_tracks` | scene (dev only), render, runtime, audio, config; platform |
-| `openosaka-render` | wgpu `GpuContext`, `Presenter`, shaders (`shaders/scene.wgsl`), pipelines, splash. `GpuContext::headless` plus an offscreen `Presenter` read pixels back without a window | formats, import, sim, audio, runtime |
+| `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`) | import, render, runtime, audio, config; platform |
+| `openosaka-scene` | asset ownership, camera, pose, secondary physics, `PreparedScene`, `BlendPlan` | import, sim, render, runtime, audio, config; GPU, windowing |
+| `openosaka-audio` | PCM playback of content sound members (`Audio`, rodio/cpal); `load_content_members` reads the cues from the store. The ending track (24 MiB of PCM) is not among them: the runtime starts `Audio::load_music` at the `LoadMusic` event, which decodes it on its own thread, `play_music` takes the result (joining only a decode still running) and `unload_music` frees it | import, sim, scene, render, runtime |
+| `openosaka-import` | one-time importer. `import_game` turns the original packs (`source::SourcePacks`) into `<content>/base` (GLB, KTX2, Ogg Opus), reading them with the checked parsers of `original` (HGM, HGA, TGA, packs, PE resources, the legacy save). `legacy_save` converts `tsu_han.dat` into a native profile image through the `openosaka-sim` item registry. `modpack` (`add`, `build`, `list`) validates mods against `openosaka-content`'s loaders and the model contract. Mod inputs: PNG and KTX2 textures, WAV sounds (own strict parser; Opus passes through), glTF/GLB models, and glTF animations with TRS channels converted to `OPENOSAKA_scalar_tracks` | scene (dev only), render, runtime, audio, config; platform |
+| `openosaka-render` | wgpu `GpuContext`, `Presenter`, shaders (`shaders/scene.wgsl`), pipelines, splash. `GpuContext::headless` plus an offscreen `Presenter` read pixels back without a window | import, sim, audio, runtime |
 | `openosaka-runtime` | the autonomous world built from a `ContentStore` (`with_world`, with a base-only retry when a mod layer breaks the world). The pass thread and the `Shared` mailbox. Persistence (profile saves with a lock). The session journal (`journal.rs`: the header, the per-update inputs and state digests of a play session, the retention, the crash hook; the world records into it through `WorldSpec::journal`). `Session` (see below). `build_info` (version, commit, profile, features; `build.rs` reads the commit) | import, render; windowing, GPU |
 | `openosaka-app` | the clap command tree (`cli.rs`), the window frontend (`play`), headless and capture runs, the `import` and `mod add|build|list` subcommands, and `debug` (`debug mcp` is a stdio MCP server that drives one `Session` on a dedicated thread) | `openosaka-wallpaper` |
-| `openosaka-wallpaper` | the optional Wayland and Windows wallpaper executable | import, formats; nothing may depend on it |
+| `openosaka-wallpaper` | the optional Wayland and Windows wallpaper executable | import; nothing may depend on it |
 | `openosaka-tidy` | repository policy tests (`tests/policy.rs`): the workspace-crate graph, the approved external dependencies and features, the source-file size ratchet, and that the tier-2 variables are read only through `openosaka-testkit` | any other `osaka-*`; nothing may depend on it |
 | `openosaka-testkit` | test helpers (dev-dependency only): the disposable `Scratch` directory under the system temp dir with the process-wide gate for tests that spawn children, and the readers of the four tier-2 variables | any other `osaka-*`; nothing may depend on it except as a dev-dependency |
 
@@ -218,7 +214,7 @@ Replay (`crates/openosaka-app/src/debug/{bundle,replay}.rs`) reuses the same thr
 - Same seed, same build: the simulation is deterministic within one build.
 - Gameplay is preserved (economy, actions, shop, items, endings). Behavior tests cover it. Gameplay changes need an
   maintainer approval first (see [AGENTS.md](AGENTS.md)).
-- No platform, windowing or GPU dependency in `openosaka-formats`, `openosaka-core`, `openosaka-content`, `openosaka-sim`, `openosaka-scene`.
+- No platform, windowing or GPU dependency in `openosaka-core`, `openosaka-content`, `openosaka-sim`, `openosaka-scene`.
 - The importer is reachable only from `openosaka-app`. The runtime reads only imported content (`<content>/base`) and freshly
   built mod layers.
 - Table order in `openosaka-sim/src/registry/table.rs` is behavior.
@@ -232,9 +228,9 @@ commit. The sections above describe what exists today; this one is the target th
 
 | Crate | Owns after the migration | Change from today |
 |---|---|---|
-| `openosaka-core` | math (the matrices and the one vector module), `curve` | gains the vector helpers duplicated in about 8 places; loses `VertexLayout`, `OSAKA_ROOT_SCALE` and `save` (to `openosaka-content`) |
-| `openosaka-formats` | original-format parsers, the native save codec, the one `atomic_replace` | gains `atomic_replace` (6 copies today) |
-| `openosaka-content` | `ContentStore`, layers, asset types | gains `VertexLayout` and the save view |
+| `openosaka-core` | math (the matrices and the one vector module), `curve`, `fs` (the crash-safe file and directory replacement) | none |
+| `openosaka-content` | `ContentStore`, layers, asset types, the vertex layouts, the save types and the native profile codec | none |
+| `openosaka-import` | the importer, with the original-format parsers (`original`) | `modpack` and the catalog split into smaller modules |
 | `openosaka-config` | settings, keys, paths, the shared `cli` arguments; the only reader of user-directory environment variables | none |
 | `openosaka-sim`, `openosaka-scene` | as today; the scene with the `modern-*` code always compiled | god modules split; `scene/reference/` moves to the app's `debug` |
 | `openosaka-audio`, `openosaka-render` | as today | none |
@@ -255,8 +251,7 @@ Rules of the target:
 
 Open points, decided in the plan of the named phase:
 
-- whether the shared winit shell is a new crate (`window-shell`);
-- whether `openosaka-core` and `openosaka-formats` merge (`core-cleanup`).
+- whether the shared winit shell is a new crate (`window-shell`).
 
 ## Decision rationale
 
@@ -264,7 +259,7 @@ Open points, decided in the plan of the named phase:
   dependencies; a feature removes them at compile time.
 - **`Session` is scoped.** `Session::with` borrows the content and ends the world when it returns. The scene is
   single-threaded and not `Send`, so the MCP thread owns it. A scope makes it impossible to keep a session that outlives its content.
-- **The importer is isolated.** It is the only code that knows the original formats and the legacy save. Keeping it out of
+- **The importer is isolated.** It is the only code that knows the original formats (`openosaka_import::original`) and the legacy save. Keeping it out of
   the runtime crates means the game never converts data at run time, and a change to the importer cannot change what
   the game reads.
 - **wgpu, Vulkan first, GL fallback.** `Backend::Auto` tries Vulkan, then GL (`openosaka-render/src/context.rs`).

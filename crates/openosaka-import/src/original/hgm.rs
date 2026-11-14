@@ -1,7 +1,7 @@
 //! CONFIRMED byte layouts; scalar meanings remain unclassified.
 use std::collections::HashMap;
 
-use crate::{ErrorKind, FormatError, Reader};
+use super::{ErrorKind, FormatError, Reader};
 
 #[derive(Debug)]
 /// Parsed HGM scene: records grouped by kind, plus their source order.

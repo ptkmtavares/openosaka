@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use openosaka_core::curve::CachedCurve;
-use openosaka_formats::hga::{Hga, parse_hga};
-use openosaka_formats::hgm::parse_hgm_with_texture_imports;
+use openosaka_import::original::hga::{Hga, parse_hga};
+use openosaka_import::original::hgm::parse_hgm_with_texture_imports;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::source::{SourcePacks, cached_curve, hga_group_period as group_period};
 use openosaka_import::{ImportError, group_to_glb};

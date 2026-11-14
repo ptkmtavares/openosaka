@@ -1,4 +1,4 @@
-use openosaka_formats::{ErrorKind, decode_tga, parse_hga};
+use openosaka_import::original::{ErrorKind, decode_tga, parse_hga};
 
 fn string(value: &str, output: &mut Vec<u8>) {
     output.extend_from_slice(value.as_bytes());

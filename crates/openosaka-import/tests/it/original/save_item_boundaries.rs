@@ -1,5 +1,5 @@
 use openosaka_content::save::ItemKey;
-use openosaka_formats::{ErrorKind, save::parse_item_states};
+use openosaka_import::original::{ErrorKind, save::parse_item_states};
 
 #[test]
 fn item_states_preserve_key_encoding_status_and_record_order() {
@@ -50,7 +50,7 @@ fn extended_all_ones_length_is_original_unicode_sentinel_alias() {
 
 #[test]
 fn full_save_preserves_opaque_prefix_words_and_original_header_boundary() {
-    use openosaka_formats::save::parse_save;
+    use openosaka_import::original::save::parse_save;
     let mut bytes = 0x10000u32.to_le_bytes().to_vec();
     let outer = [0x7fc0_0123u32, 0x8000_0000, 0x7f80_0000, 0x1234_5678];
     for word in outer {
@@ -83,7 +83,7 @@ fn legacy_progress_view_carries_the_camera_words_balance_and_items() {
     legacy.extend_from_slice(&1u32.to_le_bytes());
     legacy.extend_from_slice(&[8, b'b', b'e', b'd', 0, b'j', b'u', b'n', b'k']);
     legacy.extend_from_slice(&1u32.to_le_bytes());
-    let save = openosaka_formats::save::parse_save(&legacy).unwrap();
+    let save = openosaka_import::original::save::parse_save(&legacy).unwrap();
     let progress = save.progress();
     assert_eq!((progress.camera_words, progress.balance, progress.items.len()), (words, 7940, 1));
     assert_eq!(progress.items[0].key, ItemKey::Ansi(b"bed\0junk"));

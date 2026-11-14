@@ -1862,7 +1862,6 @@ dependencies = [
  "openosaka-audio",
  "openosaka-config",
  "openosaka-content",
- "openosaka-formats",
  "openosaka-import",
  "openosaka-render",
  "openosaka-runtime",
@@ -1926,10 +1925,6 @@ dependencies = [
 [[package]]
 name = "openosaka-formats"
 version = "0.1.0"
-dependencies = [
- "openosaka-content",
- "openosaka-testkit",
-]
 
 [[package]]
 name = "openosaka-import"
@@ -1942,7 +1937,6 @@ dependencies = [
  "ogg",
  "openosaka-content",
  "openosaka-core",
- "openosaka-formats",
  "openosaka-scene",
  "openosaka-sim",
  "openosaka-testkit",
@@ -1977,7 +1971,7 @@ dependencies = [
  "openosaka-config",
  "openosaka-content",
  "openosaka-core",
- "openosaka-formats",
+ "openosaka-import",
  "openosaka-scene",
  "openosaka-sim",
  "openosaka-testkit",

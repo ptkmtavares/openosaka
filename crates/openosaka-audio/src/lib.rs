@@ -2,7 +2,7 @@
 //!
 //! Modules: `content` (loading `Member`s from `openosaka-content`), `pulse` (Linux:
 //! libpulse-style server lookup for cpal); the `Audio` engine is defined here.
-//! Depends only on `openosaka-content` (plus rodio/cpal); must not depend on `openosaka-formats`, `openosaka-import`,
+//! Depends only on `openosaka-content` (plus rodio/cpal); must not depend on `openosaka-import`,
 //! `openosaka-sim`, `openosaka-scene`, `openosaka-render` or `openosaka-runtime`.
 //!
 //! Source facts: `PlayCue` plays a sound00 member by key and

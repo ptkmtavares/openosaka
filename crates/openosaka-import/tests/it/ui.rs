@@ -1,5 +1,5 @@
-use openosaka_formats::parse_clipper;
-use openosaka_formats::pe_resource::{cursor, startup_bitmap};
+use openosaka_import::original::parse_clipper;
+use openosaka_import::original::pe_resource::{cursor, startup_bitmap};
 use openosaka_import::{ContentWriter, import_ui};
 use openosaka_testkit::{Scratch, original};
 

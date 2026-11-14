@@ -1,9 +1,9 @@
 //! Cursors, startup splash and clip masks. All lossless and single-level: the UI uses exact pixels.
 
+use crate::original::parse_clipper;
+use crate::original::pe_resource::{cursor, startup_bitmap};
 use crate::texture::{encode_lossless_r8_no_mips, encode_lossless_rgba_no_mips};
 use crate::{ContentWriter, CursorEntry, ImportError, Result};
-use openosaka_formats::parse_clipper;
-use openosaka_formats::pe_resource::{cursor, startup_bitmap};
 
 /// `(logical name, cursor group resource id)`.
 const CURSORS: [(&str, u32); 3] = [("ui/cursor_move", 138), ("ui/cursor_rotate", 139), ("ui/cursor_pay", 141)];

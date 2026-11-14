@@ -28,7 +28,7 @@ pub fn decode_pack_bytes(pack: &Pack<'_>, mut bytes: Vec<u8>) -> Result<Vec<u8>,
     if next != pack.bytes {
         return Err(AudioError::Pack(format!("{}: spans cover {next} of {} bytes", pack.file, pack.bytes)));
     }
-    openosaka_formats::decode_pack(&mut bytes, pack.key);
+    crate::original::decode_pack(&mut bytes, pack.key);
     Ok(bytes)
 }
 
@@ -76,7 +76,7 @@ mod tests {
     const KEY: u32 = 0x1234_5678;
 
     fn encode(mut bytes: Vec<u8>) -> Vec<u8> {
-        openosaka_formats::decode_pack(&mut bytes, KEY); // XOR is its own inverse
+        crate::original::decode_pack(&mut bytes, KEY); // XOR is its own inverse
         bytes
     }
 

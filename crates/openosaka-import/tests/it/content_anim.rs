@@ -2,7 +2,7 @@ use crate::common::base_content;
 use openosaka_content::ContentStore;
 use openosaka_content::anim::TargetKind;
 use openosaka_core::curve::CachedCurve;
-use openosaka_formats::hga::{Hga, parse_hga};
+use openosaka_import::original::hga::{Hga, parse_hga};
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::source::{SourcePacks, cached_curve};
 use openosaka_testkit::original;

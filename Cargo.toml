@@ -20,7 +20,6 @@ openosaka-audio = { path = "crates/openosaka-audio" }
 openosaka-config = { path = "crates/openosaka-config" }
 openosaka-content = { path = "crates/openosaka-content" }
 openosaka-core = { path = "crates/openosaka-core" }
-openosaka-formats = { path = "crates/openosaka-formats" }
 openosaka-import = { path = "crates/openosaka-import", default-features = false }
 openosaka-render = { path = "crates/openosaka-render" }
 openosaka-runtime = { path = "crates/openosaka-runtime", default-features = false }

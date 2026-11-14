@@ -2,7 +2,7 @@
 //! (`GROUP_CURSOR 138..141`). Evidence: `00458c10` loads bitmap 146 into the shaped `test` window of the startup
 //! splash (colour key `0x00ff00`, `SetWindowRgn`); `00426ef0` loads cursor table `00508768` through `LoadImage`.
 
-use crate::{ErrorKind, FormatError};
+use super::{ErrorKind, FormatError};
 
 /// Resource type of a cursor image.
 pub const RT_CURSOR: u32 = 1;
@@ -125,7 +125,7 @@ pub fn startup_bitmap(pe: &[u8]) -> Result<Image, FormatError> {
         for bgr in row[..width * 3].as_chunks::<3>().0 {
             let rgb = [bgr[2], bgr[1], bgr[0]];
             rgba.extend_from_slice(&rgb);
-            rgba.push(if rgb == crate::COLOUR_KEY { 0 } else { 255 });
+            rgba.push(if rgb == super::COLOUR_KEY { 0 } else { 255 });
         }
     }
     Ok(Image { width: width as u32, height: height as u32, rgba })

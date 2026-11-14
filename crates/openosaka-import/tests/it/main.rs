@@ -1,4 +1,5 @@
-//! Integration tests of the importer: models, animations, sounds, textures, mod packs and the game reader.
+//! Integration tests of the importer: models, animations, sounds, textures, mod packs, the game reader and the
+//! original-format parsers.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -23,6 +24,7 @@ mod mod_models;
 mod model;
 #[cfg(feature = "mods")]
 mod modpack;
+mod original;
 mod sound;
 mod sound_pack;
 mod texture;

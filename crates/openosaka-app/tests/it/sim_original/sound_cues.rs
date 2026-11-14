@@ -6,7 +6,7 @@
 use super::common::{legacy_save, model, osaka, reverse_json, store};
 use openosaka_content::ModelAsset;
 use openosaka_content::save::{ItemKey, SavedItem};
-use openosaka_formats::save::{SaveFile, parse_save};
+use openosaka_import::original::save::{SaveFile, parse_save};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};
 use openosaka_sim::{
     AudioEvent,

@@ -27,8 +27,8 @@ const INTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-config", &[]),
     ("openosaka-content", &[]),
     ("openosaka-core", &[]),
-    ("openosaka-formats", &["openosaka-content"]),
-    ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-formats", "openosaka-sim"]),
+    ("openosaka-formats", &[]),
+    ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-sim"]),
     ("openosaka-render", &["openosaka-config", "openosaka-content", "openosaka-core", "openosaka-scene"]),
     (
         "openosaka-runtime",

@@ -3,7 +3,7 @@
 use super::common::{legacy_save, osaka, store};
 use openosaka_content::native_save::{encode_native_save, parse_native_save};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
-use openosaka_formats::save::parse_save;
+use openosaka_import::original::save::parse_save;
 use openosaka_sim::{
     items::{from_save, validate_native},
     scheduler::INTERVAL_MS,

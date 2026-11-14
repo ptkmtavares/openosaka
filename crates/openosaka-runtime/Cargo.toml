@@ -28,9 +28,8 @@ serde_json.workspace = true
 openosaka-audio.workspace = true
 openosaka-config.workspace = true
 openosaka-testkit.workspace = true
-# `tests/it/content_cutover_parity.rs`: the original save drives the content simulation (the legacy reader is in the importer's
-# parsers for now).
-openosaka-formats.workspace = true
+# `tests/it/content_cutover_parity.rs`: the original save drives the content simulation through the importer's legacy reader.
+openosaka-import.workspace = true
 
 [lints]
 workspace = true
