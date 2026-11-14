@@ -128,11 +128,7 @@ const NOT_LIBRARIES: &[&str] = &["openosaka-app", "openosaka-tidy", "openosaka-w
 const STRING_ERRORS: &[(&str, &str)] = &[];
 
 /// Every source file over [`MAX_LINES`] with its line count when it was recorded: a ratchet that only goes down.
-const LARGE: &[(&str, usize)] = &[
-    ("crates/openosaka-app/tests/it/mods_end_to_end.rs", 1151),
-    ("crates/openosaka-content/src/model.rs", 1282),
-    ("crates/openosaka-content/src/physics.rs", 1138),
-];
+const LARGE: &[(&str, usize)] = &[("crates/openosaka-app/tests/it/mods_end_to_end.rs", 1151)];
 
 /// A file past this size mixes concerns; split it into modules.
 const MAX_LINES: usize = 1000;
