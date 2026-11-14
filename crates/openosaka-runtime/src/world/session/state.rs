@@ -1,3 +1,200 @@
 //! What a session reports: the typed snapshot of the world between two updates ([`WorldState`]) and the events derived
 //! from comparing it before and after each update.
 
+use openosaka_sim::{AudioEvent, ending::Phase};
+
+use super::{Canvas, Needs};
+
+/// Where the shop offer is in its life (`ShopView::state`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OfferPhase {
+    /// Open and waiting for the click that buys it.
+    Waiting,
+    /// The TV clip ended without a purchase; the offer is closing.
+    Expired,
+    /// Bought; the displayed balance is counting down.
+    Paying,
+    /// Bought and paid; the shop is closing.
+    Closing,
+}
+
+impl OfferPhase {
+    pub(super) fn of(state: i32) -> Self {
+        match state {
+            0 => Self::Waiting,
+            1 => Self::Paying,
+            s if s < 0 => Self::Expired,
+            _ => Self::Closing,
+        }
+    }
+}
+
+/// The shop offer on the TV.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// Receiver key (`greenCap`, `ending`, ...).
+    pub item: String,
+    /// Catalogue price in money.
+    pub price: u32,
+    /// The ending offer (`R.vt+0c`): buying it starts the ending scene.
+    pub ending: bool,
+    /// Where the offer is in its life.
+    pub phase: OfferPhase,
+}
+
+/// Time of the game day.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GameClock {
+    /// Seconds of the game day (`WorldClock::seconds`).
+    pub seconds: f32,
+    /// Game seconds per real second.
+    pub ratio: f32,
+}
+
+/// Game seconds in an hour.
+const SECONDS_PER_HOUR: f32 = 3600.0;
+/// Game seconds in a minute.
+const SECONDS_PER_MINUTE: f32 = 60.0;
+/// Hours in a game day.
+const HOURS_PER_DAY: u32 = 24;
+
+impl GameClock {
+    /// Hour of the game day, `0..24`.
+    pub fn hour(self) -> u32 {
+        (self.seconds / SECONDS_PER_HOUR) as u32 % HOURS_PER_DAY
+    }
+
+    /// Minute of the hour, `0..60`.
+    pub fn minute(self) -> u32 {
+        (self.seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE) as u32
+    }
+}
+
+/// How far the secondary physics (garments and hair) is from the body that drives it, in world units. Ordinary play
+/// stays below about 55 (cloth) and 4 (hair); a value in the hundreds is a garment stretched across the room or hair
+/// flung away from the head (which draws as a long streak).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    /// The largest distance of a loose garment point from the centroid of its pinned points.
+    pub cloth: f32,
+    /// The largest distance of a free hair guide from the head origin; infinite when the head pose is degenerate.
+    pub hair: f32,
+}
+
+/// The settings a session can change at run time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    /// Quaternion transition layer over action boundaries.
+    pub smooth_transitions: bool,
+    /// Room-light transition.
+    pub smooth_lighting: bool,
+    /// The modern hair and dress.
+    pub secondary_physics: bool,
+    /// Menu `HirahiraMode`.
+    pub hirahira: bool,
+    /// The simulated canvas (menu `WindowConfig`).
+    pub canvas: Canvas,
+    /// Menu `Window&Clip`.
+    pub clip: bool,
+}
+
+/// A typed snapshot of the world between two updates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldState {
+    /// Engine updates since the start.
+    pub updates: u64,
+    /// Time of the game day and its speed.
+    pub clock: GameClock,
+    /// Updates per tick ([`Command::SetSpeed`]).
+    pub speed: f32,
+    /// A paused session advances no update ([`Command::SetPaused`]).
+    pub paused: bool,
+    /// Whether the actor chooses its own actions ([`Command::SetAutonomy`]).
+    pub autonomous: bool,
+    /// Actor money (`+60`); wraps like the source's integer.
+    pub money: u32,
+    /// The running action's name in the object table; `None` between actions.
+    pub action: Option<String>,
+    /// Actions queued behind it (the blend marker included).
+    pub queue: Vec<String>,
+    /// Name of the actor's current clothing set.
+    pub clothing: &'static str,
+    /// The actor instance's translation (`x, y, z`): where the gameplay places her. A clip moves her relative to it.
+    pub position: [f32; 3],
+    /// The actor instance's rotation about the vertical axis, radians.
+    pub heading: f32,
+    /// Whether the actor is asleep ([`Command::SetSleeping`]).
+    pub sleeping: bool,
+    /// The three need floats (`+50`, `+54`, `+58`) the supplier reads; their meaning is not named in the source.
+    pub needs: Needs,
+    /// Receiver keys that are owned (active), in registry order.
+    pub items: Vec<&'static str>,
+    /// Owned accessories the actor currently wears.
+    pub worn: Vec<&'static str>,
+    /// Menu completion percent (owned priced receivers over priced receivers).
+    pub completion_percent: f32,
+    /// The open shop offer; `None` while the shop is closed.
+    pub offer: Option<Offer>,
+    /// The ending scene's phase while it runs; `None` when there is none.
+    pub ending: Option<Phase>,
+    /// The presentation and menu settings.
+    pub options: Options,
+    /// How far hair and garments have strayed from the body: a stretched garment or flung hair shows as a large value.
+    pub reach: Reach,
+    /// The simulation's RNG state word; with [`Self::pose_digest`], two sessions agree on the simulation when both agree.
+    pub rng: u32,
+    /// FNV-1a digest of every actor transform's scalars and the instance placement.
+    pub pose_digest: u64,
+    /// The seed the simulation was started with.
+    pub seed: u32,
+}
+
+/// What happened, and when.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// The update count after the update that produced it.
+    pub update: u64,
+    /// What happened.
+    pub kind: EventKind,
+}
+
+/// The kinds of [`Event`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum EventKind {
+    /// A sound event of the simulation (cue, music load/play/unload), whether or not a device plays it.
+    Audio(AudioEvent),
+    /// The controller started an action.
+    ActionStarted(String),
+    /// The TV shop opened an offer.
+    ShopOpened {
+        /// Receiver key of the offered item.
+        item: String,
+        /// The offer's price.
+        price: u32,
+    },
+    /// The open offer was bought (a click inside it).
+    Purchased {
+        /// Receiver key of the bought item.
+        item: String,
+        /// The price paid.
+        price: u32,
+    },
+    /// The TV shop closed.
+    ShopClosed,
+    /// The receiver became owned (a purchase, a callback or [`Command::GrantItem`]).
+    ItemGained(String),
+    /// The receiver stopped being owned.
+    ItemLost(String),
+    /// The balance changed.
+    MoneyChanged {
+        /// Balance before the update.
+        from: u32,
+        /// Balance after the update.
+        to: u32,
+    },
+    /// The ending scene came into existence.
+    EndingStarted,
+    /// The ending scene ended and was handed back.
+    EndingFinished,
+}

@@ -2,9 +2,227 @@
 //! time ratio).
 
 use openosaka_sim::{
-    items::RECEIVERS,
+    items::{Class, RECEIVERS},
     registry::{ENTRIES, Kind},
 };
 
+use super::Needs;
 use super::error::CommandError;
+use crate::journal::PointerInput;
+use crate::world::shared::MenuCommand;
 
+/// Largest [`Command::SetSpeed`]: engine updates per tick. A tick runs them one pass each, so this bounds the work
+/// one `step` call can be asked for per tick.
+pub const MAX_SPEED: f32 = 64.0;
+
+/// Largest [`Command::SetTimeRatio`]: game seconds per real second (the source's default is 120).
+pub const MAX_TIME_RATIO: f32 = 100_000.0;
+
+/// When a forced action runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Timing {
+    /// Abandon the running action and the queue now ([`Controller::interrupt`](openosaka_sim::controller::Controller::interrupt)):
+    /// the new one starts at the next update from wherever the pose stopped.
+    Now,
+    /// Queue it behind the running action and whatever is queued.
+    Next,
+}
+
+/// One presentation option; they never change the simulation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Setting {
+    /// Quaternion transition layer over action boundaries.
+    SmoothTransitions(bool),
+    /// Room-light transition.
+    SmoothLighting(bool),
+    /// The modern hair and dress: one solver with weight, air drag and inertia over the analytic
+    /// body and room volumes; switching it rebuilds the collider world and restarts the hair.
+    SecondaryPhysics(bool),
+}
+
+/// An input; see the module docs for when it takes effect.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Command {
+    /// A left click at a canvas pixel. Only the shop offer reacts to it.
+    Click {
+        /// Canvas pixel column.
+        x: i32,
+        /// Canvas pixel row.
+        y: i32,
+    },
+    /// Clicks the open shop offer to buy it: [`CommandError::NoOffer`], [`CommandError::OfferNotWaiting`] or
+    /// [`CommandError::Unaffordable`] when there is nothing to buy.
+    BuyOffer,
+    /// The camera input and shop click one update took, as the session journal recorded them: the shop click (in UI
+    /// pixels, not canvas pixels) is taken by the next update, and so is the camera input. A replay sends it at the
+    /// update the journal gave.
+    Pointer(PointerInput),
+    /// One row of the menu (camera, hirahira, sound, cue, resolution, clip).
+    Menu(MenuCommand),
+
+    /// Runs the registry action `action` (see [`actions`]) with the source's command tokens `params` (`"300t"` for a
+    /// clip that runs 300 ticks, `"x"`, `"z"` for a walk target), now or after the queue.
+    ForceAction {
+        /// Registry action name (see [`actions`]).
+        action: String,
+        /// The source's command tokens for the action.
+        params: Vec<String>,
+        /// Whether it runs now or after the queue.
+        timing: Timing,
+    },
+    /// Plays the animation clip `clip` (a clip action of [`actions`]) for `duration_ms` of animation.
+    PlayClip {
+        /// Clip action name (see [`actions`]).
+        clip: String,
+        /// Animation length to play, in milliseconds.
+        duration_ms: u32,
+        /// Whether it plays now or after the queue.
+        timing: Timing,
+    },
+    /// Walks to the room position `(x, z)` with the `walk` action.
+    WalkTo {
+        /// Room X coordinate of the target.
+        x: f32,
+        /// Room Z coordinate of the target.
+        z: f32,
+        /// Whether the walk starts now or after the queue.
+        timing: Timing,
+    },
+    /// With `false` the actor stops choosing its own actions: only forced ones run, and it idles in between.
+    SetAutonomy(bool),
+    /// The three need words the supplier reads; their meaning is not named in the source.
+    SetNeeds(Needs),
+    /// The sleeping flag only: it plays no transition (force `sleepIn` for that).
+    SetSleeping(bool),
+    /// Seconds of the game day, `0..86400` (wrapped); the lighting follows at once.
+    SetClock {
+        /// Game seconds since midnight; wrapped into the day.
+        seconds: f32,
+    },
+    /// Game seconds per real second, `(0, MAX_TIME_RATIO]`.
+    SetTimeRatio(f32),
+    /// Engine updates per tick, `(0, MAX_SPEED]`.
+    SetSpeed(f32),
+    /// Pauses or resumes: a paused session advances no update.
+    SetPaused(bool),
+    /// The actor's money.
+    SetMoney(u32),
+    /// Owns the receiver `key` (see [`items`]) as a purchase does.
+    GrantItem(String),
+    /// Removes the receiver `key` the way eating or wasting does.
+    RevokeItem(String),
+    /// Opens the TV shop on the receiver `key` at its catalogue price, replacing an open offer.
+    ForceOffer(String),
+    /// Lets a waiting offer run out.
+    ExpireOffer,
+    /// Requests the ending scene as the `ending` action does; it starts at the next update.
+    TriggerEnding,
+    /// A presentation option.
+    SetOption(Setting),
+}
+
+/// What kind of object a registry action is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionKind {
+    /// An animation clip of the actor.
+    Clip,
+    /// A walk toward a target position (`x z` tokens).
+    Walk,
+    /// A clip with companion prop animation.
+    Wrapper,
+    /// Waits.
+    Wait,
+    /// The fade-colour timer.
+    Fade,
+    /// A callback whose body runs after the controller update (`changeCloth`, `eaten`, `ending`, ...).
+    Callback,
+}
+
+/// One registry action a command can name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActionInfo {
+    /// Registry action name, as a command spells it.
+    pub name: &'static str,
+    /// What kind of action it is.
+    pub kind: ActionKind,
+    /// The animation group it plays (empty for waits, fades and callbacks).
+    pub group: &'static str,
+}
+
+/// Every registry action, in registry order.
+pub fn actions() -> Vec<ActionInfo> {
+    ENTRIES
+        .iter()
+        .map(|entry| ActionInfo {
+            name: entry.action,
+            kind: match entry.kind {
+                Kind::Clip { .. } => ActionKind::Clip,
+                Kind::Walk { .. } => ActionKind::Walk,
+                Kind::Wrapper => ActionKind::Wrapper,
+                Kind::Wait => ActionKind::Wait,
+                Kind::Fade => ActionKind::Fade,
+                Kind::Callback(_) => ActionKind::Callback,
+            },
+            group: entry.group,
+        })
+        .collect()
+}
+
+/// One item receiver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemInfo {
+    /// Receiver key (`greenCap`, `ending`, ...), as a command spells it.
+    pub key: &'static str,
+    /// The least money the shop needs before it offers this item, which is its price.
+    pub price: u32,
+    /// An accessory the actor wears.
+    pub wearable: bool,
+    /// The ending receiver: buying it starts the ending scene.
+    pub ending: bool,
+}
+
+/// Every item receiver, sorted by key.
+pub fn items() -> Vec<ItemInfo> {
+    RECEIVERS
+        .iter()
+        .map(|&(key, class, price)| ItemInfo {
+            key,
+            price,
+            wearable: class == Class::E5440,
+            ending: class == Class::E5550,
+        })
+        .collect()
+}
+
+pub(super) fn clip_names() -> Vec<&'static str> {
+    ENTRIES
+        .iter()
+        .filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
+        .map(|entry| entry.action)
+        .collect()
+}
+
+pub(super) fn known_action(name: &str) -> Result<&'static str, CommandError> {
+    ENTRIES.iter().find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
+        CommandError::UnknownAction { name: name.to_owned(), valid: ENTRIES.iter().map(|entry| entry.action).collect() }
+    })
+}
+
+pub(super) fn known_item(key: &str) -> Result<&'static str, CommandError> {
+    RECEIVERS.iter().find(|&&(candidate, ..)| candidate == key).map(|&(candidate, ..)| candidate).ok_or_else(|| {
+        CommandError::UnknownItem {
+            key: key.to_owned(),
+            valid: RECEIVERS.iter().map(|&(candidate, ..)| candidate).collect(),
+        }
+    })
+}
+
+pub(super) fn finite(what: &'static str, value: f32) -> Result<(), CommandError> {
+    if value.is_finite() { Ok(()) } else { Err(CommandError::OutOfRange { what, value, allowed: "a finite number" }) }
+}
+
+pub(super) fn ranged(what: &'static str, value: f32, max: f32, allowed: &'static str) -> Result<(), CommandError> {
+    if value > 0.0 && value <= max { Ok(()) } else { Err(CommandError::OutOfRange { what, value, allowed }) }
+}

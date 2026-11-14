@@ -1,5 +1,79 @@
 //! What makes a session's run reproducible: where its progression lives, the canvas it simulates at, the seed and the
 //! settings.
 
-use openosaka_config::{Pacing, Persistence, VisualOptions};
+use openosaka_config::{Persistence, VisualOptions};
 
+/// Where a session's progression lives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Profile {
+    /// The original's fresh start; nothing is read or written.
+    Fresh,
+    /// A profile directory: its native save is the start, and later progress is published to it.
+    Directory(Persistence),
+}
+
+/// The canvas (`WindowConfig`) the session simulates at; clicks are in its pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Canvas {
+    /// 640x480.
+    Small,
+    /// 800x600.
+    Medium,
+    /// 1280x1024.
+    Big,
+}
+
+impl Canvas {
+    pub(super) fn window_config(self) -> u8 {
+        match self {
+            Self::Small => 0,
+            Self::Medium => 1,
+            Self::Big => 2,
+        }
+    }
+
+    pub(super) fn of(window_config: i32) -> Self {
+        match window_config {
+            0 => Self::Small,
+            1 => Self::Medium,
+            _ => Self::Big,
+        }
+    }
+}
+
+/// Everything that makes a session's run reproducible.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionConfig {
+    /// Seed of the simulation's random generator.
+    pub seed: u32,
+    /// Where progression is read from and published to.
+    pub profile: Profile,
+    /// Canvas size the session simulates at.
+    pub canvas: Canvas,
+    /// Seconds of the game day to start at; `None` is the source's start (18:00).
+    pub world_seconds: Option<f32>,
+    /// The presentation options ([`Command::SetOption`] changes them later). They never change the simulation.
+    pub visual: VisualOptions,
+    /// `HirahiraMode`; `None` keeps the shipped default (`openosaka_config::DEFAULT_HIRAHIRA`).
+    pub hirahira: Option<bool>,
+    /// `CameraMode` Automatic return timer; `None` keeps the shipped default (`openosaka_config::DEFAULT_CAMERA_AUTO`).
+    pub camera_auto: Option<bool>,
+    /// Start in `Window&Clip`, the square clipped canvas.
+    pub clip: bool,
+}
+
+impl SessionConfig {
+    /// A stateless session at 800x600 from the source's start time, with the original presentation.
+    pub fn new(seed: u32) -> Self {
+        Self {
+            seed,
+            profile: Profile::Fresh,
+            canvas: Canvas::Medium,
+            world_seconds: None,
+            visual: VisualOptions::original(),
+            hirahira: None,
+            camera_auto: None,
+            clip: false,
+        }
+    }
+}
