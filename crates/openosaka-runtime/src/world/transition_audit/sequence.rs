@@ -9,7 +9,7 @@ use super::analysis::analyze;
 use super::drivers::{bone_names, spec};
 use super::trace::step;
 use super::{Capturer, Cfg, FORCED_SEED, Output, RefStore, Script, Trace, clip_name};
-use crate::world::audit::with_world;
+use crate::world::audit::{AuditError, with_world};
 use crate::world::autonomous::Autonomous;
 use crate::world::input::CameraPointer;
 
@@ -157,16 +157,16 @@ pub(super) fn script_pairs(script: &Script) -> Vec<(usize, usize)> {
 /// the world by one update (and may observe it).
 pub(in crate::world) fn drive_script(
     world: &mut Autonomous<'_>,
-    advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), String>,
+    advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), AuditError>,
     script: &Script,
     cfg: &Cfg<'_>,
-) -> Result<(), String> {
+) -> Result<(), AuditError> {
     for _ in 0..SEQUENCE_LEAD_FRAMES {
         advance(world)?;
     }
     for command in &script.commands {
         if !world.sim.push_command(command) {
-            return Err(format!("{}: {} was rejected", script.key, command.name));
+            return Err(AuditError::Rejected { script: Some(script.key), command: command.name });
         }
     }
     let (mut busy, mut tail) = (false, 0);
@@ -183,18 +183,20 @@ pub(in crate::world) fn drive_script(
         }
     }
     let controller = world.sim.controller();
-    Err(format!(
-        "script {} did not finish in {SEQUENCE_MAX_FRAMES} updates: state {} current {:?} queue {:?}",
-        script.key,
-        controller.state(),
-        clip_name(controller.current()),
-        controller.queue_names()
-    ))
+    Err(AuditError::Stalled {
+        detail: format!(
+            "script {} did not finish in {SEQUENCE_MAX_FRAMES} updates: state {} current {:?} queue {:?}",
+            script.key,
+            controller.state(),
+            clip_name(controller.current()),
+            controller.queue_names()
+        ),
+    })
 }
 
 /// Every pair the builders put next to each other, driven as the builders queue them (their tokens, their blend markers, a walk
 /// into each action), on one persistent world per worker: worker `w` plays scripts `w, w + workers, ...` in order.
-pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usize) -> Result<Output, String> {
+pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usize) -> Result<Output, AuditError> {
     let pointer = CameraPointer::default();
     with_world(spec(cfg, &pointer, smooth, FORCED_SEED), |input| {
         let mut world = input.build()?;
@@ -213,5 +215,8 @@ pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usiz
         }
         Ok(Output { raws, refs, bones, missing, designated })
     })
-    .map_err(|error| format!("natural-sequence run, worker {worker}: {error}"))
+    .map_err(|error| AuditError::World {
+        context: format!("natural-sequence run, worker {worker}"),
+        cause: error.to_string(),
+    })
 }

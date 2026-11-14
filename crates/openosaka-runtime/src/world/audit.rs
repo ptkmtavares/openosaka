@@ -7,8 +7,7 @@
 use super::transition_audit as transitions;
 use openosaka_content::ContentStore;
 
-/// `with_world` for the audits, whose closures fail with boxed errors of their own; the audits move out of this crate in
-/// the runtime-split phase.
+/// `with_world` for the audits, whose closures fail with boxed errors of their own.
 pub(super) fn with_world<R>(
     spec: super::build::WorldSpec<'_>,
     run: impl FnOnce(super::build::WorldInput<'_>) -> Result<R, Box<dyn std::error::Error>>,
@@ -41,6 +40,119 @@ const DRESS_EVERY: u32 = 4;
 const DRESS_FORCED_STRIDE: usize = 8;
 /// Default rows of the worst-instant tables of the dress audit.
 const DRESS_LIST: usize = 30;
+
+/// Why an audit could not run: a malformed option, a world that does not build or fails while it runs, or a drive that stalls.
+/// A gate that fails is not an error: it is in [`AuditOutput::failures`]. The texts are what `openosaka debug audit` prints.
+#[derive(Debug)]
+pub enum AuditError {
+    /// An option does not hold what its syntax asks for: `` `option` must expected, found `found` ``.
+    BadOption {
+        /// The option, as its `--flag` is named.
+        option: &'static str,
+        /// What the option must be, as the rest of the sentence.
+        expected: &'static str,
+        /// What it was given.
+        found: String,
+    },
+    /// One item of a list option is malformed: `` `option`: `item` is not shape ``.
+    BadItem {
+        /// The option, as its `--flag` is named.
+        option: &'static str,
+        /// The offending item.
+        item: String,
+        /// What an item must look like.
+        shape: &'static str,
+    },
+    /// An option names a clip the registry does not have (only a pose-bearing one when `pose_bearing`).
+    UnknownClip {
+        /// The option, as its `--flag` is named.
+        option: &'static str,
+        /// Whether only the clips that carry the actor's pose qualify.
+        pose_bearing: bool,
+        /// The name that matched nothing.
+        name: String,
+    },
+    /// `pair` names two clips that no forced cycle plays one after the other.
+    PairInNoCycle {
+        /// The pair, as given.
+        pair: String,
+    },
+    /// `dump` names a directory as well as a file-name prefix.
+    DumpPrefix,
+    /// A world failed to build or to run.
+    World {
+        /// Which run it was: the kind, the seed or the worker.
+        context: String,
+        /// The world's own error, rendered (it crosses threads).
+        cause: String,
+    },
+    /// A world pass failed.
+    Pass {
+        /// The world's own error, rendered.
+        cause: String,
+    },
+    /// The scene could not observe the body.
+    Observe {
+        /// The scene's own error, rendered.
+        cause: String,
+    },
+    /// The controller refused a command a drive queued.
+    Rejected {
+        /// The script the command belongs to, when it has one.
+        script: Option<&'static str>,
+        /// The command's name.
+        command: &'static str,
+    },
+    /// The controller refused the blend marker of a forced drive.
+    BlendRejected,
+    /// A drive ended without reaching its last clip.
+    Stalled {
+        /// The controller's state, as a sentence.
+        detail: String,
+    },
+    /// The world's objects are not in the order of the registry table the audit indexes by.
+    RegistryOrder {
+        /// The first index that differs.
+        index: usize,
+        /// The action the table names there.
+        action: &'static str,
+    },
+    /// An audit worker thread panicked.
+    WorkerPanicked,
+    /// The audit was given no mode to run.
+    NoMode,
+}
+
+impl std::fmt::Display for AuditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadOption { option, expected, found } => write!(f, "`{option}` must {expected}, found `{found}`"),
+            Self::BadItem { option, item, shape } => write!(f, "`{option}`: `{item}` is not {shape}"),
+            Self::UnknownClip { option, pose_bearing, name } => {
+                let kind = if *pose_bearing { "pose-bearing clip" } else { "clip" };
+                write!(f, "`{option}`: no {kind} named `{name}`")
+            }
+            Self::PairInNoCycle { pair } => {
+                write!(f, "`pair`: {pair} is in no forced cycle (is `forced-stride` too large?)")
+            }
+            Self::DumpPrefix => f.write_str("`dump` is a file-name prefix: it must not contain a directory"),
+            Self::World { context, cause } => write!(f, "{context}: {cause}"),
+            Self::Pass { cause } => write!(f, "a world pass failed: {cause}"),
+            Self::Observe { cause } => write!(f, "observing the body failed: {cause}"),
+            Self::Rejected { script: Some(script), command } => write!(f, "{script}: {command} was rejected"),
+            Self::Rejected { script: None, command } => write!(f, "{command} was rejected"),
+            Self::BlendRejected => f.write_str("the blend marker was rejected"),
+            Self::Stalled { detail } => f.write_str(detail),
+            Self::RegistryOrder { index, action } => {
+                write!(f, "object order differs from the registry table at {index} ({action})")
+            }
+            Self::WorkerPanicked => f.write_str("an audit worker panicked"),
+            Self::NoMode => f.write_str("no mode ran"),
+        }
+    }
+}
+
+impl std::error::Error for AuditError {}
 
 /// What an audit produced.
 #[derive(Debug, Default)]
@@ -209,13 +321,13 @@ impl Default for DressAuditOptions {
 /// Runs the transition audit: discontinuities of the presented pose at every animation boundary, for smooth transitions on
 /// and off. `Err` only when the audit cannot run (bad option, a world that does not build, a drive that stalls); gates that
 /// fail are in [`AuditOutput::failures`].
-pub fn transition_audit(content: &ContentStore, options: &TransitionAuditOptions) -> Result<AuditOutput, String> {
+pub fn transition_audit(content: &ContentStore, options: &TransitionAuditOptions) -> Result<AuditOutput, AuditError> {
     transitions::run(&transitions::Cfg::new(content, options)?)
 }
 
 /// Runs the dress audit (what the eye sees of the modern dress on the presented pose). `Err` only when the audit cannot
 /// run; the dress audit enforces no gate, so [`AuditOutput::failures`] stays empty.
-pub fn dress_audit(content: &ContentStore, options: &DressAuditOptions) -> Result<AuditOutput, String> {
+pub fn dress_audit(content: &ContentStore, options: &DressAuditOptions) -> Result<AuditOutput, AuditError> {
     super::dress_audit::run(content, options)
 }
 

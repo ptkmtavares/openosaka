@@ -28,7 +28,7 @@ fn mode_lists_take_on_and_off_only() {
     assert_eq!(switch_list("modes", "off,on").unwrap(), [false, true]);
     assert_eq!(switch_list("modes", " on ").unwrap(), [true]);
     for bad in ["", "on,maybe", "none", "on,,off"] {
-        let error = switch_list("modes", bad).unwrap_err();
+        let error = switch_list("modes", bad).unwrap_err().to_string();
         assert!(error.contains("`modes` must list on and/or off"), "{bad:?}: {error}");
     }
 }

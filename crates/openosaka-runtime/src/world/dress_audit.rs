@@ -61,7 +61,7 @@ mod tables;
 mod tests;
 mod worst;
 
-use super::audit::{AuditOutput, DressAuditOptions};
+use super::audit::{AuditError, AuditOutput, DressAuditOptions};
 use super::transition_audit::{Cfg as TransitionCfg, default_threads};
 use drivers::run_all;
 use openosaka_config::VisualOptions;
@@ -168,13 +168,15 @@ struct Cfg<'a> {
 
 impl<'a> Cfg<'a> {
     /// Resolves `options` against `content`; a malformed mode list is an error.
-    fn new(content: &'a ContentStore, options: &DressAuditOptions) -> Result<Self, String> {
+    fn new(content: &'a ContentStore, options: &DressAuditOptions) -> Result<Self, AuditError> {
         let modes = options
             .modes
             .split(',')
             .map(|name| {
-                Mode::ALL.into_iter().find(|mode| mode.name() == name.trim()).ok_or_else(|| {
-                    format!("`modes` must list modern, modern-nosmooth and/or original, found `{}`", name.trim())
+                Mode::ALL.into_iter().find(|mode| mode.name() == name.trim()).ok_or_else(|| AuditError::BadOption {
+                    option: "modes",
+                    expected: "list modern, modern-nosmooth and/or original",
+                    found: name.trim().to_string(),
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -415,12 +417,12 @@ struct Report<'a> {
 // ---------------------------------------------------------------- the entry points
 
 /// Runs the dress audit (or, with `spots` or `pairs`, the picture helper they select).
-pub(super) fn run(content: &ContentStore, options: &DressAuditOptions) -> Result<AuditOutput, String> {
+pub(super) fn run(content: &ContentStore, options: &DressAuditOptions) -> Result<AuditOutput, AuditError> {
     let cfg = Cfg::new(content, options)?;
     if let Some(prefix) = &options.dump
         && prefix.contains(['/', '\\'])
     {
-        return Err("`dump` is a file-name prefix: it must not contain a directory".to_string());
+        return Err(AuditError::DumpPrefix);
     }
     let single = |name: &str, text: String| AuditOutput { files: vec![(name.to_string(), text)], failures: vec![] };
     if let Some(list) = &options.spots {

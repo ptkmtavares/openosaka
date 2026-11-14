@@ -26,7 +26,7 @@ mod world;
 /// the report files they return.
 pub mod audit {
     pub use crate::world::audit::{
-        AuditOutput, DressAuditOptions, TransitionAuditOptions, dress_audit, transition_audit,
+        AuditError, AuditOutput, DressAuditOptions, TransitionAuditOptions, dress_audit, transition_audit,
     };
 }
 

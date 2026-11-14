@@ -7,7 +7,7 @@ use openosaka_content::ContentStore;
 use openosaka_sim::registry::{ENTRIES, Kind};
 
 use super::{Cfg, Group, Mode, Observer, RunOut, SEED_STEP, Setup};
-use crate::world::audit::with_world;
+use crate::world::audit::{AuditError, with_world};
 use crate::world::autonomous::Autonomous;
 use crate::world::build::WorldSpec;
 use crate::world::input::CameraPointer;
@@ -50,13 +50,13 @@ pub(super) fn spec<'a>(
 pub(super) const MEDIUM: u8 = 1;
 
 /// One observed update: the world pass, then the observer's look at it.
-pub(super) fn observed_pass(world: &mut Autonomous<'_>, observer: &mut Observer<'_>) -> Result<(), String> {
-    world.pass(1, false).map_err(|error| format!("a world pass failed: {error}"))?;
+pub(super) fn observed_pass(world: &mut Autonomous<'_>, observer: &mut Observer<'_>) -> Result<(), AuditError> {
+    world.pass(1, false).map_err(|error| AuditError::Pass { cause: error.to_string() })?;
     observer.after(world);
     Ok(())
 }
 
-fn natural(setup: &Setup, cfg: &Cfg<'_>, mode: Mode, index: u32) -> Result<RunOut, String> {
+fn natural(setup: &Setup, cfg: &Cfg<'_>, mode: Mode, index: u32) -> Result<RunOut, AuditError> {
     let pointer = CameraPointer::default();
     let seed = FORCED_SEED.wrapping_add(index.wrapping_mul(SEED_STEP));
     with_world(spec(cfg.content, mode, &pointer, seed, MEDIUM), |input| {
@@ -67,7 +67,10 @@ fn natural(setup: &Setup, cfg: &Cfg<'_>, mode: Mode, index: u32) -> Result<RunOu
         }
         Ok(observer.finish())
     })
-    .map_err(|error| format!("natural run, seed {seed}, {}: {error}", mode.name()))
+    .map_err(|error| AuditError::World {
+        context: format!("natural run, seed {seed}, {}", mode.name()),
+        cause: error.to_string(),
+    })
 }
 
 fn sequence(
@@ -76,7 +79,7 @@ fn sequence(
     transition: &TransitionCfg<'_>,
     mode: Mode,
     worker: usize,
-) -> Result<RunOut, String> {
+) -> Result<RunOut, AuditError> {
     let pointer = CameraPointer::default();
     with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {
         let mut world = input.build()?;
@@ -88,7 +91,10 @@ fn sequence(
         }
         Ok(observer.finish())
     })
-    .map_err(|error| format!("sequence run, worker {worker}, {}: {error}", mode.name()))
+    .map_err(|error| AuditError::World {
+        context: format!("sequence run, worker {worker}, {}", mode.name()),
+        cause: error.to_string(),
+    })
 }
 
 fn forced(
@@ -97,7 +103,7 @@ fn forced(
     transition: &TransitionCfg<'_>,
     mode: Mode,
     worker: usize,
-) -> Result<RunOut, String> {
+) -> Result<RunOut, AuditError> {
     let pointer = CameraPointer::default();
     let pose_entries: Vec<usize> = (0..ENTRIES.len())
         .filter(|&i| matches!(ENTRIES[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
@@ -115,7 +121,10 @@ fn forced(
         }
         Ok(observer.finish())
     })
-    .map_err(|error| format!("forced run, worker {worker}, {}: {error}", mode.name()))
+    .map_err(|error| AuditError::World {
+        context: format!("forced run, worker {worker}, {}", mode.name()),
+        cause: error.to_string(),
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -125,7 +134,7 @@ enum Job {
     Forced(usize),
 }
 
-pub(super) fn run_all(setup: &Setup, cfg: &Cfg<'_>, transition: &TransitionCfg<'_>) -> Result<Vec<RunOut>, String> {
+pub(super) fn run_all(setup: &Setup, cfg: &Cfg<'_>, transition: &TransitionCfg<'_>) -> Result<Vec<RunOut>, AuditError> {
     let mut jobs: Vec<(Mode, Job)> = vec![];
     for &mode in &cfg.modes {
         jobs.extend((0..cfg.seeds).map(|i| (mode, Job::Natural(i))));

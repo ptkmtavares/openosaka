@@ -11,7 +11,7 @@ use openosaka_scene::scene::BodyWitness;
 use super::drivers::{MEDIUM, spec};
 use super::geometry::{hit_ray, triangle_boxes, unit};
 use super::{COVER_RAY, DRESS_MODEL, Facts, GROUP_NONE, Mode, Role, Row, Setup, V};
-use crate::world::audit::with_world;
+use crate::world::audit::{AuditError, with_world};
 use crate::world::autonomous::Autonomous;
 use crate::world::input::CameraPointer;
 use crate::world::transition_audit::FORCED_SEED;
@@ -70,21 +70,21 @@ pub(super) fn group_label(bone: &str, normal: V, forward: V) -> String {
     }
 }
 
-pub(super) fn build_setup(content: &ContentStore) -> Result<Setup, String> {
+pub(super) fn build_setup(content: &ContentStore) -> Result<Setup, AuditError> {
     let pointer = CameraPointer::default();
     let original = with_world(spec(content, Mode::Original, &pointer, FORCED_SEED, MEDIUM), |input| {
         let mut world = input.build()?;
         world.pass(1, false)?;
         Ok(setup_of(&mut world))
     })
-    .map_err(|error| format!("the setup world: {error}"))?;
+    .map_err(|error| AuditError::World { context: "the setup world".to_string(), cause: error.to_string() })?;
     // The same instant of the modern dress: the coverage of the standing rest pose must not depend on the dress that is worn.
     let modern_covered = with_world(spec(content, Mode::Modern, &pointer, FORCED_SEED, MEDIUM), |input| {
         let mut world = input.build()?;
         world.pass(1, false)?;
         Ok(covered_vertices(&mut world, original.cloth, &original.triangles))
     })
-    .map_err(|error| format!("the modern setup world: {error}"))?;
+    .map_err(|error| AuditError::World { context: "the modern setup world".to_string(), cause: error.to_string() })?;
     let mut setup = original;
     let same = setup.mask.iter().filter(|v| modern_covered.contains(v)).count();
     let _ = writeln!(

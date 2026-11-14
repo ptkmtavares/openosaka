@@ -12,7 +12,7 @@ use super::drivers::{observed_pass, spec};
 use super::setup::build_setup;
 use super::stats::clip_label;
 use super::{Cfg, DRESS_MODEL, FOOT_DROP, Group, Mode, Observer, RunOut, SPOT_PAD, V};
-use crate::world::audit::{DressAuditOptions, with_world};
+use crate::world::audit::{AuditError, DressAuditOptions, with_world};
 use crate::world::autonomous::Autonomous;
 use crate::world::input::CameraPointer;
 use crate::world::transition_audit::{Cfg as TransitionCfg, Visit, drive};
@@ -36,10 +36,10 @@ fn screen_box(pv_rows: &[[f32; 4]; 4], viewport: (u32, u32), points: &[V]) -> Op
     Some(out)
 }
 
-pub(super) fn spots(content: &ContentStore, resolution: u8, list: &str) -> Result<String, String> {
+pub(super) fn spots(content: &ContentStore, resolution: u8, list: &str) -> Result<String, AuditError> {
     let mut wanted: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for item in list.split(',').filter(|i| !i.trim().is_empty()) {
-        let bad = || format!("`spots`: `{}` is not seed:update", item.trim());
+        let bad = || AuditError::BadItem { option: "spots", item: item.trim().to_string(), shape: "seed:update" };
         let (seed, update) = item.trim().split_once(':').ok_or_else(bad)?;
         wanted.entry(seed.parse().map_err(|_| bad())?).or_default().push(update.parse().map_err(|_| bad())?);
     }
@@ -88,7 +88,7 @@ pub(super) fn spots(content: &ContentStore, resolution: u8, list: &str) -> Resul
             }
             Ok(found)
         })
-        .map_err(|error| format!("spot world, seed {seed}: {error}"))?;
+        .map_err(|error| AuditError::World { context: format!("spot world, seed {seed}"), cause: error.to_string() })?;
         for (update, b) in found {
             let (w, h) = (b[2] - b[0], b[3] - b[1]);
             let side = w.max(h) * (1.0 + 2.0 * SPOT_PAD);
@@ -119,7 +119,7 @@ fn pair_tick(
     witness: &mut BodyWitness,
     resolution: u8,
     tick: u32,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, AuditError> {
     let before = observer.samples.len();
     observed_pass(world, observer)?;
     let Some(sample) = (observer.samples.len() > before).then(|| observer.samples.last().cloned()).flatten() else {
@@ -127,7 +127,7 @@ fn pair_tick(
     };
     let cloth = observer.setup.cloth;
     let points: Vec<V> = world.scene.cloth_states().nth(cloth).map(|(p, _)| p.to_vec()).unwrap_or_default();
-    world.scene.observe_body(witness).map_err(|error| format!("observing the body failed: {error}"))?;
+    world.scene.observe_body(witness).map_err(|error| AuditError::Observe { cause: error.to_string() })?;
     let mut around = points;
     for capsule in
         witness.capsules().iter().filter(|c| c.name.contains("ashiL1->ashiL2") || c.name.contains("ashiR1->ashiR2"))
@@ -156,7 +156,7 @@ fn pair_tick(
 
 /// Replays forced pairs the way the MCP server does (a fresh world of seed 1, autonomy off, `from` played for the audit's play time
 /// with `to` queued behind it, then stepped on) for `PAIR_TICKS` ticks, measuring every tick (`--pairs from>to,...`).
-pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &str) -> Result<String, String> {
+pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &str) -> Result<String, AuditError> {
     const PAIR_TICKS: u32 = 220;
     let resolution = canvas_of(&options.canvas)?;
     let cfg = Cfg { every: 1, ..Cfg::new(content, options)? };
@@ -164,12 +164,19 @@ pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &
     let transition = TransitionCfg::new(content, &options.transition)?;
     let setup = build_setup(content)?;
     let find = |name: &str| {
-        ENTRIES.iter().position(|entry| entry.action == name).ok_or_else(|| format!("`pairs`: no clip named `{name}`"))
+        ENTRIES.iter().position(|entry| entry.action == name).ok_or_else(|| AuditError::UnknownClip {
+            option: "pairs",
+            pose_bearing: false,
+            name: name.to_string(),
+        })
     };
     let mut out = String::from("{");
     for (k, item) in list.split(',').filter(|i| !i.trim().is_empty()).enumerate() {
-        let (from, to) =
-            item.trim().split_once('>').ok_or_else(|| format!("`pairs`: `{}` is not from>to", item.trim()))?;
+        let (from, to) = item.trim().split_once('>').ok_or_else(|| AuditError::BadItem {
+            option: "pairs",
+            item: item.trim().to_string(),
+            shape: "from>to",
+        })?;
         let visits = [Visit { entry: find(from)?, blend: false }, Visit { entry: find(to)?, blend: false }];
         let pointer = CameraPointer::default();
         let ticks = with_world(spec(content, mode, &pointer, 1, resolution), |input| {
@@ -187,7 +194,7 @@ pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &
                     if tick <= PAIR_TICKS {
                         rows.extend(pair_tick(world, &mut observer, &mut witness, resolution, tick)?);
                     } else {
-                        world.pass(1, false).map_err(|error| format!("a world pass failed: {error}"))?;
+                        world.pass(1, false).map_err(|error| AuditError::Pass { cause: error.to_string() })?;
                     }
                     Ok(())
                 },
@@ -201,7 +208,7 @@ pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &
             }
             Ok(rows)
         })
-        .map_err(|error| format!("pair world {from}>{to}: {error}"))?;
+        .map_err(|error| AuditError::World { context: format!("pair world {from}>{to}"), cause: error.to_string() })?;
         let _ = write!(
             out,
             "{}\"{from}>{to}\":{{\"mode\":\"{}\",\"ticks\":[{}]}}",
@@ -253,11 +260,15 @@ pub(super) fn dump(runs: &[RunOut], prefix: &str) -> Vec<(String, String)> {
 }
 
 /// The canvas of `name` (`small`, `medium` or `big`), as the resolution index of a world.
-pub(super) fn canvas_of(name: &str) -> Result<u8, String> {
+pub(super) fn canvas_of(name: &str) -> Result<u8, AuditError> {
     match name {
         "small" => Ok(0),
         "medium" => Ok(1),
         "big" => Ok(2),
-        other => Err(format!("`canvas` must be small, medium or big, found `{other}`")),
+        other => Err(AuditError::BadOption {
+            option: "canvas",
+            expected: "be small, medium or big",
+            found: other.to_string(),
+        }),
     }
 }

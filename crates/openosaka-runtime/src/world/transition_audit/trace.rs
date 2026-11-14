@@ -3,6 +3,7 @@
 use openosaka_core::math::{Mat4, length, local_matrix, multiply, sub};
 
 use super::{Capturer, Cfg, Info, Scope, Trace};
+use crate::world::audit::AuditError;
 use crate::world::autonomous::Autonomous;
 use crate::world::physics;
 use crate::world::transition::PoseBoundary;
@@ -251,9 +252,9 @@ impl Capturer {
 }
 
 /// One callback of the world, with its boundary info, appended to `trace`.
-pub(super) fn step(world: &mut Autonomous<'_>, capturer: &mut Capturer, trace: &mut Trace) -> Result<(), String> {
+pub(super) fn step(world: &mut Autonomous<'_>, capturer: &mut Capturer, trace: &mut Trace) -> Result<(), AuditError> {
     let before = PoseBoundary::read(&world.sim);
-    world.pass(1, false).map_err(|error| format!("a world pass failed: {error}"))?;
+    world.pass(1, false).map_err(|error| AuditError::Pass { cause: error.to_string() })?;
     let after = PoseBoundary::read(&world.sim);
     let c = world.sim.controller();
     let info = Info {

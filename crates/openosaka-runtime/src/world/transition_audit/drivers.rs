@@ -7,7 +7,7 @@ use openosaka_sim::registry::{ENTRIES, Kind};
 use super::analysis::analyze;
 use super::trace::step;
 use super::{Capturer, Cfg, Class, FORCED_SEED, Output, RefStore, Trace, Visit, clip_name};
-use crate::world::audit::with_world;
+use crate::world::audit::{AuditError, with_world};
 use crate::world::autonomous::Autonomous;
 use crate::world::build::WorldSpec;
 use crate::world::input::CameraPointer;
@@ -50,7 +50,7 @@ pub(super) fn bone_names(world: &Autonomous<'_>, cfg: &Cfg<'_>) -> Vec<String> {
     world.sim.actor().pose.osaka().iter().map(|t| t.name().to_string()).collect()
 }
 
-pub(super) fn natural(cfg: &Cfg<'_>, smooth: bool, seed: u32) -> Result<Output, String> {
+pub(super) fn natural(cfg: &Cfg<'_>, smooth: bool, seed: u32) -> Result<Output, AuditError> {
     let pointer = CameraPointer::default();
     with_world(spec(cfg, &pointer, smooth, seed), |input| {
         let mut world = input.build()?;
@@ -64,7 +64,7 @@ pub(super) fn natural(cfg: &Cfg<'_>, smooth: bool, seed: u32) -> Result<Output, 
         analyze(&trace, cfg, smooth, seed, None, &mut refs, &mut raws);
         Ok(Output { raws, refs, bones, missing: 0, designated: 0 })
     })
-    .map_err(|error| format!("natural run, seed {seed}: {error}"))
+    .map_err(|error| AuditError::World { context: format!("natural run, seed {seed}"), cause: error.to_string() })
 }
 
 fn gcd(a: usize, b: usize) -> usize {
@@ -96,14 +96,14 @@ pub(in crate::world) fn cycles(pose: &[usize], stride: usize) -> Vec<Vec<usize>>
 /// the world by one update (and may observe it).
 pub(in crate::world) fn drive(
     world: &mut Autonomous<'_>,
-    advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), String>,
+    advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), AuditError>,
     visits: &[Visit],
     cfg: &Cfg<'_>,
     estimate: &mut [f32; 3],
-) -> Result<(), String> {
+) -> Result<(), AuditError> {
     let play = cfg.walk_frames() as f32;
     let mut pushed = 0;
-    let push = |world: &mut Autonomous<'_>, visit: &Visit, estimate: &mut [f32; 3]| -> Result<usize, String> {
+    let push = |world: &mut Autonomous<'_>, visit: &Visit, estimate: &mut [f32; 3]| -> Result<usize, AuditError> {
         let walk_target = match ENTRIES[visit.entry].kind {
             Kind::Walk { rate } => {
                 let distance = f32::from_bits(rate) * play;
@@ -115,7 +115,7 @@ pub(in crate::world) fn drive(
         if visit.blend
             && !world.sim.push_command(&Command { name: "blend", params: vec!["0".into(), format!("{}", cfg.blend)] })
         {
-            return Err("the blend marker was rejected".to_string());
+            return Err(AuditError::BlendRejected);
         }
         let name = ENTRIES[visit.entry].action;
         // A walk takes its target, every other clip the play time (none: it plays to its end).
@@ -125,7 +125,7 @@ pub(in crate::world) fn drive(
             None => vec![format!("{}t", cfg.play_ms as i32)],
         };
         if !world.sim.push_command(&Command { name, params }) {
-            return Err(format!("{name} was rejected"));
+            return Err(AuditError::Rejected { script: None, command: name });
         }
         // A clip leaves the root where the previous action ended; only walks move the estimate.
         if let Some(target) = walk_target {
@@ -186,17 +186,19 @@ pub(in crate::world) fn drive(
             world.sim.shop().open
         );
     }
-    Err(format!(
-        "forced drive did not finish ({} of {} visits): state {} current {:?} pending {:?} blending {} queue {:?}, last visit {}",
-        pushed,
-        visits.len(),
-        c.state(),
-        clip_name(c.current()),
-        c.pending(),
-        c.blending(),
-        c.queue_names(),
-        ENTRIES[visits[pushed - 1].entry].action
-    ))
+    Err(AuditError::Stalled {
+        detail: format!(
+            "forced drive did not finish ({} of {} visits): state {} current {:?} pending {:?} blending {} queue {:?}, last visit {}",
+            pushed,
+            visits.len(),
+            c.state(),
+            clip_name(c.current()),
+            c.pending(),
+            c.blending(),
+            c.queue_names(),
+            ENTRIES[visits[pushed - 1].entry].action
+        ),
+    })
 }
 
 pub(super) fn forced(
@@ -205,7 +207,7 @@ pub(super) fn forced(
     class: Class,
     worker: usize,
     workers: usize,
-) -> Result<Output, String> {
+) -> Result<Output, AuditError> {
     let pointer = CameraPointer::default();
     let pose_entries: Vec<usize> = (0..ENTRIES.len())
         .filter(|&i| matches!(ENTRIES[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
@@ -217,19 +219,18 @@ pub(super) fn forced(
     // with 3+ names, that sequence alone on a fresh world.
     let mut jobs: Vec<usize> = (worker..all.len()).step_by(workers.max(1)).collect();
     if let Some(pair) = &cfg.pair {
-        let find = |name: &str| {
-            pose_entries
-                .iter()
-                .copied()
-                .find(|&i| ENTRIES[i].action == name)
-                .ok_or_else(|| format!("`pair`: no pose-bearing clip named `{name}`"))
-        };
+        let find =
+            |name: &str| {
+                pose_entries.iter().copied().find(|&i| ENTRIES[i].action == name).ok_or_else(|| {
+                    AuditError::UnknownClip { option: "pair", pose_bearing: true, name: name.to_string() }
+                })
+            };
         let names = pair.split(',').map(find).collect::<Result<Vec<_>, _>>()?;
         if let [from, to] = names[..] {
             let owner = all
                 .iter()
                 .position(|c| c.windows(2).any(|w| w == [from, to]))
-                .ok_or_else(|| format!("`pair`: {pair} is in no forced cycle (is `forced-stride` too large?)"))?;
+                .ok_or_else(|| AuditError::PairInNoCycle { pair: pair.clone() })?;
             jobs.retain(|&j| j % workers.max(1) == owner % workers.max(1) && j <= owner);
         } else {
             all = vec![names];
@@ -245,7 +246,7 @@ pub(super) fn forced(
         let bones = bone_names(&world, cfg);
         for (i, entry) in ENTRIES.iter().enumerate() {
             if world.sim.objects().name(i) != entry.action {
-                return Err(format!("object order differs from the registry table at {i} ({})", entry.action).into());
+                return Err(AuditError::RegistryOrder { index: i, action: entry.action }.into());
             }
         }
         let (mut trace, mut capturer) = (Trace::new(bones.len(), cfg), Capturer::new(bones.len()));
@@ -267,14 +268,14 @@ pub(super) fn forced(
         }
         Ok(Output { raws, refs, bones, missing, designated })
     })
-    .map_err(|error| format!("forced run, worker {worker}: {error}"))
+    .map_err(|error| AuditError::World { context: format!("forced run, worker {worker}"), cause: error.to_string() })
 }
 
 /// Runs `work(0..threads)` on scoped threads; the first error of a worker is the error of the run.
-pub(super) fn parallel<F: Fn(usize) -> Result<Output, String> + Sync>(
+pub(super) fn parallel<F: Fn(usize) -> Result<Output, AuditError> + Sync>(
     threads: usize,
     work: F,
-) -> Result<Vec<Output>, String> {
+) -> Result<Vec<Output>, AuditError> {
     std::thread::scope(|scope| {
         let handles: Vec<_> = (0..threads)
             .map(|t| {
@@ -282,10 +283,7 @@ pub(super) fn parallel<F: Fn(usize) -> Result<Output, String> + Sync>(
                 scope.spawn(move || work(t))
             })
             .collect();
-        handles
-            .into_iter()
-            .map(|handle| handle.join().unwrap_or_else(|_| Err("an audit worker panicked".to_string())))
-            .collect()
+        handles.into_iter().map(|handle| handle.join().unwrap_or(Err(AuditError::WorkerPanicked))).collect()
     })
 }
 

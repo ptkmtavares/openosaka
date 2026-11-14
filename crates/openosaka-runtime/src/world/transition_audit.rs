@@ -101,7 +101,7 @@ mod trace;
 pub(super) use drivers::{cycles, drive};
 pub(super) use sequence::{drive_script, scripts};
 
-use super::audit::{AuditOutput, TransitionAuditOptions};
+use super::audit::{AuditError, AuditOutput, TransitionAuditOptions};
 use drivers::{forced, merge, natural, parallel};
 use openosaka_content::ContentStore;
 use openosaka_core::math::Mat4;
@@ -162,12 +162,14 @@ pub(super) fn default_threads() -> usize {
 }
 
 /// A comma list of `on` and `off` (the smooth-transition modes).
-fn switch_list(name: &str, text: &str) -> Result<Vec<bool>, String> {
+fn switch_list(name: &'static str, text: &str) -> Result<Vec<bool>, AuditError> {
     text.split(',')
         .map(|part| match part.trim() {
             "on" => Ok(true),
             "off" => Ok(false),
-            other => Err(format!("`{name}` must list on and/or off, found `{other}`")),
+            other => {
+                Err(AuditError::BadOption { option: name, expected: "list on and/or off", found: other.to_string() })
+            }
         })
         .collect()
 }
@@ -219,14 +221,18 @@ pub(super) struct Cfg<'a> {
 
 impl<'a> Cfg<'a> {
     /// Resolves `options` against `content`; a malformed list is an error.
-    pub(super) fn new(content: &'a ContentStore, options: &TransitionAuditOptions) -> Result<Self, String> {
+    pub(super) fn new(content: &'a ContentStore, options: &TransitionAuditOptions) -> Result<Self, AuditError> {
         let modes = switch_list("modes", &options.modes)?;
         let enforce = if options.enforce.trim() == "none" { vec![] } else { switch_list("enforce", &options.enforce)? };
         let mut floors =
             [ROTATION_FLOOR, POSITION_FLOOR, ROTATION_FLOOR, POSITION_FLOOR, POSITION_FLOOR, POSITION_FLOOR];
         if let Some(text) = &options.floors {
             for (slot, part) in floors.iter_mut().zip(text.split(',')) {
-                *slot = part.trim().parse().map_err(|_| format!("`floors`: `{}` is not a number", part.trim()))?;
+                *slot = part.trim().parse().map_err(|_| AuditError::BadItem {
+                    option: "floors",
+                    item: part.trim().to_string(),
+                    shape: "a number",
+                })?;
             }
         }
         Ok(Self {
@@ -521,7 +527,7 @@ struct Group {
 /// Runs the audit for every mode of `cfg`: the natural seeds, the natural-sequence group and the forced matrix, scores them
 /// against the ordinary-motion references, and returns the report files and the failed gates.
 #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
-pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, String> {
+pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
     let started = std::time::Instant::now();
     let mut collected: Vec<(bool, Vec<Output>, Vec<(String, Gate, Output)>)> = vec![];
     // Reference motion comes from the original (`off`) run when it is part of this audit.
@@ -562,12 +568,12 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, String> {
         }
         collected.push((smooth, natural_out, forced_out));
     }
-    let reference_of = |smooth: bool| -> Result<RefStore, String> {
+    let reference_of = |smooth: bool| -> Result<RefStore, AuditError> {
         let source = collected
             .iter()
             .find(|c| !c.0)
             .or_else(|| collected.iter().find(|c| c.0 == smooth))
-            .ok_or("no mode ran")?;
+            .ok_or(AuditError::NoMode)?;
         let mut refs = RefStore::default();
         for o in &source.1 {
             refs.merge(o.refs.clone());

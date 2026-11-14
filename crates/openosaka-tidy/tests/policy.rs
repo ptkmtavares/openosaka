@@ -123,12 +123,9 @@ const FEATURES: &[(&str, &[&str])] = &[
 /// crate has no library code. Every other crate is a library and returns typed errors.
 const NOT_LIBRARIES: &[&str] = &["openosaka-app", "openosaka-tidy", "openosaka-wallpaper"];
 
-/// The library files whose `pub fn` still return `String` or boxed errors, each with the phase that removes the entry
-/// (the code leaves the crate there). Nothing else may be added: a new error is a typed enum.
-const STRING_ERRORS: &[(&str, &str)] = &[(
-    "crates/openosaka-runtime/src/world/audit.rs",
-    "runtime-split: the transition and dress audits move to the app's debug module",
-)];
+/// The library files whose `pub fn` still return `String` or boxed errors, each with the phase that removes the entry. Nothing
+/// may be added: a new error is a typed enum. Empty since the audits return `AuditError`.
+const STRING_ERRORS: &[(&str, &str)] = &[];
 
 /// Every source file over [`MAX_LINES`] with its line count when it was recorded: a ratchet that only goes down.
 const LARGE: &[(&str, usize)] = &[
