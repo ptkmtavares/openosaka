@@ -232,12 +232,12 @@ commit. The sections above describe what exists today; this one is the target th
 
 | Crate | Owns after the migration | Change from today |
 |---|---|---|
-| `openosaka-core` | math (the matrices and the one vector module), `curve` | gains the vector helpers duplicated in about 8 places; loses `VertexLayout`, `OSAKA_ROOT_SCALE` and `save` (to `openosaka-content`) and `CoreError(String)` |
+| `openosaka-core` | math (the matrices and the one vector module), `curve` | gains the vector helpers duplicated in about 8 places; loses `VertexLayout`, `OSAKA_ROOT_SCALE` and `save` (to `openosaka-content`) |
 | `openosaka-formats` | original-format parsers, the native save codec, the one `atomic_replace` | gains `atomic_replace` (6 copies today) |
 | `openosaka-content` | `ContentStore`, layers, asset types | gains `VertexLayout` and the save view |
 | `openosaka-config` | settings, keys, paths, the shared `cli` arguments; the only reader of user-directory environment variables | none |
 | `openosaka-sim`, `openosaka-scene` | as today; the scene with the `modern-*` code always compiled | god modules split; `scene/reference/` moves to the app's `debug` |
-| `openosaka-audio`, `openosaka-render` | as today | typed errors |
+| `openosaka-audio`, `openosaka-render` | as today | none |
 | `openosaka-runtime` | world loop, session, persistence, journal | the audits and the stdout output leave it |
 | `openosaka-app` | CLI, window frontend, `import`/`mod`/`debug`/`report` commands, the audits under `debug` | gains the audits |
 | `openosaka-wallpaper` | the wallpaper executable | shares the window shell with the app |
@@ -247,7 +247,7 @@ commit. The sections above describe what exists today; this one is the target th
 Rules of the target:
 
 - Every library exposes typed error enums (hand-written `Display` and `Error`, no error crate), never `String` or
-  `Box<dyn Error>` in `pub` signatures.
+  `Box<dyn Error>` in `pub` signatures; `openosaka-tidy` checks it and lists the files that still break it.
 - Libraries do not print to stdout.
 - Cargo features only remove a heavy or platform dependency or a frontend (`window`, `audio`, `import`, `mods`, `debug`,
   `wallpaper`); `modern-*`, `audit`, `reference` and `report` are gone (always-compiled code or runtime configuration).

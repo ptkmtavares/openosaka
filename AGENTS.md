@@ -42,7 +42,7 @@ Hard rules; the bracket names the check that enforces each.
 - No platform, GPU or windowing types in `openosaka-core`, `-formats`, `-content`, `-sim`, `-scene` [tidy `INTERNAL` graph]. `wgpu` is the shared renderer: Vulkan first, GL/GLES fallback, WGSL shaders, backend-specific logic at the backend boundary.
 - Deep modules with small interfaces; a seam (trait, generic) only where behavior varies today. Borrow before cloning.
 - A nontrivial domain constant is a named `const` whose `///` says why it exists and cites its evidence; `0`, `1`, `2`, identities, data tables and test literals are exempt.
-- Library errors are typed enums with hand-written `Display` and `Error`; no `String` errors, no new error crates.
+- Library errors are typed enums with hand-written `Display` and `Error`; no `String` errors, no new error crates (`openosaka-tidy` checks the `pub` signatures).
 - Write `#[cfg(test)]` and `#[cfg(feature = "...")]` as two attributes; Clippy's test exemptions (`clippy.toml`) do not see `cfg(all(test, ...))`. Integration test crates carry one crate-level `#![expect(..., reason = "...")]` for their helpers and a `//!` line. Clippy pedantic stays off.
 - Window and wallpaper reuse the same simulation and renderer. The wallpaper's update cadence is independent of presentation: it sleeps instead of polling, presents only when useful, throttles when hidden or idle, and reuses GPU resources.
 
