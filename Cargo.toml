@@ -48,7 +48,7 @@ wayland-backend = { version = "=0.3.17", features = ["client_system"] }
 toml = "1"
 wgpu = { version = "=29.0.3", default-features = false, features = ["gles", "parking_lot", "std", "vulkan", "wgsl"] }
 winit = "=0.30.13"
-zstd = "0.13"
+zstd = "0.14"
 # Mod archives (openosaka-import): reading and, in tests, writing `.zip`; deflate + stored entries are all a mod needs. The
 # openosaka-app `report` feature writes (deflate) and `debug replay` reads the bug-report zip.
 zip = { version = "9", default-features = false, features = ["deflate"] }
