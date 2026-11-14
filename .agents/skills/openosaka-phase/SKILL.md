@@ -31,7 +31,7 @@ Each phase has its own plan; this is how to execute one.
    When `cfg(windows)` code changes, also run Clippy for `x86_64-pc-windows-msvc` with cargo-xwin. Commit subjects
    follow Conventional Commits (`refactor(scene): ...`); the body says why and how it was verified.
 4. Keep the machine checks true as you go:
-   - a file that shrank: lower or remove its entry in `LARGE` (`crates/openosaka-tidy/tests/policy.rs`);
+   - a file past 1000 lines: split it by concern (`source_files_stay_small` in `crates/openosaka-tidy/tests/policy.rs`);
    - a crate gaining or losing an internal edge: update `INTERNAL` and ARCHITECTURE.md's crate map in the same commit;
    - a crate's ownership changing: update ARCHITECTURE.md (it describes what exists; `## Direction` is the target).
 5. Gameplay is preserved. A step that would change gameplay stops the phase: ask the maintainer for approval first.

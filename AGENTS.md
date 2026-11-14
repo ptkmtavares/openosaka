@@ -38,7 +38,7 @@ Hard rules; the bracket names the check that enforces each.
 - Libraries never print to stdout; binaries own stdout, diagnostics go to stderr [clippy `print_stdout`].
 - A module with children is `foo.rs` plus `foo/`, never `mod.rs` [clippy `mod_module_files`].
 - Private by default; `pub` only for the crate's interface [rustc `unreachable_pub`].
-- Files stay at or under 1000 lines [tidy `LARGE` ratchet].
+- Files stay at or under 1000 lines [tidy `source_files_stay_small`].
 - No platform, GPU or windowing types in `openosaka-core`, `-content`, `-sim`, `-scene` [tidy `INTERNAL` graph]. `wgpu` is the shared renderer: Vulkan first, GL/GLES fallback, WGSL shaders, backend-specific logic at the backend boundary.
 - Deep modules with small interfaces; a seam (trait, generic) only where behavior varies today. Borrow before cloning.
 - A nontrivial domain constant is a named `const` whose `///` says why it exists and cites its evidence; `0`, `1`, `2`, identities, data tables and test literals are exempt.

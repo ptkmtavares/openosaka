@@ -12,7 +12,7 @@ patterns that make code pass them and stay maintainable.
 
 - A module with children is `foo.rs` plus a `foo/` directory. `mod.rs` is denied (`clippy::mod_module_files`).
 - One concept per module. A file that passes 1000 lines mixes concerns: split it by concept, not by moving arbitrary
-  halves. `openosaka-tidy`'s `LARGE` table ratchets the existing big files; lower an entry when its file shrinks.
+  halves. `openosaka-tidy`'s `source_files_stay_small` fails on any file past the limit.
 - Deep modules: a small public interface over a large implementation. Add a seam (trait, generic) only where behavior
   actually varies today.
 - Private by default. `pub(crate)` for crate-internal items; `pub` only for the crate's real interface

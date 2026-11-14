@@ -127,9 +127,6 @@ const NOT_LIBRARIES: &[&str] = &["openosaka-app", "openosaka-tidy", "openosaka-w
 /// may be added: a new error is a typed enum. Empty since the audits return `AuditError`.
 const STRING_ERRORS: &[(&str, &str)] = &[];
 
-/// Every source file over [`MAX_LINES`] with its line count when it was recorded: a ratchet that only goes down.
-const LARGE: &[(&str, usize)] = &[];
-
 /// A file past this size mixes concerns; split it into modules.
 const MAX_LINES: usize = 1000;
 
@@ -298,17 +295,8 @@ fn source_files_stay_small() {
     for file in files {
         let path = relative(&file);
         let lines = fs::read_to_string(&file).expect("source file is readable").lines().count();
-        match LARGE.iter().find(|(large, _)| *large == path) {
-            Some(&(_, recorded)) if lines <= MAX_LINES => failures.push(format!("{path}: {lines} lines (recorded {recorded}), within {MAX_LINES}: remove it from LARGE")),
-            Some(&(_, recorded)) if lines > recorded => failures.push(format!("{path}: {lines} lines, LARGE records {recorded}; split the file, or lower/raise its LARGE entry deliberately in the same commit")),
-            Some(_) => {}
-            None if lines > MAX_LINES => failures.push(format!("{path}: {lines} lines, over {MAX_LINES}; split the file, or lower/raise its LARGE entry deliberately in the same commit")),
-            None => {}
-        }
-    }
-    for (path, _) in LARGE {
-        if !root().join(path).is_file() {
-            failures.push(format!("{path}: listed in LARGE but missing; remove it from LARGE"));
+        if lines > MAX_LINES {
+            failures.push(format!("{path}: {lines} lines, over {MAX_LINES}; a file past this size mixes concerns: split it into modules by concept"));
         }
     }
     fail_on(failures);
