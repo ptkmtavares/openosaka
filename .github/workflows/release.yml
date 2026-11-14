@@ -1,5 +1,5 @@
 # Release: push a tag `vX.Y.Z` (it must equal the workspace version in Cargo.toml) and this runs the extended checks
-# (Windows and MSRV, extended.yml), builds the release binaries on hosted runners, smoke-tests them, attests their
+# (Windows, extended.yml), builds the release binaries on hosted runners, smoke-tests them, attests their
 # provenance and creates a DRAFT GitHub Release with the archives and their SHA-256 sums. Review the draft, then publish
 # it by hand. No content, no original game and no secret beyond GITHUB_TOKEN are used.
 name: release
@@ -38,7 +38,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
 
-  # Windows clippy and tests and the MSRV, which ci.yml does not run.
+  # Windows clippy and tests, which ci.yml does not run.
   extended:
     needs: verify
     permissions:

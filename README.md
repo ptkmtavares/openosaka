@@ -40,7 +40,7 @@ Rendered by OpenOsaka from imported content.
 
 ## Requirements
 
-- Rust: `rust-toolchain.toml` pins the exact compiler, and `rustup` installs it on the first `cargo` run. The oldest supported version is `rust-version` in `Cargo.toml`.
+- Rust: `rust-toolchain.toml` pins the exact compiler, and `rustup` installs it on the first `cargo` run. Only that release (the latest stable, equal to `rust-version` in `Cargo.toml`) is supported.
 - Linux: `libasound2-dev`, `libjack-jackd2-dev`, `libopus-dev`, `pkg-config` (ALSA, JACK and Opus development files for the audio feature; JACK is only needed at build time, because its `jack.pc` is probed by `jack-sys`, the library is loaded at runtime).
 - A Vulkan or OpenGL capable GPU and driver. Select the backend with `--set display.backend=auto|vulkan|opengl` (or `openosaka config set display.backend vulkan`).
 - Your own copy of the original game, for the one-time import.
@@ -198,7 +198,7 @@ to a commit SHA and the compiler to an exact version (`rust-toolchain.toml`).
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | push to `main`, pull requests (not for docs-only changes) | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`, also runnable locally). A Dependabot patch or minor update merges itself when both pass. |
-| `extended.yml` | Rust code reaches `main`, before every release | Clippy and tests on Windows, and `cargo check` on the MSRV (`rust-version`). |
+| `extended.yml` | Rust code reaches `main`, before every release | Clippy and tests on Windows. |
 | `deny.yml` | weekly, and when the dependencies change | `cargo deny check` (`deny.toml`): RustSec advisories, licenses, duplicated crates, sources. |
 | `workflows.yml` | `.github/` changes | zizmor lints the workflows (`.github/zizmor.yml`). |
 | `pages.yml` | `docs/` changes | Builds the documentation with mdBook, checks its links and publishes it to GitHub Pages. |

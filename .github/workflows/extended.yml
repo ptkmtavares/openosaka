@@ -1,6 +1,6 @@
-# The expensive checks: the Windows build and tests (Windows minutes count double) and the MSRV (a second compiler).
-# They run when Rust code reaches main, before every release (release.yml calls this workflow) and on demand; not on
-# pull requests, where ci.yml is enough.
+# The expensive checks: the Windows build and tests (Windows minutes count double). They run when Rust code reaches
+# main, before every release (release.yml calls this workflow) and on demand; not on pull requests, where ci.yml is
+# enough.
 name: extended
 on:
   push:
@@ -24,30 +24,6 @@ env:
   CARGO_NET_RETRY: 5
   RUSTFLAGS: -D warnings
 jobs:
-  # The workspace builds with the Rust version it declares (`rust-version`), not only with the pinned compiler.
-  msrv:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: msrv
-        name: Read rust-version
-        run: |
-          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          test -n "$msrv"
-          echo "version=$msrv" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/setup-rust
-        with:
-          extra-toolchain: ${{ steps.msrv.outputs.version }}
-      - name: Check (workspace, all targets)
-        env:
-          MSRV: ${{ steps.msrv.outputs.version }}
-        run: cargo "+$MSRV" check --workspace --all-targets --locked
-
   # `cfg(windows)` code (the wallpaper, the window shape) is compiled and tested nowhere else.
   windows:
     runs-on: windows-2025

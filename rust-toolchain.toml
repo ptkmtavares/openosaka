@@ -1,7 +1,7 @@
 # The exact compiler every build uses, locally, in CI and in a release. A floating `stable` let a new release add Clippy
 # lints and deprecations that failed CI the day it came out. Dependabot proposes the bump as a pull request (the
-# `rust-toolchain` ecosystem in .github/dependabot.yml) and the CI judges it. The oldest supported compiler is
-# `rust-version` in Cargo.toml, checked by the `msrv` job.
+# `rust-toolchain` ecosystem in .github/dependabot.yml) and the CI judges it. `rust-version` in Cargo.toml equals this
+# release: only the latest stable is supported.
 [toolchain]
 channel = "1.100.0"
 components = ["rust-analyzer", "clippy", "rustfmt"]

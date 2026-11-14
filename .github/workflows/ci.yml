@@ -1,6 +1,6 @@
 # The CI of every push to main and every pull request (in practice Dependabot's). Two jobs that share nothing but run
 # in parallel: `check` (format, Clippy, tests, rustdoc, smoke) and `features` (every optional feature compiles off).
-# Windows and the MSRV are in extended.yml, which runs only when Rust code reaches main and before a release.
+# Windows is in extended.yml, which runs only when Rust code reaches main and before a release.
 # Runs Cargo only: no content, no original game, no `tools/`, no GPU (lavapipe stands in), no audio device. Ignored
 # tests stay ignored (they need `OPENOSAKA_CONTENT` / `OPENOSAKA_RUNTIME`).
 name: ci
