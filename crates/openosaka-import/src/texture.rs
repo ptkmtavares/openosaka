@@ -16,7 +16,7 @@ const VK_FORMAT_UNDEFINED: u32 = 0;
 const VK_FORMAT_R8_UNORM: u32 = 9;
 const VK_FORMAT_R8G8B8A8_UNORM: u32 = 37;
 /// Minimum level-0 RGB PSNR for UASTC output; noisy textures below it are stored lossless instead.
-pub const UASTC_MIN_PSNR_DB: f64 = 40.0;
+pub(crate) const UASTC_MIN_PSNR_DB: f64 = 40.0;
 const ZSTD_LEVEL: i32 = 12;
 /// UASTC pack level 3 ("Slow"). `set_uastc_quality_level` ORs into the constructor's default flags (level 2 = 0b10),
 /// so 3 gives effective level 3; 4 would OR to 6 (undefined), hence 3 is the highest usable value.

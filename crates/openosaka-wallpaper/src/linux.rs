@@ -66,7 +66,7 @@ use wall::Wall;
 /// Upper bound on one wait: keeps the periodic stats line coming while nothing is presented.
 const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
 
-pub fn run(run: Run) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
     let connection =
         Connection::connect_to_env().map_err(|error| format!("cannot connect to a Wayland compositor: {error}"))?;

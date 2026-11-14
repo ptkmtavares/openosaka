@@ -1,9 +1,9 @@
 //! The only module with `unsafe`: hand-written `extern "system"` Win32 declarations (no `windows-sys`) and
 //! thin safe wrappers. Written from documentation, NOT
 //! native-verified. 64-bit only (`GetWindowLongPtrW`).
-#![allow(
+#![expect(
     clippy::upper_case_acronyms,
-    reason = "Win32 type names (RECT, GUID, WNDCLASSW) are kept as the API spells them; Windows-only code Linux CI cannot check, so an `expect` could not be verified"
+    reason = "Win32 type names (RECT, GUID, WNDCLASSW) are kept as the API spells them"
 )]
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("the Windows wallpaper frontend supports 64-bit Windows only");
@@ -200,7 +200,7 @@ unsafe extern "system" fn classic_worker_proc(hwnd: Hwnd, lparam: isize) -> i32 
 
 /// Asks Progman to spawn the wallpaper WorkerW (`0x052C`, wParam `0xD`, lParam 1 then 0; the exact
 /// parameters per build are UNKNOWN) and reports the shell window tree.
-pub fn probe() -> Probe {
+pub(super) fn probe() -> Probe {
     let progman = find_window("Progman");
     if let Some(progman) = progman {
         for lparam in [1, 0] {
@@ -223,7 +223,7 @@ pub fn probe() -> Probe {
 }
 
 /// Windows build number (`RtlGetVersion`, unaffected by manifest shimming); 0 if the call fails.
-pub fn windows_build() -> u32 {
+pub(super) fn windows_build() -> u32 {
     // SAFETY: `info` is a valid, correctly sized OSVERSIONINFOW with `size` set as the API requires.
     unsafe {
         let mut info = OSVERSIONINFOW {
@@ -239,7 +239,7 @@ pub fn windows_build() -> u32 {
 }
 
 /// Window rectangle in screen coordinates.
-pub fn window_rect(hwnd: Hwnd) -> Option<Rect> {
+pub(super) fn window_rect(hwnd: Hwnd) -> Option<Rect> {
     let mut rect = RECT::default();
     // SAFETY: `rect` is a valid out pointer.
     (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then_some(Rect {
@@ -252,7 +252,7 @@ pub fn window_rect(hwnd: Hwnd) -> Option<Rect> {
 
 /// Moves and sizes the child to `screen` (screen coordinates), converting to the parent's client
 /// area, and keeps the layout's z-order. `show` also maps the window.
-pub fn place(hwnd: Hwnd, layout: &Layout, screen: Rect, show: bool) -> Result<(), String> {
+pub(super) fn place(hwnd: Hwnd, layout: &Layout, screen: Rect, show: bool) -> Result<(), String> {
     let parent = layout.parent();
     let origin = window_rect(parent).ok_or("cannot read the wallpaper parent window rectangle")?;
     let rel = screen.relative_to((origin.left, origin.top));
@@ -276,7 +276,7 @@ pub fn place(hwnd: Hwnd, layout: &Layout, screen: Rect, show: bool) -> Result<()
 /// Re-parents `hwnd` under the layout's parent as a non-interactive, non-activating child and
 /// places it on `screen`. The 24H2 layout is layered with alpha 255 (Microsoft guidance via the
 /// Lively issue; UNKNOWN whether presentation works on it).
-pub fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect) -> Result<(), String> {
+pub(super) fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect) -> Result<(), String> {
     // SAFETY: plain handle values; SetParent returns the previous parent (null for a top-level
     // window), so success is verified with GetParent. Style words are rewritten as documented
     // for a popup -> child conversion (SetParent first, then styles, then SetWindowPos).
@@ -299,7 +299,7 @@ pub fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect) -> Result<(), String> {
 }
 
 /// `SHQueryUserNotificationState` value (1..=7), or `None` if the call fails.
-pub fn shell_notification_state() -> Option<i32> {
+pub(super) fn shell_notification_state() -> Option<i32> {
     let mut state = 0;
     // SAFETY: `state` is a valid out pointer; an HRESULT >= 0 means it was written.
     (unsafe { SHQueryUserNotificationState(&mut state) } >= 0).then_some(state)
@@ -319,6 +319,8 @@ unsafe fn power_notice(lparam: isize) -> Option<Notice> {
     if (setting.data_length as usize) < 4 {
         return None;
     }
+    // SAFETY: `data_length >= 4` was checked above, so four bytes follow `data` inside the message's
+    // POWERBROADCAST_SETTING; `read_unaligned` needs no alignment.
     let value = unsafe { ptr::addr_of!(setting.data).cast::<u32>().read_unaligned() };
     let guid = setting.power_setting;
     if guid == GUID_SESSION_DISPLAY_STATUS {
@@ -352,14 +354,14 @@ unsafe extern "system" fn helper_proc(hwnd: Hwnd, msg: u32, wparam: usize, lpara
 /// Hidden top-level window that receives `TaskbarCreated` (broadcast to top-level windows only),
 /// display changes, session lock and power-setting notices, and forwards them to a sink. Must be
 /// created on the thread that pumps messages (the winit event loop thread).
-pub struct Helper {
+pub(super) struct Helper {
     hwnd: Hwnd,
     power: Vec<isize>,
     session: bool,
 }
 
 impl Helper {
-    pub fn create(sink: impl Fn(Notice) + Send + Sync + 'static) -> Result<Self, String> {
+    pub(super) fn create(sink: impl Fn(Notice) + Send + Sync + 'static) -> Result<Self, String> {
         SINK.set(Box::new(sink)).map_err(|_| "notification helper already created".to_owned())?;
         let class = wide("OpenOsakaWallpaperHelper");
         let message = wide("TaskbarCreated");

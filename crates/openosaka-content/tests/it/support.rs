@@ -5,15 +5,15 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub const ZERO: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+pub(crate) const ZERO: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// `<scratch>/content/base` + `<scratch>/mods`, rooted in the temp dir like the other store tests.
-pub struct Tree {
+pub(crate) struct Tree {
     pub root: PathBuf,
 }
 
 impl Tree {
-    pub fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         static N: AtomicUsize = AtomicUsize::new(0);
         let id = N.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("test-openosaka-layers-{}-{name}-{id}", std::process::id()));
@@ -22,30 +22,30 @@ impl Tree {
         Self { root }
     }
 
-    pub fn content(&self) -> PathBuf {
+    pub(crate) fn content(&self) -> PathBuf {
         self.root.join("content")
     }
 
-    pub fn mods(&self) -> PathBuf {
+    pub(crate) fn mods(&self) -> PathBuf {
         self.root.join("mods")
     }
 
-    pub fn open(&self) -> ContentStore {
+    pub(crate) fn open(&self) -> ContentStore {
         ContentStore::open(&self.content()).expect("open layered store")
     }
 
-    pub fn order(&self, text: &str) {
+    pub(crate) fn order(&self, text: &str) {
         std::fs::create_dir_all(self.mods()).expect("create mods");
         std::fs::write(self.mods().join("order.txt"), text).expect("write order.txt");
     }
 
-    pub fn base(&self, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
+    pub(crate) fn base(&self, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
         write_layer(&self.content().join("base"), resources, cursors);
     }
 
     /// A fresh mod: source folder `mods/<id>` (a `mod.toml` and one file per resource), converted layer
     /// `mods/.built/<id>` and a matching `build.toml`.
-    pub fn install(&self, id: &str, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
+    pub(crate) fn install(&self, id: &str, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
         let source = self.mods().join(id);
         std::fs::create_dir_all(source.join("files")).expect("create source");
         let mod_toml = format!("api = 1\nid = \"{id}\"\nname = \"Mod {id}\"\nversion = \"1.0\"\n");
@@ -65,7 +65,7 @@ impl Tree {
         BuildRecord { api: 1, importer: "0.1.0".to_owned(), sources }.write(&built).expect("write build.toml");
     }
 
-    pub fn built(&self, id: &str) -> PathBuf {
+    pub(crate) fn built(&self, id: &str) -> PathBuf {
         self.mods().join(".built").join(id)
     }
 }
@@ -77,7 +77,7 @@ impl Drop for Tree {
 }
 
 /// A layer directory in the `content.toml` format 1 with files holding `bytes`.
-pub fn write_layer(dir: &Path, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
+pub(crate) fn write_layer(dir: &Path, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
     let mut toml = String::from("format = 1\nimporter = \"0.1.0\"\nsource = []\n");
     let inline: Vec<String> = cursors
         .iter()
@@ -97,18 +97,18 @@ pub fn write_layer(dir: &Path, resources: &[(&str, &str, &[u8])], cursors: &[(&s
 
 impl Tree {
     /// The imported base content fixture (read-only) under this tree's `mods` directory.
-    pub fn open_real(&self) -> ContentStore {
+    pub(crate) fn open_real(&self) -> ContentStore {
         ContentStore::open_with_mods(base_content(), &self.mods()).expect("open real base with mods")
     }
 }
 
 /// A mod in the converted layout whose files are `(logical, ext, bytes)`.
-pub fn install_files(tree: &Tree, id: &str, files: &[(&str, &str, Vec<u8>)]) {
+pub(crate) fn install_files(tree: &Tree, id: &str, files: &[(&str, &str, Vec<u8>)]) {
     let resources: Vec<(&str, &str, &[u8])> = files.iter().map(|(l, e, b)| (*l, *e, b.as_slice())).collect();
     tree.install(id, &resources, &[]);
 }
 
-pub fn split_glb(bytes: &[u8]) -> (Value, Vec<u8>) {
+pub(crate) fn split_glb(bytes: &[u8]) -> (Value, Vec<u8>) {
     let json_len = u32::from_le_bytes(bytes[12..16].try_into().expect("len")) as usize;
     let json: Value = serde_json::from_slice(&bytes[20..20 + json_len]).expect("GLB JSON");
     let rest = &bytes[20 + json_len..];
@@ -116,7 +116,7 @@ pub fn split_glb(bytes: &[u8]) -> (Value, Vec<u8>) {
     (json, bin)
 }
 
-pub fn join_glb(json: &Value, bin: &[u8]) -> Vec<u8> {
+pub(crate) fn join_glb(json: &Value, bin: &[u8]) -> Vec<u8> {
     let mut json_bytes = serde_json::to_vec(json).expect("serialize GLB JSON");
     while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
@@ -139,7 +139,7 @@ pub fn join_glb(json: &Value, bin: &[u8]) -> Vec<u8> {
 }
 
 /// `glb` with every node called `from` renamed to `to`.
-pub fn rename_node_glb(glb: &[u8], from: &str, to: &str) -> Vec<u8> {
+pub(crate) fn rename_node_glb(glb: &[u8], from: &str, to: &str) -> Vec<u8> {
     let (mut json, bin) = split_glb(glb);
     let mut renamed = 0;
     for node in json["nodes"].as_array_mut().expect("nodes") {
@@ -178,12 +178,12 @@ fn accessor_elements(json: &Value, bin: &[u8], accessor: usize) -> (Vec<u8>, usi
     (out, count)
 }
 
-pub const HAIR_MESH: &str = "osaka2003EHairShape";
+pub(crate) const HAIR_MESH: &str = "osaka2003EHairShape";
 
 /// What a mod author would ship to replace OSAKA's hair: `osaka_glb` reduced to the `osaka2003EHairShape` mesh (the
 /// skin, nodes and materials stay), each vertex attribute repeated `factor` times (`factor > 1` gives a mesh with
 /// more vertices than the base, the indices unchanged), and `material_suffix` appended to every material name.
-pub fn hair_patch_glb(osaka_glb: &[u8], factor: usize, material_suffix: &str) -> Vec<u8> {
+pub(crate) fn hair_patch_glb(osaka_glb: &[u8], factor: usize, material_suffix: &str) -> Vec<u8> {
     let (mut json, mut bin) = split_glb(osaka_glb);
     let meshes = json["meshes"].as_array().expect("meshes").clone();
     let hair = meshes.iter().position(|m| m["name"] == HAIR_MESH).expect("hair mesh");
@@ -235,7 +235,7 @@ pub fn hair_patch_glb(osaka_glb: &[u8], factor: usize, material_suffix: &str) ->
 }
 
 /// `glb` with the mesh `from` renamed to `to`.
-pub fn rename_mesh_glb(glb: &[u8], from: &str, to: &str) -> Vec<u8> {
+pub(crate) fn rename_mesh_glb(glb: &[u8], from: &str, to: &str) -> Vec<u8> {
     let (mut json, bin) = split_glb(glb);
     let mesh = json["meshes"].as_array_mut().expect("meshes").iter_mut().find(|m| m["name"] == from).expect("mesh");
     mesh["name"] = json!(to);

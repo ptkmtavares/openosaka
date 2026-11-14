@@ -23,7 +23,7 @@ use std::path::Path;
 
 /// Largest side of a mod texture, in pixels. Below the loader's `MAX_DIMENSION` because many GPUs cap
 /// `max_texture_dimension_2d` at 8192, and an upload failure after the world was assembled cannot fall back.
-pub const MOD_MAX_DIMENSION: u32 = 8192;
+pub(super) const MOD_MAX_DIMENSION: u32 = 8192;
 /// Alpha of a fully opaque texel. Any texel below it makes a `textures/` image lossless (the runtime's own rule).
 const OPAQUE_ALPHA: u8 = 255;
 /// Prefix of a `ui/clip_<size>` name, matched case-insensitively.

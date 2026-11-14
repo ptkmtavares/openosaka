@@ -1,7 +1,7 @@
 //! The whole `openosaka-app` command tree (clap derive). Every command is always present; a build that left the feature
 //! out answers with the `compiled_out` warning (see `main`). Help texts are written for the people who play the game;
 //! the developer commands live under `openosaka debug`.
-#![allow(
+#![expect(
     dead_code,
     reason = "the tree is complete in every build: the arguments of a command whose feature is compiled out, or whose handler is not written yet, are never read"
 )]
@@ -26,7 +26,7 @@ static LONG_VERSION: LazyLock<String> = LazyLock::new(|| crate::build_info().lon
                   The first run asks for the original game folder and converts it (`openosaka import`).\n\
                   Settings live in a TOML file: `openosaka config explain` lists every setting, `openosaka config set KEY VALUE` changes one."
 )]
-pub struct Cli {
+pub(crate) struct Cli {
     #[command(flatten)]
     pub settings: SettingsArgs,
     #[command(subcommand)]
@@ -34,7 +34,7 @@ pub struct Cli {
 }
 
 /// Parses the process arguments; a usage error, `--help` and `--version` print and exit here.
-pub fn parse() -> Cli {
+pub(crate) fn parse() -> Cli {
     let matches = Cli::command().version(env!("CARGO_PKG_VERSION")).long_version(LONG_VERSION.as_str()).get_matches();
     match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
@@ -43,13 +43,13 @@ pub fn parse() -> Cli {
 }
 
 /// Ends the process with `message` as a usage error (status 2), in the format of clap's own errors.
-pub fn usage_error(message: impl std::fmt::Display) -> ! {
+pub(crate) fn usage_error(message: impl std::fmt::Display) -> ! {
     Cli::command().error(clap::error::ErrorKind::ValueValidation, message).exit()
 }
 
 /// What `openosaka-app` can do.
 #[derive(Subcommand, Debug)]
-pub enum Command {
+pub(crate) enum Command {
     /// Play the game (the default)
     Play(PlayArgs),
     /// Convert the original game into the content this game reads (needed once)
@@ -78,7 +78,7 @@ pub enum Command {
 
 /// `openosaka play`.
 #[derive(Args, Clone, Debug, Default)]
-pub struct PlayArgs {
+pub(crate) struct PlayArgs {
     /// Seed of the game's random numbers: the same seed repeats a run (default: a new random seed, printed at start)
     #[arg(long, value_name = "N")]
     pub seed: Option<u32>,
@@ -100,7 +100,7 @@ fn parse_world_seconds(text: &str) -> Result<f32, String> {
 /// Window-less and scripted runs, for tests and bug reproduction.
 #[derive(Args, Clone, Debug, Default)]
 #[command(next_help_heading = "Developer options")]
-pub struct DeveloperArgs {
+pub(crate) struct DeveloperArgs {
     /// Run UPDATES updates without a window, print the final state and exit
     #[arg(long, value_name = "UPDATES", conflicts_with = "capture")]
     pub headless: Option<u64>,
@@ -114,7 +114,7 @@ pub struct DeveloperArgs {
 
 impl DeveloperArgs {
     /// `--capture UPDATES FILE`.
-    pub fn capture(&self) -> Result<Option<(u64, PathBuf)>, String> {
+    pub(crate) fn capture(&self) -> Result<Option<(u64, PathBuf)>, String> {
         let Some(values) = &self.capture else { return Ok(None) };
         let [updates, file] = values.as_slice() else { return Err("--capture takes UPDATES and FILE".to_owned()) };
         let updates = updates
@@ -125,7 +125,7 @@ impl DeveloperArgs {
     }
 
     /// Every `--click UPDATE X Y` as `(update, x, y)`.
-    pub fn clicks(&self) -> Result<Vec<(u64, i32, i32)>, String> {
+    pub(crate) fn clicks(&self) -> Result<Vec<(u64, i32, i32)>, String> {
         self.click
             .chunks(3)
             .map(|values| {
@@ -140,14 +140,14 @@ impl DeveloperArgs {
     }
 
     /// Whether any developer option was given.
-    pub fn any(&self) -> bool {
+    pub(crate) fn any(&self) -> bool {
         self.headless.is_some() || self.capture.is_some() || !self.click.is_empty()
     }
 }
 
 /// `openosaka import`.
 #[derive(Args, Clone, Debug, Default)]
-pub struct ImportArgs {
+pub(crate) struct ImportArgs {
     /// Folder of the original game to convert (it is only read)
     #[arg(long, value_name = "DIR")]
     pub game: Option<PathBuf>,
@@ -161,7 +161,7 @@ pub struct ImportArgs {
 
 /// `openosaka config`.
 #[derive(Subcommand, Debug)]
-pub enum ConfigCommand {
+pub(crate) enum ConfigCommand {
     /// Show the settings that differ from the defaults and where each comes from
     Show {
         /// Show every setting
@@ -198,7 +198,7 @@ pub enum ConfigCommand {
 
 /// `openosaka config reset`.
 #[derive(Args, Clone, Debug)]
-pub struct ResetArgs {
+pub(crate) struct ResetArgs {
     /// The setting to reset, as `section.key`
     #[arg(required_unless_present = "all", conflicts_with = "all")]
     pub key: Option<String>,
@@ -219,7 +219,7 @@ to mods/.built/<id> and appends the id to mods/order.txt. Nothing is left behind
 build: converts again after editing the files in mods/ (every mod when no id is given; the game skips a mod whose source \
 changed until it is rebuilt).\n\
 list:  load order (the last mod wins), what each mod replaces, whether the game applies it, and conflicts.")]
-pub enum ModCommand {
+pub(crate) enum ModCommand {
     /// Install a mod from a folder or a .zip
     Add {
         /// The mod folder or zip
@@ -236,7 +236,7 @@ pub enum ModCommand {
 
 /// `openosaka doctor`.
 #[derive(Args, Clone, Debug, Default)]
-pub struct DoctorArgs {
+pub(crate) struct DoctorArgs {
     /// Print JSON
     #[arg(long)]
     pub json: bool,
@@ -247,7 +247,7 @@ pub struct DoctorArgs {
 
 /// `openosaka report`.
 #[derive(Args, Clone, Debug)]
-pub struct ReportArgs {
+pub(crate) struct ReportArgs {
     /// The recorded session to package: its id, or `latest`
     #[arg(long, value_name = "ID|latest", default_value = "latest")]
     pub session: String,
@@ -273,7 +273,7 @@ The settings give the mods directory, the visual options a world starts with, th
 
 /// `openosaka debug`.
 #[derive(Subcommand, Debug)]
-pub enum DebugCommand {
+pub(crate) enum DebugCommand {
     /// Run the MCP debug server over stdio, for an AI agent or MCP client to drive a world
     #[command(long_about = MCP_ABOUT)]
     Mcp,
@@ -302,7 +302,7 @@ pub enum DebugCommand {
 
 /// `openosaka debug reference`.
 #[derive(Args, Clone, Debug)]
-pub struct ReferenceArgs {
+pub(crate) struct ReferenceArgs {
     /// The reference sample: queue-v34 (640x480 marker then reference), queue-v34-reference-800 (800x600 native
     /// viewport exercise) or queue-v35-reference (same-case original 800x600 reference candidate; parity pending);
     /// the source fixtures are read from the directory named by $OPENOSAKA_RUNTIME
@@ -315,7 +315,7 @@ pub struct ReferenceArgs {
 
 /// `openosaka debug tools`.
 #[derive(Args, Clone, Debug)]
-pub struct ToolsArgs {
+pub(crate) struct ToolsArgs {
     /// Print JSON with the parameter schemas
     #[arg(long)]
     pub json: bool,
@@ -323,7 +323,7 @@ pub struct ToolsArgs {
 
 /// `openosaka debug run`.
 #[derive(Args, Clone, Debug)]
-pub struct RunArgs {
+pub(crate) struct RunArgs {
     /// The scenario: JSON lines `{"tool": NAME, "args": {..}, "save": PATH, "repeat": N}`
     pub scenario: PathBuf,
     /// Directory for the results and saved files (default `openosaka-run-<unix time>`)
@@ -336,7 +336,7 @@ pub struct RunArgs {
 
 /// `openosaka debug replay`.
 #[derive(Args, Clone, Debug)]
-pub struct ReplayArgs {
+pub(crate) struct ReplayArgs {
     /// A recorded session folder or a report zip
     pub bundle: PathBuf,
     /// Replay up to this update (default: the end of the recording)
@@ -361,7 +361,7 @@ pub struct ReplayArgs {
 
 /// The canvas size of a debug world.
 #[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Canvas {
+pub(crate) enum Canvas {
     /// 640x480
     Small,
     /// 800x600
@@ -373,7 +373,7 @@ pub enum Canvas {
 
 /// Options shared by the debug commands that start a world of their own.
 #[derive(Args, Clone, Debug, Default)]
-pub struct WorldOptions {
+pub(crate) struct WorldOptions {
     /// A `config_set` option applied right after the world starts, e.g. `--option secondary_physics=true`; repeatable
     #[arg(long = "option", value_name = "KEY=VALUE", value_parser = parse_key_value)]
     pub options: Vec<(String, String)>,
@@ -393,7 +393,7 @@ fn parse_key_value(text: &str) -> Result<(String, String), String> {
 
 /// What `debug trace` adds to each line besides the state.
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TraceWith {
+pub(crate) enum TraceWith {
     /// The physics summary
     Physics,
     /// The events since the previous line
@@ -402,7 +402,7 @@ pub enum TraceWith {
 
 /// `openosaka debug trace`.
 #[derive(Args, Clone, Debug)]
-pub struct TraceArgs {
+pub(crate) struct TraceArgs {
     /// Seed of the world
     #[arg(long, value_name = "N")]
     pub seed: u32,
@@ -430,7 +430,7 @@ pub struct TraceArgs {
 
 /// A named set of `config_set` options for `debug capture`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Variant {
+pub(crate) struct Variant {
     /// The folder and sheet row name.
     pub name: String,
     /// The options applied for this variant.
@@ -449,7 +449,7 @@ fn parse_variant(text: &str) -> Result<Variant, String> {
 
 /// A crop rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Crop {
+pub(crate) struct Crop {
     /// Left edge.
     pub x: u32,
     /// Top edge.
@@ -474,7 +474,7 @@ fn parse_crop(text: &str) -> Result<Crop, String> {
 
 /// `openosaka debug capture`.
 #[derive(Args, Clone, Debug)]
-pub struct CaptureArgs {
+pub(crate) struct CaptureArgs {
     /// Seed of the world
     #[arg(long, value_name = "N")]
     pub seed: u32,
@@ -502,7 +502,7 @@ pub struct CaptureArgs {
 
 /// `openosaka debug compare`.
 #[derive(Args, Clone, Debug)]
-pub struct CompareArgs {
+pub(crate) struct CompareArgs {
     /// First file or folder
     pub a: PathBuf,
     /// Second file or folder
@@ -520,7 +520,7 @@ pub struct CompareArgs {
 
 /// `openosaka debug bench`.
 #[derive(Args, Clone, Debug)]
-pub struct BenchArgs {
+pub(crate) struct BenchArgs {
     /// Seed of the world
     #[arg(long, value_name = "N", default_value_t = 1)]
     pub seed: u32,
@@ -545,7 +545,7 @@ pub struct BenchArgs {
 
 /// `openosaka debug audit`.
 #[derive(Subcommand, Debug)]
-pub enum AuditCommand {
+pub(crate) enum AuditCommand {
     /// The animation transition audit: discontinuities of the presented pose at every animation boundary
     Transitions(Box<TransitionsArgs>),
     /// The dress audit: what the eye sees of the dress on the presented pose, measured against the body
@@ -563,7 +563,7 @@ fn parse_switch(text: &str) -> Result<bool, String> {
 
 /// The knobs of the forced and natural-sequence groups that both audits read.
 #[derive(Args, Clone, Debug, Default)]
-pub struct AuditGroupArgs {
+pub(crate) struct AuditGroupArgs {
     /// Milliseconds each forced clip plays before the next is queued; 0 lets each clip play to its end (default 600)
     #[arg(long, value_name = "MS", help_heading = "Forced and sequence groups")]
     pub play_ms: Option<f32>,
@@ -580,7 +580,7 @@ pub struct AuditGroupArgs {
 
 /// `openosaka debug audit transitions`. The values in brackets are the defaults.
 #[derive(Args, Clone, Debug)]
-pub struct TransitionsArgs {
+pub(crate) struct TransitionsArgs {
     /// Directory that receives `transition-audit.json` and `transition-audit.md`
     #[arg(long, value_name = "DIR")]
     pub out: PathBuf,
@@ -656,7 +656,7 @@ pub struct TransitionsArgs {
 
 /// `openosaka debug audit dress`. The values in brackets are the defaults.
 #[derive(Args, Clone, Debug)]
-pub struct DressArgs {
+pub(crate) struct DressArgs {
     /// Directory that receives `dress-audit.json` and `dress-audit.md` (or the file of --spots, --pairs or --facts)
     #[arg(long, value_name = "DIR")]
     pub out: PathBuf,

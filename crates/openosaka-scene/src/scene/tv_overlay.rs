@@ -153,7 +153,7 @@ pub const ITEM_HANDLE_GROUPS: &[(&str, &str)] = &[("LIGHTSABER", "osakaLightSabe
 
 /// Registry key to the `TV_ITEM` card texture the constructor pairs with it
 /// (79 static pairs; uppercase catalog names).
-pub const CANDIDATE_TV_ITEMS: &[(&str, &str)] = &[
+pub(super) const CANDIDATE_TV_ITEMS: &[(&str, &str)] = &[
     ("clothBlue", "TV_ITEM57_BLUECLOTH"),
     ("clothPink2", "TV_ITEM59_ORANGECLOTH"),
     ("clothCheerLeader", "TV_ITEM66_CHEERLEADER"),
@@ -270,7 +270,7 @@ pub const CLOTHING_SPRITES: &[(&str, &str)] = &[
 ];
 
 /// Clothing sprite for a clothing receiver key, if its constructor passes one.
-pub fn clothing_sprite(key: &str) -> Option<&'static str> {
+pub(super) fn clothing_sprite(key: &str) -> Option<&'static str> {
     CLOTHING_SPRITES.iter().find(|(candidate, _)| *candidate == key).map(|(_, sprite)| *sprite)
 }
 

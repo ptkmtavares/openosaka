@@ -13,7 +13,7 @@ fn fixture_root(var: &str) -> PathBuf {
 }
 
 /// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
-pub fn base_content() -> &'static Path {
+pub(crate) fn base_content() -> &'static Path {
     static CONTENT: LazyLock<PathBuf> = LazyLock::new(|| {
         let dir = std::env::var_os("OPENOSAKA_CONTENT")
             .map(PathBuf::from)
@@ -29,14 +29,14 @@ pub fn base_content() -> &'static Path {
 }
 
 /// The original game's distributed legacy `tsu_han.dat` (tier 2: `OPENOSAKA_ORIGINAL`, read only).
-pub fn distributed_save_bytes() -> Vec<u8> {
+pub(crate) fn distributed_save_bytes() -> Vec<u8> {
     let path = fixture_root("OPENOSAKA_ORIGINAL").join("tsu_han.dat");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 /// FNV-1a over little-endian words, for compact digests.
 #[derive(Debug, Clone, Copy)]
-pub struct Fnv(pub u64);
+pub(crate) struct Fnv(pub u64);
 
 impl Default for Fnv {
     fn default() -> Self {
@@ -45,32 +45,32 @@ impl Default for Fnv {
 }
 
 impl Fnv {
-    pub fn bytes(&mut self, bytes: &[u8]) {
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) {
         for &byte in bytes {
             self.0 ^= u64::from(byte);
             self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
         }
     }
-    pub fn u32(&mut self, value: u32) {
+    pub(crate) fn u32(&mut self, value: u32) {
         self.bytes(&value.to_le_bytes());
     }
-    pub fn str(&mut self, value: &str) {
+    pub(crate) fn str(&mut self, value: &str) {
         self.u32(value.len() as u32);
         self.bytes(value.as_bytes());
     }
-    pub fn hex(&self) -> String {
+    pub(crate) fn hex(&self) -> String {
         format!("{:016x}", self.0)
     }
 }
 
 /// `$OPENOSAKA_RUNTIME/content-cutover/reference.json`: the observations of the legacy original-pack pipeline, frozen
 /// before the cutover. Read only: tests never regenerate or overwrite it.
-pub fn reference_path() -> PathBuf {
+pub(crate) fn reference_path() -> PathBuf {
     fixture_root("OPENOSAKA_RUNTIME").join("content-cutover/reference.json")
 }
 
 /// One frozen section of [`reference_path`]; a missing file or section is a failure, never a refreeze.
-pub fn reference(section: &str) -> Value {
+pub(crate) fn reference(section: &str) -> Value {
     static REFERENCE: LazyLock<Value> = LazyLock::new(|| {
         let path = reference_path();
         let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -80,7 +80,7 @@ pub fn reference(section: &str) -> Value {
 }
 
 /// Path and values of the first difference between two JSON values (depth first, keys in order).
-pub fn first_difference(expected: &Value, actual: &Value, path: &str) -> Option<String> {
+pub(crate) fn first_difference(expected: &Value, actual: &Value, path: &str) -> Option<String> {
     match (expected, actual) {
         (Value::Object(expected), Value::Object(actual)) => {
             for (key, value) in expected {
@@ -113,7 +113,7 @@ pub fn first_difference(expected: &Value, actual: &Value, path: &str) -> Option<
 }
 
 /// Asserts `observed` equals the frozen `section` exactly.
-pub fn assert_matches_reference(section: &str, observed: &Value) {
+pub(crate) fn assert_matches_reference(section: &str, observed: &Value) {
     if let Some(difference) = first_difference(&reference(section), observed, section) {
         panic!("{}: differs from the frozen reference at {difference}", reference_path().display());
     }

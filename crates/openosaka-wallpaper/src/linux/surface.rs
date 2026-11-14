@@ -11,7 +11,7 @@ use wayland_backend::client::ObjectId;
 
 /// The connection's `wl_display*`; the [`Connection`] clone keeps it alive.
 #[derive(Clone)]
-pub struct Display {
+pub(super) struct Display {
     ptr: NonNull<c_void>,
     _connection: Connection,
 }
@@ -26,10 +26,11 @@ impl fmt::Debug for Display {
 // libwayland documents as thread-safe, and it stays valid while `_connection` (an `Arc`
 // inside) lives. The wrapper only hands the pointer out as a raw handle and never dereferences it.
 unsafe impl Send for Display {}
+// SAFETY: as for `Send`: libwayland's `wl_display` is thread-safe and `&Display` only copies the raw pointer out.
 unsafe impl Sync for Display {}
 
 impl Display {
-    pub fn new(connection: &Connection) -> Result<Self, &'static str> {
+    pub(super) fn new(connection: &Connection) -> Result<Self, &'static str> {
         let ptr = NonNull::new(connection.backend().display_ptr().cast::<c_void>())
             .ok_or("wayland backend has no libwayland wl_display (client_system backend required)")?;
         Ok(Self { ptr, _connection: connection.clone() })
@@ -46,13 +47,13 @@ impl HasDisplayHandle for Display {
 /// A `wl_surface` proxy plus its display. Holding the proxy keeps the `wl_proxy*` valid, so the
 /// raw window handle stays valid for the life of the wrapper.
 #[derive(Debug)]
-pub struct Surface {
+pub(super) struct Surface {
     proxy: WlSurface,
     display: Display,
 }
 
 impl Surface {
-    pub fn new(proxy: WlSurface, display: Display) -> Self {
+    pub(super) fn new(proxy: WlSurface, display: Display) -> Self {
         Self { proxy, display }
     }
 }

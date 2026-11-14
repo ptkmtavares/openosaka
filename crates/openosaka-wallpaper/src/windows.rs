@@ -16,4 +16,4 @@ mod app;
 mod ffi;
 
 #[cfg(windows)]
-pub use app::run;
+pub(crate) use app::run;

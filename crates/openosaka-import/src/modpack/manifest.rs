@@ -3,7 +3,7 @@ use crate::Result;
 use serde::Deserialize;
 
 /// The only `api` of `mod.toml` this importer and the runtime accept.
-pub const MOD_API: u32 = 1;
+pub(super) const MOD_API: u32 = 1;
 
 /// Longest `name` / `version` accepted, in characters.
 const MAX_TEXT: usize = 128;

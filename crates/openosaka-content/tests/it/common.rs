@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
-pub fn base_content() -> &'static Path {
+pub(crate) fn base_content() -> &'static Path {
     static CONTENT: LazyLock<PathBuf> = LazyLock::new(|| {
         let dir = std::env::var_os("OPENOSAKA_CONTENT")
             .map(PathBuf::from)

@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 
 #[cfg(any(test, feature = "audit"))]
 #[cfg(feature = "modern-visuals")]
-pub mod audit;
+pub(crate) mod audit;
 mod autonomous;
 mod build;
 mod canvas;

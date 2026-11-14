@@ -31,12 +31,12 @@ const PRIVACY: &str = "It contains your settings, file paths and save progress; 
 static ARGS: OnceLock<SettingsArgs> = OnceLock::new();
 
 /// Remembers the settings arguments for [`on_crash`]; the first call wins.
-pub fn remember(args: &SettingsArgs) {
+pub(crate) fn remember(args: &SettingsArgs) {
     drop(ARGS.set(args.clone()));
 }
 
 /// `openosaka report`.
-pub fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppError> {
+pub(crate) fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppError> {
     let state = default_state_dir(|key| std::env::var_os(key), cfg!(windows))
         .ok_or("no state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA): no sessions are recorded")?;
     let root = state.join(SESSIONS_DIR);
@@ -68,7 +68,7 @@ pub fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppError> {
 }
 
 /// The panic hook's `after`: packages the crashed session and says where the zip is.
-pub fn on_crash(session: &Path) {
+pub(crate) fn on_crash(session: &Path) {
     let args = ARGS.get().cloned().unwrap_or_default();
     let Some(out) = default_out(session) else {
         eprintln!("openosaka crashed; the session journal is in {}", session.display());
@@ -85,7 +85,7 @@ pub fn on_crash(session: &Path) {
 
 /// Writes a screenshot of the in-game bug mark: an RGBA image of `size` as a PNG.
 #[cfg(feature = "window")]
-pub fn write_png(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
+pub(crate) fn write_png(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
     use image::ImageEncoder;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;

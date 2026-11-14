@@ -144,6 +144,10 @@ impl<'s> WorldInput<'s> {
 
     /// [`Self::build`]; `announce` prints the seed and restored-camera lines, `keep` says the world is the one that runs (not a
     /// trial): only then are the colliders skipped from a mod's models reported, on stderr.
+    #[expect(
+        clippy::print_stdout,
+        reason = "prints the seed and restored-camera lines; stdout leaves the library in the runtime-split phase"
+    )]
     fn assemble(self, announce: bool, keep: bool) -> Result<Autonomous<'s>, Box<dyn Error>> {
         #[cfg(not(feature = "modern-physics"))]
         let _ = keep;
@@ -332,6 +336,10 @@ pub fn with_world<R>(
 
 /// One attempt of [`with_world`] on `content`. `run` is only taken once the world is ready to hand over, so a
 /// [`Failure::Content`] leaves it for the retry.
+#[expect(
+    clippy::print_stdout,
+    reason = "prints the window, pacing and audio lines; stdout leaves the library in the runtime-split phase"
+)]
 fn world<R, F>(
     spec: &WorldSpec<'_>,
     content: &ContentStore,

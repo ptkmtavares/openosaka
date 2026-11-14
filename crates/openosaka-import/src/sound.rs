@@ -69,7 +69,7 @@ pub fn encode_opus(member: &Member) -> Result<Vec<u8>> {
 
 /// Encodes interleaved PCM16 (`channels` 1 or 2) as a complete Ogg Opus stream at 48 kHz; `name` seeds the Ogg
 /// serial and names the sound in errors.
-pub fn encode_opus_pcm(name: &str, channels: u16, sample_rate: u32, samples: &[i16]) -> Result<Vec<u8>> {
+pub(crate) fn encode_opus_pcm(name: &str, channels: u16, sample_rate: u32, samples: &[i16]) -> Result<Vec<u8>> {
     let (channels, layout, bitrate) = match channels {
         1 => (1usize, opus::Channels::Mono, MONO_BITRATE),
         2 => (2usize, opus::Channels::Stereo, STEREO_BITRATE),

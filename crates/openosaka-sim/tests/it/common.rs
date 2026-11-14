@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use openosaka_content::{ContentStore, ModelAsset};
 
 /// Root of a local fixture tree (tier 2): the directory named by `var`.
-pub fn fixture_root(var: &str) -> PathBuf {
+pub(crate) fn fixture_root(var: &str) -> PathBuf {
     let dir = std::env::var_os(var)
         .map(PathBuf::from)
         .unwrap_or_else(|| panic!("{var} is not set: point it at the local fixture directory"));
@@ -13,19 +13,19 @@ pub fn fixture_root(var: &str) -> PathBuf {
 }
 
 /// The runtime fixture tree: `OPENOSAKA_RUNTIME`.
-pub fn runtime() -> PathBuf {
+pub(crate) fn runtime() -> PathBuf {
     fixture_root("OPENOSAKA_RUNTIME")
 }
 
 /// The parsed reverse-evidence receipt `$OPENOSAKA_REVERSE/verification/<name>.json`.
-pub fn reverse_json(name: &str) -> serde_json::Value {
+pub(crate) fn reverse_json(name: &str) -> serde_json::Value {
     let path = fixture_root("OPENOSAKA_REVERSE").join("verification").join(format!("{name}.json"));
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 /// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
-pub fn base_content() -> &'static Path {
+pub(crate) fn base_content() -> &'static Path {
     static CONTENT: LazyLock<PathBuf> = LazyLock::new(|| {
         let dir = std::env::var_os("OPENOSAKA_CONTENT")
             .map(PathBuf::from)
@@ -40,18 +40,18 @@ pub fn base_content() -> &'static Path {
     &CONTENT
 }
 
-pub fn store() -> &'static ContentStore {
+pub(crate) fn store() -> &'static ContentStore {
     static STORE: LazyLock<ContentStore> =
         LazyLock::new(|| ContentStore::open(base_content()).expect("open base content"));
     &STORE
 }
 
-pub fn model(name: &str) -> ModelAsset {
+pub(crate) fn model(name: &str) -> ModelAsset {
     store().load_model(name).unwrap_or_else(|error| panic!("model {name}: {error}"))
 }
 
 /// The OSAKA model, loaded once.
-pub fn osaka() -> &'static ModelAsset {
+pub(crate) fn osaka() -> &'static ModelAsset {
     static OSAKA: LazyLock<ModelAsset> = LazyLock::new(|| model("OSAKA"));
     &OSAKA
 }

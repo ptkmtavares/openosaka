@@ -16,6 +16,10 @@
 //! tool also needs `window`; it includes `report`), `report` (the `report` subcommand and the crash report).
 //! A request for a module the build left out prints a `warning:` line (`compiled_out`); it then continues without
 //! the module when it can (`audio.enabled`, `display.mode = "wallpaper"`) and ends with an error when there is nothing to run.
+#![expect(
+    clippy::print_stdout,
+    reason = "a command-line binary: stdout is its output; `debug mcp` writes only JSON-RPC there, checked by tests/mcp.rs"
+)]
 mod cli;
 mod config_cmd;
 #[cfg(feature = "window")]
@@ -112,13 +116,37 @@ fn main() {
 }
 
 /// The project's `warning:` line for a request that needs a module this build was compiled without.
-#[allow(dead_code, reason = "used only by builds that leave a feature out")]
+#[cfg_attr(
+    all(
+        feature = "debug",
+        feature = "import",
+        feature = "mods",
+        feature = "modern-physics",
+        feature = "modern-visuals",
+        feature = "reference",
+        feature = "report",
+        feature = "wallpaper",
+        feature = "window"
+    ),
+    expect(dead_code, reason = "used only by builds that leave a feature out")
+)]
 fn compiled_out(feature: &str, request: &str) {
     eprintln!("warning: {request} is unavailable: this build has no `{feature}` feature");
 }
 
 /// The `compiled_out` warning, then the error of a command that has nothing left to run.
-#[allow(dead_code, reason = "used only by builds that leave a feature out")]
+#[cfg_attr(
+    all(
+        feature = "debug",
+        feature = "import",
+        feature = "mods",
+        feature = "modern-physics",
+        feature = "modern-visuals",
+        feature = "reference",
+        feature = "report"
+    ),
+    expect(dead_code, reason = "used only by builds that leave a feature out")
+)]
 fn nothing_to_run(feature: &str, request: &str) -> AppError {
     compiled_out(feature, request);
     AppError::Other("nothing to run".into())

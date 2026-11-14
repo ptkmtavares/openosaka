@@ -99,6 +99,7 @@ pub fn helper_matrix(translation: Vec3, angles: Vec3) -> Mat4 {
 
 #[inline]
 fn rcp_ss(value: f32) -> f32 {
+    // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
     unsafe {
         use core::arch::x86_64::{_mm_cvtss_f32, _mm_rcp_ss, _mm_set_ss};
         _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(value)))
@@ -107,6 +108,7 @@ fn rcp_ss(value: f32) -> f32 {
 
 #[inline]
 fn rsqrt_ss(value: f32) -> f32 {
+    // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
     unsafe {
         use core::arch::x86_64::{_mm_cvtss_f32, _mm_rsqrt_ss, _mm_set_ss};
         _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(value)))
@@ -130,16 +132,18 @@ fn store(v: __m128) -> [f32; 4] {
     out
 }
 
-// SAFETY (all three): SSE is the x86_64 baseline.
 fn lane_product(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    // SAFETY: `_mm_mul_ps` only needs SSE, which every x86_64 target enables; it touches no memory.
     store(unsafe { _mm_mul_ps(load(a), load(b)) })
 }
 
 fn lane_add(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    // SAFETY: `_mm_add_ps` only needs SSE, which every x86_64 target enables; it touches no memory.
     store(unsafe { _mm_add_ps(load(a), load(b)) })
 }
 
 fn lane_subtract(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    // SAFETY: `_mm_sub_ps` only needs SSE, which every x86_64 target enables; it touches no memory.
     store(unsafe { _mm_sub_ps(load(a), load(b)) })
 }
 
@@ -433,6 +437,7 @@ mod tests {
     }
 
     fn rcp_estimate(value: f32) -> f32 {
+        // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
         unsafe {
             use core::arch::x86_64::{_mm_cvtss_f32, _mm_rcp_ss, _mm_set_ss};
             _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(value)))
@@ -440,6 +445,7 @@ mod tests {
     }
 
     fn rsqrt_estimate(value: f32) -> f32 {
+        // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
         unsafe {
             use core::arch::x86_64::{_mm_cvtss_f32, _mm_rsqrt_ss, _mm_set_ss};
             _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(value)))

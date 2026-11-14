@@ -4,6 +4,7 @@
 //! `windows` (`app`, `ffi`, `logic`).
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
 //! and to the GPU only through `openosaka-render`.
+#![expect(clippy::print_stdout, reason = "the wallpaper binary prints its --help and status to stdout")]
 mod common;
 #[cfg(target_os = "linux")]
 mod linux;

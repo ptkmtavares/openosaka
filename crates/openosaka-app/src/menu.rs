@@ -95,16 +95,16 @@ pub(crate) struct Layout {
 }
 
 impl Menu {
-    pub fn new(controls: Controls, visible: bool) -> Self {
+    pub(crate) fn new(controls: Controls, visible: bool) -> Self {
         Self { visible, controls, values: None, dialog: None, focus: None, keyboard_focus: false }
     }
 
     /// Whether the panel is drawn: shown and its numbers known.
-    pub fn shows(&self) -> bool {
+    pub(crate) fn shows(&self) -> bool {
         self.visible && self.values.is_some()
     }
 
-    pub fn open(&mut self) -> Outcome {
+    pub(crate) fn open(&mut self) -> Outcome {
         self.visible = true;
         self.dialog = None;
         self.focus = None;
@@ -155,7 +155,7 @@ impl Menu {
 
     /// A pointer press at canvas pixel `position`. Outside every target it does nothing, except that a press
     /// outside both dialog buttons cancels the dialog (CONFIRMED original behaviour).
-    pub fn press(&mut self, layout: Layout, position: Option<(i32, i32)>) -> Outcome {
+    pub(crate) fn press(&mut self, layout: Layout, position: Option<(i32, i32)>) -> Outcome {
         let cleared = std::mem::take(&mut self.keyboard_focus);
         let hit = position.and_then(|(x, y)| menu_hit(layout.viewport, layout.scale, self.dialog, x, y));
         let mut outcome = match hit {
@@ -171,13 +171,13 @@ impl Menu {
     }
 
     /// Pointer motion over canvas pixel `position` (`None` outside the canvas); true when the highlight changed.
-    pub fn hover(&mut self, layout: Layout, position: Option<(i32, i32)>) -> bool {
+    pub(crate) fn hover(&mut self, layout: Layout, position: Option<(i32, i32)>) -> bool {
         let hit = position.and_then(|(x, y)| menu_hit(layout.viewport, layout.scale, self.dialog, x, y));
         let cleared = std::mem::take(&mut self.keyboard_focus);
         (std::mem::replace(&mut self.focus, hit) != hit) || cleared
     }
 
-    pub fn key(&mut self, key: Key) -> Outcome {
+    pub(crate) fn key(&mut self, key: Key) -> Outcome {
         let targets = menu_targets(self.dialog);
         let keyboard = matches!(key, Key::Next | Key::Previous | Key::Activate);
         let changed = keyboard && !self.keyboard_focus;
@@ -214,11 +214,11 @@ impl Menu {
     }
 
     /// The control was applied to its owner: the star moves.
-    pub fn commit(&mut self, setting: MenuSetting) {
+    pub(crate) fn commit(&mut self, setting: MenuSetting) {
         self.controls.set(setting);
     }
 
-    pub fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.visible = false;
         self.dialog = None;
         self.focus = None;
@@ -226,7 +226,7 @@ impl Menu {
     }
 
     /// Draw state; `None` until the balance and completion are known.
-    pub fn view(&self, layout: Layout) -> Option<MenuView> {
+    pub(crate) fn view(&self, layout: Layout) -> Option<MenuView> {
         let values = self.values?;
         Some(MenuView {
             viewport: layout.viewport,

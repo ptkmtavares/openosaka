@@ -26,7 +26,7 @@ pub(crate) mod test_content {
     use std::path::PathBuf;
 
     /// Root of a local fixture tree (tier 2): the directory named by `var`.
-    pub fn fixture_root(var: &str) -> PathBuf {
+    pub(crate) fn fixture_root(var: &str) -> PathBuf {
         let dir = std::env::var_os(var)
             .map(PathBuf::from)
             .unwrap_or_else(|| panic!("{var} is not set: point it at the local fixture directory"));
@@ -34,7 +34,7 @@ pub(crate) mod test_content {
         dir
     }
 
-    pub fn store() -> openosaka_content::ContentStore {
+    pub(crate) fn store() -> openosaka_content::ContentStore {
         let dir = std::env::var_os("OPENOSAKA_CONTENT")
             .map(PathBuf::from)
             .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));

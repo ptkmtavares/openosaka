@@ -43,7 +43,7 @@ enum Event {
     Notice(Notice),
 }
 
-pub fn run(run: Run) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
     let pointer = CameraPointer::default();
     let backend = run.settings.backend;

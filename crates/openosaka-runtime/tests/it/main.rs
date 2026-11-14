@@ -2,7 +2,8 @@
 #![expect(
     clippy::expect_used,
     clippy::panic,
-    reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
+    clippy::print_stdout,
+    reason = "test helpers assert by panicking and report measurements; clippy.toml exempts only #[test] bodies"
 )]
 mod common;
 mod content_cutover_parity;

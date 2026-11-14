@@ -26,7 +26,7 @@ use crate::{
 const UNSET: &str = "unset";
 
 /// Runs one `config` subcommand.
-pub fn run(args: &SettingsArgs, command: ConfigCommand) -> Result<(), AppError> {
+pub(crate) fn run(args: &SettingsArgs, command: ConfigCommand) -> Result<(), AppError> {
     match command {
         ConfigCommand::Show { all, json } => show(args, all, json),
         ConfigCommand::Get { key } => get(args, &key),

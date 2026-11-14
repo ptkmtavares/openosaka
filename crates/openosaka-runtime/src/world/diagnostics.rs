@@ -26,6 +26,10 @@ pub fn headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), Box<dyn E
     result
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "prints the headless progress and digest lines; stdout leaves the library in the runtime-split phase"
+)]
 fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), Box<dyn Error>> {
     let (mut offered, mut created, mut handed_back) = (false, false, false);
     for pass in 1..=passes {
@@ -121,6 +125,10 @@ impl Fnv {
 }
 
 /// Digest line every `DIGEST_EVERY` updates, measured from `start`.
+#[expect(
+    clippy::print_stdout,
+    reason = "prints the update-rate line; stdout leaves the library in the runtime-split phase"
+)]
 pub fn report(sim: &Simulation<'_>, start: Instant, presented: u64, last_report: &mut u64) {
     let updates = sim.updates();
     if updates > *last_report + DIGEST_EVERY - 1 {

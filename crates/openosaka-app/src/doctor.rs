@@ -26,7 +26,7 @@ const MIB: f64 = 1024.0 * 1024.0;
 
 /// The outcome of one check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
+pub(crate) enum Status {
     /// Nothing to do.
     Ok,
     /// Works, but something deserves attention.
@@ -55,7 +55,7 @@ impl Status {
 
 /// One check of `doctor`.
 #[derive(Clone, Debug)]
-pub struct Check {
+pub(crate) struct Check {
     /// What was checked (`build`, `settings`, `content`, ...).
     pub name: &'static str,
     /// The outcome.
@@ -83,7 +83,7 @@ impl Check {
 
 /// The checks of one `doctor` run.
 #[derive(Clone, Debug)]
-pub struct Report {
+pub(crate) struct Report {
     /// The checks, in the order they ran.
     pub checks: Vec<Check>,
 }
@@ -91,7 +91,7 @@ pub struct Report {
 impl Report {
     /// Runs every check. `gpu` = false skips the graphics check (`doctor --no-gpu`, the bug report). A settings file
     /// that does not load fails the `settings` check and leaves out the checks that need the settings.
-    pub fn collect(args: &SettingsArgs, gpu: bool) -> Self {
+    pub(crate) fn collect(args: &SettingsArgs, gpu: bool) -> Self {
         let loaded = args.load_existing();
         let settings = loaded.as_ref().ok();
         let mut checks = vec![build_check(settings), settings_check(args, &loaded)];
@@ -119,12 +119,12 @@ impl Report {
     }
 
     /// How many checks failed.
-    pub fn failed(&self) -> usize {
+    pub(crate) fn failed(&self) -> usize {
         self.checks.iter().filter(|check| check.status == Status::Fail).count()
     }
 
     /// `{"build": {...}, "checks": [{"name", "status", "detail", "fix"}]}`.
-    pub fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         let info = crate::build_info();
         let checks: Vec<Value> = self
             .checks
@@ -152,7 +152,7 @@ impl Report {
 }
 
 /// `openosaka doctor`; fails (exit status 1) when any check failed.
-pub fn run(args: &SettingsArgs, doctor: DoctorArgs) -> Result<(), AppError> {
+pub(crate) fn run(args: &SettingsArgs, doctor: DoctorArgs) -> Result<(), AppError> {
     let report = Report::collect(args, !doctor.no_gpu);
     if doctor.json {
         println!("{}", serde_json::to_string_pretty(&report.to_json())?);

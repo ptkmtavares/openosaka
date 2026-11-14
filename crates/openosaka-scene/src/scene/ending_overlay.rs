@@ -34,7 +34,7 @@ const STATIC_TRANSPARENT_MATERIAL: &str = "gradation";
 
 /// End image bound to a credits material by name (the 13-material table of `00469cb0`).
 /// Materials not listed keep their HGM resource (`black` stays untextured).
-pub fn end_texture(material: &str) -> Option<&'static str> {
+pub(super) fn end_texture(material: &str) -> Option<&'static str> {
     Some(match material {
         "gradation" => "END_GRADATION",
         "congraturations" | "congraturationsB1" | "congraturationsB2" | "TITLE" | "TITLE_Blur" | "LOGO_MOTO"

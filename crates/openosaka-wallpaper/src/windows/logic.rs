@@ -5,17 +5,17 @@
 use std::time::{Duration, Instant};
 
 /// A native window handle value.
-pub type Hwnd = isize;
+pub(super) type Hwnd = isize;
 
 /// First Windows 11 build (24H2) where WorkerW became a child of Progman (LIKELY, unverified).
-pub const WIN11_24H2_BUILD: u32 = 26100;
+pub(super) const WIN11_24H2_BUILD: u32 = 26100;
 
 /// Coarse timer for the shell/session state poll; the only wake-up while presentation is paused.
-pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+pub(super) const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Pixel rectangle, `right`/`bottom` exclusive, like Win32 `RECT`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rect {
+pub(super) struct Rect {
     pub left: i32,
     pub top: i32,
     pub right: i32,
@@ -23,21 +23,21 @@ pub struct Rect {
 }
 
 impl Rect {
-    pub fn at(x: i32, y: i32, width: u32, height: u32) -> Self {
+    pub(super) fn at(x: i32, y: i32, width: u32, height: u32) -> Self {
         Self { left: x, top: y, right: x.saturating_add_unsigned(width), bottom: y.saturating_add_unsigned(height) }
     }
 
-    pub fn width(&self) -> u32 {
+    pub(super) fn width(&self) -> u32 {
         self.right.saturating_sub(self.left).max(0) as u32
     }
 
-    pub fn height(&self) -> u32 {
+    pub(super) fn height(&self) -> u32 {
         self.bottom.saturating_sub(self.top).max(0) as u32
     }
 
     /// The same rectangle in a coordinate system whose origin is `origin` (screen coordinates),
     /// e.g. a child window's position inside its parent's client area.
-    pub fn relative_to(self, origin: (i32, i32)) -> Self {
+    pub(super) fn relative_to(self, origin: (i32, i32)) -> Self {
         Self {
             left: self.left - origin.0,
             top: self.top - origin.1,
@@ -49,7 +49,7 @@ impl Rect {
 
 /// A display and its rectangle in virtual-desktop pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Monitor {
+pub(super) struct Monitor {
     /// Win32 device name, e.g. `\\.\DISPLAY1`.
     pub name: String,
     pub rect: Rect,
@@ -62,7 +62,7 @@ fn names_match(wanted: &str, name: &str) -> bool {
 
 /// `wallpaper_output`: `None` selects every monitor; a name selects one (`DISPLAY1` and
 /// `\\.\DISPLAY1` are the same, case-insensitive).
-pub fn select_monitors(all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
+pub(super) fn select_monitors(all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
     let Some(wanted) = wanted else {
         return if all.is_empty() { Err("no monitors found".to_owned()) } else { Ok(all) };
     };
@@ -77,7 +77,7 @@ pub fn select_monitors(all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Mo
 
 /// What the shell window tree looked like when probed (after the 0x052C message).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Probe {
+pub(super) struct Probe {
     pub progman: Option<Hwnd>,
     /// Classic: the top-level `WorkerW` that follows the window hosting `SHELLDLL_DefView`.
     pub classic_worker: Option<Hwnd>,
@@ -87,7 +87,7 @@ pub struct Probe {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout {
+pub(super) enum Layout {
     /// Child of the classic top-level WorkerW (behind the desktop icons).
     Classic { parent: Hwnd },
     /// Layered child of Progman placed just below `SHELLDLL_DefView` (`None` = bottom of the children).
@@ -95,19 +95,19 @@ pub enum Layout {
 }
 
 impl Layout {
-    pub fn parent(&self) -> Hwnd {
+    pub(super) fn parent(&self) -> Hwnd {
         match *self {
             Layout::Classic { parent } | Layout::ProgmanChild { parent, .. } => parent,
         }
     }
 
-    pub fn layered(&self) -> bool {
+    pub(super) fn layered(&self) -> bool {
         matches!(self, Layout::ProgmanChild { .. })
     }
 }
 
 /// Prefers the 24H2 layout on build 26100+, the classic one before; falls back to the other.
-pub fn choose_layout(probe: &Probe, build: u32) -> Result<Layout, String> {
+pub(super) fn choose_layout(probe: &Probe, build: u32) -> Result<Layout, String> {
     let classic = probe.classic_worker.map(|parent| Layout::Classic { parent });
     let child = probe
         .progman
@@ -122,7 +122,7 @@ pub fn choose_layout(probe: &Probe, build: u32) -> Result<Layout, String> {
 
 /// A message the hidden helper window forwards to the event loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Notice {
+pub(super) enum Notice {
     /// `TaskbarCreated`: Explorer restarted; the old WorkerW and our child are gone.
     ExplorerRestarted,
     /// `WM_DISPLAYCHANGE`: resolution or topology changed.
@@ -137,7 +137,7 @@ const WTS_SESSION_LOCK: usize = 7;
 const WTS_SESSION_UNLOCK: usize = 8;
 
 /// `WM_WTSSESSION_CHANGE` wParam: `Some(true)` lock, `Some(false)` unlock.
-pub fn session_lock(wparam: usize) -> Option<bool> {
+pub(super) fn session_lock(wparam: usize) -> Option<bool> {
     match wparam {
         WTS_SESSION_LOCK => Some(true),
         WTS_SESSION_UNLOCK => Some(false),
@@ -147,7 +147,7 @@ pub fn session_lock(wparam: usize) -> Option<bool> {
 
 /// Why presentation is paused. The simulation never pauses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PauseReason {
+pub(super) enum PauseReason {
     SessionLocked,
     DisplayOff,
     /// `SHQueryUserNotificationState`: 1 not present, 2 busy (full-screen app), 3 D3D full screen, 4 presentation mode.
@@ -157,7 +157,7 @@ pub enum PauseReason {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PauseInputs {
+pub(super) struct PauseInputs {
     pub shell: Option<i32>,
     pub locked: bool,
     pub display_off: bool,
@@ -166,7 +166,7 @@ pub struct PauseInputs {
 }
 
 impl PauseInputs {
-    pub fn reason(&self) -> Option<PauseReason> {
+    pub(super) fn reason(&self) -> Option<PauseReason> {
         if self.locked {
             return Some(PauseReason::SessionLocked);
         }
@@ -183,7 +183,7 @@ impl PauseInputs {
     }
 
     /// Applies a notice; returns whether it was a pause input.
-    pub fn apply(&mut self, notice: Notice) -> bool {
+    pub(super) fn apply(&mut self, notice: Notice) -> bool {
         match notice {
             Notice::SessionLock(on) => self.locked = on,
             Notice::DisplayOff(on) => self.display_off = on,
@@ -197,12 +197,12 @@ impl PauseInputs {
 
 /// When the next present is due: now, or at an instant. `interval` `None` = display rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Due {
+pub(super) enum Due {
     Now,
     At(Instant),
 }
 
-pub fn due(last: Option<Instant>, interval: Option<Duration>, now: Instant) -> Due {
+pub(super) fn due(last: Option<Instant>, interval: Option<Duration>, now: Instant) -> Due {
     match last.zip(interval) {
         Some((last, interval)) if now.duration_since(last) < interval => Due::At(last + interval),
         _ => Due::Now,
@@ -210,7 +210,7 @@ pub fn due(last: Option<Instant>, interval: Option<Duration>, now: Instant) -> D
 }
 
 /// Delay before attach attempt `attempt` (0-based) after a failure; `None` = give up.
-pub fn retry_delay(attempt: u32) -> Option<Duration> {
+pub(super) fn retry_delay(attempt: u32) -> Option<Duration> {
     const MAX_ATTEMPTS: u32 = 12;
     const RETRY_BASE_MS: u64 = 500;
     const MAX_BACKOFF_SHIFT: u32 = 3;

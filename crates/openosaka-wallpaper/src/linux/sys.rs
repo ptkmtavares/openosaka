@@ -31,7 +31,7 @@ unsafe extern "C" {
 
 /// Blocks until `fds[i]` is readable (`true` at `i`), the timeout elapses, or a signal arrives
 /// (all `false`). `None` waits indefinitely.
-pub fn wait(fds: [RawFd; 2], timeout: Option<Duration>) -> [bool; 2] {
+pub(super) fn wait(fds: [RawFd; 2], timeout: Option<Duration>) -> [bool; 2] {
     let mut set = fds.map(|fd| PollFd { fd, events: POLLIN, revents: 0 });
     // Round up so a sub-millisecond deadline does not turn into a spin of zero-timeout polls.
     let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as c_int);
@@ -45,35 +45,35 @@ pub fn wait(fds: [RawFd; 2], timeout: Option<Duration>) -> [bool; 2] {
 }
 
 /// A nonblocking self-pipe that lets other threads and signal handlers interrupt [`wait`].
-pub struct Wake {
+pub(super) struct Wake {
     tx: UnixStream,
     rx: UnixStream,
 }
 
 impl Wake {
-    pub fn new() -> std::io::Result<Self> {
+    pub(super) fn new() -> std::io::Result<Self> {
         let (tx, rx) = UnixStream::pair()?;
         tx.set_nonblocking(true)?;
         rx.set_nonblocking(true)?;
         Ok(Self { tx, rx })
     }
 
-    pub fn notify(&self) {
+    pub(super) fn notify(&self) {
         // A full socket means a wake is already pending.
         let _ = (&self.tx).write(&[1]);
     }
 
-    pub fn fd(&self) -> RawFd {
+    pub(super) fn fd(&self) -> RawFd {
         self.rx.as_raw_fd()
     }
 
-    pub fn drain(&self) {
+    pub(super) fn drain(&self) {
         let mut buf = [0u8; 64];
         while matches!((&self.rx).read(&mut buf), Ok(n) if n > 0) {}
     }
 
     /// Makes SIGINT and SIGTERM set [`stopped`] and wake this pipe. One per process.
-    pub fn stop_on_signals(&self) {
+    pub(super) fn stop_on_signals(&self) {
         WAKE_FD.store(self.tx.as_raw_fd(), Ordering::Relaxed);
         for sig in [SIGINT, SIGTERM] {
             // SAFETY: `on_signal` is async-signal-safe: an atomic store and `write(2)`.
@@ -92,7 +92,7 @@ extern "C" fn on_signal(_: c_int) {
     unsafe { write(fd, [1u8].as_ptr().cast(), 1) };
 }
 
-pub fn stopped() -> bool {
+pub(super) fn stopped() -> bool {
     STOP.load(Ordering::Relaxed)
 }
 

@@ -1,4 +1,5 @@
 //! Dumps the geometry of the selected models into a new directory (`inspect CONTENT_DIRECTORY NEW_OUTPUT_DIRECTORY`).
+#![expect(clippy::print_stdout, reason = "an example binary: stdout is its report")]
 use openosaka_content::ContentStore;
 use openosaka_scene::scene::{SELECTED_MODELS, SceneAssets};
 use std::{io::Write, path::PathBuf};

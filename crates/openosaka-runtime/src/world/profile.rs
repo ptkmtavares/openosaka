@@ -22,7 +22,7 @@ use crate::persistence::{ProfileStore, ValidationError};
 /// Complete native validation: codec envelope, every current receiver once with a class-valid status, and
 /// the committed camera words through the setup's setter math. A future schema is reported as such, never
 /// as corruption.
-pub fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
+pub(super) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
     let save = parse_native_save(bytes).map_err(|error| match error {
         NativeSaveError::UnsupportedVersion(version) => ValidationError::UnsupportedVersion(version),
         NativeSaveError::Invalid(error) => ValidationError::Invalid(error.to_string()),
@@ -33,7 +33,7 @@ pub fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), Validation
 
 /// Where this run's initial progression comes from; owns the bytes the progress view borrows: the store's
 /// validated primary image (shared with the store's last-good cache, never copied) or the fresh start.
-pub struct Source {
+pub(super) struct Source {
     image: Arc<Vec<u8>>,
     /// The image is the original's fresh start ([`fresh_image`]), not a saved profile.
     fresh: bool,
@@ -41,22 +41,22 @@ pub struct Source {
 
 impl Source {
     /// A saved profile's native image.
-    pub fn native(image: Arc<Vec<u8>>) -> Self {
+    pub(super) fn native(image: Arc<Vec<u8>>) -> Self {
         Self { image, fresh: false }
     }
 
     /// The original's fresh start.
-    pub fn fresh(image: Arc<Vec<u8>>) -> Self {
+    pub(super) fn fresh(image: Arc<Vec<u8>>) -> Self {
         Self { image, fresh: true }
     }
 
     /// The native image a session journal keeps so that a replay starts from the same progression; `None` for the
     /// fresh start, which a replay rebuilds on its own.
-    pub fn start_image(&self) -> Option<&[u8]> {
+    pub(super) fn start_image(&self) -> Option<&[u8]> {
         (!self.fresh).then_some(self.image.as_slice())
     }
 
-    pub fn parse(&self, setup: &SceneSetup) -> Result<NativeSave<'_>, String> {
+    pub(super) fn parse(&self, setup: &SceneSetup) -> Result<NativeSave<'_>, String> {
         let save = parse_native_save(&self.image).map_err(|error| format!("native save: {error:?}"))?;
         setup.validate_committed_camera(save.camera_words).map_err(|error| format!("saved camera: {error}"))?;
         Ok(save)
@@ -73,7 +73,7 @@ const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPin
 
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
 /// validated like any native save.
-pub fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, String> {
+pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, String> {
     let items: Vec<SavedItem<'_>> = RECEIVERS
         .iter()
         .map(|&(key, _, _)| SavedItem {
@@ -91,7 +91,11 @@ pub fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, String> {
 /// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else
 /// the original's verified fresh start ([`fresh_image`]). `protected` paths can never become the profile directory.
 /// `quiet` suppresses the `profile:` lines on stdout.
-pub fn open(
+#[expect(
+    clippy::print_stdout,
+    reason = "prints the `profile:` lines; stdout leaves the library in the runtime-split phase"
+)]
+pub(super) fn open(
     persistence: Option<&Persistence>,
     protected: &[PathBuf],
     setup: &SceneSetup,
