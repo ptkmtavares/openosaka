@@ -234,7 +234,7 @@ commit. The sections above describe what exists today; this one is the target th
 | `openosaka-content` | `ContentStore`, layers, asset types, the vertex layouts, the save types and the native profile codec | none |
 | `openosaka-import` | the importer, with the original-format parsers (`original`) | `modpack` and the catalog split into smaller modules |
 | `openosaka-config` | settings, keys, paths, the shared `cli` arguments; the only reader of user-directory environment variables | none |
-| `openosaka-sim`, `openosaka-scene` | as today; the scene with the `modern-*` code always compiled | god modules split; `scene/reference/` moves to the app's `debug` |
+| `openosaka-sim`, `openosaka-scene` | as today; the scene with the `modern-*` code always compiled | god modules split |
 | `openosaka-audio`, `openosaka-render` | as today | none |
 | `openosaka-runtime` | world loop, session, persistence, journal | the audits and the stdout output leave it |
 | `openosaka-app` | CLI, window frontend, `import`/`mod`/`debug`/`report` commands, the audits under `debug` | gains the audits |
