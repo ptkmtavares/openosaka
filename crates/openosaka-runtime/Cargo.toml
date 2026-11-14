@@ -17,8 +17,6 @@ openosaka-audio = { workspace = true, optional = true }
 openosaka-config.workspace = true
 openosaka-content.workspace = true
 openosaka-core.workspace = true
-# Saves only: the native profile codec (`native_save`); the legacy `tsu_han.dat` reader lives in `openosaka-import`.
-openosaka-formats.workspace = true
 openosaka-scene.workspace = true
 openosaka-sim.workspace = true
 # The session journal's files (`journal.rs`) and the bug report's `BuildInfo`.
@@ -30,6 +28,9 @@ serde_json.workspace = true
 openosaka-audio.workspace = true
 openosaka-config.workspace = true
 openosaka-testkit.workspace = true
+# `tests/it/content_cutover_parity.rs`: the original save drives the content simulation (the legacy reader is in the importer's
+# parsers for now).
+openosaka-formats.workspace = true
 
 [lints]
 workspace = true

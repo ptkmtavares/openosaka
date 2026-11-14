@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use openosaka_formats::native_save::MAX_FILE_SIZE;
+use openosaka_content::native_save::MAX_FILE_SIZE;
 
 /// File name of the primary native save inside a profile directory.
 pub const PRIMARY: &str = "save.openosaka";

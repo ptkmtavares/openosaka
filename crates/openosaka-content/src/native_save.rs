@@ -2,7 +2,7 @@
 //! (corruption detection, not authentication). Structural validation only; registry
 //! completeness and derived camera math belong to the runtime.
 use crate::save::{ItemKey, ProgressView, SavedItem};
-use crate::{ErrorKind, FormatError, Reader};
+use std::fmt;
 
 const MAGIC: &[u8; 8] = b"OPENOSV\0";
 const SCHEMA: u32 = 1;
@@ -14,32 +14,45 @@ const FIXED_PAYLOAD: usize = 24;
 /// 20 header + 24 fixed + 255 * (1 + 255 + 4).
 pub const MAX_FILE_SIZE: usize = HEADER + FIXED_PAYLOAD + MAX_ITEMS * (1 + MAX_KEY + 4);
 
+/// Category of a malformed native save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FaultKind {
+    /// Input ended before the field was complete.
+    Truncated,
+    /// A length or count is out of range.
+    InvalidLength,
+    /// Payload bytes are malformed or fail a check.
+    InvalidPayload,
+    /// Recognised but not representable in a native save.
+    Unsupported,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 /// Errors from reading a native save.
 pub enum NativeSaveError {
     /// Well-formed envelope naming a schema this build does not implement.
     UnsupportedVersion(u32),
     /// Malformed envelope or payload, with its location.
-    Invalid(FormatError),
+    Invalid {
+        /// Byte offset where the fault was found.
+        offset: usize,
+        /// Failure category.
+        kind: FaultKind,
+        /// Name of the field that failed.
+        field: &'static str,
+    },
 }
 
-impl std::fmt::Display for NativeSaveError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for NativeSaveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedVersion(version) => write!(f, "unsupported native save version {version}"),
-            Self::Invalid(error) => error.fmt(f),
+            Self::Invalid { offset, kind, field } => write!(f, "{kind:?} at +0x{offset:x}: {field}"),
         }
     }
 }
 
-impl std::error::Error for NativeSaveError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Invalid(error) => Some(error),
-            Self::UnsupportedVersion(_) => None,
-        }
-    }
-}
+impl std::error::Error for NativeSaveError {}
 
 #[derive(Debug, PartialEq, Eq)]
 /// Decoded native save: camera words, balance and saved items.
@@ -59,8 +72,51 @@ impl NativeSave<'_> {
     }
 }
 
-fn invalid(offset: usize, kind: ErrorKind, field: &'static str) -> NativeSaveError {
-    NativeSaveError::Invalid(FormatError { offset, tag: None, kind, field })
+fn invalid(offset: usize, kind: FaultKind, field: &'static str) -> NativeSaveError {
+    NativeSaveError::Invalid { offset, kind, field }
+}
+
+/// Forward reader over the payload; its errors carry the offset in the whole file (`base` + position).
+struct Cursor<'a> {
+    bytes: &'a [u8],
+    position: usize,
+    base: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn new(bytes: &'a [u8], base: usize) -> Self {
+        Self { bytes, position: 0, base }
+    }
+
+    fn remaining(&self) -> usize {
+        self.bytes.len() - self.position
+    }
+
+    fn offset(&self) -> usize {
+        self.base + self.position
+    }
+
+    fn fault(&self, kind: FaultKind, field: &'static str) -> NativeSaveError {
+        invalid(self.offset(), kind, field)
+    }
+
+    fn take(&mut self, count: usize, field: &'static str) -> Result<&'a [u8], NativeSaveError> {
+        if count > self.remaining() {
+            return Err(self.fault(FaultKind::Truncated, field));
+        }
+        let start = self.position;
+        self.position += count;
+        Ok(&self.bytes[start..self.position])
+    }
+
+    fn u32(&mut self, field: &'static str) -> Result<u32, NativeSaveError> {
+        let b = self.take(4, field)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn finish(&self) -> Result<(), NativeSaveError> {
+        if self.remaining() == 0 { Ok(()) } else { Err(self.fault(FaultKind::InvalidLength, "unconsumed payload")) }
+    }
 }
 
 const CRC_TABLE: [u32; 256] = {
@@ -89,7 +145,7 @@ fn crc32(chunks: [&[u8]; 2]) -> u32 {
 
 fn check_words(words: &[u32; 4]) -> Result<(), NativeSaveError> {
     if words.iter().any(|word| !f32::from_bits(*word).is_finite()) {
-        return Err(invalid(0, ErrorKind::InvalidPayload, "non-finite camera word"));
+        return Err(invalid(0, FaultKind::InvalidPayload, "non-finite camera word"));
     }
     Ok(())
 }
@@ -98,17 +154,17 @@ fn check_words(words: &[u32; 4]) -> Result<(), NativeSaveError> {
 /// native key can never be confused with a legacy C-string prefix.
 fn check_key(key: &[u8], offset: usize) -> Result<(), NativeSaveError> {
     if key.is_empty() || key.len() > MAX_KEY {
-        return Err(invalid(offset, ErrorKind::InvalidLength, "item key length"));
+        return Err(invalid(offset, FaultKind::InvalidLength, "item key length"));
     }
     if !key.iter().all(|byte| (0x20..0x7f).contains(byte)) {
-        return Err(invalid(offset, ErrorKind::InvalidPayload, "non-printable-ASCII item key"));
+        return Err(invalid(offset, FaultKind::InvalidPayload, "non-printable-ASCII item key"));
     }
     Ok(())
 }
 
 fn check_status(status: u32, offset: usize) -> Result<(), NativeSaveError> {
     if status > 2 {
-        return Err(invalid(offset, ErrorKind::InvalidPayload, "item status"));
+        return Err(invalid(offset, FaultKind::InvalidPayload, "item status"));
     }
     Ok(())
 }
@@ -117,10 +173,10 @@ fn check_status(status: u32, offset: usize) -> Result<(), NativeSaveError> {
 pub fn parse_native_save(bytes: &[u8]) -> Result<NativeSave<'_>, NativeSaveError> {
     // Magic + schema first: a recognisable future schema is reported as such whatever its size.
     if bytes.len() < 12 {
-        return Err(invalid(bytes.len(), ErrorKind::Truncated, "native header"));
+        return Err(invalid(bytes.len(), FaultKind::Truncated, "native header"));
     }
     if &bytes[..8] != MAGIC {
-        return Err(invalid(0, ErrorKind::InvalidPayload, "native magic"));
+        return Err(invalid(0, FaultKind::InvalidPayload, "native magic"));
     }
     let word = |at: usize| {
         let b = &bytes[at..at + 4];
@@ -131,46 +187,45 @@ pub fn parse_native_save(bytes: &[u8]) -> Result<NativeSave<'_>, NativeSaveError
         return Err(NativeSaveError::UnsupportedVersion(schema));
     }
     if bytes.len() > MAX_FILE_SIZE {
-        return Err(invalid(MAX_FILE_SIZE, ErrorKind::InvalidLength, "native save size"));
+        return Err(invalid(MAX_FILE_SIZE, FaultKind::InvalidLength, "native save size"));
     }
     if bytes.len() < HEADER {
-        return Err(invalid(bytes.len(), ErrorKind::Truncated, "native header"));
+        return Err(invalid(bytes.len(), FaultKind::Truncated, "native header"));
     }
     let length = word(12) as usize;
     if length != bytes.len() - HEADER {
-        return Err(invalid(12, ErrorKind::InvalidLength, "native payload length"));
+        return Err(invalid(12, FaultKind::InvalidLength, "native payload length"));
     }
     if crc32([&bytes[8..16], &bytes[HEADER..]]) != word(16) {
-        return Err(invalid(16, ErrorKind::InvalidPayload, "native checksum"));
+        return Err(invalid(16, FaultKind::InvalidPayload, "native checksum"));
     }
 
-    let wrap = NativeSaveError::Invalid;
-    let mut reader = Reader::new(&bytes[HEADER..], HEADER, None);
+    let mut reader = Cursor::new(&bytes[HEADER..], HEADER);
     let mut camera_words = [0u32; 4];
     for slot in &mut camera_words {
-        *slot = reader.u32("camera word").map_err(wrap)?;
+        *slot = reader.u32("camera word")?;
     }
     check_words(&camera_words)?;
-    let balance = reader.u32("balance").map_err(wrap)?;
-    let count = reader.u32("item count").map_err(wrap)? as usize;
+    let balance = reader.u32("balance")?;
+    let count = reader.u32("item count")? as usize;
     if count > MAX_ITEMS || count > reader.remaining() / 6 {
-        return Err(NativeSaveError::Invalid(reader.error(ErrorKind::InvalidLength, "item count")));
+        return Err(reader.fault(FaultKind::InvalidLength, "item count"));
     }
     let mut items = Vec::with_capacity(count);
     for _ in 0..count {
-        let at = reader.error(ErrorKind::InvalidPayload, "").offset;
-        let length = reader.take(1, "item key length").map_err(wrap)?[0] as usize;
-        let key = reader.take(length, "item key").map_err(wrap)?;
+        let at = reader.offset();
+        let length = reader.take(1, "item key length")?[0] as usize;
+        let key = reader.take(length, "item key")?;
         check_key(key, at)?;
-        let status = reader.u32("item status").map_err(wrap)?;
+        let status = reader.u32("item status")?;
         check_status(status, at)?;
         // <=255 items: quadratic duplicate scan is bounded and allocation-free.
         if items.iter().any(|prev: &SavedItem| prev.key == ItemKey::Ansi(key)) {
-            return Err(invalid(at, ErrorKind::InvalidPayload, "duplicate item key"));
+            return Err(invalid(at, FaultKind::InvalidPayload, "duplicate item key"));
         }
         items.push(SavedItem { key: ItemKey::Ansi(key), status });
     }
-    reader.finish().map_err(wrap)?;
+    reader.finish()?;
     Ok(NativeSave { camera_words, balance, items })
 }
 
@@ -179,13 +234,13 @@ pub fn encode_native_save(progress: &ProgressView<'_>) -> Result<Vec<u8>, Native
     check_words(&progress.camera_words)?;
     let items = progress.items;
     if items.len() > MAX_ITEMS {
-        return Err(invalid(0, ErrorKind::InvalidLength, "item count"));
+        return Err(invalid(0, FaultKind::InvalidLength, "item count"));
     }
     let mut payload = FIXED_PAYLOAD;
     let mut order = [0u8; MAX_ITEMS];
     for (index, item) in items.iter().enumerate() {
         let ItemKey::Ansi(key) = item.key else {
-            return Err(invalid(0, ErrorKind::Unsupported, "UTF-16 item key"));
+            return Err(invalid(0, FaultKind::Unsupported, "UTF-16 item key"));
         };
         check_key(key, 0)?;
         check_status(item.status, 0)?;
@@ -198,7 +253,7 @@ pub fn encode_native_save(progress: &ProgressView<'_>) -> Result<Vec<u8>, Native
     };
     order.sort_unstable_by_key(|index| bytes_of(*index));
     if order.windows(2).any(|pair| bytes_of(pair[0]) == bytes_of(pair[1])) {
-        return Err(invalid(0, ErrorKind::InvalidPayload, "duplicate item key"));
+        return Err(invalid(0, FaultKind::InvalidPayload, "duplicate item key"));
     }
 
     let mut out = Vec::with_capacity(HEADER + payload);

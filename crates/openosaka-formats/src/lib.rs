@@ -1,14 +1,13 @@
-//! Checked parsers for the original Osaka file formats plus the save codecs.
+//! Checked parsers for the original Osaka file formats plus the legacy save reader.
 //!
-//! Modules: `hgm` (models), `hga` (animations), `tga` (textures), `save` (original `tsu_han.dat`), `native_save`
-//! (modern profile image), `pe_resource` (EXE resources), plus the pack container decoder and the clipper mask.
-//! Used by `openosaka-import` (the only reader of the original game) and, for the saves only, by `openosaka-runtime`.
-//! Depends only on `openosaka-core` (save item types); never on platform, GPU or audio code.
+//! Modules: `hgm` (models), `hga` (animations), `tga` (textures), `save` (original `tsu_han.dat`), `pe_resource`
+//! (EXE resources), plus the pack container decoder and the clipper mask. Used by `openosaka-import` only: the native
+//! profile codec lives in `openosaka-content`, so the game never links these parsers.
+//! Depends only on `openosaka-content` (the item types of a save); never on platform, GPU or audio code.
 mod clipper;
 mod container;
 pub mod hga;
 pub mod hgm;
-pub mod native_save;
 pub mod pe_resource;
 pub mod save;
 pub mod tga;

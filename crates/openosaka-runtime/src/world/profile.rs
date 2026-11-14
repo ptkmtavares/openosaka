@@ -10,7 +10,7 @@ use std::{
 };
 
 use openosaka_config::Persistence;
-use openosaka_formats::{
+use openosaka_content::{
     native_save::{NativeSave, NativeSaveError, parse_native_save},
     save::{ItemKey, ProgressView, SavedItem},
 };
@@ -76,7 +76,7 @@ impl From<StoreError> for ProfileError {
 pub(super) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
     let save = parse_native_save(bytes).map_err(|error| match error {
         NativeSaveError::UnsupportedVersion(version) => ValidationError::UnsupportedVersion(version),
-        NativeSaveError::Invalid(error) => ValidationError::Invalid(error.to_string()),
+        invalid @ NativeSaveError::Invalid { .. } => ValidationError::Invalid(invalid.to_string()),
     })?;
     validate_native(&save.items).map_err(|error| ValidationError::Invalid(error.to_string()))?;
     setup.validate_committed_camera(save.camera_words).map_err(|error| ValidationError::Invalid(error.to_string()))
@@ -133,7 +133,7 @@ pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
         })
         .collect();
     let view = ProgressView { camera_words: FRESH_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items };
-    let image = openosaka_formats::native_save::encode_native_save(&view).map_err(ProfileError::Encode)?;
+    let image = openosaka_content::native_save::encode_native_save(&view).map_err(ProfileError::Encode)?;
     validate_image(&image, setup).map_err(ProfileError::FreshStart)?;
     Ok(image)
 }
@@ -200,7 +200,7 @@ pub fn install_profile_image(save_dir: &Path, image: &[u8]) -> Result<(), Profil
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openosaka_formats::native_save::encode_native_save;
+    use openosaka_content::native_save::encode_native_save;
     use openosaka_sim::items::from_save;
     use std::fs;
 
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(primary, fixture, "published as given: it is already the image a first normal commit would write");
         // The run that opens the profile starts from the installed progression.
         let (_store, source) = open(Some(&on(tmp.dir())), &[], &setup, false).unwrap();
-        let expected = openosaka_formats::native_save::parse_native_save(&fixture).unwrap();
+        let expected = openosaka_content::native_save::parse_native_save(&fixture).unwrap();
         let parsed = source.parse(&setup).unwrap();
         assert_eq!(
             (parsed.progress().camera_words, parsed.progress().balance),

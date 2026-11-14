@@ -1,8 +1,8 @@
 //! Progression snapshots: canonical receiver states and the source save-request boundary
 //! (`0045a2f0` after a shop close; `0045a30b..0045a310` suppresses it with `context_flag`).
 use super::common::{legacy_save, osaka, store};
-use openosaka_core::save::{ItemKey, ProgressView, SavedItem};
-use openosaka_formats::native_save::{encode_native_save, parse_native_save};
+use openosaka_content::native_save::{encode_native_save, parse_native_save};
+use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_formats::save::parse_save;
 use openosaka_sim::{
     items::{from_save, validate_native},
@@ -109,8 +109,8 @@ fn unknown_mod_items_survive_the_native_codec() {
     let state = from_save(&input);
     let saved = state.saved_items();
     let view = ProgressView { camera_words: [0x3f80_0000, 0, 0, 0], balance: 7940, items: &saved };
-    let encoded = openosaka_formats::native_save::encode_native_save(&view).unwrap();
-    let parsed = openosaka_formats::native_save::parse_native_save(&encoded).unwrap();
+    let encoded = openosaka_content::native_save::encode_native_save(&view).unwrap();
+    let parsed = openosaka_content::native_save::parse_native_save(&encoded).unwrap();
     validate_native(&parsed.items).unwrap();
     let reloaded = from_save(&parsed.items);
     assert!(reloaded.active("houchou"));

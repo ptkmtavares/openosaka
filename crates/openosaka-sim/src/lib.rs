@@ -3,7 +3,7 @@
 //! Modules: `action`, `controller`, `scheduler` (selection and lifecycle), `actor`, `walk`, `root` (actors),
 //! `callbacks`, `registry` (callback and entry tables), `world`, `simulation` (state), `shop`, `items`, `ending`,
 //! `predicate`, `supplier`, `sound`, `audio_event`, plus the clothing helpers and `Rng`.
-//! Depends only on `openosaka-formats` and `openosaka-core` (`openosaka-scene` is a dev-dependency for tests); must not
+//! Depends only on `openosaka-content` and `openosaka-core` (`openosaka-scene` is a dev-dependency for tests); must not
 //! depend on `openosaka-render`, `openosaka-runtime`, `openosaka-audio`, `openosaka-config` or any platform crate.
 //!
 //! RNG sequence and startup values were checked against a live run of the original.

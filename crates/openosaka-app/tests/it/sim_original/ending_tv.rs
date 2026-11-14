@@ -2,7 +2,8 @@
 //! the CRT `Tv` and the LCD `tv2003lcdvc` render gates are complementary on `ending` ownership.
 
 use super::common::{legacy_save, model, osaka, store};
-use openosaka_formats::save::{ItemKey, SaveFile, SavedItem, parse_save};
+use openosaka_content::save::{ItemKey, SavedItem};
+use openosaka_formats::save::{SaveFile, parse_save};
 use openosaka_sim::simulation::{Simulation, Start};
 use openosaka_sim::world::WorldClock;
 

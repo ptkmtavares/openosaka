@@ -3,10 +3,11 @@
 //! `openosaka_runtime::install_profile_image`.
 use std::{fs::File, io::Read, path::Path};
 
-use openosaka_formats::{
+use openosaka_content::{
     native_save::encode_native_save,
-    save::{ItemKey, ProgressView, SavedItem, parse_save},
+    save::{ItemKey, ProgressView, SavedItem},
 };
+use openosaka_formats::save::parse_save;
 use openosaka_sim::items::{RECEIVERS, from_save};
 
 use crate::{ImportError, Result};

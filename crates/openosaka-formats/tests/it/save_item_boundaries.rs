@@ -1,7 +1,5 @@
-use openosaka_formats::{
-    ErrorKind,
-    save::{ItemKey, parse_item_states},
-};
+use openosaka_content::save::ItemKey;
+use openosaka_formats::{ErrorKind, save::parse_item_states};
 
 #[test]
 fn item_states_preserve_key_encoding_status_and_record_order() {
@@ -72,4 +70,22 @@ fn full_save_preserves_opaque_prefix_words_and_original_header_boundary() {
     assert_eq!(parse_save(&bytes).unwrap().preamble, 0);
     bytes[..4].copy_from_slice(&0x10001u32.to_le_bytes());
     assert_eq!(parse_save(&bytes).unwrap_err().kind, ErrorKind::Unsupported);
+}
+
+#[test]
+fn legacy_progress_view_carries_the_camera_words_balance_and_items() {
+    let words = [0x3f80_0000u32, 0x8000_0000, 0x0000_0000, 0xc0a0_0000]; // 1.0, -0.0, +0.0, -5.0
+    let mut legacy = 0x10000u32.to_le_bytes().to_vec();
+    for word in words {
+        legacy.extend_from_slice(&word.to_le_bytes());
+    }
+    legacy.extend_from_slice(&7940u32.to_le_bytes());
+    legacy.extend_from_slice(&1u32.to_le_bytes());
+    legacy.extend_from_slice(&[8, b'b', b'e', b'd', 0, b'j', b'u', b'n', b'k']);
+    legacy.extend_from_slice(&1u32.to_le_bytes());
+    let save = openosaka_formats::save::parse_save(&legacy).unwrap();
+    let progress = save.progress();
+    assert_eq!((progress.camera_words, progress.balance, progress.items.len()), (words, 7940, 1));
+    assert_eq!(progress.items[0].key, ItemKey::Ansi(b"bed\0junk"));
+    assert!(progress.items[0].key.matches_ansi_cstr(b"bed"));
 }

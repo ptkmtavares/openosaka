@@ -1,6 +1,7 @@
-use openosaka_formats::ErrorKind;
-use openosaka_formats::native_save::{MAX_FILE_SIZE, NativeSaveError, encode_native_save, parse_native_save};
-use openosaka_formats::save::{ItemKey, ProgressView, SavedItem, parse_save};
+use openosaka_content::native_save::{
+    FaultKind, MAX_FILE_SIZE, NativeSaveError, encode_native_save, parse_native_save,
+};
+use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 
 const WORDS: [u32; 4] = [0x3f80_0000, 0x8000_0000, 0x0000_0000, 0xc0a0_0000]; // 1.0, -0.0, +0.0, -5.0
 
@@ -50,9 +51,9 @@ fn record(key: &[u8], status: u32) -> Vec<u8> {
     r
 }
 
-fn kind(error: NativeSaveError) -> ErrorKind {
+fn kind(error: NativeSaveError) -> FaultKind {
     match error {
-        NativeSaveError::Invalid(e) => e.kind,
+        NativeSaveError::Invalid { kind, .. } => kind,
         other => panic!("unexpected {other:?}"),
     }
 }
@@ -106,31 +107,31 @@ fn truncation_and_trailing_bytes_are_rejected() {
     }
     let mut extra = bytes.clone();
     extra.push(0);
-    assert_eq!(kind(parse_native_save(&extra).unwrap_err()), ErrorKind::InvalidLength);
+    assert_eq!(kind(parse_native_save(&extra).unwrap_err()), FaultKind::InvalidLength);
 }
 
 #[test]
 fn forged_counts_and_lengths_are_bounded() {
     let two = [record(b"a", 0), record(b"b", 0)].concat();
-    assert_eq!(kind(parse_native_save(&envelope(1, &payload(WORDS, 3, &two))).unwrap_err()), ErrorKind::InvalidLength);
+    assert_eq!(kind(parse_native_save(&envelope(1, &payload(WORDS, 3, &two))).unwrap_err()), FaultKind::InvalidLength);
     assert_eq!(
         kind(parse_native_save(&envelope(1, &payload(WORDS, u32::MAX, &two))).unwrap_err()),
-        ErrorKind::InvalidLength
+        FaultKind::InvalidLength
     );
-    assert_eq!(kind(parse_native_save(&envelope(1, &payload(WORDS, 1, &two))).unwrap_err()), ErrorKind::InvalidLength);
+    assert_eq!(kind(parse_native_save(&envelope(1, &payload(WORDS, 1, &two))).unwrap_err()), FaultKind::InvalidLength);
     // 256 well-formed records exceed the structural bound.
     let many: Vec<u8> = (0..256u16).flat_map(|i| record(&[b'A' + (i / 26) as u8, b'a' + (i % 26) as u8], 0)).collect();
     assert_eq!(
         kind(parse_native_save(&envelope(1, &payload(WORDS, 256, &many))).unwrap_err()),
-        ErrorKind::InvalidLength
+        FaultKind::InvalidLength
     );
     // Declared payload length beyond the file, and past the size cap.
     let mut forged = envelope(1, &payload(WORDS, 0, &[]));
     forged[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(kind(parse_native_save(&forged).unwrap_err()), ErrorKind::InvalidLength);
+    assert_eq!(kind(parse_native_save(&forged).unwrap_err()), FaultKind::InvalidLength);
     let mut oversized = envelope(1, &payload(WORDS, 0, &[]));
     oversized.resize(MAX_FILE_SIZE + 1, 0);
-    assert_eq!(kind(parse_native_save(&oversized).unwrap_err()), ErrorKind::InvalidLength);
+    assert_eq!(kind(parse_native_save(&oversized).unwrap_err()), FaultKind::InvalidLength);
     // Key length claiming more bytes than remain.
     let short = [vec![200u8], b"abc".to_vec()].concat();
     assert!(parse_native_save(&envelope(1, &payload(WORDS, 1, &short))).is_err());
@@ -152,7 +153,7 @@ fn maximum_file_roundtrips_and_one_more_record_is_rejected() {
     assert_eq!(parse_native_save(&bytes).unwrap().items.len(), 255);
     let mut extra = items;
     extra.push(item(b"x", 0));
-    assert_eq!(kind(encode_native_save(&view(&extra)).unwrap_err()), ErrorKind::InvalidLength);
+    assert_eq!(kind(encode_native_save(&view(&extra)).unwrap_err()), FaultKind::InvalidLength);
 }
 
 #[test]
@@ -197,23 +198,12 @@ fn unsupported_schema_is_distinct_from_corruption() {
     }
     let mut bad_magic = envelope(1, &payload(WORDS, 0, &[]));
     bad_magic[0] ^= 1;
-    assert!(matches!(parse_native_save(&bad_magic), Err(NativeSaveError::Invalid(_))));
+    assert!(matches!(parse_native_save(&bad_magic), Err(NativeSaveError::Invalid { .. })));
 }
 
 #[test]
-fn legacy_progress_view_and_ansi_matcher() {
-    let mut legacy = 0x10000u32.to_le_bytes().to_vec();
-    for word in WORDS {
-        legacy.extend_from_slice(&word.to_le_bytes());
-    }
-    legacy.extend_from_slice(&7940u32.to_le_bytes());
-    legacy.extend_from_slice(&1u32.to_le_bytes());
-    legacy.extend(record(b"bed\0junk", 1));
-    let save = parse_save(&legacy).unwrap();
-    let progress = save.progress();
-    assert_eq!((progress.camera_words, progress.balance, progress.items.len()), (WORDS, 7940, 1));
-
-    let key = progress.items[0].key;
+fn ansi_keys_match_names_up_to_their_first_nul() {
+    let key = ItemKey::Ansi(b"bed\0junk");
     assert!(key.matches_ansi_cstr(b"bed"));
     assert!(!key.matches_ansi_cstr(b"bed\0junk"));
     assert!(!key.matches_ansi_cstr(b"be"));
@@ -233,11 +223,11 @@ fn future_schema_is_recognised_from_the_twelve_byte_prefix() {
     assert_eq!(parse_native_save(&oversized).unwrap_err(), NativeSaveError::UnsupportedVersion(2));
     // Current schema still gets the size/length checks; short or oversized magic-only files are corruption.
     let current = [b"OPENOSV\0".as_slice(), &1u32.to_le_bytes()].concat();
-    assert!(matches!(parse_native_save(&current), Err(NativeSaveError::Invalid(_))));
+    assert!(matches!(parse_native_save(&current), Err(NativeSaveError::Invalid { .. })));
     let mut big = current;
     big.resize(MAX_FILE_SIZE + 1, 0);
-    assert_eq!(kind(parse_native_save(&big).unwrap_err()), ErrorKind::InvalidLength);
-    assert!(matches!(parse_native_save(&header[..11]), Err(NativeSaveError::Invalid(_))));
+    assert_eq!(kind(parse_native_save(&big).unwrap_err()), FaultKind::InvalidLength);
+    assert!(matches!(parse_native_save(&header[..11]), Err(NativeSaveError::Invalid { .. })));
 }
 
 #[test]

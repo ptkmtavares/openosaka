@@ -12,9 +12,9 @@
 //!   `Autonomous` speaks to) and `profile`; the smoothing layer behind it is `transition`, `visual` and `lighting`.
 //!   `audit` is the public face of the transition and dress audits that live in `world`.
 //!
-//! All game data comes from an imported [`openosaka_content::ContentStore`]. Depends on `openosaka-content`, `openosaka-core`,
-//! `openosaka-scene`, `openosaka-sim`, `openosaka-config` and, for saves only, `openosaka-formats`; `openosaka-audio` only with the
-//! `audio` feature (default); `blake3`, `serde` and `serde_json` for the session journal. Must not depend on
+//! All game data comes from an imported [`openosaka_content::ContentStore`]. Depends on `openosaka-content` (also the
+//! native profile codec), `openosaka-core`, `openosaka-scene`, `openosaka-sim` and `openosaka-config`; `openosaka-audio`
+//! only with the `audio` feature (default); `blake3`, `serde` and `serde_json` for the session journal. Must not depend on
 //! `openosaka-import`, `openosaka-render` or any window, GPU or platform crate.
 mod build_info;
 pub mod journal;

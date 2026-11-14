@@ -1,4 +1,5 @@
-//! Imported game content: decoded models, animations, textures, sounds, and the store that loads them.
+//! Imported game content: decoded models, animations, textures, sounds, and the store that loads them, plus the keyed
+//! item states of a save (`save`) and the native profile codec (`native_save`).
 
 /// Scalar animation tracks and clip groups decoded from GLB animation data.
 pub mod anim;
@@ -9,9 +10,13 @@ pub mod error;
 mod layers;
 /// Decoded model assets: nodes, transforms, materials, geometry, and meshes.
 pub mod model;
+/// The native profile image (`OPENOSV`): its encoder, decoder and validation.
+pub mod native_save;
 pub mod patch;
 /// The facts the modern secondary physics reads about a model: body capsules, room volumes, hair, garment profiles.
 pub mod physics;
+/// Keyed item states and the persisted progression view shared by the original and the native save.
+pub mod save;
 /// Decoded sound members and the audio error type.
 pub mod sound;
 /// Content store that resolves logical names to files under the content root and decodes them.

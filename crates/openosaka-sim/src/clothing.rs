@@ -1,5 +1,5 @@
 use crate::Rng;
-use openosaka_core::save::SavedItem;
+use openosaka_content::save::SavedItem;
 
 // Original constructor0042d8c0: lexical registry order, argument7 exclusion flags.
 const WARDROBE: [(&str, bool); 22] = [

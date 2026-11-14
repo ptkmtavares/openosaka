@@ -48,15 +48,15 @@ fn seeded(dir: PathBuf, image: Vec<u8>) -> Option<openosaka_config::Persistence>
 /// The original game's native image with one extra record, `futureModDress` = 2: a mod item the game does not know.
 fn original_with_mod_item() -> Vec<u8> {
     let image = fixture_image("original-profile");
-    let save = openosaka_formats::native_save::parse_native_save(&image).unwrap();
+    let save = openosaka_content::native_save::parse_native_save(&image).unwrap();
     let mut items = save.items;
-    items.push(openosaka_formats::save::SavedItem {
-        key: openosaka_formats::save::ItemKey::Ansi(b"futureModDress"),
+    items.push(openosaka_content::save::SavedItem {
+        key: openosaka_content::save::ItemKey::Ansi(b"futureModDress"),
         status: 2,
     });
     let view =
-        openosaka_formats::save::ProgressView { camera_words: save.camera_words, balance: save.balance, items: &items };
-    openosaka_formats::native_save::encode_native_save(&view).unwrap()
+        openosaka_content::save::ProgressView { camera_words: save.camera_words, balance: save.balance, items: &items };
+    openosaka_content::native_save::encode_native_save(&view).unwrap()
 }
 
 /// The ending run's world: content, seed 1791478514, `WindowConfig` 0 (its `tsu_han.cfg`), no audio.
@@ -445,7 +445,7 @@ fn runtime_save_keeps_unknown_mod_items() {
     })
     .unwrap();
     let image = std::fs::read(profile.join("save.openosaka")).expect("the shutdown save was published");
-    let save = openosaka_formats::native_save::parse_native_save(&image).unwrap();
+    let save = openosaka_content::native_save::parse_native_save(&image).unwrap();
     let status = |key: &[u8]| save.items.iter().find(|item| item.key.matches_ansi_cstr(key)).map(|item| item.status);
     assert_eq!(status(b"futureModDress"), Some(2), "the mod item survives the runtime save");
     assert!(status(b"houchou").is_some(), "receivers are saved too");

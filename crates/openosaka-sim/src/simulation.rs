@@ -17,8 +17,8 @@ use crate::supplier::{
 };
 use crate::world::{Lighting, WorldClock};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
+use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_core::math::Vec3;
-use openosaka_core::save::{ItemKey, ProgressView, SavedItem};
 
 /// Actor `+80`: the Osaka constructor passes `[4e59a0]` = 600.0f (`0042da1f`) to `00410e20`.
 const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;

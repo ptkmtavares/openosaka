@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use openosaka_formats::{native_save::encode_native_save, save::ProgressView};
+use openosaka_content::{native_save::encode_native_save, save::ProgressView};
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::scene::{
     AutonomousScene, EndingOverlay, PoseWrite, PreparedScene, Reprojection, SceneSetup, ShopOverlay, SmokePuff,

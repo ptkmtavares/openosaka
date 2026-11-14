@@ -2,7 +2,8 @@
 //! must be ordered, drain-frequency independent, and invisible to the simulation state.
 
 use super::common::{legacy_save, osaka, store};
-use openosaka_formats::save::{ItemKey, SaveFile, SavedItem, parse_save};
+use openosaka_content::save::{ItemKey, SavedItem};
+use openosaka_formats::save::{SaveFile, parse_save};
 use openosaka_sim::{
     AudioEvent,
     scheduler::INTERVAL_MS,

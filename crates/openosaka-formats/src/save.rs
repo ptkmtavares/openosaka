@@ -3,8 +3,7 @@
 //! map `00422990`, compact strings `004c9267`/`004c92be`.
 //! Field semantics beyond the item map remain UNKNOWN and are preserved as raw words.
 use crate::{ErrorKind, FormatError, Reader};
-/// The item and progression types live in `openosaka-core` so the simulation reads them without this crate.
-pub use openosaka_core::save::{ItemKey, ProgressView, SavedItem};
+use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 
 #[derive(Debug, PartialEq, Eq)]
 /// Decoded save file; read its progress through `progress`.

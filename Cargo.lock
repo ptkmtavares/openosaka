@@ -1862,7 +1862,6 @@ dependencies = [
  "openosaka-audio",
  "openosaka-config",
  "openosaka-content",
- "openosaka-core",
  "openosaka-formats",
  "openosaka-import",
  "openosaka-render",
@@ -1928,7 +1927,7 @@ dependencies = [
 name = "openosaka-formats"
 version = "0.1.0"
 dependencies = [
- "openosaka-core",
+ "openosaka-content",
  "openosaka-testkit",
 ]
 

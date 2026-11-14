@@ -1,5 +1,6 @@
-//! Keyed item states and the persisted progression view. The original `tsu_han.dat` parser and the native save
-//! codec (`openosaka-formats`) produce and consume these; the simulation consumes them without depending on either.
+//! Keyed item states and the persisted progression view. The native save codec (`native_save`) and the importer's
+//! reader of the original `tsu_han.dat` produce and consume these; the simulation consumes them without depending
+//! on either.
 
 /// Original key bytes, borrowed without guessing the Windows ANSI code page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

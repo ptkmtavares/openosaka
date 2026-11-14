@@ -1,5 +1,5 @@
 //! Progression snapshots: canonical receiver states and the native validation rules, from synthetic states.
-use openosaka_core::save::{ItemKey, SavedItem};
+use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_sim::items::{RECEIVERS, from_save, validate_native};
 
 fn saved(key: &'static [u8], status: u32) -> SavedItem<'static> {

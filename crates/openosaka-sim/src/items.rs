@@ -3,7 +3,7 @@
 //! Receiver table and class virtuals were verified against a dump of the original's item registry.
 use crate::simulation::Items;
 use crate::supplier::RegistryCandidate;
-use openosaka_core::save::{ItemKey, SavedItem};
+use openosaka_content::save::{ItemKey, SavedItem};
 
 /// Accessory receiver `+3c` scene nodes in the OSAKA HGM (constructor `00421420` type-4 lookup).
 /// Wearing sets the node gate `+124` to 1.0.
@@ -338,7 +338,7 @@ pub fn validate_native(items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
 #[cfg(test)]
 mod tests {
     use super::{Class, RECEIVERS, accessory_bucket, from_save};
-    use openosaka_core::save::{ItemKey, SavedItem};
+    use openosaka_content::save::{ItemKey, SavedItem};
 
     #[test]
     fn every_e5440_receiver_has_an_accessory_bucket() {

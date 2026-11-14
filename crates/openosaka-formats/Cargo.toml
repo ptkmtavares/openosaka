@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-openosaka-core.workspace = true
+openosaka-content.workspace = true
 
 [dev-dependencies]
 openosaka-testkit.workspace = true

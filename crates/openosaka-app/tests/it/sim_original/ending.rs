@@ -3,7 +3,8 @@
 //! seed 1791478514; the click owns it at zero cost, and the ending scene runs to handback.
 
 use super::common::{legacy_save, osaka, store};
-use openosaka_formats::save::{ItemKey, SaveFile, SavedItem, parse_save};
+use openosaka_content::save::{ItemKey, SavedItem};
+use openosaka_formats::save::{SaveFile, parse_save};
 use openosaka_sim::{
     ending::{EndingScene, Phase},
     scheduler::INTERVAL_MS,

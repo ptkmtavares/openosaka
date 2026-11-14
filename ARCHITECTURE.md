@@ -26,7 +26,7 @@ exist only when the named Cargo feature is on; see [Cargo features](#cargo-featu
 ```mermaid
 graph TD
     core[openosaka-core]
-    formats[openosaka-formats] --> core
+    formats[openosaka-formats] --> content
     content[openosaka-content]
     config[openosaka-config]
     scene[openosaka-scene] --> content
@@ -40,7 +40,6 @@ graph TD
     render --> config
     runtime[openosaka-runtime] --> content
     runtime --> core
-    runtime --> formats
     runtime --> scene
     runtime --> sim
     runtime --> config
@@ -71,15 +70,16 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 - Only `openosaka-app` depends on `openosaka-import`. Nothing else reaches importer code.
 - `openosaka-content`, `openosaka-scene`, `openosaka-sim`, `openosaka-audio`, `openosaka-render` and `openosaka-wallpaper` do not depend on
   `openosaka-import`.
-- `openosaka-formats` is reached through `openosaka-runtime` (the native profile codec) and `openosaka-import` (original formats and
-  the legacy `tsu_han.dat` reader). The runtime never reads the legacy save: `openosaka import` converts it with
-  `openosaka_import::legacy_save::to_native_image` and installs the image with `openosaka_runtime::install_profile_image`.
+- `openosaka-formats` is reached only through `openosaka-import` (original formats and the legacy `tsu_han.dat` reader). The native
+  profile codec (`openosaka_content::native_save`) is what the runtime links. The runtime never reads the legacy save:
+  `openosaka import` converts it with `openosaka_import::legacy_save::to_native_image` and installs the image with
+  `openosaka_runtime::install_profile_image`.
 
 | Crate | Owns | Must not depend on |
 |---|---|---|
-| `openosaka-core` | `math` (bit-exact SDK matrix math and the one vector module), `curve` (cached HGA curve sampling), `fs` (`replace_file`, `replace_dir`: the crash-safe replacement the importer's `order.txt`, `base` and mod-layer swaps use), `save` (keyed item states and the persisted progression view) | any other `osaka-*` |
-| `openosaka-formats` | checked parsers of original formats: HGM, HGA, TGA, packs, saves, PE resources | `osaka-*` other than `openosaka-core`; platform, GPU, audio |
-| `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer; `VertexLayout`/`vertex_layout` (the qualified source vertex layouts) and `OSAKA_ROOT_SCALE` (`contract`) | any other `osaka-*`; original formats, importer; platform, GPU, audio |
+| `openosaka-core` | `math` (bit-exact SDK matrix math and the one vector module), `curve` (cached HGA curve sampling), `fs` (`replace_file`, `replace_dir`: the crash-safe replacement the importer's `order.txt`, `base` and mod-layer swaps use) | any other `osaka-*` |
+| `openosaka-formats` | checked parsers of original formats: HGM, HGA, TGA, packs, the legacy `tsu_han.dat` save, PE resources | `osaka-*` other than `openosaka-content` (the save item types); platform, GPU, audio |
+| `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer; `VertexLayout`/`vertex_layout` (the qualified source vertex layouts) and `OSAKA_ROOT_SCALE` (`contract`); `save` (`ItemKey`, `SavedItem`, `ProgressView`: keyed item states and the persisted progression view) and `native_save` (the profile image codec, `OPENOSV` v1) | any other `osaka-*`; original formats, importer; platform, GPU, audio |
 | `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing` | any other `osaka-*` |
 | `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`) | formats, import, render, runtime, audio, config; platform |
 | `openosaka-scene` | asset ownership, camera, pose, secondary physics, `PreparedScene`, `BlendPlan` | formats, import, sim, render, runtime, audio, config; GPU, windowing |

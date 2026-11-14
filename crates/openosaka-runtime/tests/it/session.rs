@@ -2,7 +2,7 @@
 //! Assertions are about what a player observes, never about frozen numbers.
 use openosaka_config::Persistence;
 use openosaka_content::ContentStore;
-use openosaka_formats::{
+use openosaka_content::{
     native_save::encode_native_save,
     save::{ItemKey, ProgressView, SavedItem},
 };

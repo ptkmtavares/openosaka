@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use openosaka_content::save::ProgressView;
 use openosaka_content::{ContentStore, ModelAsset};
-use openosaka_core::save::ProgressView;
 use openosaka_scene::scene::{
     AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AutonomousScene, ENDING_MODELS, MENU_MODELS, SHOP_MODELS,
     SceneAssets, SceneSetup, ShopClips,

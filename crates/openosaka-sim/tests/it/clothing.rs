@@ -1,4 +1,4 @@
-use openosaka_core::save::{ItemKey, SavedItem};
+use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_sim::{Rng, choose_startup_clothing};
 
 #[test]

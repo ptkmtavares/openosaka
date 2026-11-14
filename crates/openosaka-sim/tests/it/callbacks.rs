@@ -1,4 +1,4 @@
-use openosaka_core::save::{ItemKey, SavedItem};
+use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_sim::Rng;
 use openosaka_sim::action::Command;
 use openosaka_sim::actor::ActorState;

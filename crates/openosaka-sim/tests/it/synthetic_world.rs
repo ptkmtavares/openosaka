@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use openosaka_content::save::ProgressView;
 use openosaka_content::{ContentStore, ModelAsset, SceneNode, TransformNode};
-use openosaka_core::save::ProgressView;
 use openosaka_sim::registry::ENTRIES;
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::{Shop, ShopInput};

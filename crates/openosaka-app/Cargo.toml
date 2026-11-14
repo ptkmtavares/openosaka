@@ -57,9 +57,8 @@ x11rb = { workspace = true, optional = true }
 [dev-dependencies]
 # `tests/it/ending_click.rs`: converts a legacy save into the profile the CLI runs start from.
 openosaka-import.workspace = true
-# `tests/it/mods_end_to_end.rs`: the core vertex layout, reference clips, example PNG textures, the content sound members
+# `tests/it/mods_end_to_end.rs`: reference clips, example PNG textures, the content sound members
 # and a zip that tries to escape `mods/`.
-openosaka-core.workspace = true
 openosaka-scene.workspace = true
 png.workspace = true
 openosaka-audio.workspace = true
