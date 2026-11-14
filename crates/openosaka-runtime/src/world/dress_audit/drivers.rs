@@ -1,0 +1,176 @@
+//! Running the corpus: the world of each run, the natural, natural-sequence and forced drivers and the worker threads.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use openosaka_config::Pacing;
+use openosaka_content::ContentStore;
+use openosaka_sim::registry::{ENTRIES, Kind};
+
+use super::{Cfg, Group, Mode, Observer, RunOut, SEED_STEP, Setup};
+use crate::world::audit::with_world;
+use crate::world::autonomous::Autonomous;
+use crate::world::build::WorldSpec;
+use crate::world::input::CameraPointer;
+use crate::world::transition_audit::{
+    Cfg as TransitionCfg, FORCED_SEED, Script, Visit, cycles, drive, drive_script, scripts,
+};
+
+pub(super) fn spec<'a>(
+    content: &'a ContentStore,
+    mode: Mode,
+    pointer: &'a CameraPointer,
+    seed: u32,
+    resolution: u8,
+) -> WorldSpec<'a> {
+    WorldSpec {
+        content,
+        seed: Some(seed),
+        world_seconds: None,
+        pacing: Pacing::Modern,
+        visual: mode.visual(),
+        resolution: Some(resolution),
+        camera_auto: None,
+        hirahira: None,
+        menu: false,
+        initialize: false,
+        clip: false,
+        audio: Some(false),
+        volume: 0,
+        headless: true,
+        clicks: vec![],
+        autobuy_ms: None,
+        console: crate::world::console::Console::silent(),
+        journal: None,
+        pointer,
+        persistence: None,
+    }
+}
+
+/// The medium canvas, the one of the transition audit.
+pub(super) const MEDIUM: u8 = 1;
+
+/// One observed update: the world pass, then the observer's look at it.
+pub(super) fn observed_pass(world: &mut Autonomous<'_>, observer: &mut Observer<'_>) -> Result<(), String> {
+    world.pass(1, false).map_err(|error| format!("a world pass failed: {error}"))?;
+    observer.after(world);
+    Ok(())
+}
+
+fn natural(setup: &Setup, cfg: &Cfg<'_>, mode: Mode, index: u32) -> Result<RunOut, String> {
+    let pointer = CameraPointer::default();
+    let seed = FORCED_SEED.wrapping_add(index.wrapping_mul(SEED_STEP));
+    with_world(spec(cfg.content, mode, &pointer, seed, MEDIUM), |input| {
+        let mut world = input.build()?;
+        let mut observer = Observer::new(setup, cfg, mode, Group::Natural, seed);
+        for _ in 0..cfg.updates {
+            observed_pass(&mut world, &mut observer)?;
+        }
+        Ok(observer.finish())
+    })
+    .map_err(|error| format!("natural run, seed {seed}, {}: {error}", mode.name()))
+}
+
+fn sequence(
+    setup: &Setup,
+    cfg: &Cfg<'_>,
+    transition: &TransitionCfg<'_>,
+    mode: Mode,
+    worker: usize,
+) -> Result<RunOut, String> {
+    let pointer = CameraPointer::default();
+    with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {
+        let mut world = input.build()?;
+        world.sim.set_scripted_only(true);
+        let all: Vec<Script> = scripts(world.sim.action_origins(), transition.scripts());
+        let mut observer = Observer::new(setup, cfg, mode, Group::Sequence, worker as u32);
+        for script in all.iter().skip(worker).step_by(cfg.threads.max(1)) {
+            drive_script(&mut world, &mut |world| observed_pass(world, &mut observer), script, transition)?;
+        }
+        Ok(observer.finish())
+    })
+    .map_err(|error| format!("sequence run, worker {worker}, {}: {error}", mode.name()))
+}
+
+fn forced(
+    setup: &Setup,
+    cfg: &Cfg<'_>,
+    transition: &TransitionCfg<'_>,
+    mode: Mode,
+    worker: usize,
+) -> Result<RunOut, String> {
+    let pointer = CameraPointer::default();
+    let pose_entries: Vec<usize> = (0..ENTRIES.len())
+        .filter(|&i| matches!(ENTRIES[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
+        .collect();
+    let all = cycles(&pose_entries, cfg.forced_stride);
+    with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {
+        let mut world = input.build()?;
+        world.sim.set_scripted_only(true);
+        let mut observer = Observer::new(setup, cfg, mode, Group::Forced, worker as u32);
+        let mut estimate = openosaka_sim::predicate::actor_position(world.sim.actor());
+        for job in (worker..all.len()).step_by(cfg.threads.max(1)) {
+            let visits: Vec<Visit> =
+                all[job].iter().enumerate().map(|(k, &entry)| Visit { entry, blend: k > 0 }).collect();
+            drive(&mut world, &mut |world| observed_pass(world, &mut observer), &visits, transition, &mut estimate)?;
+        }
+        Ok(observer.finish())
+    })
+    .map_err(|error| format!("forced run, worker {worker}, {}: {error}", mode.name()))
+}
+
+#[derive(Clone, Copy)]
+enum Job {
+    Natural(u32),
+    Sequence(usize),
+    Forced(usize),
+}
+
+pub(super) fn run_all(setup: &Setup, cfg: &Cfg<'_>, transition: &TransitionCfg<'_>) -> Result<Vec<RunOut>, String> {
+    let mut jobs: Vec<(Mode, Job)> = vec![];
+    for &mode in &cfg.modes {
+        jobs.extend((0..cfg.seeds).map(|i| (mode, Job::Natural(i))));
+        if cfg.sequence {
+            jobs.extend((0..cfg.threads).map(|w| (mode, Job::Sequence(w))));
+        }
+        if cfg.forced {
+            jobs.extend((0..cfg.threads).map(|w| (mode, Job::Forced(w))));
+        }
+    }
+    let next = AtomicUsize::new(0);
+    let started = std::time::Instant::now();
+    let results = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..cfg.threads {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&(mode, job)) = jobs.get(index) else { break };
+                    let out = match job {
+                        Job::Natural(i) => natural(setup, cfg, mode, i),
+                        Job::Sequence(w) => sequence(setup, cfg, transition, mode, w),
+                        Job::Forced(w) => forced(setup, cfg, transition, mode, w),
+                    };
+                    if let Ok(out) = &out {
+                        eprintln!(
+                            "[dress-audit] {index}/{} {} {:?} done at {:?}: {} samples",
+                            jobs.len(),
+                            mode.name(),
+                            out.group,
+                            started.elapsed(),
+                            out.samples.len()
+                        );
+                    }
+                    // A poisoned lock only means a sibling worker panicked; the results already pushed are still whole.
+                    results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(out);
+                }
+            });
+        }
+    });
+    let mut out = results
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    out.sort_by_key(|r| (r.mode, r.group, r.id));
+    Ok(out)
+}
