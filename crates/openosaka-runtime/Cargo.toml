@@ -9,9 +9,6 @@ publish.workspace = true
 default = ["audio"]
 # Source cue playback (rodio/cpal). Without it a requested `audio=on` is reported and sound stays off.
 audio = ["dep:openosaka-audio"]
-# The transition and dress audits as library entry points (`openosaka_runtime::audit`, `debug audit` in `openosaka-app`).
-# The `#[ignore]`d audit tests need no feature.
-audit = []
 
 [dependencies]
 # The session journal's content fingerprint (BLAKE3 of `base/content.toml`).

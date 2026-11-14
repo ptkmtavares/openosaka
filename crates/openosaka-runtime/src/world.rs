@@ -2,13 +2,11 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-#[cfg(any(test, feature = "audit"))]
 pub(crate) mod audit;
 mod autonomous;
 mod build;
 mod canvas;
 mod diagnostics;
-#[cfg(any(test, feature = "audit"))]
 mod dress_audit;
 mod input;
 mod lighting;
@@ -21,7 +19,6 @@ mod shared;
 #[cfg(test)]
 mod tests;
 mod transition;
-#[cfg(any(test, feature = "audit"))]
 mod transition_audit;
 mod visual;
 

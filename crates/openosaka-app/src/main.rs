@@ -230,7 +230,7 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
     Err(nothing_to_run("debug", &format!("the `debug {name}` subcommand")))
 }
 
-/// `debug audit transitions|dress`: the audits live in `openosaka-runtime` behind its `audit` feature, which `debug` turns on.
+/// `debug audit transitions|dress`: the audits are `openosaka_runtime::audit`, which only `debug` reaches.
 fn audit_command(settings: &SettingsArgs, command: cli::AuditCommand) -> Result<(), AppError> {
     #[cfg(not(feature = "debug"))]
     {

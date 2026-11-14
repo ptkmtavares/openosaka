@@ -108,9 +108,8 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | `openosaka-app` | `mods` (needs `import`) | `openosaka-import/mods`, the `mod` subcommand | no `mod` |
 | `openosaka-app` | `reference` (needs `window`) | `openosaka-scene/reference`, the reference-capture tool | no reference tool |
 | `openosaka-app` | `wallpaper` | the `mode=wallpaper` plugin launcher | `mode=wallpaper` runs as an ordinary window |
-| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, `openosaka-runtime/audit`, the `debug` subcommands (`debug mcp` in `src/mcp/`) | no `debug` subcommands; `frame_capture` also needs `window` and returns an error naming the feature without it |
+| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, the `debug` subcommands (`debug mcp` in `src/mcp/`) | no `debug` subcommands; `frame_capture` also needs `window` and returns an error naming the feature without it |
 | `openosaka-app` | `report` | `zip`, `png`, `serde`, `serde_json`; the `report` subcommand and the crash report | no `report` subcommand |
-| `openosaka-runtime` | `audit` | the transition and dress audits as library entry points (`debug audit`) | no audits in the library |
 | `openosaka-wallpaper` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
 
 A request for a module that the build left out prints
@@ -136,6 +135,9 @@ is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/modern_cl
 hair_penetration, cloth_penetrations, body_witness, observe_body}`, and `blend.rs`, `scene/blend_plan.rs` (`BlendPlan`),
 `PreparedCloth::blend_into`. With the keys off the `secondary.rs` base solvers and `secondary/source_cloth.rs` (the original
 hair and dress) run alone, and the presented pose and lighting are the authoritative ones, bit for bit.
+
+The transition and dress audits (`openosaka_runtime::audit`) are always compiled into `openosaka-runtime`; `openosaka debug
+audit` is the only thing that calls them.
 
 ## Mods and content layers
 
@@ -295,7 +297,7 @@ Open points, decided in the plan of the named phase:
 - `OPENOSAKA_REVERSE`: reverse-engineering evidence (the `verification/<name>.json` receipts and captures). Read only by `openosaka-sim` tests (`tests/it/common.rs`, `ending_draws.rs`, `shopping.rs`, `sound_cues.rs`, `tv_overlay.rs`).
 
 Test locations: `crates/openosaka-runtime/tests/it/session.rs` and `session_debug.rs` (the `Session` driver), `visual_physics.rs` (dress, body and blend through the `Session`: tier 2, compared with the same run with the modern presentation off),
-`crates/openosaka-app/tests/mods_end_to_end.rs` (mods on the imported base), `content_cutover_parity.rs`, and `crates/openosaka-app/tests/mcp.rs` (MCP end to end). The two audits are library entry points (`openosaka_runtime::audit`, feature `audit`: option structs, `transition_audit` and `dress_audit` returning the report files and the failed gates) run by `openosaka debug audit transitions|dress` with one flag per knob; two `#[ignore]` tests of the runtime library run them with the default options, `--lib transition_audit -- --ignored` and `--lib dress_audit -- --ignored`: `crates/openosaka-runtime/src/world/transition_audit.rs` (the discontinuities of the presented pose at animation boundaries, writes `transition-audit.md` and `.json`) and `world/dress_audit.rs` (what the eye sees of the dress against the body capsules and the skinned body mesh, for `modern`, `modern-nosmooth` and `original`; writes `dress-audit.md` and `.json`). The audits need `modern-visuals` (the dress audit `modern-physics` too).
+`crates/openosaka-app/tests/mods_end_to_end.rs` (mods on the imported base), `content_cutover_parity.rs`, and `crates/openosaka-app/tests/mcp.rs` (MCP end to end). The two audits are library entry points (`openosaka_runtime::audit`: option structs, `transition_audit` and `dress_audit` returning the report files and the failed gates) run by `openosaka debug audit transitions|dress` with one flag per knob; two `#[ignore]` tests of the runtime library run them with the default options, `--lib transition_audit -- --ignored` and `--lib dress_audit -- --ignored`: `crates/openosaka-runtime/src/world/transition_audit.rs` (the discontinuities of the presented pose at animation boundaries, writes `transition-audit.md` and `.json`) and `world/dress_audit.rs` (what the eye sees of the dress against the body capsules and the skinned body mesh, for `modern`, `modern-nosmooth` and `original`; writes `dress-audit.md` and `.json`).
 
 The one tier-1 gameplay suite is `crates/openosaka-sim/tests/it/synthetic_world.rs`: it writes a synthetic content store (one
 clip per registry group, a two-transform OSAKA) to a temp directory and runs the real `Simulation` on it (seeded

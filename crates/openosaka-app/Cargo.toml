@@ -25,7 +25,7 @@ reference = ["window", "openosaka-scene/reference"]
 wallpaper = []
 # `openosaka-app debug`: the debug suite (the MCP server over stdio with rmcp and a current-thread tokio runtime, scenarios,
 # replay, trace, capture, compare, bench, audits). `frame_capture` also needs `window`. Includes `report`.
-debug = ["report", "dep:rmcp", "dep:tokio", "dep:schemars", "dep:serde", "dep:png", "dep:toml", "openosaka-runtime/audit"]
+debug = ["report", "dep:rmcp", "dep:tokio", "dep:schemars", "dep:serde", "dep:png", "dep:toml"]
 # `openosaka-app report` and the crash report: packages a session journal with the settings into a zip.
 report = ["dep:zip", "dep:png", "dep:serde"]
 

@@ -1,4 +1,4 @@
-//! `debug audit transitions|dress`: the transition and dress audits of `openosaka-runtime` (feature `audit`) as commands.
+//! `debug audit transitions|dress`: the transition and dress audits of `openosaka-runtime` as commands.
 //!
 //! Each flag of the command is one field of the audit's options struct, which the audit documents; a flag that is not
 //! given leaves the audit's default. The command opens the imported content with its mods the way the game does, runs the

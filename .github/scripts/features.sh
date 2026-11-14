@@ -21,8 +21,6 @@ clippy -p openosaka-app --no-default-features
 tests -p openosaka-app --no-default-features --test compiled_out
 clippy -p openosaka-runtime --no-default-features
 tests -p openosaka-runtime --no-default-features --lib
-clippy -p openosaka-runtime --features audit
-clippy -p openosaka-runtime --no-default-features --features audio,audit
 clippy -p openosaka-scene --no-default-features
 clippy -p openosaka-wallpaper --no-default-features
 clippy -p openosaka-import --no-default-features

@@ -2,7 +2,7 @@
 //! the entry functions that run an audit on an opened [`ContentStore`] and return its report files and failed gates.
 //!
 //! The audits themselves live in `transition_audit` and `dress_audit`; this module is their only public face
-//! (`openosaka_runtime::audit`, feature `audit`, driven by `openosaka debug audit`). Nothing here reads the environment: every
+//! (`openosaka_runtime::audit`, driven by `openosaka debug audit`). Nothing here reads the environment: every
 //! knob is a field.
 use super::transition_audit as transitions;
 use openosaka_content::ContentStore;

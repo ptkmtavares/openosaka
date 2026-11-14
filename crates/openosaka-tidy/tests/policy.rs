@@ -112,7 +112,7 @@ const FEATURES: &[(&str, &[&str])] = &[
     ("openosaka-formats", &[]),
     ("openosaka-import", &["default", "mods"]),
     ("openosaka-render", &[]),
-    ("openosaka-runtime", &["audio", "audit", "default"]),
+    ("openosaka-runtime", &["audio", "default"]),
     ("openosaka-scene", &["default", "reference"]),
     ("openosaka-sim", &[]),
     ("openosaka-tidy", &[]),
