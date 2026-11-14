@@ -12,7 +12,7 @@ use openosaka_runtime::session::{
     ClothPiece, Command, Penetration, Session, SessionConfig, SessionError, Setting, Timing,
 };
 
-use crate::common::{Fnv, base_content};
+use crate::common::base_content;
 
 fn content() -> ContentStore {
     ContentStore::open(base_content()).expect("open the base content")
@@ -36,8 +36,6 @@ struct Tick {
     /// Positions of every vertex of the first garment as drawn (empty unless asked for).
     dress: Vec<Vec3>,
     pose_digest: u64,
-    /// `Physics::digest` of the tick folded to one word.
-    digest: u64,
     /// Body pushes so far that put a point inside a room volume it was outside of (the secondary physics' proof of body
     /// precedence: none).
     intruded: u64,
@@ -89,20 +87,12 @@ fn run(on: bool, setup: &[Command], script: &[Command], ticks: u32, vertices: bo
                 dress: if vertices { dress_vertices(session, points)? } else { Vec::new() },
                 cloth: physics.cloth,
                 pose_digest: state.pose_digest,
-                digest: fold(&physics.digest),
                 intruded: physics.secondary.map_or(0, |stats| stats.intruded),
             });
         }
         Ok(seen)
     })
     .expect("the session runs")
-}
-
-/// The words of one `Physics::digest` folded to one (FNV-1a).
-fn fold(words: &[u64]) -> u64 {
-    let mut hash = Fnv::default();
-    words.iter().for_each(|word| hash.bytes(&word.to_le_bytes()));
-    hash.0
 }
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
@@ -471,7 +461,6 @@ fn tv_scenario() -> Scenario {
                     dress,
                     cloth: physics.cloth,
                     pose_digest: state.pose_digest,
-                    digest: fold(&physics.digest),
                     intruded: physics.secondary.map_or(0, |stats| stats.intruded),
                 });
             }
@@ -743,65 +732,6 @@ fn switching_the_secondary_physics_off_and_on_restarts_the_cost_of_each_garment(
     assert!(before.iter().any(|&updates| updates > 100), "the garments ran before the switch: {before:?}");
     assert!(after.0.iter().all(|&updates| updates == 0), "the switch restarts the counters: {:?}", after.0);
     assert!(after.1.iter().all(|&updates| updates <= 10), "and they count from there: {:?}", after.1);
-}
-
-/// The file of the digests of `script` recorded at the commit named by the environment variable `variable`, in the
-/// directory `OPENOSAKA_PHYSICS_DIGESTS`.
-fn digest_file(variable: &str, script: &str) -> std::path::PathBuf {
-    let var = |name: &str| {
-        std::env::var(name).unwrap_or_else(|_| {
-            panic!("{name} is not set (the digest directory and the commit the digests were recorded at)")
-        })
-    };
-    std::path::Path::new(&var("OPENOSAKA_PHYSICS_DIGESTS")).join(format!("{script}-{}.txt", var(variable)))
-}
-
-/// One state digest per tick of the reference script and of the forced bed, kotatsu and TV scripts (modern physics on).
-fn digests() -> Vec<(&'static str, Vec<u64>)> {
-    let words = |ticks: &[Tick]| ticks.iter().map(|tick| tick.digest).collect();
-    vec![
-        ("reference", words(&REFERENCE.1)),
-        ("bed", words(&bed_scenario().ticks)),
-        ("kotatsu", words(&kotatsu_scenario().ticks)),
-        ("tv", words(&tv_scenario().ticks)),
-    ]
-}
-
-/// Records the digests of this build as `$OPENOSAKA_PHYSICS_DIGESTS/<script>-$OPENOSAKA_PHYSICS_DIGESTS_COMMIT.txt`, one `u64` in
-/// hex per tick per line. Run it at the commit before a change that must keep the modern state bit for bit.
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT) and recorded digests (OPENOSAKA_PHYSICS_DIGESTS, OPENOSAKA_PHYSICS_DIGESTS_COMMIT)"]
-fn record_modern_digests() {
-    for (script, words) in digests() {
-        let path = digest_file("OPENOSAKA_PHYSICS_DIGESTS_COMMIT", script);
-        std::fs::create_dir_all(path.parent().expect("a file has a directory")).expect("create the digest directory");
-        let text: String = words.iter().map(|word| format!("{word:016x}\n")).collect();
-        std::fs::write(&path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        println!("recorded {} ticks of {script} in {}", words.len(), path.display());
-    }
-}
-
-/// The modern state of this build, tick by tick, equals the files recorded at `$OPENOSAKA_PHYSICS_DIGESTS_BASE`.
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT) and recorded digests (OPENOSAKA_PHYSICS_DIGESTS, OPENOSAKA_PHYSICS_DIGESTS_BASE)"]
-fn the_modern_state_matches_the_recorded_digests() {
-    for (script, words) in digests() {
-        let path = digest_file("OPENOSAKA_PHYSICS_DIGESTS_BASE", script);
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        let recorded: Vec<u64> = text
-            .lines()
-            .map(|line| {
-                u64::from_str_radix(line, 16).unwrap_or_else(|error| panic!("{}: {line}: {error}", path.display()))
-            })
-            .collect();
-        assert_eq!(recorded.len(), words.len(), "{script}: the recorded run has another length");
-        let first = recorded.iter().zip(&words).position(|(then, now)| then != now);
-        assert!(
-            first.is_none(),
-            "{script}: the modern state first differs from {} at update {first:?}",
-            path.display()
-        );
-    }
 }
 
 /// Distance from `p` to the triangle `abc` (closest point by regions, Ericson, Real-Time Collision Detection 5.1.5).

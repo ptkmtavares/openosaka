@@ -8,7 +8,7 @@
 mod common;
 mod content_cutover_parity;
 mod counting_allocator;
-mod presentation_digests;
+mod presented_frames;
 mod session;
 // The secondary physics (hair and dress) are the modern physics.
 mod secondary_physics;
