@@ -1,0 +1,288 @@
+//! Construction of the autonomous scene: the constructors, and the resolution of the pose nodes, the queue, the hair,
+//! the garment cloths and the overlays they need.
+use super::*;
+
+impl<'source> AutonomousScene<'source> {
+    /// Creates the selected-model scene used by fixture replay tests.
+    pub fn new(assets: &'source SceneAssets, setup: &'source SceneSetup) -> Result<Self, SceneError> {
+        Self::new_with_garments(assets, setup, &["DYNAMICSCLOTHPINK"], None)
+    }
+
+    /// Creates the autonomous scene with every appearance model attached to the actor.
+    pub fn new_with_wardrobe(assets: &'source SceneAssets, setup: &'source SceneSetup) -> Result<Self, SceneError> {
+        Self::new_with_garments(assets, setup, AUTONOMOUS_GARMENT_MODELS, None)
+    }
+
+    /// [`new_with_wardrobe`](Self::new_with_wardrobe) with the TV shop overlay driven by its clips.
+    pub fn new_with_shop(
+        assets: &'source SceneAssets,
+        setup: &'source SceneSetup,
+        shop: &'source ShopClips,
+    ) -> Result<Self, SceneError> {
+        Self::new_with_garments(assets, setup, AUTONOMOUS_GARMENT_MODELS, Some(shop))
+    }
+
+    fn new_with_garments(
+        assets: &'source SceneAssets,
+        setup: &'source SceneSetup,
+        garment_models: &[&str],
+        shop: Option<&'source ShopClips>,
+    ) -> Result<Self, SceneError> {
+        let osaka_asset = assets
+            .assets
+            .iter()
+            .position(|asset| asset.name == "OSAKA")
+            .ok_or_else(|| contract("selected source scene requires OSAKA".into()))?;
+        let garment_assets = garment_models
+            .iter()
+            .map(|name| {
+                assets
+                    .assets
+                    .iter()
+                    .position(|asset| asset.name == *name)
+                    .ok_or_else(|| contract(format!("autonomous source scene requires garment model {name}")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut pose =
+            PoseState::from_scene_assets(assets, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], OSAKA_ROOT_SCALE)?;
+        let actor_root = pose
+            .find_node(osaka_asset, "osaka_mdl_root")
+            .ok_or_else(|| contract("OSAKA/osaka_mdl_root: synthesized actor root is missing".into()))?;
+        let osaka_root = pose
+            .find_node(osaka_asset, "osakaRoot")
+            .ok_or_else(|| contract("OSAKA/osakaRoot: source instance-scale transform is missing".into()))?;
+        let render_root = pose
+            .find_node(osaka_asset, "renderRootMain")
+            .ok_or_else(|| contract("OSAKA/renderRootMain: synthesized source render root is missing".into()))?;
+
+        // Instance roots `<key>_root` (identity TRS, parent `renderRootMain`, HGM roots attached): the room
+        // (`0045af90`) then the 23 item receivers in construction order (`00421ea0`).
+        // The original builds all of them; models absent from `assets` are skipped. Queue order is creation
+        // order: room, actor with its garments, then the receivers.
+        let mut queue = Vec::new();
+        let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let room = assets.assets.iter().position(|candidate| candidate.name == ROOM_INSTANCE.0);
+        let mut receivers = Vec::with_capacity(ITEM_MODELS.len() + 1);
+        let mut roots = vec![ROOM_INSTANCE];
+        roots.extend(ITEM_MODELS.iter().map(|&(_, model, instance)| (model, instance)));
+        for (model, instance) in roots {
+            let Some(asset) = assets.assets.iter().position(|candidate| candidate.name == model) else {
+                continue;
+            };
+            let root = pose
+                .add_instance_root(asset, instance, identity, render_root)
+                .map_err(|error| SceneError::within(format!("instance {model}/{instance}"), error))?;
+            for &scene_root in &assets.assets[asset].model.roots {
+                pose.attach_model_root(asset, scene_root, root)
+                    .map_err(|error| SceneError::within(format!("instance {model}/{instance}"), error))?;
+            }
+            receivers.push(asset);
+        }
+        for &garment_asset in &garment_assets {
+            for &root in &assets.assets[garment_asset].model.roots {
+                pose.attach_model_root(garment_asset, root, actor_root).map_err(|error| {
+                    SceneError::within(format!("{}/actor attachment", assets.assets[garment_asset].name), error)
+                })?;
+            }
+        }
+        // Light-point transform root (`00452d30`): under `renderRootMain`, no model roots.
+        pose.add_instance_root(osaka_asset, LIGHT_TRANSFORM, LIGHT_ROOT_SCALARS, render_root)?;
+
+        if let Some(room) = room {
+            append_asset_scene_queues(assets, &pose, room, &mut queue)?;
+        }
+        append_actor_scene_queues(assets, &pose, osaka_asset, &mut queue)?;
+        for &garment_asset in &garment_assets {
+            append_asset_scene_queues(assets, &pose, garment_asset, &mut queue)?;
+        }
+        for &asset in receivers.iter().filter(|&&asset| Some(asset) != room) {
+            append_asset_scene_queues(assets, &pose, asset, &mut queue)?;
+        }
+        let item_gate_nodes = std::array::from_fn(|i| {
+            let (_, _, instance) = ITEM_MODELS[i];
+            (0..assets.assets.len())
+                .filter(|&asset| asset != osaka_asset)
+                .find_map(|asset| pose.find_node(asset, instance))
+        });
+        let queue_capacity = queue.len();
+        let fade_gate_nodes = std::array::from_fn(|index| {
+            resolve_time_of_day_gate(assets, &pose, &queue, TIME_OF_DAY_GATE_OWNERS[index])
+        });
+
+        let hair_nodes_vec = HAIR_NAMES
+            .iter()
+            .map(|name| {
+                pose.find_node(osaka_asset, name)
+                    .ok_or_else(|| contract(format!("OSAKA/{name}: required source hair transform is missing")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let hair_nodes: [PoseNodeId; 16] = hair_nodes_vec
+            .try_into()
+            .map_err(|_| contract("OSAKA: source hair transform count is not sixteen".into()))?;
+        let mut hair_rest = [[0.0; 3]; 16];
+        for (index, node) in hair_nodes.iter().copied().enumerate() {
+            let scalars = pose
+                .local_scalars(node)
+                .map_err(|error| SceneError::within(format!("OSAKA/{}", HAIR_NAMES[index]), error))?;
+            hair_rest[index] = [scalars[0], scalars[1], scalars[2]];
+        }
+        let mut hair_initial = [[0.0; 3]; 16];
+        for (index, node) in hair_nodes.iter().copied().enumerate() {
+            let world = pose.fresh_actor_fk(node)?;
+            hair_initial[index] = [world[12], world[13], world[14]];
+        }
+        let hair = Hair::new(hair_initial, hair_rest)?;
+        let koshi = pose
+            .find_node(osaka_asset, "koshi")
+            .ok_or_else(|| contract("OSAKA/koshi: actor chain origin is missing".into()))?;
+        let (camera_chain, camera_tail) =
+            camera_chain(&pose, osaka_asset, assets.assets[osaka_asset].model.transforms.len(), koshi)?;
+        let head = pose
+            .find_node(osaka_asset, "head")
+            .ok_or_else(|| contract("OSAKA/head: source hair head transform is missing".into()))?;
+        // Where the head carries every guide: its construction position in the frame of the head (the actor is placed in
+        // the room afterwards, so the first positions of a running hair are not in this frame).
+        let hair_rest_in_head = {
+            let inverse = math::inverse(&pose.fresh_actor_fk(head)?)?;
+            // The back hair hangs by its weight: each back guide straight down from its root, a rod's length away (the
+            // construction pose splays the strands out and up). The front locks keep the construction pose.
+            let mut rest = hair_initial;
+            let lengths = hair.rest_lengths();
+            for (&(root, tip), length) in
+                crate::secondary::HAIR_TOPOLOGY.iter().zip(lengths).skip(crate::secondary::HAIR_BACK_FIRST)
+            {
+                rest[tip] = [hair_initial[root][0], hair_initial[root][1] - length, hair_initial[root][2]];
+            }
+            rest.map(|point| math::transform_position(point, &inverse))
+        };
+
+        let pink_asset = assets
+            .assets
+            .iter()
+            .position(|asset| asset.name == "DYNAMICSCLOTHPINK")
+            .ok_or_else(|| contract("selected source scene requires DYNAMICSCLOTHPINK".into()))?;
+        let pink_type7_count = assets.assets[pink_asset]
+            .model
+            .materials
+            .iter()
+            .filter(|material| material.source_type == CLOTH_TYPE7)
+            .count();
+        if pink_type7_count != 1 {
+            return Err(contract(format!(
+                "DYNAMICSCLOTHPINK: expected one required type-7 source material, found {pink_type7_count}"
+            )));
+        }
+        let cloth_parents = [
+            pose.find_node(osaka_asset, "koshi")
+                .ok_or_else(|| contract("OSAKA/koshi: cloth parent is missing".into()))?,
+            pose.find_node(osaka_asset, "legL1")
+                .ok_or_else(|| contract("OSAKA/legL1: cloth parent is missing".into()))?,
+            pose.find_node(osaka_asset, "legR1")
+                .ok_or_else(|| contract("OSAKA/legR1: cloth parent is missing".into()))?,
+        ];
+        let mut cloths = Vec::with_capacity(garment_assets.len());
+        for asset_index in garment_assets.iter().copied() {
+            let asset = &assets.assets[asset_index];
+            for (material_index, material) in asset
+                .model
+                .materials
+                .iter()
+                .enumerate()
+                .filter(|(_, material)| matches!(material.source_type, CLOTH_TYPE6 | CLOTH_TYPE7))
+            {
+                let submesh = asset
+                    .model
+                    .meshes
+                    .iter()
+                    .flat_map(|mesh| mesh.submeshes.iter())
+                    .find(|submesh| submesh.material_index == material_index)
+                    .ok_or_else(|| {
+                        contract(format!("{}/{}: dynamic source material has no submesh", asset.name, material.name))
+                    })?;
+                let geometry_index = submesh.geometry_index;
+                if cloths.iter().any(|cloth: &AutonomousCloth| {
+                    cloth.asset_index == asset_index && cloth.geometry_index == geometry_index
+                }) {
+                    return Err(contract(format!(
+                        "{}/{}: multiple dynamic materials share one source geometry",
+                        asset.name, asset.model.geometries[geometry_index].name
+                    )));
+                }
+                let profile = openosaka_content::physics::effective(&asset.model).profile(&material.name);
+                let solver = DynamicCloth::new(&asset.model.geometries[geometry_index], material, &profile).map_err(
+                    |error| SceneError::within(format!("{}/{} dynamic cloth", asset.name, material.name), error),
+                )?;
+                let material_bones = asset.material_bones.get(material_index).ok_or_else(|| {
+                    contract(format!("{}/{}: dynamic material bone bindings are absent", asset.name, material.name))
+                })?;
+                let bones = material_bones
+                    .iter()
+                    .map(|binding| pose.node_for_transform(binding.asset, binding.transform))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let palette_scratch = vec![math::identity(); material.bone_names.len()];
+                cloths.push(AutonomousCloth { asset_index, geometry_index, solver, bones, palette_scratch });
+            }
+        }
+        let palette_capacity =
+            assets.assets.iter().flat_map(|asset| asset.material_bones.iter().map(Vec::len)).max().unwrap_or(0);
+        let palette_scratch = vec![math::identity(); palette_capacity];
+        let ending = shop
+            .filter(|_| assets.assets.iter().any(|asset| asset.name == "ENDROLL"))
+            .map(|clips| EndingScene::new(assets, &pose, &clips.roll))
+            .transpose()?;
+        let shop = shop.map(|clips| ShopScene::new(assets, &pose, clips)).transpose()?;
+        let light_node = resolve_pose_node(assets, &pose, LIGHT_TRANSFORM, Some(osaka_asset))
+            .map_err(|error| SceneError::within(format!("light owner transform {LIGHT_TRANSFORM:?}"), error))?;
+        let producer_id = NEXT_SCENE_PRODUCER_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+            .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
+        let held_type14 = HashMap::with_capacity(assets.assets[osaka_asset].model.textures.len());
+        // Render constructor `00452d30` sets both owners to (1,1,1,1); the world tick replaces them before the
+        // first draw (`AutonomousScene::set_time_of_day`).
+        let time_of_day_vectors = [[1.0; 4]; 4];
+        Ok(Self {
+            assets,
+            producer_id,
+            revision: 0,
+            epoch: 0,
+            pose,
+            osaka_asset,
+            actor_root,
+            osaka_root,
+            camera_chain,
+            camera_tail,
+            head,
+            hair_nodes,
+            hair,
+            secondary_force: crate::secondary::DEFAULT_FORCE,
+            camera: CameraController::new(setup.camera_config, setup.camera_initial),
+            previous_camera_candidate: None,
+            current_camera: None,
+            held_type14,
+            appearance_textures: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
+            appearance_previous: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
+            cache: PrepareCache::default(),
+            appearance_nodes: Vec::new(),
+            has_update: false,
+            smoke_camera: None,
+            pre_update_camera: None,
+            queue,
+            queued: Vec::with_capacity(queue_capacity),
+            time_of_day_vectors,
+            fade_gate_nodes,
+            item_gate_nodes,
+            light_node,
+            cloths,
+            cloth_parents,
+            body: BodyEvent::Authoritative,
+            palette_scratch,
+            shop,
+            ending,
+            secondary: None,
+            hair_override_at_consume: [false; 7],
+            hair_head_world: math::identity(),
+            hair_rest_in_head,
+            fk_memo: Vec::new(),
+        })
+    }
+}
