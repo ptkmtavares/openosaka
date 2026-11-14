@@ -32,6 +32,9 @@ Every dependency is code we ship, audit and upgrade without having written it. T
    bash .github/scripts/features.sh   # when the dependency is feature-gated
    ```
 
+   A second version of a crate fails `cargo deny` (`multiple-versions = "deny"`). Align the versions first; only when
+   a dependency pins the older one, add a `[bans] skip` entry whose reason names that dependency and what removes it.
+
 ## Removing
 
 Cargo's `unused_dependencies` and `unused_workspace_dependencies` lints are denied, so a dependency that loses its

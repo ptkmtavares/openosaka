@@ -41,8 +41,32 @@ confidence-threshold = 0.9
 ignore = true
 
 [bans]
-# Two versions of one crate cost build time and binary size; listed, not fatal.
-multiple-versions = "warn"
+# Two versions of one crate cost build time and binary size, so a new duplicate fails the check. Each entry below is
+# an older version that a dependency still pins, with what removes it; delete the entry when it goes away (cargo-deny
+# warns about a skip that matches nothing).
+multiple-versions = "deny"
+skip = [
+    # basis-universal 0.3.1 (the latest; the importer's KTX2 encoder) still uses bitflags 1.
+    { crate = "bitflags@1.3.2", reason = "basis-universal 0.3 pins bitflags 1" },
+    # blake3 1.8.7 (the latest) uses constant_time_eq 0.4; zip 9 uses 0.6.
+    { crate = "constant_time_eq@0.4.2", reason = "blake3 1.8 pins constant_time_eq 0.4" },
+    # winit 0.30's `ahash` feature pulls getrandom 0.3; zip and uuid use 0.4. Goes with the winit 0.31 upgrade.
+    { crate = "getrandom@0.3.4", reason = "winit 0.30 (via ahash) pins getrandom 0.3" },
+    # wgpu-hal's gpu-allocator 0.28 uses hashbrown 0.16; the rest of wgpu 30 uses 0.17.
+    { crate = "hashbrown@0.16.1", reason = "gpu-allocator 0.28 (wgpu-hal) pins hashbrown 0.16" },
+    # png 0.18.1 (the latest) uses miniz_oxide 0.8; flate2 (zip) uses 0.9.
+    { crate = "miniz_oxide@0.8.9", reason = "png 0.18 pins miniz_oxide 0.8" },
+    # The winit 0.30 / smithay-client-toolkit 0.19 / calloop 0.13 stack: rustix 0.38 (with linux-raw-sys 0.4 and
+    # windows-sys 0.59), thiserror 1 (pulseaudio too) and windows-sys 0.52. All go with the winit 0.31 upgrade.
+    { crate = "rustix@0.38.44", reason = "winit 0.30, smithay-client-toolkit 0.19 and calloop 0.13 pin rustix 0.38" },
+    { crate = "linux-raw-sys@0.4.15", reason = "rustix 0.38 (winit 0.30 stack) pins linux-raw-sys 0.4" },
+    { crate = "windows-sys@0.59.0", reason = "rustix 0.38 (winit 0.30 stack) pins windows-sys 0.59" },
+    { crate = "windows-sys@0.52.0", reason = "winit 0.30 pins windows-sys 0.52" },
+    { crate = "thiserror@1.0.69", reason = "calloop 0.13, smithay-client-toolkit 0.19 and pulseaudio 0.3 pin thiserror 1" },
+    { crate = "thiserror-impl@1.0.69", reason = "the proc-macro of thiserror 1" },
+    # The proc-macro ecosystem is between syn 2 and syn 3; build-time only, nothing in the binaries.
+    { crate = "syn@2.0.119", reason = "proc-macros not yet on syn 3 (tracing, zerocopy, zeroize, thiserror 1, windows)" },
+]
 wildcards = "deny"
 # Path dependencies between the unpublished workspace crates carry no version.
 allow-wildcard-paths = true
