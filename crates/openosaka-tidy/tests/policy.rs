@@ -133,7 +133,6 @@ const LARGE: &[(&str, usize)] = &[
     ("crates/openosaka-config/src/lib.rs", 1213),
     ("crates/openosaka-content/src/model.rs", 1282),
     ("crates/openosaka-content/src/physics.rs", 1138),
-    ("crates/openosaka-sim/tests/it/action.rs", 1239),
 ];
 
 /// A file past this size mixes concerns; split it into modules.
