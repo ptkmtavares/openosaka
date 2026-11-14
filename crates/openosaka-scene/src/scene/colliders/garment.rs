@@ -8,9 +8,10 @@
 use openosaka_content::physics::SkinHold;
 use openosaka_core::math::{self, Vec3};
 
+use super::shapes::{Capsule, held_by_pins};
+use super::volumes::{bounds_of, contains, exit, slide, within};
 use super::{
-    Bounds, Capsule, ColliderWorld, Contact, MAX_SHAPES, MAX_VOLUMES, NO_SHAPE, PAIRS_HINT, Points, ROUNDS, Shape,
-    bounds_of, contains, exit, held_by_pins, settle, slide, slots, within,
+    Bounds, ColliderWorld, Contact, MAX_SHAPES, MAX_VOLUMES, NO_SHAPE, PAIRS_HINT, Points, ROUNDS, Shape, settle, slots,
 };
 use crate::scene::body_skin::GarmentSkin;
 

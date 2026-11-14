@@ -122,8 +122,10 @@ The modern presentation and physics are always compiled; the settings keys `smoo
 `world/presentation.rs` (the one interface `Autonomous::pass` speaks to), `PreviousFrame`/`Frame.previous`, `publish_span`,
 `MAX_BLEND_TICKS` and the `set_secondary_physics` call. In `openosaka-scene`: `secondary_solver.rs` (`Solver`: the shared hair
 and dress solver, position-based Verlet with Gauss-Seidel links, drag and a pull toward a rest position),
-`scene/colliders.rs` (`ColliderWorld`: fitted body capsules, the room boxes, the body skin and the epoch refresh,
-`SecondaryStats`, `Penetration`), `scene/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin
+`scene/colliders.rs` (the collider world's types: `ColliderWorld`, `Contact`, `Lengths`, `SecondaryStats`, `Penetration`),
+`scene/colliders/world.rs` (`ColliderWorld`: fitted body capsules, the room boxes, the body skin and the epoch refresh),
+`scene/colliders/shapes.rs` and `scene/colliders/volumes.rs` (the geometry of a body capsule and of a room box),
+`scene/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin
 lists, found from the world and projected against it), `scene/colliders/witness.rs` (`BodyWitness`: a collider world of its
 own kept for observers, with `secondary_physics` on or off), `scene/body_skin.rs` (`BodySkin`: the skinned body mesh the dress
 is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/cloth/modern.rs` (the modern dress:

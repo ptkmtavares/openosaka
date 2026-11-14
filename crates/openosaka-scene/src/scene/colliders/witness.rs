@@ -7,7 +7,9 @@
 use openosaka_content::physics::Meets;
 use openosaka_core::math::{Mat4, Vec3};
 
-use super::{ColliderWorld, ResolvedSceneQueue, SceneAssets, held_by_pins};
+use super::ColliderWorld;
+use super::shapes::held_by_pins;
+use crate::scene::{ResolvedSceneQueue, SceneAssets};
 use crate::{SceneError, pose::PoseState};
 
 /// One body capsule of the collider world, in the pose of the last `BodyWitness::observe`.

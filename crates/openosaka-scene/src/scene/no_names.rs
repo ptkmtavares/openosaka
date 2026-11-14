@@ -10,9 +10,12 @@
 //! built at run time (`format!("{a}{b}")`) is invisible to it.
 
 /// The sources scanned.
-const SOURCES: [&str; 13] = [
+const SOURCES: [&str; 16] = [
     include_str!("colliders.rs"),
     include_str!("colliders/garment.rs"),
+    include_str!("colliders/shapes.rs"),
+    include_str!("colliders/volumes.rs"),
+    include_str!("colliders/world.rs"),
     include_str!("../secondary.rs"),
     include_str!("../secondary/cloth.rs"),
     include_str!("../secondary/cloth/derived.rs"),
