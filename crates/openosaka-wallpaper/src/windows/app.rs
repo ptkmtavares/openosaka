@@ -8,9 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_config::{Backend, Fit};
 use openosaka_render::{
-    GpuContext, GpuProfile, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
+    GpuPool, OutputSettings, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
 };
 use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, modern_passes};
 use openosaka_scene::scene::SceneAssets;
@@ -46,12 +45,10 @@ enum Event {
 pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
     let pointer = CameraPointer::default();
-    let backend = run.settings.backend;
-    let fit = run.settings.fit;
-    run.with_world(&pointer, |input| wallpaper(&run, input, backend, fit))
+    run.with_world(&pointer, |input| wallpaper(&run, input))
 }
 
-fn wallpaper(run: &Run, input: WorldInput<'_>, backend: Backend, fit: Fit) -> Result<(), Box<dyn Error>> {
+fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::<Event>::with_user_event().build()?;
     // The proxy is `Send` only; the mutex makes the shared closures `Sync`.
     let proxy = Arc::new(Mutex::new(event_loop.create_proxy()));
@@ -79,17 +76,20 @@ fn wallpaper(run: &Run, input: WorldInput<'_>, backend: Backend, fit: Fit) -> Re
         let pass = scope.spawn(move || modern_passes(input, pass_shared, &notify, start, None));
         let mut app = App {
             outputs: Vec::new(),
-            contexts: Vec::new(),
             started: false,
             display: event_loop.owned_display_handle(),
             assets,
-            backend,
-            fit,
-            sampling: TextureSampling { mipmaps: run.settings.mipmaps },
+            output: OutputSettings {
+                canvas: viewport,
+                fit: run.settings.fit,
+                backend: run.settings.backend,
+                sampling: TextureSampling { mipmaps: run.settings.mipmaps },
+                present: PresentModeRequest::Vsync,
+            },
             shared: &shared,
             start,
             frame: None,
-            viewport,
+            pool: GpuPool::new(),
             wanted: run.settings.wallpaper_output.clone(),
             interval: run.min_interval(),
             last_present: None,
@@ -129,19 +129,16 @@ struct Output {
 struct App<'a, 's> {
     outputs: Vec<Output>,
     /// Declared after `outputs`: every presenter drops before the context whose device it uses.
-    contexts: Vec<GpuContext>,
+    pool: GpuPool,
     started: bool,
     display: winit::event_loop::OwnedDisplayHandle,
     assets: &'s SceneAssets,
-    backend: Backend,
-    fit: Fit,
-    sampling: TextureSampling,
     shared: &'a Shared<'s>,
     /// The pass clock's origin (`present_due_us` is relative to it).
     start: Instant,
     /// The frame drawn last; redrawn after resize/resume until a newer one is published.
     frame: Option<Frame<'s>>,
-    viewport: (u32, u32),
+    output: OutputSettings,
     wanted: Option<String>,
     interval: Option<Duration>,
     last_present: Option<Instant>,
@@ -254,7 +251,7 @@ impl App<'_, '_> {
             output.window = None;
         }
         // A new shell session gets a fresh device, as each output's renderer did before contexts were shared.
-        self.contexts.clear();
+        self.pool.clear();
     }
 
     /// Re-applies the monitor rectangle where winit's DPI/size handling or the shell moved a window.
@@ -334,62 +331,36 @@ impl App<'_, '_> {
             }
             if output.presenter.is_none() {
                 let surface = (size.width, size.height);
-                // Reuse the first context whose adapter can present to this window: one GPU copy of the scene.
-                let mut attached = None;
-                for (index, context) in self.contexts.iter().enumerate() {
-                    if let Some(presenter) = context
-                        .attach(Arc::clone(&window), surface, self.viewport, self.fit)
-                        .map_err(|error| format!("attaching to GPU context {index}: {error}"))?
-                    {
-                        attached = Some((index, presenter));
-                        break;
-                    }
-                }
-                let (index, mut presenter, shared) = match attached {
-                    Some((index, presenter)) => (index, presenter, true),
-                    None => {
-                        let (context, presenter) = GpuContext::new(
-                            window,
-                            self.display.clone(),
-                            surface,
-                            self.viewport,
-                            self.fit,
-                            self.backend,
-                            GpuProfile::Wallpaper,
-                            self.sampling,
-                        )
-                        .map_err(|error| format!("initializing renderer: {error}"))?;
-                        self.contexts.push(context);
-                        (self.contexts.len() - 1, presenter, false)
-                    }
-                };
-                let effective = presenter
-                    .set_present_mode(PresentModeRequest::Vsync)
-                    .map_err(|error| format!("setting present mode: {error}"))?;
-                let context = &self.contexts[index];
+                let pooled = self
+                    .pool
+                    .attach(window, self.display.clone(), surface, &self.output)
+                    .map_err(|error| error.to_string())?;
+                let context = self.pool.context(pooled.context);
                 println!(
-                    "renderer {:?} on {} for {}: present effective {effective:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",
+                    "renderer {:?} on {} for {}: present effective {:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",
                     context.backend(),
                     context.device_name(),
                     output.monitor.name,
+                    pooled.present_mode,
                     surface.0,
                     surface.1,
-                    self.fit,
-                    scene_layout(self.viewport, surface, self.fit),
-                    canvas_region(self.viewport, surface, self.fit),
-                    self.viewport.0,
-                    self.viewport.1
+                    self.output.fit,
+                    scene_layout(self.output.canvas, surface, self.output.fit),
+                    canvas_region(self.output.canvas, surface, self.output.fit),
+                    self.output.canvas.0,
+                    self.output.canvas.1
                 );
                 println!(
-                    "output {}: {} GPU context {index}",
+                    "output {}: {} GPU context {}",
                     output.monitor.name,
-                    if shared { "shared" } else { "new" }
+                    if pooled.shared { "shared" } else { "new" },
+                    pooled.context
                 );
-                output.presenter = Some(presenter);
-                output.context = index;
+                output.presenter = Some(pooled.presenter);
+                output.context = pooled.context;
             }
             let Some(presenter) = output.presenter.as_mut() else { continue };
-            let context = &mut self.contexts[output.context];
+            let context = self.pool.context_mut(output.context);
             let mut drawn = context
                 .draw(presenter, self.assets, &frame.scene, None)
                 .map_err(|error| format!("drawing frame: {error}"))?;

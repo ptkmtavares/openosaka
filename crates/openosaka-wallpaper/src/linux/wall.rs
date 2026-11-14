@@ -73,13 +73,11 @@ pub(super) struct Wall {
     pub(super) display: Display,
     pub(super) outs: Vec<Out>,
     /// Declared after `outs`: every presenter drops before the context whose device it uses.
-    pub(super) contexts: Vec<GpuContext>,
+    pub(super) pool: GpuPool,
     pub(super) filter: Option<String>,
     pub(super) interval: Option<Duration>,
-    pub(super) backend: Backend,
-    pub(super) fit: Fit,
-    pub(super) sampling: TextureSampling,
-    pub(super) canvas: (u32, u32),
+    /// What every output shares; `canvas` is set once the world is loaded.
+    pub(super) output: OutputSettings,
     pub(super) stats: Stats,
     pub(super) failure: Option<String>,
     /// The user is idle (`ext-idle-notify-v1`): nothing is drawn.
@@ -113,7 +111,7 @@ impl Wall {
             out.shown = None;
             out.applied = (0, 0);
         }
-        self.contexts.clear();
+        self.pool.clear();
     }
 }
 
@@ -233,40 +231,11 @@ impl Wall {
             let rebuilt_from = out.presenter.is_none().then(Instant::now);
             if out.presenter.is_none() {
                 let surface = Arc::new(Surface::new(out.layer.wl_surface().clone(), self.display.clone()));
-                // Reuse the first context whose adapter can present to this surface: textures and geometry are
-                // uploaded once per context, not once per output.
-                let mut attached = None;
-                for (index, context) in self.contexts.iter().enumerate() {
-                    let presenter = context
-                        .attach(Arc::clone(&surface), physical, self.canvas, self.fit)
-                        .map_err(|error| format!("{}: attaching to GPU context {index}: {error}", out.name))?;
-                    if let Some(presenter) = presenter {
-                        attached = Some((index, presenter));
-                        break;
-                    }
-                }
-                let (index, mut presenter, shared) = match attached {
-                    Some((index, presenter)) => (index, presenter, true),
-                    None => {
-                        let (context, presenter) = GpuContext::new(
-                            surface,
-                            self.display.clone(),
-                            physical,
-                            self.canvas,
-                            self.fit,
-                            self.backend,
-                            GpuProfile::Wallpaper,
-                            self.sampling,
-                        )
-                        .map_err(|error| format!("{}: initializing renderer: {error}", out.name))?;
-                        self.contexts.push(context);
-                        (self.contexts.len() - 1, presenter, false)
-                    }
-                };
-                presenter
-                    .set_present_mode(PresentModeRequest::Vsync)
-                    .map_err(|error| format!("{}: setting present mode: {error}", out.name))?;
-                let context = &self.contexts[index];
+                let pooled = self
+                    .pool
+                    .attach(surface, self.display.clone(), physical, &self.output)
+                    .map_err(|error| format!("{}: {error}", out.name))?;
+                let context = self.pool.context(pooled.context);
                 println!(
                     "output {}: {}x{} physical (logical {}x{}, scale {:.3}{}), fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}, renderer {:?} on {}",
                     out.name,
@@ -276,17 +245,22 @@ impl Wall {
                     out.logical.1,
                     f64::from(out.scale120()) / f64::from(SCALE_UNITS),
                     if out.scale120.is_some() { " fractional" } else { " integer" },
-                    self.fit,
-                    scene_layout(self.canvas, physical, self.fit),
-                    canvas_region(self.canvas, physical, self.fit),
-                    self.canvas.0,
-                    self.canvas.1,
+                    self.output.fit,
+                    scene_layout(self.output.canvas, physical, self.output.fit),
+                    canvas_region(self.output.canvas, physical, self.output.fit),
+                    self.output.canvas.0,
+                    self.output.canvas.1,
                     context.backend(),
                     context.device_name(),
                 );
-                println!("output {}: {} GPU context {index}", out.name, if shared { "shared" } else { "new" });
-                out.presenter = Some(presenter);
-                out.context = index;
+                println!(
+                    "output {}: {} GPU context {}",
+                    out.name,
+                    if pooled.shared { "shared" } else { "new" },
+                    pooled.context
+                );
+                out.presenter = Some(pooled.presenter);
+                out.context = pooled.context;
             } else if physical != out.applied
                 && let Some(presenter) = &mut out.presenter
             {
@@ -302,7 +276,7 @@ impl Wall {
                 wl_surface.frame(qh, wl_surface.clone());
                 out.frame_pending = true;
             }
-            let context = &mut self.contexts[out.context];
+            let context = self.pool.context_mut(out.context);
             let mut drawn = context
                 .draw(presenter, assets, &frame.scene, None)
                 .map_err(|error| format!("{}: drawing frame: {error}", out.name))?;

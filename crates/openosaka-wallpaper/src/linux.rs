@@ -1,8 +1,9 @@
 //! Wayland wlr-layer-shell wallpaper frontend (Niri target).
 //!
 //! One background layer surface per selected `wl_output`, each with its own `openosaka_render::Presenter`. Presenters
-//! share `openosaka_render::GpuContext`s (one wgpu instance, device and GPU copy of the scene resources): an output
-//! attaches to the first context whose adapter can present to it, and only creates another when none can. The pass thread
+//! share `openosaka_render::GpuContext`s through a `GpuPool` (one wgpu instance, device and GPU copy of the scene
+//! resources): an output attaches to the first context whose adapter can present to it, and only creates another when
+//! none can. The pass thread
 //! (`modern_passes`) steps the simulation at its own rate and publishes into the 1-slot mailbox;
 //! this thread only presents. It presents on `wl_surface.frame` callbacks, at most `wallpaper_fps`
 //! times per second, and otherwise blocks in `poll(2)` on the Wayland socket plus a wake socket.
@@ -23,9 +24,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_config::{Backend, Fit};
 use openosaka_render::{
-    GpuContext, GpuProfile, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
+    GpuPool, OutputSettings, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
 };
 use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, Shared, Wake, end_passes, modern_passes};
 use openosaka_scene::scene::SceneAssets;
@@ -94,13 +94,16 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         viewporter,
         display,
         outs: Vec::new(),
-        contexts: Vec::new(),
+        pool: GpuPool::new(),
         filter: run.settings.wallpaper_output.clone().filter(|name| name != "all"),
         interval: run.min_interval(),
-        backend: run.settings.backend,
-        fit: run.settings.fit,
-        sampling: TextureSampling { mipmaps: run.settings.mipmaps },
-        canvas: (0, 0),
+        output: OutputSettings {
+            canvas: (0, 0),
+            fit: run.settings.fit,
+            backend: run.settings.backend,
+            sampling: TextureSampling { mipmaps: run.settings.mipmaps },
+            present: PresentModeRequest::Vsync,
+        },
         stats: Stats::new(),
         failure: None,
         idle: false,
@@ -134,7 +137,7 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         idle::bind(&globals, &qh, run.settings.wallpaper_idle_pause);
     }
     run.with_world(&pointer, |input| {
-        wall.canvas = input.viewport;
+        wall.output.canvas = input.viewport;
         let shared = Shared::new(false);
         shared.set_speed_milli(run.settings.speed_milli);
         let first_frame = AtomicBool::new(false);

@@ -5,6 +5,7 @@
 //! share one GPU copy. Modules:
 //! - `layout`: content rectangle, scene layout and canvas region of a surface (pure, tested);
 //! - `context`: [`GpuContext`], backend/adapter/device creation, [`GpuProfile`];
+//! - `pool`: [`GpuPool`], the contexts of a wallpaper run shared by its outputs;
 //! - `presenter`: [`Presenter`], surface configuration, resize, scene target;
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
@@ -22,6 +23,7 @@ mod draws;
 mod frame;
 mod layout;
 mod pipelines;
+mod pool;
 mod presenter;
 mod readback;
 mod resources;
@@ -38,6 +40,7 @@ pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
 pub use context::{GpuContext, GpuProfile};
 pub use layout::{canvas_region, present_rect, scene_layout};
+pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
 pub use presenter::Presenter;
 pub use splash::Splash;
 /// The raw-window-handle version wgpu speaks: frontends implement or read window handles through it, so they need no
