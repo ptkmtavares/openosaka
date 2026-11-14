@@ -160,18 +160,16 @@ pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
 
 /// Early-arrival tolerance: a callback this close before the deadline presents now, so jitter
 /// does not push a 30 FPS cap on a 60 Hz output to 20 FPS.
-#[cfg(target_os = "linux")]
 const SLACK: Duration = Duration::from_millis(2);
 
 /// Presentation cap on a nominal time grid (`due` advances by the interval, not by the actual
-/// present time, so frame-callback jitter does not accumulate). Only the Linux frontend uses it.
-#[cfg(target_os = "linux")]
+/// present time, so frame-callback or timer jitter does not accumulate). Both frontends use it: the Linux one per
+/// output, the Windows one for all its windows together.
 pub(crate) struct Pacer {
     interval: Option<Duration>,
     due: Option<Instant>,
 }
 
-#[cfg(target_os = "linux")]
 impl Pacer {
     pub(crate) fn new(interval: Option<Duration>) -> Self {
         Self { interval, due: None }
@@ -254,7 +252,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(target_os = "linux")]
     fn interval_cap() {
         assert_eq!(min_interval(0), None);
         assert_eq!(min_interval(30), Some(Duration::from_secs_f64(1.0 / 30.0)));

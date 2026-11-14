@@ -1,6 +1,7 @@
 //! Event loop of the Windows wallpaper frontend: pass thread + one-slot mailbox exactly as
-//! `openosaka play`, presentation capped by `wallpaper.fps` with `ControlFlow::WaitUntil`
-//! (no busy loop), paused (never the simulation) by shell/session/power state. NOT native-verified.
+//! `openosaka play`, presentation capped by `wallpaper.fps` on the nominal frame grid of `common::Pacer` (the Linux
+//! frontend's pacing) with `ControlFlow::WaitUntil` (no busy loop), paused (never the simulation) by
+//! shell/session/power state. NOT native-verified.
 use std::{
     error::Error,
     sync::{Arc, Mutex, atomic::Ordering},
@@ -26,11 +27,10 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Due, Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, due, retry_delay,
-        select_monitors,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, retry_delay, select_monitors,
     },
 };
-use crate::common::{Run, Stats};
+use crate::common::{Pacer, Run, Stats};
 
 /// Placement corrections per output before the window is left where the shell put it.
 const MAX_PLACEMENT_CORRECTIONS: u8 = 4;
@@ -91,8 +91,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
             frame: None,
             pool: GpuPool::new(),
             wanted: run.settings.wallpaper_output.clone(),
-            interval: run.min_interval(),
-            last_present: None,
+            pacer: Pacer::new(run.min_interval()),
             redraw_due: None,
             dirty: false,
             pause: PauseInputs::default(),
@@ -140,8 +139,7 @@ struct App<'a, 's> {
     frame: Option<Frame<'s>>,
     output: OutputSettings,
     wanted: Option<String>,
-    interval: Option<Duration>,
-    last_present: Option<Instant>,
+    pacer: Pacer,
     redraw_due: Option<Instant>,
     /// A redraw of `frame` is needed even without a new frame (resize, resume).
     dirty: bool,
@@ -296,14 +294,14 @@ impl App<'_, '_> {
         }
     }
 
-    /// Requests a present of the newest frame, at most once per `interval` when capped.
+    /// Requests a present of the newest frame, at most one per grid step of the `wallpaper.fps` cap.
     fn request_present(&mut self, event_loop: &ActiveEventLoop) {
         if self.pause.reason().is_some() || self.redraw_due.is_some() {
             return;
         }
-        match due(self.last_present, self.interval, Instant::now()) {
-            Due::Now => self.present(event_loop),
-            Due::At(at) => self.redraw_due = Some(at),
+        match self.pacer.wait_until(Instant::now()) {
+            None => self.present(event_loop),
+            Some(at) => self.redraw_due = Some(at),
         }
     }
 
@@ -376,7 +374,7 @@ impl App<'_, '_> {
         }
         self.dirty = false;
         if presented {
-            self.last_present = Some(Instant::now());
+            self.pacer.presented(Instant::now());
             self.shared.presented.fetch_add(1, Ordering::Relaxed);
             self.stats.present();
         }
@@ -447,10 +445,10 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             println!("{line}");
         }
         // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there.
-        if let (Some(last), Some(interval), None) = (self.last_present, self.interval, self.pause.reason())
-            && last + interval > now
+        if let Some(due) = self.pacer.due().filter(|due| *due > now)
+            && self.pause.reason().is_none()
         {
-            self.shared.set_present_due_us((last + interval).saturating_duration_since(self.start).as_micros() as u64);
+            self.shared.set_present_due_us(due.saturating_duration_since(self.start).as_micros() as u64);
         }
         let next =
             [Some(self.poll_due), self.redraw_due, self.attach_retry.map(|(at, _)| at)].into_iter().flatten().min();

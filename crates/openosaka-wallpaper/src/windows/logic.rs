@@ -2,7 +2,7 @@
 //! selection, rectangle math, pause policy and retry schedule. No Win32 calls, so the unit tests
 //! also run on Linux. Whether the real shell behaves as these functions assume is UNKNOWN until
 //! a native Windows run.
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A native window handle value.
 pub(super) type Hwnd = isize;
@@ -195,20 +195,6 @@ impl PauseInputs {
     }
 }
 
-/// When the next present is due: now, or at an instant. `interval` `None` = display rate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Due {
-    Now,
-    At(Instant),
-}
-
-pub(super) fn due(last: Option<Instant>, interval: Option<Duration>, now: Instant) -> Due {
-    match last.zip(interval) {
-        Some((last, interval)) if now.duration_since(last) < interval => Due::At(last + interval),
-        _ => Due::Now,
-    }
-}
-
 /// Delay before attach attempt `attempt` (0-based) after a failure; `None` = give up.
 pub(super) fn retry_delay(attempt: u32) -> Option<Duration> {
     const MAX_ATTEMPTS: u32 = 12;
@@ -262,16 +248,6 @@ mod tests {
         assert!(choose_layout(&Probe { progman: Some(1), ..Probe::default() }, 26100).unwrap_err().contains("WorkerW"));
         assert!(choose_layout(&child_only, 26100).unwrap().layered());
         assert!(!choose_layout(&classic_only, 26100).unwrap().layered());
-    }
-
-    #[test]
-    fn present_cap_waits_for_the_interval() {
-        let t0 = Instant::now();
-        let interval = Some(Duration::from_millis(33));
-        assert_eq!(due(None, interval, t0), Due::Now);
-        assert_eq!(due(Some(t0), None, t0), Due::Now);
-        assert_eq!(due(Some(t0), interval, t0 + Duration::from_millis(10)), Due::At(t0 + Duration::from_millis(33)));
-        assert_eq!(due(Some(t0), interval, t0 + Duration::from_millis(33)), Due::Now);
     }
 
     #[test]
