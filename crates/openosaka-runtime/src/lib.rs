@@ -44,6 +44,6 @@ pub use world::{MAX_BLEND_TICKS, PreviousFrame};
 /// Opens the audio output the way playback does, without printing, and returns the `system / device` name that works
 /// (`openosaka doctor`). The error lists every attempt that failed.
 #[cfg(feature = "audio")]
-pub fn probe_audio() -> Result<String, String> {
+pub fn probe_audio() -> Result<String, openosaka_audio::ProbeError> {
     openosaka_audio::probe_output()
 }

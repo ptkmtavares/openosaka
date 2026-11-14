@@ -1,0 +1,103 @@
+//! Why a world could not be built, advanced or ended.
+use std::fmt;
+
+use openosaka_content::ContentError;
+use openosaka_core::CoreError;
+use openosaka_scene::SceneError;
+use openosaka_sim::registry::RegistryError;
+
+use super::canvas::CanvasError;
+use super::profile::ProfileError;
+
+/// Why a world could not be built, advanced or ended.
+#[derive(Debug)]
+pub enum WorldError {
+    /// The content could not be read or breaks its contract.
+    Content(ContentError),
+    /// The base content could not be reopened after a mod layer failed (the fallback of `with_world`).
+    BaseContent(ContentError),
+    /// The action registry could not be built from the content.
+    Registry(RegistryError),
+    /// The scene rejected its inputs.
+    Scene(SceneError),
+    /// A curve or a matrix operation failed.
+    Core(CoreError),
+    /// The audio engine could not load its sounds or open the output.
+    Audio(openosaka_content::AudioError),
+    /// The window canvas or its clip mask is unavailable.
+    Canvas(CanvasError),
+    /// The profile could not be opened, read or validated.
+    Profile(ProfileError),
+    /// The final progression could not be saved when the run ended.
+    FinalSave(ProfileError),
+    /// An engine pass failed.
+    Pass(Box<WorldError>),
+    /// A part the world needs is absent.
+    Missing(&'static str),
+    /// A menu command needs the audio engine and this world has none.
+    NoAudioEngine,
+    /// A menu command needs sound and this build has no `audio` feature.
+    NoAudioFeature,
+    /// A lock of the pass thread was poisoned by a panic.
+    Poisoned(&'static str),
+    /// The world was handed to the frontend twice.
+    HandedOver,
+}
+
+impl fmt::Display for WorldError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Content(error) => error.fmt(f),
+            Self::BaseContent(error) => write!(f, "base content: {error}"),
+            Self::Registry(error) => error.fmt(f),
+            Self::Scene(error) => error.fmt(f),
+            Self::Core(error) => error.fmt(f),
+            Self::Audio(error) => error.fmt(f),
+            Self::Canvas(error) => error.fmt(f),
+            Self::Profile(error) => error.fmt(f),
+            Self::FinalSave(error) => write!(f, "final save: {error}"),
+            Self::Pass(error) => write!(f, "engine pass: {error}"),
+            Self::Missing(what) => f.write_str(what),
+            Self::NoAudioEngine => f.write_str("this run has no audio engine"),
+            Self::NoAudioFeature => f.write_str("this build has no `audio` feature"),
+            Self::Poisoned(what) => write!(f, "{what} poisoned"),
+            Self::HandedOver => f.write_str("internal error: the world was handed over twice"),
+        }
+    }
+}
+
+impl std::error::Error for WorldError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Content(error) | Self::BaseContent(error) => Some(error),
+            Self::Registry(error) => Some(error),
+            Self::Scene(error) => Some(error),
+            Self::Core(error) => Some(error),
+            Self::Audio(error) => Some(error),
+            Self::Canvas(error) => Some(error),
+            Self::Profile(error) | Self::FinalSave(error) => Some(error),
+            Self::Pass(error) => Some(error.as_ref()),
+            _ => None,
+        }
+    }
+}
+
+macro_rules! from_source {
+    ($($source:ty => $variant:ident),+ $(,)?) => {$(
+        impl From<$source> for WorldError {
+            fn from(error: $source) -> Self {
+                Self::$variant(error)
+            }
+        }
+    )+};
+}
+
+from_source! {
+    ContentError => Content,
+    RegistryError => Registry,
+    SceneError => Scene,
+    CoreError => Core,
+    openosaka_content::AudioError => Audio,
+    CanvasError => Canvas,
+    ProfileError => Profile,
+}

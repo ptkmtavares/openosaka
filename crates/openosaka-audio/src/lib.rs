@@ -118,16 +118,31 @@ fn open_device() -> Result<MixerDeviceSink, AudioError> {
     Ok(stream)
 }
 
+/// Why no audio output could be opened: the attempts that failed, in the order they were tried.
+#[derive(Debug)]
+pub struct ProbeError {
+    /// One line per failed attempt (`audio: <system> / <device> failed: <why>`).
+    pub attempts: Vec<String>,
+}
+
+impl std::fmt::Display for ProbeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for attempt in &self.attempts {
+            write!(f, "{attempt}; ")?;
+        }
+        std::fmt::Display::fmt(&AudioError::Device, f)
+    }
+}
+
+impl std::error::Error for ProbeError {}
+
 /// Opens the output device the way [`Audio::open`] does, without printing, and closes it again. Returns the
 /// `system / device` name that works; the error lists every attempt that failed.
-pub fn probe_output() -> Result<String, String> {
+pub fn probe_output() -> Result<String, ProbeError> {
     let mut attempts = Vec::new();
     match find_output(&mut |line| attempts.push(line)) {
         Ok((_stream, name)) => Ok(name),
-        Err(error) => {
-            attempts.push(error.to_string());
-            Err(attempts.join("; "))
-        }
+        Err(_) => Err(ProbeError { attempts }),
     }
 }
 
