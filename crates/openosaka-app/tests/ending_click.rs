@@ -222,7 +222,8 @@ fn headless_persistence_without_explicit_cli_on_and_save_dir_errors_before_any_p
     let explicit = scratch.0.join("explicit.toml");
     std::fs::write(
         &explicit,
-        format!("[game]\npersistence = true\n[paths]\nsave_dir = \"{}\"\n", scratch.0.join("file-save").display()),
+        // A literal string: a Windows path's backslashes are not escapes.
+        format!("[game]\npersistence = true\n[paths]\nsave_dir = '{}'\n", scratch.0.join("file-save").display()),
     )
     .unwrap();
     for config in [None, Some(explicit)] {
