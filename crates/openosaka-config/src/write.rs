@@ -750,7 +750,8 @@ mod tests {
         let s = Scratch::new("busy");
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 1\n").unwrap();
-        let lock = File::options().write(true).create(true).truncate(false).open(s.file("settings.toml.lock")).unwrap();
+        let lock =
+            fs::File::options().write(true).create(true).truncate(false).open(s.file("settings.toml.lock")).unwrap();
         lock.try_lock().unwrap();
         assert!(matches!(at(&f).update(VOLUME_5, &[]), Err(E::Busy { .. })));
         drop(lock);

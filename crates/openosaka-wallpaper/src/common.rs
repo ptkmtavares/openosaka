@@ -149,21 +149,25 @@ pub fn min_interval(fps: u32) -> Option<Duration> {
 }
 
 /// Whether `name` is selected by `wallpaper_output` (`None` = all).
+#[cfg(target_os = "linux")]
 pub fn output_selected(filter: Option<&str>, name: &str) -> bool {
     filter.is_none_or(|wanted| wanted == name)
 }
 
 /// Early-arrival tolerance: a callback this close before the deadline presents now, so jitter
 /// does not push a 30 FPS cap on a 60 Hz output to 20 FPS.
+#[cfg(target_os = "linux")]
 const SLACK: Duration = Duration::from_millis(2);
 
 /// Presentation cap on a nominal time grid (`due` advances by the interval, not by the actual
-/// present time, so frame-callback jitter does not accumulate).
+/// present time, so frame-callback jitter does not accumulate). Only the Linux frontend uses it.
+#[cfg(target_os = "linux")]
 pub struct Pacer {
     interval: Option<Duration>,
     due: Option<Instant>,
 }
 
+#[cfg(target_os = "linux")]
 impl Pacer {
     pub fn new(interval: Option<Duration>) -> Self {
         Self { interval, due: None }
@@ -210,6 +214,7 @@ impl Stats {
         self.presents += 1;
     }
 
+    #[cfg(target_os = "linux")]
     pub fn presents(&self) -> u64 {
         self.presents
     }
@@ -245,6 +250,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn interval_cap() {
         assert_eq!(min_interval(0), None);
         assert_eq!(min_interval(30), Some(Duration::from_secs_f64(1.0 / 30.0)));
@@ -267,6 +273,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn output_filter() {
         assert!(output_selected(None, "DP-1"));
         assert!(output_selected(Some("DP-1"), "DP-1"));

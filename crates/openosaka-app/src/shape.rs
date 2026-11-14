@@ -168,7 +168,7 @@ mod imp {
                     bottom: b.bottom.max(r.bottom),
                 },
             );
-            let rects_bytes = rects.len() * std::mem::size_of::<Rect>();
+            let rects_bytes = std::mem::size_of_val(rects);
             let total = HEADER_SIZE + rects_bytes;
             // i32 words keep the 4-byte alignment RGNDATA needs; header is 8 words, then 4 per rectangle.
             let mut data: Vec<i32> = Vec::with_capacity(total / 4);

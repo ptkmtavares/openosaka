@@ -34,7 +34,7 @@ use super::{
 use crate::common::{Run, Stats};
 
 /// Placement corrections per output before the window is left where the shell put it.
-const MAX_PLACEMENT_CORRECTIONS: u32 = 4;
+const MAX_PLACEMENT_CORRECTIONS: u8 = 4;
 
 /// Everything that wakes the event loop.
 enum Event {
