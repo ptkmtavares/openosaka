@@ -104,7 +104,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
 
 /// The Cargo features each crate defines, approved by the maintainer.
 const FEATURES: &[(&str, &[&str])] = &[
-    ("openosaka-app", &["audio", "debug", "default", "import", "mods", "report", "wallpaper", "window"]),
+    ("openosaka-app", &["audio", "debug", "default", "import", "mods", "wallpaper", "window"]),
     ("openosaka-audio", &[]),
     ("openosaka-config", &["test-support"]),
     ("openosaka-content", &[]),

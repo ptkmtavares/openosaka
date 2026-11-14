@@ -102,19 +102,21 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | `openosaka-runtime` | `audio` | `openosaka-audio` (rodio/cpal), `Autonomous.audio`, `AudioSetup` | sound stays off; the menu Sound control reports the missing feature; sim audio events are drained and dropped |
 | `openosaka-import` | `mods` | `modpack`, `zip`, `png` | no `mod add|build|list` |
 | `openosaka-app` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
-| `openosaka-app` | `window` | `openosaka-render`, `openosaka-scene`, `openosaka-sim`, `winit` (window handles through `winit::raw_window_handle`), `x11rb`, and the window, present, splash, hud, input, menu, cursor and shape modules | headless only: `play --headless`, `import`, `mod`, `debug mcp` without frame capture |
+| `openosaka-app` | `window` | `openosaka-render`, `openosaka-scene`, `openosaka-sim`, `winit` (window handles through `winit::raw_window_handle`), `x11rb`, `png` (the F12 bug mark's screenshot), and the window, present, splash, hud, input, menu, cursor and shape modules | headless only: `play --headless`, `import`, `mod`, `debug mcp` without frame capture |
 | `openosaka-app` | `import` | `openosaka-import`, the `import` subcommand | no `import` |
 | `openosaka-app` | `mods` (needs `import`) | `openosaka-import/mods`, the `mod` subcommand | no `mod` |
 | `openosaka-app` | `wallpaper` | the `mode=wallpaper` plugin launcher | `mode=wallpaper` runs as an ordinary window |
-| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, the `debug` subcommands (`debug mcp` in `src/mcp/`; `debug reference` in `src/debug/reference.rs` also needs `window`) | no `debug` subcommands; `frame_capture` and `debug reference` also need `window` and return an error naming the feature without it |
-| `openosaka-app` | `report` | `zip`, `png`, `serde`, `serde_json`; the `report` subcommand and the crash report | no `report` subcommand |
+| `openosaka-app` | `debug` | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, the `debug` subcommands (`debug mcp` in `src/mcp/`; `debug reference` in `src/debug/reference.rs` also needs `window`) | no `debug` subcommands; `frame_capture` and `debug reference` also need `window` and return an error naming the feature without it |
 | `openosaka-wallpaper` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
 
 A request for a module that the build left out prints
 `warning: <request> is unavailable: this build has no `<feature>` feature` on stderr (`compiled_out` in
 `crates/openosaka-app/src/main.rs`; `openosaka-runtime` words its own `audio=on` warning). The run continues without the module
-where it can (`audio=on`, `mode=wallpaper`). `import`, `mod`, `report`, the `debug` subcommands, the reference tool and a window run exit non-zero,
+where it can (`audio=on`, `mode=wallpaper`). `import`, `mod`, the `debug` subcommands, the reference tool and a window run exit non-zero,
 because there is nothing else to run. `autobuy`, `simulation_speed` and `pacing_mode` are runtime configuration, not features.
+
+The `report` subcommand, the crash report and the F12 bug mark's screenshot are always compiled: `zip` is an unconditional
+dependency of `openosaka-app` and `png` comes with `window` or `debug`.
 
 The modern presentation and physics are always compiled; the settings keys `smooth_transitions`, `smooth_lighting`,
 `secondary_physics` and `interpolation` choose between them and the original behavior at run time (`false` is the original;
@@ -245,8 +247,8 @@ Rules of the target:
 - Every library exposes typed error enums (hand-written `Display` and `Error`, no error crate), never `String` or
   `Box<dyn Error>` in `pub` signatures.
 - Libraries do not print to stdout.
-- The only Cargo features are `window`, `audio`, `import`, `mods` and `debug`; `modern-*`, `audit`, `reference` and
-  `report` become runtime configuration or always-compiled code.
+- Cargo features only remove a heavy or platform dependency or a frontend (`window`, `audio`, `import`, `mods`, `debug`,
+  `wallpaper`); `modern-*`, `audit`, `reference` and `report` are gone (always-compiled code or runtime configuration).
 - No source file is over 1000 lines.
 
 Open points, decided in the plan of the named phase:
@@ -307,7 +309,7 @@ models and 232 textures with source-specific node, geometry and texture names, s
 (command validation, MCP tools) is tier 2.
 
 Compiled-out requests are tier 1 and run only in the builds that leave the feature out: `world/build.rs` (`audio=on`) as a
-`--lib` unit test, and `crates/openosaka-app/tests/compiled_out.rs` (`import`, `mods`, `debug`, `report`, `reference`,
-`window`, `wallpaper`) as one test per feature. CI's `features` job runs them with
+`--lib` unit test, and `crates/openosaka-app/tests/compiled_out.rs` (`import`, `mods`, `debug`, `window`, `wallpaper`) as one
+test per feature (a build with `debug` but without `window` also refuses the reference tool). CI's `features` job runs them with
 `cargo test -p openosaka-runtime --no-default-features --lib` and
 `cargo test -p openosaka-app --no-default-features --test compiled_out`.

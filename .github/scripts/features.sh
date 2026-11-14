@@ -26,11 +26,9 @@ clippy -p openosaka-import --no-default-features
 
 # openosaka-app: the default set minus one feature at a time (and what depends on it).
 app=(-p openosaka-app --no-default-features --features)
-clippy "${app[@]}" window,import,mods,wallpaper,debug,report                        # minus audio
-clippy "${app[@]}" audio,import,mods,wallpaper,debug,report                         # minus window
-clippy "${app[@]}" audio,window,wallpaper,debug,report                              # minus import (and mods)
-clippy "${app[@]}" audio,window,import,wallpaper,debug,report                       # minus mods
-clippy "${app[@]}" audio,window,import,mods,debug,report                            # minus wallpaper
-clippy "${app[@]}" audio,window,import,mods,wallpaper,report                        # minus debug
-# `debug` includes `report`: the set without `report` leaves `debug` out too.
-clippy "${app[@]}" audio,window,import,mods,wallpaper                               # minus report
+clippy "${app[@]}" window,import,mods,wallpaper,debug                               # minus audio
+clippy "${app[@]}" audio,import,mods,wallpaper,debug                                # minus window
+clippy "${app[@]}" audio,window,wallpaper,debug                                     # minus import (and mods)
+clippy "${app[@]}" audio,window,import,wallpaper,debug                              # minus mods
+clippy "${app[@]}" audio,window,import,mods,debug                                   # minus wallpaper
+clippy "${app[@]}" audio,window,import,mods,wallpaper                               # minus debug

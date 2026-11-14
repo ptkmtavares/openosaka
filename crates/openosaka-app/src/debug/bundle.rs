@@ -25,7 +25,7 @@ pub(super) struct Mark {
     pub index: u32,
     /// The update the marked frame was at.
     pub update: u64,
-    /// The screenshot the player's window took; `None` when the build had no `report` feature or the file is missing.
+    /// The screenshot the player's window took; `None` when no window took one or the file is missing.
     pub screenshot: Option<Vec<u8>>,
 }
 

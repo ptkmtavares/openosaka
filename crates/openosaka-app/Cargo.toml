@@ -10,11 +10,12 @@ name = "openosaka"
 path = "src/main.rs"
 
 [features]
-default = ["audio", "window", "import", "mods", "wallpaper", "debug", "report"]
+default = ["audio", "window", "import", "mods", "wallpaper", "debug"]
 # Source cue playback (`openosaka-runtime/audio`).
 audio = ["openosaka-runtime/audio"]
-# The window frontend: winit, wgpu, menu, cursor, shape, HUD. Without it only `play --headless` runs (and `import`, `mod`).
-window = ["dep:openosaka-render", "dep:openosaka-scene", "dep:openosaka-sim", "dep:winit", "dep:x11rb"]
+# The window frontend: winit, wgpu, menu, cursor, shape, HUD, the F12 bug mark's screenshot. Without it only `play --headless`
+# runs (and `import`, `mod`).
+window = ["dep:openosaka-render", "dep:openosaka-scene", "dep:openosaka-sim", "dep:png", "dep:winit", "dep:x11rb"]
 # `openosaka-app import`: the one-time conversion of the original game (the only runtime-side user of the importer).
 import = ["dep:openosaka-import"]
 # `openosaka-app mod add|build|list`.
@@ -22,10 +23,8 @@ mods = ["import", "openosaka-import/mods"]
 # `display.mode = "wallpaper"`: launches the optional `openosaka-wallpaper` executable installed next to this one.
 wallpaper = []
 # `openosaka-app debug`: the debug suite (the MCP server over stdio with rmcp and a current-thread tokio runtime, scenarios,
-# replay, trace, capture, compare, bench, audits). `frame_capture` also needs `window`. Includes `report`.
-debug = ["report", "dep:rmcp", "dep:tokio", "dep:schemars", "dep:serde", "dep:png", "dep:toml"]
-# `openosaka-app report` and the crash report: packages a session journal with the settings into a zip.
-report = ["dep:zip", "dep:png", "dep:serde"]
+# replay, trace, capture, compare, bench, audits). `frame_capture` also needs `window`.
+debug = ["dep:rmcp", "dep:tokio", "dep:schemars", "dep:serde", "dep:png", "dep:toml"]
 
 [dependencies]
 openosaka-config.workspace = true
@@ -47,7 +46,8 @@ serde = { workspace = true, optional = true }
 serde_json.workspace = true
 tokio = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
-zip = { workspace = true, optional = true }
+# The bug report (`report`, the crash report) and `debug replay` read and write the session zip.
+zip.workspace = true
 # `debug replay`: the header's settings literals back into values.
 toml = { workspace = true, optional = true }
 

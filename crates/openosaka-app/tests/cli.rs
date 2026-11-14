@@ -263,7 +263,6 @@ fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
     Ok(())
 }
 
-#[cfg(feature = "report")]
 #[test]
 fn report_without_a_session_says_so() -> TestResult {
     let scratch = Scratch::new("report-empty")?;

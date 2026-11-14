@@ -164,8 +164,9 @@ Every optional module is a Cargo feature. The `openosaka-app` default enables al
 | `import` (`openosaka-app`) | the `import` subcommand |
 | `mods` (`openosaka-app`, needs `import`) | the `mod` subcommand |
 | `wallpaper` (`openosaka-app`) | `mode=wallpaper`, which launches `openosaka-wallpaper` |
-| `debug` (`openosaka-app`, includes `report`) | the `debug` subcommands: the MCP debug server (`openosaka debug mcp`), `debug replay` of a recorded session or report zip; its `frame_capture` tool and `debug reference` (the reference-capture tool) also need `window` |
-| `report` (`openosaka-app`) | the `report` subcommand and the crash report |
+| `debug` (`openosaka-app`) | the `debug` subcommands: the MCP debug server (`openosaka debug mcp`), `debug replay` of a recorded session or report zip; its `frame_capture` tool and `debug reference` (the reference-capture tool) also need `window` |
+
+The `report` subcommand and the crash report are always built.
 
 The modern presentation and physics (smooth transitions, smooth lighting, frame interpolation, hair and dress contacts) are
 always built; the `modern.*` settings turn each of them off.

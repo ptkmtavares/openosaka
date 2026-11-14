@@ -14,7 +14,7 @@
 //! only), `import` (the `import` subcommand), `mods` (the `mod` subcommand; needs `import`), `wallpaper` (the
 //! `display.mode = "wallpaper"` plugin launcher),
 //! `audio` (sound, in `openosaka-runtime`), `debug` (the `debug` suite: the MCP server over stdio, whose `frame_capture`
-//! tool and `debug reference` also need `window`; it includes `report`), `report` (the `report` subcommand and the crash report).
+//! tool and `debug reference` also need `window`). The `report` subcommand and the crash report are always built.
 //! A request for a module the build left out prints a `warning:` line (`compiled_out`); it then continues without
 //! the module when it can (`audio.enabled`, `display.mode = "wallpaper"`) and ends with an error when there is nothing to run.
 #![expect(
@@ -34,11 +34,10 @@ mod import;
 mod menu;
 #[cfg(feature = "mods")]
 mod mods;
-#[cfg(any(feature = "debug", all(feature = "report", feature = "window")))]
+#[cfg(any(feature = "debug", feature = "window"))]
 mod png;
 #[cfg(feature = "window")]
 mod ppm;
-#[cfg(feature = "report")]
 mod report;
 #[cfg(feature = "window")]
 mod shape;
@@ -60,13 +59,12 @@ static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
 const EXIT_NOT_SET_UP: i32 = 2;
 
 /// The Cargo features of this binary, for `--version` and `doctor`: `(name, on)`.
-const APP_FEATURES: [(&str, bool); 6] = [
+const APP_FEATURES: [(&str, bool); 5] = [
     ("window", cfg!(feature = "window")),
     ("import", cfg!(feature = "import")),
     ("mods", cfg!(feature = "mods")),
     ("wallpaper", cfg!(feature = "wallpaper")),
     ("debug", cfg!(feature = "debug")),
-    ("report", cfg!(feature = "report")),
 ];
 
 /// What this binary was built from.
@@ -95,13 +93,8 @@ fn main() {
         openosaka_runtime::export_pulse_server()
     };
     let cli = cli::parse();
-    #[cfg(feature = "report")]
-    {
-        report::remember(&cli.settings);
-        openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(report::on_crash));
-    }
-    #[cfg(not(feature = "report"))]
-    openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(crashed_without_report));
+    report::remember(&cli.settings);
+    openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(report::on_crash));
     match run(cli) {
         Ok(()) => {}
         Err(AppError::NotSetUp(message)) => {
@@ -117,14 +110,7 @@ fn main() {
 
 /// The project's `warning:` line for a request that needs a module this build was compiled without.
 #[cfg_attr(
-    all(
-        feature = "debug",
-        feature = "import",
-        feature = "mods",
-        feature = "report",
-        feature = "wallpaper",
-        feature = "window"
-    ),
+    all(feature = "debug", feature = "import", feature = "mods", feature = "wallpaper", feature = "window"),
     expect(dead_code, reason = "used only by builds that leave a feature out")
 )]
 fn compiled_out(feature: &str, request: &str) {
@@ -133,21 +119,12 @@ fn compiled_out(feature: &str, request: &str) {
 
 /// The `compiled_out` warning, then the error of a command that has nothing left to run.
 #[cfg_attr(
-    all(feature = "debug", feature = "import", feature = "mods", feature = "report", feature = "window"),
+    all(feature = "debug", feature = "import", feature = "mods", feature = "window"),
     expect(dead_code, reason = "used only by builds that leave a feature out")
 )]
 fn nothing_to_run(feature: &str, request: &str) -> AppError {
     compiled_out(feature, request);
     AppError::Other("nothing to run".into())
-}
-
-/// What a build without the `report` feature says after a crash: the session is on disk, but this build cannot zip it.
-#[cfg(not(feature = "report"))]
-fn crashed_without_report(session: &std::path::Path) {
-    eprintln!(
-        "openosaka crashed; the session journal is in {} (this build has no `report` feature to package it)",
-        session.display()
-    );
 }
 
 fn run(cli: Cli) -> Result<(), AppError> {
@@ -158,15 +135,7 @@ fn run(cli: Cli) -> Result<(), AppError> {
         Command::Mod(command) => mod_command(&settings, command),
         Command::Config(command) => config_cmd::run(&settings, command),
         Command::Doctor(args) => doctor::run(&settings, args),
-        Command::Report(args) => {
-            #[cfg(feature = "report")]
-            return report::run(&settings, args);
-            #[cfg(not(feature = "report"))]
-            {
-                let _ = args;
-                Err(nothing_to_run("report", "the `report` subcommand"))
-            }
-        }
+        Command::Report(args) => report::run(&settings, args),
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "openosaka", &mut io::stdout());
             Ok(())

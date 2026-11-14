@@ -275,22 +275,16 @@ impl App<'_, '_> {
 }
 
 /// The in-game bug mark `index` made while the world was at update `updates`: saves the presented frame as
-/// `marks/mark-<index>.png` in the session folder (builds with the `report` feature; a failed readback or write only
+/// `marks/mark-<index>.png` in the session folder (a failed readback or write only
 /// loses the screenshot), writes the journal entry and tells where it went.
 fn record_mark(journal: &Journal, index: u32, updates: u64, size: (u32, u32), rgba: Result<Vec<u8>, String>) {
     let relative = format!("{MARKS_DIR}/mark-{index}.png");
-    #[cfg(feature = "report")]
     let screenshot = match rgba.and_then(|rgba| crate::report::write_png(&journal.dir().join(&relative), size, &rgba)) {
         Ok(()) => Some(relative),
         Err(error) => {
             eprintln!("warning: no screenshot for the bug mark: {error}");
             None
         }
-    };
-    #[cfg(not(feature = "report"))]
-    let screenshot = {
-        let _ = (&relative, size, rgba);
-        None::<String>
     };
     journal.record(updates, EntryKind::Mark { index, screenshot });
     eprintln!("bug mark {index} saved at update {updates}; package it with `openosaka report`");

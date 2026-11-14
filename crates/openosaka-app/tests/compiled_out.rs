@@ -2,14 +2,7 @@
 //! when nothing is left to run, ends with `nothing to run`. Each test exists only in the build that leaves its
 //! feature out (`cargo test -p openosaka-app --no-default-features --test compiled_out` runs them all); in a build with
 //! every feature the file is empty.
-#![cfg(not(all(
-    feature = "import",
-    feature = "mods",
-    feature = "debug",
-    feature = "report",
-    feature = "window",
-    feature = "wallpaper"
-)))]
+#![cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "window", feature = "wallpaper")))]
 use std::{
     error::Error,
     path::{Path, PathBuf},
@@ -67,7 +60,7 @@ fn run(scratch: &Scratch, args: &[&str]) -> Result<Output, Box<dyn Error>> {
 }
 
 /// Asserts that `output` failed with `nothing to run` after the compiled-out warning for `request`.
-#[cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "report", feature = "window")))]
+#[cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "window")))]
 fn refused(output: &Output, feature: &str, request: &str) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let warning = format!("warning: {request} is unavailable: this build has no `{feature}` feature");
@@ -101,14 +94,6 @@ fn the_debug_subcommands_warn_and_have_nothing_to_run() -> TestResult {
     refused(&audit, "debug", "the `debug audit` subcommand");
     let reference = run(&scratch, &["debug", "reference", "--sample", "queue-v34", "--capture-dir", "captures"])?;
     refused(&reference, "debug", "the `debug reference` subcommand");
-    Ok(())
-}
-
-#[test]
-#[cfg(not(feature = "report"))]
-fn the_report_subcommand_warns_and_has_nothing_to_run() -> TestResult {
-    let scratch = Scratch::new("report")?;
-    refused(&run(&scratch, &["report", "--list"])?, "report", "the `report` subcommand");
     Ok(())
 }
 
