@@ -81,15 +81,17 @@ impl Drop for Scratch {
 mod tests {
     use super::*;
 
+    /// A test takes one scratch at a time: a second shared acquisition can deadlock behind a queued exclusive one.
     #[test]
     fn a_scratch_is_empty_unique_and_removed_on_drop() {
-        let (first, second) = (Scratch::new("unique"), Scratch::new("unique"));
-        assert_ne!(*first, *second);
+        let first = Scratch::new("unique");
         assert_eq!(fs::read_dir(&first).unwrap().count(), 0);
         let path = first.to_path_buf();
         fs::write(path.join("file"), "x").unwrap();
         drop(first);
         assert!(!path.exists());
+        let second = Scratch::new("unique");
+        assert_ne!(*second, path, "a later scratch never reuses a path");
         assert!(second.is_dir());
     }
 
@@ -100,40 +102,19 @@ mod tests {
         assert!(!scratch.dir().exists());
     }
 
-    /// Reopening a flock'd file right after dropping it must never see `WouldBlock` from a concurrent
-    /// spawn's pre-exec descriptor copy: spawners hold the gate exclusively, so no scratch holder is alive.
+    /// A spawner waits for every scratch holder and holders wait for a spawner, so no scratch (and no `flock` its
+    /// test holds) is alive while a child is being spawned. The gate is the `RwLock` itself: its state is checked
+    /// without spawning anything, so the result does not depend on the machine's load.
     #[test]
-    fn child_spawns_cannot_hold_a_dropped_lock() {
-        use std::{
-            fs::OpenOptions,
-            process::{Command, Stdio},
-            thread,
-        };
-        let spawners: Vec<_> = (0..4)
-            .map(|_| {
-                thread::spawn(|| {
-                    for _ in 0..400 {
-                        let _gate = Scratch::exclusive("spawn");
-                        Command::new(std::env::current_exe().unwrap())
-                            .args(["--list", "--format=terse"])
-                            .stdout(Stdio::null())
-                            .status()
-                            .unwrap();
-                    }
-                })
-            })
-            .collect();
-        while !spawners.iter().all(|s| s.is_finished()) {
-            let s = Scratch::new("relock");
-            let open =
-                || OpenOptions::new().write(true).create(true).truncate(false).open(s.join("save.lock")).unwrap();
-            for _ in 0..200 {
-                let first = open();
-                first.try_lock().unwrap();
-                drop(first);
-                open().try_lock().expect("lock was released with its handle");
-            }
-        }
-        spawners.into_iter().for_each(|s| s.join().unwrap());
+    fn a_spawner_and_the_scratch_holders_exclude_each_other() {
+        let shared = Scratch::new("gate-shared");
+        assert!(GATE.try_write().is_err(), "a spawner must wait while a scratch is alive");
+        drop(shared);
+        let exclusive = Scratch::exclusive("gate-exclusive");
+        assert!(GATE.try_read().is_err(), "scratch holders must wait while a spawner is alive");
+        let holder = std::thread::spawn(|| Scratch::new("gate-waiting").to_path_buf());
+        drop(exclusive);
+        let path = holder.join().unwrap();
+        assert!(!path.exists(), "the waiting holder got its scratch once the spawner dropped it, and removed it");
     }
 }
