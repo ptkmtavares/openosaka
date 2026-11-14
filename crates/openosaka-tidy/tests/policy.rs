@@ -130,7 +130,6 @@ const STRING_ERRORS: &[(&str, &str)] = &[];
 /// Every source file over [`MAX_LINES`] with its line count when it was recorded: a ratchet that only goes down.
 const LARGE: &[(&str, usize)] = &[
     ("crates/openosaka-app/tests/it/mods_end_to_end.rs", 1151),
-    ("crates/openosaka-config/src/lib.rs", 1213),
     ("crates/openosaka-content/src/model.rs", 1282),
     ("crates/openosaka-content/src/physics.rs", 1138),
 ];

@@ -8,11 +8,9 @@ use std::path::Path;
 
 use toml::Value;
 
-use crate::{
-    Backend, Fit, Fullscreen, MAX_FUNCTION_KEY, MAX_VOLUME, Mode, Pacing, RESOLUTION_BIG, RESOLUTION_MEDIUM,
-    RESOLUTION_SMALL, SPEED_SCALE, Settings, UiScale,
-    error::{Expectation, SettingsError},
-};
+use crate::defaults::{MAX_FUNCTION_KEY, MAX_VOLUME, RESOLUTION_BIG, RESOLUTION_MEDIUM, RESOLUTION_SMALL, SPEED_SCALE};
+use crate::error::{Expectation, SettingsError};
+use crate::{Backend, Fit, Fullscreen, Mode, Pacing, Settings, UiScale};
 
 /// Highest `debug.journal_keep`.
 const MAX_JOURNAL_KEEP: u64 = 1000;
@@ -790,7 +788,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{DEFAULT_JOURNAL_KEEP, DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY};
+    use crate::defaults::{DEFAULT_JOURNAL_KEEP, DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY};
 
     use super::*;
 

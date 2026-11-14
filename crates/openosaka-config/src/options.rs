@@ -1,0 +1,154 @@
+//! The enums every frontend shares: frame pacing, UI scale, the startup presentation options, window placement, the
+//! renderer backend, how the canvas fits a surface and which frontend runs.
+
+use crate::defaults::LOGICAL_VIEWPORT_HEIGHT;
+
+/// Pacing modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pacing {
+    /// The game runs at its own fixed rate (times `game.speed`), independent of presentation.
+    Modern,
+    /// The game is bound to the frame rate: no internal limiter, each pass runs one callback and waits for the
+    /// previous pass's frame to be presented, so game speed follows vsync / `max_fps`.
+    Original,
+}
+
+/// How the 2D interface (shop, ending credits, menu) is laid out on the canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiScale {
+    /// Logical UI viewport of height 480 with the canvas aspect: the same panel/TV physical size at every
+    /// `WindowConfig` for the same canvas height (a deliberate modern-presentation choice; the 3D viewport and camera are untouched).
+    Proportional,
+    /// The original: the UI is laid out in the actual canvas pixels (`tsu_han.cfg` WindowConfig sizes).
+    Original,
+}
+
+impl std::str::FromStr for UiScale {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, ()> {
+        match value {
+            "proportional" => Ok(Self::Proportional),
+            "original" => Ok(Self::Original),
+            _ => Err(()),
+        }
+    }
+}
+
+/// Startup-only presentation choices; original fixtures explicitly opt out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VisualOptions {
+    /// Smooth screen transitions.
+    pub smooth_transitions: bool,
+    /// Smooth lighting.
+    pub smooth_lighting: bool,
+    /// UI scale of the presentation.
+    pub ui_scale: UiScale,
+    /// The modern secondary motion: one solver with weight, air drag and inertia for the hair and the dress, over the
+    /// analytic body and room volumes; never changes gameplay state.
+    pub secondary_physics: bool,
+}
+
+impl VisualOptions {
+    /// The original presentation: every option off and the original UI scale.
+    pub const fn original() -> Self {
+        Self {
+            smooth_transitions: false,
+            smooth_lighting: false,
+            ui_scale: UiScale::Original,
+            secondary_physics: false,
+        }
+    }
+
+    /// Logical viewport the 2D interface (shop roots/overlay/clicks, ending credits, menu) is laid out in for an
+    /// actual `canvas`. `Original`: the canvas itself. `Proportional`: height 480 and the canvas aspect, rounded
+    /// (640x480 and 800x600 -> 640x480, 1280x1024 -> 600x480). Simulation window size, 3D projection and camera
+    /// always use the real canvas. A pointer maps canvas -> UI by `ui / canvas` of the fractional canvas coordinate.
+    pub const fn ui_viewport(&self, canvas: (u32, u32)) -> (u32, u32) {
+        match self.ui_scale {
+            UiScale::Original => canvas,
+            UiScale::Proportional => {
+                let width = (canvas.0 as u64 * LOGICAL_VIEWPORT_HEIGHT as u64 + canvas.1 as u64 / 2) / canvas.1 as u64;
+                (width as u32, LOGICAL_VIEWPORT_HEIGHT)
+            }
+        }
+    }
+}
+
+impl Default for VisualOptions {
+    fn default() -> Self {
+        Self {
+            smooth_transitions: true,
+            smooth_lighting: true,
+            ui_scale: UiScale::Proportional,
+            // On with the other modern options since its gates passed; `original()`
+            // stays off, byte for byte the original's motion.
+            secondary_physics: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Window placement on the display.
+pub enum Fullscreen {
+    /// A normal window on the desktop.
+    Windowed,
+    /// A window covering the display, without decorations.
+    Borderless,
+}
+
+/// Renderer backend preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    /// Best available backend.
+    Auto,
+    /// Vulkan.
+    Vulkan,
+    /// OpenGL.
+    OpenGl,
+}
+
+impl std::str::FromStr for Backend {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, ()> {
+        match value {
+            "auto" => Ok(Self::Auto),
+            "vulkan" => Ok(Self::Vulkan),
+            "opengl" => Ok(Self::OpenGl),
+            _ => Err(()),
+        }
+    }
+}
+
+/// How the canvas fills a surface of another aspect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// The canvas-aspect content rectangle on black bars (`present_rect`).
+    Bars,
+    /// On a surface wider than the canvas the scene target is the whole surface and the 3D view widens
+    /// horizontally at the same vertical FOV; overlays stay laid out for the canvas, centred (the
+    /// `present_rect` region). A surface that is not wider falls back to [`Fit::Bars`].
+    Expand,
+}
+
+impl std::str::FromStr for Fit {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, ()> {
+        match value {
+            "bars" => Ok(Self::Bars),
+            "expand" => Ok(Self::Expand),
+            _ => Err(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Frontend that runs the game.
+pub enum Mode {
+    /// Ordinary windowed frontend (`openosaka-app`).
+    Window,
+    /// Desktop wallpaper (plugin only).
+    Wallpaper,
+}
