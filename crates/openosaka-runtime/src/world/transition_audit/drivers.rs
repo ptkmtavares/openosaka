@@ -1,0 +1,304 @@
+//! The worlds of a run and the natural and forced drivers that play them.
+
+use openosaka_config::{Pacing, VisualOptions};
+use openosaka_sim::action::Command;
+use openosaka_sim::registry::{ENTRIES, Kind};
+
+use super::analysis::analyze;
+use super::trace::step;
+use super::{Capturer, Cfg, Class, FORCED_SEED, Output, RefStore, Trace, Visit, clip_name};
+use crate::world::audit::with_world;
+use crate::world::autonomous::Autonomous;
+use crate::world::build::WorldSpec;
+use crate::world::input::CameraPointer;
+
+/// Worlds start from the original's fresh progression (no profile): the audit reads only the imported content.
+pub(super) fn spec<'a>(cfg: &Cfg<'a>, pointer: &'a CameraPointer, smooth: bool, seed: u32) -> WorldSpec<'a> {
+    let mut visual = VisualOptions::original();
+    visual.smooth_transitions = smooth;
+    WorldSpec {
+        content: cfg.content,
+        seed: Some(seed),
+        world_seconds: None,
+        pacing: Pacing::Modern,
+        visual,
+        resolution: Some(1),
+        camera_auto: None,
+        hirahira: None,
+        menu: false,
+        initialize: false,
+        clip: false,
+        audio: Some(false),
+        volume: 0,
+        headless: true,
+        clicks: vec![],
+        autobuy_ms: None,
+        console: crate::world::console::Console::silent(),
+        journal: None,
+        pointer,
+        persistence: None,
+    }
+}
+
+pub(super) fn bone_names(world: &Autonomous<'_>, cfg: &Cfg<'_>) -> Vec<String> {
+    if cfg.list_bones {
+        let pose = &world.sim.actor().pose;
+        for (i, t) in pose.osaka().iter().enumerate() {
+            eprintln!("[bone] {i} {} parent {:?}", t.name(), pose.parent(i).map(|p| pose.osaka()[p].name()));
+        }
+    }
+    world.sim.actor().pose.osaka().iter().map(|t| t.name().to_string()).collect()
+}
+
+pub(super) fn natural(cfg: &Cfg<'_>, smooth: bool, seed: u32) -> Result<Output, String> {
+    let pointer = CameraPointer::default();
+    with_world(spec(cfg, &pointer, smooth, seed), |input| {
+        let mut world = input.build()?;
+        let bones = bone_names(&world, cfg);
+        let mut trace = Trace::new(bones.len(), cfg);
+        let mut capturer = Capturer::new(bones.len());
+        for _ in 0..cfg.updates {
+            step(&mut world, &mut capturer, &mut trace)?;
+        }
+        let (mut refs, mut raws) = (RefStore::default(), vec![]);
+        analyze(&trace, cfg, smooth, seed, None, &mut refs, &mut raws);
+        Ok(Output { raws, refs, bones, missing: 0, designated: 0 })
+    })
+    .map_err(|error| format!("natural run, seed {seed}: {error}"))
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// One Hamiltonian-cycle visit list per `(d, start)`: transitions `i -> i+d (mod n)`.
+pub(in crate::world) fn cycles(pose: &[usize], stride: usize) -> Vec<Vec<usize>> {
+    let n = pose.len();
+    let mut out = vec![];
+    for d in (1..n).filter(|d| (d - 1) % stride == 0) {
+        let g = gcd(n, d);
+        for start in 0..g {
+            out.push((0..=n / g).map(|j| pose[(start + j * d) % n]).collect());
+        }
+    }
+    // The repeats `A -> A` are no `i -> i+d` step (d = 0): one two-visit cycle each. Walks are left to the natural run (walk ->
+    // walk waypoint chains): a forced second walk to a scripted target can stall in the same state.
+    out.extend(
+        pose.iter()
+            .step_by(stride)
+            .filter(|&&entry| !matches!(ENTRIES[entry].kind, Kind::Walk { .. }))
+            .map(|&entry| vec![entry, entry]),
+    );
+    out
+}
+
+/// Plays `visits` (first is a hard cut from whatever runs) and returns once the last one has run `window` frames. `advance` steps
+/// the world by one update (and may observe it).
+pub(in crate::world) fn drive(
+    world: &mut Autonomous<'_>,
+    advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), String>,
+    visits: &[Visit],
+    cfg: &Cfg<'_>,
+    estimate: &mut [f32; 3],
+) -> Result<(), String> {
+    let play = cfg.walk_frames() as f32;
+    let mut pushed = 0;
+    let push = |world: &mut Autonomous<'_>, visit: &Visit, estimate: &mut [f32; 3]| -> Result<usize, String> {
+        let walk_target = match ENTRIES[visit.entry].kind {
+            Kind::Walk { rate } => {
+                let distance = f32::from_bits(rate) * play;
+                // Walk back toward the origin so repeated walk visits stay inside the room.
+                Some([estimate[0] + if estimate[0] > 0.0 { -distance } else { distance }, 0.0, estimate[2]])
+            }
+            _ => None,
+        };
+        if visit.blend
+            && !world.sim.push_command(&Command { name: "blend", params: vec!["0".into(), format!("{}", cfg.blend)] })
+        {
+            return Err("the blend marker was rejected".to_string());
+        }
+        let name = ENTRIES[visit.entry].action;
+        // A walk takes its target, every other clip the play time (none: it plays to its end).
+        let params = match walk_target {
+            Some(target) => vec![format!("{:.6}", target[0]), format!("{:.6}", target[2])],
+            None if cfg.play_ms <= 0.0 => vec![],
+            None => vec![format!("{}t", cfg.play_ms as i32)],
+        };
+        if !world.sim.push_command(&Command { name, params }) {
+            return Err(format!("{name} was rejected"));
+        }
+        // A clip leaves the root where the previous action ended; only walks move the estimate.
+        if let Some(target) = walk_target {
+            *estimate = target;
+        }
+        Ok(1 + usize::from(visit.blend))
+    };
+    // The queue stays one visit ahead so the blend marker and the next clip are queued before the current one ends. (A waypoint
+    // the controller inserts before a walk is dispatched ahead of it and leaves the walk queued, so that visit counts as started
+    // when the walk itself starts.) A visit
+    // has started once its clip left the queue: counting commands, not watching `current`, because a clip queued without a
+    // duration token can be as short as one update (the `Handle` clips of the props) and is never seen current.
+    let mut queued = 0;
+    let mut ends = Vec::with_capacity(visits.len());
+    for visit in visits.iter().take(2) {
+        queued += push(world, visit, estimate)?;
+        ends.push(queued);
+        pushed += 1;
+    }
+    let (mut started, mut tail, mut history) = (0, 0, vec![]);
+    // A visit may take this long since the previous one started: clips queued without a duration token (`play_ms` 0) play to
+    // their end, so a total budget scaled by the play time would run out in the middle of a cycle. The floor lets a still-running
+    // slow walk of the previous cycle finish before a two-visit cycle starts.
+    let stall = 4 * (cfg.play_frames() + cfg.blend as usize + 40) + 6000;
+    let mut since_start = 0;
+    while since_start <= stall {
+        since_start += 1;
+        advance(world)?;
+        let c = world.sim.controller();
+        let now = (c.state(), c.blending(), clip_name(c.current()), c.queue_names().join(","));
+        if history.last() != Some(&now) {
+            history.push(now);
+        }
+        let taken = queued - c.queue_len();
+        while started < pushed && ends[started] <= taken {
+            started += 1;
+            since_start = 0;
+            if pushed < visits.len() {
+                queued += push(world, &visits[pushed], estimate)?;
+                ends.push(queued);
+                pushed += 1;
+            }
+        }
+        if started == visits.len() {
+            tail += 1;
+            if tail >= cfg.window {
+                return Ok(());
+            }
+        }
+    }
+    let c = world.sim.controller();
+    eprintln!("{history:?}");
+    if let Some(i) = c.current() {
+        eprintln!(
+            "words {:?} dt {} shop {} ",
+            world.sim.objects().snapshot(i).map(f32::from_bits),
+            world.sim.last_dt(),
+            world.sim.shop().open
+        );
+    }
+    Err(format!(
+        "forced drive did not finish ({} of {} visits): state {} current {:?} pending {:?} blending {} queue {:?}, last visit {}",
+        pushed,
+        visits.len(),
+        c.state(),
+        clip_name(c.current()),
+        c.pending(),
+        c.blending(),
+        c.queue_names(),
+        ENTRIES[visits[pushed - 1].entry].action
+    ))
+}
+
+pub(super) fn forced(
+    cfg: &Cfg<'_>,
+    smooth: bool,
+    class: Class,
+    worker: usize,
+    workers: usize,
+) -> Result<Output, String> {
+    let pointer = CameraPointer::default();
+    let pose_entries: Vec<usize> = (0..ENTRIES.len())
+        .filter(|&i| matches!(ENTRIES[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
+        .collect();
+    let mut all = cycles(&pose_entries, cfg.stride);
+    // Worker `w` runs cycles `w, w + workers, ...` in order on one persistent world, so a run is deterministic for a thread
+    // count (a cycle's context is the cycles before it on its worker). `--pair from,to` replays exactly the owning
+    // worker's cycles up to the pair's (same `--threads` and `--forced-stride` as the run being reproduced);
+    // with 3+ names, that sequence alone on a fresh world.
+    let mut jobs: Vec<usize> = (worker..all.len()).step_by(workers.max(1)).collect();
+    if let Some(pair) = &cfg.pair {
+        let find = |name: &str| {
+            pose_entries
+                .iter()
+                .copied()
+                .find(|&i| ENTRIES[i].action == name)
+                .ok_or_else(|| format!("`pair`: no pose-bearing clip named `{name}`"))
+        };
+        let names = pair.split(',').map(find).collect::<Result<Vec<_>, _>>()?;
+        if let [from, to] = names[..] {
+            let owner = all
+                .iter()
+                .position(|c| c.windows(2).any(|w| w == [from, to]))
+                .ok_or_else(|| format!("`pair`: {pair} is in no forced cycle (is `forced-stride` too large?)"))?;
+            jobs.retain(|&j| j % workers.max(1) == owner % workers.max(1) && j <= owner);
+        } else {
+            all = vec![names];
+            jobs = if worker == 0 { vec![0] } else { vec![] };
+        }
+        if jobs.is_empty() {
+            return Ok(Output { raws: vec![], refs: RefStore::default(), bones: vec![], missing: 0, designated: 0 });
+        }
+    }
+    with_world(spec(cfg, &pointer, smooth, FORCED_SEED), |input| {
+        let mut world = input.build()?;
+        world.sim.set_scripted_only(true);
+        let bones = bone_names(&world, cfg);
+        for (i, entry) in ENTRIES.iter().enumerate() {
+            if world.sim.objects().name(i) != entry.action {
+                return Err(format!("object order differs from the registry table at {i} ({})", entry.action).into());
+            }
+        }
+        let (mut trace, mut capturer) = (Trace::new(bones.len(), cfg), Capturer::new(bones.len()));
+        let mut estimate = openosaka_sim::predicate::actor_position(world.sim.actor());
+        let (mut refs, mut raws, mut missing, mut designated) = (RefStore::default(), vec![], 0, 0);
+        for &job in &jobs {
+            let cycle = &all[job];
+            trace.clear();
+            let visits: Vec<Visit> = cycle
+                .iter()
+                .enumerate()
+                .map(|(k, &entry)| Visit { entry, blend: class == Class::Blend && k > 0 })
+                .collect();
+            drive(&mut world, &mut |world| step(world, &mut capturer, &mut trace), &visits, cfg, &mut estimate)?;
+            let pairs: Vec<(usize, usize)> = cycle.windows(2).map(|w| (w[0], w[1])).collect();
+            designated += pairs.len();
+            let matched = analyze(&trace, cfg, smooth, FORCED_SEED, Some(&pairs), &mut refs, &mut raws);
+            missing += pairs.len().saturating_sub(matched);
+        }
+        Ok(Output { raws, refs, bones, missing, designated })
+    })
+    .map_err(|error| format!("forced run, worker {worker}: {error}"))
+}
+
+/// Runs `work(0..threads)` on scoped threads; the first error of a worker is the error of the run.
+pub(super) fn parallel<F: Fn(usize) -> Result<Output, String> + Sync>(
+    threads: usize,
+    work: F,
+) -> Result<Vec<Output>, String> {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                let work = &work;
+                scope.spawn(move || work(t))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or_else(|_| Err("an audit worker panicked".to_string())))
+            .collect()
+    })
+}
+
+pub(super) fn merge(outputs: Vec<Output>) -> Output {
+    let mut merged = Output { raws: vec![], refs: RefStore::default(), bones: vec![], missing: 0, designated: 0 };
+    for o in outputs {
+        merged.raws.extend(o.raws);
+        merged.refs.merge(o.refs);
+        merged.missing += o.missing;
+        merged.designated += o.designated;
+        if merged.bones.is_empty() {
+            merged.bones = o.bones;
+        }
+    }
+    merged
+}

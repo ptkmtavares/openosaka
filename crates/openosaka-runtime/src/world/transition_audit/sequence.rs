@@ -1,0 +1,217 @@
+//! The natural-sequence group: the queues the action builders produce, driven whole.
+
+use std::collections::HashMap;
+
+use openosaka_sim::action::Command;
+use openosaka_sim::registry::{ENTRIES, Kind};
+
+use super::analysis::analyze;
+use super::drivers::{bone_names, spec};
+use super::trace::step;
+use super::{Capturer, Cfg, FORCED_SEED, Output, RefStore, Script, Trace, clip_name};
+use crate::world::audit::with_world;
+use crate::world::autonomous::Autonomous;
+use crate::world::input::CameraPointer;
+
+/// The script keys `expand_script` builds a queue for (the original's dispatch `00445990`): what the game queues, whole, when
+/// its supplier picks one of them.
+const SCRIPT_KEYS: &[&str] = &[
+    "stand",
+    "wash",
+    "hiji",
+    "hechyo",
+    "senti",
+    "dance",
+    "box",
+    "roll",
+    "chair",
+    "eat",
+    "furo",
+    "punchingBag",
+    "bodyBlade",
+    "lightSaber",
+    "bodyVibrator",
+    "bodyVac",
+    "domohornWinkle",
+    "teleporter",
+    "senpuki",
+    "milk",
+    "iceCream",
+    "otama",
+    "segway",
+    "kotatsu",
+    "papaMakura",
+    "japanet",
+    // `japanet_ed` is left out: its tail follows the `ending` callback, which ends the game.
+    "change",
+    "sleep",
+    "resleep",
+    "wakeup",
+    "sleeping",
+    "sleepingmove",
+    "osageChiyo",
+    "halfsleeping",
+    "houchou",
+    "conga",
+];
+/// The keys the first supplier only picks while the actor sleeps (`supplier.rs`, `inputs.sleeping`): built with the sleeping
+/// flag, so their walks are `walkSleep00`. Every other key is built awake.
+const SLEEPING_KEYS: &[&str] =
+    &["resleep", "wakeup", "sleeping", "sleepingmove", "osageChiyo", "halfsleeping", "houchou"];
+/// Callback commands the audit does not queue: `japanet` opens the TV shop and `ending` starts the ending scene, which freeze
+/// the actor, so the scripts are driven without them (the clips around them stay).
+const FROZEN_BY: &[&str] = &["japanet", "ending"];
+/// RNG draws tried per script key and per `byte_5d` value (the branches of the builders: a variant clip, a count, the walk
+/// targets). Draws that build the same command structure (names and tokens, walk targets aside) are one script
+/// ([`SEQUENCE_SAMPLES`]). The kotatsu is never active here: it only moves the walk targets of a few keys.
+const SEQUENCE_DRAWS: u32 = 32;
+/// Scripts kept per distinct command structure: a second draw changes the walk targets, hence the walk lengths into the action.
+const SEQUENCE_SAMPLES: usize = 2;
+/// Seed spacing of the script draws (a prime, as the natural seeds): consecutive LCG seeds give correlated first draws.
+const SEQUENCE_SEED_STEP: u32 = 7919;
+/// Idle updates before a script is queued, so the first boundary event lies past the frames the metrics need (`clusters` starts at 3).
+const SEQUENCE_LEAD_FRAMES: usize = 4;
+/// Updates a script may take (about 17 minutes of play): the longest builders queue under 2 minutes of clips and waits.
+const SEQUENCE_MAX_FRAMES: usize = 60_000;
+
+fn entry_of(name: &str) -> Option<usize> {
+    ENTRIES.iter().position(|entry| entry.action == name)
+}
+
+/// Registry entries that carry or hold the actor's pose: the ones a transition is judged between.
+fn pose_bearing(entry: usize) -> bool {
+    matches!(ENTRIES[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper | Kind::Wait)
+}
+
+/// The builders' own queues, every branch they take within [`SEQUENCE_DRAWS`] draws. A script that does not start with a walk gets
+/// a walk to the origin of its first action first (the way the builders bring the actor to every action they queue; a sleeping
+/// script starts where the actor lies and gets none).
+pub(in crate::world) fn scripts(
+    origins: &[openosaka_sim::action::ActionOrigin<'_>],
+    only: Option<&str>,
+) -> Vec<Script> {
+    let mut out = vec![];
+    for &key in SCRIPT_KEYS.iter().filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == **key))) {
+        let sleeping = SLEEPING_KEYS.contains(&key);
+        let mut seen: HashMap<Vec<(&'static str, Vec<String>)>, usize> = HashMap::new();
+        for byte_5d in [false, true] {
+            for draw in 0..SEQUENCE_DRAWS {
+                let actor = openosaka_sim::action::Actor {
+                    sleeping,
+                    f50: 0.0,
+                    byte_5d,
+                    latest_history: None,
+                    kotatsu_active: false,
+                    action_origins: origins,
+                };
+                let mut rng = openosaka_sim::Rng::new(FORCED_SEED.wrapping_add(draw * SEQUENCE_SEED_STEP));
+                let mut commands = match openosaka_sim::action::expand_script(key, &actor, &mut rng) {
+                    Ok(commands) => commands,
+                    Err(error) => {
+                        eprintln!("[audit] script {key} skipped: {error}");
+                        continue;
+                    }
+                };
+                commands.retain(|command| !FROZEN_BY.contains(&command.name));
+                let structure = commands
+                    .iter()
+                    .map(|c| {
+                        let walk = entry_of(c.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }));
+                        (c.name, if walk { vec![] } else { c.params.clone() })
+                    })
+                    .collect();
+                let count = seen.entry(structure).or_insert(0);
+                *count += 1;
+                if *count > SEQUENCE_SAMPLES {
+                    continue;
+                }
+                let first = commands.iter().find(|c| entry_of(c.name).is_some_and(pose_bearing));
+                if let Some(first) = first
+                    && !sleeping
+                    && !entry_of(first.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }))
+                    && let Some(origin) = origins.iter().find(|o| o.action_name == first.name)
+                {
+                    let [x, _, z] = origin.stored_origin;
+                    let lead = [
+                        Command { name: "blend", params: vec![format!("{:.6}", 0.0), format!("{:.6}", 30.0)] },
+                        Command { name: "walk", params: vec![format!("{x:.6}"), format!("{z:.6}")] },
+                        Command { name: "blend", params: vec![format!("{:.6}", 0.0), format!("{:.6}", 15.0)] },
+                    ];
+                    commands.splice(0..0, lead);
+                }
+                out.push(Script { key, commands });
+            }
+        }
+    }
+    out
+}
+
+/// The transitions a script holds: its pose-bearing commands in queue order, each with the next.
+pub(super) fn script_pairs(script: &Script) -> Vec<(usize, usize)> {
+    let entries: Vec<usize> =
+        script.commands.iter().filter_map(|c| entry_of(c.name)).filter(|&entry| pose_bearing(entry)).collect();
+    entries.windows(2).map(|w| (w[0], w[1])).collect()
+}
+
+/// Queues `script` whole, as the supplier does, and steps until the controller is idle again plus one window. `advance` steps
+/// the world by one update (and may observe it).
+pub(in crate::world) fn drive_script(
+    world: &mut Autonomous<'_>,
+    advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), String>,
+    script: &Script,
+    cfg: &Cfg<'_>,
+) -> Result<(), String> {
+    for _ in 0..SEQUENCE_LEAD_FRAMES {
+        advance(world)?;
+    }
+    for command in &script.commands {
+        if !world.sim.push_command(command) {
+            return Err(format!("{}: {} was rejected", script.key, command.name));
+        }
+    }
+    let (mut busy, mut tail) = (false, 0);
+    for _ in 0..SEQUENCE_MAX_FRAMES {
+        advance(world)?;
+        let controller = world.sim.controller();
+        let idle = controller.current().is_none() && controller.queue_is_empty();
+        busy |= !idle;
+        if busy && idle {
+            tail += 1;
+            if tail >= cfg.window {
+                return Ok(());
+            }
+        }
+    }
+    let controller = world.sim.controller();
+    Err(format!(
+        "script {} did not finish in {SEQUENCE_MAX_FRAMES} updates: state {} current {:?} queue {:?}",
+        script.key,
+        controller.state(),
+        clip_name(controller.current()),
+        controller.queue_names()
+    ))
+}
+
+/// Every pair the builders put next to each other, driven as the builders queue them (their tokens, their blend markers, a walk
+/// into each action), on one persistent world per worker: worker `w` plays scripts `w, w + workers, ...` in order.
+pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usize) -> Result<Output, String> {
+    let pointer = CameraPointer::default();
+    with_world(spec(cfg, &pointer, smooth, FORCED_SEED), |input| {
+        let mut world = input.build()?;
+        world.sim.set_scripted_only(true);
+        let bones = bone_names(&world, cfg);
+        let all = scripts(world.sim.action_origins(), cfg.scripts());
+        let (mut trace, mut capturer) = (Trace::new(bones.len(), cfg), Capturer::new(bones.len()));
+        let (mut refs, mut raws, mut missing, mut designated) = (RefStore::default(), vec![], 0, 0);
+        for script in all.iter().skip(worker).step_by(workers.max(1)) {
+            trace.clear();
+            drive_script(&mut world, &mut |world| step(world, &mut capturer, &mut trace), script, cfg)?;
+            let pairs = script_pairs(script);
+            designated += pairs.len();
+            let matched = analyze(&trace, cfg, smooth, FORCED_SEED, Some(&pairs), &mut refs, &mut raws);
+            missing += pairs.len().saturating_sub(matched);
+        }
+        Ok(Output { raws, refs, bones, missing, designated })
+    })
+    .map_err(|error| format!("natural-sequence run, worker {worker}: {error}"))
+}
