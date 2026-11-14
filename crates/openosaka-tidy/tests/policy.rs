@@ -1,0 +1,337 @@
+//! Repository policy: the workspace-crate graph, the approved external dependencies and Cargo features, and the
+//! source-file size ratchet. Each table records the current, approved state; a failure names the file and the fix.
+#![expect(clippy::expect_used, clippy::panic, reason = "test helpers fail loudly")]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use toml::{Table, Value};
+
+/// The workspace crates each crate may depend on (`[dependencies]`, target-specific included; dev-dependencies excluded).
+/// It mirrors the crate map of ARCHITECTURE.md.
+const INTERNAL: &[(&str, &[&str])] = &[
+    (
+        "openosaka-app",
+        &[
+            "openosaka-config",
+            "openosaka-content",
+            "openosaka-import",
+            "openosaka-render",
+            "openosaka-runtime",
+            "openosaka-scene",
+            "openosaka-sim",
+        ],
+    ),
+    ("openosaka-audio", &["openosaka-content"]),
+    ("openosaka-config", &[]),
+    ("openosaka-content", &["openosaka-core"]),
+    ("openosaka-core", &[]),
+    ("openosaka-formats", &["openosaka-core"]),
+    ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-formats", "openosaka-sim"]),
+    ("openosaka-render", &["openosaka-config", "openosaka-content", "openosaka-core", "openosaka-scene"]),
+    (
+        "openosaka-runtime",
+        &[
+            "openosaka-audio",
+            "openosaka-config",
+            "openosaka-content",
+            "openosaka-core",
+            "openosaka-formats",
+            "openosaka-scene",
+            "openosaka-sim",
+        ],
+    ),
+    ("openosaka-scene", &["openosaka-content", "openosaka-core"]),
+    ("openosaka-sim", &["openosaka-content", "openosaka-core"]),
+    ("openosaka-tidy", &[]),
+    (
+        "openosaka-wallpaper",
+        &["openosaka-config", "openosaka-content", "openosaka-render", "openosaka-runtime", "openosaka-scene"],
+    ),
+];
+
+/// The external dependencies each crate may declare (normal, build and dev, target-specific included), approved by
+/// the maintainer.
+const EXTERNAL: &[(&str, &[&str])] = &[
+    (
+        "openosaka-app",
+        &[
+            "blake3",
+            "clap",
+            "clap_complete",
+            "image",
+            "raw-window-handle",
+            "rmcp",
+            "schemars",
+            "serde",
+            "serde_json",
+            "tokio",
+            "toml",
+            "winit",
+            "x11rb",
+            "zip",
+        ],
+    ),
+    ("openosaka-audio", &["cpal", "rodio"]),
+    ("openosaka-config", &["clap", "toml"]),
+    ("openosaka-content", &["basisu", "blake3", "ktx2", "ogg", "opus", "serde", "serde_json", "toml", "zstd"]),
+    ("openosaka-core", &[]),
+    ("openosaka-formats", &[]),
+    (
+        "openosaka-import",
+        &[
+            "basis-universal",
+            "basisu",
+            "blake3",
+            "gltf",
+            "gltf-json",
+            "image",
+            "ktx2",
+            "ogg",
+            "opus",
+            "rubato",
+            "serde",
+            "serde_json",
+            "toml",
+            "zip",
+            "zstd",
+        ],
+    ),
+    ("openosaka-render", &["raw-window-handle", "wgpu"]),
+    ("openosaka-runtime", &["blake3", "serde", "serde_json"]),
+    ("openosaka-scene", &[]),
+    ("openosaka-sim", &["serde_json"]),
+    ("openosaka-tidy", &["toml"]),
+    ("openosaka-wallpaper", &["clap", "raw-window-handle", "smithay-client-toolkit", "wayland-backend", "winit"]),
+];
+
+/// The Cargo features each crate defines, approved by the maintainer.
+const FEATURES: &[(&str, &[&str])] = &[
+    (
+        "openosaka-app",
+        &[
+            "audio",
+            "debug",
+            "default",
+            "import",
+            "modern",
+            "modern-physics",
+            "modern-visuals",
+            "mods",
+            "reference",
+            "report",
+            "wallpaper",
+            "window",
+        ],
+    ),
+    ("openosaka-audio", &[]),
+    ("openosaka-config", &["test-support"]),
+    ("openosaka-content", &[]),
+    ("openosaka-core", &[]),
+    ("openosaka-formats", &[]),
+    ("openosaka-import", &["default", "mods"]),
+    ("openosaka-render", &[]),
+    ("openosaka-runtime", &["audio", "audit", "default", "modern", "modern-physics", "modern-visuals"]),
+    ("openosaka-scene", &["default", "modern", "modern-physics", "modern-visuals", "reference"]),
+    ("openosaka-sim", &[]),
+    ("openosaka-tidy", &[]),
+    ("openosaka-wallpaper", &["audio", "default", "modern", "modern-physics", "modern-visuals"]),
+];
+
+/// Every source file over [`MAX_LINES`] with its line count when it was recorded: a ratchet that only goes down.
+const LARGE: &[(&str, usize)] = &[
+    ("crates/openosaka-app/tests/mods_end_to_end.rs", 1172),
+    ("crates/openosaka-app/tests/sim_original/controller.rs", 3702),
+    ("crates/openosaka-config/src/lib.rs", 1255),
+    ("crates/openosaka-content/src/model.rs", 1282),
+    ("crates/openosaka-content/src/physics.rs", 1138),
+    ("crates/openosaka-import/src/modpack/model_in.rs", 1762),
+    ("crates/openosaka-import/tests/it/mod_anim.rs", 1160),
+    ("crates/openosaka-import/tests/it/mod_models.rs", 1465),
+    ("crates/openosaka-runtime/src/persistence.rs", 1047),
+    ("crates/openosaka-runtime/src/world/dress_audit.rs", 2883),
+    ("crates/openosaka-runtime/src/world/session.rs", 1152),
+    ("crates/openosaka-runtime/src/world/tests.rs", 1868),
+    ("crates/openosaka-runtime/src/world/transition_audit.rs", 2580),
+    ("crates/openosaka-runtime/src/world/visual.rs", 1227),
+    ("crates/openosaka-runtime/tests/it/secondary_physics.rs", 1356),
+    ("crates/openosaka-scene/src/camera.rs", 1427),
+    ("crates/openosaka-scene/src/pose.rs", 1005),
+    ("crates/openosaka-scene/src/scene/autonomous.rs", 1031),
+    ("crates/openosaka-scene/src/scene/colliders.rs", 1499),
+    ("crates/openosaka-scene/src/scene/reference/replay.rs", 1158),
+    ("crates/openosaka-scene/src/scene/tv_overlay.rs", 1369),
+    ("crates/openosaka-scene/src/secondary.rs", 2134),
+    ("crates/openosaka-sim/tests/it/action.rs", 1239),
+];
+
+/// A file past this size mixes concerns; split it into modules.
+const MAX_LINES: usize = 1000;
+
+/// The kinds of dependency table a manifest may hold, at its top level or under `[target.'cfg(..)']`.
+const DEPENDENCY_KINDS: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Every workspace crate's parsed manifest, by package name.
+fn manifests() -> BTreeMap<String, (PathBuf, Table)> {
+    let crates = root().join("crates");
+    let mut out = BTreeMap::new();
+    for entry in fs::read_dir(&crates).expect("crates/ is readable") {
+        let manifest = entry.expect("crates/ entry").path().join("Cargo.toml");
+        if !manifest.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&manifest).expect("Cargo.toml is readable");
+        let table: Table = text.parse().expect("Cargo.toml is valid TOML");
+        let name = table["package"]["name"].as_str().expect("package.name is a string").to_string();
+        out.insert(name, (manifest, table));
+    }
+    out
+}
+
+/// Each dependency table of a manifest with its kind: the top-level ones, then the target-specific ones.
+fn dependency_tables(manifest: &Table) -> Vec<(&'static str, &Table)> {
+    let targets = manifest
+        .get("target")
+        .and_then(Value::as_table)
+        .into_iter()
+        .flat_map(|targets| targets.values().filter_map(Value::as_table));
+    std::iter::once(manifest)
+        .chain(targets)
+        .flat_map(|holder| {
+            DEPENDENCY_KINDS
+                .iter()
+                .filter_map(move |kind| holder.get(*kind).and_then(Value::as_table).map(|table| (*kind, table)))
+        })
+        .collect()
+}
+
+fn is_workspace_crate(name: &str) -> bool {
+    name.starts_with("openosaka-")
+}
+
+/// The recorded entry of `name` in a crate table, or `None` when the crate is missing from it.
+fn recorded<'a>(table: &'a [(&str, &[&'a str])], name: &str) -> Option<BTreeSet<&'a str>> {
+    table.iter().find(|(crate_name, _)| *crate_name == name).map(|(_, names)| names.iter().copied().collect())
+}
+
+fn fail_on(failures: Vec<String>) {
+    if !failures.is_empty() {
+        panic!("{}", failures.join("\n"));
+    }
+}
+
+/// The path of `path` below the workspace root, with `/` separators on every platform.
+fn relative(path: &Path) -> String {
+    let below = path.strip_prefix(root()).expect("path is below the workspace root");
+    below.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).expect("directory is readable") {
+        let path = entry.expect("directory entry").path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn crates_depend_only_on_allowed_workspace_crates() {
+    let mut failures = vec![];
+    for (name, (manifest, table)) in &manifests() {
+        let actual: BTreeSet<&str> = dependency_tables(table)
+            .into_iter()
+            .filter(|(kind, _)| *kind == "dependencies")
+            .flat_map(|(_, deps)| deps.keys().map(String::as_str))
+            .filter(|dep| is_workspace_crate(dep))
+            .collect();
+        let Some(allowed) = recorded(INTERNAL, name) else {
+            failures.push(format!("{}: crate {name} is missing from INTERNAL; a new crate changes the architecture: update ARCHITECTURE.md's crate map and this table in the same commit", relative(manifest)));
+            continue;
+        };
+        for added in actual.difference(&allowed) {
+            failures.push(format!("{}: new edge {name} -> {added}; a new edge between workspace crates changes the architecture: update ARCHITECTURE.md's crate map and this table in the same commit", relative(manifest)));
+        }
+        for removed in allowed.difference(&actual) {
+            failures.push(format!("{}: edge {name} -> {removed} is gone; update ARCHITECTURE.md's crate map and remove it from INTERNAL in the same commit", relative(manifest)));
+        }
+    }
+    fail_on(failures);
+}
+
+#[test]
+fn external_dependencies_are_approved() {
+    let mut failures = vec![];
+    for (name, (manifest, table)) in &manifests() {
+        let mut actual = BTreeSet::new();
+        for (kind, deps) in dependency_tables(table) {
+            for (dep, spec) in deps.iter().filter(|(dep, _)| !is_workspace_crate(dep)) {
+                actual.insert(dep.as_str());
+                if spec.get("workspace").and_then(Value::as_bool) != Some(true) {
+                    failures.push(format!("{}: [{kind}] {dep} must be `{{ workspace = true }}`; versions live only in the root [workspace.dependencies]", relative(manifest)));
+                }
+            }
+        }
+        let allowed = recorded(EXTERNAL, name).unwrap_or_default();
+        for added in actual.difference(&allowed) {
+            failures.push(format!("{}: {name} depends on {added}; new dependencies need maintainer approval (AGENTS.md, Dependencies); add it to EXTERNAL only with that approval", relative(manifest)));
+        }
+        for removed in allowed.difference(&actual) {
+            failures.push(format!(
+                "{}: {name} no longer depends on {removed}; remove it from EXTERNAL",
+                relative(manifest)
+            ));
+        }
+    }
+    fail_on(failures);
+}
+
+#[test]
+fn features_are_approved() {
+    let mut failures = vec![];
+    for (name, (manifest, table)) in &manifests() {
+        let actual: BTreeSet<&str> = table
+            .get("features")
+            .and_then(Value::as_table)
+            .map(|features| features.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        let allowed = recorded(FEATURES, name).unwrap_or_default();
+        for added in actual.difference(&allowed) {
+            failures.push(format!("{}: feature {name}/{added}; a new Cargo feature needs maintainer approval; optional behavior is runtime configuration unless it removes a heavy or platform dependency", relative(manifest)));
+        }
+        for removed in allowed.difference(&actual) {
+            failures.push(format!("{}: feature {name}/{removed} is gone; remove it from FEATURES", relative(manifest)));
+        }
+    }
+    fail_on(failures);
+}
+
+#[test]
+fn source_files_stay_small() {
+    let mut files = vec![];
+    rust_files(&root().join("crates"), &mut files);
+    let mut failures = vec![];
+    for file in files {
+        let path = relative(&file);
+        let lines = fs::read_to_string(&file).expect("source file is readable").lines().count();
+        match LARGE.iter().find(|(large, _)| *large == path) {
+            Some(&(_, recorded)) if lines <= MAX_LINES => failures.push(format!("{path}: {lines} lines (recorded {recorded}), within {MAX_LINES}: remove it from LARGE")),
+            Some(&(_, recorded)) if lines > recorded => failures.push(format!("{path}: {lines} lines, LARGE records {recorded}; split the file, or lower/raise its LARGE entry deliberately in the same commit")),
+            Some(_) => {}
+            None if lines > MAX_LINES => failures.push(format!("{path}: {lines} lines, over {MAX_LINES}; split the file, or lower/raise its LARGE entry deliberately in the same commit")),
+            None => {}
+        }
+    }
+    for (path, _) in LARGE {
+        if !root().join(path).is_file() {
+            failures.push(format!("{path}: listed in LARGE but missing; remove it from LARGE"));
+        }
+    }
+    fail_on(failures);
+}

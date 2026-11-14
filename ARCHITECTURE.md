@@ -66,7 +66,7 @@ graph TD
 
 Test fixtures are not drawn; test helpers read `OPENOSAKA_CONTENT` and do not import the importer. Test variables: [Testing](#testing).
 
-Rules enforced by the manifests:
+Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/policy.rs`:
 
 - Only `openosaka-app` depends on `openosaka-import`. Nothing else reaches importer code.
 - `openosaka-content`, `openosaka-scene`, `openosaka-sim`, `openosaka-audio`, `openosaka-render` and `openosaka-wallpaper` do not depend on
@@ -89,6 +89,7 @@ Rules enforced by the manifests:
 | `openosaka-runtime` | the autonomous world built from a `ContentStore` (`with_world`, with a base-only retry when a mod layer breaks the world). The pass thread and the `Shared` mailbox. Persistence (profile saves with a lock). The session journal (`journal.rs`: the header, the per-update inputs and state digests of a play session, the retention, the crash hook; the world records into it through `WorldSpec::journal`). `Session` (see below). `build_info` (version, commit, profile, features; `build.rs` reads the commit) | import, render; windowing, GPU |
 | `openosaka-app` | the clap command tree (`cli.rs`), the window frontend (`play`), headless and capture runs, the `import` and `mod add|build|list` subcommands, and `debug` (`debug mcp` is a stdio MCP server that drives one `Session` on a dedicated thread) | `openosaka-wallpaper` |
 | `openosaka-wallpaper` | the optional Wayland and Windows wallpaper executable | import, formats; nothing may depend on it |
+| `openosaka-tidy` | repository policy tests (`tests/policy.rs`): the workspace-crate graph, the approved external dependencies and features, the source-file size ratchet | any other `osaka-*`; nothing may depend on it |
 
 ## Cargo features
 

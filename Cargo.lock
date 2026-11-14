@@ -2145,6 +2145,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "openosaka-tidy"
+version = "0.1.0"
+dependencies = [
+ "toml",
+]
+
+[[package]]
 name = "openosaka-wallpaper"
 version = "0.1.0"
 dependencies = [
