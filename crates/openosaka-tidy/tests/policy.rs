@@ -60,7 +60,6 @@ const EXTERNAL: &[(&str, &[&str])] = &[
             "clap",
             "clap_complete",
             "image",
-            "raw-window-handle",
             "rmcp",
             "schemars",
             "serde",
@@ -95,12 +94,12 @@ const EXTERNAL: &[(&str, &[&str])] = &[
             "zstd",
         ],
     ),
-    ("openosaka-render", &["raw-window-handle", "wgpu"]),
+    ("openosaka-render", &["wgpu"]),
     ("openosaka-runtime", &["blake3", "serde", "serde_json"]),
     ("openosaka-scene", &[]),
     ("openosaka-sim", &["serde_json"]),
     ("openosaka-tidy", &["toml"]),
-    ("openosaka-wallpaper", &["clap", "raw-window-handle", "smithay-client-toolkit", "wayland-backend", "winit"]),
+    ("openosaka-wallpaper", &["clap", "smithay-client-toolkit", "wayland-backend", "winit"]),
 ];
 
 /// The Cargo features each crate defines, approved by the maintainer.

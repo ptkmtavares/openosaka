@@ -16,7 +16,7 @@ use openosaka_render::{GpuContext, GpuProfile, Presenter, TextureSampling};
 use openosaka_scene::scene::{
     ReferenceInputs, SELECTED_MODELS, SceneAssets, SceneState, load_reference_clips, prepare_reference,
 };
-use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,

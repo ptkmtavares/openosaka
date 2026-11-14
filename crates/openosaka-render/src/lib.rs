@@ -40,6 +40,9 @@ pub use context::{GpuContext, GpuProfile};
 pub use layout::{canvas_region, present_rect, scene_layout};
 pub use presenter::Presenter;
 pub use splash::Splash;
+/// The raw-window-handle version wgpu speaks: frontends implement or read window handles through it, so they need no
+/// `raw-window-handle` dependency of their own and can never mismatch the renderer's version.
+pub use wgpu::rwh;
 
 /// How scene textures are uploaded and sampled (`mipmaps` setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

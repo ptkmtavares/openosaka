@@ -34,7 +34,6 @@ ktx2 = "0.5"
 ogg = "0.9"
 # 0.4 builds a bundled libopus with cmake (absent); 0.3 links the system libopus through pkg-config.
 opus = "0.3"
-raw-window-handle = "0.6"
 rubato = "5"
 # WAV members are parsed by `openosaka-formats`; rodio only plays `SamplesBuffer`s, so no rodio decoder is enabled.
 rodio = { version = "=0.23.0", default-features = false, features = ["playback"] }

@@ -109,7 +109,7 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | `openosaka-scene` | `reference` | `scene/reference/` (replay of the original source fixtures) | no reference-capture tool |
 | `openosaka-import` | `mods` | `modpack`, `zip`, `image` | no `mod add|build|list` |
 | `openosaka-app` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
-| `openosaka-app` | `window` | `openosaka-render`, `openosaka-scene`, `openosaka-sim`, `winit`, `raw-window-handle`, `x11rb`, and the window, present, splash, hud, input, menu, cursor and shape modules | headless only: `play --headless`, `import`, `mod`, `debug mcp` without frame capture |
+| `openosaka-app` | `window` | `openosaka-render`, `openosaka-scene`, `openosaka-sim`, `winit` (window handles through `winit::raw_window_handle`), `x11rb`, and the window, present, splash, hud, input, menu, cursor and shape modules | headless only: `play --headless`, `import`, `mod`, `debug mcp` without frame capture |
 | `openosaka-app` | `import` | `openosaka-import`, the `import` subcommand | no `import` |
 | `openosaka-app` | `mods` (needs `import`) | `openosaka-import/mods`, the `mod` subcommand | no `mod` |
 | `openosaka-app` | `reference` (needs `window`) | `openosaka-scene/reference`, the reference-capture tool | no reference tool |

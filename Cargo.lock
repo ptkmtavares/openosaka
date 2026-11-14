@@ -1974,7 +1974,6 @@ dependencies = [
  "openosaka-runtime",
  "openosaka-scene",
  "openosaka-sim",
- "raw-window-handle",
  "rmcp",
  "schemars",
  "serde",
@@ -2062,7 +2061,6 @@ dependencies = [
  "openosaka-content",
  "openosaka-core",
  "openosaka-scene",
- "raw-window-handle",
  "wgpu",
 ]
 
@@ -2117,7 +2115,6 @@ dependencies = [
  "openosaka-render",
  "openosaka-runtime",
  "openosaka-scene",
- "raw-window-handle",
  "smithay-client-toolkit",
  "wayland-backend",
  "winit",

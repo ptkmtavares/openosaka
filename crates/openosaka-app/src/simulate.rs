@@ -31,7 +31,7 @@ use openosaka_content::ContentStore;
 use openosaka_render::canvas_region;
 use openosaka_runtime::{CameraPointer, WorldSpec, headless, with_world};
 #[cfg(feature = "window")]
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "window")]
 use winit::window::Window;
 

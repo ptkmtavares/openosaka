@@ -2,7 +2,7 @@
 //! layer-shell `wl_surface` (the renderer only reads the raw handles).
 use std::{ffi::c_void, fmt, ptr::NonNull};
 
-use raw_window_handle::{
+use openosaka_render::rwh::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
     WaylandDisplayHandle, WaylandWindowHandle, WindowHandle,
 };

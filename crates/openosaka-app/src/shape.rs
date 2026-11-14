@@ -24,7 +24,7 @@ mod imp {
     }
 
     fn window_id(window: &Window) -> Result<u32, String> {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let handle = window.window_handle().map_err(|error| format!("window handle: {error}"))?;
         match handle.as_raw() {
             RawWindowHandle::Xlib(handle) => {
@@ -196,7 +196,7 @@ mod imp {
     }
 
     fn hwnd(window: &Window) -> Result<Handle, String> {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let handle = window.window_handle().map_err(|error| format!("window handle: {error}"))?;
         match handle.as_raw() {
             RawWindowHandle::Win32(handle) => Ok(handle.hwnd.get() as Handle),

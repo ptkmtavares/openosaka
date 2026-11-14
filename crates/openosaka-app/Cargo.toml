@@ -19,7 +19,7 @@ modern-physics = ["openosaka-runtime/modern-physics"]
 # Smooth transitions and lighting, and the window's frame interpolation.
 modern-visuals = ["openosaka-runtime/modern-visuals"]
 # The window frontend: winit, wgpu, menu, cursor, shape, HUD. Without it only `play --headless` runs (and `import`, `mod`).
-window = ["dep:openosaka-render", "dep:openosaka-scene", "dep:openosaka-sim", "dep:raw-window-handle", "dep:winit", "dep:x11rb"]
+window = ["dep:openosaka-render", "dep:openosaka-scene", "dep:openosaka-sim", "dep:winit", "dep:x11rb"]
 # `openosaka-app import`: the one-time conversion of the original game (the only runtime-side user of the importer).
 import = ["dep:openosaka-import"]
 # `openosaka-app mod add|build|list`.
@@ -46,7 +46,6 @@ openosaka-render = { workspace = true, optional = true }
 openosaka-runtime.workspace = true
 openosaka-scene = { workspace = true, optional = true }
 openosaka-sim = { workspace = true, optional = true }
-raw-window-handle = { workspace = true, optional = true }
 winit = { workspace = true, optional = true }
 rmcp = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }

@@ -7,7 +7,7 @@ use std::{
 };
 
 use openosaka_config::{Backend, Fit};
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
     RenderError, TextureSampling,
