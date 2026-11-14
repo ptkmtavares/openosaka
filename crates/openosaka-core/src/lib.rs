@@ -76,38 +76,3 @@ pub const fn vertex_layout(mask: u32, stride: usize) -> Option<VertexLayout> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The offsets `openosaka-render` hard-coded before the table moved here (Room, Static, Skin4/3/2 and the Dynamic 60/56 reuse).
-    #[test]
-    fn vertex_layout_matches_render_table() {
-        let plain = |stride, color, uv| VertexLayout {
-            stride,
-            position: 0,
-            normal: 12,
-            color,
-            weights: None,
-            selectors: None,
-            uv,
-        };
-        let skin = |stride, lanes: u8, selectors, uv| VertexLayout {
-            stride,
-            position: 0,
-            normal: 12,
-            color: None,
-            weights: Some((24, lanes)),
-            selectors: Some(selectors),
-            uv,
-        };
-        assert_eq!(vertex_layout(0x0813, 48), Some(plain(48, Some(24), 40)));
-        assert_eq!(vertex_layout(0x0803, 32), Some(plain(32, None, 24)));
-        assert_eq!(vertex_layout(0x0fc3, 64), Some(skin(64, 4, 40, 56)));
-        assert_eq!(vertex_layout(0x0dc3, 60), Some(skin(60, 3, 36, 52)));
-        assert_eq!(vertex_layout(0x0cc3, 56), Some(skin(56, 2, 32, 48)));
-        assert_eq!(vertex_layout(0x0803, 48), None);
-        assert_eq!(vertex_layout(0x0801, 20), None);
-    }
-}

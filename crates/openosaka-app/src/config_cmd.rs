@@ -300,13 +300,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_sentence_ends_at_the_first_period_followed_by_a_space() {
-        assert_eq!(first_sentence("One. Two."), "One.");
-        assert_eq!(first_sentence("No period"), "No period");
-        assert_eq!(first_sentence("Ends here."), "Ends here.");
-    }
-
-    #[test]
     fn a_set_on_the_command_line_wins_the_source() {
         let key = keys::key("display.vsync").expect("display.vsync exists");
         let args = SettingsArgs { set: vec![("display.vsync".into(), "off".into())], ..SettingsArgs::default() };

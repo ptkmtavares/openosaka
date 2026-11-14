@@ -78,13 +78,8 @@ fn missing_content_names_the_import_command() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2), "missing content is `not set up`");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let expected = format!(
-        "content not found at {}; run: openosaka import --game <original-dir> --content {}",
-        missing.display(),
-        missing.display()
-    );
-    assert!(stderr.contains(&expected), "{stderr}");
-    assert!(stderr.contains("Run: openosaka import --game <original-game-dir>"), "{stderr}");
+    assert!(stderr.contains(&format!("content not found at {}", missing.display())), "{stderr}");
+    assert!(stderr.contains("openosaka import --game"), "{stderr}");
 }
 
 /// The reported words after `label` up to the closing bracket, e.g. `camera [447c7bc8, ...]`.

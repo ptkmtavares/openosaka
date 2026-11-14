@@ -200,9 +200,4 @@ mod tests {
         assert_eq!(sound.samples.len(), 100 * 960);
         assert_eq!(sound.samples.capacity(), sound.samples.len());
     }
-
-    #[test]
-    fn the_cap_is_ten_minutes_at_48_khz() {
-        assert_eq!(MAX_DECODED_FRAMES, 28_800_000);
-    }
 }

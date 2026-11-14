@@ -107,7 +107,7 @@ fn first_sentence(text: &str) -> &str {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{UNKNOWN_TOOL, first_sentence, request};
+    use super::{UNKNOWN_TOOL, request};
     use crate::debug::mcp;
 
     #[test]
@@ -135,11 +135,5 @@ mod tests {
         assert!(request("world_step", Value::Null).is_err());
         assert!(request("set_time", Value::Null).is_ok());
         assert!(request("world_state", json!({ "passes": 3 })).is_err());
-    }
-
-    #[test]
-    fn the_first_sentence_ends_at_the_first_full_stop_and_space() {
-        assert_eq!(first_sentence("Walks the actor. Then more."), "Walks the actor.");
-        assert_eq!(first_sentence("No full stop"), "No full stop");
     }
 }

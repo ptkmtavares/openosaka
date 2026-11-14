@@ -283,19 +283,12 @@ fn f32_at(bytes: &[u8], offset: usize) -> f32 {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn glbs_validate_and_are_deterministic() {
-    let out = std::env::var_os("OPENOSAKA_RUNTIME").map(|r| std::path::PathBuf::from(r).join("content-import/models"));
-    if let Some(out) = &out {
-        std::fs::create_dir_all(out).unwrap();
-    }
     for name in MODELS {
         let hgm = parse(name);
         let glb = convert(name, &hgm);
         assert_eq!(glb, convert(name, &hgm), "{name}: two conversions differ");
         openosaka_content::model::decode_glb_model(name, &glb)
             .unwrap_or_else(|e| panic!("{name}: the runtime's decoder rejects the GLB: {e}"));
-        if let Some(out) = &out {
-            std::fs::write(out.join(format!("{name}.glb")), &glb).unwrap();
-        }
     }
 }
 
