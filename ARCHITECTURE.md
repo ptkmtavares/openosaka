@@ -77,7 +77,7 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 
 | Crate | Owns | Must not depend on |
 |---|---|---|
-| `openosaka-core` | `math` (bit-exact SDK matrix math), `curve` (cached HGA curve sampling), `save` (keyed item states and the persisted progression view), `VertexLayout`, `OSAKA_ROOT_SCALE` | any other `osaka-*` |
+| `openosaka-core` | `math` (bit-exact SDK matrix math and the one vector module), `curve` (cached HGA curve sampling), `fs` (`replace_file`, `replace_dir`: the crash-safe replacement the importer's `order.txt`, `base` and mod-layer swaps use), `save` (keyed item states and the persisted progression view), `VertexLayout`, `OSAKA_ROOT_SCALE` | any other `osaka-*` |
 | `openosaka-formats` | checked parsers of original formats: HGM, HGA, TGA, packs, saves, PE resources | `osaka-*` other than `openosaka-core`; platform, GPU, audio |
 | `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer | original formats, importer; platform, GPU, audio |
 | `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing` | any other `osaka-*` |

@@ -18,6 +18,7 @@ use openosaka_content::contract::{validate_model, validate_osaka_model};
 use openosaka_content::model::decode_glb_model;
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use openosaka_content::{BuildRecord, ContentError, ContentStore, ModelAsset, SourceHash};
+use openosaka_core::fs::replace_dir;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -527,19 +528,8 @@ fn write_layer(
 
 /// Replaces `.built/<id>` by `staging`; if the second rename fails the previous layer is put back.
 fn swap(built_root: &Path, id: &str, staging: &Path) -> Result<()> {
-    let target = built_root.join(id);
-    if target.symlink_metadata().is_err() {
-        std::fs::rename(staging, &target)?;
-        return Ok(());
-    }
-    let old = built_root.join(format!(".old-{id}"));
-    let _ = std::fs::remove_dir_all(&old);
-    std::fs::rename(&target, &old)?;
-    if let Err(e) = std::fs::rename(staging, &target) {
-        let _ = std::fs::rename(&old, &target);
-        return Err(e.into());
-    }
-    let _ = std::fs::remove_dir_all(&old);
+    // A previous layer that cannot be removed after the swap is only a leftover: the new layer is in place.
+    replace_dir(staging, &built_root.join(id), &built_root.join(format!(".old-{id}")))?;
     Ok(())
 }
 

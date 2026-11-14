@@ -39,10 +39,6 @@ pub(super) fn append(mods_dir: &Path, id: &str) -> Result<bool> {
     }
     text.push_str(id);
     text.push('\n');
-    let staging = mods_dir.join(".order.txt.tmp");
-    std::fs::write(&staging, text)?;
-    std::fs::rename(&staging, &path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&staging);
-    })?;
+    openosaka_core::fs::replace_file(&path, text.as_bytes())?;
     Ok(true)
 }

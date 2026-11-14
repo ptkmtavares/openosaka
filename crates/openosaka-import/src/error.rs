@@ -1,3 +1,4 @@
+use openosaka_core::fs::ReplaceDirError;
 use std::fmt;
 
 /// Failure while converting original game content into open formats.
@@ -42,5 +43,14 @@ impl std::error::Error for ImportError {
 impl From<std::io::Error> for ImportError {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
+    }
+}
+
+impl From<ReplaceDirError> for ImportError {
+    fn from(e: ReplaceDirError) -> Self {
+        match e {
+            ReplaceDirError::Swap(e) => Self::Io(e),
+            restore @ ReplaceDirError::Restore { .. } => Self::Contract(restore.to_string()),
+        }
     }
 }

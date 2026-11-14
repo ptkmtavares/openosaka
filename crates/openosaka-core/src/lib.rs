@@ -1,9 +1,11 @@
-//! Math, HGA curve sampling and the persisted progression view shared by simulation, scene and saves.
+//! Math, HGA curve sampling, the progression view of saves and atomic file replacement shared by the other crates.
 //!
-//! Modules: [`math`] (bit-exact SDK matrix math), [`curve`] (cached HGA curves), [`save`] (keyed item states and
-//! the progression view the native save encodes). Depends on no other crate; no platform, GPU or scene code.
+//! Modules: [`math`] (bit-exact SDK matrix math and the vector helpers), [`curve`] (cached HGA curves), [`fs`]
+//! (crash-safe replacement of a file or a directory), [`save`] (keyed item states and the progression view the native
+//! save encodes). Depends on no other crate; no platform, GPU or scene code.
 /// Precomputed HGA scalar curves with segment lookup and extrapolation.
 pub mod curve;
+pub mod fs;
 /// Bit-exact SDK vector and matrix math.
 pub mod math;
 pub mod save;
