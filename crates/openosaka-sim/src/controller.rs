@@ -27,8 +27,8 @@ pub fn group_period(clip: &ClipGroup) -> Option<f32> {
 
 /// Period of a clip group read from `store` (`anims/<group>.glb`).
 pub fn content_clip_period(store: &ContentStore, group: &str) -> Result<f32, RegistryError> {
-    let clip = store.load_anim(group).map_err(|error| RegistryError(format!("{group}: {error}")))?;
-    group_period(&clip).ok_or_else(|| RegistryError(format!("group {group} has no consistent period")))
+    let clip = store.load_anim(group).map_err(|source| RegistryError::Clip { name: group.to_owned(), source })?;
+    group_period(&clip).ok_or_else(|| RegistryError::InconsistentPeriod { group: group.to_owned() })
 }
 
 /// Renderer-independent observation of an active walk's motion contract.

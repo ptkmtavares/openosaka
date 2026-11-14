@@ -43,23 +43,29 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
     let empty = from_save(&[]);
     let all = empty.saved_items();
     assert_eq!(all.len(), RECEIVERS.len());
-    assert!(validate_native(&all[1..]).unwrap_err().contains("missing"));
+    assert!(matches!(validate_native(&all[1..]).unwrap_err(), openosaka_sim::items::ItemsError::Missing { .. }));
     let mut duplicate = empty.saved_items();
     duplicate[1] = saved(RECEIVERS[0].0.as_bytes(), 0);
-    assert!(validate_native(&duplicate).unwrap_err().contains("duplicate"));
+    assert!(matches!(validate_native(&duplicate).unwrap_err(), openosaka_sim::items::ItemsError::Duplicate { .. }));
     let mut with_mod = empty.saved_items();
     with_mod.push(saved(b"notAReceiver", 2));
     validate_native(&with_mod).unwrap();
     let mut bad_mod = empty.saved_items();
     bad_mod.push(saved(b"notAReceiver", 3));
-    assert!(validate_native(&bad_mod).unwrap_err().contains("status"));
+    assert!(matches!(
+        validate_native(&bad_mod).unwrap_err(),
+        openosaka_sim::items::ItemsError::UnsupportedStatus { .. }
+    ));
     let mut cstring = empty.saved_items();
     cstring[0] = saved(b"bed\0junk", 0);
     assert!(validate_native(&cstring).is_err(), "native keys are exact, never C-string truncated");
     let mut accessory = empty.saved_items();
     let index = RECEIVERS.iter().position(|receiver| receiver.0 == "haibane").unwrap();
     accessory[index].status = 2;
-    assert!(validate_native(&accessory).unwrap_err().contains("status"));
+    assert!(matches!(
+        validate_native(&accessory).unwrap_err(),
+        openosaka_sim::items::ItemsError::UnsupportedStatus { .. }
+    ));
     let index = RECEIVERS.iter().position(|receiver| receiver.0 == "chair").unwrap();
     let mut furniture = empty.saved_items();
     furniture[index].status = 2;

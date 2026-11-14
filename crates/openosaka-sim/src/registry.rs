@@ -5,6 +5,7 @@ use crate::action::ActionOrigin;
 use crate::actor::{ChainPose, ClipAction, GroupTracks, WaitAction, WalkAction, WrapperAction};
 use crate::callbacks::{CallbackAction, CallbackKind, FadeAction};
 use crate::controller::{Action, Objects};
+use openosaka_content::ContentError;
 use openosaka_core::math::transform_position;
 use std::fmt;
 
@@ -75,17 +76,57 @@ pub struct Registry<'a> {
     pub construction_pose: ChainPose<'a>,
 }
 
-/// Registry construction failure with its message.
+/// Why the action registry could not be built.
 #[derive(Debug)]
-pub struct RegistryError(pub String);
+pub enum RegistryError {
+    /// The OSAKA model has no `osakaRoot`/`koshi` pose chain.
+    NoActorChain,
+    /// An animation group could not be read from the content.
+    Clip {
+        /// The action or group the clip was read for.
+        name: String,
+        /// Why it could not be read.
+        source: ContentError,
+    },
+    /// A group's tracks do not resolve against the actor pose.
+    Unresolved {
+        /// The registry action.
+        action: &'static str,
+        /// Its animation group.
+        group: &'static str,
+    },
+    /// A wrapper action has no entry in the wrapper binding table.
+    NoWrapperBinding {
+        /// The registry action.
+        action: &'static str,
+    },
+    /// The tracks of a group do not end together, so it has no period.
+    InconsistentPeriod {
+        /// The animation group.
+        group: String,
+    },
+}
 
 impl fmt::Display for RegistryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Self::NoActorChain => f.write_str("OSAKA model lacks osakaRoot/koshi"),
+            Self::Clip { name, source } => write!(f, "{name}: {source}"),
+            Self::Unresolved { action, group } => write!(f, "{action}: group {group} does not resolve"),
+            Self::NoWrapperBinding { action } => write!(f, "{action}: no wrapper binding"),
+            Self::InconsistentPeriod { group } => write!(f, "group {group} has no consistent period"),
+        }
     }
 }
 
-impl std::error::Error for RegistryError {}
+impl std::error::Error for RegistryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Clip { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
 
 /// Pose-free registry objects (no HGA group, no `+18` origin): `wait`, `fadeColor`, callbacks.
 fn pose_free_object<'a>(kind: Kind) -> Option<Box<dyn Action + 'a>> {
@@ -105,9 +146,7 @@ pub fn build<'a>(
     model: &'a openosaka_content::ModelAsset,
     props: &[&'a openosaka_content::ModelAsset],
 ) -> Result<Registry<'a>, RegistryError> {
-    let mut pose = ChainPose::rest(model)
-        .ok_or_else(|| RegistryError("OSAKA model lacks osakaRoot/koshi".into()))?
-        .with_props(props);
+    let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props);
     let mut objects: Vec<(&'static str, Box<dyn Action + 'a>)> = Vec::with_capacity(ENTRIES.len());
     let mut origins = Vec::with_capacity(ENTRIES.len());
     for entry in &ENTRIES {
@@ -115,9 +154,11 @@ pub fn build<'a>(
             objects.push((entry.action, object));
             continue;
         }
-        let clip = store.load_anim(entry.group).map_err(|error| RegistryError(format!("{}: {error}", entry.action)))?;
+        let clip = store
+            .load_anim(entry.group)
+            .map_err(|source| RegistryError::Clip { name: entry.action.to_owned(), source })?;
         let tracks = GroupTracks::new(&clip, &pose)
-            .ok_or_else(|| RegistryError(format!("{}: group {} does not resolve", entry.action, entry.group)))?;
+            .ok_or(RegistryError::Unresolved { action: entry.action, group: entry.group })?;
         let stored = pose.construct(&tracks);
         origins.push(ActionOrigin { action_name: entry.action, stored_origin: transform_position([0.0; 3], &stored) });
         let object: Box<dyn Action + 'a> = match entry.kind {
@@ -128,7 +169,7 @@ pub fn build<'a>(
                 let binding = WRAPPERS
                     .iter()
                     .find(|binding| binding.action == entry.action)
-                    .ok_or_else(|| RegistryError(format!("{}: no wrapper binding", entry.action)))?;
+                    .ok_or(RegistryError::NoWrapperBinding { action: entry.action })?;
                 let bind = (pose.index_of(binding.parent), pose.index_of(binding.child));
                 Box::new(WrapperAction::new(clip, bind, binding.at_set))
             }

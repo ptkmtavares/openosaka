@@ -27,7 +27,7 @@ pub(super) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), Val
         NativeSaveError::UnsupportedVersion(version) => ValidationError::UnsupportedVersion(version),
         NativeSaveError::Invalid(error) => ValidationError::Invalid(error.to_string()),
     })?;
-    validate_native(&save.items).map_err(ValidationError::Invalid)?;
+    validate_native(&save.items).map_err(|error| ValidationError::Invalid(error.to_string()))?;
     setup.validate_committed_camera(save.camera_words).map_err(|error| ValidationError::Invalid(error.to_string()))
 }
 

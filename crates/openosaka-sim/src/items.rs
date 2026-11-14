@@ -254,41 +254,83 @@ pub fn from_save(items: &[SavedItem<'_>]) -> Items<'static> {
     Items { candidates, worn, scene_gates, unknown_saved }
 }
 
+/// Why a saved item list is not a valid native one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ItemsError {
+    /// An item key is not an ANSI byte string.
+    NotAnsi,
+    /// An item key is empty, longer than 255 bytes or not printable ASCII.
+    InvalidKey {
+        /// The key, lossily decoded.
+        key: String,
+    },
+    /// A receiver appears twice.
+    Duplicate {
+        /// The receiver key.
+        key: String,
+    },
+    /// A receiver has a status its class cannot hold.
+    UnsupportedStatus {
+        /// The receiver key.
+        key: String,
+        /// The status word found.
+        status: u32,
+    },
+    /// A current receiver is absent.
+    Missing {
+        /// The receiver key.
+        key: &'static str,
+    },
+}
+
+impl std::fmt::Display for ItemsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotAnsi => f.write_str("native item key is not ANSI"),
+            Self::InvalidKey { key } => write!(f, "invalid native item key {key:?}"),
+            Self::Duplicate { key } => write!(f, "duplicate receiver {key}"),
+            Self::UnsupportedStatus { key, status } => write!(f, "receiver {key} has unsupported status {status}"),
+            Self::Missing { key } => write!(f, "receiver {key} is missing"),
+        }
+    }
+}
+
+impl std::error::Error for ItemsError {}
+
 /// Native v1 game validation: every current receiver exactly once (exact ANSI key bytes, no
 /// C-string truncation) with a status its class can hold (`004e550c` receivers 0/1/2, the other
 /// classes 0/1), plus optional preserved mod items (distinct printable-ASCII keys with status 0..=2).
-pub fn validate_native(items: &[SavedItem<'_>]) -> Result<(), String> {
+pub fn validate_native(items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
     let mut seen = [false; RECEIVERS.len()];
     let mut unknown_seen: Vec<&[u8]> = Vec::new();
     for item in items {
-        let ItemKey::Ansi(name) = item.key else { return Err("native item key is not ANSI".into()) };
+        let ItemKey::Ansi(name) = item.key else { return Err(ItemsError::NotAnsi) };
         if name.is_empty() || name.len() > 255 || !name.iter().all(|b| (0x20..0x7f).contains(b)) {
-            return Err(format!("invalid native item key {:?}", String::from_utf8_lossy(name)));
+            return Err(ItemsError::InvalidKey { key: String::from_utf8_lossy(name).into_owned() });
         }
         if let Some(index) = RECEIVERS.iter().position(|&(key, _, _)| key.as_bytes() == name) {
-            if std::mem::replace(&mut seen[index], true) {
-                return Err(format!("duplicate receiver {}", RECEIVERS[index].0));
-            }
             let (key, class, _) = RECEIVERS[index];
+            if std::mem::replace(&mut seen[index], true) {
+                return Err(ItemsError::Duplicate { key: key.to_owned() });
+            }
             if item.status > if class == Class::E550c { 2 } else { 1 } {
-                return Err(format!("receiver {key} has unsupported status {}", item.status));
+                return Err(ItemsError::UnsupportedStatus { key: key.to_owned(), status: item.status });
             }
         } else {
             if unknown_seen.contains(&name) {
-                return Err(format!("duplicate receiver {}", String::from_utf8_lossy(name)));
+                return Err(ItemsError::Duplicate { key: String::from_utf8_lossy(name).into_owned() });
             }
             if item.status > 2 {
-                return Err(format!(
-                    "receiver {} has unsupported status {}",
-                    String::from_utf8_lossy(name),
-                    item.status
-                ));
+                return Err(ItemsError::UnsupportedStatus {
+                    key: String::from_utf8_lossy(name).into_owned(),
+                    status: item.status,
+                });
             }
             unknown_seen.push(name);
         }
     }
     match RECEIVERS.iter().zip(seen).find(|(_, seen)| !seen) {
-        Some(((key, _, _), _)) => Err(format!("receiver {key} is missing")),
+        Some(((key, _, _), _)) => Err(ItemsError::Missing { key }),
         None => Ok(()),
     }
 }
