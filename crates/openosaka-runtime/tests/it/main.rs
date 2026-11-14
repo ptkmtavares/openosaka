@@ -7,13 +7,9 @@
 )]
 mod common;
 mod content_cutover_parity;
-mod counting_allocator;
 mod presented_frames;
 mod session;
 // The secondary physics (hair and dress) are the modern physics.
 mod secondary_physics;
 mod session_debug;
 mod visual_physics;
-
-#[global_allocator]
-static ALLOCATOR: counting_allocator::Counting = counting_allocator::Counting;

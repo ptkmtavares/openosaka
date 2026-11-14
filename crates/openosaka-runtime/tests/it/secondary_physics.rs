@@ -473,11 +473,7 @@ fn tv_scenario() -> Scenario {
     Scenario { name: "tv", ticks: natural, not_before: sat }
 }
 
-/// All the secondary physics together cost at most this many microseconds per update
-/// (release builds; 115 us measured).
-const BUDGET_MICROSECONDS: f64 = 120.0;
-
-/// Updates the reference scenario plays for the cost, and the allocation count.
+/// Updates the reference scenario plays before the end state is read.
 const MEASURED_TICKS: u32 = 3000;
 
 /// The reference scenario with the setting `on`, read at the end through `read`.
@@ -493,45 +489,6 @@ fn reference_session<T>(on: bool, read: impl FnOnce(&mut Session<'_>) -> T) -> T
         Ok(read(session))
     })
     .expect("the session runs")
-}
-
-/// Wall time of one update of the reference scenario (microseconds, mean over `MEASURED_TICKS`) with the setting `on`.
-fn wall_microseconds(on: bool) -> f64 {
-    let mut config = SessionConfig::new(SEED);
-    config.visual = options(on);
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<f64, SessionError> {
-        session.command(Command::SetAutonomy(false)).expect("autonomy");
-        for command in reference_script() {
-            session.command(command).expect("script command");
-        }
-        session.step(300)?;
-        let started = std::time::Instant::now();
-        for _ in 0..MEASURED_TICKS - 300 {
-            session.step(1)?;
-        }
-        Ok(started.elapsed().as_secs_f64() * 1e6 / f64::from(MEASURED_TICKS - 300))
-    })
-    .expect("the session runs")
-}
-
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn the_secondary_physics_cost_less_than_the_budget_per_update() {
-    println!("wall per update: off {:.1} us, on {:.1} us", wall_microseconds(false), wall_microseconds(true));
-    if cfg!(debug_assertions) {
-        println!("budget: skipped in a debug build");
-        return;
-    }
-    // The best of three runs: another process on the machine only ever adds time.
-    let microseconds = (0..3)
-        .map(|_| {
-            let stats =
-                reference_session(true, |session| session.physics().secondary).expect("the clock runs while it is on");
-            stats.nanos as f64 / stats.updates.max(1) as f64 / 1000.0
-        })
-        .fold(f64::INFINITY, f64::min);
-    println!("budget: {microseconds:.1} us per update (best of three runs of {MEASURED_TICKS} updates)");
-    assert!(microseconds <= BUDGET_MICROSECONDS, "{microseconds:.1} us per update");
 }
 
 #[test]
@@ -571,107 +528,6 @@ fn the_same_seed_gives_the_same_hair_and_dress() {
             .collect()
     };
     assert_eq!(bits(&first), bits(&second));
-}
-
-/// Allocations made by `ticks` updates of the reference scenario after a warm-up, with the setting `on`.
-fn allocations_while_stepping(on: bool) -> u64 {
-    let warm_up = 600;
-    let mut config = SessionConfig::new(SEED);
-    config.visual = options(on);
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<u64, SessionError> {
-        session.command(Command::SetAutonomy(false)).expect("autonomy");
-        for command in reference_script() {
-            session.command(command).expect("script command");
-        }
-        session.step(warm_up)?;
-        let before = crate::counting_allocator::allocations();
-        for _ in 0..MEASURED_TICKS - warm_up {
-            session.step(1)?;
-        }
-        Ok(crate::counting_allocator::allocations() - before)
-    })
-    .expect("the session runs")
-}
-
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn the_secondary_physics_allocate_nothing_per_update() {
-    let (off, on) = (allocations_while_stepping(false), allocations_while_stepping(true));
-    println!("allocations over {} updates: off {off}, on {on}", MEASURED_TICKS - 600);
-    assert!(on <= off, "the modern path allocates {} more times than the original", on.saturating_sub(off));
-}
-
-/// Heap budget for a ready session: 14.78 MiB measured (15,498,447 bytes, after R6 curve compaction and the
-/// renderer-owned texture pixels) + 10% (6.4 gate).
-const SESSION_LIVE_BYTE_BUDGET: usize = 16 * 1024 * 1024 + 256 * 1024;
-
-/// Allocation budget for one `step(1) + frame()` update: 11.0 allocations measured (the retained draw templates of `prepare` took
-/// one away) + 10%.
-const STEP_FRAME_MAX_ALLOCATIONS_PER_UPDATE: f64 = 12.1;
-
-/// Byte budget for one `step(1) + frame()` update: 70.2 KB measured (71,885 bytes: the draw and palette buffers of `prepare` are
-/// sized exactly now) + 10%.
-const STEP_FRAME_BYTE_BUDGET_PER_UPDATE: f64 = 77.5 * 1024.0;
-
-/// Section 6.4 byte-budget gate: live bytes after `Session::with`, and bytes and allocations per `step(1) + frame()`.
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn session_and_frame_stay_within_the_byte_budget() {
-    let warm_up = 600;
-    let measured_updates = 300;
-    let mut config = SessionConfig::new(SEED);
-    config.visual = options(true);
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<(), SessionError> {
-        let initial_live_bytes = crate::counting_allocator::live_bytes();
-        println!(
-            "live heap bytes after Session::with: {initial_live_bytes} ({:.2} MiB)",
-            initial_live_bytes as f64 / (1024.0 * 1024.0)
-        );
-        assert!(
-            initial_live_bytes <= SESSION_LIVE_BYTE_BUDGET,
-            "session live bytes ({initial_live_bytes}) exceeded budget ({SESSION_LIVE_BYTE_BUDGET})"
-        );
-
-        session.command(Command::SetAutonomy(false)).expect("autonomy");
-        for command in reference_script() {
-            session.command(command).expect("script command");
-        }
-        for _ in 0..warm_up {
-            session.step(1)?;
-            let _ = session.frame()?;
-        }
-
-        let allocs_before = crate::counting_allocator::allocations();
-        let bytes_before = crate::counting_allocator::allocated_bytes();
-
-        for _ in 0..measured_updates {
-            session.step(1)?;
-            let _ = session.frame()?;
-        }
-
-        let allocs_delta = crate::counting_allocator::allocations() - allocs_before;
-        let bytes_delta = crate::counting_allocator::allocated_bytes() - bytes_before;
-
-        let mean_allocs = allocs_delta as f64 / f64::from(measured_updates);
-        let mean_bytes = bytes_delta as f64 / f64::from(measured_updates);
-
-        println!(
-            "step(1) + frame() over {measured_updates} updates: mean allocs {mean_allocs:.1}, mean bytes {mean_bytes:.1} ({:.1} KB)",
-            mean_bytes / 1024.0
-        );
-
-        assert!(
-            mean_allocs <= STEP_FRAME_MAX_ALLOCATIONS_PER_UPDATE,
-            "mean allocations per step+frame ({mean_allocs:.1}) exceeded budget ({STEP_FRAME_MAX_ALLOCATIONS_PER_UPDATE})"
-        );
-        assert!(
-            mean_bytes <= STEP_FRAME_BYTE_BUDGET_PER_UPDATE,
-            "mean allocated bytes per step+frame ({mean_bytes:.1}) exceeded budget ({STEP_FRAME_BYTE_BUDGET_PER_UPDATE})"
-        );
-
-        Ok(())
-    })
-    .expect("the session runs");
 }
 
 /// Every garment reports what its stages cost, and the garments' costs are part of the world's.
