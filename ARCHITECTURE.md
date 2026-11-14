@@ -241,7 +241,7 @@ commit. The sections above describe what exists today; this one is the target th
 | `openosaka-audio`, `openosaka-render` | as today | none |
 | `openosaka-runtime` | world loop, session, persistence, journal, and the two audits (`audit`) | the stdout output left it (the world writes its console lines to the frontend's `Console`); the large modules are split by concern |
 | `openosaka-app` | CLI, window frontend, `import`/`mod`/`debug`/`report` commands; `debug audit` and `debug reference` drive the audits and the replay of the libraries | none |
-| `openosaka-wallpaper` | the wallpaper executable | shares the window shell with the app |
+| `openosaka-wallpaper` | the wallpaper executable | none |
 | `openosaka-tidy` | repository policy tests | none |
 | `openosaka-testkit` | the shared test helpers | none |
 
@@ -255,10 +255,10 @@ Rules of the target:
 - Cargo features only remove a heavy or platform dependency or a frontend (`window`, `audio`, `import`, `mods`, `debug`,
   `wallpaper`); `modern-*`, `audit`, `reference` and `report` are gone (always-compiled code or runtime configuration).
 - No source file is over 1000 lines.
-
-Open points, decided in the plan of the named phase:
-
-- whether the shared winit shell is a new crate (`window-shell`).
+- The window shell stays per frontend. The app's window and the Windows wallpaper repeat about 30 lines of winit
+  scaffolding (event loop, window attributes, handle extraction); a crate for them would cost more than it saves.
+  What the wallpaper frontends do share lives where it belongs: the GPU pool in `openosaka-render` (`GpuPool`) and
+  the pacer in `openosaka-wallpaper` (`common::Pacer`).
 
 ## Decision rationale
 
