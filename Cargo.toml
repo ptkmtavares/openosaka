@@ -54,7 +54,7 @@ zstd = "0.13"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # PNG decoder (mod texture inputs in openosaka-import) and encoder (the MCP frame capture and the bug-mark screenshots in openosaka-app); no other formats.
 image = { version = "0.25", default-features = false, features = ["png"] }
-x11rb = { version = "0.13", default-features = false, features = ["shape"] }
+x11rb = { version = "0.14", default-features = false, features = ["shape"] }
 # openosaka-app `mcp` feature: the MCP debug server over stdio. tokio is only the runtime rmcp needs (one current-thread
 # runtime); the game itself stays synchronous. schemars derives the tool parameter schemas.
 rmcp = { version = "=3.10.0", default-features = false, features = ["server", "transport-io", "macros"] }
