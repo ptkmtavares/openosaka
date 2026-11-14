@@ -139,7 +139,6 @@ const LARGE: &[(&str, usize)] = &[
     ("crates/openosaka-import/src/modpack/model_in.rs", 1762),
     ("crates/openosaka-import/tests/it/mod_anim.rs", 1160),
     ("crates/openosaka-import/tests/it/mod_models.rs", 1465),
-    ("crates/openosaka-runtime/src/persistence.rs", 1047),
     ("crates/openosaka-runtime/src/world/dress_audit.rs", 2866),
     ("crates/openosaka-runtime/src/world/session.rs", 1028),
     ("crates/openosaka-runtime/src/world/tests.rs", 1828),
