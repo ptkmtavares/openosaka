@@ -27,7 +27,6 @@ const INTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-config", &[]),
     ("openosaka-content", &[]),
     ("openosaka-core", &[]),
-    ("openosaka-formats", &[]),
     ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-sim"]),
     ("openosaka-render", &["openosaka-config", "openosaka-content", "openosaka-core", "openosaka-scene"]),
     (
@@ -76,7 +75,6 @@ const EXTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-config", &["clap", "toml"]),
     ("openosaka-content", &["basisu", "blake3", "ktx2", "ogg", "opus", "serde", "serde_json", "toml", "zstd"]),
     ("openosaka-core", &[]),
-    ("openosaka-formats", &[]),
     (
         "openosaka-import",
         &[
@@ -111,7 +109,6 @@ const FEATURES: &[(&str, &[&str])] = &[
     ("openosaka-config", &[]),
     ("openosaka-content", &[]),
     ("openosaka-core", &[]),
-    ("openosaka-formats", &[]),
     ("openosaka-import", &["default", "mods"]),
     ("openosaka-render", &[]),
     ("openosaka-runtime", &["audio", "default"]),

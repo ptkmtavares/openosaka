@@ -1923,10 +1923,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "openosaka-formats"
-version = "0.1.0"
-
-[[package]]
 name = "openosaka-import"
 version = "0.1.0"
 dependencies = [
