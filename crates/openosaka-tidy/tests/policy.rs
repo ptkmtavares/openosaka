@@ -151,7 +151,6 @@ const LARGE: &[(&str, usize)] = &[
     ("crates/openosaka-scene/src/scene/colliders.rs", 1490),
     ("crates/openosaka-scene/src/scene/reference/replay.rs", 1153),
     ("crates/openosaka-scene/src/scene/tv_overlay.rs", 1366),
-    ("crates/openosaka-scene/src/secondary.rs", 2098),
     ("crates/openosaka-sim/tests/it/action.rs", 1239),
 ];
 

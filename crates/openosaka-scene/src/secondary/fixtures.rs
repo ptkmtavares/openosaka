@@ -1,0 +1,107 @@
+//! Source-shaped rows, materials and parents the tests of the secondary motion build their garments from.
+use openosaka_content::{ClothDef, GeometryDef, MaterialDef, PrimitiveMode, ShaderKind};
+use openosaka_core::math::{self, Mat4, Vec3};
+
+use super::hair::Hair;
+use super::helpers::{ColliderParents, helper_local};
+
+pub(super) fn hair_fixture() -> Hair {
+    let initial = core::array::from_fn(|index| [index as f32, 0.0, 0.0]);
+    let rest = [[0.0, 1.0, 0.0]; 16];
+    Hair::new(initial, rest).unwrap()
+}
+
+pub(super) fn vertex(position: Vec3, weights: [f32; 3], bones: [u32; 3]) -> [f32; 15] {
+    [
+        position[0],
+        position[1],
+        position[2],
+        0.0,
+        1.0,
+        0.0,
+        weights[0],
+        weights[1],
+        weights[2],
+        bones[0] as f32 * 3.0,
+        bones[1] as f32 * 3.0,
+        bones[2] as f32 * 3.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+}
+
+pub(super) fn vertex_bytes(rows: &[[f32; 15]]) -> Vec<u8> {
+    rows.iter().flat_map(|row| row.iter().flat_map(|value| value.to_le_bytes())).collect()
+}
+
+/// A cloth material whose groups come from source descriptor words: per vertex, its link targets ended by
+/// `0xffffffff`.
+pub(super) fn material(material_type: u32, descriptor: &[u8]) -> MaterialDef {
+    let mut groups = vec![Vec::new()];
+    for word in descriptor.as_chunks::<4>().0.iter().map(|&bytes| u32::from_le_bytes(bytes)) {
+        if word == u32::MAX {
+            groups.push(Vec::new());
+        } else {
+            groups.last_mut().unwrap().push(word);
+        }
+    }
+    groups.pop();
+    MaterialDef {
+        name: "cloth".into(),
+        shader: ShaderKind::Dynamic,
+        source_type: material_type,
+        resource: "clothPink".into(),
+        source_resource: "clothPink".into(),
+        rgba: [1.0; 4],
+        extra: Some([0.0; 4]),
+        bone_names: vec!["DynamicsBone".into(), "koshi".into()],
+        cloth: Some(ClothDef { kind: material_type, groups, dynamics_bone: "DynamicsBone".into() }),
+        texture_name: None,
+    }
+}
+
+pub(super) fn geometry(bytes: &[u8], stride: u32) -> GeometryDef {
+    GeometryDef {
+        name: "clothShape".into(),
+        vertex_count: bytes.len() as u32 / stride,
+        vertex_bytes: bytes.to_vec(),
+        index_bytes: Vec::new(),
+        index_count: 0,
+        mode: PrimitiveMode::TriangleStrip,
+        stride,
+        mask: 0,
+    }
+}
+
+pub(super) fn cloth_fixture(bytes: &[u8], descriptor: &[u8]) -> (GeometryDef, MaterialDef) {
+    (geometry(bytes, 60), material(7, descriptor))
+}
+
+pub(super) fn words(values: &[u32]) -> Vec<u8> {
+    values.iter().flat_map(|value| value.to_le_bytes()).collect()
+}
+
+pub(super) fn identity_with_x(x: f32) -> Mat4 {
+    let mut matrix = openosaka_core::math::identity();
+    matrix[12] = x;
+    matrix
+}
+
+pub(super) fn far_parents() -> ColliderParents {
+    let mut matrix = openosaka_core::math::identity();
+    matrix[13] = 1000.0;
+    ColliderParents { koshi: matrix, leg_l1: matrix, leg_r1: matrix }
+}
+
+// Give one source helper a controlled world -Y direction, without changing
+// its serialized local TRS or any of the other five helpers.
+pub(super) fn helper_parent(index: usize, down: Vec3) -> Mat4 {
+    let local = helper_local(index);
+    let mut world = math::identity();
+    world[4] = -down[0];
+    world[5] = -down[1];
+    world[6] = -down[2];
+    world[13] = 1000.0;
+    math::multiply(&math::inverse(&local).unwrap(), &world)
+}

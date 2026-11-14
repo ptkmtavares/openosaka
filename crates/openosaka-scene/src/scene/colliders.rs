@@ -943,7 +943,7 @@ fn volume(
 #[cfg(test)]
 impl ColliderWorld {
     /// A world of the given capsules and boxes, the shapes standing still, of an actor of the reference length `reference` (the
-    /// scale tests of `secondary.rs` build theirs here).
+    /// scale tests of `secondary/cloth/modern/tests.rs` build theirs here).
     pub(crate) fn synthetic(shapes: &[Shape], boxes: &[Bounds], reference: f32) -> Self {
         let mut previous = [NO_SHAPE; MAX_SHAPES];
         previous[..shapes.len()].copy_from_slice(shapes);

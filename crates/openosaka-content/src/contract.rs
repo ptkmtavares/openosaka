@@ -7,7 +7,7 @@ use crate::{ContentError, ModelAsset, Result};
 use std::collections::HashSet;
 
 /// The dynamic cloth source types the scene simulates and the vertex stride and influence lanes each reads: type 6 is 56-byte,
-/// two-lane vertices and type 7 is 60-byte, three-lane ones (`openosaka-scene` `secondary.rs`: `TYPE6_STRIDE`/`TYPE6_LANES`,
+/// two-lane vertices and type 7 is 60-byte, three-lane ones (`openosaka-scene` `secondary/cloth.rs`: `TYPE6_STRIDE`/`TYPE6_LANES`,
 /// `TYPE7_STRIDE`/`TYPE7_LANES`; `DynamicCloth::new` refuses any other layout).
 const CLOTH_LAYOUTS: [(u32, u32, u8); 2] = [(6, 56, 2), (7, 60, 3)];
 

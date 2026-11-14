@@ -603,7 +603,7 @@ fn cloth_descriptors_round_trip() {
             let cloth = &osaka["cloth"];
             assert_eq!(cloth["kind"], material.material_type);
             assert_eq!(cloth["dynamics_bone"], "DynamicsBone");
-            // Same walk as `secondary.rs`: u32::MAX advances the group, other words are targets of that group.
+            // Same walk as `secondary/cloth.rs`: u32::MAX advances the group, other words are targets of that group.
             let (mut groups, mut pairs): (Vec<Vec<u32>>, Vec<u32>) = (vec![Vec::new()], Vec::new());
             for word in descriptor.as_chunks::<4>().0 {
                 let value = u32::from_le_bytes(*word);

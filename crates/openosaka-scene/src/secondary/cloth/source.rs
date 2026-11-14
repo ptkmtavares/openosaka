@@ -1,12 +1,12 @@
 //! The original dress: the stage loop of the source's type-6 and type-7 cloth, frozen. It is the only stage code the
-//! `secondary_physics = off` path runs, and it never reads anything of the modern dress ([`super::modern_cloth`]).
+//! `secondary_physics = off` path runs, and it never reads anything of the modern dress ([`super::modern`]).
 use openosaka_core::math::{self, Vec3};
 
-use super::{
-    BodyEvent, ClothFrame, ClothUpdate, Collider, DynamicCloth, NORMAL_EPSILON, Stage, TYPE7_SUBSTEPS,
-    apply_pair_constraints, dot_cloth, integrate_points,
-};
+use super::{BodyEvent, ClothFrame, ClothUpdate, DynamicCloth, Stage, TYPE7_SUBSTEPS};
 use crate::SceneError;
+use crate::secondary::NORMAL_EPSILON;
+use crate::secondary::helpers::{Collider, dot_cloth};
+use crate::secondary::links::{apply_pair_constraints, integrate_points};
 
 /// Velocity damping of an integration stage of the cloth (the source's type-7 constant; the hair's is `HAIR_DAMPING`).
 const TYPE7_DAMPING: f32 = 0.0;

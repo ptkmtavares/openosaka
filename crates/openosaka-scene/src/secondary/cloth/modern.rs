@@ -1,18 +1,18 @@
 //! The modern dress of `secondary_physics`: the shared solver over the links of the garment, the skirt as one damped
 //! oscillator in the frame of the body (swing), the silhouette tether, the skin hold and sleep, all against the collider
 //! world. [`DynamicCloth::update_modern`] is the stage loop the scene runs while it has a collider world; the original
-//! dress ([`super::source_cloth`]) never reads any of this.
+//! dress ([`super::source`]) never reads any of this.
 use openosaka_content::physics::{ClothProfile, Gravity, Silhouette};
 use openosaka_core::math::{self, Mat4, Vec3};
 
-use super::{
-    BodyEvent, ClothFrame, ClothPair, ClothUpdate, Collider, DEFAULT_FORCE, DynamicCloth, SEAM_REST_LENGTH,
-    SourceVertex, Stage, TYPE7_SUBSTEPS,
-};
+use super::{BodyEvent, ClothFrame, ClothUpdate, DynamicCloth, SourceVertex, Stage, TYPE7_SUBSTEPS};
 use crate::SceneError;
 use crate::scene::colliders::{
     BASE_GARMENT_REFERENCE, ColliderWorld, Contact, Garment, GarmentCost, Penetration, Points, Shape, nanos,
 };
+use crate::secondary::DEFAULT_FORCE;
+use crate::secondary::helpers::Collider;
+use crate::secondary::links::{ClothPair, SEAM_REST_LENGTH};
 use crate::secondary_solver::{Link, Motion, Solver};
 
 /// Whether the modern dress has come to rest ([`Sleep::motion`](openosaka_content::physics::Sleep::motion) of its profile).
@@ -509,3 +509,6 @@ pub(super) fn helper_shapes(colliders: &[Collider; 6]) -> [Shape; 6] {
         Shape { a, b, radius: collider.scalars[0] }
     })
 }
+
+#[cfg(test)]
+mod tests;

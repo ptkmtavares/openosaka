@@ -36,7 +36,7 @@ const ROOM_MATERIAL_TYPE: u32 = 5;
 const SKINNED_MATERIAL_TYPES: std::ops::RangeInclusive<u32> = 2..=4;
 /// Source material types that carry a dynamic (cloth) descriptor (`hgm.rs` reads it for these).
 const DYNAMIC_MATERIAL_TYPES: [u32; 2] = [6, 7];
-/// Source's fixed name of the cloth anchor bone (`secondary.rs` `DynamicCloth`).
+/// Source's fixed name of the cloth anchor bone (`secondary/cloth.rs` `DynamicCloth` in `openosaka-scene`).
 const DYNAMICS_BONE: &str = "DynamicsBone";
 
 pub(crate) fn num(context: &str, value: f32) -> Result<Value> {
@@ -154,7 +154,7 @@ fn geometry_accessors(
     Ok(GeometryAccessors { position, normal, uv, color, indices })
 }
 
-/// `cloth` extras of a type-6/7 material: `secondary.rs` rule. Every `u32::MAX` closes a group; the other words are the
+/// `cloth` extras of a type-6/7 material: `secondary/cloth.rs` rule. Every `u32::MAX` closes a group; the other words are the
 /// target vertices of the group's source vertex. `groups[g]` lists the targets of vertex `g` in descriptor order (one
 /// entry per vertex, empty groups kept).
 fn cloth(context: &str, material: &Material<'_>, vertex_count: Option<usize>) -> Result<Value> {

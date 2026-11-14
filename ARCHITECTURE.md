@@ -126,12 +126,12 @@ and dress solver, position-based Verlet with Gauss-Seidel links, drag and a pull
 `SecondaryStats`, `Penetration`), `scene/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin
 lists, found from the world and projected against it), `scene/colliders/witness.rs` (`BodyWitness`: a collider world of its
 own kept for observers, with `secondary_physics` on or off), `scene/body_skin.rs` (`BodySkin`: the skinned body mesh the dress
-is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/modern_cloth.rs` (the modern dress:
+is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/cloth/modern.rs` (the modern dress:
 `DynamicCloth::update_modern`, its `ModernCloth` state; the shared skeleton is `DynamicCloth::update_with`),
 `AutonomousScene::{set_secondary_physics, secondary_stats, hair_guides_head_local, hair_roots_head_local, body_skin,
 hair_penetration, cloth_penetrations, body_witness, observe_body}`, and `blend.rs`, `scene/blend_plan.rs` (`BlendPlan`),
-`PreparedCloth::blend_into`. With the keys off the `secondary.rs` base solvers and `secondary/source_cloth.rs` (the original
-hair and dress) run alone, and the presented pose and lighting are the authoritative ones, bit for bit.
+`PreparedCloth::blend_into` (`secondary/prepared.rs`). With the keys off the original hair (`secondary/hair.rs`) and dress
+(`secondary/cloth.rs`, `secondary/cloth/source.rs`) run alone, and the presented pose and lighting are the authoritative ones, bit for bit.
 
 The transition and dress audits (`openosaka_runtime::audit`) are always compiled into `openosaka-runtime`; `openosaka debug
 audit` is the only thing that calls them.
