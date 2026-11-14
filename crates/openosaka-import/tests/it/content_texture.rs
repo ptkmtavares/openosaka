@@ -1,10 +1,11 @@
-use crate::common::{base_content, pristine};
+use crate::common::base_content;
 use openosaka_content::ContentStore;
 use openosaka_formats::parse_clipper;
 use openosaka_formats::pe_resource::{cursor, startup_bitmap};
 use openosaka_formats::tga::{TexturePixels, decode_tga};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
+use openosaka_testkit::original;
 
 struct SourceTex {
     name: &'static str,
@@ -15,7 +16,7 @@ struct SourceTex {
 fn corpus() -> Vec<SourceTex> {
     let mut out = Vec::new();
     for pack in PACKS.iter().filter(|p| p.file.starts_with("model/texture")) {
-        let sources = SourcePacks::load(&pristine(), &[pack.file]).expect("load texture pack");
+        let sources = SourcePacks::load(&original(), &[pack.file]).expect("load texture pack");
         for entry in pack.entries {
             let tga = sources.member(pack.file, entry.name).expect("member");
             out.push(SourceTex {
@@ -98,7 +99,7 @@ fn decodes_all_252_textures_with_valid_mip_chains() {
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn ui_splash_cursors_and_clip_masks_match_original_bit_for_bit() {
     let store = ContentStore::open(base_content()).expect("open base content");
-    let orig_dir = pristine();
+    let orig_dir = original();
     let exe = std::fs::read(orig_dir.join("tsu_han.exe")).expect("read tsu_han.exe");
     let clipper_pack = std::fs::read(orig_dir.join("clipper/clipper00.bin")).expect("read clipper00.bin");
 

@@ -13,42 +13,17 @@ use std::{
     process::Command,
 };
 
-/// Root of a local fixture tree (tier 2): the directory named by `var`.
-fn fixture_root(var: &str) -> PathBuf {
-    let dir = std::env::var_os(var)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("{var} is not set: point it at the local fixture directory"));
-    assert!(dir.is_dir(), "{var}={} is not a directory", dir.display());
-    dir
-}
-
-/// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
-fn content() -> PathBuf {
-    let dir = std::env::var_os("OPENOSAKA_CONTENT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
-    assert!(
-        dir.join("base/content.toml").is_file(),
-        "OPENOSAKA_CONTENT={} holds no imported base content",
-        dir.display()
-    );
-    dir
-}
-
-/// Disposable per-test area under cargo's `CARGO_TARGET_TMPDIR` (inside the caller-owned target dir), unique per
-/// call, removed on drop. Its `home`, `config` and `state` directories replace the user's environment so no
-/// default config or user profile is ever read.
-struct Scratch(PathBuf);
+/// A testkit scratch directory (exclusive: every test here spawns the binary, and `seed_profile` locks a profile in
+/// this process). Its `home`, `config` and `state` directories replace the user's environment so no default config
+/// or user profile is ever read.
+struct Scratch(openosaka_testkit::Scratch);
 
 impl Scratch {
     /// `resolution` is the run's `WindowConfig` setting (the qualified runs' `tsu_han.cfg` value).
     fn new(name: &str, resolution: Option<&str>) -> Self {
-        static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let unique =
-            format!("{name}-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ending-click").join(unique);
-        std::fs::create_dir_all(path.join("home")).unwrap();
-        let config = path.join("config/openosaka");
+        let scratch = openosaka_testkit::Scratch::exclusive(&format!("ending-click-{name}"));
+        std::fs::create_dir_all(scratch.join("home")).unwrap();
+        let config = scratch.join("config/openosaka");
         std::fs::create_dir_all(&config).unwrap();
         let resolution = resolution.map_or(String::new(), |value| format!("resolution = \"{value}\"\n"));
         std::fs::write(
@@ -58,19 +33,13 @@ impl Scratch {
             ),
         )
         .unwrap();
-        Self(path.canonicalize().unwrap())
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(scratch)
     }
 }
 
 /// `openosaka play --content <fixture>` with the isolated environment; callers add the run arguments.
 fn simulate(scratch: &Scratch) -> Command {
-    simulate_in(scratch, &content())
+    simulate_in(scratch, &openosaka_testkit::content())
 }
 
 /// [`simulate`] with an explicit content directory, for runs that never reach the content.
@@ -142,7 +111,7 @@ fn camera_words<'a>(text: &'a str, label: &str) -> &'a str {
 
 /// The qualified controlled-ending run's legacy save (`WindowConfig` 0 in its `tsu_han.cfg`).
 fn ending_dat() -> PathBuf {
-    fixture_root("OPENOSAKA_RUNTIME").join("ending-native-20261010-01/assets/tsu_han.dat")
+    openosaka_testkit::runtime().join("ending-native-20261010-01/assets/tsu_han.dat")
 }
 
 /// The native image `openosaka import` installs for a legacy `tsu_han.dat`.

@@ -12,6 +12,7 @@ openosaka-core.workspace = true
 [dev-dependencies]
 openosaka-scene.workspace = true
 serde_json.workspace = true
+openosaka-testkit.workspace = true
 
 [lints]
 workspace = true

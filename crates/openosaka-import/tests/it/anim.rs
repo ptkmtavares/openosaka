@@ -7,9 +7,8 @@ use openosaka_formats::hgm::parse_hgm_with_texture_imports;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::source::{SourcePacks, cached_curve, hga_group_period as group_period};
 use openosaka_import::{ImportError, group_to_glb};
+use openosaka_testkit::original;
 use serde_json::Value;
-
-use crate::common::pristine;
 
 /// Every member of the animation packs (the `animation*.bin` packs hold the item, shop, TV, screensaver and ENDROLL
 /// clips: `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`, `ENDROLL`, ...).
@@ -19,7 +18,7 @@ static SOURCE: LazyLock<SourcePacks> = LazyLock::new(|| {
         .filter(|p| p.file.starts_with("animation/") || p.file.starts_with("model/model"))
         .map(|p| p.file)
         .collect();
-    SourcePacks::load(&pristine(), &files).expect("load packs")
+    SourcePacks::load(&original(), &files).expect("load packs")
 });
 
 static CLIPS: LazyLock<Vec<(String, Hga<'static>)>> = LazyLock::new(|| {

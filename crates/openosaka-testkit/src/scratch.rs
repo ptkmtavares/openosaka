@@ -1,11 +1,10 @@
-//! Test-only disposable directories (never a user profile), plus the process-wide
-//! gate that keeps child-process tests from racing in-process `save.lock` users.
+//! Disposable directories (never a user profile), plus the process-wide gate that keeps child-process tests from
+//! racing in-process `save.lock` users.
 //!
-//! Why the gate: `flock` belongs to the open file description, and a `Command::spawn` child owns a copy of
-//! every descriptor of the parent until it `exec`s (CLOEXEC only acts then). A store dropped in one test
-//! thread while another thread is mid-spawn therefore stays locked, and the reopen fails with `Busy`.
-//! Scratch holders take the gate shared; tests that spawn children take it exclusive.
-#![expect(clippy::unwrap_used, reason = "test support: a scratch directory that cannot be created fails the test")]
+//! Why the gate: `flock` belongs to the open file description, and a `Command::spawn` child owns a copy of every
+//! descriptor of the parent until it `exec`s (CLOEXEC only acts then). A store dropped in one test thread while
+//! another thread is mid-spawn therefore stays locked, and the reopen fails with `Busy`. Scratch holders take the gate
+//! shared; tests that spawn children take it exclusive.
 use std::{
     fs,
     ops::Deref,
@@ -25,9 +24,9 @@ enum Gate {
     Exclusive(RwLockWriteGuard<'static, ()>),
 }
 
-/// A unique empty directory, removed on drop (before the gate is released). `OPENOSAKA_TEST_SCRATCH` moves the
-/// base; the default is `openosaka-test-scratch` in the temp dir. A test takes at most one: a second
-/// shared acquisition can deadlock behind a queued exclusive one.
+/// A unique empty directory, removed on drop (before the gate is released). `OPENOSAKA_TEST_SCRATCH` moves the base;
+/// the default is `openosaka-test-scratch` in the temp dir. A test takes at most one: a second shared acquisition can
+/// deadlock behind a queued exclusive one.
 pub struct Scratch {
     path: PathBuf,
     _gate: Gate,
@@ -44,7 +43,7 @@ impl Scratch {
         Self::at(name, Gate::Exclusive(GATE.write().unwrap_or_else(PoisonError::into_inner)))
     }
 
-    /// Creates the directory under `base`, holding `gate` until the scratch is dropped.
+    /// Creates the directory under the base, holding `gate` until the scratch is dropped.
     fn at(name: &str, gate: Gate) -> Self {
         let base = std::env::var_os("OPENOSAKA_TEST_SCRATCH")
             .map(PathBuf::from)
@@ -66,6 +65,11 @@ impl Deref for Scratch {
         &self.path
     }
 }
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -76,16 +80,35 @@ impl Drop for Scratch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        fs::OpenOptions,
-        process::{Command, Stdio},
-        thread,
-    };
+
+    #[test]
+    fn a_scratch_is_empty_unique_and_removed_on_drop() {
+        let (first, second) = (Scratch::new("unique"), Scratch::new("unique"));
+        assert_ne!(*first, *second);
+        assert_eq!(fs::read_dir(&first).unwrap().count(), 0);
+        let path = first.to_path_buf();
+        fs::write(path.join("file"), "x").unwrap();
+        drop(first);
+        assert!(!path.exists());
+        assert!(second.is_dir());
+    }
+
+    #[test]
+    fn the_profile_directory_is_inside_the_scratch_and_not_created() {
+        let scratch = Scratch::new("profile");
+        assert_eq!(scratch.dir(), scratch.join("profile"));
+        assert!(!scratch.dir().exists());
+    }
 
     /// Reopening a flock'd file right after dropping it must never see `WouldBlock` from a concurrent
     /// spawn's pre-exec descriptor copy: spawners hold the gate exclusively, so no scratch holder is alive.
     #[test]
     fn child_spawns_cannot_hold_a_dropped_lock() {
+        use std::{
+            fs::OpenOptions,
+            process::{Command, Stdio},
+            thread,
+        };
         let spawners: Vec<_> = (0..4)
             .map(|_| {
                 thread::spawn(|| {

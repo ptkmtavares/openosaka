@@ -1,8 +1,8 @@
-use crate::common::pristine;
 use openosaka_formats::tga::{TexturePixels, decode_tga};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::{encode_lossless_r8, encode_lossless_rgba, encode_texture};
+use openosaka_testkit::original;
 
 struct Tex {
     name: String,
@@ -14,7 +14,7 @@ struct Tex {
 fn corpus() -> Vec<Tex> {
     let mut out = Vec::new();
     for pack in PACKS.iter().filter(|p| p.file.starts_with("model/texture")) {
-        let sources = SourcePacks::load(&pristine(), &[pack.file]).expect("load texture pack");
+        let sources = SourcePacks::load(&original(), &[pack.file]).expect("load texture pack");
         for entry in pack.entries {
             let tga = sources.member(pack.file, entry.name).expect("member");
             out.push(Tex {

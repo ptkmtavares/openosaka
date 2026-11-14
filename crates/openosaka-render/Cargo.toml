@@ -12,5 +12,8 @@ openosaka-core.workspace = true
 openosaka-scene.workspace = true
 wgpu.workspace = true
 
+[dev-dependencies]
+openosaka-testkit.workspace = true
+
 [lints]
 workspace = true

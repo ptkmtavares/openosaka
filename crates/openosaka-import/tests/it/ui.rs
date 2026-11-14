@@ -1,18 +1,17 @@
-use crate::common::pristine;
 use openosaka_formats::parse_clipper;
 use openosaka_formats::pe_resource::{cursor, startup_bitmap};
 use openosaka_import::{ContentWriter, import_ui};
+use openosaka_testkit::{Scratch, original};
 
 fn game_files() -> (Vec<u8>, Vec<u8>) {
-    let exe = std::fs::read(pristine().join("tsu_han.exe")).expect("exe");
-    let pack = std::fs::read(pristine().join("clipper/clipper00.bin")).expect("clipper pack");
+    let exe = std::fs::read(original().join("tsu_han.exe")).expect("exe");
+    let pack = std::fs::read(original().join("clipper/clipper00.bin")).expect("clipper pack");
     (exe, pack)
 }
 
-/// Imports into a fresh temp dir; returns (dir, cursor entries).
-fn run(tag: &str) -> (std::path::PathBuf, Vec<openosaka_import::CursorEntry>) {
-    let dir = std::env::temp_dir().join(format!("openosaka-import-ui-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+/// Imports into a fresh scratch directory; returns (dir, cursor entries).
+fn run(tag: &str) -> (Scratch, Vec<openosaka_import::CursorEntry>) {
+    let dir = Scratch::new(&format!("ui-{tag}"));
     let (exe, pack) = game_files();
     let mut writer = ContentWriter::new(&dir).expect("writer");
     let entries = import_ui(&exe, &pack, &mut writer).expect("import_ui");

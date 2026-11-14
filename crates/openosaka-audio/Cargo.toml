@@ -12,5 +12,8 @@ rodio.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal.workspace = true
 
+[dev-dependencies]
+openosaka-testkit.workspace = true
+
 [lints]
 workspace = true

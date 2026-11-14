@@ -128,40 +128,18 @@ impl Drop for Server {
     }
 }
 
-/// Disposable directory holding a settings file path that does not exist yet (the server creates it with defaults).
-struct Scratch(PathBuf);
+/// A testkit scratch directory holding a settings file path that does not exist yet (the server creates it with
+/// defaults).
+struct Scratch(openosaka_testkit::Scratch);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let unique =
-            format!("{name}-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mcp").join(unique);
-        std::fs::create_dir_all(&path).expect("create the scratch directory");
-        Self(path)
+        Self(openosaka_testkit::Scratch::new(&format!("mcp-{name}")))
     }
 
     fn settings(&self) -> PathBuf {
         self.0.join("settings.toml")
     }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn content() -> PathBuf {
-    let dir = std::env::var_os("OPENOSAKA_CONTENT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
-    assert!(
-        dir.join("base/content.toml").is_file(),
-        "OPENOSAKA_CONTENT={} holds no imported base content",
-        dir.display()
-    );
-    dir
 }
 
 #[test]
@@ -253,7 +231,7 @@ fn help_says_how_to_register_the_server() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
     let scratch = Scratch::new("round-trip");
-    let content = content();
+    let content = openosaka_testkit::content();
     let mut server = Server::start(&scratch.settings(), Some(&content));
     server.initialize();
 
@@ -321,7 +299,7 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
 #[cfg(feature = "window")]
 fn a_frame_is_captured_as_a_png_of_the_canvas() {
     let scratch = Scratch::new("capture");
-    let content = content();
+    let content = openosaka_testkit::content();
     let mut server = Server::start(&scratch.settings(), Some(&content));
     server.initialize();
     server.json("world_start", json!({ "seed": 7 }));
@@ -342,7 +320,7 @@ fn a_frame_is_captured_as_a_png_of_the_canvas() {
 #[cfg(feature = "window")]
 fn every_shop_offer_renders() {
     let scratch = Scratch::new("shop-items");
-    let content = content();
+    let content = openosaka_testkit::content();
     let mut server = Server::start(&scratch.settings(), Some(&content));
     server.initialize();
     server.json("world_start", json!({ "seed": 1 }));

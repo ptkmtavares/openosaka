@@ -159,10 +159,7 @@ mod tests {
     /// The native profile image of the ending capture's `tsu_han.dat`, generated once with
     /// `openosaka import --save "$OPENOSAKA_RUNTIME/ending-native-20261010-01/assets/tsu_han.dat" --save-dir "$OPENOSAKA_RUNTIME/native-fixtures/ending-profile"`.
     fn fixture_image() -> Vec<u8> {
-        let path = std::env::var_os("OPENOSAKA_RUNTIME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_RUNTIME is not set: point it at the local runtime directory"))
-            .join("native-fixtures/ending-profile/save.openosaka");
+        let path = openosaka_testkit::runtime().join("native-fixtures/ending-profile/save.openosaka");
         fs::read(&path).unwrap_or_else(|error| {
             panic!(
                 "{} is missing ({error}): generate it with `openosaka import --save \"$OPENOSAKA_RUNTIME/ending-native-20261010-01/assets/tsu_han.dat\" --save-dir \"$OPENOSAKA_RUNTIME/native-fixtures/ending-profile\"`",
@@ -175,7 +172,7 @@ mod tests {
         SceneSetup::source().with_camera_aspect(4.0 / 3.0)
     }
 
-    use openosaka_config::test_scratch::Scratch as Tmp;
+    use openosaka_testkit::Scratch as Tmp;
 
     fn image(words: [u32; 4], balance: u32) -> Vec<u8> {
         let state = from_save(&[]);

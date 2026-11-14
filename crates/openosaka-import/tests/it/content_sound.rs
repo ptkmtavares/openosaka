@@ -1,5 +1,6 @@
-use crate::common::{base_content, pristine};
+use crate::common::base_content;
 use openosaka_content::ContentStore;
+use openosaka_testkit::original;
 
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
@@ -8,7 +9,7 @@ fn decodes_all_25_sounds_with_exact_preskip_and_eos_trim() {
     let listed = store.list_prefix("sounds/");
     assert_eq!(listed.len(), 25);
 
-    let orig_members = openosaka_import::source::load_members(&pristine()).expect("load original sound members");
+    let orig_members = openosaka_import::source::load_members(&original()).expect("load original sound members");
     assert_eq!(orig_members.len(), 25);
     assert!(orig_members.iter().any(|m| m.name == "ED_MIX_MASTER"), "ED_MIX_MASTER must be in original sound members");
 

@@ -7,9 +7,8 @@ use openosaka_formats::hgm::{GeometryData, Hgm, NodeReference, parse_hgm_with_te
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::{ImportError, model_to_glb};
+use openosaka_testkit::original;
 use serde_json::Value;
-
-use crate::common::pristine;
 
 /// `AUTONOMOUS_MODELS` (autonomous scene + garments + item models), `MENU_MODELS`, `SHOP_MODELS`, `ENDING_MODELS`
 /// (`SMOKE` included). Copied: openosaka-import must not depend on openosaka-scene.
@@ -61,7 +60,7 @@ const CLOTH_MODELS: &[&str] =
 
 static SOURCE: LazyLock<SourcePacks> = LazyLock::new(|| {
     let files: Vec<&str> = PACKS.iter().filter(|p| p.file.starts_with("model/model")).map(|p| p.file).collect();
-    SourcePacks::load(&pristine(), &files).expect("load model packs")
+    SourcePacks::load(&original(), &files).expect("load model packs")
 });
 
 fn source() -> &'static SourcePacks {

@@ -8,7 +8,7 @@ const PROFILES: [&str; 2] = ["queue-v34", "queue-v35"];
 const HEAP_FILL: u32 = 0xBAAD_F00D;
 
 fn fixture(profile: &str) -> ReferenceInputs {
-    let dir = crate::test_content::fixture_root("OPENOSAKA_RUNTIME").join("source-fixtures").join(profile);
+    let dir = openosaka_testkit::runtime().join("source-fixtures").join(profile);
     ReferenceInputs::load(&dir).unwrap()
 }
 

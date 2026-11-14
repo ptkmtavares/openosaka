@@ -10,16 +10,15 @@ use serde_json::Value;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A disposable directory under cargo's `CARGO_TARGET_TMPDIR`, removed on drop. Its `home`, `config` and `state`
-/// directories replace the user's (`APPDATA` and `LOCALAPPDATA` on Windows), so no real settings file is read or created.
-struct Scratch(PathBuf);
+/// A testkit scratch directory whose `home`, `config` and `state` directories replace the user's (`APPDATA` and
+/// `LOCALAPPDATA` on Windows), so no real settings file is read or created.
+struct Scratch(openosaka_testkit::Scratch);
 
 impl Scratch {
     fn new(name: &str) -> Result<Self, Box<dyn Error>> {
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(path.join("home"))?;
-        Ok(Self(path))
+        let scratch = openosaka_testkit::Scratch::new(&format!("cli-{name}"));
+        std::fs::create_dir_all(scratch.join("home"))?;
+        Ok(Self(scratch))
     }
 
     fn path(&self) -> &Path {
@@ -29,12 +28,12 @@ impl Scratch {
     /// The default settings file of the isolated environment.
     fn settings(&self) -> PathBuf {
         let app = if cfg!(windows) { "OpenOsaka" } else { "openosaka" };
-        self.0.join("config").join(app).join("settings.toml")
+        self.path().join("config").join(app).join("settings.toml")
     }
 
     /// A content directory with a manifest and nothing else: enough for `doctor`'s content check.
     fn empty_content(&self) -> Result<PathBuf, Box<dyn Error>> {
-        let content = self.0.join("content");
+        let content = self.path().join("content");
         std::fs::create_dir_all(content.join("base"))?;
         std::fs::write(
             content.join("base/content.toml"),
@@ -55,12 +54,6 @@ impl Scratch {
             .env_remove("EDITOR")
             .args(args)
             .output()?)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -322,7 +315,7 @@ fn debug_run_refuses_a_bad_scenario_and_records_a_failed_call() -> TestResult {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn debug_run_plays_a_scenario_and_saves_a_frame() -> TestResult {
-    let content = std::env::var_os("OPENOSAKA_CONTENT").map(PathBuf::from).ok_or("OPENOSAKA_CONTENT is not set")?;
+    let content = openosaka_testkit::content();
     let scratch = Scratch::new("debug-run")?;
     let scenario = scratch.path().join("s.jsonl");
     std::fs::write(

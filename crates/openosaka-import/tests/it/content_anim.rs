@@ -1,16 +1,17 @@
-use crate::common::{base_content, pristine};
+use crate::common::base_content;
 use openosaka_content::ContentStore;
 use openosaka_content::anim::TargetKind;
 use openosaka_core::curve::CachedCurve;
 use openosaka_formats::hga::{Hga, parse_hga};
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::source::{SourcePacks, cached_curve};
+use openosaka_testkit::original;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
 static SOURCE: LazyLock<SourcePacks> = LazyLock::new(|| {
     let files: Vec<&str> = PACKS.iter().filter(|p| p.file.starts_with("animation/")).map(|p| p.file).collect();
-    SourcePacks::load(&pristine(), &files).expect("load animation packs")
+    SourcePacks::load(&original(), &files).expect("load animation packs")
 });
 
 static ANIM_SOURCE: LazyLock<Vec<(String, Hga<'static>)>> = LazyLock::new(|| {

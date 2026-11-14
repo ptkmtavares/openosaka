@@ -1,7 +1,7 @@
 //! Original sound packs, checked against the native audio dump.
-use crate::common::pristine;
 use openosaka_import::source::sound_catalog::{Pack, SOUND00, SOUND01};
 use openosaka_import::source::{decode_pack_bytes, load_members};
+use openosaka_testkit::original;
 
 fn sha256(data: &[u8]) -> String {
     const K: [u32; 64] = [
@@ -67,7 +67,7 @@ fn extracted_member_hashes(root: &std::path::Path, pack: &Pack<'_>) {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn all_25_members_match_verified_hashes_and_formats() {
-    let root = pristine();
+    let root = original();
     extracted_member_hashes(&root, &SOUND00);
     extracted_member_hashes(&root, &SOUND01);
 

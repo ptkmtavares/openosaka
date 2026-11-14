@@ -36,7 +36,9 @@ code or update the contract deliberately; when it breaks a pin, delete the pin.
   `#[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]`.
   A missing variable or path fails with a message naming it. Never skip silently, never fall back to a repository
   path, never hardcode `original/`, `reverse/` or another local-only tree. Only the importer's tests import content.
-- Scratch directories live under the system temp directory.
+- Scratch directories live under the system temp directory. Make them, and read the four tier-2 variables, only through
+  `openosaka-testkit` (`Scratch::new(name)`, `content()`, `original()`, `runtime()`, `reverse()`), a dev-dependency of
+  the crate; a test that spawns a child of its own binary takes `Scratch::exclusive`. Never copy these helpers.
 
 ## Fixtures
 

@@ -10,7 +10,7 @@
 //! callbacks; each later segment is seeded from its own first callback's entry snapshot (an input) and
 //! compared only against later entries (expected outputs). Inactive-state timers come from the constructor.
 
-use crate::common::fixture_root;
+use openosaka_testkit::runtime;
 
 use openosaka_scene::camera::{
     CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraInput, CameraMode, CameraSourceState,
@@ -137,7 +137,7 @@ fn parse_row(line: &str) -> Row {
 
 /// Parse a fixture; returns the constructor-time committed pair and the callback rows in order.
 fn load(name: &str) -> (([u32; 3], u32), Vec<Row>) {
-    let path = fixture_root("OPENOSAKA_RUNTIME").join(FIXTURE_DIR).join(name);
+    let path = runtime().join(FIXTURE_DIR).join(name);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("camera oracle fixture {}: {error}", path.display()));
     let mut initial = None;

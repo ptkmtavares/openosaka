@@ -1,31 +1,15 @@
 //! The sound members loaded from the imported base content.
-#![expect(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
-)]
-use std::path::{Path, PathBuf};
+#![expect(clippy::expect_used, reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies")]
+use std::path::Path;
 
 use openosaka_audio::{Audio, MusicSource, VoicePolicy, load_content_members, load_music_member};
 use openosaka_content::{BuildRecord, CUES, ContentStore, MUSIC_MEMBER, Member, SourceHash, hash_file};
-
-/// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
-fn base_content() -> PathBuf {
-    let dir = std::env::var_os("OPENOSAKA_CONTENT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
-    assert!(
-        dir.join("base/content.toml").is_file(),
-        "OPENOSAKA_CONTENT={} holds no imported base content",
-        dir.display()
-    );
-    dir
-}
+use openosaka_testkit::Scratch;
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn loads_all_cues_from_content_store_and_the_ending_track_on_demand() {
-    let store = ContentStore::open(&base_content()).expect("open content store");
+    let store = ContentStore::open(&openosaka_testkit::content()).expect("open content store");
     let mut members = load_content_members(&store).expect("load content members");
     assert_eq!(members.len(), 24, "every sound but the ending track");
     for m in &members {
@@ -92,13 +76,6 @@ fn tone_wav() -> Vec<u8> {
     out
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("test-openosaka-audio-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("scratch dir");
-    dir
-}
-
 /// Writes a fresh mod layer as `mod build` leaves it, through openosaka-content's public contract: the source folder
 /// holds `sources` (their digests go to `build.toml`), and the built layer holds one Opus file per `sounds` entry.
 fn write_mod_layer(root: &Path, id: &str, sources: &[(&str, Vec<u8>)], sounds: &[(&str, Vec<u8>)]) {
@@ -135,8 +112,8 @@ fn write_mod_layer(root: &Path, id: &str, sources: &[(&str, Vec<u8>)], sounds: &
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn bad_mod_sound_does_not_fail_all_members() {
-    let content = base_content();
-    let root = scratch("badmod");
+    let content = openosaka_testkit::content();
+    let root = Scratch::new("badmod");
     let mods = root.join("mods");
     // A new sound that stays good (a base sound, already valid Opus), a new sound that goes bad, and a replacement of a
     // base sound that goes bad.
@@ -169,7 +146,6 @@ fn bad_mod_sound_does_not_fail_all_members() {
     for cue in CUES {
         assert!(members.iter().any(|m| m.name == cue.1), "{}", cue.0);
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The ending track of a mod that fails after its build is not what plays: the background decode falls back to the
@@ -177,8 +153,8 @@ fn bad_mod_sound_does_not_fail_all_members() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_bad_mod_ending_track_falls_back_to_the_base_track() {
-    let content = base_content();
-    let root = scratch("badmusic");
+    let content = openosaka_testkit::content();
+    let root = Scratch::new("badmusic");
     write_mod_layer(
         &root,
         "music-mod",
@@ -195,12 +171,11 @@ fn a_bad_mod_ending_track_falls_back_to_the_base_track() {
         (fallback.channels, fallback.sample_rate, fallback.samples),
         (eager.channels, eager.sample_rate, eager.samples)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn bad_base_sound_is_still_an_error() {
-    let root = scratch("badbase");
+    let root = Scratch::new("badbase");
     let base = root.join("content/base");
     std::fs::create_dir_all(base.join("sounds")).expect("base dirs");
     std::fs::write(base.join("sounds/BROKEN.opus"), b"not opus").expect("broken sound");
@@ -212,5 +187,4 @@ fn bad_base_sound_is_still_an_error() {
     let store = ContentStore::open_with_mods(&root.join("content"), &root.join("mods")).expect("store");
     let error = load_content_members(&store).expect_err("a base sound that fails stays an error");
     assert!(error.to_string().contains("BROKEN") || error.to_string().contains("opus"), "{error}");
-    let _ = std::fs::remove_dir_all(&root);
 }

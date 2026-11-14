@@ -1869,6 +1869,7 @@ dependencies = [
  "openosaka-runtime",
  "openosaka-scene",
  "openosaka-sim",
+ "openosaka-testkit",
  "png",
  "rmcp",
  "schemars",
@@ -1887,6 +1888,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "openosaka-content",
+ "openosaka-testkit",
  "rodio",
 ]
 
@@ -1895,6 +1897,7 @@ name = "openosaka-config"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "openosaka-testkit",
  "toml",
 ]
 
@@ -1907,6 +1910,7 @@ dependencies = [
  "ktx2",
  "ogg",
  "openosaka-core",
+ "openosaka-testkit",
  "opus",
  "serde",
  "serde_json",
@@ -1923,6 +1927,7 @@ name = "openosaka-formats"
 version = "0.1.0"
 dependencies = [
  "openosaka-core",
+ "openosaka-testkit",
 ]
 
 [[package]]
@@ -1939,6 +1944,7 @@ dependencies = [
  "openosaka-formats",
  "openosaka-scene",
  "openosaka-sim",
+ "openosaka-testkit",
  "opus",
  "png",
  "rubato",
@@ -1957,6 +1963,7 @@ dependencies = [
  "openosaka-content",
  "openosaka-core",
  "openosaka-scene",
+ "openosaka-testkit",
  "wgpu",
 ]
 
@@ -1972,6 +1979,7 @@ dependencies = [
  "openosaka-formats",
  "openosaka-scene",
  "openosaka-sim",
+ "openosaka-testkit",
  "serde",
  "serde_json",
 ]
@@ -1982,6 +1990,7 @@ version = "0.1.0"
 dependencies = [
  "openosaka-content",
  "openosaka-core",
+ "openosaka-testkit",
 ]
 
 [[package]]
@@ -1991,8 +2000,13 @@ dependencies = [
  "openosaka-content",
  "openosaka-core",
  "openosaka-scene",
+ "openosaka-testkit",
  "serde_json",
 ]
+
+[[package]]
+name = "openosaka-testkit"
+version = "0.1.0"
 
 [[package]]
 name = "openosaka-tidy"

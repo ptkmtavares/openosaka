@@ -5,7 +5,8 @@ use openosaka_sim::walk::wrap_query;
 use serde_json::Value;
 use std::collections::HashMap;
 
-use crate::common::{osaka, runtime, store};
+use crate::common::{osaka, store};
+use openosaka_testkit::runtime;
 
 const BLEND_START: u64 = 492;
 const BLEND_END: u64 = 504;

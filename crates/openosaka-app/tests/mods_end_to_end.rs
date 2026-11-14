@@ -12,7 +12,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use openosaka_config::{Pacing, VisualOptions};
 use openosaka_content::{BuildRecord, ContentStore, SourceHash, hash_file};
@@ -29,37 +28,21 @@ use openosaka_scene::scene::{
 };
 use serde_json::{Value, json};
 
-/// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
+/// The imported content directory (tier 2), read once.
 fn base_content() -> &'static Path {
-    static CONTENT: LazyLock<PathBuf> = LazyLock::new(|| {
-        let dir = std::env::var_os("OPENOSAKA_CONTENT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
-        assert!(
-            dir.join("base/content.toml").is_file(),
-            "OPENOSAKA_CONTENT={} holds no imported base content",
-            dir.display()
-        );
-        dir
-    });
+    static CONTENT: LazyLock<PathBuf> = LazyLock::new(openosaka_testkit::content);
     &CONTENT
 }
 
 // --- Scratch environment -------------------------------------------------------------------------------------------
 
 struct Env {
-    root: PathBuf,
+    root: openosaka_testkit::Scratch,
 }
 
 impl Env {
     fn new(name: &str) -> Self {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "openosaka-mods-e2e-{}-{name}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = openosaka_testkit::Scratch::new(&format!("mods-e2e-{name}"));
         std::fs::create_dir_all(root.join("content")).expect("create content dir");
         #[cfg(unix)]
         std::os::unix::fs::symlink(base_content().join("base"), root.join("content/base")).expect("link base content");
@@ -94,12 +77,6 @@ impl Env {
         let dir = self.src(example.id);
         example.write(&dir);
         self.add(&dir).unwrap_or_else(|error| panic!("mod add {}: {error}", example.id))
-    }
-}
-
-impl Drop for Env {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

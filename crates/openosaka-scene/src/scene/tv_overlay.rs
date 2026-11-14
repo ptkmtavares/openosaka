@@ -1195,8 +1195,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
     fn balloon_refresh_keeps_callback_one_draw_camera_but_uses_callback_last_projection() {
         let fixture = std::fs::read_to_string(
-            crate::test_content::fixture_root("OPENOSAKA_RUNTIME")
-                .join("bodyblade-balloon-20261011-01/balloon-refresh-fixture.tsv"),
+            openosaka_testkit::runtime().join("bodyblade-balloon-20261011-01/balloon-refresh-fixture.tsv"),
         )
         .unwrap();
         let snapshots: Vec<_> = fixture

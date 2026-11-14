@@ -516,7 +516,7 @@ impl ProfileStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openosaka_config::test_scratch::Scratch;
+    use openosaka_testkit::Scratch;
     use std::collections::VecDeque;
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
@@ -530,7 +530,7 @@ mod tests {
         }
     }
 
-    /// Disposable profile area (see `test_scratch`; never a user profile).
+    /// Disposable profile area (`openosaka_testkit::Scratch`; never a user profile).
     struct Tmp(Scratch);
     impl Tmp {
         fn new(name: &str) -> Self {

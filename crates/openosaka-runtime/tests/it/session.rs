@@ -1,6 +1,6 @@
 //! Behavior of the session driver over the imported content: determinism, the clock, a purchase and the ending.
 //! Assertions are about what a player observes, never about frozen numbers.
-use openosaka_config::{Persistence, test_scratch::Scratch};
+use openosaka_config::Persistence;
 use openosaka_content::ContentStore;
 use openosaka_formats::{
     native_save::encode_native_save,
@@ -10,6 +10,7 @@ use openosaka_runtime::session::{
     Command, CommandError, Event, EventKind, OfferPhase, Profile, Session, SessionConfig, SessionError, WorldState,
 };
 use openosaka_sim::{ending::Phase, items::RECEIVERS};
+use openosaka_testkit::Scratch;
 
 use crate::common::base_content;
 

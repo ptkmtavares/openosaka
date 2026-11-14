@@ -1,35 +1,21 @@
 use openosaka_import::{ContentManifest, ContentWriter, CursorEntry, ImportError, SourceFile};
-use std::path::PathBuf;
-
-struct Tmp(PathBuf);
-impl Tmp {
-    fn new(tag: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("openosaka-import-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        Self(p)
-    }
-}
-impl Drop for Tmp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use openosaka_testkit::Scratch;
 
 #[test]
 fn writer_rejects_duplicate_logical_name() {
-    let t = Tmp::new("dup");
-    let mut w = ContentWriter::new(&t.0).unwrap();
+    let t = Scratch::new("manifest-dup");
+    let mut w = ContentWriter::new(&t).unwrap();
     w.put("textures/A", "ktx2", b"1").unwrap();
     assert!(matches!(w.put("textures/A", "ktx2", b"2"), Err(ImportError::Contract(_))));
     // Case-insensitive filesystems would overwrite the first file.
     assert!(matches!(w.put("textures/a", "ktx2", b"3"), Err(ImportError::Contract(_))));
-    assert_eq!(std::fs::read(t.0.join("textures/A.ktx2")).unwrap(), b"1");
+    assert_eq!(std::fs::read(t.join("textures/A.ktx2")).unwrap(), b"1");
 }
 
 #[test]
 fn writer_rejects_bad_logical_names() {
-    let t = Tmp::new("bad");
-    let mut w = ContentWriter::new(&t.0).unwrap();
+    let t = Scratch::new("manifest-bad");
+    let mut w = ContentWriter::new(&t).unwrap();
     for bad in ["", "/abs", "a/../b", "..", "a\\b", "a//b", "a/./b", "."] {
         assert!(matches!(w.put(bad, "bin", b"x"), Err(ImportError::Contract(_))), "{bad:?}");
     }
@@ -37,8 +23,8 @@ fn writer_rejects_bad_logical_names() {
 
 #[test]
 fn manifest_lists_resources_sorted_by_logical_name() {
-    let t = Tmp::new("sorted");
-    let mut w = ContentWriter::new(&t.0).unwrap();
+    let t = Scratch::new("manifest-sorted");
+    let mut w = ContentWriter::new(&t).unwrap();
     w.put("models/B", "glb", b"bb").unwrap();
     w.put("audio/Z", "opus", b"z").unwrap();
     w.put("models/A", "glb", b"aa").unwrap();
@@ -48,15 +34,15 @@ fn manifest_lists_resources_sorted_by_logical_name() {
     assert_eq!(m.format, 1);
     assert_eq!(m.resources[1].file, "models/A.glb");
     assert_eq!(m.resources[1].blake3, blake3::hash(b"aa").to_hex().to_string());
-    assert_eq!(std::fs::read(t.0.join("models/A.glb")).unwrap(), b"aa");
-    let on_disk: ContentManifest = toml::from_str(&std::fs::read_to_string(t.0.join("content.toml")).unwrap()).unwrap();
+    assert_eq!(std::fs::read(t.join("models/A.glb")).unwrap(), b"aa");
+    let on_disk: ContentManifest = toml::from_str(&std::fs::read_to_string(t.join("content.toml")).unwrap()).unwrap();
     assert_eq!(on_disk, m);
 }
 
 #[test]
 fn manifest_round_trips_through_toml() {
-    let t = Tmp::new("rt");
-    let mut w = ContentWriter::new(&t.0).unwrap();
+    let t = Scratch::new("manifest-rt");
+    let mut w = ContentWriter::new(&t).unwrap();
     w.put("textures/A", "ktx2", b"t").unwrap();
     let m = w
         .finish(

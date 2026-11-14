@@ -1,8 +1,9 @@
-use crate::common::{reverse_json, runtime, store};
+use crate::common::{reverse_json, store};
 use openosaka_sim::{
     items,
     shop::{Shop, ShopInput},
 };
+use openosaka_testkit::runtime;
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
 

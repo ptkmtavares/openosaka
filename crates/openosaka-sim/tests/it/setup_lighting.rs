@@ -1,5 +1,5 @@
-use crate::common::runtime;
 use openosaka_sim::world::WorldClock;
+use openosaka_testkit::runtime;
 
 fn words(raw: &str) -> [u32; 4] {
     let words: Vec<u32> = raw.split(',').map(|word| word.parse().unwrap()).collect();

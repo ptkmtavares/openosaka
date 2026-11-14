@@ -630,8 +630,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn a_background_decode_gives_the_samples_of_an_eager_decode() {
-        let dir = std::env::var_os("OPENOSAKA_CONTENT").expect("OPENOSAKA_CONTENT is not set");
-        let store = openosaka_content::ContentStore::open(std::path::Path::new(&dir)).unwrap();
+        let store = openosaka_content::ContentStore::open(&openosaka_testkit::content()).unwrap();
         let eager = load_music_member(&store).unwrap();
         let mut audio = audio_without_music();
         audio.load_music(MusicSource::from_store(&store));

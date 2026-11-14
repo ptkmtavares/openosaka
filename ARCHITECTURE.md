@@ -64,7 +64,7 @@ graph TD
     wall --> config
 ```
 
-Test fixtures are not drawn; test helpers read `OPENOSAKA_CONTENT` and do not import the importer. Test variables: [Testing](#testing).
+Test fixtures are not drawn; test helpers read `OPENOSAKA_CONTENT` and do not import the importer. `openosaka-testkit` is a dev-dependency of the crates whose tests need it and is not drawn either. Test variables: [Testing](#testing).
 
 Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/policy.rs`:
 
@@ -90,6 +90,7 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 | `openosaka-app` | the clap command tree (`cli.rs`), the window frontend (`play`), headless and capture runs, the `import` and `mod add|build|list` subcommands, and `debug` (`debug mcp` is a stdio MCP server that drives one `Session` on a dedicated thread) | `openosaka-wallpaper` |
 | `openosaka-wallpaper` | the optional Wayland and Windows wallpaper executable | import, formats; nothing may depend on it |
 | `openosaka-tidy` | repository policy tests (`tests/policy.rs`): the workspace-crate graph, the approved external dependencies and features, the source-file size ratchet | any other `osaka-*`; nothing may depend on it |
+| `openosaka-testkit` | test helpers (dev-dependency only): the disposable `Scratch` directory under the system temp dir with the process-wide gate for tests that spawn children, and the readers of the four tier-2 variables | any other `osaka-*`; nothing may depend on it except as a dev-dependency |
 
 ## Cargo features
 
@@ -241,6 +242,7 @@ commit. The sections above describe what exists today; this one is the target th
 | `openosaka-app` | CLI, window frontend, `import`/`mod`/`debug`/`report` commands, the audits under `debug` | gains the audits |
 | `openosaka-wallpaper` | the wallpaper executable | shares the window shell with the app |
 | `openosaka-tidy` | repository policy tests | none |
+| `openosaka-testkit` | the shared test helpers | none |
 
 Rules of the target:
 
@@ -298,6 +300,8 @@ Open points, decided in the plan of the named phase:
 - `OPENOSAKA_ORIGINAL`: the original game directory, read-only. Used by `openosaka-import`'s tests and by tests that load `tsu_han.dat`.
 - `OPENOSAKA_RUNTIME`: the local fixture tree (source fixtures, frozen references). Read only; tests never regenerate it.
 - `OPENOSAKA_REVERSE`: reverse-engineering evidence (the `verification/<name>.json` receipts and captures). Read only by `openosaka-sim` tests (`tests/it/common.rs`, `ending_draws.rs`, `shopping.rs`, `sound_cues.rs`, `tv_overlay.rs`).
+
+The scratch directories and the four readers live in `crates/openosaka-testkit` (`Scratch`, `content()`, `original()`, `runtime()`, `reverse()`, `fixture_root`): a test never reads those variables itself. A missing variable or path fails naming it.
 
 Test locations: `crates/openosaka-runtime/tests/it/session.rs` and `session_debug.rs` (the `Session` driver), `visual_physics.rs` (dress, body and blend through the `Session`: tier 2, compared with the same run with the modern presentation off),
 `crates/openosaka-app/tests/mods_end_to_end.rs` (mods on the imported base), `content_cutover_parity.rs`, and `crates/openosaka-app/tests/mcp.rs` (MCP end to end). The two audits are library entry points (`openosaka_runtime::audit`: option structs, `transition_audit` and `dress_audit` returning the report files and the failed gates) run by `openosaka debug audit transitions|dress` with one flag per knob; two `#[ignore]` tests of the runtime library run them with the default options, `--lib transition_audit -- --ignored` and `--lib dress_audit -- --ignored`: `crates/openosaka-runtime/src/world/transition_audit.rs` (the discontinuities of the presented pose at animation boundaries, writes `transition-audit.md` and `.json`) and `world/dress_audit.rs` (what the eye sees of the dress against the body capsules and the skinned body mesh, for `modern`, `modern-nosmooth` and `original`; writes `dress-audit.md` and `.json`).

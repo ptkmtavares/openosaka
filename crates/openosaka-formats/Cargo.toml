@@ -10,3 +10,6 @@ workspace = true
 
 [dependencies]
 openosaka-core.workspace = true
+
+[dev-dependencies]
+openosaka-testkit.workspace = true

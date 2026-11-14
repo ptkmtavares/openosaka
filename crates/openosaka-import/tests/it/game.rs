@@ -1,15 +1,11 @@
-use crate::common::pristine;
+use crate::common::base_content;
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::source::sound_catalog::{SOUND00, SOUND01};
 use openosaka_import::{ContentManifest, import_game, model_names};
+use openosaka_testkit::{Scratch, original};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("openosaka-import-game-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
-}
+use std::sync::LazyLock;
 
 fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
@@ -28,29 +24,29 @@ fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
-/// One full import shared by the read-only assertions.
+/// The base layer the content tests share, with the manifest the importer wrote beside it.
 fn imported() -> &'static (PathBuf, ContentManifest) {
-    static ONCE: std::sync::OnceLock<(PathBuf, ContentManifest)> = std::sync::OnceLock::new();
-    ONCE.get_or_init(|| {
-        let content = scratch("full");
-        let manifest = import_game(&pristine(), &content).expect("import").manifest;
-        (content.join("base"), manifest)
-    })
+    static IMPORTED: LazyLock<(PathBuf, ContentManifest)> = LazyLock::new(|| {
+        let base = base_content().join("base");
+        let manifest = toml::from_str(&std::fs::read_to_string(base.join("content.toml")).expect("content.toml"))
+            .expect("content manifest");
+        (base, manifest)
+    });
+    &IMPORTED
 }
 
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn import_is_deterministic() {
     let (base, _) = imported();
-    let other = scratch("again");
-    import_game(&pristine(), &other).expect("second import");
+    let other = Scratch::new("game-again");
+    import_game(&original(), &other).expect("second import");
     let (a, b) = (files_of(base), files_of(&other.join("base")));
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
     for (name, bytes) in &a {
         assert!(bytes == &b[name], "{name} differs between imports");
     }
     assert!(a.contains_key("content.toml"));
-    let _ = std::fs::remove_dir_all(other);
 }
 
 #[test]
@@ -96,7 +92,8 @@ fn import_lists_every_catalog_resource() {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn failed_import_keeps_previous_base() {
-    let game = scratch("trunc-game");
+    let root = Scratch::new("game-trunc");
+    let game = root.join("game");
     std::fs::create_dir_all(&game).unwrap();
     // Symlink every original file except one pack, which is a truncated copy; the original is only read.
     fn mirror(from: &Path, to: &Path) {
@@ -117,8 +114,8 @@ fn failed_import_keeps_previous_base() {
             }
         }
     }
-    mirror(&pristine(), &game);
-    let content = scratch("keep");
+    mirror(&original(), &game);
+    let content = root.join("content");
     std::fs::create_dir_all(content.join("base")).unwrap();
     std::fs::write(content.join("base/marker"), b"previous").unwrap();
     // Leftovers of a killed earlier import (other pids) are cleaned up even when this import fails.
@@ -127,15 +124,14 @@ fn failed_import_keeps_previous_base() {
     assert!(import_game(&game, &content).is_err());
     assert_eq!(std::fs::read(content.join("base/marker")).unwrap(), b"previous");
     let leftovers: Vec<_> =
-        std::fs::read_dir(&content).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        content.read_dir().unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(leftovers, ["base"], "no base.tmp-*/base.old-* left");
-    let _ = std::fs::remove_dir_all(game);
-    let _ = std::fs::remove_dir_all(content);
 }
 
 #[test]
 fn import_rejects_content_inside_the_game_directory() {
-    let game = scratch("guard-game");
+    let root = Scratch::new("game-guard");
+    let game = root.join("game");
     std::fs::create_dir_all(&game).unwrap();
     for content in [game.clone(), game.join("content"), game.join("a/b/c")] {
         let err = import_game(&game, &content).err().expect("must be rejected");
@@ -145,27 +141,24 @@ fn import_rejects_content_inside_the_game_directory() {
     assert_eq!(std::fs::read_dir(&game).unwrap().count(), 0);
     #[cfg(unix)]
     {
-        let link = scratch("guard-link");
+        let link = root.join("link");
         std::os::unix::fs::symlink(&game, &link).unwrap();
         assert!(import_game(&game, &link.join("content")).is_err());
         assert_eq!(std::fs::read_dir(&game).unwrap().count(), 0);
-        let _ = std::fs::remove_file(link);
     }
-    let _ = std::fs::remove_dir_all(game);
 }
 
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn stale_leftovers_are_removed_before_a_successful_import() {
-    let content = scratch("stale");
+    let content = Scratch::new("game-stale");
     std::fs::create_dir_all(content.join("base.tmp-1/x")).unwrap();
     std::fs::create_dir_all(content.join("base.old-2")).unwrap();
     std::fs::create_dir_all(content.join("keepme")).unwrap();
-    let outcome = import_game(&pristine(), &content).expect("import");
+    let outcome = import_game(&original(), &content).expect("import");
     assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
     let mut names: Vec<_> =
-        std::fs::read_dir(&content).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        content.read_dir().unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["base", "keepme"]);
-    let _ = std::fs::remove_dir_all(content);
 }

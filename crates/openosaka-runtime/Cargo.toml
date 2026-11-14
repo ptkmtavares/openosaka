@@ -28,7 +28,8 @@ serde_json.workspace = true
 [dev-dependencies]
 # Integration tests read the content sound members directly.
 openosaka-audio.workspace = true
-openosaka-config = { workspace = true, features = ["test-support"] }
+openosaka-config.workspace = true
+openosaka-testkit.workspace = true
 
 [lints]
 workspace = true

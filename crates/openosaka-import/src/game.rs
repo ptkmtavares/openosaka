@@ -308,11 +308,11 @@ fn build(game: &Path, out: &Path) -> Result<ContentManifest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_testkit::Scratch;
 
     #[test]
     fn failed_install_restores_previous_base() {
-        let dir = std::env::temp_dir().join(format!("openosaka-swap-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("game-swap");
         std::fs::create_dir_all(dir.join("base")).unwrap();
         std::fs::write(dir.join("base/marker"), b"old").unwrap();
         let tmp = dir.join("tmp");
@@ -328,6 +328,5 @@ mod tests {
         assert!(!dir.join(format!("base.old-{}", std::process::id())).exists());
         assert_eq!(swap_base(&dir, &tmp, &|a, b| std::fs::rename(a, b)).unwrap(), None);
         assert_eq!(std::fs::read(dir.join("base/marker")).unwrap(), b"new");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -43,6 +43,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
     ),
     ("openosaka-scene", &["openosaka-content", "openosaka-core"]),
     ("openosaka-sim", &["openosaka-content", "openosaka-core"]),
+    ("openosaka-testkit", &[]),
     ("openosaka-tidy", &[]),
     (
         "openosaka-wallpaper",
@@ -98,6 +99,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-runtime", &["blake3", "serde", "serde_json"]),
     ("openosaka-scene", &[]),
     ("openosaka-sim", &["serde_json"]),
+    ("openosaka-testkit", &[]),
     ("openosaka-tidy", &["toml"]),
     ("openosaka-wallpaper", &["clap", "smithay-client-toolkit", "wayland-backend", "winit"]),
 ];
@@ -106,7 +108,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
 const FEATURES: &[(&str, &[&str])] = &[
     ("openosaka-app", &["audio", "debug", "default", "import", "mods", "wallpaper", "window"]),
     ("openosaka-audio", &[]),
-    ("openosaka-config", &["test-support"]),
+    ("openosaka-config", &[]),
     ("openosaka-content", &[]),
     ("openosaka-core", &[]),
     ("openosaka-formats", &[]),
@@ -115,6 +117,7 @@ const FEATURES: &[(&str, &[&str])] = &[
     ("openosaka-runtime", &["audio", "default"]),
     ("openosaka-scene", &[]),
     ("openosaka-sim", &[]),
+    ("openosaka-testkit", &[]),
     ("openosaka-tidy", &[]),
     ("openosaka-wallpaper", &["audio", "default"]),
 ];

@@ -1,4 +1,4 @@
-use crate::common::{base_content, pristine};
+use crate::common::base_content;
 use openosaka_content::model::{NodeReference, PrimitiveMode, ShaderKind, decode_glb_model};
 use openosaka_content::{ContentError, ContentStore};
 use openosaka_core::math::{bind_matrix, local_matrix, multiply};
@@ -6,12 +6,13 @@ use openosaka_core::vertex_layout;
 use openosaka_formats::hgm::{GeometryData, Hgm, NodeReference as HgmNodeRef, parse_hgm_with_texture_imports};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;
+use openosaka_testkit::original;
 use serde_json::json;
 use std::sync::LazyLock;
 
 static SOURCE: LazyLock<SourcePacks> = LazyLock::new(|| {
     let files: Vec<&str> = PACKS.iter().filter(|p| p.file.starts_with("model/model")).map(|p| p.file).collect();
-    SourcePacks::load(&pristine(), &files).expect("load model packs")
+    SourcePacks::load(&original(), &files).expect("load model packs")
 });
 
 fn parse_source_hgm(name: &str) -> Hgm<'static> {

@@ -5,23 +5,21 @@
 #![cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "window", feature = "wallpaper")))]
 use std::{
     error::Error,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Output},
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A disposable directory under cargo's `CARGO_TARGET_TMPDIR`, removed on drop. Its `home`, `config` and `state`
-/// directories replace the user's, so no real settings file is read or created.
-struct Scratch(PathBuf);
+/// A testkit scratch directory whose `home`, `config` and `state` directories replace the user's, so no real settings
+/// file is read or created.
+struct Scratch(openosaka_testkit::Scratch);
 
 impl Scratch {
     fn new(name: &str) -> Result<Self, Box<dyn Error>> {
-        let path =
-            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("compiled-out-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(path.join("home"))?;
-        Ok(Self(path))
+        let scratch = openosaka_testkit::Scratch::new(&format!("compiled-out-{name}"));
+        std::fs::create_dir_all(scratch.join("home"))?;
+        Ok(Self(scratch))
     }
 
     fn path(&self) -> &Path {
@@ -31,19 +29,13 @@ impl Scratch {
     /// A content directory whose base layer has no resources: enough for `play` to accept `--content`.
     #[cfg(not(all(feature = "window", feature = "wallpaper")))]
     fn empty_content(&self) -> Result<String, Box<dyn Error>> {
-        let content = self.0.join("content");
+        let content = self.path().join("content");
         std::fs::create_dir_all(content.join("base"))?;
         std::fs::write(
             content.join("base/content.toml"),
             "format = 1\nimporter = \"compiled-out\"\nsource = []\ncursors = []\n",
         )?;
         Ok(content.to_string_lossy().into_owned())
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

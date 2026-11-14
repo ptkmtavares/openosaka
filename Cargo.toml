@@ -26,6 +26,8 @@ openosaka-render = { path = "crates/openosaka-render" }
 openosaka-runtime = { path = "crates/openosaka-runtime", default-features = false }
 openosaka-scene = { path = "crates/openosaka-scene", default-features = false }
 openosaka-sim = { path = "crates/openosaka-sim" }
+# Dev-only: scratch directories and the tier-2 fixture readers shared by the tests (`crates/openosaka-testkit`).
+openosaka-testkit = { path = "crates/openosaka-testkit" }
 # Content importer (openosaka-import): GLB / KTX2 UASTC / Ogg Opus writers and their readers.
 basis-universal = "0.3"
 basisu = "0.1"

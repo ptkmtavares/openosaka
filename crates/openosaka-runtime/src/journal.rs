@@ -555,23 +555,7 @@ pub fn read_dir(dir: &Path) -> Result<(Header, Vec<Entry>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A fresh directory under the system temp dir, removed on drop.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("openosaka-journal-{name}-{}", std::process::id()));
-            drop(fs::remove_dir_all(&dir));
-            Self(dir)
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            drop(fs::remove_dir_all(&self.0));
-        }
-    }
+    use openosaka_testkit::Scratch;
 
     fn header() -> Header {
         Header::new("headless", crate::build_info(&[]), &Settings::default())
@@ -637,7 +621,7 @@ mod tests {
     #[test]
     fn a_created_journal_reads_back_and_drops_a_torn_last_line() {
         let scratch = Scratch::new("create");
-        let dir = scratch.0.join("1-2");
+        let dir = scratch.join("1-2");
         let journal = Journal::create(&dir, &header(), Some(b"image")).expect("create");
         assert!(is_running(&dir));
         for (index, kind) in every_kind().into_iter().enumerate() {
@@ -666,12 +650,12 @@ mod tests {
     fn prune_removes_the_oldest_unlocked_sessions_beyond_keep() {
         let scratch = Scratch::new("prune");
         for name in ["10-1", "20-1", "30-1", "40-1"] {
-            fs::create_dir_all(scratch.0.join(name)).expect("session");
+            fs::create_dir_all(scratch.join(name)).expect("session");
         }
-        fs::create_dir_all(scratch.0.join("not-a-session")).expect("stray");
-        let running = Journal::create(&scratch.0.join("10-1"), &header(), None).expect("running session");
-        prune(&scratch.0, 2);
-        let mut left: Vec<String> = fs::read_dir(&scratch.0)
+        fs::create_dir_all(scratch.join("not-a-session")).expect("stray");
+        let running = Journal::create(&scratch.join("10-1"), &header(), None).expect("running session");
+        prune(&scratch, 2);
+        let mut left: Vec<String> = fs::read_dir(&*scratch)
             .expect("list")
             .filter_map(Result::ok)
             .map(|entry| entry.file_name().to_string_lossy().into_owned())

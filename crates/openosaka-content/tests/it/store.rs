@@ -1,13 +1,10 @@
 use crate::common::base_content;
 use openosaka_content::{ContentError, ContentStore, TextureLevels};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use openosaka_testkit::Scratch;
 
-fn scratch(name: &str) -> PathBuf {
-    static N: AtomicUsize = AtomicUsize::new(0);
-    let id = N.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("test-openosaka-content-{}-{name}-{id}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+/// A scratch directory whose `base` layer directory exists.
+fn scratch(name: &str) -> Scratch {
+    let dir = Scratch::new(name);
     std::fs::create_dir_all(dir.join("base")).expect("create scratch base");
     dir
 }
@@ -62,7 +59,7 @@ cursors = []
     .expect("write content.toml");
     let err = ContentStore::open(&bad_ver).err().expect("format = 2 must fail");
     assert!(matches!(err, ContentError::Contract(_)), "{err}");
-    let _ = std::fs::remove_dir_all(&bad_ver);
+    drop(bad_ver);
 
     for (tag, logical, file) in [
         ("parent-file", "models/OSAKA", "../x.glb"),
@@ -89,7 +86,6 @@ blake3 = "0000000000000000000000000000000000000000000000000000000000000000"
         std::fs::write(dir.join("base/content.toml"), toml).expect("write content.toml");
         let err = ContentStore::open(&dir).err().unwrap_or_else(|| panic!("{tag} must fail"));
         assert!(matches!(err, ContentError::Contract(_)), "{tag}: {err}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

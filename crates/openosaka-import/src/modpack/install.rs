@@ -373,17 +373,11 @@ pub fn add(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<AddRepo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_testkit::Scratch;
     use std::io::Write;
     use zip::write::SimpleFileOptions;
 
     const SMALL: Limits = Limits { max_file: 100, max_total: 150, max_entries: 5, max_ratio: 200 };
-
-    fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("openosaka-import-install-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("scratch");
-        dir
-    }
 
     fn folder(dir: &Path, files: &[(&str, usize)]) {
         std::fs::write(dir.join("mod.toml"), "x").expect("mod.toml");
@@ -401,7 +395,7 @@ mod tests {
 
     #[test]
     fn folder_limits_are_per_file_per_mod_and_per_entry_count() {
-        let dir = scratch("folder");
+        let dir = Scratch::new("install-folder");
         folder(&dir, &[("a.bin", 100), ("b.bin", 40)]);
         ModSource::open(&dir, SMALL).expect("100 bytes is the limit, 141 in total fits");
         folder(&dir, &[("a.bin", 101)]);
@@ -410,12 +404,11 @@ mod tests {
         assert!(open_error(&dir, SMALL).contains("total limit of 150 bytes"));
         folder(&dir, &[("a.bin", 1), ("b.bin", 1), ("c.bin", 1), ("d.bin", 1), ("e.bin", 1)]);
         assert!(open_error(&dir, SMALL).contains("more than 5 entries"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn zip_limits_are_per_file_per_mod_and_per_entry_count() {
-        let dir = scratch("zip");
+        let dir = Scratch::new("install-zip");
         let write = |entries: &[(&str, usize)]| {
             let path = dir.join("m.zip");
             let mut zip = zip::ZipWriter::new(File::create(&path).expect("create"));
@@ -436,12 +429,11 @@ mod tests {
             open_error(&write(&[("a", 1), ("b", 1), ("c", 1), ("d", 1), ("e", 1)]), SMALL)
                 .contains("entries exceed the limit of 5")
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn zip_reads_return_the_entry_bytes_and_unknown_names_fail() {
-        let dir = scratch("reads");
+        let dir = Scratch::new("install-reads");
         let path = dir.join("m.zip");
         let mut zip = zip::ZipWriter::new(File::create(&path).expect("create"));
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -451,6 +443,5 @@ mod tests {
         let mut source = ModSource::open(&path, LIMITS).expect("open");
         assert_eq!(source.read("mod.toml").expect("read"), b"x");
         assert!(source.read("missing.bin").is_err());
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

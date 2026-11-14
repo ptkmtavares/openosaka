@@ -431,48 +431,32 @@ fn dir_bytes(dir: &Path) -> io::Result<u64> {
 
 #[cfg(test)]
 mod tests {
+    use openosaka_testkit::Scratch;
+
     use super::*;
-
-    /// A scratch directory under the system temp dir, removed on drop.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("openosaka-doctor-{name}-{}", process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("scratch directory");
-            Self(path)
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn an_absent_sessions_folder_counts_as_no_sessions() {
-        let scratch = Scratch::new("absent");
-        assert_eq!(session_usage(&scratch.0.join("sessions")).expect("usage"), (0, 0));
+        let scratch = Scratch::new("doctor-absent");
+        assert_eq!(session_usage(&scratch.join("sessions")).expect("usage"), (0, 0));
     }
 
     #[test]
     fn sessions_are_counted_with_their_nested_bytes() {
-        let scratch = Scratch::new("usage");
-        let session = scratch.0.join("sessions/1-2");
+        let scratch = Scratch::new("doctor-usage");
+        let session = scratch.join("sessions/1-2");
         fs::create_dir_all(session.join("marks")).expect("dirs");
         fs::write(session.join("journal.jsonl"), [0_u8; 10]).expect("journal");
         fs::write(session.join("marks/mark-1.png"), [0_u8; 5]).expect("mark");
-        fs::write(scratch.0.join("sessions/stray.txt"), b"x").expect("stray file");
-        assert_eq!(session_usage(&scratch.0.join("sessions")).expect("usage"), (1, 15));
+        fs::write(scratch.join("sessions/stray.txt"), b"x").expect("stray file");
+        assert_eq!(session_usage(&scratch.join("sessions")).expect("usage"), (1, 15));
     }
 
     #[test]
     fn a_free_lock_file_is_not_held_and_an_absent_one_neither() {
-        let scratch = Scratch::new("lock");
-        assert!(!lock_held(&scratch.0.join(LOCK)).expect("absent"));
-        let lock = scratch.0.join(LOCK);
+        let scratch = Scratch::new("doctor-lock");
+        assert!(!lock_held(&scratch.join(LOCK)).expect("absent"));
+        let lock = scratch.join(LOCK);
         fs::write(&lock, b"").expect("lock file");
         assert!(!lock_held(&lock).expect("free"));
         let holder = fs::File::options().write(true).open(&lock).expect("open");
@@ -482,20 +466,17 @@ mod tests {
 
     #[test]
     fn the_fingerprint_is_the_blake3_hex_of_the_manifest() {
-        let scratch = Scratch::new("fingerprint");
-        fs::create_dir_all(scratch.0.join("base")).expect("base");
-        fs::write(scratch.0.join("base/content.toml"), b"manifest").expect("manifest");
-        assert_eq!(
-            content_fingerprint(&scratch.0).expect("fingerprint"),
-            blake3::hash(b"manifest").to_hex().to_string()
-        );
-        assert!(content_fingerprint(&scratch.0.join("missing")).is_err());
+        let scratch = Scratch::new("doctor-fingerprint");
+        fs::create_dir_all(scratch.join("base")).expect("base");
+        fs::write(scratch.join("base/content.toml"), b"manifest").expect("manifest");
+        assert_eq!(content_fingerprint(&scratch).expect("fingerprint"), blake3::hash(b"manifest").to_hex().to_string());
+        assert!(content_fingerprint(&scratch.join("missing")).is_err());
     }
 
     #[test]
     fn a_probe_file_is_removed_and_a_new_profile_folder_is_writable_through_its_parent() {
-        let scratch = Scratch::new("writable");
-        writable(&scratch.0.join("not/yet/created")).expect("writable");
-        assert_eq!(fs::read_dir(&scratch.0).expect("dir").count(), 0);
+        let scratch = Scratch::new("doctor-writable");
+        writable(&scratch.join("not/yet/created")).expect("writable");
+        assert_eq!(scratch.read_dir().expect("dir").count(), 0);
     }
 }

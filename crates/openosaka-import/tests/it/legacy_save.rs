@@ -4,10 +4,11 @@ use openosaka_formats::native_save::parse_native_save;
 use openosaka_formats::save::{ItemKey, parse_save};
 use openosaka_import::ImportError;
 use openosaka_import::legacy_save::{MAX_BYTES, read_bounded, to_native_image, to_native_image_with_dropped};
+use openosaka_testkit::{Scratch, original};
 
 /// The original game's `tsu_han.dat` (read only).
 fn fixture() -> Vec<u8> {
-    std::fs::read(crate::common::pristine().join("tsu_han.dat")).expect("legacy save fixture")
+    std::fs::read(original().join("tsu_han.dat")).expect("legacy save fixture")
 }
 
 /// Legacy bytes with one record per entry: `(unicode, key bytes, key units, status)`.
@@ -81,9 +82,7 @@ fn legacy_save_rejects_oversize_and_utf16_keys() {
 
 #[test]
 fn legacy_reads_are_bounded_before_parsing() {
-    let dir = std::env::temp_dir().join(format!("openosaka-import-legacy-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("legacy-bounded");
     let at_limit = dir.join("at-limit");
     File::create(&at_limit).unwrap().set_len(MAX_BYTES).unwrap();
     assert_eq!(read_bounded(&at_limit).unwrap().len() as u64, MAX_BYTES);
@@ -92,5 +91,4 @@ fn legacy_reads_are_bounded_before_parsing() {
     let error = read_bounded(&over).unwrap_err();
     assert!(error.to_string().contains("legacy import bound"), "{error}");
     assert!(matches!(read_bounded(&dir.join("missing")), Err(ImportError::Io(_))));
-    let _ = std::fs::remove_dir_all(dir);
 }

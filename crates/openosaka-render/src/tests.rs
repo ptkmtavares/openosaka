@@ -1,7 +1,4 @@
-use std::{
-    path::PathBuf,
-    sync::{LazyLock, mpsc},
-};
+use std::sync::{LazyLock, mpsc};
 
 use openosaka_content::ContentStore;
 use openosaka_scene::{
@@ -21,9 +18,7 @@ use crate::{
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
 fn content() -> &'static ContentStore {
     static STORE: LazyLock<ContentStore> = LazyLock::new(|| {
-        let dir = std::env::var_os("OPENOSAKA_CONTENT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
+        let dir = openosaka_testkit::content();
         ContentStore::open(&dir)
             .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
     });

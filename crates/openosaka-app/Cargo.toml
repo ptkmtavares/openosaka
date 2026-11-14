@@ -67,6 +67,8 @@ zip.workspace = true
 # `tests/sim_original`: the simulation driven by the original save, through the legacy and native codecs.
 openosaka-sim.workspace = true
 openosaka-formats.workspace = true
+# The scratch directories and the tier-2 fixture readers of the unit and integration tests.
+openosaka-testkit.workspace = true
 
 [lints]
 workspace = true

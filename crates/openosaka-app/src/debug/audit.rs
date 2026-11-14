@@ -187,13 +187,15 @@ mod tests {
     #[test]
     fn an_audit_file_name_with_a_directory_is_refused() {
         let output = AuditOutput { files: vec![("../x".to_string(), String::new())], failures: vec![] };
-        let error = write_output(&std::env::temp_dir().join("openosaka-audit-name-test"), output).unwrap_err();
+        let scratch = openosaka_testkit::Scratch::new("audit-name");
+        let error = write_output(&scratch.dir(), output).unwrap_err();
         assert!(error.to_string().contains("directory"), "{error}");
     }
 
     #[test]
     fn failed_gates_are_an_error_after_the_files_are_written() {
-        let out = std::env::temp_dir().join(format!("openosaka-audit-gate-test-{}", std::process::id()));
+        let scratch = openosaka_testkit::Scratch::new("audit-gate");
+        let out = scratch.dir();
         let output = AuditOutput {
             files: vec![("a.json".to_string(), "{}".to_string())],
             failures: vec!["natural: 1 transition fails".to_string()],
@@ -201,6 +203,5 @@ mod tests {
         let error = write_output(&out, output).unwrap_err();
         assert!(error.to_string().contains("1 audit gate"), "{error}");
         assert_eq!(fs::read_to_string(out.join("a.json")).unwrap(), "{}");
-        fs::remove_dir_all(&out).unwrap();
     }
 }

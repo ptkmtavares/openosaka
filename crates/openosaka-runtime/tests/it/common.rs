@@ -3,34 +3,15 @@ use std::sync::LazyLock;
 
 use serde_json::Value;
 
-/// Root of a local fixture tree (tier 2): the directory named by `var`.
-fn fixture_root(var: &str) -> PathBuf {
-    let dir = std::env::var_os(var)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("{var} is not set: point it at the local fixture directory"));
-    assert!(dir.is_dir(), "{var}={} is not a directory", dir.display());
-    dir
-}
-
 /// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
 pub(crate) fn base_content() -> &'static Path {
-    static CONTENT: LazyLock<PathBuf> = LazyLock::new(|| {
-        let dir = std::env::var_os("OPENOSAKA_CONTENT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
-        assert!(
-            dir.join("base/content.toml").is_file(),
-            "OPENOSAKA_CONTENT={} holds no imported base content",
-            dir.display()
-        );
-        dir
-    });
+    static CONTENT: LazyLock<PathBuf> = LazyLock::new(openosaka_testkit::content);
     &CONTENT
 }
 
 /// The original game's distributed legacy `tsu_han.dat` (tier 2: `OPENOSAKA_ORIGINAL`, read only).
 pub(crate) fn distributed_save_bytes() -> Vec<u8> {
-    let path = fixture_root("OPENOSAKA_ORIGINAL").join("tsu_han.dat");
+    let path = openosaka_testkit::original().join("tsu_han.dat");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
@@ -66,7 +47,7 @@ impl Fnv {
 /// `$OPENOSAKA_RUNTIME/content-cutover/reference.json`: the observations of the legacy original-pack pipeline, frozen
 /// before the cutover. Read only: tests never regenerate or overwrite it.
 pub(crate) fn reference_path() -> PathBuf {
-    fixture_root("OPENOSAKA_RUNTIME").join("content-cutover/reference.json")
+    openosaka_testkit::runtime().join("content-cutover/reference.json")
 }
 
 /// One frozen section of [`reference_path`]; a missing file or section is a failure, never a refreeze.

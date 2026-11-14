@@ -14,33 +14,17 @@ use std::{
 
 use serde_json::Value;
 
-/// The imported content directory (tier 2): `OPENOSAKA_CONTENT`.
-fn content() -> PathBuf {
-    let dir = std::env::var_os("OPENOSAKA_CONTENT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
-    assert!(
-        dir.join("base/content.toml").is_file(),
-        "OPENOSAKA_CONTENT={} holds no imported base content",
-        dir.display()
-    );
-    dir
-}
-
-/// Disposable per-test area under cargo's `CARGO_TARGET_TMPDIR`, removed on drop. Its `home`, `config` and `state`
-/// directories replace the user's environment, so no default config or user session is ever read or written.
-struct Scratch(PathBuf);
+/// A testkit scratch directory whose `home`, `config` and `state` directories replace the user's environment, so no
+/// default config or user session is ever read or written.
+struct Scratch(openosaka_testkit::Scratch);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let unique =
-            format!("{name}-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("replay").join(unique);
-        std::fs::create_dir_all(path.join("home")).unwrap();
-        std::fs::create_dir_all(path.join("config/openosaka")).unwrap();
-        std::fs::create_dir_all(path.join("state")).unwrap();
-        Self(path.canonicalize().unwrap())
+        let scratch = openosaka_testkit::Scratch::new(&format!("replay-{name}"));
+        std::fs::create_dir_all(scratch.join("home")).unwrap();
+        std::fs::create_dir_all(scratch.join("config/openosaka")).unwrap();
+        std::fs::create_dir_all(scratch.join("state")).unwrap();
+        Self(scratch)
     }
 
     /// `openosaka` with the isolated environment.
@@ -59,7 +43,7 @@ impl Scratch {
     /// [`Self::bare`] against the imported content.
     fn app(&self) -> Command {
         let mut command = self.bare();
-        command.arg("--content").arg(content());
+        command.arg("--content").arg(openosaka_testkit::content());
         command
     }
 
@@ -72,12 +56,6 @@ impl Scratch {
             .collect();
         assert_eq!(dirs.len(), 1, "expected one session under {}: {dirs:?}", sessions.display());
         dirs.into_iter().next().unwrap()
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

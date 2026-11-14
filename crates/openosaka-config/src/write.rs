@@ -528,9 +528,10 @@ fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), E> {
 mod tests {
     use super::*;
 
-    use crate::{Backend, Fit, test_scratch::Scratch as Shared};
+    use crate::{Backend, Fit};
+    use openosaka_testkit::Scratch as Shared;
 
-    /// Gated scratch directory (see `test_scratch`).
+    /// A scratch directory with the file helpers of these tests.
     struct Scratch(Shared);
     impl Scratch {
         fn new(name: &str) -> Self {

@@ -2,30 +2,19 @@ use super::{
     autonomous::shop_overlay,
     canvas::{projection, window_size},
 };
-use openosaka_config::test_scratch::Scratch;
 use openosaka_content::ContentStore;
 use openosaka_sim::shop::{Shop, ShopInput, ShopRoots};
+use openosaka_testkit::Scratch;
 use std::path::PathBuf;
 use std::sync::{
     LazyLock,
     atomic::{AtomicU32, Ordering},
 };
 
-/// Root of a local fixture tree (tier 2): the directory named by `var`.
-fn fixture_root(var: &str) -> PathBuf {
-    let dir = std::env::var_os(var)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("{var} is not set: point it at the local fixture directory"));
-    assert!(dir.is_dir(), "{var}={} is not a directory", dir.display());
-    dir
-}
-
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
 pub(super) fn content() -> &'static ContentStore {
     static STORE: LazyLock<ContentStore> = LazyLock::new(|| {
-        let dir = std::env::var_os("OPENOSAKA_CONTENT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
+        let dir = openosaka_testkit::content();
         ContentStore::open(&dir)
             .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
     });
@@ -40,7 +29,7 @@ fn shop_source() -> &'static ContentStore {
 /// `original-profile` from the original game's `tsu_han.dat`. Generate one with `openosaka import --save <tsu_han.dat>
 /// --save-dir "$OPENOSAKA_RUNTIME/native-fixtures/<name>"`, which runs the conversion `openosaka import` does on first start.
 fn fixture_image(name: &str) -> Vec<u8> {
-    let path = fixture_root("OPENOSAKA_RUNTIME").join("native-fixtures").join(name).join("save.openosaka");
+    let path = openosaka_testkit::runtime().join("native-fixtures").join(name).join("save.openosaka");
     std::fs::read(&path).unwrap_or_else(|error| {
         panic!(
             "{} is missing ({error}): generate it with `openosaka import --save <tsu_han.dat> --save-dir \"$OPENOSAKA_RUNTIME/native-fixtures/{name}\"`",
@@ -376,11 +365,7 @@ fn carried_subtree_queue_entries_follow_addchild_order() {
 /// fails (an event loop that is already gone), then `end_passes` combines the loop outcome with the join.
 /// Returns that result and the profile directory. Unix only: the sabotage removes write permission by mode bits.
 #[cfg(unix)]
-fn end_with(
-    name: &str,
-    frontend_fails: bool,
-    sabotage: bool,
-) -> (Result<(), String>, openosaka_config::test_scratch::Scratch) {
+fn end_with(name: &str, frontend_fails: bool, sabotage: bool) -> (Result<(), String>, Scratch) {
     use std::{thread, time::Instant};
     let scratch = Scratch::new(name);
     let profile = scratch.join("profile");

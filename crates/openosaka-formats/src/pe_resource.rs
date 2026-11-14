@@ -177,10 +177,7 @@ mod tests {
 
     /// The original `tsu_han.exe` bytes (read only, never executed): tier 2, `OPENOSAKA_ORIGINAL` names the game directory.
     fn exe() -> Vec<u8> {
-        let corpus = std::env::var_os("OPENOSAKA_ORIGINAL")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_ORIGINAL is not set: point it at the original game directory"));
-        let path = corpus.join("tsu_han.exe");
+        let path = openosaka_testkit::original().join("tsu_han.exe");
         std::fs::read(&path)
             .unwrap_or_else(|error| panic!("{} unreadable ({error}); check OPENOSAKA_ORIGINAL", path.display()))
     }

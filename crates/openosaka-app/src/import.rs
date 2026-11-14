@@ -274,18 +274,13 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use openosaka_testkit::Scratch;
 
-    fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("openosaka-app-import-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use super::*;
 
     #[test]
     fn save_dir_flag_overrides_settings_value() {
-        let dir = scratch("savedir");
+        let dir = Scratch::new("import-savedir");
         let path = dir.join("settings.toml");
         std::fs::write(&path, "[paths]\nsave_dir = \"from-file\"\n").unwrap();
         let settings = Settings::load(Some(&path)).unwrap();
@@ -294,7 +289,6 @@ mod tests {
         let cli = save_target(&settings, Some(PathBuf::from("from-cli"))).unwrap().unwrap();
         assert_eq!(cli.dir, PathBuf::from("from-cli"));
         assert!(!cli.recover);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -310,11 +304,8 @@ mod tests {
     #[test]
     #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
     fn a_legacy_save_without_game_seeds_an_empty_profile_and_never_changes_it() {
-        let game = std::env::var_os("OPENOSAKA_ORIGINAL")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_ORIGINAL is not set: point it at the original game directory"));
-        let legacy = game.join("tsu_han.dat");
-        let dir = scratch("profile-only");
+        let legacy = openosaka_testkit::original().join("tsu_han.dat");
+        let dir = Scratch::new("import-profile-only");
         let (config, profile) = (dir.join("settings.toml"), dir.join("profile"));
         let run_import = || {
             run(
@@ -329,12 +320,11 @@ mod tests {
         // A profile that already has a save is never changed.
         run_import().expect("second import");
         assert_eq!(std::fs::read(profile.join(PRIMARY)).unwrap(), saved);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn save_dir_under_the_game_directory_is_refused() {
-        let dir = scratch("guard");
+        let dir = Scratch::new("import-guard");
         let game = dir.join("game");
         std::fs::create_dir_all(&game).unwrap();
         for inside in [game.clone(), game.join("saves"), game.join("a/b")] {
@@ -344,12 +334,11 @@ mod tests {
         ensure_outside(&game, &dir.join("saves"), "save directory").unwrap();
         // A sibling that merely shares the name prefix is outside.
         ensure_outside(&game, &dir.join("game2"), "save directory").unwrap();
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn cfg_maps_to_settings_without_overwriting() {
-        let dir = scratch("cfg");
+        let dir = Scratch::new("import-cfg");
         let path = dir.join("settings.toml");
         std::fs::write(&path, "[audio]\nenabled = false\n").unwrap();
         // ShaderMode, WindowConfig, WindowMode, TopmostMode, FixMode, InitX, InitY, SoundMode, CameraMode, Hirahira, Clear
@@ -377,6 +366,5 @@ mod tests {
         let (pairs, warnings) = cfg_changes(&[0, 7, 9, 0, 0, 0, 0, 0, 1, 0, 0], &BTreeSet::new());
         assert_eq!(warnings.len(), 2);
         assert!(!pairs.iter().any(|(k, _)| matches!(*k, "display.resolution" | "display.fullscreen" | "window.clip")));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

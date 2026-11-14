@@ -1,6 +1,6 @@
 //! Project settings file, CLI primitives and the shared `Backend`/`Fit`/`Mode`/`Pacing` enums, used by every frontend.
-//! Modules: `keys` (the settings registry), `cli` (argument helpers), `write` (settings writer), `test_scratch`
-//! (test-support feature). Depends on no other `osaka-*` crate. Modern project settings. Not the original
+//! Modules: `keys` (the settings registry), `cli` (argument helpers), `write` (settings writer). Depends on no other
+//! `osaka-*` crate. Modern project settings. Not the original
 //! 11-integer `tsu_han.cfg`; never written. `Settings::update` (see `write`) is the only writer of the modern file.
 //!
 //! The file is TOML in sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`,
@@ -31,8 +31,6 @@ use std::{
 
 pub mod cli;
 pub mod keys;
-#[cfg(any(test, feature = "test-support"))]
-pub mod test_scratch;
 mod write;
 pub use keys::default_settings_text;
 pub use write::{Change, Publication, SettingsWriteError};
@@ -781,7 +779,7 @@ mod tests {
     /// First run: the missing explicit file is created from the registry and loads as the defaults.
     #[test]
     fn load_or_create_writes_the_documented_defaults_when_the_file_is_missing() {
-        let scratch = crate::test_scratch::Scratch::new("first-run");
+        let scratch = openosaka_testkit::Scratch::new("first-run");
         let path = scratch.join("nested/openosaka-app.toml");
         let settings = Settings::load_or_create(Some(&path)).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), default_settings_text());
@@ -793,7 +791,7 @@ mod tests {
     /// An existing file is never rewritten; a file that cannot be created is a warning, not an error.
     #[test]
     fn load_or_create_keeps_an_existing_file_and_survives_a_write_failure() {
-        let scratch = crate::test_scratch::Scratch::new("first-run-keep");
+        let scratch = openosaka_testkit::Scratch::new("first-run-keep");
         let path = scratch.join("settings.toml");
         std::fs::write(&path, "[audio]\nvolume = 7\n").unwrap();
         assert_eq!(Settings::load_or_create(Some(&path)).unwrap().volume, 7);
@@ -818,7 +816,7 @@ mod tests {
     /// The old flat file is never read: a missing `settings.toml` next to a `settings.conf` only yields a warning.
     #[test]
     fn an_old_settings_conf_next_to_a_missing_toml_is_only_a_warning() {
-        let scratch = crate::test_scratch::Scratch::new("old-format");
+        let scratch = openosaka_testkit::Scratch::new("old-format");
         let toml = scratch.join("settings.toml");
         assert_eq!(old_format_warning(&toml), None);
         std::fs::write(scratch.join("settings.conf"), "volume=7\n").unwrap();

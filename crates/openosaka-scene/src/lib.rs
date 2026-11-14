@@ -18,24 +18,11 @@ pub mod scene;
 pub mod secondary;
 mod secondary_solver;
 
-/// Unit-test fixtures (tier 2): the imported content directory named by `OPENOSAKA_CONTENT` and local fixture trees.
+/// Unit-test fixtures (tier 2): the imported content named by `OPENOSAKA_CONTENT`, read through `openosaka-testkit`.
 #[cfg(test)]
 pub(crate) mod test_content {
-    use std::path::PathBuf;
-
-    /// Root of a local fixture tree (tier 2): the directory named by `var`.
-    pub(crate) fn fixture_root(var: &str) -> PathBuf {
-        let dir = std::env::var_os(var)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("{var} is not set: point it at the local fixture directory"));
-        assert!(dir.is_dir(), "{var}={} is not a directory", dir.display());
-        dir
-    }
-
     pub(crate) fn store() -> openosaka_content::ContentStore {
-        let dir = std::env::var_os("OPENOSAKA_CONTENT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("OPENOSAKA_CONTENT is not set: point it at the imported content directory"));
+        let dir = openosaka_testkit::content();
         openosaka_content::ContentStore::open(&dir)
             .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
     }

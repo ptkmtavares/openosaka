@@ -82,7 +82,7 @@ fn expand_click_region_is_the_centred_canvas_including_odd_margins() {
 /// The menu's settings writes may not land in the content directory or in the mods directory.
 #[test]
 fn the_settings_writer_protects_the_content_and_the_mods_directories() {
-    let dir = std::env::temp_dir().join(format!("openosaka-app-protected-{}", std::process::id()));
+    let dir = openosaka_testkit::Scratch::new("app-protected");
     let (content, mods) = (dir.join("content"), dir.join("mods"));
     std::fs::create_dir_all(&content).unwrap();
     std::fs::create_dir_all(&mods).unwrap();
@@ -96,7 +96,6 @@ fn the_settings_writer_protects_the_content_and_the_mods_directories() {
     // `persist` passes exactly this list: a settings file inside `mods/` is refused and nothing is written.
     assert!(settings.update(&[openosaka_config::Change::Set("audio.volume", "5")], &protected).is_err());
     assert!(!mods.join("settings.toml").exists());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Presentation pauses while the window is covered or its requested redraw has gone unanswered for a quarter

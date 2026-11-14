@@ -1,25 +1,24 @@
 use crate::common::base_content;
 use openosaka_content::{BuildRecord, ContentStore, SourceHash, hash_file};
+use openosaka_testkit::Scratch;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(crate) const ZERO: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// `<scratch>/content/base` + `<scratch>/mods`, rooted in the temp dir like the other store tests.
+/// `<scratch>/content/base` + `<scratch>/mods`, in a testkit scratch like the other store tests.
 pub(crate) struct Tree {
     pub root: PathBuf,
+    _scratch: Scratch,
 }
 
 impl Tree {
     pub(crate) fn new(name: &str) -> Self {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let id = N.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("test-openosaka-layers-{}-{name}-{id}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let scratch = Scratch::new(&format!("layers-{name}"));
+        let root = scratch.to_path_buf();
         std::fs::create_dir_all(root.join("content/base")).expect("create base");
-        Self { root }
+        Self { root, _scratch: scratch }
     }
 
     pub(crate) fn content(&self) -> PathBuf {
@@ -67,12 +66,6 @@ impl Tree {
 
     pub(crate) fn built(&self, id: &str) -> PathBuf {
         self.mods().join(".built").join(id)
-    }
-}
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

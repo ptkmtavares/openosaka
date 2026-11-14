@@ -1,6 +1,7 @@
-use crate::common::{model, osaka, runtime, store};
+use crate::common::{model, osaka, store};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, SELECTED_MODELS};
 use openosaka_sim::registry;
+use openosaka_testkit::runtime;
 
 /// `SceneSetup` no longer carries the measured environment scalars: the 176 clip constructions' t=0 TRS (the
 /// registry's construction pose) must reproduce every non-actor, non-root row of both captures, and its prop

@@ -1,7 +1,7 @@
-use crate::common::pristine;
 use ogg::PacketReader;
 use openosaka_content::Member;
 use openosaka_import::encode_opus;
+use openosaka_testkit::original;
 
 struct Decoded {
     channels: usize,
@@ -40,7 +40,7 @@ fn decode(file: Vec<u8>) -> Decoded {
 }
 
 fn members() -> Vec<Member> {
-    openosaka_import::source::load_members(&pristine()).expect("load sound packs")
+    openosaka_import::source::load_members(&original()).expect("load sound packs")
 }
 
 #[test]

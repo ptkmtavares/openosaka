@@ -8,25 +8,19 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+/// A testkit scratch tree plus the mod-pack helpers the mod tests share (`root` is the tree's directory).
 pub(crate) struct Scratch {
     pub(crate) root: PathBuf,
+    _scratch: openosaka_testkit::Scratch,
 }
 
 impl Scratch {
     pub(crate) fn new(name: &str) -> Self {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "test-openosaka-modpack-{}-{name}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("create scratch");
-        Self { root }
+        let scratch = openosaka_testkit::Scratch::new(name);
+        Self { root: scratch.to_path_buf(), _scratch: scratch }
     }
 
     pub(crate) fn mods(&self) -> PathBuf {
@@ -47,12 +41,6 @@ impl Scratch {
 
     pub(crate) fn order(&self) -> String {
         std::fs::read_to_string(self.mods().join("order.txt")).unwrap_or_default()
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 
@@ -800,8 +788,7 @@ fn list_flags_stale_mod() {
 fn the_content_writer_accepts_patch_logical_names() {
     // `models/<M>.meshes` and `models/<M>.materials` have a dot in the logical name; the layer format and the
     // store carry them without any special case.
-    let dir = std::env::temp_dir().join(format!("test-openosaka-modpack-writer-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = openosaka_testkit::Scratch::new("modpack-writer");
     let mut writer = openosaka_import::ContentWriter::new(&dir.join("base")).expect("writer");
     writer.put("models/OSAKA.meshes", "glb", b"glb bytes").expect("dotted logical name");
     writer.put("models/OSAKA.materials", "toml", b"toml bytes").expect("dotted logical name");
@@ -810,5 +797,4 @@ fn the_content_writer_accepts_patch_logical_names() {
     assert_eq!(store.read_bytes("models/OSAKA.meshes", "glb").expect("read"), b"glb bytes");
     assert_eq!(store.read_bytes("models/osaka.materials", "toml").expect("read"), b"toml bytes");
     assert_eq!(store.list_prefix("models/OSAKA."), ["models/OSAKA.materials", "models/OSAKA.meshes"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }

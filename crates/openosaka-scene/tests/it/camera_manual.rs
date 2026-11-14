@@ -8,7 +8,7 @@
 //! and the Manual radius (`M+0x18`). Capped candidate lists cannot be replayed exactly; those callbacks are
 //! skipped and the controller is re-seeded from the next callback's entry, as in the Auto oracle test.
 
-use crate::common::fixture_root;
+use openosaka_testkit::runtime;
 
 use openosaka_scene::camera::{
     CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraInput, CameraMode, CameraSourceState,
@@ -147,7 +147,7 @@ fn parse_row(line: &str) -> Row {
 
 /// Parse a fixture; returns the constructor-time committed pair, the CameraMode flag, and the rows.
 fn load(name: &str) -> (([u32; 3], u32), bool, Vec<Row>) {
-    let path = fixture_root("OPENOSAKA_RUNTIME").join(FIXTURE_DIR).join(name);
+    let path = runtime().join(FIXTURE_DIR).join(name);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("camera manual fixture {}: {error}", path.display()));
     let mut initial = None;
