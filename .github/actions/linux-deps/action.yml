@@ -1,5 +1,5 @@
 # Native build dependencies of the Linux jobs, in one place.
-# ALSA and JACK: cpal (JACK is loaded at runtime, but the `jack-sys` build script still probes `jack.pc`).
+# ALSA: cpal.
 # libopus: the `opus` crate links the system library through pkg-config.
 # mesa-vulkan-drivers: lavapipe, a software Vulkan driver. A hosted runner has no GPU, and a tier-1 test of
 # openosaka-render needs a Vulkan adapter; wgpu finds lavapipe through the Vulkan loader as its software fallback.
@@ -8,8 +8,8 @@ description: Install the development packages the OpenOsaka workspace needs on U
 runs:
   using: composite
   steps:
-    - name: Install ALSA, JACK, Opus and a software Vulkan driver
+    - name: Install ALSA, Opus and a software Vulkan driver
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev libopus-dev pkg-config libvulkan1 mesa-vulkan-drivers
+        sudo apt-get install -y --no-install-recommends libasound2-dev libopus-dev pkg-config libvulkan1 mesa-vulkan-drivers

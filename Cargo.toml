@@ -10,12 +10,12 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-# Linux: every audio system cpal offers that does not stop the game from starting, tried in order by
-# `openosaka_audio::open_device` (PulseAudio, JACK, ALSA); the first that opens wins. PulseAudio is pure Rust and JACK
-# is loaded with dlopen at runtime (its build script still needs `jack.pc`, from libjack-dev). cpal's `pipewire` host is
-# left out: it links libpipewire-0.3 at build time, so the binary would not start on a system without it; PipeWire is
-# still reached through pipewire-pulse/jack/alsa.
-cpal = { version = "=0.18.2", features = ["jack", "pulseaudio"] }
+# Linux: the audio systems cpal offers that do not stop the game from starting, tried in order by
+# `openosaka_audio::open_device` (PulseAudio, then ALSA); the first that opens wins. PulseAudio is pure Rust; rodio
+# does not forward cpal's `pulseaudio` feature, so cpal is a direct dependency on Linux only to enable it. JACK is left
+# out (its build script needs libjack-dev and it adds a second libloading), and so is cpal's `pipewire` host (it links
+# libpipewire-0.3 at build time, so the binary would not start without it); PipeWire is reached through pipewire-pulse.
+cpal = { version = "=0.18.2", features = ["pulseaudio"] }
 openosaka-audio = { path = "crates/openosaka-audio" }
 openosaka-config = { path = "crates/openosaka-config" }
 openosaka-content = { path = "crates/openosaka-content" }

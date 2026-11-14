@@ -10,7 +10,7 @@ failure. `openosaka doctor --json` gives the same for tools. It exits with statu
 |---|---|
 | `content not found at ...; run: openosaka import ...` and exit status 2 | The original game has not been imported yet. Run `openosaka import --game /path/to/original/game` (see [Installing](Installing.md)). |
 | No window, or a graphics error | Check the `gpu` line of `doctor`. Force a backend with `openosaka config set display.backend vulkan` or `opengl`. |
-| No sound | Check the `audio` line of `doctor`, and that `audio.enabled` is `true` and `audio.volume` is above 0. On Linux sound uses PulseAudio, JACK or ALSA, whichever opens first. |
+| No sound | Check the `audio` line of `doctor`, and that `audio.enabled` is `true` and `audio.volume` is above 0. On Linux sound uses PulseAudio or ALSA, whichever opens first. |
 | A setting is refused with the name of a key | The settings file has an unknown key or a value of the wrong type. `openosaka config explain KEY` shows what it accepts. |
 | The save is damaged or missing | Start once with `openosaka play --recover-backup` to restore the backup save. |
 | You want to start over | Choose **Initialize** in the [menu](Playing.md#the-menu), or set `game.initialize = true`. The next start begins from the original fresh state. |

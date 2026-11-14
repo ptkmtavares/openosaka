@@ -69,7 +69,7 @@ pub struct Audio {
     voices: RefCell<Vec<Player>>,
 }
 
-/// Opens the first working output: each audio system in cpal's order (Linux: PulseAudio, JACK, ALSA), its
+/// Opens the first working output: each audio system in cpal's order (Linux: PulseAudio, then ALSA), its
 /// default device first and then the others. Every failed attempt is given to `note` (a line without line ending) so
 /// a silent machine can be diagnosed. Returns the sink and its `system / device` name.
 fn find_output(note: &mut impl FnMut(String)) -> Result<(MixerDeviceSink, String), AudioError> {

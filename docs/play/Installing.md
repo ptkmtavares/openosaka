@@ -9,7 +9,7 @@ game**. This repository contains no original game files, so you need that copy b
 - **A GPU and driver with Vulkan or OpenGL.** OpenOsaka picks the backend by itself; see
   [Settings](Settings.md) to force one.
 - **Linux:** the ALSA and Opus libraries at run time (`libasound2`, `libopus0` on Debian and Ubuntu). Sound goes through
-  PulseAudio, JACK or ALSA, whichever opens first, so PipeWire works through its PulseAudio or JACK layers.
+  PulseAudio or ALSA, whichever opens first, so PipeWire works through its PulseAudio layer.
 - **Windows:** nothing beyond the graphics driver.
 
 ## Get the program
@@ -26,10 +26,10 @@ folder.
 You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. On Linux, install the development packages first:
 
 ```sh
-sudo apt-get install libasound2-dev libjack-jackd2-dev libopus-dev pkg-config
+sudo apt-get install libasound2-dev libopus-dev pkg-config
 ```
 
-JACK is needed only at build time (its build script looks for `jack.pc`); it is loaded at run time. Then:
+Then:
 
 ```sh
 cargo build --release -p openosaka-app -p openosaka-wallpaper
