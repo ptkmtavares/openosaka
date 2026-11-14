@@ -7,7 +7,7 @@ use openosaka_core::math::{self, Mat4, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::SceneError;
+use crate::{SceneError, error::contract};
 use modern_cloth::ModernCloth;
 use openosaka_content::{GeometryDef, MaterialDef, physics::ClothProfile};
 
@@ -97,7 +97,7 @@ impl Hair {
         if initial_fk.iter().flatten().any(|value| !value.is_finite())
             || rest_local.iter().flatten().any(|value| !value.is_finite())
         {
-            return Err(SceneError("hair constructor requires finite source FK and HGM rest translations".into()));
+            return Err(contract("hair constructor requires finite source FK and HGM rest translations".into()));
         }
         let pairs = core::array::from_fn(|index| {
             let (a, b) = HAIR_TOPOLOGY[index];
@@ -341,37 +341,37 @@ impl DynamicCloth {
             CLOTH_TYPE6 => (TYPE6_STRIDE, TYPE6_LANES),
             CLOTH_TYPE7 => (TYPE7_STRIDE, TYPE7_LANES),
             other => {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}/{}: expected type6 or type7 material, found type{other}",
                     geometry.name, material.name
                 )));
             }
         };
         let cloth = material.cloth.as_ref().ok_or_else(|| {
-            SceneError(format!(
+            contract(format!(
                 "{}/{}: type{} material has no cloth groups",
                 geometry.name, material.name, material.source_type
             ))
         })?;
         let dynamic_bone =
             material.bone_names.iter().position(|name| *name == cloth.dynamics_bone).ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "{}/{}: type{} material has no {} handle",
                     geometry.name, material.name, material.source_type, cloth.dynamics_bone
                 ))
             })?;
         if geometry.stride as usize != stride {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: type{} source geometry must have {stride}-byte vertices, found {}",
                 material.name, geometry.name, material.source_type, geometry.stride
             )));
         }
         let vertex_bytes = geometry.selected_vertices();
         let count = usize::try_from(geometry.vertex_count).map_err(|_| {
-            SceneError(format!("{}/{}: vertex count does not fit this target", material.name, geometry.name))
+            contract(format!("{}/{}: vertex count does not fit this target", material.name, geometry.name))
         })?;
         if count == 0 || vertex_bytes.len() != count * stride {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: type{} vertex span has {} bytes for {count} {stride}-byte vertices",
                 material.name,
                 geometry.name,
@@ -393,7 +393,7 @@ impl DynamicCloth {
                 let encoded = field(WEIGHT_FIELD + lanes + lane);
                 let selector = encoded * BONE_INDEX_RECIPROCAL;
                 if !selector.is_finite() || selector < 0.0 || selector.trunc() >= material.bone_names.len() as f32 {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{}/{} vertex {vertex_index}: invalid source type{} bone selector {encoded}",
                         material.name, geometry.name, material.source_type
                     )));
@@ -415,7 +415,7 @@ impl DynamicCloth {
                 .chain(&vertex.weights[..lanes])
                 .any(|value| !value.is_finite())
             {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}/{} vertex {vertex_index}: non-finite source type{} position, normal, or weight",
                     material.name, geometry.name, material.source_type
                 )));
@@ -431,7 +431,7 @@ impl DynamicCloth {
                 for &target in targets {
                     let target = target as usize;
                     if group >= count || target >= count {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "{}/{}: type{} cloth link ({group},{target}) exceeds {count} source vertices",
                             material.name, geometry.name, material.source_type
                         )));
@@ -440,7 +440,7 @@ impl DynamicCloth {
                 }
             }
             if cloth.groups.len() != count || pairs.is_empty() {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}/{}: type{} cloth has {} groups and {} links for {count} vertices",
                     material.name,
                     geometry.name,
@@ -516,7 +516,7 @@ impl DynamicCloth {
 
     fn validate_palettes(&self, palettes: &[Mat4]) -> Result<(), SceneError> {
         if self.dynamic_bone >= palettes.len() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "type7 palette has {} matrices but DynamicsBone requires slot {}",
                 palettes.len(),
                 self.dynamic_bone
@@ -525,7 +525,7 @@ impl DynamicCloth {
         for vertex in &self.vertices {
             for &bone in &vertex.bones[..vertex.lanes] {
                 if bone >= palettes.len() {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "cloth palette has {} matrices but source vertex selects bone {bone}",
                         palettes.len()
                     )));
@@ -569,7 +569,7 @@ impl DynamicCloth {
         behave: impl FnOnce(&mut Self, Stage<'_>),
     ) -> Result<ClothUpdate, SceneError> {
         if !frame.elapsed_ms.is_finite() {
-            return Err(SceneError("type7 elapsed milliseconds must be finite".into()));
+            return Err(contract("type7 elapsed milliseconds must be finite".into()));
         }
         self.validate_palettes(frame.palettes)?;
 
@@ -607,7 +607,7 @@ impl DynamicCloth {
                 let steps = type7_stage_count(frame.elapsed_ms);
                 outcome.temporal_stage_count = steps;
                 let Some(previous) = self.previous_colliders else {
-                    return Err(SceneError("type7 cloth lost its prior source collider state".into()));
+                    return Err(contract("type7 cloth lost its prior source collider state".into()));
                 };
                 behave(self, Stage::Advance { steps, previous: &previous });
             }
@@ -758,7 +758,7 @@ fn derived_pairs(
     for triangle in geometry.triangles() {
         let [a, b, c] = triangle.map(|index| index as usize);
         if a.max(b).max(c) >= count {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: type{} cloth triangle ({a},{b},{c}) exceeds {count} source vertices",
                 material.name, geometry.name, material.source_type
             )));
@@ -793,7 +793,7 @@ fn derived_pairs(
     // A weld replaces the triangle edge between the same two vertices (one link, not two).
     links.retain(|&(a, b)| welds.binary_search(&(b, a)).is_err());
     if links.is_empty() && welds.is_empty() {
-        return Err(SceneError(format!(
+        return Err(contract(format!(
             "{}/{}: type{} cloth lists no groups and its geometry has no triangle to link the {count} vertices by",
             material.name, geometry.name, material.source_type
         )));

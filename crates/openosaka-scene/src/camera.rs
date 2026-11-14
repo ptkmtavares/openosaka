@@ -1,7 +1,7 @@
 #![expect(clippy::neg_cmp_op_on_partial_ord, reason = "bit-exact source arithmetic: keep the original form")]
 use std::collections::VecDeque;
 
-use crate::SceneError;
+use crate::{SceneError, error::contract};
 use openosaka_core::math::{self, Mat4, Vec3};
 
 /// Overlook countdown and restart value: `O+0x28 = 4000f` (ctor `0040c43c`), copied to `O+0x24` on entry
@@ -1183,12 +1183,12 @@ impl CameraController {
         let [scalar, x, y, z] = words.map(f32::from_bits);
         let committed = ([x, y, z], scalar);
         if !(scalar.is_finite() && x.is_finite() && y.is_finite() && z.is_finite()) {
-            return Err(SceneError(format!("committed camera words {words:08x?} are not finite")));
+            return Err(contract(format!("committed camera words {words:08x?} are not finite")));
         }
         let pose = self.pose_for(committed)?;
         let view = math::inverse(&math::multiply(&pose.local, &math::identity()))?;
         if [&pose.local, &pose.projection, &view].iter().any(|matrix| matrix.iter().any(|value| !value.is_finite())) {
-            return Err(SceneError(format!("committed camera words {words:08x?} derive a non-finite matrix")));
+            return Err(contract(format!("committed camera words {words:08x?} derive a non-finite matrix")));
         }
         self.committed = committed;
         self.pose = Some(pose);
@@ -1220,10 +1220,7 @@ impl CameraController {
 
     /// Apply the scalar projection callback after its Eye/Target/Up setter.
     pub(crate) fn project(&mut self, fov_factor: f32, aspect: f32, near: f32, far: f32) -> Result<Mat4, SceneError> {
-        let pose = self
-            .pose
-            .as_mut()
-            .ok_or_else(|| SceneError("camera projection requested before a camera setter".into()))?;
+        let pose = self.pose.as_mut().ok_or(SceneError::Order("camera projection requested before a camera setter"))?;
         self.config.fov_factor = fov_factor;
         self.config.aspect = aspect;
         self.config.near = near;
@@ -1238,12 +1235,12 @@ impl CameraController {
         self.pose
             .as_ref()
             .map(|pose| &pose.local)
-            .ok_or_else(|| SceneError("camera local requested before a camera setter".into()))
+            .ok_or(SceneError::Order("camera local requested before a camera setter"))
     }
 
     /// Produce the current provider V from the most recently generated setter.
     pub fn provider_matrices(&self) -> Result<CameraMatrices, SceneError> {
-        let pose = self.pose.ok_or_else(|| SceneError("camera provider requested before a camera setter".into()))?;
+        let pose = self.pose.ok_or(SceneError::Order("camera provider requested before a camera setter"))?;
         let global = math::multiply(&pose.local, &math::identity());
         let view = math::inverse(&global)?;
         Ok(CameraMatrices { projection: pose.projection, view })

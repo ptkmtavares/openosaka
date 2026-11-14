@@ -82,7 +82,7 @@ pub(super) fn parse_f32_word(raw: &str, context: &str) -> Result<f32, SceneError
     let word: u32 = parse_value(raw, context)?;
     let value = f32::from_bits(word);
     if !value.is_finite() {
-        return Err(SceneError(format!("{context}: non-finite source float word 0x{word:08x}")));
+        return Err(contract(format!("{context}: non-finite source float word 0x{word:08x}")));
     }
     Ok(value)
 }
@@ -104,12 +104,12 @@ pub(crate) fn parse_camera_rows(
         match row.first().map(String::as_str) {
             Some("config") if row.len() == 2 => {
                 if config.is_some() {
-                    return Err(SceneError(format!("{context}: duplicate camera config")));
+                    return Err(contract(format!("{context}: duplicate camera config")));
                 }
                 let words = parse_word_array::<CAMERA_CONFIG_SCALARS>(&row[1], &context)?;
                 let values = words.map(f32::from_bits);
                 if values.iter().any(|value| !value.is_finite()) {
-                    return Err(SceneError(format!("{context}: non-finite camera config")));
+                    return Err(contract(format!("{context}: non-finite camera config")));
                 }
                 config = Some(CameraConfig {
                     eye_x: values[0],
@@ -129,7 +129,7 @@ pub(crate) fn parse_camera_rows(
             }
             Some("initial") if row.len() == 4 => {
                 if initial.is_some() {
-                    return Err(SceneError(format!("{context}: duplicate initial camera state")));
+                    return Err(contract(format!("{context}: duplicate initial camera state")));
                 }
                 let values = parse_float_array::<CAMERA_INITIAL_VALUES>(&row[1], &context)?;
                 let mode_raw: u32 = parse_value(&row[2], &context)?;
@@ -138,12 +138,16 @@ pub(crate) fn parse_camera_rows(
                     0 => CameraMode::Manual,
                     1 => CameraMode::Automatic,
                     u32::MAX => CameraMode::Initial,
-                    _ => return Err(SceneError(format!("{context}: unsupported source camera mode 0x{mode_raw:08x}"))),
+                    _ => {
+                        return Err(contract(format!("{context}: unsupported source camera mode 0x{mode_raw:08x}")));
+                    }
                 };
                 let fsm = match fsm_raw {
                     0 => CameraFsm::Track,
                     2 => CameraFsm::Overlook,
-                    _ => return Err(SceneError(format!("{context}: unsupported source camera FSM {fsm_raw}"))),
+                    _ => {
+                        return Err(contract(format!("{context}: unsupported source camera FSM {fsm_raw}")));
+                    }
                 };
                 initial = Some(CameraInitialState {
                     scalar: values[0],
@@ -163,7 +167,7 @@ pub(crate) fn parse_camera_rows(
                     || target.iter().any(|value| !value.is_finite())
                     || bootstraps.insert(sequence, (scalar, target)).is_some()
                 {
-                    return Err(SceneError(format!("{context}: invalid or duplicate source bootstrap setter")));
+                    return Err(contract(format!("{context}: invalid or duplicate source bootstrap setter")));
                 }
             }
             Some("update") if row.len() == 5 => {
@@ -172,7 +176,7 @@ pub(crate) fn parse_camera_rows(
                 let axis = parse_value(&row[3], &context)?;
                 let candidate = if row[4] == "-" { None } else { Some(parse_float_array::<3>(&row[4], &context)?) };
                 if updates.len() != index {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{context}: expected source camera update index {}, found {index}",
                         updates.len()
                     )));
@@ -181,7 +185,7 @@ pub(crate) fn parse_camera_rows(
             }
             Some("auxiliary") if row.len() == 4 => {
                 if auxiliary.is_some() {
-                    return Err(SceneError(format!("{context}: duplicate auxiliary camera")));
+                    return Err(contract(format!("{context}: duplicate auxiliary camera")));
                 }
                 auxiliary = Some((
                     parse_float_array(&row[1], &context)?,
@@ -191,17 +195,17 @@ pub(crate) fn parse_camera_rows(
             }
             Some("setter" | "provider" | "draw") => {}
             Some(kind) => {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{context}: unsupported camera input row {kind:?} with {} columns",
                     row.len()
                 )));
             }
-            None => return Err(SceneError(format!("{context}: empty camera input row"))),
+            None => return Err(contract(format!("{context}: empty camera input row"))),
         }
     }
     Ok((
-        config.ok_or_else(|| SceneError("camera-inputs.tsv: missing source config row".into()))?,
-        initial.ok_or_else(|| SceneError("camera-inputs.tsv: missing source initial row".into()))?,
+        config.ok_or_else(|| contract("camera-inputs.tsv: missing source config row".into()))?,
+        initial.ok_or_else(|| contract("camera-inputs.tsv: missing source initial row".into()))?,
         updates,
         bootstraps,
         auxiliary,
@@ -215,7 +219,7 @@ pub const REFERENCE_CLIP_GROUPS: [&str; 3] = ["osakaStand01", "osakaHiji00", "os
 pub fn load_reference_clips(store: &ContentStore) -> Result<Vec<ClipGroup>, SceneError> {
     REFERENCE_CLIP_GROUPS
         .iter()
-        .map(|group| store.load_anim(group).map_err(|error| SceneError(format!("clip {group}: {error}"))))
+        .map(|group| store.load_anim(group).map_err(|error| contract(format!("clip {group}: {error}"))))
         .collect()
 }
 
@@ -230,7 +234,7 @@ impl<'source> SceneState<'source> {
             .assets
             .iter()
             .position(|asset| asset.name == "OSAKA")
-            .ok_or_else(|| SceneError("selected source scene requires OSAKA".into()))?;
+            .ok_or_else(|| contract("selected source scene requires OSAKA".into()))?;
         let mut actor_scalars = None;
         let mut instance_scale = None;
         for call in &inputs.calls {
@@ -246,37 +250,36 @@ impl<'source> SceneState<'source> {
                 }
             }
         }
-        let actor_scalars = actor_scalars.ok_or_else(|| {
-            SceneError("inputs.tsv: source actor-root scalars are required before queued draws".into())
-        })?;
+        let actor_scalars = actor_scalars
+            .ok_or_else(|| contract("inputs.tsv: source actor-root scalars are required before queued draws".into()))?;
         let instance_scale = instance_scale
-            .ok_or_else(|| SceneError("inputs.tsv: source osakaRoot scale is required before queued draws".into()))?;
+            .ok_or_else(|| contract("inputs.tsv: source osakaRoot scale is required before queued draws".into()))?;
         let mut pose = PoseState::from_scene_assets(assets, actor_scalars, instance_scale)?;
         let actor_root = pose
             .find_node(osaka_asset, "osaka_mdl_root")
-            .ok_or_else(|| SceneError("OSAKA/osaka_mdl_root: synthesized source actor root is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/osaka_mdl_root: synthesized source actor root is missing".into()))?;
         let osaka_root = pose
             .find_node(osaka_asset, "osakaRoot")
-            .ok_or_else(|| SceneError("OSAKA/osakaRoot: source instance-scale transform is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/osakaRoot: source instance-scale transform is missing".into()))?;
         let render_root = pose
             .find_node(osaka_asset, "renderRootMain")
-            .ok_or_else(|| SceneError("OSAKA/renderRootMain: synthesized source render root is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/renderRootMain: synthesized source render root is missing".into()))?;
         for instance in &inputs.instances {
             let asset =
                 assets.assets.iter().position(|candidate| candidate.name == instance.asset).ok_or_else(|| {
-                    SceneError(format!(
+                    contract(format!(
                         "instance-inputs.tsv: asset {:?} is not in the selected HGM source set",
                         instance.asset
                     ))
                 })?;
             let root =
                 pose.add_instance_root(asset, &instance.name, instance.scalars, render_root).map_err(|error| {
-                    SceneError(format!("instance-inputs.tsv {}/{}: {error}", instance.asset, instance.name))
+                    contract(format!("instance-inputs.tsv {}/{}: {error}", instance.asset, instance.name))
                 })?;
             if instance.attach_model_roots {
                 for &scene_root in &assets.assets[asset].model.roots {
                     pose.attach_model_root(asset, scene_root, root).map_err(|error| {
-                        SceneError(format!("instance-inputs.tsv {}/{}: {error}", instance.asset, instance.name))
+                        contract(format!("instance-inputs.tsv {}/{}: {error}", instance.asset, instance.name))
                     })?;
                 }
             }
@@ -286,31 +289,32 @@ impl<'source> SceneState<'source> {
                 .assets
                 .iter()
                 .position(|candidate| candidate.name == "DYNAMICSCLOTHPINK")
-                .ok_or_else(|| SceneError("selected source scene requires DYNAMICSCLOTHPINK".into()))?;
+                .ok_or_else(|| contract("selected source scene requires DYNAMICSCLOTHPINK".into()))?;
         for &root in &assets.assets[garment_asset_for_pose].model.roots {
             pose.attach_model_root(garment_asset_for_pose, root, actor_root)
-                .map_err(|error| SceneError(format!("DYNAMICSCLOTHPINK actor attachment: {error}")))?;
+                .map_err(|error| contract(format!("DYNAMICSCLOTHPINK actor attachment: {error}")))?;
         }
         for input in &inputs.render_gates {
-            let asset = assets.assets.iter().position(|candidate| candidate.name == input.asset).ok_or_else(|| {
-                SceneError(format!("render-gate-inputs.tsv: asset {:?} is not selected", input.asset))
-            })?;
+            let asset =
+                assets.assets.iter().position(|candidate| candidate.name == input.asset).ok_or_else(|| {
+                    contract(format!("render-gate-inputs.tsv: asset {:?} is not selected", input.asset))
+                })?;
             let node = pose.find_node(asset, &input.node).ok_or_else(|| {
-                SceneError(format!("render-gate-inputs.tsv: source node {}/{} is missing", input.asset, input.node))
+                contract(format!("render-gate-inputs.tsv: source node {}/{} is missing", input.asset, input.node))
             })?;
             pose.set_render_gate(node, input.value)?;
         }
         for (asset_name, name, scalars) in &inputs.environment_scalars {
             let asset = assets.assets.iter().position(|candidate| candidate.name == *asset_name).ok_or_else(|| {
-                SceneError(format!("environment-scalar-inputs.tsv: asset {asset_name:?} is not selected"))
+                contract(format!("environment-scalar-inputs.tsv: asset {asset_name:?} is not selected"))
             })?;
             if asset == osaka_asset && name != "renderPntLightTransRoom" {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "environment-scalar-inputs.tsv: actor pose {asset_name}/{name} must come from source animation"
                 )));
             }
             let node = pose.find_node(asset, name).ok_or_else(|| {
-                SceneError(format!("environment-scalar-inputs.tsv: source node {asset_name}/{name} is missing"))
+                contract(format!("environment-scalar-inputs.tsv: source node {asset_name}/{name} is missing"))
             })?;
             pose.set_scalars(node, *scalars)?;
         }
@@ -321,17 +325,16 @@ impl<'source> SceneState<'source> {
             .iter()
             .map(|name| {
                 pose.find_node(osaka_asset, name)
-                    .ok_or_else(|| SceneError(format!("OSAKA/{name}: required source hair transform is missing")))
+                    .ok_or_else(|| contract(format!("OSAKA/{name}: required source hair transform is missing")))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let hair_nodes: [PoseNodeId; 16] = hair_nodes_vec
             .try_into()
-            .map_err(|_| SceneError("OSAKA: source hair transform count is not sixteen".into()))?;
+            .map_err(|_| contract("OSAKA: source hair transform count is not sixteen".into()))?;
         let mut hair_rest = [[0.0; 3]; 16];
         for (index, node) in hair_nodes.iter().copied().enumerate() {
-            let scalars = pose
-                .local_scalars(node)
-                .map_err(|error| SceneError(format!("OSAKA/{}: {error}", HAIR_NAMES[index])))?;
+            let scalars =
+                pose.local_scalars(node).map_err(|error| contract(format!("OSAKA/{}: {error}", HAIR_NAMES[index])))?;
             hair_rest[index] = [scalars[0], scalars[1], scalars[2]];
         }
         let (camera_config, camera_initial, camera_updates, camera_bootstraps, camera_auxiliary) =
@@ -342,7 +345,7 @@ impl<'source> SceneState<'source> {
                 .iter()
                 .find(|call| call.kind == "camera" && call.fields.get(5).map(String::as_str) == Some("indi"))
                 .ok_or_else(|| {
-                    SceneError(
+                    contract(
                         "camera-inputs.tsv: auxiliary source scalar owner has no matching ordered camera setter".into(),
                     )
                 })?;
@@ -350,20 +353,20 @@ impl<'source> SceneState<'source> {
                 || !same_vec3_words(target, parse_float_array(&auxiliary.fields[3], "auxiliary camera Target")?)
                 || !same_vec3_words(up, parse_float_array(&auxiliary.fields[4], "auxiliary camera Up")?)
             {
-                return Err(SceneError(
+                return Err(contract(
                     "camera-inputs.tsv: auxiliary source scalar owner differs from ordered setter inputs".into(),
                 ));
             }
         }
         if camera_updates.len() != inputs.camera_controllers.len() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "camera input has {} updates but {} ordered controller source hooks",
                 camera_updates.len(),
                 inputs.camera_controllers.len()
             )));
         }
         let first_controller = inputs.camera_controllers.first().ok_or_else(|| {
-            SceneError("camera-controller-inputs.tsv: missing initial source controller callback".into())
+            contract("camera-controller-inputs.tsv: missing initial source controller callback".into())
         })?;
         for (&sequence, &(_, target)) in &camera_bootstraps {
             let setter = inputs
@@ -375,12 +378,12 @@ impl<'source> SceneState<'source> {
                         && call.fields.get(5).map(String::as_str) == Some("main")
                 })
                 .ok_or_else(|| {
-                    SceneError(format!("camera-inputs bootstrap {sequence}: matching main source setter is missing"))
+                    contract(format!("camera-inputs bootstrap {sequence}: matching main source setter is missing"))
                 })?;
             if sequence >= first_controller.sequence
                 || !same_vec3_words(target, parse_float_array(&setter.fields[3], "bootstrap Target")?)
             {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "camera-inputs bootstrap {sequence}: source Target differs or setter follows controller initialization"
                 )));
             }
@@ -398,7 +401,7 @@ impl<'source> SceneState<'source> {
                     || scalar.field != *field
                     || (projection_index == 0 && scalar.word != config_words[index])
                 {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "projection-inputs sequence {} {}:{} differs from its source owner/field or initial camera config",
                         projection.sequence, scalar.owner, scalar.field
                     )));
@@ -410,12 +413,12 @@ impl<'source> SceneState<'source> {
             .assets
             .iter()
             .position(|asset| asset.name == "DYNAMICSCLOTHPINK")
-            .ok_or_else(|| SceneError("selected source scene requires DYNAMICSCLOTHPINK".into()))?;
+            .ok_or_else(|| contract("selected source scene requires DYNAMICSCLOTHPINK".into()))?;
         let garment = &assets.assets[garment_asset].model;
         let type7_materials: Vec<_> =
             garment.materials.iter().enumerate().filter(|(_, material)| material.source_type == CLOTH_TYPE7).collect();
         if type7_materials.len() != 1 {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "DYNAMICSCLOTHPINK: expected one required type-7 source material, found {}",
                 type7_materials.len()
             )));
@@ -426,7 +429,7 @@ impl<'source> SceneState<'source> {
             .iter()
             .flat_map(|mesh| mesh.submeshes.iter())
             .find(|submesh| submesh.material_index == cloth_material_index)
-            .ok_or_else(|| SceneError("DYNAMICSCLOTHPINK: required type-7 submesh is missing".into()))?;
+            .ok_or_else(|| contract("DYNAMICSCLOTHPINK: required type-7 submesh is missing".into()))?;
         let profile = openosaka_content::physics::ClothProfile::skirt();
         let cloth =
             Some(DynamicCloth::new(&garment.geometries[cloth_submesh.geometry_index], cloth_material, &profile)?);
@@ -437,16 +440,16 @@ impl<'source> SceneState<'source> {
 
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
-            .map_err(|_| SceneError("prepared scene producer identity space exhausted".into()))?;
+            .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
         let mut animations = Vec::with_capacity(REFERENCE_CLIP_GROUPS.len());
         if clips.len() != REFERENCE_CLIP_GROUPS.len()
             || clips.iter().zip(REFERENCE_CLIP_GROUPS).any(|(clip, name)| clip.name != name)
         {
-            return Err(SceneError(format!("reference replay requires the clips {REFERENCE_CLIP_GROUPS:?} in order")));
+            return Err(contract(format!("reference replay requires the clips {REFERENCE_CLIP_GROUPS:?} in order")));
         }
         for clip in clips {
             let clip = CachedClip::new(clip, &pose, osaka_asset)
-                .map_err(|error| SceneError(format!("clip {}: {error}", clip.name)))?;
+                .map_err(|error| contract(format!("clip {}: {error}", clip.name)))?;
             animations.push(CachedAnimation { clip });
         }
         let phase_capacity = inputs.queue.len();
@@ -505,6 +508,6 @@ impl<'source> SceneState<'source> {
     pub fn prepared_scene(&self) -> Result<&PreparedScene<'source, 'source>, SceneError> {
         self.prepared_scenes
             .last()
-            .ok_or_else(|| SceneError("prepared source scene requested before a source phase was prepared".into()))
+            .ok_or_else(|| contract("prepared source scene requested before a source phase was prepared".into()))
     }
 }

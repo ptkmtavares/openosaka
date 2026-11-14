@@ -7,14 +7,14 @@ pub fn prepare_reference<'state, 'source>(
     phase: &str,
 ) -> Result<&'state PreparedScene<'source, 'source>, SceneError> {
     if !core::ptr::eq(state.inputs, inputs) {
-        return Err(SceneError("prepare_reference inputs differ from the SceneState source fixture".into()));
+        return Err(contract("prepare_reference inputs differ from the SceneState source fixture".into()));
     }
     if !matches!(phase, "marker" | "reference") {
-        return Err(SceneError(format!("prepare_reference: unsupported source phase {phase:?}")));
+        return Err(contract(format!("prepare_reference: unsupported source phase {phase:?}")));
     }
     let requested_index = if phase == "marker" { 0 } else { 1 };
     if state.phase_index > requested_index {
-        return Err(SceneError(format!("prepare_reference: source phase {phase} was already passed or prepared")));
+        return Err(contract(format!("prepare_reference: source phase {phase} was already passed or prepared")));
     }
     while state.phase_index <= requested_index {
         let active_phase = if state.phase_index == 0 { "marker" } else { "reference" };
@@ -83,7 +83,7 @@ impl<'source> SceneState<'source> {
             self.callback_cursor += 1;
         }
         if self.callback_cursor == start {
-            return Err(SceneError(format!("callback-order.tsv: missing source phase {phase}")));
+            return Err(contract(format!("callback-order.tsv: missing source phase {phase}")));
         }
         Ok(())
     }
@@ -101,20 +101,20 @@ impl<'source> SceneState<'source> {
                 if let Some((queue_index, asset_index, mesh_index, camera)) = finished {
                     let input = &self.inputs.queue[queue_index];
                     let world = *self.get_globals.get(&input.world_getter_sequence).ok_or_else(|| {
-                        SceneError(format!(
+                        contract(format!(
                             "queue-inputs sequence {}: nested getter {} did not produce native G",
                             input.sequence, input.world_getter_sequence
                         ))
                     })?;
                     if self.get_epochs.get(&input.world_getter_sequence) != Some(&input.epoch) {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "queue-inputs sequence {}: nested getter epoch differs",
                             input.sequence
                         )));
                     }
                     let signed_depth = math::transform_position([world[12], world[13], world[14]], &camera.view)[2];
                     if !signed_depth.is_finite() {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "queue-inputs sequence {}: generated view depth is not finite",
                             input.sequence
                         )));
@@ -133,26 +133,26 @@ impl<'source> SceneState<'source> {
             CallbackKind::Queue => {
                 let input = &self.inputs.queue[row_index];
                 if input.camera_index != 0 {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "queue-inputs sequence {}: camera index {} has no qualified source provider mapping",
                         input.sequence, input.camera_index
                     )));
                 }
                 let camera = self.camera_providers.get(input.phase).copied().ok_or_else(|| {
-                    SceneError(format!(
+                    contract(format!(
                         "queue-inputs sequence {}: frozen main provider for phase {} is missing",
                         input.sequence, input.phase
                     ))
                 })?;
                 let (asset_index, mesh_index) =
                     resolve_mesh_asset(self.assets, &self.pose, &input.source_mesh, &input.source_transform)
-                        .map_err(|error| SceneError(format!("queue-inputs sequence {}: {error}", input.sequence)))?;
+                        .map_err(|error| contract(format!("queue-inputs sequence {}: {error}", input.sequence)))?;
                 let node = resolve_pose_node(self.assets, &self.pose, &input.source_transform, Some(asset_index))
-                    .map_err(|error| SceneError(format!("queue-inputs sequence {}: {error}", input.sequence)))?;
+                    .map_err(|error| contract(format!("queue-inputs sequence {}: {error}", input.sequence)))?;
                 // The measured queue callback must be reachable through the SDK's
                 // property13 hierarchy gate; never silently drop an ordered draw.
                 if !self.pose.render_enabled(node)? {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "queue-inputs sequence {}: source mesh {} is beneath a disabled transform traversal gate",
                         input.sequence, input.source_mesh
                     )));
@@ -160,7 +160,7 @@ impl<'source> SceneState<'source> {
                 // Source 470f9b consumes G after the outer enqueue entry.
                 // Retain its camera now, commit only the exact generated nested getter.
                 if self.pending_queue.is_some() {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "queue-inputs sequence {}: previous nested world getter is incomplete",
                         input.sequence
                     )));
@@ -174,7 +174,7 @@ impl<'source> SceneState<'source> {
                 if self.current_ambient.is_some_and(|previous| {
                     previous.iter().zip(ambient).any(|(left, right)| !same_f32_words(*left, right))
                 }) {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "ambient callback sequence {}: per-phase varying ambient values have no qualified per-draw association",
                         callback.sequence
                     )));
@@ -187,19 +187,19 @@ impl<'source> SceneState<'source> {
                 let osaka = self.osaka_asset;
                 let node =
                     resolve_pose_node(self.assets, &self.pose, &input.transform, Some(osaka)).map_err(|error| {
-                        SceneError(format!(
+                        contract(format!(
                             "light callback sequence {} transform {:?}: {error}",
                             callback.sequence, input.transform
                         ))
                     })?;
                 let world = self.pose.global_at(node, self.latest_epoch).map_err(|error| {
-                    SceneError(format!(
+                    contract(format!(
                         "light callback sequence {} transform {:?}: {error}",
                         callback.sequence, input.transform
                     ))
                 })?;
                 let camera = self.current_camera.ok_or_else(|| {
-                    SceneError(format!(
+                    contract(format!(
                         "light callback sequence {}: generated main camera provider is unavailable",
                         callback.sequence
                     ))
@@ -218,13 +218,13 @@ impl<'source> SceneState<'source> {
             CallbackKind::CameraController => {
                 let input = &self.inputs.camera_controllers[row_index];
                 if input.enabled != 1 || input.forced != 0 {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "camera-controller-inputs sequence {} outer {}: measured enabled/forced modes are {}/{}, expected 1/0",
                         input.sequence, input.outer, input.enabled, input.forced
                     )));
                 }
                 if input.timeout.to_bits() != self.camera_config.wheel_timeout.to_bits() {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "camera-controller-inputs sequence {}: timeout differs from source camera owner",
                         input.sequence
                     )));
@@ -238,13 +238,13 @@ impl<'source> SceneState<'source> {
                     || camera_mode_word(state.mode) != input.mode
                     || camera_fsm_word(state.fsm) != input.fsm
                 {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "camera-controller-inputs sequence {} return {} outer {}: source before-state does not match ordered controller state",
                         input.sequence, input.return_sequence, input.outer
                     )));
                 }
                 let update = self.camera_updates.get(self.camera_update_index).ok_or_else(|| {
-                    SceneError(format!(
+                    contract(format!(
                         "camera-controller-inputs sequence {}: source update {} is missing",
                         input.sequence, self.camera_update_index
                     ))
@@ -253,7 +253,7 @@ impl<'source> SceneState<'source> {
                     || input.axis != update.axis
                     || !same_f32_words(input.dt, update.dt)
                 {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "camera-controller-inputs sequence {} return {}: axis2/dt differs from same-launch source update {}",
                         input.sequence, input.return_sequence, update.index
                     )));
@@ -265,7 +265,7 @@ impl<'source> SceneState<'source> {
                         update.candidate.as_slice(),
                     )
                     .map_err(|error| {
-                        SceneError(format!("camera-controller-inputs sequence {}: {error}", input.sequence))
+                        contract(format!("camera-controller-inputs sequence {}: {error}", input.sequence))
                     })?;
                 self.camera_update_index += 1;
                 Ok(())
@@ -280,7 +280,7 @@ impl<'source> SceneState<'source> {
                     "0x409e45" => [input.scalars[1].word, input.scalars[2].word, input.scalars[3].word],
                     "0x409d57" => [input.arguments[1], input.arguments[2], input.arguments[3]],
                     _ => {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "projection-inputs sequence {}: unsupported source caller {}",
                             input.sequence, input.caller_return
                         )));
@@ -289,14 +289,14 @@ impl<'source> SceneState<'source> {
                 let [aspect, near, far] = values.map(f32::from_bits);
                 let fov = state.scalar * fov_factor;
                 if [fov.to_bits(), values[0], values[1], values[2]] != input.arguments {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "projection-inputs sequence {} camera {:?} caller {}: generated scalar arguments differ from source function boundary",
                         input.sequence, input.camera_object, input.caller_return
                     )));
                 }
                 self.current_projection =
                     Some(self.camera.project(fov_factor, aspect, near, far).map_err(|error| {
-                        SceneError(format!("projection-inputs sequence {}: {error}", input.sequence))
+                        contract(format!("projection-inputs sequence {}: {error}", input.sequence))
                     })?);
                 Ok(())
             }
@@ -309,10 +309,10 @@ impl<'source> SceneState<'source> {
         let fields = &input.fields;
         let context = format!("inputs.tsv sequence {}", input.sequence);
         if fields.len() < 2 || fields[1].parse::<u64>().ok() != Some(input.sequence) {
-            return Err(SceneError(format!("{context}: malformed source callback row")));
+            return Err(contract(format!("{context}: malformed source callback row")));
         }
         if input.phase.is_none() {
-            return Err(SceneError(format!("{context}: callback-order phase is missing")));
+            return Err(contract(format!("{context}: callback-order phase is missing")));
         }
         match input.kind.as_str() {
             "pose" if fields.len() == 4 => {
@@ -331,16 +331,16 @@ impl<'source> SceneState<'source> {
                             found_control = true;
                             let value = curve
                                 .sample(query)
-                                .map_err(|error| SceneError(format!("{context} curve {curve_name}: {error}")))?;
+                                .map_err(|error| contract(format!("{context} curve {curve_name}: {error}")))?;
                             match control.target {
                                 CachedTarget::Scalar { node, component } => {
                                     self.pose.set_component(node, component, value).map_err(|error| {
-                                        SceneError(format!("{context} control {}: {error}", control.name))
+                                        contract(format!("{context} control {}: {error}", control.name))
                                     })?
                                 }
                                 CachedTarget::RenderGate { node } => {
                                     self.pose.set_render_gate(node, value).map_err(|error| {
-                                        SceneError(format!("{context} control {}: {error}", control.name))
+                                        contract(format!("{context} control {}: {error}", control.name))
                                     })?
                                 }
                                 CachedTarget::Unsupported {
@@ -349,7 +349,7 @@ impl<'source> SceneState<'source> {
                                     component: FACE_SELECTOR_COMPONENT,
                                 } => self.face_selector = Some(value),
                                 CachedTarget::Unsupported { target, target_type, component } => {
-                                    return Err(SceneError(format!(
+                                    return Err(contract(format!(
                                         "{context} control {} target {target} type {target_type} component {component}: required animation semantics are unsupported",
                                         control.name
                                     )));
@@ -357,34 +357,34 @@ impl<'source> SceneState<'source> {
                             }
                         }
                         if !found_control {
-                            return Err(SceneError(format!(
+                            return Err(contract(format!(
                                 "{context}: source curve {curve_name} has no target control"
                             )));
                         }
                     }
                 }
                 if !found_curve {
-                    return Err(SceneError(format!("{context}: source HGA curve {curve_name:?} is missing")));
+                    return Err(contract(format!("{context}: source HGA curve {curve_name:?} is missing")));
                 }
                 Ok(())
             }
             "getasset" if fields.len() == 6 => {
                 let asset =
                     self.assets.assets.iter().position(|candidate| candidate.name == fields[2]).ok_or_else(|| {
-                        SceneError(format!("{context}: exact HGM asset {:?} is not selected", fields[2]))
+                        contract(format!("{context}: exact HGM asset {:?} is not selected", fields[2]))
                     })?;
                 let node = resolve_pose_node(self.assets, &self.pose, &fields[3], Some(asset))
-                    .map_err(|error| SceneError(format!("{context}: {error}")))?;
+                    .map_err(|error| contract(format!("{context}: {error}")))?;
                 if fields[5] != "-" {
                     self.pose
                         .set_scalars(node, parse_float_array(&fields[5], &context)?)
-                        .map_err(|error| SceneError(format!("{context} local owner scalars: {error}")))?;
+                        .map_err(|error| contract(format!("{context} local owner scalars: {error}")))?;
                 }
                 let epoch: u64 = parse_value(&fields[4], &context)?;
                 let global = self
                     .pose
                     .global_at(node, epoch)
-                    .map_err(|error| SceneError(format!("{context} epoch {epoch}: {error}")))?;
+                    .map_err(|error| contract(format!("{context} epoch {epoch}: {error}")))?;
                 self.get_globals.insert(input.sequence, global);
                 self.get_epochs.insert(input.sequence, epoch);
                 self.latest_epoch = epoch;
@@ -392,13 +392,13 @@ impl<'source> SceneState<'source> {
             }
             "get" if fields.len() == 7 => {
                 let node_name = fields[2].as_str();
-                let phase = input.phase.ok_or_else(|| SceneError(format!("{context}: source phase is missing")))?;
+                let phase = input.phase.ok_or_else(|| contract(format!("{context}: source phase is missing")))?;
                 let node = if let Some(&consumer_index) =
                     self.inputs.skin_consumer_by_sequence.get(&(input.sequence, phase))
                 {
                     let consumer = &self.inputs.skin_consumers[consumer_index];
                     if !source_name_matches(node_name, &consumer.node) {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "{context}: getter node {node_name:?} differs from exact skin consumer {:?}",
                             consumer.node
                         )));
@@ -406,34 +406,34 @@ impl<'source> SceneState<'source> {
                     self.skin_consumer_nodes[consumer_index]
                 } else {
                     resolve_pose_node(self.assets, &self.pose, node_name, Some(self.osaka_asset))
-                        .map_err(|error| SceneError(format!("{context}: {error}")))?
+                        .map_err(|error| contract(format!("{context}: {error}")))?
                 };
                 if fields[4] != "-" {
                     self.pose
                         .set_scalars(self.actor_root, parse_float_array(&fields[4], &context)?)
-                        .map_err(|error| SceneError(format!("{context} actor root: {error}")))?;
+                        .map_err(|error| contract(format!("{context} actor root: {error}")))?;
                 }
                 if fields[5] != "-" {
                     let scale = parse_float_array::<3>(&fields[5], &context)?;
                     let mut scalars = self
                         .pose
                         .local_scalars(self.osaka_root)
-                        .map_err(|error| SceneError(format!("{context} osakaRoot: {error}")))?;
+                        .map_err(|error| contract(format!("{context} osakaRoot: {error}")))?;
                     scalars[6..9].copy_from_slice(&scale);
                     self.pose
                         .set_scalars(self.osaka_root, scalars)
-                        .map_err(|error| SceneError(format!("{context} osakaRoot: {error}")))?;
+                        .map_err(|error| contract(format!("{context} osakaRoot: {error}")))?;
                 }
                 if node_name == "maruKage" {
                     self.pose
                         .update_marukage_shadow(self.osaka_asset)
-                        .map_err(|error| SceneError(format!("{context} shadow update: {error}")))?;
+                        .map_err(|error| contract(format!("{context} shadow update: {error}")))?;
                 }
                 let epoch: u64 = parse_value(&fields[3], &context)?;
                 let global = self
                     .pose
                     .global_at(node, epoch)
-                    .map_err(|error| SceneError(format!("{context} epoch {epoch}: {error}")))?;
+                    .map_err(|error| contract(format!("{context} epoch {epoch}: {error}")))?;
                 self.get_globals.insert(input.sequence, global);
                 self.get_epochs.insert(input.sequence, epoch);
                 self.latest_epoch = epoch;
@@ -441,7 +441,7 @@ impl<'source> SceneState<'source> {
                     self.hair_head = self
                         .pose
                         .fresh_actor_fk(node)
-                        .map_err(|error| SceneError(format!("{context} head FK: {error}")))?;
+                        .map_err(|error| contract(format!("{context} head FK: {error}")))?;
                 }
                 if let Some(anchor_index) = HAIR_NAMES.iter().position(|name| *name == node_name)
                     && let Some(slot) = HAIR_ANCHORS.iter().position(|index| *index == anchor_index)
@@ -449,24 +449,24 @@ impl<'source> SceneState<'source> {
                     let world = self
                         .pose
                         .fresh_actor_fk(node)
-                        .map_err(|error| SceneError(format!("{context} hair anchor FK: {error}")))?;
+                        .map_err(|error| contract(format!("{context} hair anchor FK: {error}")))?;
                     self.hair_anchors[slot] = [world[12], world[13], world[14]];
                 }
                 if fields[6] == "1" {
                     if self.hair.is_some() {
-                        return Err(SceneError(format!("{context}: duplicate source hair cold initialization")));
+                        return Err(contract(format!("{context}: duplicate source hair cold initialization")));
                     }
                     let mut initial = [[0.0; 3]; 16];
                     for (index, hair_node) in self.hair_nodes.iter().copied().enumerate() {
                         let world = self
                             .pose
                             .fresh_actor_fk(hair_node)
-                            .map_err(|error| SceneError(format!("{context} hair cold FK[{index}]: {error}")))?;
+                            .map_err(|error| contract(format!("{context} hair cold FK[{index}]: {error}")))?;
                         initial[index] = [world[12], world[13], world[14]];
                     }
                     self.hair = Some(
                         Hair::new(initial, self.hair_rest)
-                            .map_err(|error| SceneError(format!("{context} hair cold initialization: {error}")))?,
+                            .map_err(|error| contract(format!("{context} hair cold initialization: {error}")))?,
                     );
                     self.secondary_force = crate::secondary::DEFAULT_FORCE;
                 }
@@ -474,7 +474,7 @@ impl<'source> SceneState<'source> {
             }
             "integrate" if fields.len() == 2 => {
                 let hair = self.hair.as_mut().ok_or_else(|| {
-                    SceneError(format!("{context}: source hair cold initialization must precede integration"))
+                    contract(format!("{context}: source hair cold initialization must precede integration"))
                 })?;
                 hair.integrate_step(self.hair_anchors, self.secondary_force);
                 hair.constrain_pairs();
@@ -482,14 +482,14 @@ impl<'source> SceneState<'source> {
                 if self.hair_integrations.is_multiple_of(HAIR_SUBSTEPS) {
                     self.hair_overrides = Some(
                         hair.overrides_at(hair.points(), &self.hair_head)
-                            .map_err(|error| SceneError(format!("{context} hair overrides: {error}")))?,
+                            .map_err(|error| contract(format!("{context} hair overrides: {error}")))?,
                     );
                 }
                 Ok(())
             }
             "solved" if fields.len() == 2 => {
                 if self.hair.is_none() {
-                    return Err(SceneError(format!("{context}: solved hair output precedes initialization")));
+                    return Err(contract(format!("{context}: solved hair output precedes initialization")));
                 }
                 Ok(())
             }
@@ -497,16 +497,16 @@ impl<'source> SceneState<'source> {
                 let index = HAIR_NAMES
                     .iter()
                     .position(|name| *name == fields[2])
-                    .ok_or_else(|| SceneError(format!("{context}: unknown exact hair transform {:?}", fields[2])))?;
+                    .ok_or_else(|| contract(format!("{context}: unknown exact hair transform {:?}", fields[2])))?;
                 let slot = HAIR_OVERRIDES.iter().position(|hair_index| *hair_index == index).ok_or_else(|| {
-                    SceneError(format!("{context}: hair transform {:?} has no override slot", fields[2]))
+                    contract(format!("{context}: hair transform {:?} has no override slot", fields[2]))
                 })?;
                 let matrices = self.hair_overrides.as_ref().ok_or_else(|| {
-                    SceneError(format!("{context}: source hair override requested before its fifth integration stage"))
+                    contract(format!("{context}: source hair override requested before its fifth integration stage"))
                 })?;
                 self.pose
                     .set_local_override(self.hair_nodes[index], matrices[slot])
-                    .map_err(|error| SceneError(format!("{context} transform {:?}: {error}", fields[2])))?;
+                    .map_err(|error| contract(format!("{context} transform {:?}: {error}", fields[2])))?;
                 Ok(())
             }
             "camera" if fields.len() == 6 => {
@@ -514,23 +514,23 @@ impl<'source> SceneState<'source> {
                 let target = parse_float_array::<3>(&fields[3], &context)?;
                 let up = parse_float_array::<3>(&fields[4], &context)?;
                 let mut local = math::inverse(&math::look_at_rh(eye, target, up, SOURCE_EPSILON))
-                    .map_err(|error| SceneError(format!("{context} setter pose: {error}")))?;
+                    .map_err(|error| contract(format!("{context} setter pose: {error}")))?;
                 if fields[5] == "main" {
                     if input.sequence < self.inputs.camera_controllers[0].sequence {
                         let &(scalar, target) = self.camera_bootstraps.get(&input.sequence).ok_or_else(|| {
-                            SceneError(format!(
+                            contract(format!(
                                 "{context}: pre-controller setter requires explicit source bootstrap scalar/Target"
                             ))
                         })?;
                         self.camera.bootstrap(scalar, target);
                     }
-                    self.camera.set().map_err(|error| SceneError(format!("{context} controller setter: {error}")))?;
+                    self.camera.set().map_err(|error| contract(format!("{context} controller setter: {error}")))?;
                     let expected_local = self
                         .camera
                         .setter_local()
-                        .map_err(|error| SceneError(format!("{context} controller setter: {error}")))?;
+                        .map_err(|error| contract(format!("{context} controller setter: {error}")))?;
                     if !same_mat4_words(expected_local, &local) {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "{context}: source Eye/Target/Up setter differs from generated camera controller pose"
                         )));
                     }
@@ -543,29 +543,29 @@ impl<'source> SceneState<'source> {
                 let provider = fields[2].as_str();
                 let phase = fields[3].as_str();
                 if input.phase != Some(phase) {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{context}: provider phase {phase:?} differs from callback-order phase {:?}",
                         input.phase
                     )));
                 }
                 let local = self.camera_poses.get(provider).copied().ok_or_else(|| {
-                    SceneError(format!("{context}: provider {provider:?} has no generated setter pose"))
+                    contract(format!("{context}: provider {provider:?} has no generated setter pose"))
                 })?;
                 let view = math::inverse(&math::multiply(&local, &math::identity()))
-                    .map_err(|error| SceneError(format!("{context} provider view: {error}")))?;
+                    .map_err(|error| contract(format!("{context} provider view: {error}")))?;
                 if provider == "main" {
                     let projection = self.current_projection.ok_or_else(|| {
-                        SceneError(format!("{context}: main provider precedes generated scalar projection"))
+                        contract(format!("{context}: main provider precedes generated scalar projection"))
                     })?;
                     let camera = CameraMatrices { projection, view };
                     let controller = self
                         .camera
                         .provider_matrices()
-                        .map_err(|error| SceneError(format!("{context} controller provider: {error}")))?;
+                        .map_err(|error| contract(format!("{context} controller provider: {error}")))?;
                     if !same_mat4_words(&controller.view, &camera.view)
                         || !same_mat4_words(&controller.projection, &camera.projection)
                     {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "{context}: generated main provider differs from source camera controller"
                         )));
                     }
@@ -581,34 +581,34 @@ impl<'source> SceneState<'source> {
             }
             "skin" if fields.len() == 4 => {
                 if input.phase != Some(fields[3].as_str()) {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{context}: skin provider phase {:?} differs from callback-order phase {:?}",
                         fields[3], input.phase
                     )));
                 }
-                let phase = input.phase.ok_or_else(|| SceneError(format!("{context}: callback phase is missing")))?;
+                let phase = input.phase.ok_or_else(|| contract(format!("{context}: callback phase is missing")))?;
                 let consumer_index =
                     *self.inputs.skin_consumer_by_sequence.get(&(input.sequence, phase)).ok_or_else(|| {
-                        SceneError(format!(
+                        contract(format!(
                             "{context}: exact source draw consumer is missing from skin-consumer-inputs.tsv"
                         ))
                     })?;
                 let consumer = &self.inputs.skin_consumers[consumer_index];
                 if !source_name_matches(fields[2].as_str(), &consumer.node) {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{context}: source node {:?} differs from palette consumer {:?}",
                         fields[2], consumer.node
                     )));
                 }
                 let node = self.skin_consumer_nodes[consumer_index];
                 let getter_epoch = *self.get_epochs.get(&input.sequence).ok_or_else(|| {
-                    SceneError(format!(
+                    contract(format!(
                         "{context}: source getter epoch is missing (caller {}, parent serial {})",
                         consumer.caller_return, consumer.parent_serial_actual
                     ))
                 })?;
                 if getter_epoch != consumer.global_epoch {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{context}: measured global epoch {} differs from generated getter epoch {}",
                         consumer.global_epoch, getter_epoch
                     )));
@@ -616,14 +616,14 @@ impl<'source> SceneState<'source> {
                 let global = self
                     .get_globals
                     .get(&input.sequence)
-                    .ok_or_else(|| SceneError(format!("{context}: exact source getter global is missing")))?;
+                    .ok_or_else(|| contract(format!("{context}: exact source getter global is missing")))?;
                 let camera = self.camera_providers.get(phase).ok_or_else(|| {
-                    SceneError(format!("{context}: source view for phase {phase} has no frozen provider"))
+                    contract(format!("{context}: source view for phase {phase} has no frozen provider"))
                 })?;
-                let bind = *self.pose.bind(node).map_err(|error| SceneError(format!("{context} bind: {error}")))?;
+                let bind = *self.pose.bind(node).map_err(|error| contract(format!("{context} bind: {error}")))?;
                 let source_matrix = math::multiply(&bind, &math::multiply(global, &camera.view));
                 if self.skin_palette.insert((input.sequence, phase), source_matrix).is_some() {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{context}: source getter palette value was consumed more than once"
                     )));
                 }
@@ -635,32 +635,32 @@ impl<'source> SceneState<'source> {
                     .assets
                     .iter()
                     .position(|asset| asset.name == "DYNAMICSCLOTHPINK")
-                    .ok_or_else(|| SceneError(format!("{context}: selected garment HGM is missing")))?;
+                    .ok_or_else(|| contract(format!("{context}: selected garment HGM is missing")))?;
                 let material = self.assets.assets[garment_asset]
                     .model
                     .materials
                     .iter()
                     .position(|material| material.source_type == CLOTH_TYPE7)
-                    .ok_or_else(|| SceneError(format!("{context}: type-7 HGM material is missing")))?;
+                    .ok_or_else(|| contract(format!("{context}: type-7 HGM material is missing")))?;
                 let bone_slot = self.assets.assets[garment_asset].model.materials[material]
                     .bone_names
                     .iter()
                     .position(|name| *name == fields[2])
-                    .ok_or_else(|| SceneError(format!("{context}: type-7 bone {:?} is missing", fields[2])))?;
+                    .ok_or_else(|| contract(format!("{context}: type-7 bone {:?} is missing", fields[2])))?;
                 let binding = self.assets.assets[garment_asset].material_bones[material][bone_slot];
                 let node = self
                     .pose
                     .node_for_transform(binding.asset, binding.transform)
-                    .map_err(|error| SceneError(format!("{context} bone {:?}: {error}", fields[2])))?;
+                    .map_err(|error| contract(format!("{context} bone {:?}: {error}", fields[2])))?;
                 let getter: u64 = parse_value(&fields[3], &context)?;
                 let epoch = *self
                     .get_epochs
                     .get(&getter)
-                    .ok_or_else(|| SceneError(format!("{context}: source getter sequence {getter} is missing")))?;
+                    .ok_or_else(|| contract(format!("{context}: source getter sequence {getter} is missing")))?;
                 let matrix = self
                     .pose
                     .dynamic_palette(node, epoch)
-                    .map_err(|error| SceneError(format!("{context} palette: {error}")))?;
+                    .map_err(|error| contract(format!("{context} palette: {error}")))?;
                 self.type7_palettes.insert(input.sequence, matrix);
                 if let Some((row, _, context)) = self.pending_cloth.take_if(|(_, last, _)| *last == input.sequence) {
                     self.commit_cloth(row, &context)?;
@@ -673,7 +673,7 @@ impl<'source> SceneState<'source> {
                     self.commit_cloth(row_index, &context)
                 } else {
                     if self.pending_cloth.is_some() {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "{context}: nested outer cloth callback before recursive palettes completed"
                         )));
                     }
@@ -681,7 +681,7 @@ impl<'source> SceneState<'source> {
                     Ok(())
                 }
             }
-            other => Err(SceneError(format!(
+            other => Err(contract(format!(
                 "{context}: unsupported or malformed source callback {other:?} with {} columns",
                 fields.len()
             ))),
@@ -692,20 +692,21 @@ impl<'source> SceneState<'source> {
         let fields = &self.inputs.calls[row_index].fields;
         let context_palettes = sequence_list(&fields[4], context)?;
         if context_palettes.len() != self.cloth_palette_scratch.len() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{context}: type-7 palette product has {} entries, expected {} source material bones",
                 context_palettes.len(),
                 self.cloth_palette_scratch.len()
             )));
         }
         for (slot, sequence) in context_palettes.iter().copied().enumerate() {
-            self.cloth_palette_scratch[slot] = *self.type7_palettes.get(&sequence).ok_or_else(|| {
-                SceneError(format!("{context}: source type-7 palette sequence {sequence} is missing"))
-            })?;
+            self.cloth_palette_scratch[slot] = *self
+                .type7_palettes
+                .get(&sequence)
+                .ok_or_else(|| contract(format!("{context}: source type-7 palette sequence {sequence} is missing")))?;
         }
         let parents = sequence_list(&fields[5], context)?;
         if parents.len() != 3 {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{context}: source cloth requires three parent getter sequences, found {}",
                 parents.len()
             )));
@@ -714,7 +715,7 @@ impl<'source> SceneState<'source> {
             self.get_globals
                 .get(&sequence)
                 .copied()
-                .ok_or_else(|| SceneError(format!("{context}: source collider getter sequence {sequence} is missing")))
+                .ok_or_else(|| contract(format!("{context}: source collider getter sequence {sequence} is missing")))
         };
         let collider_parents = ColliderParents {
             koshi: parent_global(parents[0])?,
@@ -726,13 +727,13 @@ impl<'source> SceneState<'source> {
         let cloth = self
             .cloth
             .as_mut()
-            .ok_or_else(|| SceneError(format!("{context}: required source type-7 cloth solver is unavailable")))?;
+            .ok_or_else(|| contract(format!("{context}: required source type-7 cloth solver is unavailable")))?;
         cloth
             .update(
                 ClothFrame { palettes: &self.cloth_palette_scratch, parents: collider_parents, elapsed_ms },
                 &mut self.secondary_force,
             )
-            .map_err(|error| SceneError(format!("{context} type-7 update: {error}")))?;
+            .map_err(|error| contract(format!("{context} type-7 update: {error}")))?;
         self.cloth_updated = true;
         Ok(())
     }
@@ -741,39 +742,39 @@ impl<'source> SceneState<'source> {
 impl<'source> SceneState<'source> {
     fn build_prepared_scene(&mut self, phase: &'static str) -> Result<PreparedScene<'source, 'source>, SceneError> {
         if let Some((row, _, _)) = self.pending_cloth.as_ref() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "phase {phase}: outer cloth callback {} has incomplete recursive palette inputs",
                 self.inputs.calls[*row].sequence
             )));
         }
         if let Some((queue_index, _, _, _)) = self.pending_queue.as_ref() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "phase {phase}: queue {} has an incomplete nested world getter",
                 self.inputs.queue[*queue_index].sequence
             )));
         }
         if self.phase_queues.is_empty() {
-            return Err(SceneError(format!("phase {phase}: source render queue is empty")));
+            return Err(contract(format!("phase {phase}: source render queue is empty")));
         }
         let camera = self.phase_queues[0].camera;
         if self.phase_queues.iter().any(|queued| queued.camera != camera) {
-            return Err(SceneError(format!("phase {phase}: queued source draws consume different camera snapshots")));
+            return Err(contract(format!("phase {phase}: queued source draws consume different camera snapshots")));
         }
         let view_projection = math::multiply(&camera.view, &camera.projection);
         let ambient = self
             .current_ambient
-            .ok_or_else(|| SceneError(format!("phase {phase}: source ambient callback is missing")))?;
+            .ok_or_else(|| contract(format!("phase {phase}: source ambient callback is missing")))?;
         let phase_light = *self
             .phase_lights
             .first()
-            .ok_or_else(|| SceneError(format!("phase {phase}: source point-light callback is missing")))?;
+            .ok_or_else(|| contract(format!("phase {phase}: source point-light callback is missing")))?;
         for light in self.phase_lights.iter().skip(1) {
             if light.source_transform_name != phase_light.source_transform_name
                 || !same_vec4_words(light.rgba, phase_light.rgba)
                 || !same_vec4_words(light.world_position, phase_light.world_position)
                 || !same_vec4_words(light.view_position, phase_light.view_position)
             {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "phase {phase} light callback sequence {}: varying per-draw light inputs lack an exact draw association",
                     light.sequence
                 )));
@@ -788,16 +789,16 @@ impl<'source> SceneState<'source> {
             let asset = &self.assets.assets[asset_index];
             let mesh = &asset.model.meshes[mesh_index];
             let material_rows = self.inputs.queue_materials.get(queued.queue_index).ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "queue-inputs sequence {}: exact callback-order material span is missing",
                     queue_input.sequence
                 ))
             })?;
             let submesh_indices = self.queue_submeshes.get(queued.queue_index).ok_or_else(|| {
-                SceneError(format!("queue-inputs sequence {}: exact HGM submesh join is missing", queue_input.sequence))
+                contract(format!("queue-inputs sequence {}: exact HGM submesh join is missing", queue_input.sequence))
             })?;
             if material_rows.len() != submesh_indices.len() {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "queue-inputs sequence {} mesh {:?}: {} source material spans have {} exact HGM joins",
                     queue_input.sequence,
                     mesh.name,
@@ -808,7 +809,7 @@ impl<'source> SceneState<'source> {
             let mut cached_object_light = None;
             for (material_ordinal, &submesh_index) in submesh_indices.iter().enumerate() {
                 let submesh = mesh.submeshes.get(submesh_index).ok_or_else(|| {
-                    SceneError(format!(
+                    contract(format!(
                         "queue-inputs sequence {}: HGM submesh {} is missing",
                         queue_input.sequence, submesh_index
                     ))
@@ -821,7 +822,7 @@ impl<'source> SceneState<'source> {
                     || !source_name_matches(&material_input.source_material, &material.name)
                     || !source_name_matches(&material_input.source_geometry, &geometry.name)
                 {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "queue-inputs sequence {} submesh {}: callback-order material {}/{} does not exactly match HGM {}/{}",
                         queue_input.sequence,
                         submesh_index,
@@ -832,7 +833,7 @@ impl<'source> SceneState<'source> {
                     )));
                 }
                 if self.phase_material_used[material_input_index] {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "material-inputs sequence {} is consumed by multiple queued HGM submeshes",
                         material_input.sequence
                     )));
@@ -843,9 +844,9 @@ impl<'source> SceneState<'source> {
                     QueuePass::Secondary
                 };
                 let bucket = depth_bucket(queued.signed_depth, queue_input.far, queue_input.bucket_count, pass)
-                    .map_err(|error| SceneError(format!("queue-inputs sequence {}: {error}", queue_input.sequence)))?;
+                    .map_err(|error| contract(format!("queue-inputs sequence {}: {error}", queue_input.sequence)))?;
                 let shader_family = shader_family(geometry, material).map_err(|error| {
-                    SceneError(format!(
+                    contract(format!(
                         "queue-inputs sequence {} submesh {}: {error}",
                         queue_input.sequence, submesh_index
                     ))
@@ -864,7 +865,7 @@ impl<'source> SceneState<'source> {
                         math::multiply(&world_view, &queued.camera.projection)
                     }
                     ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat => {
-                        return Err(SceneError("queued room draws cannot select an overlay shader family".into()));
+                        return Err(contract("queued room draws cannot select an overlay shader family".into()));
                     }
                     ShaderFamily::Dynamic => view_projection,
                     ShaderFamily::Skin3 | ShaderFamily::Skin4 | ShaderFamily::Skin2 => queued.camera.projection,
@@ -873,7 +874,7 @@ impl<'source> SceneState<'source> {
                 if matches!(shader_family, ShaderFamily::Skin3 | ShaderFamily::Skin4 | ShaderFamily::Skin2) {
                     let material_bones = &asset.material_bones[submesh.material_index];
                     if material_bones.len() > self.palette_scratch.len() {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "{}/{}: source skin palette of {} bones exceeds preallocated scratch {}",
                             asset.name,
                             material.name,
@@ -883,11 +884,10 @@ impl<'source> SceneState<'source> {
                     }
                     let consumer_rows = self.inputs.skin_consumers_by_draw
                         .get(&(queue_input.sequence, material_input.sequence, phase))
-                        .ok_or_else(|| SceneError(format!(
-                            "queue-inputs sequence {} material {} {}/{}: exact ordered palette consumers are missing",
-                            queue_input.sequence, material_input.sequence, asset.name, material.name)))?;
+                        .ok_or_else(|| contract(format!("queue-inputs sequence {} material {} {}/{}: exact ordered palette consumers are missing",
+                        queue_input.sequence, material_input.sequence, asset.name, material.name)))?;
                     if consumer_rows.len() != material_bones.len() {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "queue-inputs sequence {} material {} {}/{}: {} source getters do not cover {} HGM bone slots",
                             queue_input.sequence,
                             material_input.sequence,
@@ -900,15 +900,14 @@ impl<'source> SceneState<'source> {
                     for (bone_index, &consumer_index) in consumer_rows.iter().enumerate() {
                         let consumer = &self.inputs.skin_consumers[consumer_index];
                         if !source_name_matches(&consumer.node, &material.bone_names[bone_index]) {
-                            return Err(SceneError(format!(
+                            return Err(contract(format!(
                                 "skin-consumer-inputs sequence {}: source node {:?} differs from HGM bone slot {} {:?}",
                                 consumer.sequence, consumer.node, bone_index, material.bone_names[bone_index]
                             )));
                         }
-                        let matrix = self.skin_palette.get(&(consumer.sequence, phase)).ok_or_else(|| SceneError(format!(
-                            "queue-inputs sequence {} material {} bone {:?}: exact consumed source matrix at getter {} is missing",
-                            queue_input.sequence, material.name, material.bone_names[bone_index],
-                            consumer.sequence)))?;
+                        let matrix = self.skin_palette.get(&(consumer.sequence, phase)).ok_or_else(|| contract(format!("queue-inputs sequence {} material {} bone {:?}: exact consumed source matrix at getter {} is missing",
+                        queue_input.sequence, material.name, material.bone_names[bone_index],
+                        consumer.sequence)))?;
                         self.palette_scratch[bone_index] = *matrix;
                     }
                     for matrix in &self.palette_scratch[..material_bones.len()] {
@@ -919,13 +918,13 @@ impl<'source> SceneState<'source> {
                 let palette_end = palette_rows.len();
                 self.phase_material_used[material_input_index] = true;
                 let (primitive_type, primitive_count) =
-                    primitive(geometry).map_err(|error| SceneError(format!("{}/{error}", asset.name)))?;
+                    primitive(geometry).map_err(|error| contract(format!("{}/{error}", asset.name)))?;
                 let light = phase_light;
                 let object_light = match cached_object_light {
                     Some(l) => l,
                     None => {
                         let inverse_world = math::inverse(&queued.world).map_err(|error| {
-                            SceneError(format!("queue-inputs sequence {} world inverse: {error}", queue_input.sequence))
+                            contract(format!("queue-inputs sequence {} world inverse: {error}", queue_input.sequence))
                         })?;
                         let computed = math::transform_point4(
                             [light.world_position[0], light.world_position[1], light.world_position[2]],
@@ -990,7 +989,7 @@ impl<'source> SceneState<'source> {
         }
         for (index, material) in self.inputs.materials.iter().enumerate() {
             if material.phase == phase && !self.phase_material_used[index] {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "phase {phase} material-inputs sequence {} has no exact queued HGM submesh",
                     material.sequence
                 )));
@@ -1010,7 +1009,7 @@ impl<'source> SceneState<'source> {
         });
         let clear = &self.inputs.clear_config;
         if clear.flags != CLEAR_FLAGS || clear.depth.to_bits() != 1.0_f32.to_bits() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "clear-inputs sequence {} site {:?}: flags/depth/stencil unsupported (flags=0x{:x}, depth={}, stencil={}, sourceColor=0x{:08x}, sourceDepth=0x{:08x})",
                 clear.sequence,
                 clear.site,
@@ -1022,10 +1021,8 @@ impl<'source> SceneState<'source> {
             )));
         }
         let revision = self.next_revision;
-        self.next_revision = self
-            .next_revision
-            .checked_add(1)
-            .ok_or_else(|| SceneError("prepared scene revision space exhausted".into()))?;
+        self.next_revision =
+            self.next_revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
         let cloth = if self.cloth_updated { self.cloth.as_ref().map(DynamicCloth::prepared_output) } else { None };
         let cloths = cloth.iter().cloned().collect();
         Ok(PreparedScene {
@@ -1065,9 +1062,8 @@ impl<'source> SceneState<'source> {
         let uv_rows = if shader == ShaderFamily::Static {
             let expected_resource_name = match own_resource {
                 Some(resource) => assets.assets[asset_index].resources.get(resource)
-                    .ok_or_else(|| SceneError(format!(
-                        "queue-inputs sequence {queue_sequence}: static material {} has no exact HGM texture resource",
-                        material.name)))?.name.as_str(),
+                    .ok_or_else(|| contract(format!("queue-inputs sequence {queue_sequence}: static material {} has no exact HGM texture resource",
+                    material.name)))?.name.as_str(),
                 // The measured SDK __NOTEX__ resource has its own UV producer.
                 None => "dummyTex",
             };
@@ -1079,7 +1075,7 @@ impl<'source> SceneState<'source> {
                 if let Some(previous_index) = uv_index {
                     let previous = &self.inputs.uv[previous_index];
                     if previous.values.iter().zip(uv.values).any(|(left, right)| !same_f32_words(*left, right)) {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "phase {phase} UV resource {:?}: varying source cache inputs have no exact draw association",
                             expected_resource_name
                         )));
@@ -1089,7 +1085,7 @@ impl<'source> SceneState<'source> {
                 }
             }
             let index = uv_index.ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "queue-inputs sequence {queue_sequence}: static shader has no exact source UV cache input for {:?}",
                     expected_resource_name
                 ))
@@ -1097,7 +1093,7 @@ impl<'source> SceneState<'source> {
             let uv = &self.inputs.uv[index];
             let [translation_x, translation_y, angle, scale_x, scale_y] = uv.values;
             if translation_x != 0.0 || translation_y != 0.0 || angle != 0.0 || scale_x != 1.0 || scale_y != 1.0 {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "uv-inputs resource {:?} epochs {}/{}: non-neutral source transform is outside the qualified CPU profile",
                     uv.resource, uv.source_epoch, uv.cache_epoch
                 )));
@@ -1108,7 +1104,7 @@ impl<'source> SceneState<'source> {
         };
         let Some(resource_index) = own_resource else {
             let white = self.assets.texture_name_indices.get("WHITETEX").copied().ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "{}/{}: explicit no-texture material has no resolved WHITETEX source",
                     self.assets.assets[asset_index].name, material.name
                 ))
@@ -1117,42 +1113,41 @@ impl<'source> SceneState<'source> {
         };
         let asset = &assets.assets[asset_index];
         let resource = asset.resources.get(resource_index).ok_or_else(|| {
-            SceneError(format!(
-                "{}/{}: HGM texture resource index {resource_index} is absent",
-                asset.name, material.name
-            ))
+            contract(format!("{}/{}: HGM texture resource index {resource_index} is absent", asset.name, material.name))
         })?;
         if resource.frames.is_empty() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: source texture resource {:?} has no resolved frames",
                 asset.name, material.name, resource.name
             )));
         }
         let source_texture = asset.model.textures.get(resource_index).ok_or_else(|| {
-            SceneError(format!(
+            contract(format!(
                 "{}/{}: source texture metadata index {resource_index} is absent",
                 asset.name, material.name
             ))
         })?;
-        let texture_frame =
-            if source_texture.filename.eq_ignore_ascii_case("osaka_face.tga") {
-                let selector = self.face_selector.ok_or_else(|| SceneError(format!(
-                "queue-inputs sequence {queue_sequence}: OSAKA_FACE requires a preceding generated face selector")))?;
-                if !selector.is_finite() || selector.trunc() < i32::MIN as f32 || selector.trunc() > i32::MAX as f32 {
-                    return Err(SceneError(format!(
-                        "queue-inputs sequence {queue_sequence}: source face selector is outside signed-int range"
-                    )));
-                }
-                let decremented = (selector.trunc() as i32).saturating_sub(1);
-                if decremented < 0 { 0 } else { (decremented as usize).min(resource.frames.len() - 1) }
-            } else if resource.frames.len() == 1 {
-                0
-            } else {
-                return Err(SceneError(format!(
-                    "{}/{}: animated resource {:?} has no qualified source selector",
-                    asset.name, material.name, resource.name
+        let texture_frame = if source_texture.filename.eq_ignore_ascii_case("osaka_face.tga") {
+            let selector = self.face_selector.ok_or_else(|| {
+                contract(format!(
+                    "queue-inputs sequence {queue_sequence}: OSAKA_FACE requires a preceding generated face selector"
+                ))
+            })?;
+            if !selector.is_finite() || selector.trunc() < i32::MIN as f32 || selector.trunc() > i32::MAX as f32 {
+                return Err(contract(format!(
+                    "queue-inputs sequence {queue_sequence}: source face selector is outside signed-int range"
                 )));
-            };
+            }
+            let decremented = (selector.trunc() as i32).saturating_sub(1);
+            if decremented < 0 { 0 } else { (decremented as usize).min(resource.frames.len() - 1) }
+        } else if resource.frames.len() == 1 {
+            0
+        } else {
+            return Err(contract(format!(
+                "{}/{}: animated resource {:?} has no qualified source selector",
+                asset.name, material.name, resource.name
+            )));
+        };
         Ok((Some(resource.name.as_str()), texture_frame, resource.frames[texture_frame], uv_rows))
     }
 }

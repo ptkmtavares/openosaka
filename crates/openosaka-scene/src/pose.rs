@@ -6,8 +6,8 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use crate::SceneError;
 use crate::scene::SceneAssets;
+use crate::{SceneError, error::contract};
 use openosaka_content::{ClipGroup, ModelAsset, NodeReference};
 use openosaka_core::{curve::CachedCurve, math};
 
@@ -109,11 +109,11 @@ impl<'a> PoseState<'a> {
     ) -> Result<Self, SceneError> {
         let models: Vec<_> = models.into_iter().collect();
         if models.is_empty() {
-            return Err(SceneError("pose state requires at least one source model".into()));
+            return Err(contract("pose state requires at least one source model".into()));
         }
         for (expected, (asset, name, _)) in models.iter().enumerate() {
             if *asset != expected {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "pose models must retain SceneAssets order: expected asset {expected}, found {asset} ({name})"
                 )));
             }
@@ -122,9 +122,9 @@ impl<'a> PoseState<'a> {
         let actor_asset = actor_assets
             .next()
             .map(|(index, _, _)| *index)
-            .ok_or_else(|| SceneError("OSAKA asset is required for explicit actor pose inputs".into()))?;
+            .ok_or_else(|| contract("OSAKA asset is required for explicit actor pose inputs".into()))?;
         if actor_assets.next().is_some() {
-            return Err(SceneError("duplicate OSAKA asset in pose source".into()));
+            return Err(contract("duplicate OSAKA asset in pose source".into()));
         }
 
         let transform_count: usize = models.iter().map(|(_, _, model)| model.transforms.len()).sum();
@@ -170,7 +170,7 @@ impl<'a> PoseState<'a> {
 
         for name in ["rootTrans", "renderRootMain", "osaka_mdl_root"] {
             if pose.transform_nodes[actor_asset].iter().any(|id| pose.nodes[*id].name == name) {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "OSAKA source transform {name} conflicts with an explicitly synthesized actor root"
                 )));
             }
@@ -220,7 +220,7 @@ impl<'a> PoseState<'a> {
                 let id = match source.reference {
                     NodeReference::Transform(transform) => {
                         *pose.transform_nodes[*asset].get(transform).ok_or_else(|| {
-                            SceneError(format!(
+                            contract(format!(
                                 "{}/{}/{}: scene transform index {transform} is absent",
                                 pose.asset_names[*asset], source.name, source.name
                             ))
@@ -247,7 +247,7 @@ impl<'a> PoseState<'a> {
                     }
                 };
                 if seen_nodes[id] {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{}/{}/{}: source transform is referenced by multiple scene nodes",
                         pose.asset_names[*asset], source.name, source.name
                     )));
@@ -268,14 +268,14 @@ impl<'a> PoseState<'a> {
             .transforms
             .iter()
             .position(|transform| transform.name == "osakaRoot")
-            .ok_or_else(|| SceneError("OSAKA/osakaRoot: required instance-scale transform is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/osakaRoot: required instance-scale transform is missing".into()))?;
         let osaka_root = pose.node_for_transform(actor_asset, osaka_root_transform)?;
         pose.nodes[osaka_root.0].scalars[6..9].copy_from_slice(&osaka_instance_scale);
         let attachment_transform = osaka_model
             .transforms
             .iter()
             .position(|transform| transform.name == "osaka2002")
-            .ok_or_else(|| SceneError("OSAKA/osaka2002: required actor attachment transform is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/osaka2002: required actor attachment transform is missing".into()))?;
         let attachment = pose.node_for_transform(actor_asset, attachment_transform)?;
         pose.nodes[attachment.0].actor_parent = Some(external_root);
         pose.scene_node_ids = scene_nodes;
@@ -321,12 +321,9 @@ impl<'a> PoseState<'a> {
 
     /// Resolves an imported transform index from a specific source asset.
     pub fn node_for_transform(&self, asset: usize, transform: usize) -> Result<PoseNodeId, SceneError> {
-        let ids = self
-            .transform_nodes
-            .get(asset)
-            .ok_or_else(|| SceneError(format!("pose asset index {asset} is out of range")))?;
+        let ids = self.transform_nodes.get(asset).ok_or(SceneError::OutOfRange { what: "pose asset", index: asset })?;
         ids.get(transform).copied().map(PoseNodeId).ok_or_else(|| {
-            SceneError(format!(
+            contract(format!(
                 "{}/transform[{transform}]: source transform index is out of range",
                 self.asset_names[asset]
             ))
@@ -340,7 +337,7 @@ impl<'a> PoseState<'a> {
             .and_then(|ids| ids.get(scene_node))
             .copied()
             .map(PoseNodeId)
-            .ok_or_else(|| SceneError(format!("asset[{asset}]/scene[{scene_node}]: source node is absent")))
+            .ok_or_else(|| contract(format!("asset[{asset}]/scene[{scene_node}]: source node is absent")))
     }
 
     /// Creates a declared instance/light root from scalar inputs, never an observed matrix.
@@ -354,10 +351,10 @@ impl<'a> PoseState<'a> {
         let asset_name = *self
             .asset_names
             .get(asset)
-            .ok_or_else(|| SceneError(format!("instance {name}: asset index {asset} is absent")))?;
+            .ok_or_else(|| contract(format!("instance {name}: asset index {asset} is absent")))?;
         self.node(parent)?;
         if name.is_empty() || self.find_node(asset, name).is_some() || scalars.iter().any(|x| !x.is_finite()) {
-            return Err(SceneError(format!("{asset_name}/{name}: invalid or duplicate source instance scalars/name")));
+            return Err(contract(format!("{asset_name}/{name}: invalid or duplicate source instance scalars/name")));
         }
         let id = PoseNodeId(self.nodes.len());
         self.nodes.push(PoseNode {
@@ -389,12 +386,12 @@ impl<'a> PoseState<'a> {
     pub fn attach_model_root(&mut self, asset: usize, scene_root: usize, parent: PoseNodeId) -> Result<(), SceneError> {
         let root = self.node_for_scene_node(asset, scene_root)?;
         if self.node(root)?.source_parent.is_some() {
-            return Err(SceneError(format!("asset[{asset}]/scene[{scene_root}]: expected a source model root")));
+            return Err(contract(format!("asset[{asset}]/scene[{scene_root}]: expected a source model root")));
         }
         let mut cursor = Some(parent);
         while let Some(id) = cursor {
             if id == root {
-                return Err(SceneError(format!("asset[{asset}]/scene[{scene_root}]: cyclic instance attachment")));
+                return Err(contract(format!("asset[{asset}]/scene[{scene_root}]: cyclic instance attachment")));
             }
             cursor = self.node(id)?.actor_parent.map(PoseNodeId);
         }
@@ -409,7 +406,7 @@ impl<'a> PoseState<'a> {
         let mut cursor = Some(parent);
         while let Some(id) = cursor {
             if id == child {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}: cyclic reparent under {}",
                     self.node(child)?.name,
                     self.node(parent)?.name
@@ -486,7 +483,7 @@ impl<'a> PoseState<'a> {
     pub fn set_scalars(&mut self, id: PoseNodeId, scalars: [f32; 9]) -> Result<(), SceneError> {
         let node = self.node_mut(id)?;
         if matches!(node.kind, NodeKind::IdentityRoot | NodeKind::MeshGroup) {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: explicit identity node does not accept scalar writes",
                 node.asset_name, node.name
             )));
@@ -500,13 +497,13 @@ impl<'a> PoseState<'a> {
     pub fn set_component(&mut self, id: PoseNodeId, component: usize, value: f32) -> Result<(), SceneError> {
         let node = self.node_mut(id)?;
         if component >= node.scalars.len() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: TRS component {component} is outside 0..9",
                 node.asset_name, node.name
             )));
         }
         if matches!(node.kind, NodeKind::IdentityRoot | NodeKind::MeshGroup) {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: explicit identity node does not accept scalar writes",
                 node.asset_name, node.name
             )));
@@ -520,7 +517,7 @@ impl<'a> PoseState<'a> {
     pub fn set_local_override(&mut self, id: PoseNodeId, matrix: math::Mat4) -> Result<(), SceneError> {
         let node = self.node_mut(id)?;
         if matches!(node.kind, NodeKind::IdentityRoot | NodeKind::MeshGroup) {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: explicit identity node does not accept local overrides",
                 node.asset_name, node.name
             )));
@@ -588,7 +585,7 @@ impl<'a> PoseState<'a> {
     pub fn bind(&self, id: PoseNodeId) -> Result<&math::Mat4, SceneError> {
         let node = self.node(id)?;
         node.bind.as_ref().ok_or_else(|| {
-            SceneError(format!("{}/{}: HGM transform has no tag-11 bind matrix", node.asset_name, node.name))
+            contract(format!("{}/{}: HGM transform has no tag-11 bind matrix", node.asset_name, node.name))
         })
     }
 
@@ -609,15 +606,13 @@ impl<'a> PoseState<'a> {
         epoch: u64,
         output: &mut [math::Mat4],
     ) -> Result<(), SceneError> {
-        let source_asset = assets
-            .assets
-            .get(asset)
-            .ok_or_else(|| SceneError(format!("palette asset index {asset} is out of range")))?;
+        let source_asset =
+            assets.assets.get(asset).ok_or(SceneError::OutOfRange { what: "palette asset", index: asset })?;
         let bindings = source_asset.material_bones.get(material).ok_or_else(|| {
-            SceneError(format!("{}/{material}: material bone binding table is absent", source_asset.name))
+            contract(format!("{}/{material}: material bone binding table is absent", source_asset.name))
         })?;
         if output.len() != bindings.len() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/material[{material}]: palette output has {} entries, expected {}",
                 source_asset.name,
                 output.len(),
@@ -627,7 +622,7 @@ impl<'a> PoseState<'a> {
         for (index, binding) in bindings.iter().enumerate() {
             let (bone_asset, transform) = (binding.asset, binding.transform);
             let node = self.node_for_transform(bone_asset, transform).map_err(|error| {
-                SceneError(format!("{}/material[{material}]/bone[{index}]: {error}", source_asset.name))
+                SceneError::within(format!("{}/material[{material}]/bone[{index}]", source_asset.name), error)
             })?;
             let bind = *self.bind(node)?;
             let global = self.global_at(node, epoch)?;
@@ -641,10 +636,9 @@ impl<'a> PoseState<'a> {
     pub fn update_marukage_shadow(&mut self, asset: usize) -> Result<(), SceneError> {
         let [koshi, shadow] = self.shadow_nodes.get(asset).copied().unwrap_or_default();
         let koshi = koshi
-            .ok_or_else(|| SceneError(format!("{}/koshi: source shadow parent is missing", self.asset_name(asset))))?;
-        let shadow = shadow.ok_or_else(|| {
-            SceneError(format!("{}/maruKage: source shadow helper is missing", self.asset_name(asset)))
-        })?;
+            .ok_or_else(|| contract(format!("{}/koshi: source shadow parent is missing", self.asset_name(asset))))?;
+        let shadow = shadow
+            .ok_or_else(|| contract(format!("{}/maruKage: source shadow helper is missing", self.asset_name(asset))))?;
         let source_global = self.fresh_fk(koshi)?;
         let mut position = math::transform_position([0.0, 0.0, 0.0], &source_global);
         position[1] = 1.0;
@@ -652,8 +646,7 @@ impl<'a> PoseState<'a> {
     }
 
     fn fresh_inner(&self, index: usize, actor: bool) -> Result<math::Mat4, SceneError> {
-        let node =
-            self.nodes.get(index).ok_or_else(|| SceneError(format!("pose node index {index} is out of range")))?;
+        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
         let parent = if actor { node.actor_parent } else { node.source_parent };
         let local = self.local_matrix(index)?;
         if let Some(parent) = parent {
@@ -668,8 +661,7 @@ impl<'a> PoseState<'a> {
         if let Some(&(_, matrix)) = memo.iter().find(|(node, _)| *node == index) {
             return Ok(matrix);
         }
-        let node =
-            self.nodes.get(index).ok_or_else(|| SceneError(format!("pose node index {index} is out of range")))?;
+        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
         let local = self.local_matrix(index)?;
         let matrix = match node.actor_parent {
             Some(parent) => math::multiply(&local, &self.fresh_memo_inner(parent, memo)?),
@@ -680,8 +672,7 @@ impl<'a> PoseState<'a> {
     }
 
     fn global_inner(&mut self, index: usize, epoch: u64) -> Result<math::Mat4, SceneError> {
-        let node =
-            self.nodes.get(index).ok_or_else(|| SceneError(format!("pose node index {index} is out of range")))?;
+        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
         if let Some((stamp, matrix)) = self.global_cache[index] {
             if stamp == epoch {
                 return Ok(matrix);
@@ -700,8 +691,7 @@ impl<'a> PoseState<'a> {
     }
 
     fn local_matrix(&self, index: usize) -> Result<math::Mat4, SceneError> {
-        let node =
-            self.nodes.get(index).ok_or_else(|| SceneError(format!("pose node index {index} is out of range")))?;
+        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
         if let Some(matrix) = node.local_override {
             return Ok(matrix);
         }
@@ -722,11 +712,11 @@ impl<'a> PoseState<'a> {
     }
 
     fn node(&self, id: PoseNodeId) -> Result<&PoseNode<'a>, SceneError> {
-        self.nodes.get(id.0).ok_or_else(|| SceneError(format!("pose node index {} is out of range", id.0)))
+        self.nodes.get(id.0).ok_or(SceneError::OutOfRange { what: "pose node", index: id.0 })
     }
 
     fn node_mut(&mut self, id: PoseNodeId) -> Result<&mut PoseNode<'a>, SceneError> {
-        self.nodes.get_mut(id.0).ok_or_else(|| SceneError(format!("pose node index {} is out of range", id.0)))
+        self.nodes.get_mut(id.0).ok_or(SceneError::OutOfRange { what: "pose node", index: id.0 })
     }
 
     fn asset_name(&self, asset: usize) -> &str {

@@ -10,10 +10,12 @@
 mod blend;
 /// The source camera controller and its provider queue.
 pub mod camera;
+mod error;
 /// Pose state of the skeleton and cached animation clips.
 pub mod pose;
 /// Scene assets, prepared scenes, setup and queue, overlays and the collider world.
 pub mod scene;
+pub use error::SceneError;
 /// Hair and cloth secondary motion.
 pub mod secondary;
 mod secondary_solver;
@@ -25,20 +27,5 @@ pub(crate) mod test_content {
         let dir = openosaka_testkit::content();
         openosaka_content::ContentStore::open(&dir)
             .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
-    }
-}
-
-/// Scene generation failure; the string is the message shown to the user.
-#[derive(Debug)]
-pub struct SceneError(pub String);
-impl std::fmt::Display for SceneError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for SceneError {}
-impl From<openosaka_core::CoreError> for SceneError {
-    fn from(error: openosaka_core::CoreError) -> Self {
-        SceneError(error.to_string())
     }
 }

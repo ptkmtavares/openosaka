@@ -192,7 +192,7 @@ pub struct ReferenceInputs {
 
 fn read_tsv(directory: &Path, file: &str, columns: Option<usize>) -> Result<Vec<Vec<String>>, SceneError> {
     let path = directory.join(file);
-    let text = std::fs::read_to_string(&path).map_err(|error| SceneError(format!("{}: {error}", path.display())))?;
+    let text = std::fs::read_to_string(&path).map_err(|error| contract(format!("{}: {error}", path.display())))?;
     text.lines()
         .enumerate()
         .map(|(line, row)| {
@@ -200,7 +200,7 @@ fn read_tsv(directory: &Path, file: &str, columns: Option<usize>) -> Result<Vec<
             if let Some(expected) = columns
                 && fields.len() != expected
             {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}:{}: expected {expected} columns, found {}",
                     path.display(),
                     line + 1,
@@ -208,7 +208,7 @@ fn read_tsv(directory: &Path, file: &str, columns: Option<usize>) -> Result<Vec<
                 )));
             }
             if fields.is_empty() || fields.iter().any(|field| field.is_empty()) {
-                return Err(SceneError(format!("{}:{}: empty source input field", path.display(), line + 1)));
+                return Err(contract(format!("{}:{}: empty source input field", path.display(), line + 1)));
             }
             Ok(fields)
         })
@@ -216,20 +216,20 @@ fn read_tsv(directory: &Path, file: &str, columns: Option<usize>) -> Result<Vec<
 }
 
 pub(crate) fn parse_value<T: std::str::FromStr>(raw: &str, context: &str) -> Result<T, SceneError> {
-    raw.parse().map_err(|_| SceneError(format!("{context}: invalid source value {raw:?}")))
+    raw.parse().map_err(|_| contract(format!("{context}: invalid source value {raw:?}")))
 }
 
 fn parse_source_address(raw: &str, context: &str) -> Result<u64, SceneError> {
     raw.strip_prefix("0x")
         .and_then(|digits| u64::from_str_radix(digits, 16).ok())
-        .ok_or_else(|| SceneError(format!("{context}: invalid source address {raw:?}")))
+        .ok_or_else(|| contract(format!("{context}: invalid source address {raw:?}")))
 }
 
 fn parse_phase(raw: &str, context: &str) -> Result<&'static str, SceneError> {
     match raw {
         "marker" => Ok("marker"),
         "reference" => Ok("reference"),
-        _ => Err(SceneError(format!("{context}: unsupported source phase {raw:?}"))),
+        _ => Err(contract(format!("{context}: unsupported source phase {raw:?}"))),
     }
 }
 
@@ -238,11 +238,11 @@ pub(super) fn parse_word_array<const N: usize>(raw: &str, context: &str) -> Resu
     let mut words = raw.split(',');
     for (index, value) in values.iter_mut().enumerate() {
         let word =
-            words.next().ok_or_else(|| SceneError(format!("{context}: expected {N} source words, found {index}")))?;
+            words.next().ok_or_else(|| contract(format!("{context}: expected {N} source words, found {index}")))?;
         *value = parse_value(word, context)?;
     }
     if words.next().is_some() {
-        return Err(SceneError(format!("{context}: expected exactly {N} source words")));
+        return Err(contract(format!("{context}: expected exactly {N} source words")));
     }
     Ok(values)
 }
@@ -256,15 +256,13 @@ fn metadata_string(metadata: &str, key: &str) -> Result<String, SceneError> {
     let remainder = metadata
         .split_once(&key)
         .map(|(_, remainder)| remainder)
-        .ok_or_else(|| SceneError(format!("metadata.json: missing {key}")))?;
-    let value = remainder
-        .trim_start()
-        .strip_prefix(':')
-        .ok_or_else(|| SceneError(format!("metadata.json: malformed {key}")))?;
+        .ok_or_else(|| contract(format!("metadata.json: missing {key}")))?;
+    let value =
+        remainder.trim_start().strip_prefix(':').ok_or_else(|| contract(format!("metadata.json: malformed {key}")))?;
     let value = value
         .trim_start()
         .strip_prefix('"')
-        .ok_or_else(|| SceneError(format!("metadata.json: expected string {key}")))?;
+        .ok_or_else(|| contract(format!("metadata.json: expected string {key}")))?;
     let mut result = String::new();
     let mut escaped = false;
     for character in value.chars() {
@@ -273,7 +271,7 @@ fn metadata_string(metadata: &str, key: &str) -> Result<String, SceneError> {
                 '"' => '"',
                 '\\' => '\\',
                 '/' => '/',
-                _ => return Err(SceneError(format!("metadata.json: unsupported escape in {key}"))),
+                _ => return Err(contract(format!("metadata.json: unsupported escape in {key}"))),
             });
             escaped = false;
         } else {
@@ -284,7 +282,7 @@ fn metadata_string(metadata: &str, key: &str) -> Result<String, SceneError> {
             }
         }
     }
-    Err(SceneError(format!("metadata.json: unterminated string {key}")))
+    Err(contract(format!("metadata.json: unterminated string {key}")))
 }
 
 #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
@@ -298,10 +296,10 @@ fn index_skin_consumers(
     let mut skin_call_indices = HashMap::new();
     for (index, input) in calls.iter().enumerate().filter(|(_, input)| input.kind == "skin") {
         let phase = input.phase.ok_or_else(|| {
-            SceneError(format!("inputs.tsv sequence {}: skin callback has no source phase", input.sequence))
+            contract(format!("inputs.tsv sequence {}: skin callback has no source phase", input.sequence))
         })?;
         if input.fields.len() != 4 || skin_call_indices.insert((input.sequence, phase), index).is_some() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "inputs.tsv sequence {} phase {phase}: duplicate or malformed skin callback",
                 input.sequence
             )));
@@ -311,7 +309,7 @@ fn index_skin_consumers(
     let mut queue_indices = HashMap::with_capacity(queue.len());
     for (index, input) in queue.iter().enumerate() {
         if queue_indices.insert((input.sequence, input.phase), index).is_some() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "queue-inputs sequence {} phase {}: duplicated source sequence",
                 input.sequence, input.phase
             )));
@@ -320,7 +318,7 @@ fn index_skin_consumers(
     let mut material_indices = HashMap::with_capacity(materials.len());
     for (index, input) in materials.iter().enumerate() {
         if material_indices.insert((input.sequence, input.phase), index).is_some() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "material-inputs sequence {} phase {}: duplicated source sequence",
                 input.sequence, input.phase
             )));
@@ -346,27 +344,27 @@ fn index_skin_consumers(
         if consumer.caller_return != "0x46aa8b"
             || !matches!(consumer.getter_return_ip.as_str(), "0x46334d" | "0x4633bf")
         {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{context}: getter callsite {}/{} differs from the qualified direct palette loop",
                 consumer.caller_return, consumer.getter_return_ip
             )));
         }
         if consumer.material_pointer == 0 || consumer.geometry_pointer == 0 {
-            return Err(SceneError(format!("{context}: null material or geometry identity")));
+            return Err(contract(format!("{context}: null material or geometry identity")));
         }
         if consumer.material_sequence.checked_add(1) != Some(consumer.preparation_sequence) {
-            return Err(SceneError(format!("{context}: palette preparation is not adjacent to its material dispatch")));
+            return Err(contract(format!("{context}: palette preparation is not adjacent to its material dispatch")));
         }
         let call_index = *skin_call_indices
             .get(&(consumer.sequence, consumer.phase))
-            .ok_or_else(|| SceneError(format!("{context}: no exact inputs.tsv skin row")))?;
+            .ok_or_else(|| contract(format!("{context}: no exact inputs.tsv skin row")))?;
         if seen_skin_calls[call_index] {
-            return Err(SceneError(format!("{context}: skin input row is linked more than once")));
+            return Err(contract(format!("{context}: skin input row is linked more than once")));
         }
         seen_skin_calls[call_index] = true;
         let call = &calls[call_index];
         if call.fields[2] != consumer.node || call.fields[3] != consumer.phase {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{context}: source node/phase {}/{} differs from inputs.tsv {}/{}",
                 consumer.node, consumer.phase, call.fields[2], call.fields[3]
             )));
@@ -374,12 +372,12 @@ fn index_skin_consumers(
 
         let queue_index = *queue_indices
             .get(&(consumer.queue_sequence, consumer.phase))
-            .ok_or_else(|| SceneError(format!("{context}: source enqueue row is missing")))?;
+            .ok_or_else(|| contract(format!("{context}: source enqueue row is missing")))?;
         let queue_input = &queue[queue_index];
         if !source_name_matches(&consumer.source_mesh, &queue_input.source_mesh)
             || !source_name_matches(&consumer.source_transform, &queue_input.source_transform)
         {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{context}: mesh/transform identity {}/{} differs from source enqueue {}/{}",
                 consumer.source_mesh, consumer.source_transform, queue_input.source_mesh, queue_input.source_transform
             )));
@@ -387,19 +385,19 @@ fn index_skin_consumers(
 
         let material_index = *material_indices
             .get(&(consumer.material_sequence, consumer.phase))
-            .ok_or_else(|| SceneError(format!("{context}: source material dispatch is missing")))?;
+            .ok_or_else(|| contract(format!("{context}: source material dispatch is missing")))?;
         let material = &materials[material_index];
         if !source_name_matches(&consumer.source_material, &material.source_material)
             || !source_name_matches(&consumer.source_geometry, &material.source_geometry)
             || !queue_materials[queue_index].contains(&material_index)
         {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{context}: exact material/geometry identity {}/{} does not belong to queue's callback span",
                 consumer.source_material, consumer.source_geometry
             )));
         }
         if consumer.global_epoch != queue_input.epoch {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{context}: getter global epoch {} differs from enqueue epoch {} (parent serial {})",
                 consumer.global_epoch, queue_input.epoch, consumer.parent_serial_actual
             )));
@@ -409,29 +407,27 @@ fn index_skin_consumers(
         let identity =
             (consumer.queue_sequence, consumer.material_sequence, consumer.material_pointer, consumer.geometry_pointer);
         if preparation_identity.insert(preparation_key, identity).is_some_and(|previous| previous != identity) {
-            return Err(SceneError(format!(
-                "{context}: one palette preparation resolves to multiple source consumers"
-            )));
+            return Err(contract(format!("{context}: one palette preparation resolves to multiple source consumers")));
         }
         let draw_key = (consumer.queue_sequence, consumer.material_sequence, consumer.phase);
         if draw_preparations
             .insert(draw_key, consumer.preparation_sequence)
             .is_some_and(|previous| previous != consumer.preparation_sequence)
         {
-            return Err(SceneError(format!("{context}: one source draw has multiple palette preparations")));
+            return Err(contract(format!("{context}: one source draw has multiple palette preparations")));
         }
         if by_sequence.insert((consumer.sequence, consumer.phase), index).is_some() {
-            return Err(SceneError(format!("{context}: duplicated source getter sequence")));
+            return Err(contract(format!("{context}: duplicated source getter sequence")));
         }
         by_draw.entry(draw_key).or_default().push(index);
         preparation_sequences.entry(consumer.phase).or_default().push(consumer.preparation_sequence);
     }
 
     if seen_skin_calls.iter().enumerate().any(|(index, seen)| calls[index].kind == "skin" && !*seen) {
-        return Err(SceneError("skin-consumer-inputs.tsv: an inputs.tsv skin row is unlinked".into()));
+        return Err(contract("skin-consumer-inputs.tsv: an inputs.tsv skin row is unlinked".into()));
     }
     if by_sequence.len() != skin_call_indices.len() {
-        return Err(SceneError(format!(
+        return Err(contract(format!(
             "skin-consumer-inputs.tsv: linked {} of {} skin callbacks",
             by_sequence.len(),
             skin_call_indices.len()
@@ -445,7 +441,7 @@ fn index_skin_consumers(
     for consumer in skin_consumers {
         let sequences = &preparation_sequences[&consumer.phase];
         let preparation_index = sequences.binary_search(&consumer.preparation_sequence).map_err(|_| {
-            SceneError(format!(
+            contract(format!(
                 "skin-consumer-inputs sequence {}: preparation sequence is not indexed",
                 consumer.sequence
             ))
@@ -454,7 +450,7 @@ fn index_skin_consumers(
         if consumer.sequence < consumer.preparation_sequence
             || next_material_dispatch.is_some_and(|next| consumer.sequence >= next)
         {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "skin-consumer-inputs sequence {}: getter is outside its exact preparation interval",
                 consumer.sequence
             )));
@@ -487,7 +483,7 @@ impl ReferenceInputs {
                         "projection" => CallbackKind::Projection,
                         "clear" => CallbackKind::Clear,
                         other => {
-                            return Err(SceneError(format!(
+                            return Err(contract(format!(
                                 "callback-order sequence {}: unsupported source callback kind {other:?}",
                                 row[0]
                             )));
@@ -503,7 +499,7 @@ impl ReferenceInputs {
             if callback.kind == CallbackKind::Input
                 && (callback.table_row == 0 || input_phases.insert(callback.table_row, callback.phase).is_some())
             {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "callback-order sequence {}: duplicate or zero inputs.tsv row {}",
                     callback.sequence, callback.table_row
                 )));
@@ -515,7 +511,7 @@ impl ReferenceInputs {
             .enumerate()
             .map(|(index, fields)| {
                 if fields.len() < 2 {
-                    return Err(SceneError(format!("inputs.tsv:{}: expected kind and sequence", index + 1)));
+                    return Err(contract(format!("inputs.tsv:{}: expected kind and sequence", index + 1)));
                 }
                 let kind = fields[0].clone();
                 let sequence = parse_value(&fields[1], &format!("inputs.tsv:{} sequence", index + 1))?;
@@ -523,7 +519,7 @@ impl ReferenceInputs {
             })
             .collect::<Result<Vec<_>, SceneError>>()?;
         if !input_phases.is_empty() && input_phases.len() != calls.len() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "callback-order inputs.tsv links {} rows, expected {}",
                 input_phases.len(),
                 calls.len()
@@ -538,7 +534,9 @@ impl ReferenceInputs {
                 let attach_model_roots = match row[3].as_str() {
                     "0" => false,
                     "1" => true,
-                    _ => return Err(SceneError(format!("{context}: invalid root attachment flag {}", row[3]))),
+                    _ => {
+                        return Err(contract(format!("{context}: invalid root attachment flag {}", row[3])));
+                    }
                 };
                 Ok(InstanceInput {
                     asset: row[0].clone(),
@@ -555,7 +553,7 @@ impl ReferenceInputs {
                 let context = format!("render-gate-inputs.tsv:{}", index + 1);
                 let value = f32::from_bits(parse_value(&row[2], &context)?);
                 if !value.is_finite() {
-                    return Err(SceneError(format!("{context}: non-finite source owner scalar")));
+                    return Err(contract(format!("{context}: non-finite source owner scalar")));
                 }
                 Ok(RenderGateInput { asset: row[0].clone(), node: row[1].clone(), value })
             })
@@ -578,7 +576,7 @@ impl ReferenceInputs {
                 let bucket_count: usize = parse_value(&row[8], &context)?;
                 let far = f32::from_bits(parse_value(&row[7], &context)?);
                 if bucket_count == 0 || !far.is_finite() || far <= 0.0 {
-                    return Err(SceneError(format!("{context}: invalid source far/bucket count")));
+                    return Err(contract(format!("{context}: invalid source far/bucket count")));
                 }
                 Ok(QueueInput {
                     sequence: parse_value(&row[0], &context)?,
@@ -611,11 +609,11 @@ impl ReferenceInputs {
                     extra,
                     flags: [
                         u8::try_from(parse_value::<u32>(&row[6], &context)?)
-                            .map_err(|_| SceneError(format!("{context}: flag60 exceeds one byte")))?,
+                            .map_err(|_| contract(format!("{context}: flag60 exceeds one byte")))?,
                         u8::try_from(parse_value::<u32>(&row[7], &context)?)
-                            .map_err(|_| SceneError(format!("{context}: flag61 exceeds one byte")))?,
+                            .map_err(|_| contract(format!("{context}: flag61 exceeds one byte")))?,
                         u8::try_from(parse_value::<u32>(&row[8], &context)?)
-                            .map_err(|_| SceneError(format!("{context}: geometry41 exceeds one byte")))?,
+                            .map_err(|_| contract(format!("{context}: geometry41 exceeds one byte")))?,
                     ],
                 })
             })
@@ -623,9 +621,9 @@ impl ReferenceInputs {
         let profile = directory
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| SceneError("source fixture directory has no UTF-8 profile name".into()))?;
+            .ok_or_else(|| contract("source fixture directory has no UTF-8 profile name".into()))?;
         if !matches!(profile, "queue-v34" | "queue-v35") {
-            return Err(SceneError(format!("unsupported source queue fixture profile {profile:?}")));
+            return Err(contract(format!("unsupported source queue fixture profile {profile:?}")));
         }
         let skin_consumers = read_tsv(directory, "skin-consumer-inputs.tsv", Some(17))?
             .into_iter()
@@ -633,7 +631,7 @@ impl ReferenceInputs {
             .map(|(index, row)| {
                 let context = format!("skin-consumer-inputs.tsv:{}", index + 1);
                 if row[0] != profile {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{context}: profile {:?} differs from fixture directory {profile:?}",
                         row[0]
                     )));
@@ -718,7 +716,7 @@ impl ReferenceInputs {
                 scalar.owner.is_empty() || scalar.field.is_empty() || !f32::from_bits(scalar.word).is_finite()
             }) || projection.arguments.iter().any(|word| !f32::from_bits(*word).is_finite())
             {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "projection-inputs.tsv sequence {}: invalid source-owned projection scalar",
                     projection.sequence
                 )));
@@ -761,7 +759,7 @@ impl ReferenceInputs {
                 || input.dt < 0.0
                 || input.timeout <= 0.0
             {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "camera-controller-inputs sequence {}: invalid source scalar state",
                     input.sequence
                 )));
@@ -788,13 +786,13 @@ impl ReferenceInputs {
             .collect::<Result<Vec<_>, SceneError>>()?;
         for clear in &clears {
             if !clear.depth.is_finite() {
-                return Err(SceneError(format!("clear-inputs sequence {}: non-finite source depth", clear.sequence)));
+                return Err(contract(format!("clear-inputs sequence {}: non-finite source depth", clear.sequence)));
             }
         }
 
         for callback in &callback_order {
             if callback.table_row == 0 {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "callback-order sequence {}: table rows are one-based",
                     callback.sequence
                 )));
@@ -820,34 +818,34 @@ impl ReferenceInputs {
                 }
             }
             .ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "callback-order sequence {}: {:?} row {} is out of range",
                     callback.sequence, callback.kind, callback.table_row
                 ))
             })?;
             if source_sequence.0 != callback.sequence || source_sequence.1 != Some(callback.phase) {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "callback-order sequence {}: {:?} row {} sequence/phase mismatch",
                     callback.sequence, callback.kind, callback.table_row
                 )));
             }
         }
         let [clear_config]: [ClearInput; 1] = clears.try_into().map_err(|rows: Vec<ClearInput>| {
-            SceneError(format!(
+            contract(format!(
                 "clear-inputs.tsv: shared scene configuration requires one measured reference Clear, found {}",
                 rows.len()
             ))
         })?;
         if clear_config.phase != "reference" {
-            return Err(SceneError(
+            return Err(contract(
                 "clear-inputs.tsv: shared scene configuration requires reference Clear provenance".into(),
             ));
         }
         if callback_order.windows(2).any(|pair| pair[0].sequence > pair[1].sequence) {
-            return Err(SceneError("callback-order.tsv: source events are not sequence ordered".into()));
+            return Err(contract("callback-order.tsv: source events are not sequence ordered".into()));
         }
         if input_phases.len() != calls.len() {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "callback-order inputs.tsv links {} rows, expected {}",
                 input_phases.len(),
                 calls.len()
@@ -863,7 +861,7 @@ impl ReferenceInputs {
                 CallbackKind::Queue => {
                     let index = callback.table_row - 1;
                     if seen_queues[index] {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "callback-order sequence {}: queue row {} is repeated",
                             callback.sequence, callback.table_row
                         )));
@@ -874,19 +872,19 @@ impl ReferenceInputs {
                 CallbackKind::Material => {
                     let material_index = callback.table_row - 1;
                     let queue_index = active_queue.ok_or_else(|| {
-                        SceneError(format!(
+                        contract(format!(
                             "callback-order sequence {}: material row {} has no preceding enqueue",
                             callback.sequence, callback.table_row
                         ))
                     })?;
                     if queue[queue_index].phase != callback.phase {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "callback-order sequence {}: material row {} crosses the enqueue phase",
                             callback.sequence, callback.table_row
                         )));
                     }
                     if seen_materials[material_index] {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "callback-order sequence {}: material row {} is repeated",
                             callback.sequence, callback.table_row
                         )));
@@ -897,7 +895,7 @@ impl ReferenceInputs {
                 CallbackKind::Uv => {
                     let index = callback.table_row - 1;
                     if uv_phases[index].replace(callback.phase).is_some() {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "callback-order sequence {}: UV row {} is repeated",
                             callback.sequence, callback.table_row
                         )));
@@ -910,9 +908,7 @@ impl ReferenceInputs {
             || seen_materials.iter().any(|seen| !seen)
             || uv_phases.iter().any(Option::is_none)
         {
-            return Err(SceneError(
-                "callback-order.tsv: queue, material, or UV rows are not linked exactly once".into(),
-            ));
+            return Err(contract("callback-order.tsv: queue, material, or UV rows are not linked exactly once".into()));
         }
         let uv_phases = uv_phases.into_iter().map(Option::unwrap).collect();
         let (skin_consumer_by_sequence, skin_consumers_by_draw) =
@@ -920,19 +916,19 @@ impl ReferenceInputs {
 
         let metadata_path = directory.join("metadata.json");
         let metadata = std::fs::read_to_string(&metadata_path)
-            .map_err(|error| SceneError(format!("{}: {error}", metadata_path.display())))?;
+            .map_err(|error| contract(format!("{}: {error}", metadata_path.display())))?;
         let observation_path = metadata_string(&metadata, "source_observation")?;
         let metadata_sha = metadata_string(&metadata, "source_observation_sha256")?;
         let receipt_path = directory.join("capture.sha256");
         let sha256 = std::fs::read_to_string(&receipt_path)
-            .map_err(|error| SceneError(format!("{}: {error}", receipt_path.display())))?
+            .map_err(|error| contract(format!("{}: {error}", receipt_path.display())))?
             .trim()
             .to_owned();
         if sha256.len() != SHA256_HEX_LEN
             || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
             || sha256 != metadata_sha
         {
-            return Err(SceneError("capture.sha256: invalid or inconsistent source observation hash".into()));
+            return Err(contract("capture.sha256: invalid or inconsistent source observation hash".into()));
         }
         let source_capture = SourceCapture { observation_path, sha256 };
         let camera_rows = read_tsv(directory, "camera-inputs.tsv", None)?;

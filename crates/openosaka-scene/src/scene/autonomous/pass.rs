@@ -5,17 +5,16 @@ impl<'source> AutonomousScene<'source> {
     /// The shared force remains live for catch-up callbacks until [`Self::finish_pass`].
     pub fn advance_pass(&mut self, cloth_elapsed_ms: f32, projection: CameraProjection) -> Result<(), SceneError> {
         if !self.has_update {
-            return Err(SceneError("autonomous scene advanced before its first actor update".into()));
+            return Err(SceneError::Order("autonomous scene advanced before its first actor update"));
         }
         if [projection.fov_factor, projection.aspect, projection.near, projection.far]
             .iter()
             .any(|value| !value.is_finite())
         {
-            return Err(SceneError("autonomous camera projection inputs must be finite".into()));
+            return Err(contract("autonomous camera projection inputs must be finite".into()));
         }
         self.begin_ending_pass();
-        let revision =
-            self.revision.checked_add(1).ok_or_else(|| SceneError("prepared scene revision space exhausted".into()))?;
+        let revision = self.revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
         self.camera.set()?;
         self.camera.project(projection.fov_factor, projection.aspect, projection.near, projection.far)?;
         let camera = self.camera.provider_matrices()?;

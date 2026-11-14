@@ -158,7 +158,7 @@ pub(crate) fn primitive(geometry: &GeometryDef) -> Result<(u32, u32), SceneError
     match geometry.mode {
         PrimitiveMode::TriangleStrip => {
             geometry.index_count.checked_sub(2).map(|count| (PRIMITIVE_TRIANGLE_STRIP, count)).ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "{}: triangle-strip index span {} is shorter than three",
                     geometry.name, geometry.index_count
                 ))
@@ -167,7 +167,7 @@ pub(crate) fn primitive(geometry: &GeometryDef) -> Result<(u32, u32), SceneError
         PrimitiveMode::Triangles if geometry.index_count >= 3 && geometry.index_count.is_multiple_of(3) => {
             Ok((PRIMITIVE_TRIANGLE_LIST, geometry.index_count / 3))
         }
-        PrimitiveMode::Triangles => Err(SceneError(format!(
+        PrimitiveMode::Triangles => Err(contract(format!(
             "{}: triangle-list index span {} is not a positive multiple of three",
             geometry.name, geometry.index_count
         ))),
@@ -181,7 +181,7 @@ fn geometry_bounds(geometry: &GeometryDef) -> Result<[f32; 4], SceneError> {
         || geometry.vertex_bytes.len() != stride * geometry.vertex_count as usize
         || geometry.vertex_count == 0
     {
-        return Err(SceneError(format!(
+        return Err(contract(format!(
             "{}: vertex span does not match {} vertices of {stride} bytes",
             geometry.name, geometry.vertex_count
         )));
@@ -213,7 +213,7 @@ pub(super) fn resource_key(filename: &str) -> Result<String, SceneError> {
     let lower = filename.to_ascii_lowercase();
     let stem = lower
         .strip_suffix(".tga")
-        .ok_or_else(|| SceneError(format!("unsupported source texture filename {filename}")))?;
+        .ok_or_else(|| contract(format!("unsupported source texture filename {filename}")))?;
     Ok(stem.replace('.', "_").to_ascii_uppercase())
 }
 
@@ -234,7 +234,7 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
     }
     /// Loads a required texture.
     pub(super) fn load(&mut self, name: &str) -> Result<usize, SceneError> {
-        self.load_present(name)?.ok_or_else(|| SceneError(format!("texture {name}: absent from the content")))
+        self.load_present(name)?.ok_or_else(|| contract(format!("texture {name}: absent from the content")))
     }
     /// Loads `name` when the content has it (the shop's clothing sprites skip absent ones).
     pub(super) fn load_present(&mut self, name: &str) -> Result<Option<usize>, SceneError> {
@@ -271,7 +271,7 @@ impl SceneAssets {
         let models = names
             .iter()
             .map(|&name| {
-                let model = store.load_model(name).map_err(|error| SceneError(format!("model {name}: {error}")))?;
+                let model = store.load_model(name).map_err(|source| SceneError::content("model", name, source))?;
                 let layer = store.model_origin(&format!("models/{name}")).unwrap_or("base").to_owned();
                 Ok((model, layer))
             })
@@ -279,7 +279,7 @@ impl SceneAssets {
         let mut fetch = |name: &str| match store.load_texture_image(name) {
             Ok(texture) => Ok(Some(texture)),
             Err(ContentError::Missing(_)) => Ok(None),
-            Err(error) => Err(SceneError(format!("texture {name}: {error}"))),
+            Err(source) => Err(SceneError::content("texture", name, source)),
         };
         Self::build(models, &mut fetch, texture_files)
     }
@@ -296,7 +296,7 @@ impl SceneAssets {
         let mut textures = TextureLoader::new(fetch);
         for (model, layer) in models {
             if assets.iter().any(|asset| asset.name == model.name) {
-                return Err(SceneError(format!("duplicate selected model {}", model.name)));
+                return Err(contract(format!("duplicate selected model {}", model.name)));
             }
             let mut resources = Vec::with_capacity(model.textures.len());
             for record in &model.textures {
@@ -326,7 +326,7 @@ impl SceneAssets {
                 .iter()
                 .map(geometry_bounds)
                 .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| SceneError(format!("{}/{}", model.name, error.0)))?;
+                .map_err(|error| SceneError::within(model.name.clone(), error))?;
             assets.push(Asset {
                 name: model.name.clone(),
                 layer,
@@ -373,13 +373,13 @@ impl SceneAssets {
             for (material, own) in asset.model.materials.iter().zip(&asset.material_resources) {
                 if own.is_none() && material.source_resource != "__NOTEX__" {
                     let osaka = osaka_asset.ok_or_else(|| {
-                        SceneError(format!(
+                        contract(format!(
                             "{}/{}: imported material texture {:?} requires OSAKA",
                             asset.name, material.name, material.source_resource
                         ))
                     })?;
                     if !assets[osaka].resources.iter().any(|resource| resource.name == material.source_resource) {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "{}/{}: imported material texture {:?} is absent from OSAKA",
                             asset.name, material.name, material.source_resource
                         )));
@@ -413,7 +413,7 @@ impl SceneAssets {
                             })
                         })
                         .ok_or_else(|| {
-                            SceneError(format!(
+                            contract(format!(
                                 "{}/{}: unresolved required bone {name}",
                                 assets[asset_index].name, material.name
                             ))
@@ -452,12 +452,12 @@ impl SceneAssets {
             .model
             .materials
             .get(material_index)
-            .ok_or_else(|| SceneError(format!("{}: material {material_index} is absent", asset.name)))?;
+            .ok_or_else(|| contract(format!("{}: material {material_index} is absent", asset.name)))?;
         if material.source_resource == "__NOTEX__" {
             return Ok(None);
         }
         let osaka = self.assets.iter().position(|asset| asset.name == "OSAKA").ok_or_else(|| {
-            SceneError(format!(
+            contract(format!(
                 "{}/{}: imported material texture {:?} requires OSAKA",
                 asset.name, material.name, material.source_resource
             ))
@@ -467,7 +467,7 @@ impl SceneAssets {
             .iter()
             .position(|resource| resource.name == material.source_resource)
             .ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "{}/{}: imported material texture {:?} is absent from OSAKA",
                     asset.name, material.name, material.source_resource
                 ))

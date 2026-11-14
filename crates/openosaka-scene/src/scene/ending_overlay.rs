@@ -141,7 +141,7 @@ impl<'source> EndingScene<'source> {
                 .assets
                 .iter()
                 .position(|asset| asset.name == name)
-                .ok_or_else(|| SceneError(format!("ending scene requires model {name}")))
+                .ok_or_else(|| contract(format!("ending scene requires model {name}")))
         };
         let roll_asset = asset(ROLL_MODEL)?;
         let smoke_asset = asset(SMOKE_MODEL)?;
@@ -253,7 +253,7 @@ impl<'source> AutonomousScene<'source> {
                 Ok(())
             }
             (None, None) => Ok(()),
-            (None, Some(_)) => Err(SceneError("ending overlay requires the ENDROLL model and clip".into())),
+            (None, Some(_)) => Err(contract("ending overlay requires the ENDROLL model and clip".into())),
         }
     }
 
@@ -355,7 +355,7 @@ impl<'source> AutonomousScene<'source> {
                 .iter()
                 .find(|row| row.context_slot == 0)
                 .map(|row| (row.far, row.bucket_count))
-                .ok_or_else(|| SceneError("the main context has no queue row for the ending smoke".into()))?;
+                .ok_or_else(|| contract("the main context has no queue row for the ending smoke".into()))?;
             // Source order: the ending scene update enqueues the smoke (`0041d257`) before the main root (`00453930`),
             // so on an equal bucket smoke precedes the scene's rows; `prepare` shifts those rows behind these ordinals.
             let first_sequence = 0_u64;
@@ -409,7 +409,7 @@ impl<'source> AutonomousScene<'source> {
                 queued_credits += 1;
                 let model = &assets.assets[roll_asset].model;
                 let [submesh] = model.meshes[mesh].submeshes.as_slice() else {
-                    return Err(SceneError(format!("ENDROLL/{name} must have exactly one submesh")));
+                    return Err(contract(format!("ENDROLL/{name} must have exactly one submesh")));
                 };
                 let material = model.materials[submesh.material_index].name.as_str();
                 // The first pass queues the unmarked credit materials as opaque and its draw skips them; only the

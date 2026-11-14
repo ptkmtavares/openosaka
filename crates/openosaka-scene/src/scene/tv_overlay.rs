@@ -29,7 +29,7 @@ pub struct ShopClips {
 impl ShopClips {
     /// Loads the shop, ending and item clip groups from `store`.
     pub fn load(store: &ContentStore) -> Result<Self, SceneError> {
-        let load = |group: &str| store.load_anim(group).map_err(|error| SceneError(format!("clip {group}: {error}")));
+        let load = |group: &str| store.load_anim(group).map_err(|source| SceneError::content("clip", group, source));
         Ok(Self {
             tv: load(TV_GROUP)?,
             ending: load(ENDING_GROUP)?,
@@ -348,7 +348,7 @@ impl<'source> ShopScene<'source> {
                 .assets
                 .iter()
                 .position(|asset| asset.name == name)
-                .ok_or_else(|| SceneError(format!("shop overlay requires model {name}")))
+                .ok_or_else(|| contract(format!("shop overlay requires model {name}")))
         };
         let tv_asset = asset("TSU_HANTV")?;
         let animate_asset = asset("TVANIMATETEXTURE")?;
@@ -360,7 +360,7 @@ impl<'source> ShopScene<'source> {
                 .assets
                 .iter()
                 .position(|asset| asset.name == *model)
-                .ok_or_else(|| SceneError(format!("item clip model {model} is not loaded")))?;
+                .ok_or_else(|| contract(format!("item clip model {model} is not loaded")))?;
             items.push((*model, clip.name.as_str(), CachedClip::new_supported(clip, pose, asset)?));
         }
         Ok(Self {
@@ -629,7 +629,7 @@ pub(super) fn texture_index<'a>(assets: &'a SceneAssets, name: &str) -> Result<(
         .texture_name_indices
         .get(name)
         .map(|&index| (assets.textures[index].name.as_str(), index))
-        .ok_or_else(|| SceneError(format!("shop overlay texture {name} was not preloaded")))
+        .ok_or_else(|| contract(format!("shop overlay texture {name} was not preloaded")))
 }
 
 /// Texture name and frame id for an overlay material, unless `override_name` replaces it.
@@ -651,7 +651,7 @@ fn overlay_texture<'source>(
         Some((resource_asset, resource_index)) => {
             let resource = &assets.assets[resource_asset].resources[resource_index];
             let [frame] = resource.frames.as_slice() else {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "shop overlay texture {} has {} frames; a single frame is required",
                     resource.name,
                     resource.frames.len()
@@ -714,7 +714,7 @@ pub(super) fn push_mesh_draws<'source>(
             48 => ShaderFamily::OverlayRoom,
             60 if geometry.mask == 0x0dc3 && material.source_type == OVERLAY_SKIN_TYPE => ShaderFamily::Skin3,
             stride => {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}/{}: shop overlay geometry stride {stride} has no captured shader family",
                     asset_data.name, geometry.name
                 )));
@@ -840,7 +840,7 @@ impl<'source> AutonomousScene<'source> {
                 Ok(())
             }
             (None, None) => Ok(()),
-            (None, Some(_)) => Err(SceneError("shop overlay requires the TV models and HGA clips".into())),
+            (None, Some(_)) => Err(contract("shop overlay requires the TV models and HGA clips".into())),
         }
     }
 
@@ -1014,7 +1014,7 @@ impl<'source> AutonomousScene<'source> {
                         .nodes
                         .iter()
                         .position(|node| node.name == group_name)
-                        .ok_or_else(|| SceneError(format!("OSAKA has no {group_name} group")))?;
+                        .ok_or_else(|| contract(format!("OSAKA has no {group_name} group")))?;
                     let locals = pose_locals(&self.pose, osaka_asset, model, group)?;
                     if let Some((pieces, centre, w)) = item_pieces(&assets.assets[osaka_asset], group, &locals)? {
                         let item = item_world(ITEM_NUMERATOR / w, centre, overlay.spin, root);
@@ -1040,23 +1040,21 @@ impl<'source> AutonomousScene<'source> {
                         .assets
                         .iter()
                         .position(|asset| asset.name == name)
-                        .ok_or_else(|| SceneError(format!("shop candidate model {name} is not loaded")))?;
+                        .ok_or_else(|| contract(format!("shop candidate model {name} is not loaded")))?;
                     let model = &assets.assets[asset].model;
                     let handling = model
                         .nodes
                         .iter()
                         .position(|node| node.name.ends_with("Handling"))
-                        .ok_or_else(|| SceneError(format!("item model {name} has no *Handling group")))?;
+                        .ok_or_else(|| contract(format!("item model {name} has no *Handling group")))?;
                     // Receiver constructor 0043767b sets +2a=1. Its vt+10 branch at 00426333 submits
                     // the second bank-4 group `bodyBlade::the`, not a forced bone/mesh visibility gate.
-                    let group =
-                        if name == "BODYBLADE" {
-                            model.nodes.iter().position(|node| node.name == "bodyBlade").ok_or_else(|| {
-                                SceneError("BODYBLADE has no receiver secondary group bodyBlade".into())
-                            })?
-                        } else {
-                            handling
-                        };
+                    let group = if name == "BODYBLADE" {
+                        let blade = model.nodes.iter().position(|node| node.name == "bodyBlade");
+                        blade.ok_or_else(|| contract("BODYBLADE has no receiver secondary group bodyBlade".into()))?
+                    } else {
+                        handling
+                    };
                     let locals = pose_locals(&self.pose, asset, model, group)?;
                     if let Some((pieces, centre, w)) = item_pieces(&assets.assets[asset], group, &locals)? {
                         let item = item_world(ITEM_NUMERATOR / w, centre, overlay.spin, root);
@@ -1084,11 +1082,11 @@ impl<'source> AutonomousScene<'source> {
                                 for binding in &assets.assets[asset].material_bones[draw.material_index] {
                                     let mut node = model.nodes.iter().position(|node|
                                         matches!(node.reference, NodeReference::Transform(transform) if transform == binding.transform))
-                                        .ok_or_else(|| SceneError(format!("BODYBLADE skin bone {} has no scene node", binding.transform)))?;
+                                        .ok_or_else(|| contract(format!("BODYBLADE skin bone {} has no scene node", binding.transform)))?;
                                     let mut bone_chain = locals[node].0;
                                     while node != handling {
                                         node = model.nodes[node].parent.ok_or_else(|| {
-                                            SceneError("BODYBLADE skin bone is outside its Handling group".into())
+                                            contract("BODYBLADE skin bone is outside its Handling group".into())
                                         })?;
                                         bone_chain = math::multiply(&bone_chain, &locals[node].0);
                                     }
@@ -1120,7 +1118,7 @@ impl<'source> AutonomousScene<'source> {
         let (tip, balloon_camera) = if overlay.updates == 0 {
             (None, None)
         } else {
-            let main = self.current_camera.ok_or_else(|| SceneError("shop balloon requires the main camera".into()))?;
+            let main = self.current_camera.ok_or_else(|| contract("shop balloon requires the main camera".into()))?;
             (Some(overlay.projected_balloon_tip(&math::multiply(&main.view, &main.projection))), Some(main))
         };
         push_balloon(assets, root_translation, &view, &projection, &mut draws, tip)?;

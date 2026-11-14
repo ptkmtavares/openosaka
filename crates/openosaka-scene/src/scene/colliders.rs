@@ -236,7 +236,7 @@ impl std::fmt::Display for Skipped {
 /// resolve), a skipped collider on a mod's.
 fn missing(owner: &Asset, what: String, reason: String, skipped: &mut Vec<Skipped>) -> Result<(), SceneError> {
     if owner.is_base() {
-        return Err(SceneError(format!("collider world: {}/{what}: {reason}", owner.name)));
+        return Err(crate::error::contract(format!("collider world: {}/{what}: {reason}", owner.name)));
     }
     skipped.push(Skipped { layer: owner.layer.clone(), model: owner.name.clone(), what, reason });
     Ok(())
@@ -924,7 +924,7 @@ fn volume(
             let bytes = geometry.selected_vertices();
             let stride = geometry.stride as usize;
             if stride < POSITION_BYTES || bytes.is_empty() || !bytes.len().is_multiple_of(stride) {
-                return Err(SceneError(format!(
+                return Err(crate::error::contract(format!(
                     "collider world {}/{}: vertex span is not whole {stride}-byte records",
                     asset.name, source.geometry
                 )));
@@ -1256,7 +1256,7 @@ mod tests {
         let assets = an_actor_with("base", capsules());
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Err(error) = ColliderWorld::new(&assets, &pose, &[], 0) else { panic!("a base model must fit") };
-        assert!(error.0.contains("too many capsules"), "{error:?}");
+        assert!(error.to_string().contains("too many capsules"), "{error:?}");
     }
 
     #[test]
@@ -1276,7 +1276,7 @@ mod tests {
         let Err(error) = ColliderWorld::new(&assets, &pose, &[], 0) else {
             panic!("a base model's missing bone is an error")
         };
-        assert!(error.0.contains("gone"), "{error:?}");
+        assert!(error.to_string().contains("gone"), "{error:?}");
     }
 
     /// A capsule with no radius whose skin cannot give one (no vertices; here no bind pose either) is skipped on a mod model, with
@@ -1309,7 +1309,7 @@ mod tests {
         let assets = an_actor_with("base", capsules());
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Err(error) = ColliderWorld::new(&assets, &pose, &[], 0) else { panic!("a base model must derive") };
-        assert!(error.0.contains("capsule a->b") && error.0.contains("cannot be derived"), "{error:?}");
+        assert!(["capsule a->b", "cannot be derived"].iter().all(|part| error.to_string().contains(part)), "{error:?}");
     }
 
     #[test]

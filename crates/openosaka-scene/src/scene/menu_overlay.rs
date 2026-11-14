@@ -245,7 +245,7 @@ fn money_glyphs(balance: u32) -> Vec<Glyph> {
 /// `%.2f` of the float (C promotes it to double), least significant character first.
 fn percent_glyphs(progress: f32) -> Result<Vec<Glyph>, SceneError> {
     if !progress.is_finite() {
-        return Err(SceneError(format!("menu progress {progress} is not finite")));
+        return Err(contract(format!("menu progress {progress} is not finite")));
     }
     Ok(format!("{:.2}", f64::from(progress))
         .bytes()
@@ -367,10 +367,10 @@ impl<'source> MenuScene<'source> {
             .assets
             .iter()
             .position(|asset| asset.name == MENU_MODELS[0])
-            .ok_or_else(|| SceneError("CONFIGMENU was not resolved".into()))?;
+            .ok_or_else(|| contract("CONFIGMENU was not resolved".into()))?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
-            .map_err(|_| SceneError("prepared scene producer identity space exhausted".into()))?;
+            .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
         Ok(Self { assets, asset, producer_id, revision: 1, last: None })
     }
 
@@ -383,7 +383,7 @@ impl<'source> MenuScene<'source> {
             .nodes
             .iter()
             .position(|node| node.name == name)
-            .ok_or_else(|| SceneError(format!("CONFIGMENU node {name} is absent")))
+            .ok_or_else(|| contract(format!("CONFIGMENU node {name} is absent")))
     }
 
     /// World matrix of group `node` (its TRS and every ancestor's); `overrides` replace a node's X/Z translation,
@@ -421,7 +421,7 @@ impl<'source> MenuScene<'source> {
                 NodeReference::Mesh(mesh) => Some(mesh),
                 NodeReference::Transform(_) => None,
             })
-            .ok_or_else(|| SceneError(format!("CONFIGMENU node {name} has no mesh")))?;
+            .ok_or_else(|| contract(format!("CONFIGMENU node {name} has no mesh")))?;
         items.push(Item {
             world: self.world(node, overrides),
             mesh,
@@ -459,7 +459,7 @@ impl<'source> MenuScene<'source> {
     fn build(&mut self, view: &MenuView) -> Result<PreparedScene<'source, 'source>, SceneError> {
         let (width, height) = view.viewport;
         if width == 0 || height == 0 {
-            return Err(SceneError(format!("menu viewport {width}x{height} is empty")));
+            return Err(contract(format!("menu viewport {width}x{height} is empty")));
         }
         let scale = view.scale;
         let (hover, dialog) = (view.hover, view.dialog);
@@ -565,8 +565,7 @@ impl<'source> MenuScene<'source> {
         };
         let pv = math::multiply(&view_matrix, &projection);
         let revision = self.revision;
-        self.revision =
-            revision.checked_add(1).ok_or_else(|| SceneError("prepared scene revision space exhausted".into()))?;
+        self.revision = revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
         Ok(PreparedScene {
             phase: "menu",
             producer_id: self.producer_id,

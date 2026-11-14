@@ -164,7 +164,7 @@ pub(super) fn camera_chain(
     let mut above = tail;
     while let Some(id) = above {
         if nodes.contains(&id) {
-            return Err(SceneError("OSAKA/koshi: an animated ancestor sits above a static source node".into()));
+            return Err(contract("OSAKA/koshi: an animated ancestor sits above a static source node".into()));
         }
         above = pose.source_parent(id)?;
     }

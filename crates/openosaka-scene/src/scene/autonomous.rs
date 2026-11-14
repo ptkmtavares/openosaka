@@ -118,7 +118,7 @@ impl<'source> AutonomousScene<'source> {
             .assets
             .iter()
             .position(|asset| asset.name == "OSAKA")
-            .ok_or_else(|| SceneError("selected source scene requires OSAKA".into()))?;
+            .ok_or_else(|| contract("selected source scene requires OSAKA".into()))?;
         let garment_assets = garment_models
             .iter()
             .map(|name| {
@@ -126,20 +126,20 @@ impl<'source> AutonomousScene<'source> {
                     .assets
                     .iter()
                     .position(|asset| asset.name == *name)
-                    .ok_or_else(|| SceneError(format!("autonomous source scene requires garment model {name}")))
+                    .ok_or_else(|| contract(format!("autonomous source scene requires garment model {name}")))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut pose =
             PoseState::from_scene_assets(assets, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], OSAKA_ROOT_SCALE)?;
         let actor_root = pose
             .find_node(osaka_asset, "osaka_mdl_root")
-            .ok_or_else(|| SceneError("OSAKA/osaka_mdl_root: synthesized actor root is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/osaka_mdl_root: synthesized actor root is missing".into()))?;
         let osaka_root = pose
             .find_node(osaka_asset, "osakaRoot")
-            .ok_or_else(|| SceneError("OSAKA/osakaRoot: source instance-scale transform is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/osakaRoot: source instance-scale transform is missing".into()))?;
         let render_root = pose
             .find_node(osaka_asset, "renderRootMain")
-            .ok_or_else(|| SceneError("OSAKA/renderRootMain: synthesized source render root is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/renderRootMain: synthesized source render root is missing".into()))?;
 
         // Instance roots `<key>_root` (identity TRS, parent `renderRootMain`, HGM roots attached): the room
         // (`0045af90`) then the 23 item receivers in construction order (`00421ea0`).
@@ -157,17 +157,17 @@ impl<'source> AutonomousScene<'source> {
             };
             let root = pose
                 .add_instance_root(asset, instance, identity, render_root)
-                .map_err(|error| SceneError(format!("instance {model}/{instance}: {error}")))?;
+                .map_err(|error| SceneError::within(format!("instance {model}/{instance}"), error))?;
             for &scene_root in &assets.assets[asset].model.roots {
                 pose.attach_model_root(asset, scene_root, root)
-                    .map_err(|error| SceneError(format!("instance {model}/{instance}: {error}")))?;
+                    .map_err(|error| SceneError::within(format!("instance {model}/{instance}"), error))?;
             }
             receivers.push(asset);
         }
         for &garment_asset in &garment_assets {
             for &root in &assets.assets[garment_asset].model.roots {
                 pose.attach_model_root(garment_asset, root, actor_root).map_err(|error| {
-                    SceneError(format!("{}/actor attachment: {error}", assets.assets[garment_asset].name))
+                    SceneError::within(format!("{}/actor attachment", assets.assets[garment_asset].name), error)
                 })?;
             }
         }
@@ -199,17 +199,17 @@ impl<'source> AutonomousScene<'source> {
             .iter()
             .map(|name| {
                 pose.find_node(osaka_asset, name)
-                    .ok_or_else(|| SceneError(format!("OSAKA/{name}: required source hair transform is missing")))
+                    .ok_or_else(|| contract(format!("OSAKA/{name}: required source hair transform is missing")))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let hair_nodes: [PoseNodeId; 16] = hair_nodes_vec
             .try_into()
-            .map_err(|_| SceneError("OSAKA: source hair transform count is not sixteen".into()))?;
+            .map_err(|_| contract("OSAKA: source hair transform count is not sixteen".into()))?;
         let mut hair_rest = [[0.0; 3]; 16];
         for (index, node) in hair_nodes.iter().copied().enumerate() {
             let scalars = pose
                 .local_scalars(node)
-                .map_err(|error| SceneError(format!("OSAKA/{}: {error}", HAIR_NAMES[index])))?;
+                .map_err(|error| SceneError::within(format!("OSAKA/{}", HAIR_NAMES[index]), error))?;
             hair_rest[index] = [scalars[0], scalars[1], scalars[2]];
         }
         let mut hair_initial = [[0.0; 3]; 16];
@@ -220,12 +220,12 @@ impl<'source> AutonomousScene<'source> {
         let hair = Hair::new(hair_initial, hair_rest)?;
         let koshi = pose
             .find_node(osaka_asset, "koshi")
-            .ok_or_else(|| SceneError("OSAKA/koshi: actor chain origin is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/koshi: actor chain origin is missing".into()))?;
         let (camera_chain, camera_tail) =
             camera_chain(&pose, osaka_asset, assets.assets[osaka_asset].model.transforms.len(), koshi)?;
         let head = pose
             .find_node(osaka_asset, "head")
-            .ok_or_else(|| SceneError("OSAKA/head: source hair head transform is missing".into()))?;
+            .ok_or_else(|| contract("OSAKA/head: source hair head transform is missing".into()))?;
         // Where the head carries every guide: its construction position in the frame of the head (the actor is placed in
         // the room afterwards, so the first positions of a running hair are not in this frame).
         let hair_rest_in_head = {
@@ -246,7 +246,7 @@ impl<'source> AutonomousScene<'source> {
             .assets
             .iter()
             .position(|asset| asset.name == "DYNAMICSCLOTHPINK")
-            .ok_or_else(|| SceneError("selected source scene requires DYNAMICSCLOTHPINK".into()))?;
+            .ok_or_else(|| contract("selected source scene requires DYNAMICSCLOTHPINK".into()))?;
         let pink_type7_count = assets.assets[pink_asset]
             .model
             .materials
@@ -254,17 +254,17 @@ impl<'source> AutonomousScene<'source> {
             .filter(|material| material.source_type == CLOTH_TYPE7)
             .count();
         if pink_type7_count != 1 {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "DYNAMICSCLOTHPINK: expected one required type-7 source material, found {pink_type7_count}"
             )));
         }
         let cloth_parents = [
             pose.find_node(osaka_asset, "koshi")
-                .ok_or_else(|| SceneError("OSAKA/koshi: cloth parent is missing".into()))?,
+                .ok_or_else(|| contract("OSAKA/koshi: cloth parent is missing".into()))?,
             pose.find_node(osaka_asset, "legL1")
-                .ok_or_else(|| SceneError("OSAKA/legL1: cloth parent is missing".into()))?,
+                .ok_or_else(|| contract("OSAKA/legL1: cloth parent is missing".into()))?,
             pose.find_node(osaka_asset, "legR1")
-                .ok_or_else(|| SceneError("OSAKA/legR1: cloth parent is missing".into()))?,
+                .ok_or_else(|| contract("OSAKA/legR1: cloth parent is missing".into()))?,
         ];
         let mut cloths = Vec::with_capacity(garment_assets.len());
         for asset_index in garment_assets.iter().copied() {
@@ -283,22 +283,23 @@ impl<'source> AutonomousScene<'source> {
                     .flat_map(|mesh| mesh.submeshes.iter())
                     .find(|submesh| submesh.material_index == material_index)
                     .ok_or_else(|| {
-                        SceneError(format!("{}/{}: dynamic source material has no submesh", asset.name, material.name))
+                        contract(format!("{}/{}: dynamic source material has no submesh", asset.name, material.name))
                     })?;
                 let geometry_index = submesh.geometry_index;
                 if cloths.iter().any(|cloth: &AutonomousCloth| {
                     cloth.asset_index == asset_index && cloth.geometry_index == geometry_index
                 }) {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "{}/{}: multiple dynamic materials share one source geometry",
                         asset.name, asset.model.geometries[geometry_index].name
                     )));
                 }
                 let profile = openosaka_content::physics::effective(&asset.model).profile(&material.name);
-                let solver = DynamicCloth::new(&asset.model.geometries[geometry_index], material, &profile)
-                    .map_err(|error| SceneError(format!("{}/{} dynamic cloth: {error}", asset.name, material.name)))?;
+                let solver = DynamicCloth::new(&asset.model.geometries[geometry_index], material, &profile).map_err(
+                    |error| SceneError::within(format!("{}/{} dynamic cloth", asset.name, material.name), error),
+                )?;
                 let material_bones = asset.material_bones.get(material_index).ok_or_else(|| {
-                    SceneError(format!("{}/{}: dynamic material bone bindings are absent", asset.name, material.name))
+                    contract(format!("{}/{}: dynamic material bone bindings are absent", asset.name, material.name))
                 })?;
                 let bones = material_bones
                     .iter()
@@ -317,10 +318,10 @@ impl<'source> AutonomousScene<'source> {
             .transpose()?;
         let shop = shop.map(|clips| ShopScene::new(assets, &pose, clips)).transpose()?;
         let light_node = resolve_pose_node(assets, &pose, LIGHT_TRANSFORM, Some(osaka_asset))
-            .map_err(|error| SceneError(format!("light owner transform {LIGHT_TRANSFORM:?}: {error}")))?;
+            .map_err(|error| SceneError::within(format!("light owner transform {LIGHT_TRANSFORM:?}"), error))?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
-            .map_err(|_| SceneError("prepared scene producer identity space exhausted".into()))?;
+            .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
         let held_type14 = HashMap::with_capacity(assets.assets[osaka_asset].model.textures.len());
         // Render constructor `00452d30` sets both owners to (1,1,1,1); the world tick replaces them before the
         // first draw (`AutonomousScene::set_time_of_day`).
@@ -394,7 +395,7 @@ impl<'source> AutonomousScene<'source> {
                             let reason =
                                 "no skinned hair vertex was found to derive the strand half-widths from".to_string();
                             if actor.is_base() {
-                                return Err(SceneError(format!("hair: {reason}")));
+                                return Err(contract(format!("hair: {reason}")));
                             }
                             lines.push(format!(
                                 "warning: {}/{}: hair strand radii are 0: {reason}",
@@ -523,7 +524,7 @@ impl<'source> AutonomousScene<'source> {
     /// Owners absent from the selected scene are skipped.
     pub fn set_time_of_day(&mut self, vectors: [[f32; 4]; 4], fades: [f32; 6]) -> Result<(), SceneError> {
         if vectors.iter().flatten().any(|value| !value.is_finite()) || fades.iter().any(|value| !value.is_finite()) {
-            return Err(SceneError("time-of-day owner values must be finite".into()));
+            return Err(contract("time-of-day owner values must be finite".into()));
         }
         self.time_of_day_vectors = vectors;
         self.current_camera = None;
@@ -555,7 +556,7 @@ impl<'source> AutonomousScene<'source> {
                 let nodes: Vec<PoseNodeId> =
                     (0..self.assets.assets.len()).filter_map(|asset| self.pose.find_node(asset, stripped)).collect();
                 if nodes.is_empty() {
-                    return Err(SceneError(format!("appearance node {stripped:?} is absent from source assets")));
+                    return Err(contract(format!("appearance node {stripped:?} is absent from source assets")));
                 }
                 self.appearance_nodes.truncate(slot);
                 self.appearance_nodes.push((name, nodes));
@@ -734,23 +735,20 @@ impl<'source> AutonomousScene<'source> {
     ) -> Result<(), SceneError> {
         let expected = self.assets.assets[self.osaka_asset].model.transforms.len();
         if pose.len() != expected {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "autonomous OSAKA pose has {} transforms, expected model04 HGM order count {expected}",
                 pose.len()
             )));
         }
         if !camera_dt.is_finite() || camera_dt < 0.0 {
-            return Err(SceneError("autonomous camera dt must be finite and non-negative".into()));
+            return Err(contract("autonomous camera dt must be finite and non-negative".into()));
         }
         for (target, _) in held_type14 {
             if !self.assets.assets[self.osaka_asset].model.textures.iter().any(|texture| texture.name == *target) {
-                return Err(SceneError(format!(
-                    "autonomous held type-14 target {target:?} is not an OSAKA HGM texture"
-                )));
+                return Err(contract(format!("autonomous held type-14 target {target:?} is not an OSAKA HGM texture")));
             }
         }
-        self.epoch =
-            self.epoch.checked_add(1).ok_or_else(|| SceneError("autonomous pose epoch space exhausted".into()))?;
+        self.epoch = self.epoch.checked_add(1).ok_or(SceneError::Exhausted("autonomous pose epoch"))?;
 
         for (index, write) in pose.enumerate() {
             let PoseWrite { mut scalars, gate, type14, written } = write;
@@ -775,7 +773,7 @@ impl<'source> AutonomousScene<'source> {
                 .iter()
                 .find(|texture| texture.name == target)
                 .ok_or_else(|| {
-                    SceneError(format!("autonomous held type-14 target {target:?} is not an OSAKA HGM texture"))
+                    contract(format!("autonomous held type-14 target {target:?} is not an OSAKA HGM texture"))
                 })?;
             self.held_type14.insert(texture.name.as_str(), value);
         }
@@ -796,7 +794,7 @@ impl<'source> AutonomousScene<'source> {
     ) -> Result<(), SceneError> {
         let expected = self.assets.assets[self.osaka_asset].model.transforms.len();
         if source.transforms != expected {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "authoritative OSAKA pose has {} transforms, expected model04 HGM order count {expected}",
                 source.transforms
             )));
@@ -910,7 +908,7 @@ impl<'source> AutonomousScene<'source> {
     /// (catch-up callbacks under Modern pacing).
     pub fn step_secondary(&mut self, cloth_elapsed_ms: f32, emit: bool) -> Result<(), SceneError> {
         if !self.has_update {
-            return Err(SceneError("autonomous scene advanced before its first actor update".into()));
+            return Err(SceneError::Order("autonomous scene advanced before its first actor update"));
         }
         let epoch = self.epoch;
         for cloth in &mut self.cloths {
@@ -1000,10 +998,9 @@ impl<'source> AutonomousScene<'source> {
     /// keeps that frame's own FOV.
     pub fn reprojection(&mut self, aspect: f32, ui: UiLayout) -> Result<Reprojection, SceneError> {
         if !(aspect.is_finite() && aspect > 0.0) {
-            return Err(SceneError(format!("reprojection aspect {aspect} is not a positive finite ratio")));
+            return Err(contract(format!("reprojection aspect {aspect} is not a positive finite ratio")));
         }
-        self.revision =
-            self.revision.checked_add(1).ok_or_else(|| SceneError("prepared scene revision space exhausted".into()))?;
+        self.revision = self.revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
         Ok(Reprojection { aspect, revision: self.revision, ui })
     }
 }

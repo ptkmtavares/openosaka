@@ -1,4 +1,5 @@
 use crate::blend;
+use crate::error::contract;
 use crate::pose::{CachedTarget, FACE_SELECTOR_COMPONENT, TEXTURE_TARGET_TYPE};
 use crate::{
     SceneError,

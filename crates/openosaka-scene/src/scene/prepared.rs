@@ -215,7 +215,7 @@ impl PreparedDraw<'_, '_> {
         let source = self.geometry.selected_vertices();
         let Some(tip) = self.balloon_tip else { return Ok(source) };
         if source.len() != scratch.len() {
-            return Err(SceneError("projected balloon tip requires its 3-vertex, stride-20 stream".into()));
+            return Err(contract("projected balloon tip requires its 3-vertex, stride-20 stream".into()));
         }
         scratch.copy_from_slice(source);
         let tip_at = BALLOON_TIP_VERTEX * GENERATED_VERTEX_STRIDE as usize;
@@ -475,7 +475,7 @@ pub(super) fn shader_family(geometry: &GeometryDef, material: &MaterialDef) -> R
         ) {
             ShaderFamily::Dynamic
         } else {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "{}/{}: type-{} geometry layout mask=0x{:x}, stride={} is unsupported",
                 material.name, geometry.name, material.source_type, geometry.mask, geometry.stride
             )));
@@ -488,7 +488,7 @@ pub(super) fn shader_family(geometry: &GeometryDef, material: &MaterialDef) -> R
             (0x0dc3, 60) => ShaderFamily::Skin3,
             (0x0cc3, 56) => ShaderFamily::Skin2,
             (mask, stride) => {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}/{}: source geometry layout mask=0x{mask:x}, stride={stride} has no qualified shader family",
                     material.name, geometry.name
                 )));

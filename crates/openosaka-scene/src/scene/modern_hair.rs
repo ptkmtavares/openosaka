@@ -15,6 +15,7 @@
 //!
 //! A strand whose root jumps farther than the world's carry distance (a share of the actor's reference length) in one update (a relocation, a pose cut) is carried along
 //! with it instead of being whipped across the room.
+use crate::error::contract;
 use openosaka_content::{contract::HAIR_NAMES, physics::Meets};
 use openosaka_core::math::{self, Mat4, Vec3};
 
@@ -311,7 +312,7 @@ pub(crate) fn derive_strand_radii(
     for (guide, name) in HAIR_NAMES.iter().enumerate() {
         let node = pose
             .find_node(osaka, name)
-            .ok_or_else(|| SceneError(format!("OSAKA/{name}: hair guide transform is missing")))?;
+            .ok_or_else(|| contract(format!("OSAKA/{name}: hair guide transform is missing")))?;
         // The bind matrix maps the bind pose to the origin: the guide stands where its inverse puts the origin.
         // A guide that is not a skin joint (a rigid mesh, an empty) has no bind matrix: it carries no strip, its strand measures 0.
         guides[guide] = bind_position(pose, node).ok();

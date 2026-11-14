@@ -8,7 +8,7 @@ impl<'source> AutonomousScene<'source> {
     pub fn prepare(&mut self) -> Result<PreparedScene<'source, 'source>, SceneError> {
         let camera = self
             .current_camera
-            .ok_or_else(|| SceneError("autonomous scene prepared before an engine pass was advanced".into()))?;
+            .ok_or(SceneError::Order("autonomous scene prepared before an engine pass was advanced"))?;
         let epoch = self.epoch;
         let view_projection = math::multiply(&camera.view, &camera.projection);
 
@@ -32,7 +32,7 @@ impl<'source> AutonomousScene<'source> {
             let world = self.pose.global_at(queue.transform_node, epoch)?;
             let signed_depth = math::transform_position([world[12], world[13], world[14]], &camera.view)[2];
             if !signed_depth.is_finite() {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "autonomous queue row {} generated a non-finite view depth",
                     queue_index + 1
                 )));
@@ -47,7 +47,7 @@ impl<'source> AutonomousScene<'source> {
             });
         }
         if self.queued.is_empty() {
-            return Err(SceneError("autonomous scene render queue is empty".into()));
+            return Err(contract("autonomous scene render queue is empty".into()));
         }
 
         let face_selector = self.held_type14.get("osaka_face").copied();
@@ -84,7 +84,7 @@ impl<'source> AutonomousScene<'source> {
                         QueuePass::Primary
                     };
                 let bucket = depth_bucket(queued.signed_depth, owner.far, owner.bucket_count, pass)
-                    .map_err(|error| SceneError(format!("autonomous queue row {}: {error}", queue_index + 1)))?;
+                    .map_err(|error| SceneError::within(format!("autonomous queue row {}", queue_index + 1), error))?;
                 let matrix = match template.matrix_space {
                     MatrixSpace::WorldViewProjection => *world_view_projection.get_or_insert_with(|| {
                         let world_view = math::multiply(&queued.world, &queued.camera.view);
@@ -105,11 +105,14 @@ impl<'source> AutonomousScene<'source> {
                             &mut self.palette_scratch[..bones],
                         )
                         .map_err(|error| {
-                            SceneError(format!(
-                                "autonomous queue row {} material {} palette: {error}",
-                                queue_index + 1,
-                                template.material.name
-                            ))
+                            SceneError::within(
+                                format!(
+                                    "autonomous queue row {} material {} palette",
+                                    queue_index + 1,
+                                    template.material.name
+                                ),
+                                error,
+                            )
                         })?;
                     for matrix in &self.palette_scratch[..bones] {
                         let rows = shader_rows(matrix);
@@ -121,7 +124,7 @@ impl<'source> AutonomousScene<'source> {
                     Some(light) => light,
                     None => {
                         let inverse_world = math::inverse(&queued.world).map_err(|error| {
-                            SceneError(format!("autonomous queue row {} world inverse: {error}", queue_index + 1))
+                            SceneError::within(format!("autonomous queue row {} world inverse", queue_index + 1), error)
                         })?;
                         let computed = math::transform_point4(
                             [light.world_position[0], light.world_position[1], light.world_position[2]],
@@ -202,7 +205,7 @@ impl<'source> AutonomousScene<'source> {
         let mut ui = None;
         let overlay = match (self.shop_frame(&light)?, ending_indicator) {
             (Some(_), Some(_)) => {
-                return Err(SceneError("the shop and the ending overlays cannot be presented together".into()));
+                return Err(contract("the shop and the ending overlays cannot be presented together".into()));
             }
             (Some(mut frame), None) => {
                 let palette_start = palette_rows.len();

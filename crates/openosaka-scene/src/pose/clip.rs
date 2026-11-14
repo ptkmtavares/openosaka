@@ -111,7 +111,7 @@ impl<'a> CachedClip<'a> {
                 && !(skip_missing && pose.find_transform(target_asset, &track.target).is_none())
             {
                 let node = pose.find_transform(target_asset, &track.target).ok_or_else(|| {
-                    SceneError(format!(
+                    contract(format!(
                         "clip {} track {}: {} transform {} is missing from asset {}",
                         clip.name,
                         track.curve_name,
@@ -123,14 +123,14 @@ impl<'a> CachedClip<'a> {
                 let actual_tag = match pose.nodes[node.0].kind {
                     NodeKind::Imported { record_tag } => record_tag,
                     _ => {
-                        return Err(SceneError(format!(
+                        return Err(contract(format!(
                             "clip {} track {}: target {} did not resolve to an imported transform",
                             clip.name, track.curve_name, track.target
                         )));
                     }
                 };
                 if actual_tag != track.target_type {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "clip {} track {}: target {} declares tag {}, source transform has tag {}",
                         clip.name, track.curve_name, track.target, track.target_type, actual_tag
                     )));
@@ -174,7 +174,7 @@ impl<'a> CachedClip<'a> {
             .groups
             .iter()
             .find(|group| group.name == group_name)
-            .ok_or_else(|| SceneError(format!("HGA group {group_name} is missing")))?;
+            .ok_or_else(|| contract(format!("HGA group {group_name} is missing")))?;
         let mut samples = Vec::new();
         for &index in &group.control_indices {
             let control = self.controls[index];
@@ -204,7 +204,7 @@ impl<'a> CachedClip<'a> {
             .groups
             .iter()
             .find(|group| group.name == group_name)
-            .ok_or_else(|| SceneError(format!("HGA group {group_name} is missing")))?;
+            .ok_or_else(|| contract(format!("HGA group {group_name} is missing")))?;
         samples.clear();
         for &index in &group.control_indices {
             let control = self.controls[index];
@@ -253,11 +253,11 @@ impl<'a> CachedClip<'a> {
             .groups
             .iter()
             .find(|group| group.name == group_name)
-            .ok_or_else(|| SceneError(format!("HGA group {group_name} is missing")))?;
+            .ok_or_else(|| contract(format!("HGA group {group_name} is missing")))?;
         if !skip_unsupported {
             for &index in &group.control_indices {
                 if let CachedTarget::Unsupported { target, target_type, component } = self.controls[index].target {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "HGA group {} control {}: unsupported target {} type {} component {}",
                         group.name, self.controls[index].name, target, target_type, component
                     )));
@@ -277,7 +277,7 @@ impl<'a> CachedClip<'a> {
                 }
                 CachedTarget::Unsupported { .. } if skip_unsupported => {}
                 CachedTarget::Unsupported { target, target_type, component } => {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "HGA group {} control {}: unsupported target {target} type {target_type} component {component}",
                         group.name, control.name
                     )));

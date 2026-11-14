@@ -97,7 +97,7 @@ impl<'source> PrepareCache<'source> {
         }
         self.rows[index]
             .as_ref()
-            .ok_or_else(|| SceneError(format!("autonomous queue row {} has no draw template", index + 1)))
+            .ok_or_else(|| contract(format!("autonomous queue row {} has no draw template", index + 1)))
     }
 }
 
@@ -111,7 +111,7 @@ fn build_row<'source>(
     let asset = &assets.assets[owner.asset_index];
     let mesh = &asset.model.meshes[owner.mesh_index];
     if owner.materials.len() != owner.submeshes.len() {
-        return Err(SceneError(format!(
+        return Err(contract(format!(
             "autonomous queue row {} has {} material owners for {} HGM submeshes",
             queue_index + 1,
             owner.materials.len(),
@@ -121,12 +121,12 @@ fn build_row<'source>(
     let mut draws = Vec::with_capacity(owner.submeshes.len());
     for &submesh_index in &owner.submeshes {
         let submesh = mesh.submeshes.get(submesh_index).ok_or_else(|| {
-            SceneError(format!("autonomous queue row {}: HGM submesh {} is missing", queue_index + 1, submesh_index))
+            contract(format!("autonomous queue row {}: HGM submesh {} is missing", queue_index + 1, submesh_index))
         })?;
         let geometry = &asset.model.geometries[submesh.geometry_index];
         let material = &asset.model.materials[submesh.material_index];
         let shader_family = shader_family(geometry, material).map_err(|error| {
-            SceneError(format!("autonomous queue row {} submesh {}: {error}", queue_index + 1, submesh_index))
+            SceneError::within(format!("autonomous queue row {} submesh {}", queue_index + 1, submesh_index), error)
         })?;
         let (texture_resource_name, texture_frame, texture_frame_id, uv_rows) = prepared_texture_from_setup(
             assets,
@@ -138,18 +138,21 @@ fn build_row<'source>(
             inputs.appearance_textures,
         )
         .map_err(|error| {
-            SceneError(format!(
-                "autonomous queue row {} mesh {}/{} material {}: {error}",
-                queue_index + 1,
-                owner.source_mesh,
-                owner.source_transform,
-                material.name
-            ))
+            SceneError::within(
+                format!(
+                    "autonomous queue row {} mesh {}/{} material {}",
+                    queue_index + 1,
+                    owner.source_mesh,
+                    owner.source_transform,
+                    material.name
+                ),
+                error,
+            )
         })?;
         let matrix_space = match shader_family {
             ShaderFamily::Room | ShaderFamily::Static => MatrixSpace::WorldViewProjection,
             ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat => {
-                return Err(SceneError("queued room draws cannot select an overlay shader family".into()));
+                return Err(contract("queued room draws cannot select an overlay shader family".into()));
             }
             ShaderFamily::Dynamic => MatrixSpace::ViewProjection,
             ShaderFamily::Skin3 | ShaderFamily::Skin4 | ShaderFamily::Skin2 => MatrixSpace::Projection,
@@ -157,7 +160,7 @@ fn build_row<'source>(
         let palette_bones = if matches!(matrix_space, MatrixSpace::Projection) {
             let bones = asset.material_bones[submesh.material_index].len();
             if bones > inputs.palette_capacity {
-                return Err(SceneError(format!(
+                return Err(contract(format!(
                     "{}/{}: autonomous skin palette of {} bones exceeds preallocated scratch {}",
                     asset.name, material.name, bones, inputs.palette_capacity
                 )));
@@ -167,7 +170,7 @@ fn build_row<'source>(
             None
         };
         let (primitive_type, primitive_count) =
-            primitive(geometry).map_err(|error| SceneError(format!("{}/{error}", asset.name)))?;
+            primitive(geometry).map_err(|error| SceneError::within(asset.name.clone(), error))?;
         let cloth_index = if matches!(material.source_type, CLOTH_TYPE6 | CLOTH_TYPE7) {
             Some(
                 inputs
@@ -177,7 +180,7 @@ fn build_row<'source>(
                         cloth.asset_index == owner.asset_index && cloth.geometry_index == submesh.geometry_index
                     })
                     .ok_or_else(|| {
-                        SceneError(format!(
+                        contract(format!(
                             "{}/{}: no autonomous dynamic cloth solver matches its source geometry",
                             asset.name, geometry.name
                         ))
@@ -228,7 +231,7 @@ fn prepared_texture_from_setup<'source>(
             .resources
             .get(resource)
             .ok_or_else(|| {
-                SceneError(format!(
+                contract(format!(
                     "autonomous queue row {}: static material {} has no exact HGM texture resource",
                     queue_index + 1,
                     material.name
@@ -243,7 +246,7 @@ fn prepared_texture_from_setup<'source>(
         let uv_values = captured_texture_uv(bound_texture_name);
         let [translation_x, translation_y, angle, scale_x, scale_y] = uv_values;
         if translation_x != 0.0 || translation_y != 0.0 || angle != 0.0 || scale_x != 1.0 || scale_y != 1.0 {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "static UV owner {bound_texture_name:?}: non-neutral source transform is outside the qualified CPU profile"
             )));
         }
@@ -253,7 +256,7 @@ fn prepared_texture_from_setup<'source>(
     };
     let Some((resource_asset_index, resource_index)) = binding else {
         let white = assets.texture_name_indices.get("WHITETEX").copied().ok_or_else(|| {
-            SceneError(format!(
+            contract(format!(
                 "{}/{}: explicit no-texture material has no resolved WHITETEX source",
                 assets.assets[asset_index].name, material.name
             ))
@@ -262,20 +265,20 @@ fn prepared_texture_from_setup<'source>(
     };
     let resource_asset = &assets.assets[resource_asset_index];
     let resource = resource_asset.resources.get(resource_index).ok_or_else(|| {
-        SceneError(format!(
+        contract(format!(
             "{}/{}: HGM texture resource index {resource_index} is absent",
             resource_asset.name, material.name
         ))
     })?;
     if resource.frames.is_empty() {
-        return Err(SceneError(format!(
+        return Err(contract(format!(
             "{}/{}: source texture resource {:?} has no resolved frames",
             resource_asset.name, material.name, resource.name
         )));
     }
     if let Some(filename) = appearance_filename {
         let texture_frame = assets.appearance_texture_index(filename).ok_or_else(|| {
-            SceneError(format!(
+            contract(format!(
                 "{}/{}: appearance texture {filename:?} was not preloaded from texture04",
                 resource_asset.name, material.name
             ))
@@ -283,17 +286,17 @@ fn prepared_texture_from_setup<'source>(
         return Ok((Some(filename), 0, texture_frame, uv_rows));
     }
     let source_texture = resource_asset.model.textures.get(resource_index).ok_or_else(|| {
-        SceneError(format!(
+        contract(format!(
             "{}/{}: HGM texture metadata index {resource_index} is absent",
             resource_asset.name, material.name
         ))
     })?;
     let texture_frame = if source_texture.filename.eq_ignore_ascii_case("osaka_face.tga") {
         let selector = face_selector.ok_or_else(|| {
-            SceneError(format!("autonomous queue row {}: OSAKA_FACE requires a held type-14 selector", queue_index + 1))
+            contract(format!("autonomous queue row {}: OSAKA_FACE requires a held type-14 selector", queue_index + 1))
         })?;
         if !selector.is_finite() || selector.trunc() < i32::MIN as f32 || selector.trunc() > i32::MAX as f32 {
-            return Err(SceneError(format!(
+            return Err(contract(format!(
                 "autonomous queue row {}: source face selector is outside signed-int range",
                 queue_index + 1
             )));
@@ -303,7 +306,7 @@ fn prepared_texture_from_setup<'source>(
     } else if resource.frames.len() == 1 {
         0
     } else {
-        return Err(SceneError(format!(
+        return Err(contract(format!(
             "{}/{}: animated resource {:?} has no qualified source selector",
             resource_asset.name, material.name, resource.name
         )));

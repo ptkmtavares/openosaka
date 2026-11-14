@@ -11,6 +11,7 @@
 //! another number of points refits, allocating once, in that update): upgrade if a garment must refit in another pose.
 //!
 //! No allocation after the fit of a garment: the vertices, their skinned positions and the per-point lists are sized once.
+use crate::error::contract;
 use openosaka_core::math::{self, Mat4, Vec3};
 
 #[cfg(test)]
@@ -137,17 +138,17 @@ impl BodySkin {
                             nodes.push(node);
                             nodes.len() - 1
                         });
-                        u8::try_from(slot).map_err(|_| SceneError("body skin: more than 256 bones".into()))
+                        u8::try_from(slot).map_err(|_| contract("body skin: more than 256 bones".into()))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 let geometry = &asset.model.geometries[submesh.geometry_index];
                 if geometry.stride as usize != TYPE4_STRIDE {
-                    return Err(SceneError(format!(
+                    return Err(contract(format!(
                         "body skin: {} must have {TYPE4_STRIDE}-byte vertices, found {}",
                         geometry.name, geometry.stride
                     )));
                 }
-                let first = u32::try_from(all.len()).map_err(|_| SceneError("body skin: too many vertices".into()))?;
+                let first = u32::try_from(all.len()).map_err(|_| contract("body skin: too many vertices".into()))?;
                 all.extend(
                     geometry
                         .selected_vertices()
@@ -339,7 +340,7 @@ pub(super) fn for_each_weighted(
             .map(|binding| pose.node_for_transform(binding.asset, binding.transform))
             .collect::<Result<Vec<_>, _>>()?;
         let slots = (0..nodes.len())
-            .map(|slot| u8::try_from(slot).map_err(|_| SceneError("skinned mesh: more than 256 bones".into())))
+            .map(|slot| u8::try_from(slot).map_err(|_| contract("skinned mesh: more than 256 bones".into())))
             .collect::<Result<Vec<_>, _>>()?;
         for row in geometry.selected_vertices().chunks_exact(geometry.stride as usize) {
             let vertex = parse(row, &slots, lanes);
