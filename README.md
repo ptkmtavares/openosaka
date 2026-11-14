@@ -192,17 +192,23 @@ cargo test --workspace --release --offline
 
 ### CI and releases
 
-`.github/workflows/ci.yml` runs on every pull request, on the merge queue and on push to `main`: rustfmt and Clippy, the
-tier-1 tests and a smoke test of the binary, the MSRV (`rust-version`) check, rustdoc, Clippy and tests on Windows, the
-feature matrix, and a lint of the workflows themselves (zizmor). Require the `ci-ok` job in branch protection.
-Every action is pinned to a commit SHA, the compiler to an exact version, and every workflow starts with no permissions.
-`audit.yml` runs RustSec `cargo audit` weekly and when `Cargo.lock` changes (`.cargo/audit.toml` lists the one advisory judged
-not to apply, with its reason). Dependabot opens the dependency, toolchain and action updates, one week after each release;
-`pages.yml` builds the documentation in `docs/` with mdBook (`mdbook build`) and publishes it to GitHub Pages.
+The CI is sized for one maintainer pushing to `main`; every workflow starts with no permissions, every action is pinned
+to a commit SHA and the compiler to an exact version (`rust-toolchain.toml`).
 
-To release, set `version` in `[workspace.package]`, commit, and push a tag `vX.Y.Z` that equals it. `release.yml` builds the
-Linux and Windows x86_64 archives, smoke-tests them, attests their provenance (`gh attestation verify <archive> --repo
-ptkmtavares/openosaka`) and creates a draft GitHub Release; review and publish it by hand.
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | push to `main`, pull requests (not for docs-only changes) | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`, also runnable locally). A Dependabot patch or minor update merges itself when both pass. |
+| `extended.yml` | Rust code reaches `main`, before every release | Clippy and tests on Windows, and `cargo check` on the MSRV (`rust-version`). |
+| `deny.yml` | weekly, and when the dependencies change | `cargo deny check` (`deny.toml`): RustSec advisories, licenses, duplicated crates, sources. |
+| `workflows.yml` | `.github/` changes | zizmor lints the workflows (`.github/zizmor.yml`). |
+| `pages.yml` | `docs/` changes | Builds the documentation with mdBook, checks its links and publishes it to GitHub Pages. |
+| `release.yml` | a tag `vX.Y.Z` | See below. |
+
+Dependabot proposes the crate, toolchain and action updates once a month, grouped, a week after each release.
+
+To release, set `version` in `[workspace.package]`, commit, and push a tag `vX.Y.Z` that equals it. `release.yml` runs
+`extended.yml`, builds the Linux and Windows x86_64 archives, smoke-tests them, attests their provenance (`gh attestation
+verify <archive> --repo ptkmtavares/openosaka`) and creates a draft GitHub Release; review and publish it by hand.
 
 ## Credits
 

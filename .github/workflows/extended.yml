@@ -1,0 +1,76 @@
+# The expensive checks: the Windows build and tests (Windows minutes count double) and the MSRV (a second compiler).
+# They run when Rust code reaches main, before every release (release.yml calls this workflow) and on demand; not on
+# pull requests, where ci.yml is enough.
+name: extended
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/**
+      - .github/actions/**
+      - .github/workflows/extended.yml
+  workflow_call:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: extended-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 5
+  RUSTFLAGS: -D warnings
+jobs:
+  # The workspace builds with the Rust version it declares (`rust-version`), not only with the pinned compiler.
+  msrv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: msrv
+        name: Read rust-version
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$msrv"
+          echo "version=$msrv" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-rust
+        with:
+          extra-toolchain: ${{ steps.msrv.outputs.version }}
+      - name: Check (workspace, all targets)
+        env:
+          MSRV: ${{ steps.msrv.outputs.version }}
+        run: cargo "+$MSRV" check --workspace --all-targets --locked
+
+  # `cfg(windows)` code (the wallpaper, the window shape) is compiled and tested nowhere else.
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      # audiopus_sys 0.2.2 builds its bundled libopus with cmake (there is no pkg-config on Windows), and its
+      # CMakeLists.txt asks for a cmake older than 3.5, which cmake 4 refuses unless told which policy level to assume.
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Clippy (workspace, all targets)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # A hosted Windows runner has no Vulkan driver, so the one tier-1 test that needs a Vulkan adapter runs only on
+      # Linux (lavapipe).
+      - name: Tests (workspace, tier 1)
+        run: >-
+          cargo nextest run --workspace --locked --no-fail-fast
+          -E "not test(upload_texture_writes_the_whole_chain_only_when_mipmaps_are_enabled)"

@@ -78,6 +78,8 @@ OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RU
 OPENOSAKA_CONTENT=/path/to/content cargo test -p <crate> --release --offline --test <target> -- --include-ignored <test-name-filter>
 ```
 
+CI (`.github/workflows/`) runs the same tier-1 commands in debug with `RUSTFLAGS=-D warnings`; `bash .github/scripts/features.sh` runs its feature-off checks locally.
+
 ## Testing contract
 
 - Test behavior through public interfaces. Prefer deterministic, self-contained synthetic fixtures; never derive expectations from captured future state.
@@ -90,6 +92,6 @@ OPENOSAKA_CONTENT=/path/to/content cargo test -p <crate> --release --offline --t
 ## Commits and delivery
 
 - Make small, ordered commits, one logical change per commit. Use an English commit message that says why/what changed and how it was verified.
-- The subject follows [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): description`, with an optional scope (usually the crate name without the `openosaka-` prefix, or `docs`) and `!` before the colon for a breaking change. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. The `commit-messages` workflow checks pull requests.
+- The subject follows [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): description`, with an optional scope (usually the crate name without the `openosaka-` prefix, or `docs`) and `!` before the colon for a breaking change. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Dependabot uses the `build(deps)`, `build(toolchain)` and `ci(deps)` prefixes.
 - Local commits are allowed. NEVER push, publish, release, deploy, or open external requests without explicit authorization.
 - Before concluding, check affected callers, tests, and docs; run relevant verification and report changed paths, evidence, limitations, and an appropriate commit message.
