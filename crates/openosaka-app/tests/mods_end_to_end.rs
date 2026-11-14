@@ -3,7 +3,7 @@
 //! (no Blender); a real Blender export stays UNVERIFIED. Every test works in its own scratch tree under
 //! the temp dir (`content/base` links the read-only fixture, `mods/` is its own). `export_the_example_mods`
 //! also writes the five example mods to `$OPENOSAKA_RUNTIME/mods/examples/` when `OPENOSAKA_RUNTIME` is set.
-#![cfg(all(unix, feature = "mods", feature = "reference"))]
+#![cfg(all(unix, feature = "mods"))]
 #![expect(
     clippy::expect_used,
     clippy::panic,

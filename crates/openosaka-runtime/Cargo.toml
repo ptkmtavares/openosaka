@@ -26,8 +26,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-# Integration tests load the reference clips.
-openosaka-scene = { workspace = true, features = ["reference"] }
 # Integration tests read the content sound members directly.
 openosaka-audio.workspace = true
 openosaka-config = { workspace = true, features = ["test-support"] }

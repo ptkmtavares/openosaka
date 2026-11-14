@@ -3,18 +3,18 @@
 //! Modules: `cli` (the whole command tree), `config_cmd` (`config show|get|set|reset|explain|path|edit`), `doctor`
 //! (the environment checks), `report` (`report`: packages a recorded session; the crash report), `import` (one-time
 //! content/settings/save import), `mods` (`mod add|build|list`), `debug` (the developer suite: the MCP server,
-//! scenarios, the world thread they share), `simulate`
-//! (windowed/headless/capture run, HUD, splash, input, the F12 bug mark), `reference` (reference-profile capture),
+//! scenarios, the world thread they share, the reference-profile capture), `simulate`
+//! (windowed/headless/capture run, HUD, splash, input, the F12 bug mark),
 //! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers), `png` (PNG encoding and the `debug` tools'
 //! pixel buffer). `main` parses the command line,
 //! installs the crash hook and dispatches.
 //! Must not depend on `openosaka-wallpaper` (it launches that executable as an optional plugin) or `openosaka-audio` directly.
 //!
 //! Cargo features (all on by default): `window` (winit/wgpu window, menu, cursor, shape; off = `play --headless` runs
-//! only), `import` (the `import` subcommand), `mods` (the `mod` subcommand; needs `import`), `reference` (the
-//! `debug reference` capture tool; needs `window`), `wallpaper` (the `display.mode = "wallpaper"` plugin launcher),
+//! only), `import` (the `import` subcommand), `mods` (the `mod` subcommand; needs `import`), `wallpaper` (the
+//! `display.mode = "wallpaper"` plugin launcher),
 //! `audio` (sound, in `openosaka-runtime`), `debug` (the `debug` suite: the MCP server over stdio, whose `frame_capture`
-//! tool also needs `window`; it includes `report`), `report` (the `report` subcommand and the crash report).
+//! tool and `debug reference` also need `window`; it includes `report`), `report` (the `report` subcommand and the crash report).
 //! A request for a module the build left out prints a `warning:` line (`compiled_out`); it then continues without
 //! the module when it can (`audio.enabled`, `display.mode = "wallpaper"`) and ends with an error when there is nothing to run.
 #![expect(
@@ -38,8 +38,6 @@ mod mods;
 mod png;
 #[cfg(feature = "window")]
 mod ppm;
-#[cfg(feature = "reference")]
-mod reference;
 #[cfg(feature = "report")]
 mod report;
 #[cfg(feature = "window")]
@@ -51,7 +49,7 @@ use std::ffi::OsString;
 use std::{error::Error, io, path::PathBuf, process, sync::OnceLock};
 
 use clap::CommandFactory;
-use cli::{Cli, Command, DebugCommand, ImportArgs, ModCommand, PlayArgs, ReferenceArgs};
+use cli::{Cli, Command, DebugCommand, ImportArgs, ModCommand, PlayArgs};
 use openosaka_config::{Mode, Overrides, Settings, cli::SettingsArgs};
 use openosaka_runtime::journal::JournalSpec;
 
@@ -62,11 +60,10 @@ static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
 const EXIT_NOT_SET_UP: i32 = 2;
 
 /// The Cargo features of this binary, for `--version` and `doctor`: `(name, on)`.
-const APP_FEATURES: [(&str, bool); 7] = [
+const APP_FEATURES: [(&str, bool); 6] = [
     ("window", cfg!(feature = "window")),
     ("import", cfg!(feature = "import")),
     ("mods", cfg!(feature = "mods")),
-    ("reference", cfg!(feature = "reference")),
     ("wallpaper", cfg!(feature = "wallpaper")),
     ("debug", cfg!(feature = "debug")),
     ("report", cfg!(feature = "report")),
@@ -124,7 +121,6 @@ fn main() {
         feature = "debug",
         feature = "import",
         feature = "mods",
-        feature = "reference",
         feature = "report",
         feature = "wallpaper",
         feature = "window"
@@ -137,7 +133,7 @@ fn compiled_out(feature: &str, request: &str) {
 
 /// The `compiled_out` warning, then the error of a command that has nothing left to run.
 #[cfg_attr(
-    all(feature = "debug", feature = "import", feature = "mods", feature = "reference", feature = "report"),
+    all(feature = "debug", feature = "import", feature = "mods", feature = "report", feature = "window"),
     expect(dead_code, reason = "used only by builds that leave a feature out")
 )]
 fn nothing_to_run(feature: &str, request: &str) -> AppError {
@@ -211,12 +207,12 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
     }
 }
 
-/// `openosaka debug ...` in a build without the suite: only `reference` and the audits' own message remain.
+/// `openosaka debug ...` in a build without the suite: only the audits' own message remains.
 #[cfg(not(feature = "debug"))]
 fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), AppError> {
     let name = match command {
-        DebugCommand::Reference(args) => return reference_command(settings, args),
         DebugCommand::Audit(command) => return audit_command(settings, command),
+        DebugCommand::Reference(_) => "reference",
         DebugCommand::Mcp => "mcp",
         DebugCommand::Tools(_) => "tools",
         DebugCommand::Run(_) => "run",
@@ -300,13 +296,14 @@ fn mod_command(settings: &SettingsArgs, command: ModCommand) -> Result<(), AppEr
     }
 }
 
-/// `debug reference`: replays the original source fixtures through the GPU renderer.
-fn reference_command(settings: &SettingsArgs, args: ReferenceArgs) -> Result<(), AppError> {
-    #[cfg(feature = "reference")]
+/// `debug reference`: replays the original source fixtures through the GPU renderer (needs `window`).
+#[cfg(feature = "debug")]
+fn reference_command(settings: &SettingsArgs, args: cli::ReferenceArgs) -> Result<(), AppError> {
+    #[cfg(feature = "window")]
     {
         let settings = settings.load_existing()?;
         let (content, backend) = (settings.content_path(), settings.backend);
-        let sample = reference::Sample::parse(&args.sample)?;
+        let sample = debug::reference::Sample::parse(&args.sample)?;
         match std::fs::symlink_metadata(&args.capture_dir) {
             Ok(_) => {
                 return Err(format!("capture directory already exists: {}", args.capture_dir.display()).into());
@@ -320,12 +317,12 @@ fn reference_command(settings: &SettingsArgs, args: ReferenceArgs) -> Result<(),
                 .into());
             }
         }
-        Ok(reference::run(&content, sample, &args.capture_dir, backend)?)
+        Ok(debug::reference::run(&content, sample, &args.capture_dir, backend)?)
     }
-    #[cfg(not(feature = "reference"))]
+    #[cfg(not(feature = "window"))]
     {
         let _ = (settings, args);
-        Err(nothing_to_run("reference", "the reference-capture tool"))
+        Err(nothing_to_run("window", "the reference-capture tool"))
     }
 }
 

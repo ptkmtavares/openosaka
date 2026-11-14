@@ -95,7 +95,6 @@ pub(super) const QUEUE_FAR: f32 = f32::from_bits(0x461c_4000);
 pub(super) const CLEAR_ARGB: u32 = 0xFF00_00FF;
 pub(super) const CLEAR_DEPTH: f32 = 1.0;
 /// D3D clear flags of the engine's clear: target and depth buffer (`0x1 | 0x2`).
-#[cfg(feature = "reference")]
 pub(super) const CLEAR_FLAGS: u32 = 3;
 /// Authoritative (unpresented) simulation pose behind the camera candidate: `scalars(index)` is the TRS of OSAKA
 /// transform `index` in HGM transform order (the order of `update`'s `pose`), `transforms` their count, plus the

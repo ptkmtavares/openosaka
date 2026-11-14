@@ -1,18 +1,15 @@
 use std::{fs, path::Path};
 
 use crate::common::{source_fixtures, store};
-#[cfg(feature = "reference")]
 use openosaka_core::math::Mat4;
 use openosaka_scene::{
     camera::CameraInput,
     scene::{AutonomousScene, CameraProjection, PoseWrite, SELECTED_MODELS, SceneAssets, SceneSetup},
 };
-#[cfg(feature = "reference")]
 use openosaka_scene::{
     pose::{CachedClip, CachedTarget, PoseState},
     scene::{PreparedScene, ReferenceInputs, SceneState, load_reference_clips, prepare_reference},
 };
-#[cfg(feature = "reference")]
 use std::collections::HashMap;
 
 /// Authoritative source for fixtures whose presented pose really is the static HGM pose at the origin instance.
@@ -58,7 +55,6 @@ fn f32_words<const N: usize>(raw: &str) -> [f32; N] {
     std::array::from_fn(|index| f32::from_bits(words[index]))
 }
 
-#[cfg(feature = "reference")]
 fn assert_f32_bits(actual: &[f32], expected: &[f32], context: &str) {
     assert_eq!(
         actual.iter().map(|value| value.to_bits()).collect::<Vec<_>>(),
@@ -67,12 +63,10 @@ fn assert_f32_bits(actual: &[f32], expected: &[f32], context: &str) {
     );
 }
 
-#[cfg(feature = "reference")]
 fn assert_matrix_bits(actual: &Mat4, expected: &Mat4, context: &str) {
     assert_f32_bits(actual, expected, context);
 }
 
-#[cfg(feature = "reference")]
 fn assert_prepared_bits(actual: &PreparedScene<'_, '_>, expected: &PreparedScene<'_, '_>) {
     assert_matrix_bits(&actual.camera.view, &expected.camera.view, "camera view");
     assert_matrix_bits(&actual.camera.projection, &expected.camera.projection, "camera projection");
@@ -202,7 +196,6 @@ fn fixture_time_of_day(fixture: &Path) -> ([[f32; 4]; 4], [f32; 6]) {
     (vectors, fades)
 }
 
-#[cfg(feature = "reference")]
 fn fixture_actor_gates_on(fixture: &Path) -> std::collections::HashSet<String> {
     rows(&fixture.join("render-gate-inputs.tsv"))
         .into_iter()
@@ -211,7 +204,6 @@ fn fixture_actor_gates_on(fixture: &Path) -> std::collections::HashSet<String> {
         .collect()
 }
 
-#[cfg(feature = "reference")]
 fn apply_fixture_props(scene: &mut AutonomousScene<'_>, fixture: &Path) {
     for row in rows(&fixture.join("environment-scalar-inputs.tsv")) {
         if row[0] != "OSAKA" && !row[1].ends_with("_root") {
@@ -220,7 +212,6 @@ fn apply_fixture_props(scene: &mut AutonomousScene<'_>, fixture: &Path) {
     }
 }
 
-#[cfg(feature = "reference")]
 fn run_autonomous_equivalence(profile: &str) {
     let fixture = source_fixtures().join(profile);
     let assets = SceneAssets::resolve(store(), SELECTED_MODELS).unwrap();
@@ -390,7 +381,6 @@ fn run_autonomous_equivalence(profile: &str) {
     assert_eq!(render_count, 2, "{profile} render count");
 }
 
-#[cfg(feature = "reference")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn autonomous_scene_matches_reference_phase_outputs_without_replaying_callbacks() {

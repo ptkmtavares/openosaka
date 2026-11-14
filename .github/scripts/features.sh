@@ -21,18 +21,16 @@ clippy -p openosaka-app --no-default-features
 tests -p openosaka-app --no-default-features --test compiled_out
 clippy -p openosaka-runtime --no-default-features
 tests -p openosaka-runtime --no-default-features --lib
-clippy -p openosaka-scene --no-default-features
 clippy -p openosaka-wallpaper --no-default-features
 clippy -p openosaka-import --no-default-features
 
 # openosaka-app: the default set minus one feature at a time (and what depends on it).
 app=(-p openosaka-app --no-default-features --features)
-clippy "${app[@]}" window,import,mods,reference,wallpaper,debug,report              # minus audio
-clippy "${app[@]}" audio,import,mods,wallpaper,debug,report                         # minus window (and reference)
-clippy "${app[@]}" audio,window,reference,wallpaper,debug,report                    # minus import (and mods)
-clippy "${app[@]}" audio,window,import,reference,wallpaper,debug,report             # minus mods
-clippy "${app[@]}" audio,window,import,mods,wallpaper,debug,report                  # minus reference
-clippy "${app[@]}" audio,window,import,mods,reference,debug,report                  # minus wallpaper
-clippy "${app[@]}" audio,window,import,mods,reference,wallpaper,report              # minus debug
+clippy "${app[@]}" window,import,mods,wallpaper,debug,report                        # minus audio
+clippy "${app[@]}" audio,import,mods,wallpaper,debug,report                         # minus window
+clippy "${app[@]}" audio,window,wallpaper,debug,report                              # minus import (and mods)
+clippy "${app[@]}" audio,window,import,wallpaper,debug,report                       # minus mods
+clippy "${app[@]}" audio,window,import,mods,debug,report                            # minus wallpaper
+clippy "${app[@]}" audio,window,import,mods,wallpaper,report                        # minus debug
 # `debug` includes `report`: the set without `report` leaves `debug` out too.
-clippy "${app[@]}" audio,window,import,mods,reference,wallpaper                     # minus report
+clippy "${app[@]}" audio,window,import,mods,wallpaper                               # minus report

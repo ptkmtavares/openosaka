@@ -11,6 +11,5 @@ mod camera_oracle;
 mod common;
 mod content_assets;
 mod item_models;
-#[cfg(feature = "reference")]
 mod reference_inputs;
 mod sdk_sincos;

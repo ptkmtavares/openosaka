@@ -195,7 +195,6 @@ pub(super) fn resolve_pose_node(
     found.ok_or_else(|| SceneError(format!("source transform {name:?} is absent from selected HGM assets")))
 }
 
-#[cfg(feature = "reference")]
 pub(super) fn resolve_mesh_asset(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
@@ -227,7 +226,6 @@ pub(super) fn resolve_mesh_asset(
     }
 }
 
-#[cfg(feature = "reference")]
 pub(super) fn resolve_queue_submeshes(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
@@ -282,7 +280,6 @@ pub(super) fn resolve_queue_submeshes(
     Ok(resolved)
 }
 
-#[cfg(feature = "reference")]
 pub(super) fn resolve_skin_consumer_nodes(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
@@ -418,7 +415,6 @@ pub(super) fn depth_bucket(signed_depth: f32, far: f32, buckets: usize, pass: Qu
     Ok((raw as i64).clamp(0, maximum as i64) as u32)
 }
 
-#[cfg(feature = "reference")]
 pub(super) fn sequence_list(raw: &str, context: &str) -> Result<Vec<u64>, SceneError> {
     if raw.is_empty() {
         return Err(SceneError(format!("{context}: expected a non-empty sequence list")));

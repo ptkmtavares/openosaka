@@ -100,15 +100,13 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | Crate | Feature | Gates | When left out |
 |---|---|---|---|
 | `openosaka-runtime` | `audio` | `openosaka-audio` (rodio/cpal), `Autonomous.audio`, `AudioSetup` | sound stays off; the menu Sound control reports the missing feature; sim audio events are drained and dropped |
-| `openosaka-scene` | `reference` | `scene/reference/` (replay of the original source fixtures) | no reference-capture tool |
 | `openosaka-import` | `mods` | `modpack`, `zip`, `png` | no `mod add|build|list` |
 | `openosaka-app` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
 | `openosaka-app` | `window` | `openosaka-render`, `openosaka-scene`, `openosaka-sim`, `winit` (window handles through `winit::raw_window_handle`), `x11rb`, and the window, present, splash, hud, input, menu, cursor and shape modules | headless only: `play --headless`, `import`, `mod`, `debug mcp` without frame capture |
 | `openosaka-app` | `import` | `openosaka-import`, the `import` subcommand | no `import` |
 | `openosaka-app` | `mods` (needs `import`) | `openosaka-import/mods`, the `mod` subcommand | no `mod` |
-| `openosaka-app` | `reference` (needs `window`) | `openosaka-scene/reference`, the reference-capture tool | no reference tool |
 | `openosaka-app` | `wallpaper` | the `mode=wallpaper` plugin launcher | `mode=wallpaper` runs as an ordinary window |
-| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, the `debug` subcommands (`debug mcp` in `src/mcp/`) | no `debug` subcommands; `frame_capture` also needs `window` and returns an error naming the feature without it |
+| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, the `debug` subcommands (`debug mcp` in `src/mcp/`; `debug reference` in `src/debug/reference.rs` also needs `window`) | no `debug` subcommands; `frame_capture` and `debug reference` also need `window` and return an error naming the feature without it |
 | `openosaka-app` | `report` | `zip`, `png`, `serde`, `serde_json`; the `report` subcommand and the crash report | no `report` subcommand |
 | `openosaka-wallpaper` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
 
@@ -138,6 +136,9 @@ hair and dress) run alone, and the presented pose and lighting are the authorita
 
 The transition and dress audits (`openosaka_runtime::audit`) are always compiled into `openosaka-runtime`; `openosaka debug
 audit` is the only thing that calls them.
+
+`scene/reference/` (the replay of the original source fixtures) is always compiled into `openosaka-scene`; `openosaka debug
+reference` (needs `debug` and `window`) drives it through the GPU renderer.
 
 ## Mods and content layers
 

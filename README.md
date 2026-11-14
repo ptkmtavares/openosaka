@@ -163,9 +163,8 @@ Every optional module is a Cargo feature. The `openosaka-app` default enables al
 | `window` (`openosaka-app`) | the game window; without it only `play --headless`, `import` and `mod` remain |
 | `import` (`openosaka-app`) | the `import` subcommand |
 | `mods` (`openosaka-app`, needs `import`) | the `mod` subcommand |
-| `reference` (`openosaka-app`, needs `window`) | the reference-capture tool (`debug reference`) |
 | `wallpaper` (`openosaka-app`) | `mode=wallpaper`, which launches `openosaka-wallpaper` |
-| `debug` (`openosaka-app`, includes `report`) | the `debug` subcommands: the MCP debug server (`openosaka debug mcp`), `debug replay` of a recorded session or report zip; its `frame_capture` tool also needs `window` |
+| `debug` (`openosaka-app`, includes `report`) | the `debug` subcommands: the MCP debug server (`openosaka debug mcp`), `debug replay` of a recorded session or report zip; its `frame_capture` tool and `debug reference` (the reference-capture tool) also need `window` |
 | `report` (`openosaka-app`) | the `report` subcommand and the crash report |
 
 The modern presentation and physics (smooth transitions, smooth lighting, frame interpolation, hair and dress contacts) are

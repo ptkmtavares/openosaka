@@ -1163,7 +1163,6 @@ impl CameraController {
     }
 
     /// Apply an explicit pre-controller source setter's scalar and target.
-    #[cfg(any(test, feature = "reference"))]
     pub(crate) fn bootstrap(&mut self, scalar: f32, target: Vec3) {
         self.state.scalar = scalar;
         self.state.target = target;

@@ -7,10 +7,8 @@ const MATRIX_REGISTER_DYNAMIC: usize = 4;
 /// Vertex-shader constant register of the projection for the skinned families (`c8`); the palette follows at `c12`.
 const MATRIX_REGISTER_SKIN: usize = 8;
 /// Capacity hint: draws one queued entry typically expands into (one per submesh). Sizes the draw buffer only.
-#[cfg(feature = "reference")]
 pub(super) const DRAWS_PER_QUEUED_HINT: usize = 4;
 /// Capacity hint: palette rows one queued entry typically adds (a few bones, three rows each).
-#[cfg(feature = "reference")]
 pub(super) const PALETTE_ROWS_PER_QUEUED_HINT: usize = 16;
 /// D3D primitive type of an index span drawn as a triangle list.
 pub(super) const PRIMITIVE_TRIANGLE_LIST: u32 = 4;

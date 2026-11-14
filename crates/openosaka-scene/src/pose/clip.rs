@@ -11,7 +11,6 @@ const MATERIAL_TRANSPARENCY_COMPONENT: u32 = 20;
 /// Clip target type of a texture's controls.
 pub(crate) const TEXTURE_TARGET_TYPE: u32 = 3;
 /// Texture component (SDK type 14) that selects the frame of the `osaka_face` texture.
-#[cfg(feature = "reference")]
 pub(crate) const FACE_SELECTOR_COMPONENT: u32 = 14;
 /// First texture component that is a UV channel (`tu`, `tv`, `rw`, `su`, `sv` in order).
 pub(crate) const TEXTURE_CHANNEL_FIRST_COMPONENT: u32 = 15;

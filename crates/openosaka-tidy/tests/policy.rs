@@ -104,7 +104,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
 
 /// The Cargo features each crate defines, approved by the maintainer.
 const FEATURES: &[(&str, &[&str])] = &[
-    ("openosaka-app", &["audio", "debug", "default", "import", "mods", "reference", "report", "wallpaper", "window"]),
+    ("openosaka-app", &["audio", "debug", "default", "import", "mods", "report", "wallpaper", "window"]),
     ("openosaka-audio", &[]),
     ("openosaka-config", &["test-support"]),
     ("openosaka-content", &[]),
@@ -113,7 +113,7 @@ const FEATURES: &[(&str, &[&str])] = &[
     ("openosaka-import", &["default", "mods"]),
     ("openosaka-render", &[]),
     ("openosaka-runtime", &["audio", "default"]),
-    ("openosaka-scene", &["default", "reference"]),
+    ("openosaka-scene", &[]),
     ("openosaka-sim", &[]),
     ("openosaka-tidy", &[]),
     ("openosaka-wallpaper", &["audio", "default"]),
@@ -136,8 +136,8 @@ const LARGE: &[(&str, usize)] = &[
     ("crates/openosaka-runtime/src/world/transition_audit.rs", 2580),
     ("crates/openosaka-runtime/src/world/visual.rs", 1227),
     ("crates/openosaka-runtime/tests/it/secondary_physics.rs", 1356),
-    ("crates/openosaka-scene/src/camera.rs", 1427),
-    ("crates/openosaka-scene/src/pose.rs", 1004),
+    ("crates/openosaka-scene/src/camera.rs", 1426),
+    ("crates/openosaka-scene/src/pose.rs", 1003),
     ("crates/openosaka-scene/src/scene/autonomous.rs", 1009),
     ("crates/openosaka-scene/src/scene/colliders.rs", 1499),
     ("crates/openosaka-scene/src/scene/reference/replay.rs", 1158),

@@ -8,7 +8,6 @@
     feature = "debug",
     feature = "report",
     feature = "window",
-    feature = "reference",
     feature = "wallpaper"
 )))]
 use std::{
@@ -68,14 +67,7 @@ fn run(scratch: &Scratch, args: &[&str]) -> Result<Output, Box<dyn Error>> {
 }
 
 /// Asserts that `output` failed with `nothing to run` after the compiled-out warning for `request`.
-#[cfg(not(all(
-    feature = "import",
-    feature = "mods",
-    feature = "debug",
-    feature = "report",
-    feature = "reference",
-    feature = "window"
-)))]
+#[cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "report", feature = "window")))]
 fn refused(output: &Output, feature: &str, request: &str) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let warning = format!("warning: {request} is unavailable: this build has no `{feature}` feature");
@@ -107,6 +99,8 @@ fn the_debug_subcommands_warn_and_have_nothing_to_run() -> TestResult {
     refused(&run(&scratch, &["debug", "mcp"])?, "debug", "the `debug mcp` subcommand");
     let audit = run(&scratch, &["debug", "audit", "transitions", "--out", "audit"])?;
     refused(&audit, "debug", "the `debug audit` subcommand");
+    let reference = run(&scratch, &["debug", "reference", "--sample", "queue-v34", "--capture-dir", "captures"])?;
+    refused(&reference, "debug", "the `debug reference` subcommand");
     Ok(())
 }
 
@@ -119,11 +113,11 @@ fn the_report_subcommand_warns_and_has_nothing_to_run() -> TestResult {
 }
 
 #[test]
-#[cfg(not(feature = "reference"))]
-fn the_reference_tool_warns_and_has_nothing_to_run() -> TestResult {
+#[cfg(all(feature = "debug", not(feature = "window")))]
+fn the_reference_tool_needs_the_window() -> TestResult {
     let scratch = Scratch::new("reference")?;
     let output = run(&scratch, &["debug", "reference", "--sample", "queue-v34", "--capture-dir", "captures"])?;
-    refused(&output, "reference", "the reference-capture tool");
+    refused(&output, "window", "the reference-capture tool");
     Ok(())
 }
 

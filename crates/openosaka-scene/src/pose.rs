@@ -13,7 +13,6 @@ use openosaka_core::{curve::CachedCurve, math};
 
 mod clip;
 pub use clip::{CachedClip, CachedControl, CachedGroup, CachedTarget};
-#[cfg(feature = "reference")]
 pub(crate) use clip::{FACE_SELECTOR_COMPONENT, TEXTURE_TARGET_TYPE};
 pub(crate) use clip::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
 

@@ -1,5 +1,4 @@
 use crate::blend;
-#[cfg(feature = "reference")]
 use crate::pose::{CachedTarget, FACE_SELECTOR_COMPONENT, TEXTURE_TARGET_TYPE};
 use crate::{
     SceneError,
@@ -18,7 +17,6 @@ use openosaka_core::{
     OSAKA_ROOT_SCALE,
     math::{self, Mat4, Vec3},
 };
-#[cfg(feature = "reference")]
 use std::path::Path;
 use std::{
     collections::HashMap,
@@ -33,7 +31,6 @@ mod modern_hair;
 #[cfg(test)]
 mod no_names;
 #[cfg(test)]
-#[cfg(feature = "reference")]
 mod setup_derivation;
 mod tv_overlay;
 pub use body_skin::BodyMesh;
@@ -57,7 +54,6 @@ mod autonomous;
 mod blend_plan;
 mod prepared;
 mod queue;
-#[cfg(feature = "reference")]
 mod reference;
 mod setup;
 #[cfg(test)]
@@ -74,9 +70,7 @@ pub use prepared::{
     PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
 };
 use queue::*;
-#[cfg(feature = "reference")]
 use reference::*;
-#[cfg(feature = "reference")]
 pub use reference::{
     inputs::ReferenceInputs,
     replay::prepare_reference,

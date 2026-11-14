@@ -11,6 +11,7 @@
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` is the world the first two
 //!   (and nothing else) start and drive: `world_start`, the options, the scenario, steps and frames.
 //! - `audit`: `debug audit transitions|dress`, the two audits of `openosaka-runtime` as commands.
+//! - `reference` (needs `window`): `debug reference`, the original source fixtures replayed through the GPU renderer.
 //! - [`DEBUG_GUIDE`]: what bare `openosaka debug` prints.
 pub(crate) mod audit;
 pub(crate) mod bench;
@@ -21,6 +22,8 @@ pub(crate) mod compare;
 mod engine;
 pub(crate) mod mcp;
 mod params;
+#[cfg(feature = "window")]
+pub(crate) mod reference;
 pub(crate) mod replay;
 pub(crate) mod scenario;
 pub(crate) mod tools;
