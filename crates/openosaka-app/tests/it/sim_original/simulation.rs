@@ -1,4 +1,4 @@
-use crate::common::{legacy_save, osaka, store};
+use super::common::{legacy_save, osaka, store};
 use openosaka_formats::save::parse_save;
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;

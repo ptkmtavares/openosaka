@@ -7,7 +7,7 @@ use openosaka_sim::simulation::{Brain, World};
 use openosaka_sim::supplier::hour_of_day;
 use openosaka_sim::{Rng, StartupTiming, advance_day_seconds_pc24};
 
-use crate::common::{legacy_save, osaka, store};
+use super::common::{legacy_save, osaka, store};
 
 /// Commands inserted by the original's root preparation (update, name, tokens).
 const INSERTED: [(usize, &str, &[&str]); 15] = [

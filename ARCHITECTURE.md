@@ -160,7 +160,7 @@ or a String of JSON (what Blender can author, at most 1 MiB, booleans as 1/0). `
 the `openosaka-content` parsers and re-emits them; `decode_glb_model` assembles `ModelAsset::physics` (`None` falls back to the
 embedded `physics_base.json` entry of the same name, `Some` replaces it wholesale) and `validate_model` checks its counts and
 names. A mod's collider that names something its model lacks is skipped with a warning (`Physics::skipped`), never a failure.
-The end-to-end mod tests (mods installed on the imported base) are in `crates/openosaka-app/tests/mods_end_to_end.rs`.
+The end-to-end mod tests (mods installed on the imported base) are in `crates/openosaka-app/tests/it/mods_end_to_end.rs`.
 
 ## Runtime threads and data flow
 
@@ -304,7 +304,7 @@ Open points, decided in the plan of the named phase:
 The scratch directories and the four readers live in `crates/openosaka-testkit` (`Scratch`, `content()`, `original()`, `runtime()`, `reverse()`, `fixture_root`): a test never reads those variables itself. A missing variable or path fails naming it.
 
 Test locations: `crates/openosaka-runtime/tests/it/session.rs` and `session_debug.rs` (the `Session` driver), `visual_physics.rs` (dress, body and blend through the `Session`: tier 2, compared with the same run with the modern presentation off),
-`crates/openosaka-runtime/tests/it/presented_frames.rs` (the frames and blends a presenter draws repeat exactly for a seed and a reused blend scene equals a fresh one: runs of this build compared with each other, nothing recorded), `content_cutover_parity.rs` (the face selector and node visibility of every flow and clip against the observations of the original frozen in `$OPENOSAKA_RUNTIME/content-cutover/reference.json`), `crates/openosaka-app/tests/mods_end_to_end.rs` (mods on the imported base), and `crates/openosaka-app/tests/mcp.rs` (MCP end to end). The two audits are library entry points (`openosaka_runtime::audit`: option structs, `transition_audit` and `dress_audit` returning the report files and the failed gates) run by `openosaka debug audit transitions|dress` with one flag per knob; two `#[ignore]` tests of the runtime library run them with the default options, `--lib transition_audit -- --ignored` and `--lib dress_audit -- --ignored`: `crates/openosaka-runtime/src/world/transition_audit.rs` (the discontinuities of the presented pose at animation boundaries, writes `transition-audit.md` and `.json`) and `world/dress_audit.rs` (what the eye sees of the dress against the body capsules and the skinned body mesh, for `modern`, `modern-nosmooth` and `original`; writes `dress-audit.md` and `.json`).
+`crates/openosaka-runtime/tests/it/presented_frames.rs` (the frames and blends a presenter draws repeat exactly for a seed and a reused blend scene equals a fresh one: runs of this build compared with each other, nothing recorded), `content_cutover_parity.rs` (the face selector and node visibility of every flow and clip against the observations of the original frozen in `$OPENOSAKA_RUNTIME/content-cutover/reference.json`), `crates/openosaka-app/tests/it/mods_end_to_end.rs` (mods on the imported base), and `crates/openosaka-app/tests/it/mcp.rs` (MCP end to end). The two audits are library entry points (`openosaka_runtime::audit`: option structs, `transition_audit` and `dress_audit` returning the report files and the failed gates) run by `openosaka debug audit transitions|dress` with one flag per knob; two `#[ignore]` tests of the runtime library run them with the default options, `--lib transition_audit -- --ignored` and `--lib dress_audit -- --ignored`: `crates/openosaka-runtime/src/world/transition_audit.rs` (the discontinuities of the presented pose at animation boundaries, writes `transition-audit.md` and `.json`) and `world/dress_audit.rs` (what the eye sees of the dress against the body capsules and the skinned body mesh, for `modern`, `modern-nosmooth` and `original`; writes `dress-audit.md` and `.json`).
 
 The one tier-1 gameplay suite is `crates/openosaka-sim/tests/it/synthetic_world.rs`: it writes a synthetic content store (one
 clip per registry group, a two-transform OSAKA) to a temp directory and runs the real `Simulation` on it (seeded
@@ -313,7 +313,7 @@ models and 232 textures with source-specific node, geometry and texture names, s
 (command validation, MCP tools) is tier 2.
 
 Compiled-out requests are tier 1 and run only in the builds that leave the feature out: `world/build.rs` (`audio=on`) as a
-`--lib` unit test, and `crates/openosaka-app/tests/compiled_out.rs` (`import`, `mods`, `debug`, `window`, `wallpaper`) as one
+`--lib` unit test, and `crates/openosaka-app/tests/it/compiled_out.rs` (`import`, `mods`, `debug`, `window`, `wallpaper`) as one
 test per feature (a build with `debug` but without `window` also refuses the reference tool). CI's `features` job runs them with
 `cargo test -p openosaka-runtime --no-default-features --lib` and
-`cargo test -p openosaka-app --no-default-features --test compiled_out`.
+`cargo test -p openosaka-app --no-default-features --test it compiled_out::`.

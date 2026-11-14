@@ -1,7 +1,7 @@
 //! The `ending` status sets the TV gates at engine init (`004452a0`):
 //! the CRT `Tv` and the LCD `tv2003lcdvc` render gates are complementary on `ending` ownership.
 
-use crate::common::{legacy_save, model, osaka, store};
+use super::common::{legacy_save, model, osaka, store};
 use openosaka_formats::save::{ItemKey, SaveFile, SavedItem, parse_save};
 use openosaka_sim::simulation::{Simulation, Start};
 use openosaka_sim::world::WorldClock;

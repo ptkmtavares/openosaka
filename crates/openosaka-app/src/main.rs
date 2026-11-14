@@ -19,7 +19,7 @@
 //! the module when it can (`audio.enabled`, `display.mode = "wallpaper"`) and ends with an error when there is nothing to run.
 #![expect(
     clippy::print_stdout,
-    reason = "a command-line binary: stdout is its output; `debug mcp` writes only JSON-RPC there, checked by tests/mcp.rs"
+    reason = "a command-line binary: stdout is its output; `debug mcp` writes only JSON-RPC there, checked by tests/it/mcp.rs"
 )]
 mod cli;
 mod config_cmd;

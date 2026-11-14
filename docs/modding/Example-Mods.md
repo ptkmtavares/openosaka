@@ -24,14 +24,14 @@ patch in a later layer sees the materials that an earlier mesh patch brought.
 From a checkout of the repository, with the imported content in `<content>`:
 
 ```sh
-OPENOSAKA_CONTENT=<content> cargo test -p openosaka-app --release --offline --test mods_end_to_end -- --include-ignored export_the_example_mods
+OPENOSAKA_CONTENT=<content> cargo test -p openosaka-app --release --offline --test it -- --include-ignored mods_end_to_end::export_the_example_mods
 ```
 
 (`--offline` only avoids network access when the dependencies are already downloaded.) The test writes the five mod
 folders and the zip to `$OPENOSAKA_RUNTIME/mods/examples/` when the environment variable `OPENOSAKA_RUNTIME` is set,
 and otherwise to `openosaka-example-mods` in the temporary directory of your system (`/tmp/openosaka-example-mods` on
 Linux unless `TMPDIR` says otherwise). It first **deletes and rewrites** those folders. The test source,
-`crates/openosaka-app/tests/mods_end_to_end.rs`, also shows how each example is built.
+`crates/openosaka-app/tests/it/mods_end_to_end.rs`, also shows how each example is built.
 
 Then install one:
 

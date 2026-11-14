@@ -55,16 +55,16 @@ toml = { workspace = true, optional = true }
 x11rb = { workspace = true, optional = true }
 
 [dev-dependencies]
-# `tests/ending_click.rs`: converts a legacy save into the profile the CLI runs start from.
+# `tests/it/ending_click.rs`: converts a legacy save into the profile the CLI runs start from.
 openosaka-import.workspace = true
-# `tests/mods_end_to_end.rs`: the core vertex layout, reference clips, example PNG textures, the content sound members
+# `tests/it/mods_end_to_end.rs`: the core vertex layout, reference clips, example PNG textures, the content sound members
 # and a zip that tries to escape `mods/`.
 openosaka-core.workspace = true
 openosaka-scene.workspace = true
 png.workspace = true
 openosaka-audio.workspace = true
 zip.workspace = true
-# `tests/sim_original`: the simulation driven by the original save, through the legacy and native codecs.
+# `tests/it/sim_original`: the simulation driven by the original save, through the legacy and native codecs.
 openosaka-sim.workspace = true
 openosaka-formats.workspace = true
 # The scratch directories and the tier-2 fixture readers of the unit and integration tests.

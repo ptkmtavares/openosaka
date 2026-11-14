@@ -18,7 +18,7 @@ tests() {
 
 # Whole crates without their default features.
 clippy -p openosaka-app --no-default-features
-tests -p openosaka-app --no-default-features --test compiled_out
+tests -p openosaka-app --no-default-features --test it compiled_out::
 clippy -p openosaka-runtime --no-default-features
 tests -p openosaka-runtime --no-default-features --lib
 clippy -p openosaka-wallpaper --no-default-features

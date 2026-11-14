@@ -1,5 +1,5 @@
-//! Tier-2 simulation tests that read the original game's save (`OPENOSAKA_ORIGINAL`). They moved here from
-//! `openosaka-sim` so that its dev graph carries no importer or legacy-save codec.
+//! Tier-2 simulation tests that read the original game's save (`OPENOSAKA_ORIGINAL`). They live in `openosaka-app` so
+//! that `openosaka-sim`'s dev graph carries no importer or legacy-save codec.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,

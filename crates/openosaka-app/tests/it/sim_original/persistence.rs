@@ -1,6 +1,6 @@
 //! Progression snapshots: canonical receiver states and the source save-request boundary
 //! (`0045a2f0` after a shop close; `0045a30b..0045a310` suppresses it with `context_flag`).
-use crate::common::{legacy_save, osaka, store};
+use super::common::{legacy_save, osaka, store};
 use openosaka_core::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_formats::native_save::{encode_native_save, parse_native_save};
 use openosaka_formats::save::parse_save;

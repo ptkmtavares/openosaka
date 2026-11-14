@@ -1,54 +1,17 @@
 //! A request for a module this build was compiled without prints a `warning:` line on stderr and then continues or,
 //! when nothing is left to run, ends with `nothing to run`. Each test exists only in the build that leaves its
-//! feature out (`cargo test -p openosaka-app --no-default-features --test compiled_out` runs them all); in a build with
+//! feature out (`cargo test -p openosaka-app --no-default-features --test it compiled_out::` runs them all); in a build with
 //! every feature the file is empty.
 #![cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "window", feature = "wallpaper")))]
-use std::{
-    error::Error,
-    path::Path,
-    process::{Command, Output},
-};
+use std::{error::Error, process::Output};
+
+use crate::support::Scratch;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A testkit scratch directory whose `home`, `config` and `state` directories replace the user's, so no real settings
-/// file is read or created.
-struct Scratch(openosaka_testkit::Scratch);
-
-impl Scratch {
-    fn new(name: &str) -> Result<Self, Box<dyn Error>> {
-        let scratch = openosaka_testkit::Scratch::new(&format!("compiled-out-{name}"));
-        std::fs::create_dir_all(scratch.join("home"))?;
-        Ok(Self(scratch))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    /// A content directory whose base layer has no resources: enough for `play` to accept `--content`.
-    #[cfg(not(all(feature = "window", feature = "wallpaper")))]
-    fn empty_content(&self) -> Result<String, Box<dyn Error>> {
-        let content = self.path().join("content");
-        std::fs::create_dir_all(content.join("base"))?;
-        std::fs::write(
-            content.join("base/content.toml"),
-            "format = 1\nimporter = \"compiled-out\"\nsource = []\ncursors = []\n",
-        )?;
-        Ok(content.to_string_lossy().into_owned())
-    }
-}
-
 /// `openosaka args..` in the isolated environment.
 fn run(scratch: &Scratch, args: &[&str]) -> Result<Output, Box<dyn Error>> {
-    Ok(Command::new(env!("CARGO_BIN_EXE_openosaka"))
-        .env("HOME", scratch.path().join("home"))
-        .env("XDG_CONFIG_HOME", scratch.path().join("config"))
-        .env("XDG_STATE_HOME", scratch.path().join("state"))
-        .env("APPDATA", scratch.path().join("config"))
-        .env("LOCALAPPDATA", scratch.path().join("state"))
-        .args(args)
-        .output()?)
+    Ok(scratch.run(args)?)
 }
 
 /// Asserts that `output` failed with `nothing to run` after the compiled-out warning for `request`.
@@ -102,7 +65,7 @@ fn the_reference_tool_needs_the_window() -> TestResult {
 #[cfg(not(feature = "window"))]
 fn a_window_run_warns_and_has_nothing_to_run() -> TestResult {
     let scratch = Scratch::new("window")?;
-    let content = scratch.empty_content()?;
+    let content = scratch.empty_content()?.to_string_lossy().into_owned();
     let output = run(&scratch, &["play", "--content", &content])?;
     refused(&output, "window", "a window run (only `play --headless` runs here)");
     Ok(())
@@ -116,7 +79,7 @@ fn wallpaper_mode_warns_and_continues_as_an_ordinary_run() -> TestResult {
     let scratch = Scratch::new("wallpaper")?;
     let config = scratch.path().join("settings.toml");
     std::fs::write(&config, "[display]\nmode = \"wallpaper\"\n")?;
-    let content = scratch.empty_content()?;
+    let content = scratch.empty_content()?.to_string_lossy().into_owned();
     let output = run(
         &scratch,
         &[

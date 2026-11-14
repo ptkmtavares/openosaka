@@ -9,19 +9,19 @@
 )]
 use std::{
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Command,
 };
 
 use serde_json::Value;
 
-/// A testkit scratch directory whose `home`, `config` and `state` directories replace the user's environment, so no
-/// default config or user session is ever read or written.
-struct Scratch(openosaka_testkit::Scratch);
+use crate::support::{self, stderr};
+
+/// The isolated environment, with the directories a recorded session lands in.
+struct Scratch(support::Scratch);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let scratch = openosaka_testkit::Scratch::new(&format!("replay-{name}"));
-        std::fs::create_dir_all(scratch.join("home")).unwrap();
+        let scratch = support::Scratch::new(name).unwrap();
         std::fs::create_dir_all(scratch.join("config/openosaka")).unwrap();
         std::fs::create_dir_all(scratch.join("state")).unwrap();
         Self(scratch)
@@ -29,15 +29,7 @@ impl Scratch {
 
     /// `openosaka` with the isolated environment.
     fn bare(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_openosaka"));
-        command
-            .env("HOME", self.0.join("home"))
-            .env("XDG_CONFIG_HOME", self.0.join("config"))
-            .env("XDG_STATE_HOME", self.0.join("state"))
-            .env("APPDATA", self.0.join("config"))
-            .env("LOCALAPPDATA", self.0.join("state"))
-            .env_remove("OPENOSAKA_ORIGINAL");
-        command
+        self.0.command()
     }
 
     /// [`Self::bare`] against the imported content.
@@ -57,10 +49,6 @@ impl Scratch {
         assert_eq!(dirs.len(), 1, "expected one session under {}: {dirs:?}", sessions.display());
         dirs.into_iter().next().unwrap()
     }
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 /// Records a 2400-update headless run with a click at update 1200 into the scratch state directory.

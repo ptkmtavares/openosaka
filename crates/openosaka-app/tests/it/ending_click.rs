@@ -13,16 +13,16 @@ use std::{
     process::Command,
 };
 
-/// A testkit scratch directory (exclusive: every test here spawns the binary, and `seed_profile` locks a profile in
-/// this process). Its `home`, `config` and `state` directories replace the user's environment so no default config
-/// or user profile is ever read.
-struct Scratch(openosaka_testkit::Scratch);
+use crate::support;
+
+/// The isolated environment (exclusive: every test here spawns the binary, and `seed_profile` locks a profile in this
+/// process) with a settings file that turns the modern presentation off.
+struct Scratch(support::Scratch);
 
 impl Scratch {
     /// `resolution` is the run's `WindowConfig` setting (the qualified runs' `tsu_han.cfg` value).
     fn new(name: &str, resolution: Option<&str>) -> Self {
-        let scratch = openosaka_testkit::Scratch::exclusive(&format!("ending-click-{name}"));
-        std::fs::create_dir_all(scratch.join("home")).unwrap();
+        let scratch = support::Scratch::exclusive(name).unwrap();
         let config = scratch.join("config/openosaka");
         std::fs::create_dir_all(&config).unwrap();
         let resolution = resolution.map_or(String::new(), |value| format!("resolution = \"{value}\"\n"));
@@ -44,17 +44,8 @@ fn simulate(scratch: &Scratch) -> Command {
 
 /// [`simulate`] with an explicit content directory, for runs that never reach the content.
 fn simulate_in(scratch: &Scratch, content: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_openosaka"));
-    command
-        .env("HOME", scratch.0.join("home"))
-        .env("XDG_CONFIG_HOME", scratch.0.join("config"))
-        .env("XDG_STATE_HOME", scratch.0.join("state"))
-        .env("APPDATA", scratch.0.join("config"))
-        .env("LOCALAPPDATA", scratch.0.join("state"))
-        .env_remove("OPENOSAKA_ORIGINAL")
-        .arg("play")
-        .arg("--content")
-        .arg(content);
+    let mut command = scratch.0.command();
+    command.arg("play").arg("--content").arg(content);
     command
 }
 
@@ -78,12 +69,9 @@ fn default_settings_start_headlessly_with_the_shipped_window_config() {
 fn missing_content_names_the_import_command() {
     let scratch = Scratch::new("no-content", None);
     let missing = scratch.0.join("nothing-here");
-    let output = Command::new(env!("CARGO_BIN_EXE_openosaka"))
-        .env("HOME", scratch.0.join("home"))
-        .env("XDG_CONFIG_HOME", scratch.0.join("config"))
-        .env("XDG_STATE_HOME", scratch.0.join("state"))
-        .env("APPDATA", scratch.0.join("config"))
-        .env("LOCALAPPDATA", scratch.0.join("state"))
+    let output = scratch
+        .0
+        .command()
         .args(["play", "--persistence", "off", "--headless", "1", "--content"])
         .arg(&missing)
         .output()

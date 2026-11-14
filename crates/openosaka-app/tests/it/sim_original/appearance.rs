@@ -1,7 +1,7 @@
 //! Actor appearance gates and texture writes under clothing changes and provider flags,
 //! driven by the original game's save (`OPENOSAKA_ORIGINAL`).
 
-use crate::common::{legacy_save, osaka, store};
+use super::common::{legacy_save, osaka, store};
 use openosaka_formats::save::parse_save;
 use openosaka_sim::action::Command;
 use openosaka_sim::scheduler::INTERVAL_MS;

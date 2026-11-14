@@ -1,7 +1,7 @@
 //! Audio cue points through the production simulation. Events are presentation output: they
 //! must be ordered, drain-frequency independent, and invisible to the simulation state.
 
-use crate::common::{legacy_save, osaka, store};
+use super::common::{legacy_save, osaka, store};
 use openosaka_formats::save::{ItemKey, SaveFile, SavedItem, parse_save};
 use openosaka_sim::{
     AudioEvent,

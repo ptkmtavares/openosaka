@@ -3,7 +3,7 @@
 //! counted per update callback in the copied original under WineDbg (seed/clock/click controlled,
 //! everything else natural game code).
 
-use crate::common::{legacy_save, model, osaka, reverse_json, store};
+use super::common::{legacy_save, model, osaka, reverse_json, store};
 use openosaka_content::ModelAsset;
 use openosaka_formats::save::{ItemKey, SaveFile, SavedItem, parse_save};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};

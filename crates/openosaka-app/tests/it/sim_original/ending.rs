@@ -2,7 +2,7 @@
 //! (84 normal receivers owned, `ending` unowned, balance 7940) offers the ending from supplier 7 with
 //! seed 1791478514; the click owns it at zero cost, and the ending scene runs to handback.
 
-use crate::common::{legacy_save, osaka, store};
+use super::common::{legacy_save, osaka, store};
 use openosaka_formats::save::{ItemKey, SaveFile, SavedItem, parse_save};
 use openosaka_sim::{
     ending::{EndingScene, Phase},

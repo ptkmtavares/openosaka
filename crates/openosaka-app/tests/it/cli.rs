@@ -1,69 +1,12 @@
 //! The command line of the installed binary, in an isolated environment: `config` edits the settings file and `doctor`
 //! reports on it. No imported game content is needed.
-use std::{
-    error::Error,
-    path::{Path, PathBuf},
-    process::{Command, Output},
-};
+use std::{error::Error, path::Path, process::Output};
 
 use serde_json::Value;
 
+use crate::support::{Scratch, stderr, stdout};
+
 type TestResult = Result<(), Box<dyn Error>>;
-
-/// A testkit scratch directory whose `home`, `config` and `state` directories replace the user's (`APPDATA` and
-/// `LOCALAPPDATA` on Windows), so no real settings file is read or created.
-struct Scratch(openosaka_testkit::Scratch);
-
-impl Scratch {
-    fn new(name: &str) -> Result<Self, Box<dyn Error>> {
-        let scratch = openosaka_testkit::Scratch::new(&format!("cli-{name}"));
-        std::fs::create_dir_all(scratch.join("home"))?;
-        Ok(Self(scratch))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    /// The default settings file of the isolated environment.
-    fn settings(&self) -> PathBuf {
-        let app = if cfg!(windows) { "OpenOsaka" } else { "openosaka" };
-        self.path().join("config").join(app).join("settings.toml")
-    }
-
-    /// A content directory with a manifest and nothing else: enough for `doctor`'s content check.
-    fn empty_content(&self) -> Result<PathBuf, Box<dyn Error>> {
-        let content = self.path().join("content");
-        std::fs::create_dir_all(content.join("base"))?;
-        std::fs::write(
-            content.join("base/content.toml"),
-            "format = 1\nimporter = \"cli-test\"\nsource = []\ncursors = []\n",
-        )?;
-        Ok(content)
-    }
-
-    /// `openosaka args..` in the isolated environment.
-    fn run(&self, args: &[&str]) -> Result<Output, Box<dyn Error>> {
-        Ok(Command::new(env!("CARGO_BIN_EXE_openosaka"))
-            .env("HOME", self.path().join("home"))
-            .env("XDG_CONFIG_HOME", self.path().join("config"))
-            .env("XDG_STATE_HOME", self.path().join("state"))
-            .env("APPDATA", self.path().join("config"))
-            .env("LOCALAPPDATA", self.path().join("state"))
-            .env_remove("VISUAL")
-            .env_remove("EDITOR")
-            .args(args)
-            .output()?)
-    }
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
 
 /// The entry of `key` in `config show --json`.
 fn shown(output: &Output, key: &str) -> Result<Value, Box<dyn Error>> {
@@ -236,12 +179,12 @@ fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
     assert!(matches!(output.status.code(), Some(101) | None), "{:?}\n{}", output.status, stderr(&output));
     let text = stderr(&output);
     let (_, saved) = text.split_once("bug report saved to ").ok_or_else(|| format!("no report path in:\n{text}"))?;
-    let zip = PathBuf::from(saved.lines().next().ok_or("empty report path")?);
-    let names = zip_names(&zip)?;
+    let zip = Path::new(saved.lines().next().ok_or("empty report path")?);
+    let names = zip_names(zip)?;
     for wanted in ["header.json", "crash.json", "journal.jsonl", "doctor.json"] {
         assert!(names.iter().any(|name| name == wanted), "{wanted} is not in {names:?}");
     }
-    let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip)?)?;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(zip)?)?;
     let crash: Value = serde_json::from_reader(archive.by_name("crash.json")?)?;
     assert_eq!(crash["message"].as_str(), Some("crash-test: deliberate panic"));
 
