@@ -2,8 +2,8 @@ use crate::physics::{
     CapsuleDef, ClothProfile, MAX_CAPSULES, MAX_CLOTH_PROFILES, MAX_NAME, MAX_VOLUMES, NodePhysics, PhysicsDef,
     VolumeDef,
 };
+use crate::vertex::vertex_layout;
 use crate::{ContentError, Result};
-use openosaka_core::vertex_layout;
 use serde_json::Value;
 use std::collections::HashSet;
 

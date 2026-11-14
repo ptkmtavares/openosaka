@@ -1,5 +1,5 @@
 //! Source vertex decoding shared by the model importer: field reads and the skin lanes of the Skin4/3/2 layouts.
-use openosaka_core::VertexLayout;
+use openosaka_content::VertexLayout;
 
 use crate::model::F32_BYTES;
 use crate::{ImportError, Result};

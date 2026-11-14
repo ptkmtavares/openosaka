@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use openosaka_content::{VertexLayout, vertex_layout};
 use openosaka_core::math::{bind_matrix, local_matrix, multiply};
-use openosaka_core::{VertexLayout, vertex_layout};
 use openosaka_formats::hgm::{GeometryData, Hgm, NodeReference, parse_hgm_with_texture_imports};
 use openosaka_import::source::SourcePacks;
 use openosaka_import::source::catalog::PACKS;

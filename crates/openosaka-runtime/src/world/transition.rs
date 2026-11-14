@@ -110,7 +110,7 @@ impl KoshiBasis {
             let ancestor = |index: usize| {
                 let mut scalars = scalars_of(index);
                 if index == root {
-                    scalars[6..9].copy_from_slice(&openosaka_core::OSAKA_ROOT_SCALE);
+                    scalars[6..9].copy_from_slice(&openosaka_content::OSAKA_ROOT_SCALE);
                 }
                 local_matrix(&scalars)
             };

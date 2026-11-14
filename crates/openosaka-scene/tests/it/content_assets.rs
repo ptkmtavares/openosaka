@@ -1,9 +1,8 @@
 //! The content path (`ContentStore`: imported GLB models, clips and KTX2 textures) drives the autonomous scene with
 //! every dynamic outfit simulated, and OSAKA's scene contract is enforced on the loaded model.
 //! Parity with the original packs is checked once, at import time, by `openosaka-import`'s tests.
-use openosaka_content::ModelAsset;
 use openosaka_content::contract::validate_osaka_model;
-use openosaka_core::OSAKA_ROOT_SCALE;
+use openosaka_content::{ModelAsset, OSAKA_ROOT_SCALE};
 use openosaka_scene::{
     camera::CameraInput,
     pose::{CachedClip, PoseState},

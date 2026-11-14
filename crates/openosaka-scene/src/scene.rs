@@ -11,13 +11,10 @@ use crate::{
     },
 };
 use openosaka_content::{
-    ClipGroup, ContentError, ContentStore, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode,
-    SubmeshDef, TextureImage,
+    ClipGroup, ContentError, ContentStore, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference,
+    OSAKA_ROOT_SCALE, PrimitiveMode, SubmeshDef, TextureImage,
 };
-use openosaka_core::{
-    OSAKA_ROOT_SCALE,
-    math::{self, Mat4, Vec3},
-};
+use openosaka_core::math::{self, Mat4, Vec3};
 use std::path::Path;
 use std::{
     collections::HashMap,

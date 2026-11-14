@@ -14,8 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use openosaka_config::{Pacing, VisualOptions};
-use openosaka_content::{BuildRecord, ContentStore, SourceHash, hash_file};
-use openosaka_core::{OSAKA_ROOT_SCALE, vertex_layout};
+use openosaka_content::{BuildRecord, ContentStore, OSAKA_ROOT_SCALE, SourceHash, hash_file, vertex_layout};
 use openosaka_import::modpack::{self, AddReport};
 use openosaka_import::{ContentWriter, SourceFile};
 use openosaka_runtime::session::{Session, SessionConfig, SessionError};

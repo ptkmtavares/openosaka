@@ -96,7 +96,7 @@ pub fn sample_chain(
     query: f32,
 ) -> Option<[[f32; 9]; 2]> {
     let mut chain = [rest_root, rest_koshi];
-    chain[0][6..9].copy_from_slice(&openosaka_core::OSAKA_ROOT_SCALE);
+    chain[0][6..9].copy_from_slice(&openosaka_content::OSAKA_ROOT_SCALE);
     for track in &clip.tracks {
         let node = match track.target.as_str() {
             "osakaRoot" => 0,

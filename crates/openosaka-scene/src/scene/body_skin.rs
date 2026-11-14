@@ -314,7 +314,7 @@ fn plane_at(garment: &GarmentSkin, reach: f32, index: usize, p: Vec3) -> Option<
 /// Calls `visit(position, lanes)` for every weighted vertex of the skinned (type4) submeshes of the actor `osaka` (only those of
 /// the mesh named `mesh` when it is given): its position as stored (the bind pose, in the units of the mesh) and its four lanes,
 /// the pose node of each bone and its weight. Every row layout the type-4 reader can read counts: 2, 3 and 4 weight lanes (56, 60
-/// and 64 bytes, `openosaka_core::vertex_layout`), the unused lanes weigh nothing; a mod's exporter packs a strip of two bones
+/// and 64 bytes, `openosaka_content::vertex_layout`), the unused lanes weigh nothing; a mod's exporter packs a strip of two bones
 /// into 56 bytes.
 pub(super) fn for_each_weighted(
     assets: &SceneAssets,
@@ -328,7 +328,7 @@ pub(super) fn for_each_weighted(
     for submesh in wanted.flat_map(|mesh| &mesh.submeshes) {
         let Some(bindings) = asset.material_bones.get(submesh.material_index) else { continue };
         let geometry = &asset.model.geometries[submesh.geometry_index];
-        let layout = openosaka_core::vertex_layout(geometry.mask, geometry.stride as usize);
+        let layout = openosaka_content::vertex_layout(geometry.mask, geometry.stride as usize);
         let Some(lanes) = layout.and_then(|layout| layout.weights).map(|(_, lanes)| usize::from(lanes)) else {
             continue;
         };

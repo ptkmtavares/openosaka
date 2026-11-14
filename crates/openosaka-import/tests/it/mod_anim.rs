@@ -3,8 +3,8 @@
 //! (`openosaka_core::curve::CachedCurve` over the decoded `ClipGroup`, rotations composed by `openosaka_core::math::local_matrix`);
 //! only the glTF side (slerp of the input keys) is written here.
 use crate::modpack::{Scratch, base_bytes, error, write_mod};
-use openosaka_content::ContentStore;
 use openosaka_content::anim::{ClipGroup, decode_glb_anim};
+use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE};
 use openosaka_core::curve::CachedCurve;
 use openosaka_core::math::local_matrix;
 use openosaka_import::modpack::convert_animation;
@@ -964,8 +964,8 @@ fn converted_preview_of_a_base_clip_reproduces_the_base_pose() {
         animated.sort_unstable();
         animated.dedup();
 
-        let mut base_pose = PoseState::from_scene_assets(&assets, IDENTITY, openosaka_core::OSAKA_ROOT_SCALE).unwrap();
-        let mut new_pose = PoseState::from_scene_assets(&assets, IDENTITY, openosaka_core::OSAKA_ROOT_SCALE).unwrap();
+        let mut base_pose = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).unwrap();
+        let mut new_pose = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).unwrap();
         let base_cached = CachedClip::new_supported(&base_clip, &base_pose, osaka).unwrap();
         let new_cached = CachedClip::new_supported(&new_clip, &new_pose, osaka).unwrap();
         clips += 1;
@@ -1128,10 +1128,10 @@ fn clips_leave_the_components_they_do_not_have_untouched_in_the_scene() {
     for (clip, driven, what) in [(&translation, 0..3, "translation"), (&rotation, 3..6, "rotation")] {
         // Both ways the scene binds a clip: strict and supported.
         for supported in [false, true] {
-            let mut pose = PoseState::from_scene_assets(&assets, IDENTITY, openosaka_core::OSAKA_ROOT_SCALE).unwrap();
+            let mut pose = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).unwrap();
             let node = pose.node_for_transform(osaka, index).unwrap();
             let before = pose.local_scalars(node).unwrap();
-            assert_eq!(&before[6..], &openosaka_core::OSAKA_ROOT_SCALE, "the actor's instance scale");
+            assert_eq!(&before[6..], &OSAKA_ROOT_SCALE, "the actor's instance scale");
             let cached = if supported {
                 CachedClip::new_supported(clip, &pose, osaka)
             } else {

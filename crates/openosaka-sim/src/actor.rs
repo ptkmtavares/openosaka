@@ -187,7 +187,7 @@ impl<'a> ChainPose<'a> {
             .map(|(index, source)| {
                 let mut scalars = source.scalars;
                 if index == root_index {
-                    scalars[6..9].copy_from_slice(&openosaka_core::OSAKA_ROOT_SCALE);
+                    scalars[6..9].copy_from_slice(&openosaka_content::OSAKA_ROOT_SCALE);
                 }
                 TransformPose {
                     name: &source.name,

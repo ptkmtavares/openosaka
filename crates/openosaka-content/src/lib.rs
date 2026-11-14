@@ -20,8 +20,11 @@ pub mod store;
 pub mod texture;
 /// UI clip masks and cursor images decoded from content.
 pub mod ui;
+/// Source vertex layouts of the model geometry.
+pub mod vertex;
 
 pub use anim::{ClipGroup, CurveSegment, ScalarTrack, TargetKind};
+pub use contract::OSAKA_ROOT_SCALE;
 pub use cue::{CUES, MUSIC_MEMBER, cue_member};
 pub use error::{ContentError, Result};
 pub use layers::{BuildRecord, ModInfo, SourceHash, hash_file, is_valid_mod_id};
@@ -33,3 +36,4 @@ pub use sound::{AudioError, DecodedSound, Member};
 pub use store::ContentStore;
 pub use texture::{DecodedTexture, TextureImage, TextureLevels};
 pub use ui::{ClipMask, CursorImage};
+pub use vertex::{VertexLayout, vertex_layout};

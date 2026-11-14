@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use openosaka_core::{VertexLayout, vertex_layout};
+use openosaka_content::{VertexLayout, vertex_layout};
 use openosaka_scene::scene::{PreparedDraw, ShaderFamily};
 
 use crate::constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, MAX_LIGHTS, PALETTE_BINDING_ROWS, PALETTE_BYTES};
@@ -328,7 +328,7 @@ pub(crate) fn create_present_pipeline(
     })
 }
 
-/// Source layouts shared with `openosaka_core::vertex_layout`; only the wgpu formats and shader
+/// Source layouts shared with `openosaka_content::vertex_layout`; only the wgpu formats and shader
 /// locations are chosen here.
 #[expect(clippy::panic, reason = "compile-time layout table: a mismatch fails the build, never at run time")]
 const fn layout(mask: u32, stride: usize) -> VertexLayout {
