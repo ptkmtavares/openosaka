@@ -8,14 +8,27 @@ pub mod curve;
 pub mod math;
 pub mod save;
 
-#[derive(Debug)]
-/// Error carrying a human-readable message; the message is the only payload.
-pub struct CoreError(pub String);
+/// Why a curve or a matrix operation failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreError {
+    /// A curve was built from no segments.
+    EmptyCurve {
+        /// Name the curve was built with.
+        name: String,
+    },
+    /// A 4x4 matrix with a zero determinant has no inverse.
+    SingularMatrix,
+}
+
 impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Self::EmptyCurve { name } => write!(f, "curve {name}: no segments"),
+            Self::SingularMatrix => f.write_str("matrix inverse: singular 4x4 matrix (zero determinant)"),
+        }
     }
 }
+
 impl std::error::Error for CoreError {}
 
 /// `osakaRoot` instance scale: `0x418547ae` pushed three times at `0042e5b7/5bc/5c1`; the HGM rest scale is 1.

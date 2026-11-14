@@ -180,7 +180,7 @@ pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
     let terms = lane_product(c0, minor0);
     let determinant = (terms[1] + terms[3]) + (terms[0] + terms[2]);
     if determinant == 0.0 {
-        return Err(crate::CoreError("matrix inverse: singular 4x4 matrix (zero determinant)".into()));
+        return Err(crate::CoreError::SingularMatrix);
     }
 
     let p01 = adjacent_pairs(lane_product(c0, c1));

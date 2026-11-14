@@ -46,7 +46,7 @@ impl<'a> CachedCurve<'a> {
             start = start + duration;
         }
         if segments.is_empty() {
-            return Err(CoreError(format!("curve {name}: no segments")));
+            return Err(CoreError::EmptyCurve { name: name.into_owned() });
         }
         let segments = if segments.len() == 1 {
             Segments::Single(segments[0])
@@ -115,6 +115,6 @@ mod tests {
     #[test]
     fn empty_segments_error() {
         let err = CachedCurve::from_segments("empty", []).unwrap_err();
-        assert!(err.0.contains("no segments"));
+        assert_eq!(err, CoreError::EmptyCurve { name: "empty".to_owned() });
     }
 }

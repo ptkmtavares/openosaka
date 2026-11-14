@@ -39,6 +39,6 @@ impl std::fmt::Display for SceneError {
 impl std::error::Error for SceneError {}
 impl From<openosaka_core::CoreError> for SceneError {
     fn from(error: openosaka_core::CoreError) -> Self {
-        SceneError(error.0)
+        SceneError(error.to_string())
     }
 }

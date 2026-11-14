@@ -3,7 +3,6 @@
 //! `translation`/`rotation`/`scale` channels are an error-bounded *preview* for Blender and other tools.
 use std::collections::{BTreeMap, HashMap};
 
-use openosaka_core::CoreError;
 use openosaka_core::curve::CachedCurve;
 use openosaka_formats::hga::{Hga, HgaControl, HgaCurve};
 use serde_json::{Value, json};
@@ -46,7 +45,7 @@ pub(crate) const PATH_COMPONENTS: usize = 3;
 
 const GLTF_PATHS: [(&str, usize, usize); 3] = [("translation", 0, 3), ("rotation", 3, 4), ("scale", 6, 3)];
 
-fn core(error: CoreError) -> ImportError {
+fn core(error: impl std::fmt::Display) -> ImportError {
     ImportError::Format(error.to_string())
 }
 

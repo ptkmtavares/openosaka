@@ -7,22 +7,22 @@ pub mod sound_catalog;
 mod sound_pack;
 mod wav;
 
-pub use packs::{DecodedPack, SourcePacks};
+pub use packs::{DecodedPack, SourceError, SourcePacks};
 pub use sound_pack::{decode_pack_bytes, load_members, members_from_pack};
 pub use wav::parse_member;
 
 use std::collections::HashMap;
 
-use openosaka_core::{CoreError, curve::CachedCurve};
+use openosaka_core::curve::CachedCurve;
 use openosaka_formats::hga::{Hga, HgaCurve};
 
 /// The precomputed curve of an HGA scalar curve: its `(duration, delta, base)` segments in source order.
-pub fn cached_curve<'a>(curve: &HgaCurve<'a>) -> Result<CachedCurve<'a>, CoreError> {
+pub fn cached_curve<'a>(curve: &HgaCurve<'a>) -> Result<CachedCurve<'a>, SourceError> {
     CachedCurve::from_segments(
         curve.name,
         curve.segments.iter().map(|segment| (segment.duration, segment.delta, segment.base)),
     )
-    .map_err(|error| CoreError(format!("HGA curve at +0x{:x}: {error}", curve.offset)))
+    .map_err(|source| SourceError::Curve { offset: curve.offset, source })
 }
 
 /// Period of one HGA group: `f32(last.start + last.duration)` shared by its curves (the rule the simulation applies
