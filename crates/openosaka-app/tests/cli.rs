@@ -11,7 +11,7 @@ use serde_json::Value;
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// A disposable directory under cargo's `CARGO_TARGET_TMPDIR`, removed on drop. Its `home`, `config` and `state`
-/// directories replace the user's, so no real settings file is read or created.
+/// directories replace the user's (`APPDATA` and `LOCALAPPDATA` on Windows), so no real settings file is read or created.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -28,7 +28,8 @@ impl Scratch {
 
     /// The default settings file of the isolated environment.
     fn settings(&self) -> PathBuf {
-        self.0.join("config/openosaka/settings.toml")
+        let app = if cfg!(windows) { "OpenOsaka" } else { "openosaka" };
+        self.0.join("config").join(app).join("settings.toml")
     }
 
     /// A content directory with a manifest and nothing else: enough for `doctor`'s content check.
@@ -48,8 +49,8 @@ impl Scratch {
             .env("HOME", self.path().join("home"))
             .env("XDG_CONFIG_HOME", self.path().join("config"))
             .env("XDG_STATE_HOME", self.path().join("state"))
-            .env_remove("LOCALAPPDATA")
-            .env_remove("APPDATA")
+            .env("APPDATA", self.path().join("config"))
+            .env("LOCALAPPDATA", self.path().join("state"))
             .env_remove("VISUAL")
             .env_remove("EDITOR")
             .args(args)
@@ -162,7 +163,7 @@ fn config_reset_all_needs_a_confirmation_without_a_terminal() -> TestResult {
 fn config_path_and_explain_work_without_a_file() -> TestResult {
     let scratch = Scratch::new("path-explain")?;
     let path = scratch.run(&["config", "path"])?;
-    assert_eq!(stdout(&path).trim(), scratch.settings().to_string_lossy());
+    assert_eq!(Path::new(stdout(&path).trim()), scratch.settings());
     let one = scratch.run(&["config", "explain", "display.backend"])?;
     assert!(stdout(&one).contains("values:  \"auto\" | \"vulkan\" | \"opengl\""), "{}", stdout(&one));
     let all = scratch.run(&["config", "explain"])?;

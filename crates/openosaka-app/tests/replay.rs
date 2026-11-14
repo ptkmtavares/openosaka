@@ -50,7 +50,8 @@ impl Scratch {
             .env("HOME", self.0.join("home"))
             .env("XDG_CONFIG_HOME", self.0.join("config"))
             .env("XDG_STATE_HOME", self.0.join("state"))
-            .env_remove("LOCALAPPDATA")
+            .env("APPDATA", self.0.join("config"))
+            .env("LOCALAPPDATA", self.0.join("state"))
             .env_remove("OPENOSAKA_ORIGINAL");
         command
     }

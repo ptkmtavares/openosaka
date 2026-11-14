@@ -19,7 +19,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for system design and boundaries; use [G
 ## Language and repository boundary
 
 - Use English for code, identifiers, comments, logs, CLI/help/error text, commit messages, and published files. Talk to the user in the language they use.
-- Published: `.agents/`, `.cargo/`, `.github/`, `crates/`, `docs/` (the user documentation), `assets/brand/` README images, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
+- Published: `.agents/`, `.cargo/`, `.github/`, `crates/`, `docs/` (the user documentation), `assets/brand/` README images, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitattributes`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
 - Local-only: `knowledge/`, `reverse/`, `reference/`, `original/`, `tools/`, `vendor/`, `dist/`, `TODO.md`, `.omp/`, `.superpowers/`, `.runtime/`. These trees may not exist on GitHub.
 - `docs/` holds only the user documentation: an mdBook source (`book.toml`, `docs/SUMMARY.md`) published to GitHub Pages, with the parts `docs/play/` and `docs/modding/`. Link pages with their `.md` file name and list every new page in `SUMMARY.md`. Notes, specs and reviews go to local `knowledge/`.
 - Code, tests, builds, and published docs MUST NOT depend on local-only trees. CI runs Cargo directly, not scripts under `tools/`.

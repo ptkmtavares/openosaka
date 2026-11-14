@@ -1065,9 +1065,14 @@ mod tests {
     fn content_defaults_next_to_the_settings_file_and_missing_content_explains_the_import() {
         let settings = Settings { source: Some(PathBuf::from("/cfg dir/settings.toml")), ..Settings::default() };
         assert_eq!(settings.content_path(), PathBuf::from("/cfg dir/content"));
+        let content = settings.content_path();
         assert_eq!(
             settings.content_dir().unwrap_err(),
-            "content not found at /cfg dir/content; run: openosaka import --game <original-dir> --content /cfg dir/content"
+            format!(
+                "content not found at {}; run: openosaka import --game <original-dir> --content {}",
+                content.display(),
+                content.display()
+            )
         );
     }
 
@@ -1161,12 +1166,15 @@ mod tests {
         assert!(parse("[game]\npersistence = true\npersistence = false\n", base()).is_err());
     }
 
+    /// An absolute directory on the host: the XDG rules ignore a relative `XDG_STATE_HOME`, and `/x` has no drive on Windows.
+    const ABSOLUTE: &str = if cfg!(windows) { "C:\\x" } else { "/x" };
+
     #[test]
     fn state_dir_follows_the_xdg_and_windows_rules() {
         let tail = Path::new("openosaka");
         assert_eq!(
-            default_state_dir(env(&[("XDG_STATE_HOME", "/x"), ("HOME", "/h")]), false),
-            Some(Path::new("/x").join(tail))
+            default_state_dir(env(&[("XDG_STATE_HOME", ABSOLUTE), ("HOME", "/h")]), false),
+            Some(Path::new(ABSOLUTE).join(tail))
         );
         for xdg in ["", "relative/state"] {
             assert_eq!(
@@ -1182,7 +1190,7 @@ mod tests {
         assert_eq!(default_state_dir(env(&[("HOME", "/h")]), true), None);
     }
 
-    const STATE: &[(&str, &str)] = &[("XDG_STATE_HOME", "/state")];
+    const STATE: &[(&str, &str)] = &[("XDG_STATE_HOME", ABSOLUTE)];
 
     fn resolve(
         file: &str,
@@ -1196,7 +1204,7 @@ mod tests {
     #[test]
     fn ordinary_runs_default_on_with_the_state_root_and_explicit_off_wins() {
         let on = resolve("", PersistenceCli::default(), false, STATE).unwrap().unwrap();
-        assert_eq!(on.dir, PathBuf::from("/state/openosaka"));
+        assert_eq!(on.dir, Path::new(ABSOLUTE).join("openosaka"));
         assert!(!on.recover);
         let file_dir =
             resolve("[paths]\nsave_dir = \"p\"\n", PersistenceCli::default(), false, STATE).unwrap().unwrap();

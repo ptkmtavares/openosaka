@@ -61,7 +61,8 @@ fn run(scratch: &Scratch, args: &[&str]) -> Result<Output, Box<dyn Error>> {
         .env("HOME", scratch.path().join("home"))
         .env("XDG_CONFIG_HOME", scratch.path().join("config"))
         .env("XDG_STATE_HOME", scratch.path().join("state"))
-        .env_remove("LOCALAPPDATA")
+        .env("APPDATA", scratch.path().join("config"))
+        .env("LOCALAPPDATA", scratch.path().join("state"))
         .args(args)
         .output()?)
 }

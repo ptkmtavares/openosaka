@@ -1,0 +1,2 @@
+# LF in every checkout, Windows included: source scans and include_str! fixtures compare text with `\n`.
+* text=auto eol=lf

@@ -671,6 +671,9 @@ mod tests {
             ProfileStore::open(&orig.join("import.dat"), &[], false, validate),
             Err(StoreError::UnsafePath { .. })
         ));
+        // A `..` stays as written on Unix, where it could follow a symlink out of the directory; Windows resolves it
+        // lexically in `std::path::absolute`, so `x/../y` is the plain directory `y` there.
+        #[cfg(unix)]
         assert!(matches!(
             ProfileStore::open(&t.0.join("x/../y"), &[], false, validate),
             Err(StoreError::UnsafePath { .. })
@@ -965,7 +968,9 @@ mod tests {
             assert!(matches!(t.open(false), Err(StoreError::Busy { .. })), "{point}");
             child.kill().unwrap();
             let status = child.wait().unwrap();
-            assert!(status.code().is_none(), "{point}: killed, got {status:?}");
+            // Unix kills by a signal (no exit code); Windows `TerminateProcess` sets exit code 1.
+            let killed = if cfg!(windows) { status.code() == Some(1) } else { status.code().is_none() };
+            assert!(killed, "{point}: killed, got {status:?}");
             let mut s = t.open(false).unwrap(); // lock released, orphan stage ignored
             assert_eq!(*s.current_image().unwrap(), b"v1:b");
             s.commit(b"v1:c".to_vec(), validate).unwrap();
