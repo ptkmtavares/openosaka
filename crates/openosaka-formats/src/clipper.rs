@@ -72,20 +72,88 @@ impl ClipMask {
     }
 }
 
-fn le16(bytes: &[u8], at: usize) -> Result<u16, String> {
-    bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).ok_or_else(|| "clipper bitmap truncated".to_owned())
+/// Why a clipper pack is not usable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipperError {
+    /// A header field lies past the end of its bitmap.
+    Truncated,
+    /// The pack holds no `BM` header where a bitmap should start.
+    NoBitmap {
+        /// Byte offset in the decoded pack.
+        at: usize,
+    },
+    /// A bitmap declares a size smaller than its header or larger than what is left of the pack.
+    BitmapSize {
+        /// Byte offset of the bitmap in the decoded pack.
+        at: usize,
+        /// Bytes the bitmap declares.
+        declared: usize,
+        /// Bytes left in the pack from `at`.
+        available: usize,
+    },
+    /// A bitmap is not an 8bpp uncompressed `BITMAPINFOHEADER` image.
+    UnsupportedFormat,
+    /// A bitmap has a width or height outside the accepted range.
+    UnsupportedSize {
+        /// Declared width in pixels.
+        width: i32,
+        /// Declared (signed) height in pixels.
+        height: i32,
+    },
+    /// The pack holds no bitmap of the requested size.
+    MissingSize {
+        /// Requested width in pixels.
+        width: u32,
+        /// Requested height in pixels.
+        height: u32,
+    },
+    /// The palette declares more than 256 colours.
+    PaletteColours {
+        /// Declared colour count.
+        count: u32,
+    },
+    /// The palette reaches past the end of its bitmap.
+    PaletteTruncated,
+    /// The pixel rows reach past the end of their bitmap.
+    PixelsTruncated,
+    /// A pixel indexes a palette entry that does not exist.
+    PixelPaletteIndex,
 }
 
-fn le32(bytes: &[u8], at: usize) -> Result<u32, String> {
-    bytes
-        .get(at..at + 4)
-        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .ok_or_else(|| "clipper bitmap truncated".to_owned())
+impl std::fmt::Display for ClipperError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Truncated => f.write_str("clipper bitmap truncated"),
+            Self::NoBitmap { at } => write!(f, "clipper pack: no bitmap at byte {at}"),
+            Self::BitmapSize { at, declared, available } => {
+                write!(f, "clipper pack: bitmap at byte {at} declares {declared} bytes of {available}")
+            }
+            Self::UnsupportedFormat => f.write_str("clipper bitmap is not an 8bpp uncompressed BITMAPINFOHEADER image"),
+            Self::UnsupportedSize { width, height } => {
+                write!(f, "clipper bitmap has unsupported size {width}x{height}")
+            }
+            Self::MissingSize { width, height } => write!(f, "clipper pack has no {width}x{height} bitmap"),
+            Self::PaletteColours { count } => write!(f, "clipper palette of {count} colours"),
+            Self::PaletteTruncated => f.write_str("clipper palette truncated"),
+            Self::PixelsTruncated => f.write_str("clipper pixel data truncated"),
+            Self::PixelPaletteIndex => f.write_str("clipper pixel indexes past its palette"),
+        }
+    }
+}
+
+impl std::error::Error for ClipperError {}
+
+fn le16(bytes: &[u8], at: usize) -> Result<u16, ClipperError> {
+    bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).ok_or(ClipperError::Truncated)
+}
+
+fn le32(bytes: &[u8], at: usize) -> Result<u32, ClipperError> {
+    bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or(ClipperError::Truncated)
 }
 
 /// Decodes `pack` (the file as stored) and returns the mask of the `size` bitmap. Strict: every bitmap in the pack
 /// must be a well-formed 8bpp uncompressed `BM`, the pack must be consumed exactly, and `size` must be present.
-pub fn parse_clipper(pack: &[u8], size: (u32, u32)) -> Result<ClipMask, String> {
+pub fn parse_clipper(pack: &[u8], size: (u32, u32)) -> Result<ClipMask, ClipperError> {
     let mut decoded = pack.to_vec();
     decode_pack(&mut decoded, CLIPPER_KEY);
     let mut at = 0;
@@ -93,44 +161,44 @@ pub fn parse_clipper(pack: &[u8], size: (u32, u32)) -> Result<ClipMask, String> 
     while at < decoded.len() {
         let rest = &decoded[at..];
         if rest.get(..2) != Some(b"BM") {
-            return Err(format!("clipper pack: no bitmap at byte {at}"));
+            return Err(ClipperError::NoBitmap { at });
         }
         let file_size = le32(rest, 2)? as usize;
         if file_size < 54 || file_size > rest.len() {
-            return Err(format!("clipper pack: bitmap at byte {at} declares {file_size} bytes of {}", rest.len()));
+            return Err(ClipperError::BitmapSize { at, declared: file_size, available: rest.len() });
         }
         let bitmap = &rest[..file_size];
         let (width, height) = (le32(bitmap, 18)? as i32, le32(bitmap, 22)? as i32);
         if le32(bitmap, 14)? != 40 || le16(bitmap, 26)? != 1 || le16(bitmap, 28)? != 8 || le32(bitmap, 30)? != 0 {
-            return Err("clipper bitmap is not an 8bpp uncompressed BITMAPINFOHEADER image".into());
+            return Err(ClipperError::UnsupportedFormat);
         }
         if width <= 0 || height == 0 || width > MAX_BITMAP_SIDE || height.unsigned_abs() > MAX_BITMAP_SIDE as u32 {
-            return Err(format!("clipper bitmap has unsupported size {width}x{height}"));
+            return Err(ClipperError::UnsupportedSize { width, height });
         }
         if (width.unsigned_abs(), height.unsigned_abs()) == size {
             found = Some((at, file_size));
         }
         at += file_size;
     }
-    let (at, file_size) = found.ok_or_else(|| format!("clipper pack has no {}x{} bitmap", size.0, size.1))?;
+    let (at, file_size) = found.ok_or(ClipperError::MissingSize { width: size.0, height: size.1 })?;
     mask_of(&decoded[at..at + file_size])
 }
 
-fn mask_of(bitmap: &[u8]) -> Result<ClipMask, String> {
+fn mask_of(bitmap: &[u8]) -> Result<ClipMask, ClipperError> {
     let (width, height) = (le32(bitmap, 18)? as i32 as u32, le32(bitmap, 22)? as i32);
     let top_down = height < 0;
     let height = height.unsigned_abs();
     let colours = match le32(bitmap, 46)? {
         0 => MAX_PALETTE_COLOURS as usize,
         n if n <= MAX_PALETTE_COLOURS => n as usize,
-        n => return Err(format!("clipper palette of {n} colours")),
+        count => return Err(ClipperError::PaletteColours { count }),
     };
-    let palette = bitmap.get(54..54 + colours * 4).ok_or("clipper palette truncated")?;
+    let palette = bitmap.get(54..54 + colours * 4).ok_or(ClipperError::PaletteTruncated)?;
     // The colour key is COLORREF 0x0000ff00: R 0, G 255, B 0 (palette entries are B, G, R, reserved).
     let key: Vec<bool> = palette.as_chunks::<4>().0.iter().map(|entry| entry[..3] == crate::COLOUR_KEY).collect();
     let pixels = le32(bitmap, 10)? as usize;
     let stride = (width as usize).div_ceil(4) * 4;
-    let data = bitmap.get(pixels..pixels + stride * height as usize).ok_or("clipper pixel data truncated")?;
+    let data = bitmap.get(pixels..pixels + stride * height as usize).ok_or(ClipperError::PixelsTruncated)?;
     let mut rows = Vec::with_capacity(height as usize);
     for y in 0..height as usize {
         let stored = if top_down { y } else { height as usize - 1 - y };
@@ -138,7 +206,7 @@ fn mask_of(bitmap: &[u8]) -> Result<ClipMask, String> {
         let mut runs = Vec::new();
         let mut start = None;
         for (x, &index) in row.iter().enumerate() {
-            let visible = !key.get(usize::from(index)).copied().ok_or("clipper pixel indexes past its palette")?;
+            let visible = !key.get(usize::from(index)).copied().ok_or(ClipperError::PixelPaletteIndex)?;
             match (visible, start) {
                 (true, None) => start = Some(x as u32),
                 (false, Some(from)) => {
@@ -211,13 +279,19 @@ mod tests {
     #[test]
     fn a_missing_size_and_malformed_packs_are_explicit_errors() {
         let pack = encoded(bitmap(4, &["####"; 4]));
-        assert!(parse_clipper(&pack, (640, 640)).unwrap_err().contains("no 640x640"));
-        assert!(parse_clipper(&pack[..pack.len() - 4], (4, 4)).unwrap_err().contains("declares"));
+        assert_eq!(
+            parse_clipper(&pack, (640, 640)).unwrap_err(),
+            ClipperError::MissingSize { width: 640, height: 640 }
+        );
+        assert!(matches!(
+            parse_clipper(&pack[..pack.len() - 4], (4, 4)).unwrap_err(),
+            ClipperError::BitmapSize { at: 0, .. }
+        ));
         let mut padded = pack.clone();
         padded.extend([0; 4]);
         assert!(parse_clipper(&padded, (4, 4)).is_err());
         let mut sixteen = bitmap(4, &["####"; 4]);
         sixteen[28] = 16;
-        assert!(parse_clipper(&encoded(sixteen), (4, 4)).unwrap_err().contains("8bpp"));
+        assert_eq!(parse_clipper(&encoded(sixteen), (4, 4)).unwrap_err(), ClipperError::UnsupportedFormat);
     }
 }

@@ -12,7 +12,7 @@ pub mod native_save;
 pub mod pe_resource;
 pub mod save;
 pub mod tga;
-pub use clipper::{CLIPPER_KEY, ClipMask, parse_clipper};
+pub use clipper::{CLIPPER_KEY, ClipMask, ClipperError, parse_clipper};
 pub use container::decode_pack;
 pub use hga::{Hga, parse_hga};
 pub use hgm::{Hgm, parse_hgm, parse_hgm_with_texture_imports};
