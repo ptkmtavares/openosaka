@@ -112,8 +112,10 @@ jobs:
       - uses: ./.github/actions/setup-rust
       - name: Clippy (workspace, all targets)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # A hosted Windows runner has no Vulkan driver (the Linux jobs use lavapipe), so the one tier-1 test that needs a
+      # Vulkan adapter is skipped here; it runs in the `test` job.
       - name: Tests (workspace, tier 1)
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked -- --skip upload_texture_writes_the_whole_chain_only_when_mipmaps_are_enabled
 
   features:
     runs-on: ubuntu-24.04
