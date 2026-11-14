@@ -303,11 +303,14 @@ fn gltf_external_uri_outside_folder_rejected() {
     }
 
     // A link inside the folder to a file outside it is no way out either.
-    std::os::unix::fs::symlink(scratch.root.join("outside.bin"), dir.join("link.bin")).expect("symlink");
-    let (text, _) = gltf_with_buffer_uri("link.bin");
-    write_files(&dir, &[("prop.gltf", &text)]);
-    let message = error(convert_model("PROP", &dir.join("prop.gltf"), &HashSet::new()));
-    assert!(message.contains("outside the model folder") || message.contains("symbolic link"), "{message}");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(scratch.root.join("outside.bin"), dir.join("link.bin")).expect("symlink");
+        let (text, _) = gltf_with_buffer_uri("link.bin");
+        write_files(&dir, &[("prop.gltf", &text)]);
+        let message = error(convert_model("PROP", &dir.join("prop.gltf"), &HashSet::new()));
+        assert!(message.contains("outside the model folder") || message.contains("symbolic link"), "{message}");
+    }
 
     // An image outside the folder is refused the same way.
     let mut gl = prop();

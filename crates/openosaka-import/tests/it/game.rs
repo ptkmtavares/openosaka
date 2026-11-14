@@ -110,7 +110,10 @@ fn failed_import_keeps_previous_base() {
                 let bytes = std::fs::read(entry.path()).unwrap();
                 std::fs::write(&target, &bytes[..bytes.len() / 2]).unwrap();
             } else {
+                #[cfg(unix)]
                 std::os::unix::fs::symlink(entry.path(), &target).unwrap();
+                #[cfg(windows)]
+                std::os::windows::fs::symlink_file(entry.path(), &target).unwrap();
             }
         }
     }

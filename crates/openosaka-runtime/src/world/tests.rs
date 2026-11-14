@@ -374,7 +374,8 @@ fn carried_subtree_queue_entries_follow_addchild_order() {
 
 /// Runs a pass thread over a real world with a profile and ends it as a frontend does: the wake always
 /// fails (an event loop that is already gone), then `end_passes` combines the loop outcome with the join.
-/// Returns that result and the profile directory.
+/// Returns that result and the profile directory. Unix only: the sabotage removes write permission by mode bits.
+#[cfg(unix)]
 fn end_with(
     name: &str,
     frontend_fails: bool,
