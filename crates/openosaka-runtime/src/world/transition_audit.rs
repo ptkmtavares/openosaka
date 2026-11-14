@@ -1191,7 +1191,7 @@ fn spec<'a>(cfg: &Cfg<'a>, pointer: &'a CameraPointer, smooth: bool, seed: u32) 
         headless: true,
         clicks: vec![],
         autobuy_ms: None,
-        quiet: true,
+        console: super::console::Console::silent(),
         journal: None,
         pointer,
         persistence: None,

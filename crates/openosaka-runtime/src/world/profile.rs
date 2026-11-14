@@ -17,6 +17,7 @@ use openosaka_content::{
 use openosaka_scene::{SceneError, scene::SceneSetup};
 use openosaka_sim::items::{RECEIVERS, validate_native};
 
+use super::console::Console;
 use crate::persistence::{ProfileStore, StoreError, ValidationError};
 
 /// Why the profile could not be opened, read or installed.
@@ -140,22 +141,14 @@ pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
 
 /// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else
 /// the original's verified fresh start ([`fresh_image`]). `protected` paths can never become the profile directory.
-/// `quiet` suppresses the `profile:` lines on stdout.
-#[expect(
-    clippy::print_stdout,
-    reason = "prints the `profile:` lines; stdout leaves the library in the runtime-split phase"
-)]
+/// The `profile:` lines go to `console`.
 pub(super) fn open(
     persistence: Option<&Persistence>,
     protected: &[PathBuf],
     setup: &SceneSetup,
-    quiet: bool,
+    console: Console<'_>,
 ) -> Result<(Option<ProfileStore>, Source), ProfileError> {
-    let say = |line: String| {
-        if !quiet {
-            println!("{line}")
-        }
-    };
+    let say = |line: String| console.say(format_args!("{line}"));
     let Some(persistence) = persistence else { return Ok((None, Source::fresh(Arc::new(fresh_image(setup)?)))) };
     let store =
         ProfileStore::open(&persistence.dir, protected, persistence.recover, |bytes| validate_image(bytes, setup))?;
@@ -235,7 +228,7 @@ mod tests {
     }
 
     fn open_err(persistence: &Persistence, setup: &SceneSetup) -> String {
-        match open(Some(persistence), &[], setup, false) {
+        match open(Some(persistence), &[], setup, Console::silent()) {
             Err(error) => error.to_string(),
             Ok(_) => panic!("expected the profile to be refused"),
         }
@@ -276,7 +269,7 @@ mod tests {
     #[test]
     fn empty_profile_and_stateless_runs_start_fresh_and_create_no_primary() {
         let (tmp, setup) = (Tmp::new("empty"), setup());
-        let (store, source) = open(Some(&on(tmp.dir())), &[], &setup, false).unwrap();
+        let (store, source) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
         assert!(store.is_some());
         assert_eq!(
             source.image.as_slice(),
@@ -289,7 +282,7 @@ mod tests {
         let mut names: Vec<_> = fs::read_dir(tmp.dir()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, ["save.lock"], "nothing is published at startup");
-        let (none, stateless) = open(None, &[], &setup, false).unwrap();
+        let (none, stateless) = open(None, &[], &setup, Console::silent()).unwrap();
         assert!(none.is_none());
         assert_eq!(stateless.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
     }
@@ -297,12 +290,12 @@ mod tests {
     #[test]
     fn existing_native_primary_wins_and_recover_on_it_is_an_error() {
         let (tmp, setup) = (Tmp::new("existing"), setup());
-        let (store, _) = open(Some(&on(tmp.dir())), &[], &setup, false).unwrap();
+        let (store, _) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
         store.commit(image(STOCK, 111), |bytes| validate_image(bytes, &setup)).unwrap();
         drop(store);
 
-        let (_store, source) = open(Some(&on(tmp.dir())), &[], &setup, false).unwrap();
+        let (_store, source) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
         let parsed = source.parse(&setup).unwrap();
         assert_eq!(parsed.progress().balance, 111, "the native primary is preferred over the fresh start");
         drop((_store, parsed));
@@ -328,7 +321,7 @@ mod tests {
         let error = open_err(&on(tmp.dir()), &setup);
         assert!(error.contains("explicit recovery required"), "{error}");
         let recover = Persistence { recover: true, ..on(tmp.dir()) };
-        let (_store, source) = open(Some(&recover), &[], &setup, false).unwrap();
+        let (_store, source) = open(Some(&recover), &[], &setup, Console::silent()).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, 5);
     }
 
@@ -336,7 +329,7 @@ mod tests {
     fn the_profile_may_not_live_under_a_protected_path() {
         let (tmp, setup) = (Tmp::new("protected"), setup());
         let inside = on(tmp.join("inside"));
-        let error = match open(Some(&inside), &[tmp.to_path_buf()], &setup, false) {
+        let error = match open(Some(&inside), &[tmp.to_path_buf()], &setup, Console::silent()) {
             Err(error) => error.to_string(),
             Ok(_) => panic!("expected the profile to be refused"),
         };
@@ -353,7 +346,7 @@ mod tests {
         let primary = fs::read(tmp.dir().join("save.openosaka")).unwrap();
         assert_eq!(primary, fixture, "published as given: it is already the image a first normal commit would write");
         // The run that opens the profile starts from the installed progression.
-        let (_store, source) = open(Some(&on(tmp.dir())), &[], &setup, false).unwrap();
+        let (_store, source) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
         let expected = openosaka_content::native_save::parse_native_save(&fixture).unwrap();
         let parsed = source.parse(&setup).unwrap();
         assert_eq!(

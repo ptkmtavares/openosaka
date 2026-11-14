@@ -43,7 +43,7 @@
 //! * **Observation of the presentation.** [`Session::physics`] reads each garment's reach, the collider world's
 //!   counters and how far the presented body is from the authoritative one; [`Session::frame`] chains frames through
 //!   `Frame::previous`, so the interpolation a window runs can be driven headless.
-//! * **Output.** A session prints nothing to stdout (`WorldSpec::quiet`): stdout may carry a protocol.
+//! * **Output.** A session prints nothing to stdout (its `WorldSpec::console` is silent): stdout may carry a protocol.
 //! * **Profile.** [`Profile::Fresh`] never reads or writes a save; [`Profile::Directory`] opens the persistent
 //!   profile (single writer, native save) and publishes it when the shop closes and when the session ends. Debug
 //!   changes to money and items are part of the state a shop close publishes.
@@ -605,7 +605,7 @@ impl<'s> Session<'s> {
             headless: true,
             clicks: Vec::new(),
             autobuy_ms: None,
-            quiet: true,
+            console: super::console::Console::silent(),
             pointer: &pointer,
             journal: None,
             persistence: match &config.profile {

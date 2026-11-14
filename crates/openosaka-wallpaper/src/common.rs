@@ -16,10 +16,15 @@ use openosaka_config::{
     default_path, old_format_warning,
 };
 use openosaka_content::ContentStore;
-use openosaka_runtime::{CameraPointer, WorldInput, WorldSpec, journal::JournalSpec, with_world};
+use openosaka_runtime::{CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, with_world};
 
 /// The `--version` text, built once at startup (clap keeps `&'static str`).
 static LONG_VERSION: LazyLock<String> = LazyLock::new(|| openosaka_runtime::build_info(&[]).long_version());
+
+/// Prints one console line of the world on stdout: the world never prints, this binary owns stdout.
+fn print_line(line: std::fmt::Arguments<'_>) {
+    println!("{line}");
+}
 
 /// The command line of `openosaka-wallpaper`; `openosaka` starts it with the same settings and profile options when
 /// `display.mode = "wallpaper"`.
@@ -99,7 +104,7 @@ impl Run {
             pointer,
             persistence: self.persistence.clone(),
             autobuy_ms: self.settings.autobuy.then_some(self.settings.autobuy_windup_ms),
-            quiet: false,
+            console: Console::to(&print_line),
             journal: self.journal.clone(),
         };
         with_world(spec, run)

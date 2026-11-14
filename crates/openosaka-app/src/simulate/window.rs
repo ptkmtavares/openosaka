@@ -340,7 +340,7 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
         if let Err(error) = world.pass(1, self.capture.is_some()) {
             return self.fail(event_loop, format!("engine pass: {error}"));
         }
-        report(&world.sim, self.start, self.shared.presented.load(Ordering::Relaxed), &mut self.last_report);
+        report(world, self.start, self.shared.presented.load(Ordering::Relaxed), &mut self.last_report);
         match snapshot(world) {
             Ok(frame) => self.shared.publish(frame),
             Err(error) => return self.fail(event_loop, error.to_string()),

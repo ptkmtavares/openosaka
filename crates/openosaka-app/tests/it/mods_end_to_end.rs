@@ -18,7 +18,7 @@ use openosaka_content::{BuildRecord, ContentStore, OSAKA_ROOT_SCALE, SourceHash,
 use openosaka_import::modpack::{self, AddReport};
 use openosaka_import::{ContentWriter, SourceFile};
 use openosaka_runtime::session::{Session, SessionConfig, SessionError};
-use openosaka_runtime::{CameraPointer, WorldError, WorldSpec, headless, with_world};
+use openosaka_runtime::{CameraPointer, Console, WorldError, WorldSpec, headless, with_world};
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::pose::{CachedClip, PoseState};
 use openosaka_scene::scene::{
@@ -453,7 +453,7 @@ fn spec<'a>(content: &'a ContentStore, pointer: &'a CameraPointer) -> WorldSpec<
         pointer,
         persistence: None,
         autobuy_ms: None,
-        quiet: false,
+        console: Console::silent(),
         journal: None,
     }
 }

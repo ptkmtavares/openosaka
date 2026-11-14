@@ -27,40 +27,45 @@ pub fn headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldErro
     result
 }
 
-#[expect(
-    clippy::print_stdout,
-    reason = "prints the headless progress and digest lines; stdout leaves the library in the runtime-split phase"
-)]
 fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldError> {
+    let console = world.console;
     let (mut offered, mut created, mut handed_back) = (false, false, false);
     for pass in 1..=passes {
         let checkpoint = pass % DIGEST_EVERY == 0 || pass == passes;
         world.pass(1, checkpoint)?;
         if !offered && world.sim.shop().open {
             offered = true;
-            println!("shop open at update {}", world.sim.updates());
+            console.say(format_args!("shop open at update {}", world.sim.updates()));
         }
         if !created && world.sim.ending().is_some() {
             created = true;
-            println!("ending scene created at update {}", world.sim.updates());
+            console.say(format_args!("ending scene created at update {}", world.sim.updates()));
         }
         if created && !handed_back && world.sim.ending().is_none() {
             handed_back = true;
-            println!("ending scene handed back at update {}", world.sim.updates());
+            console.say(format_args!("ending scene handed back at update {}", world.sim.updates()));
         }
         if checkpoint {
             let prepared = world.presentation.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
             let state = world.presentation_state.take().unwrap_or_else(|| state_line(&world.sim));
             let frame = frame_digest(prepared);
-            println!("pass {pass} {state} frame {frame:016x}");
+            console.say(format_args!("pass {pass} {state} frame {frame:016x}"));
         }
     }
     let prepared = world.presentation.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
     let crt_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "Tv").count();
     let lcd_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "tv2003lcdvc").count();
-    println!("tv draws crt {crt_draws} lcd {lcd_draws}");
-    println!("ending owned {} scene {}", world.sim.items().active("ending"), world.sim.ending().is_some());
-    println!("final balance {} camera {:08x?}", world.sim.brain().actor_60, world.scene.committed_camera_words());
+    console.say(format_args!("tv draws crt {crt_draws} lcd {lcd_draws}"));
+    console.say(format_args!(
+        "ending owned {} scene {}",
+        world.sim.items().active("ending"),
+        world.sim.ending().is_some()
+    ));
+    console.say(format_args!(
+        "final balance {} camera {:08x?}",
+        world.sim.brain().actor_60,
+        world.scene.committed_camera_words()
+    ));
     world.finish()?;
     Ok(())
 }
@@ -125,20 +130,17 @@ impl Fnv {
     }
 }
 
-/// Digest line every `DIGEST_EVERY` updates, measured from `start`.
-#[expect(
-    clippy::print_stdout,
-    reason = "prints the update-rate line; stdout leaves the library in the runtime-split phase"
-)]
-pub fn report(sim: &Simulation<'_>, start: Instant, presented: u64, last_report: &mut u64) {
+/// Update-rate line every `DIGEST_EVERY` updates, measured from `start`, to the world's console.
+pub fn report(world: &Autonomous<'_>, start: Instant, presented: u64, last_report: &mut u64) {
+    let sim = &world.sim;
     let updates = sim.updates();
     if updates > *last_report + DIGEST_EVERY - 1 {
         *last_report = updates;
         let seconds = start.elapsed().as_secs_f64();
-        println!(
+        world.console.say(format_args!(
             "{updates} updates in {seconds:.2}s ({:.2} updates/s), {presented} presents, world {:.0}s",
             updates as f64 / seconds,
             sim.world_seconds()
-        );
+        ));
     }
 }

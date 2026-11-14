@@ -29,7 +29,7 @@ use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Persistence, Settings};
 use openosaka_content::ContentStore;
 #[cfg(feature = "window")]
 use openosaka_render::canvas_region;
-use openosaka_runtime::{CameraPointer, WorldSpec, headless, with_world};
+use openosaka_runtime::{CameraPointer, Console, WorldSpec, headless, with_world};
 #[cfg(feature = "window")]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "window")]
@@ -40,6 +40,11 @@ const TITLE: &str = "OpenOsaka";
 /// The original waits one second after the Quit confirm sound before closing (`Sleep(1000)`, `0042ab33..abc1`).
 #[cfg(feature = "window")]
 const QUIT_DELAY: Duration = Duration::from_millis(1000);
+
+/// Prints one console line of the world on stdout: the world never prints, this frontend owns stdout.
+fn print_line(line: std::fmt::Arguments<'_>) {
+    println!("{line}");
+}
 
 #[cfg_attr(
     not(feature = "window"),
@@ -149,7 +154,7 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         pointer: &pointer,
         persistence: options.persistence.clone(),
         autobuy_ms: options.settings.autobuy.then_some(options.settings.autobuy_windup_ms),
-        quiet: false,
+        console: Console::to(&print_line),
         journal: options.journal.clone(),
     };
     with_world(spec, |input| match options.headless_passes {

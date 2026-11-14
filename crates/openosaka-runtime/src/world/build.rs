@@ -16,6 +16,7 @@ use openosaka_sim::{
 
 use super::autonomous::Autonomous;
 use super::canvas::{projection, window_size_for};
+use super::console::Console;
 use super::error::WorldError;
 use super::input::CameraPointer;
 use super::passes::random_seed;
@@ -82,8 +83,9 @@ pub struct WorldInput<'s> {
     pub pacing: Pacing,
     /// Autobuy windup in milliseconds before the scripted click; `None` = off.
     pub autobuy_ms: Option<u32>,
-    /// No progress lines on stdout (a [`super::session::Session`]: stdout may carry a protocol).
-    pub quiet: bool,
+    /// Receives the console lines (`window`, `pacing`, `audio`, `profile`, `seed`, `camera`, the headless digests, the
+    /// update rate); silent for a [`super::session::Session`], whose stdout may carry a protocol.
+    pub console: Console<'s>,
     /// Why the world runs on the base content alone: the mods' layers and the error that made the world fail to
     /// build with them (already printed to stderr); `None` when nothing fell back.
     pub fallback: Option<String>,
@@ -116,13 +118,12 @@ impl AudioSetup<'_> {
 }
 
 impl<'s> WorldInput<'s> {
-    /// Assembles the world, printing the seed and restored-camera lines unless `quiet`.
+    /// Assembles the world, writing the seed and restored-camera lines to its console.
     pub fn build(self) -> Result<Autonomous<'s>, WorldError> {
-        let announce = !self.quiet;
-        self.assemble(announce, true)
+        self.assemble(true)
     }
 
-    /// Assembles a throwaway world from the same data (no profile lock, no audio device, nothing printed) to prove
+    /// Assembles a throwaway world from the same data (no profile lock, no audio device, nothing written) to prove
     /// the content builds; the world is dropped.
     fn trial(&self) -> Result<(), WorldError> {
         WorldInput {
@@ -131,24 +132,19 @@ impl<'s> WorldInput<'s> {
             audio: None,
             fallback: None,
             journal: None,
+            console: Console::silent(),
             ..*self
         }
-        .assemble(false, false)
+        .assemble(false)
         .map(drop)
     }
 
-    /// [`Self::build`]; `announce` prints the seed and restored-camera lines, `keep` says the world is the one that runs (not a
-    /// trial): only then are the colliders skipped from a mod's models reported, on stderr.
-    #[expect(
-        clippy::print_stdout,
-        reason = "prints the seed and restored-camera lines; stdout leaves the library in the runtime-split phase"
-    )]
-    fn assemble(self, announce: bool, keep: bool) -> Result<Autonomous<'s>, WorldError> {
+    /// [`Self::build`]; `keep` says the world is the one that runs (not a trial): only then are the colliders
+    /// skipped from a mod's models reported, on stderr.
+    fn assemble(self, keep: bool) -> Result<Autonomous<'s>, WorldError> {
         let ui_viewport = self.visual.ui_viewport(self.viewport);
         let sim = Simulation::new(self.content, self.hgm, self.props, &self.progress, self.start)?;
-        if announce {
-            println!("seed {} clothing {}", self.start.seed, sim.clothing());
-        }
+        self.console.say(format_args!("seed {} clothing {}", self.start.seed, sim.clothing()));
         let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
         let room_gate = sim.actor().room_flag.map(f32::to_bits);
         let mut scene = AutonomousScene::new_with_shop(self.assets, self.setup, self.shop)?;
@@ -156,10 +152,10 @@ impl<'s> WorldInput<'s> {
         report_skipped(&skipped, keep, &mut std::io::stderr());
         // The committed camera comes from the save through the verified setter math; the constructor FSM stays.
         scene.load_committed_camera(self.progress.camera_words)?;
-        if announce {
-            println!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance);
-        }
+        self.console
+            .say(format_args!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance));
         Ok(Autonomous {
+            console: self.console,
             sim,
             scene,
             skipped,
@@ -237,8 +233,9 @@ pub struct WorldSpec<'a> {
     pub persistence: Option<Persistence>,
     /// Autobuy windup in milliseconds; `None` = off.
     pub autobuy_ms: Option<u32>,
-    /// No progress lines on stdout (`window`, `pacing`, `audio`, `profile`, `seed`, `camera`).
-    pub quiet: bool,
+    /// Receives the console lines (`window`, `pacing`, `audio`, `profile`, `seed`, `camera`, the headless digests, the
+    /// update rate); [`Console::silent`] writes none.
+    pub console: Console<'a>,
     /// Where the session is journaled; `None` records nothing. The world fills the header's seed, mods, fallback and
     /// start image and creates the session directory when it is ready to run.
     pub journal: Option<JournalSpec>,
@@ -337,10 +334,6 @@ pub fn with_world<R, E: From<WorldError>>(
 
 /// One attempt of [`with_world`] on `content`. `run` is only taken once the world is ready to hand over, so a
 /// [`Failure::Content`] leaves it for the retry.
-#[expect(
-    clippy::print_stdout,
-    reason = "prints the window, pacing and audio lines; stdout leaves the library in the runtime-split phase"
-)]
 fn world<R, E, F>(
     spec: &WorldSpec<'_>,
     content: &ContentStore,
@@ -354,14 +347,12 @@ where
     let setup = SceneSetup::source();
     let window_config = i32::from(spec.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG));
     let viewport = window_size_for(window_config, spec.clip).map_err(setup_failed)?;
-    if !spec.quiet {
-        println!(
-            "window {}x{} (WindowConfig {window_config}{})",
-            viewport.0,
-            viewport.1,
-            if spec.clip { ", Window&Clip" } else { "" }
-        );
-    }
+    spec.console.say(format_args!(
+        "window {}x{} (WindowConfig {window_config}{})",
+        viewport.0,
+        viewport.1,
+        if spec.clip { ", Window&Clip" } else { "" }
+    ));
     // `CameraMode` (`A+0x30c` = p in `0040d1e2`): nonzero enables the Automatic return timer.
     let camera_auto = spec.camera_auto.unwrap_or(DEFAULT_CAMERA_AUTO);
     let setup = setup.with_camera_mode(camera_auto).with_camera_aspect(projection(viewport).aspect);
@@ -377,7 +368,7 @@ where
         .chain([spec.content.mods_dir().to_path_buf()])
         .collect();
     let (store, source_save) =
-        profile::open(spec.persistence.as_ref(), &protected, &setup, spec.quiet).map_err(setup_failed)?;
+        profile::open(spec.persistence.as_ref(), &protected, &setup, spec.console).map_err(setup_failed)?;
     // A pending Initialize starts from the verified fresh state (the original's one-shot `ClearMode` bypass of the
     // save load, `00459712`); the profile lock and validation above are unchanged, so the old save survives
     // until the first normal commit (the store's backup then keeps it).
@@ -393,9 +384,7 @@ where
         Pacing::Modern => "modern: fixed game clock, independent of the frame rate",
         Pacing::Original => "original: one update per presented frame, no limiter",
     };
-    if !spec.quiet {
-        println!("pacing {pacing}");
-    }
+    spec.console.say(format_args!("pacing {pacing}"));
     // Explicit modern setting wins; otherwise the shipped original `SoundMode`.
     #[cfg(feature = "audio")]
     let audio_enabled = spec.audio.unwrap_or(DEFAULT_AUDIO);
@@ -407,9 +396,7 @@ where
         }
         false
     };
-    if !spec.quiet {
-        println!("audio {} (volume {}%)", if audio_enabled { "on" } else { "off" }, spec.volume);
-    }
+    spec.console.say(format_args!("audio {} (volume {}%)", if audio_enabled { "on" } else { "off" }, spec.volume));
     // The engine exists while sound is on, or while the menu may enable it later (`SetEnabled`); headless has none.
     #[cfg(feature = "audio")]
     let audio = (!spec.headless && (audio_enabled || spec.menu)).then_some(AudioSetup {
@@ -447,7 +434,7 @@ where
         clip: spec.clip,
         pacing: spec.pacing,
         autobuy_ms: spec.autobuy_ms,
-        quiet: spec.quiet,
+        console: spec.console,
         fallback,
         start: Start {
             seed,

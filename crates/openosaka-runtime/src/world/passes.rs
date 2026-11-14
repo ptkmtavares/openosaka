@@ -118,7 +118,7 @@ fn run_passes<'s>(
             frame.real_us = clock.elapsed().as_micros() as u64;
             shared.publish(frame);
         }
-        report(&world.sim, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
+        report(&world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
         if !wake(Wake::Pass) {
             break;
         }

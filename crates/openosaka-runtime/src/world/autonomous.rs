@@ -14,6 +14,7 @@ use openosaka_sim::{
 };
 
 use super::canvas::{projection, window_size_for};
+use super::console::Console;
 use super::diagnostics::{DIGEST_EVERY, pose_digest, state_line};
 use super::error::WorldError;
 use super::input::CameraPointer;
@@ -137,6 +138,8 @@ pub struct Autonomous<'s> {
     /// The session journal this world records its inputs and state checks into; `None` records nothing. Recording
     /// only reads the world.
     pub(super) journal: Option<Arc<Journal>>,
+    /// Where the console lines of this world go (the `seed` and `camera` lines, the headless digests, the update rate).
+    pub(super) console: Console<'s>,
 }
 
 /// Starts the decode of the ending track on its own thread unless a device is closed (nothing would play it) or the

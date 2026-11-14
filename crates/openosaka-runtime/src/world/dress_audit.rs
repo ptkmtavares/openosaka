@@ -449,7 +449,7 @@ fn spec<'a>(
         headless: true,
         clicks: vec![],
         autobuy_ms: None,
-        quiet: true,
+        console: super::console::Console::silent(),
         journal: None,
         pointer,
         persistence: None,

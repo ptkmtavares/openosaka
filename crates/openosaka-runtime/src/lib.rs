@@ -6,6 +6,7 @@
 //! - `world`: the autonomous world, re-exported below. Its modules:
 //!   `canvas` (window/canvas sizes, clip mask, projection), `input` (`CameraPointer`),
 //!   `autonomous` (`Autonomous`: simulation + scene pass, overlays, pose boundaries),
+//!   `console` (`Console`: where the world's stdout lines go; the library never prints them),
 //!   `diagnostics` (headless run, state line, frame digest, report),
 //!   `passes` (pass thread, game clock, snapshots), `build` (`WorldInput`/`WorldSpec`/`with_world`),
 //!   `shared` (`Shared` mailbox, `Frame`, menu commands, wake events), `presentation` (the one interface of the presentation layer
@@ -36,7 +37,7 @@ pub use openosaka_audio::export_pulse_server;
 pub use world::AudioSetup;
 pub use world::session;
 pub use world::{
-    Autonomous, CameraPointer, CanvasError, ClipMask, CommandQueueError, FinishOnUnwind, Frame, Interaction,
+    Autonomous, CameraPointer, CanvasError, ClipMask, CommandQueueError, Console, FinishOnUnwind, Frame, Interaction,
     MenuCommand, MenuValues, ProfileError, Shared, Wake, WorldError, WorldInput, WorldSpec, clip_mask, end_passes,
     headless, install_profile_image, modern_passes, report, snapshot, window_size, window_size_for, with_world,
 };
