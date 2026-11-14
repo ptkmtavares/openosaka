@@ -1,4 +1,3 @@
-#[cfg(feature = "modern-physics")]
 use super::body_skin::derive_capsule_radii;
 use super::*;
 use crate::test_content::store;
@@ -262,17 +261,14 @@ fn original_hair_continues_swing_across_animation_boundary_with_fresh_anchors() 
 }
 
 /// Units: the strand half-width derived from the hair strip may differ from the table's by this much per strand.
-#[cfg(feature = "modern-physics")]
 const STRAND_PARITY_TOLERANCE: f32 = 0.05;
 
 /// The base descriptor's `hair.strand_radii` before they were derived from the hair strip, measured on the imported OSAKA: the
 /// front strands, then the five back strands times `BACK_CLEARANCE_SHARE` (5.58, 5.58, 5.08, 5.08, 3.84 times 0.25).
-#[cfg(feature = "modern-physics")]
 const MEASURED_STRAND_RADII: [f32; 9] = [4.03, 4.05, 4.03, 4.05, 1.395, 1.395, 1.27, 1.27, 0.96];
 
 /// The nine half-widths derived from the imported OSAKA's hair strip equal the table the base descriptor carried, which is
 /// gone from `physics_base.json` now that they hold.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn derived_strand_radii_match_the_base_descriptor() {
@@ -289,12 +285,10 @@ fn derived_strand_radii_match_the_base_descriptor() {
 
 /// Units: the capsule radius derived from the skin may differ from the table's by this much per capsule (0.35, so that the
 /// left forearm, 0.3124 over, derives like its right twin).
-#[cfg(feature = "modern-physics")]
 const CAPSULE_PARITY_TOLERANCE: f32 = 0.35;
 
 /// The base descriptor's capsules before they were derived from the skin: bone, bone, radius, as measured on the imported
 /// OSAKA (the 90th percentile of the skin distance in the T-pose, the hands the median plus the thumb).
-#[cfg(feature = "modern-physics")]
 const MEASURED_CAPSULES: [(&str, &str, f32); 15] = [
     ("sholderL1", "udeL1", 5.7),
     ("udeL1", "udeL2", 4.8),
@@ -317,7 +311,6 @@ const MEASURED_CAPSULES: [(&str, &str, f32); 15] = [
 /// A capsule inside the tolerance has no literal in the base descriptor any more; one outside it keeps the literal of the table
 /// (a per-capsule override: the hands are "the median plus the thumb" and the pelvis is not the 90th percentile of its skin, so
 /// the plain rule overshoots them), and no capsule keeps a literal the derivation would have matched.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn derived_capsule_radii_match_the_base_descriptor() {
@@ -370,10 +363,8 @@ struct GarmentRun {
     loose: Vec<bool>,
     trail: Vec<Vec<Vec3>>,
     /// The body capsules the garment was pinned in at its first update, see `AutonomousScene::pin_exclusions`.
-    #[cfg(feature = "modern-physics")]
     pinned_in: Option<u32>,
     /// The reference lengths at the end of the run: the garment's, the actor's, the hair's (0 with the original solver).
-    #[cfg(feature = "modern-physics")]
     references: [f32; 3],
 }
 
@@ -402,12 +393,9 @@ fn garment_runs(assets: &SceneAssets, derived: bool, modern: bool) -> Vec<Garmen
                     .unwrap();
         }
     }
-    #[cfg(feature = "modern-physics")]
     if modern {
         scene.set_secondary_physics(true).unwrap();
     }
-    #[cfg(not(feature = "modern-physics"))]
-    let _ = modern;
     let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     let projection =
         CameraProjection { fov_factor: f32::from_bits(0x3989_421d), aspect: 4.0 / 3.0, near: 100.0, far: 10000.0 };
@@ -434,9 +422,7 @@ fn garment_runs(assets: &SceneAssets, derived: bool, modern: bool) -> Vec<Garmen
             links: cloth.solver.undirected_links(),
             loose: cloth.solver.loose().to_vec(),
             trail: Vec::new(),
-            #[cfg(feature = "modern-physics")]
             pinned_in: None,
-            #[cfg(feature = "modern-physics")]
             references: [0.0; 3],
         })
         .collect();
@@ -469,13 +455,11 @@ fn garment_runs(assets: &SceneAssets, derived: bool, modern: bool) -> Vec<Garmen
             run.trail.push(loose.map(|(_, point)| *point).collect());
         }
     }
-    #[cfg(feature = "modern-physics")]
     if let Some((actor, hair)) = scene.reference_lengths() {
         for (run, cloth) in runs.iter_mut().zip(&scene.cloths) {
             run.references = [cloth.solver.reference_length(), actor, hair];
         }
     }
-    #[cfg(feature = "modern-physics")]
     if let Some(sets) = scene.pin_exclusions() {
         for (run, set) in runs.iter_mut().zip(sets) {
             run.pinned_in = set;
@@ -499,11 +483,7 @@ const DERIVED_LINKS_TOLERANCE: f32 = 6.0;
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn derived_links_drive_a_dress_like_the_source_links() {
     let assets = SceneAssets::resolve(&store(), AUTONOMOUS_MODELS).unwrap();
-    let modes: &[(&str, bool)] = if cfg!(feature = "modern-physics") {
-        &[("original", false), ("modern", true)]
-    } else {
-        &[("original", false)]
-    };
+    let modes: &[(&str, bool)] = &[("original", false), ("modern", true)];
     for &(mode, modern) in modes {
         let source = garment_runs(&assets, false, modern);
         let derived = garment_runs(&assets, true, modern);
@@ -551,7 +531,6 @@ fn derived_links_drive_a_dress_like_the_source_links() {
 /// The non-arm body capsules the dress did not meet in the base descriptor before they were derived from the pins, as `from->to`: the
 /// pelvis, whose `meets` has no `dress` (the skirt hangs from it). The arms are not pin-derived: their `meets` and `ignore_skin`
 /// stay data (hands cross a skirt).
-#[cfg(feature = "modern-physics")]
 const MEASURED_DRESS_EXCLUDED: [&str; 1] = ["koshi->spine1"];
 
 /// The capsules each garment of the wardrobe holds a pinned point in (the body capsule inflated by its radius, at the pose the
@@ -559,7 +538,6 @@ const MEASURED_DRESS_EXCLUDED: [&str; 1] = ["koshi->spine1"];
 /// The `meets` literal of the pelvis could leave the base only if they were equal for every garment: the test ties the two, so a
 /// literal that is kept is one the derivation does not match, and none is kept that it would have matched. Prints the sets per
 /// garment.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn derived_pin_exclusion_matches_the_base_meets() {
@@ -601,7 +579,6 @@ fn derived_pin_exclusion_matches_the_base_meets() {
 /// The dress ignores the skin of the whole arm, hand and fingers of the base actor, and of nothing else:
 /// the bones below the roots of the arm capsules in the skeleton, not only the bones the capsules name. Neither the neck nor the
 /// spine (the shoulders hang from them) is among them.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn the_dress_ignores_the_skin_of_the_arms_down_to_the_fingers_and_nothing_else() {
@@ -628,7 +605,6 @@ fn the_dress_ignores_the_skin_of_the_arms_down_to_the_fingers_and_nothing_else()
 /// segment lengths of its body capsules in the bind pose), each base garment's (the mean rest length of its links that are not seam
 /// welds, at the cold seed) and the hair's (the mean rest length of its nine strand segments). The base dress `DYNAMICSCLOTHPINK`
 /// is the one the dress constants were tuned on. Prints every value; the test pins the three constants to them (relative 1e-3).
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn the_references_of_the_base_content_are_the_constants() {

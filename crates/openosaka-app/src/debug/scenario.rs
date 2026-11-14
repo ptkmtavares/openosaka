@@ -175,7 +175,6 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box
     let text = fs::read_to_string(&args.scenario).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
     let steps = parse(&text).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
     let settings = settings_args.load()?;
-    openosaka_runtime::warn_compiled_out(&settings);
     let out = match args.out {
         Some(out) => out,
         None => default_out(),

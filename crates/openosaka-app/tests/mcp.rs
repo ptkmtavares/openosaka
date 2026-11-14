@@ -286,22 +286,18 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
     assert_eq!((state["money"].as_u64(), state["autonomous"].as_bool()), (Some(money), Some(false)));
     assert_eq!(state["needs"]["need_50"], 1.5);
     // The physics summary: the garment pieces, the body deviation and (while `secondary_physics` is on, its default) the counters.
-    #[cfg(feature = "modern-physics")]
-    {
-        assert!(!state["physics"]["secondary"].is_null(), "on by default: {}", state["physics"]);
-        server.json("config_set", json!({ "secondary_physics": false }));
-        let off = server.json("world_state", json!({}));
-        assert!(off["physics"]["secondary"].is_null(), "off when switched off: {}", off["physics"]);
-        server.json("config_set", json!({ "secondary_physics": true }));
-        server.json("world_step", json!({ "passes": 5 }));
-    }
+    assert!(!state["physics"]["secondary"].is_null(), "on by default: {}", state["physics"]);
+    server.json("config_set", json!({ "secondary_physics": false }));
+    let off = server.json("world_state", json!({}));
+    assert!(off["physics"]["secondary"].is_null(), "off when switched off: {}", off["physics"]);
+    server.json("config_set", json!({ "secondary_physics": true }));
+    server.json("world_step", json!({ "passes": 5 }));
     let state = server.json("world_state", json!({}));
     let physics = &state["physics"];
     assert!(
         physics["cloth"].as_array().is_some_and(|pieces| !pieces.is_empty() && pieces[0]["loose"].as_u64() > Some(0))
     );
     assert!(physics["body_deviation"]["max"].is_number(), "{physics}");
-    #[cfg(feature = "modern-physics")]
     assert!(
         physics["secondary"]["pushed"].is_number() && physics["secondary"]["mean_microseconds"].is_number(),
         "{physics}"

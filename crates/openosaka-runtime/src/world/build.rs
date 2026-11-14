@@ -149,8 +149,6 @@ impl<'s> WorldInput<'s> {
         reason = "prints the seed and restored-camera lines; stdout leaves the library in the runtime-split phase"
     )]
     fn assemble(self, announce: bool, keep: bool) -> Result<Autonomous<'s>, Box<dyn Error>> {
-        #[cfg(not(feature = "modern-physics"))]
-        let _ = keep;
         let ui_viewport = self.visual.ui_viewport(self.viewport);
         let sim = Simulation::new(self.content, self.hgm, self.props, &self.progress, self.start)?;
         if announce {
@@ -159,9 +157,7 @@ impl<'s> WorldInput<'s> {
         let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
         let room_gate = sim.actor().room_flag.map(f32::to_bits);
         let mut scene = AutonomousScene::new_with_shop(self.assets, self.setup, self.shop)?;
-        #[cfg(feature = "modern-physics")]
         let skipped = scene.set_secondary_physics(self.visual.secondary_physics)?;
-        #[cfg(feature = "modern-physics")]
         report_skipped(&skipped, keep, &mut std::io::stderr());
         // The committed camera comes from the save through the verified setter math; the constructor FSM stays.
         scene.load_committed_camera(self.progress.camera_words)?;
@@ -171,7 +167,6 @@ impl<'s> WorldInput<'s> {
         Ok(Autonomous {
             sim,
             scene,
-            #[cfg(feature = "modern-physics")]
             skipped,
             clicks: self.clicks.to_vec(),
             viewport: self.viewport,
@@ -514,7 +509,6 @@ fn open_journal(
 
 /// Prints the `warning:` lines of the colliders a mod's models lost (see `AutonomousScene::set_secondary_physics`) to `out`
 /// (stderr: stdout belongs to the MCP server) once per world that runs; a trial world (`keep` false) prints nothing.
-#[cfg(feature = "modern-physics")]
 pub(super) fn report_skipped(lines: &[String], keep: bool, out: &mut impl std::io::Write) {
     if keep {
         for line in lines {
@@ -533,7 +527,6 @@ fn audio_unavailable(requested: Option<bool>) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "modern-physics")]
 mod skipped_tests {
     use super::report_skipped;
 

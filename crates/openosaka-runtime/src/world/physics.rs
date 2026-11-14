@@ -3,7 +3,6 @@
 //! it (or the dress) is inside the body or the room, and how far the presented body is from the authoritative one.
 //! Nothing here changes the simulation, and the simulation never depends on it.
 
-#[cfg(feature = "modern-physics")]
 use openosaka_scene::scene::{GarmentCost, Penetration, SecondaryStats};
 
 use super::autonomous::Autonomous;
@@ -18,7 +17,6 @@ pub struct HairView {
     pub roots: Option<[[f32; 3]; 7]>,
     /// The guides and segment middles (with the strand's half-width) against the shoulders, arms, torso and the room;
     /// `None` while `secondary_physics` is off.
-    #[cfg(feature = "modern-physics")]
     pub penetration: Option<Penetration>,
 }
 
@@ -38,10 +36,8 @@ pub struct ClothPiece {
     /// lags the body.
     pub loose_centre: [f32; 3],
     /// The loose points against the body and the room; `None` while `secondary_physics` is off.
-    #[cfg(feature = "modern-physics")]
     pub penetration: Option<Penetration>,
     /// What this garment's modern stages cost so far; `None` while `secondary_physics` is off.
-    #[cfg(feature = "modern-physics")]
     pub cost: Option<GarmentCost>,
 }
 
@@ -68,14 +64,11 @@ pub struct Physics {
     /// Where the hair is and whether it is inside the body.
     pub hair: HairView,
     /// What the collider world did and cost so far (`None` while `secondary_physics` is off).
-    #[cfg(feature = "modern-physics")]
     pub secondary: Option<SecondaryStats>,
     /// The colliders a mod's models named and lacked when the collider world was last built, one `warning: <layer>/<model>:
     /// collider <what> skipped: <reason>` line each (empty when nothing was lost or `secondary_physics` is off).
-    #[cfg(feature = "modern-physics")]
     pub skipped: Vec<String>,
     /// How many room volumes the collider world holds (`None` while `secondary_physics` is off).
-    #[cfg(feature = "modern-physics")]
     pub volumes: Option<usize>,
 }
 
@@ -88,18 +81,12 @@ impl Physics {
 
 /// Reads the physics and transition summary of `world` (`&mut`: measuring the hair skins it).
 pub(super) fn read(world: &mut Autonomous<'_>) -> Physics {
-    #[cfg_attr(
-        not(feature = "modern-physics"),
-        expect(unused_mut, reason = "only the modern-physics build writes the penetration")
-    )]
     let mut cloth = cloth_pieces(world);
-    #[cfg(feature = "modern-physics")]
     if let Some(found) = world.scene.cloth_penetrations() {
         for (piece, penetration) in cloth.iter_mut().zip(found) {
             piece.penetration = Some(penetration);
         }
     }
-    #[cfg(feature = "modern-physics")]
     if let Some(costs) = world.scene.cloth_costs() {
         for (piece, cost) in cloth.iter_mut().zip(costs) {
             piece.cost = Some(cost);
@@ -112,14 +99,10 @@ pub(super) fn read(world: &mut Autonomous<'_>) -> Physics {
         hair: HairView {
             guides: world.scene.hair_guides_head_local().ok(),
             roots: world.scene.hair_roots_head_local().ok(),
-            #[cfg(feature = "modern-physics")]
             penetration: world.scene.hair_penetration(),
         },
-        #[cfg(feature = "modern-physics")]
         secondary: world.scene.secondary_stats(),
-        #[cfg(feature = "modern-physics")]
         skipped: world.skipped.clone(),
-        #[cfg(feature = "modern-physics")]
         volumes: world.scene.secondary_volumes(),
     }
 }
@@ -161,9 +144,7 @@ pub(super) fn cloth_pieces(world: &Autonomous<'_>) -> Vec<ClothPiece> {
                 loose: loose_points.len(),
                 pinned_centre,
                 loose_centre: mean(&loose_points),
-                #[cfg(feature = "modern-physics")]
                 penetration: None,
-                #[cfg(feature = "modern-physics")]
                 cost: None,
             }
         })
@@ -171,7 +152,6 @@ pub(super) fn cloth_pieces(world: &Autonomous<'_>) -> Vec<ClothPiece> {
 }
 
 /// Joint distances between the presented and the authoritative body (the instance placement included).
-#[cfg(feature = "modern-visuals")]
 pub(super) fn body_deviation(world: &Autonomous<'_>) -> BodyDeviation {
     use openosaka_core::math::{Mat4, local_matrix, multiply};
 
@@ -198,10 +178,4 @@ pub(super) fn body_deviation(world: &Autonomous<'_>) -> BodyDeviation {
         .map(|(a, b)| ((a[12] - b[12]).powi(2) + (a[13] - b[13]).powi(2) + (a[14] - b[14]).powi(2)).sqrt());
     let (sum, max) = distances.fold((0.0_f32, 0.0_f32), |(sum, max), distance| (sum + distance, max.max(distance)));
     BodyDeviation { mean: if bones.is_empty() { 0.0 } else { sum / bones.len() as f32 }, max }
-}
-
-/// Without `modern-visuals` the presented body is the authoritative one.
-#[cfg(not(feature = "modern-visuals"))]
-pub(super) fn body_deviation(_world: &Autonomous<'_>) -> BodyDeviation {
-    BodyDeviation::default()
 }

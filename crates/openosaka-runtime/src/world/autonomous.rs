@@ -85,7 +85,6 @@ pub struct Autonomous<'s> {
     pub(super) scene: AutonomousScene<'s>,
     /// The colliders a mod's models lost when the collider world was last built (the `warning:` lines; see
     /// `AutonomousScene::set_secondary_physics`).
-    #[cfg(feature = "modern-physics")]
     pub(super) skipped: Vec<String>,
     pub(super) held: Vec<(&'s str, f32)>,
     /// Camera input read at each camera update.
@@ -123,7 +122,7 @@ pub struct Autonomous<'s> {
     pub(super) store: Option<ProfileStore>,
     pub(super) setup: &'s SceneSetup,
     pub(super) visual: VisualOptions,
-    /// The presented pose and its blends (see [`Transition`]; the authoritative pose without `modern-visuals`).
+    /// The presented pose and its blends (see [`Transition`]).
     pub(super) transition: Transition,
     pub(super) room_gate: Option<u32>,
     pub(super) lamp: LampTransition,
@@ -523,7 +522,6 @@ impl<'s> Autonomous<'s> {
             state: state_line(&self.sim),
             real_us: 0,
             cut: true,
-            #[cfg(feature = "modern-visuals")]
             previous: None,
         })
     }

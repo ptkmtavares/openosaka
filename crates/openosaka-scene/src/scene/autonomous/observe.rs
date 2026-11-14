@@ -14,7 +14,6 @@ pub struct ClothShape {
     /// Its links: the two points and the rest length of each.
     pub links: Vec<(u32, u32, f32)>,
     /// How the modern dress behaves (the profile of the material; the original dress reads none of it).
-    #[cfg(feature = "modern-physics")]
     pub profile: openosaka_content::physics::ClothProfile,
 }
 
@@ -27,11 +26,9 @@ pub struct ClothView {
     /// its baseline).
     pub rigid: Vec<Vec3>,
     /// The six helper colliders of the dress as `(a, b, radius)`, a sphere with `a == b` (`None` before the first update).
-    #[cfg(feature = "modern-physics")]
     pub helpers: Option<[(Vec3, Vec3, f32); 6]>,
     /// The body capsules that held a pinned point of the garment at its first update (bit `i`: the `i`-th of the collider world);
     /// `None` before that, and while `secondary_physics` is off.
-    #[cfg(feature = "modern-physics")]
     pub pinned: Option<u32>,
 }
 
@@ -52,7 +49,6 @@ impl AutonomousScene<'_> {
                     geometry: geometry.name.clone(),
                     triangles: geometry.triangles(),
                     links: cloth.solver.links().map(link).collect(),
-                    #[cfg(feature = "modern-physics")]
                     profile: cloth.solver.profile(),
                 }
             })
@@ -81,9 +77,7 @@ impl AutonomousScene<'_> {
                 Ok(ClothView {
                     drawn: drawn && actor_drawn,
                     rigid: cloth.solver.carried_points(&cloth.palette_scratch),
-                    #[cfg(feature = "modern-physics")]
                     helpers: cloth.solver.helper_capsules(),
-                    #[cfg(feature = "modern-physics")]
                     pinned: cloth.solver.pinned(),
                 })
             })
@@ -92,14 +86,12 @@ impl AutonomousScene<'_> {
 
     /// A witness of the body for the tools that measure a garment against it (see [`BodyWitness`]): built from the pose and the
     /// queue as they are now, whether `secondary_physics` is on or off.
-    #[cfg(feature = "modern-physics")]
     pub fn body_witness(&self) -> Result<BodyWitness, SceneError> {
         BodyWitness::new(self.assets, &self.pose, &self.queue, self.osaka_asset)
     }
 
     /// Poses the capsules of `witness` and skins its body mesh as the pose of the last update has them: the presented pose, the one
     /// the renderer draws.
-    #[cfg(feature = "modern-physics")]
     pub fn observe_body(&mut self, witness: &mut BodyWitness) -> Result<(), SceneError> {
         witness.observe(&mut self.pose, self.epoch)
     }

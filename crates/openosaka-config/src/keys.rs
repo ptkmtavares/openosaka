@@ -9,8 +9,8 @@ use std::path::Path;
 use toml::Value;
 
 use crate::{
-    Backend, Fit, Fullscreen, MAX_FUNCTION_KEY, MAX_VOLUME, MODERN_KEYS, Mode, Pacing, RESOLUTION_BIG,
-    RESOLUTION_MEDIUM, RESOLUTION_SMALL, SPEED_SCALE, Settings, UiScale,
+    Backend, Fit, Fullscreen, MAX_FUNCTION_KEY, MAX_VOLUME, Mode, Pacing, RESOLUTION_BIG, RESOLUTION_MEDIUM,
+    RESOLUTION_SMALL, SPEED_SCALE, Settings, UiScale,
 };
 
 /// Highest `debug.journal_keep`.
@@ -50,8 +50,6 @@ pub struct Key {
     pub default: &'static str,
     /// What the key does.
     pub doc: &'static str,
-    /// The cargo feature a build needs for the key to have an effect; `None` = always.
-    pub feature: Option<&'static str>,
     kind: Kind,
     get: fn(&Settings) -> Option<Value>,
     set: fn(&mut Settings, &Value, &Path) -> Result<(), String>,
@@ -66,15 +64,10 @@ const fn entry(
     get: fn(&Settings) -> Option<Value>,
     set: fn(&mut Settings, &Value, &Path) -> Result<(), String>,
 ) -> Key {
-    Key { name, values, default, doc, feature: None, kind, get, set }
+    Key { name, values, default, doc, kind, get, set }
 }
 
 impl Key {
-    const fn feature(mut self, feature: &'static str) -> Self {
-        self.feature = Some(feature);
-        self
-    }
-
     /// The section of [`Key::name`].
     pub fn section(&self) -> &'static str {
         self.name.split_once('.').map_or(self.name, |(section, _)| section)
@@ -107,11 +100,7 @@ impl Key {
     /// Validates `value` and stores it into `settings`; relative paths resolve against `base`.
     pub fn apply(&self, settings: &mut Settings, value: &Value, base: &Path) -> Result<(), String> {
         self.check(value)?;
-        (self.set)(settings, value, base)?;
-        if MODERN_KEYS.contains(&self.name) {
-            settings.note_modern(self.name, as_bool(value)?);
-        }
-        Ok(())
+        (self.set)(settings, value, base)
     }
 
     /// Turns command-line text (`--set KEY=VALUE`, `config set KEY VALUE`) into a validated TOML value. Booleans
@@ -526,7 +515,12 @@ static KEYS: &[Key] = &[
         "integer > 0",
         "600",
         "Initial window height in physical pixels; display.width and display.height are set together or not at all.",
-        |s| s.size.map(|(_, height)| height).filter(|height| *height > 0).map(|height| Value::Integer(i64::from(height))),
+        |s| {
+            s.size
+                .map(|(_, height)| height)
+                .filter(|height| *height > 0)
+                .map(|height| Value::Integer(i64::from(height)))
+        },
         |s, value, _| {
             s.size = Some((s.size.map_or(0, |(width, _)| width), as_u32(value)?));
             Ok(())
@@ -623,45 +617,30 @@ static KEYS: &[Key] = &[
         "Sound on or off. Unset keeps the default: on in a window (the original's SoundMode 1), off in wallpaper mode.",
         |s| s.audio
     ),
-    uint_key!(
-        "audio.volume",
-        0,
-        MAX_VOLUME as u64,
-        "integer 0..=100",
-        "100",
-        "Master volume in percent.",
-        u8,
-        |s| s.volume
-    ),
+    uint_key!("audio.volume", 0, MAX_VOLUME as u64, "integer 0..=100", "100", "Master volume in percent.", u8, |s| s
+        .volume),
     // [modern]
     bool_key!(
         "modern.smooth_transitions",
         "true",
         "Presentation-only transition layer (quaternion inertialization, adaptive 100-450 ms blend, boundary extrapolation) over action and walk boundaries; false is the exact authoritative pose. The simulation is untouched.",
         |s| s.visual.smooth_transitions
-    )
-    .feature("modern-visuals"),
-    bool_key!(
-        "modern.smooth_lighting",
-        "true",
-        "Presentation-only transition of the room light.",
-        |s| s.visual.smooth_lighting
-    )
-    .feature("modern-visuals"),
+    ),
+    bool_key!("modern.smooth_lighting", "true", "Presentation-only transition of the room light.", |s| s
+        .visual
+        .smooth_lighting),
     bool_key!(
         "modern.secondary_physics",
         "true",
         "The modern hair and dress: one solver with weight, air drag and inertia over simplified body, floor, bed, kotatsu, desk and chair volumes that keep both above surfaces. Startup-only, presentation-only.",
         |s| s.visual.secondary_physics
-    )
-    .feature("modern-physics"),
+    ),
     bool_key!(
         "modern.interpolation",
         "true",
         "The window shows the in-between state of two consecutive game updates at the display rate, so slow motion and high speed stay smooth (modern pacing only; the wallpaper ignores it; costs one update interval of display latency).",
         |s| s.interpolation
-    )
-    .feature("modern-visuals"),
+    ),
     // [wallpaper]
     entry(
         "wallpaper.output",
@@ -796,9 +775,6 @@ pub fn default_settings_text() -> String {
         for line in wrap(key.doc, WRAP_COLUMNS - 2) {
             text.push_str(&format!("# {line}\n"));
         }
-        if let Some(feature) = key.feature {
-            text.push_str(&format!("# Needs the `{feature}` feature of the build.\n"));
-        }
         text.push_str(&format!("# Values: {}\n", key.values));
         text.push_str(&commented_default(key));
         text.push('\n');
@@ -854,8 +830,6 @@ mod tests {
             sections(),
             ["paths", "game", "display", "window", "audio", "modern", "wallpaper", "controls", "debug"]
         );
-        assert_eq!(MODERN_KEYS.len(), keys().iter().filter(|key| key.feature.is_some()).count());
-        assert!(MODERN_KEYS.iter().all(|name| key(name).is_some_and(|key| key.feature.is_some())));
     }
 
     /// Every default is a valid value of its key, every enum value round-trips through the field, and the human
@@ -905,7 +879,6 @@ mod tests {
             topmost: Some(false),
             audio: Some(true),
             persistence: Some(true),
-            modern_on: MODERN_KEYS.to_vec(),
             ..Settings::default()
         };
         assert_eq!(explicit, expected);

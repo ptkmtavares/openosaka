@@ -105,7 +105,6 @@ pub(crate) fn transitions(settings_args: &SettingsArgs, args: TransitionsArgs) -
 }
 
 /// `debug audit dress`.
-#[cfg(feature = "modern-physics")]
 pub(crate) fn dress(settings_args: &SettingsArgs, args: crate::cli::DressArgs) -> Result<(), Box<dyn Error>> {
     use openosaka_runtime::audit::{DressAuditOptions, dress_audit};
 

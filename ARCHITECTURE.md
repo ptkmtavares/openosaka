@@ -80,7 +80,7 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 | `openosaka-core` | `math` (bit-exact SDK matrix math), `curve` (cached HGA curve sampling), `save` (keyed item states and the persisted progression view), `VertexLayout`, `OSAKA_ROOT_SCALE` | any other `osaka-*` |
 | `openosaka-formats` | checked parsers of original formats: HGM, HGA, TGA, packs, saves, PE resources | `osaka-*` other than `openosaka-core`; platform, GPU, audio |
 | `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer | original formats, importer; platform, GPU, audio |
-| `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing`, `MODERN_KEYS` | any other `osaka-*` |
+| `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing` | any other `osaka-*` |
 | `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`) | formats, import, render, runtime, audio, config; platform |
 | `openosaka-scene` | asset ownership, camera, pose, secondary physics, `PreparedScene`, `BlendPlan` | formats, import, sim, render, runtime, audio, config; GPU, windowing |
 | `openosaka-audio` | PCM playback of content sound members (`Audio`, rodio/cpal); `load_content_members` reads the cues from the store. The ending track (24 MiB of PCM) is not among them: the runtime starts `Audio::load_music` at the `LoadMusic` event, which decodes it on its own thread, `play_music` takes the result (joining only a decode still running) and `unload_music` frees it | formats, import, sim, scene, render, runtime |
@@ -100,12 +100,6 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | Crate | Feature | Gates | When left out |
 |---|---|---|---|
 | `openosaka-runtime` | `audio` | `openosaka-audio` (rodio/cpal), `Autonomous.audio`, `AudioSetup` | sound stays off; the menu Sound control reports the missing feature; sim audio events are drained and dropped |
-| `openosaka-runtime` | `modern-physics` | forwards `openosaka-scene/modern-physics`; the `set_secondary_physics` call | hair and cloth run the original secondary motion alone |
-| `openosaka-runtime` | `modern-visuals` | forwards `openosaka-scene/modern-visuals`; `world/transition.rs` (the transition policy: `Transition`, over the inertialized nodes of `world/visual.rs`), `world/lighting.rs` (lamp transition), `PreviousFrame`/`Frame.previous`, `publish_span`, `MAX_BLEND_TICKS` | `world/identity.rs` is compiled in their place (the same interface, `world/presentation.rs`, which `Autonomous::pass` speaks to in every build): the authoritative pose and lighting are presented; no previous frame is kept |
-| `openosaka-runtime` | `modern` | `modern-physics` + `modern-visuals` | both off |
-| `openosaka-scene` | `modern-physics` | `secondary_solver.rs` (`Solver`: the shared hair and dress solver, position-based Verlet with Gauss-Seidel links, drag and a pull toward a rest position), `scene/colliders.rs` (`ColliderWorld`: fitted body capsules, the room boxes, the body skin and the epoch refresh, `SecondaryStats`, `Penetration`), `scene/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin lists, found from the world and projected against it), `scene/colliders/witness.rs` (`BodyWitness`: a collider world of its own kept for observers, with `secondary_physics` on or off), `scene/body_skin.rs` (`BodySkin`: the skinned body mesh the dress is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/modern_cloth.rs` (the modern dress: `DynamicCloth::update_modern`, its `ModernCloth` state; the shared skeleton is `DynamicCloth::update_with`), `AutonomousScene::{set_secondary_physics, secondary_stats, hair_guides_head_local, hair_roots_head_local, body_skin, hair_penetration, cloth_penetrations, body_witness, observe_body}` | no modern hair or dress and no collider world (the `secondary.rs` base solvers and `secondary/source_cloth.rs`, the original dress, stay; with nothing smoothed, bit for bit) |
-| `openosaka-scene` | `modern-visuals` | `blend.rs`, `scene/blend_plan.rs` (`BlendPlan`), `PreparedCloth::blend_into` | nothing blends two presented states |
-| `openosaka-scene` | `modern` | `modern-physics` + `modern-visuals` | both off |
 | `openosaka-scene` | `reference` | `scene/reference/` (replay of the original source fixtures) | no reference-capture tool |
 | `openosaka-import` | `mods` | `modpack`, `zip`, `png` | no `mod add|build|list` |
 | `openosaka-app` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
@@ -117,19 +111,31 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, `openosaka-runtime/audit`, the `debug` subcommands (`debug mcp` in `src/mcp/`) | no `debug` subcommands; `frame_capture` also needs `window` and returns an error naming the feature without it |
 | `openosaka-app` | `report` | `zip`, `png`, `serde`, `serde_json`; the `report` subcommand and the crash report | no `report` subcommand |
 | `openosaka-runtime` | `audit` | the transition and dress audits as library entry points (`debug audit`) | no audits in the library |
-| `openosaka-app` | `modern-physics`, `modern-visuals`, `modern` | forward the `openosaka-runtime` features; `modern-visuals` also gates the window's frame interpolation (`present.rs`, `window.rs`) | as in `openosaka-runtime`; no interpolation |
-| `openosaka-wallpaper` | `audio`, `modern-physics`, `modern-visuals`, `modern` | forward the `openosaka-runtime` features | as in `openosaka-runtime` |
+| `openosaka-wallpaper` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
 
 A request for a module that the build left out prints
 `warning: <request> is unavailable: this build has no `<feature>` feature` on stderr (`compiled_out` in
 `crates/openosaka-app/src/main.rs`; `openosaka-runtime` words its own `audio=on` warning). The run continues without the module
 where it can (`audio=on`, `mode=wallpaper`). `import`, `mod`, `report`, the `debug` subcommands, the reference tool and a window run exit non-zero,
-because there is nothing else to run. The settings keys `smooth_transitions`, `smooth_lighting`, `secondary_physics` and
-`interpolation` (`openosaka_config::MODERN_KEYS`) are honored only with `modern-visuals` or
-`modern-physics`. Set to `on` without the feature, they are listed by `Settings::modern_on`, and
-`openosaka_runtime::warn_compiled_out` prints a warning that the key stays off. The app calls it after loading the
-settings. Unset keys stay silent. `autobuy`, `simulation_speed` and `pacing_mode` are runtime
-configuration, not features.
+because there is nothing else to run. `autobuy`, `simulation_speed` and `pacing_mode` are runtime configuration, not features.
+
+The modern presentation and physics are always compiled; the settings keys `smooth_transitions`, `smooth_lighting`,
+`secondary_physics` and `interpolation` choose between them and the original behavior at run time (`false` is the original;
+`VisualOptions::original()` turns all of them off). In `openosaka-runtime`: `world/transition.rs` (the transition policy:
+`Transition`, over the inertialized nodes of `world/visual.rs`), `world/lighting.rs` (lamp transition),
+`world/presentation.rs` (the one interface `Autonomous::pass` speaks to), `PreviousFrame`/`Frame.previous`, `publish_span`,
+`MAX_BLEND_TICKS` and the `set_secondary_physics` call. In `openosaka-scene`: `secondary_solver.rs` (`Solver`: the shared hair
+and dress solver, position-based Verlet with Gauss-Seidel links, drag and a pull toward a rest position),
+`scene/colliders.rs` (`ColliderWorld`: fitted body capsules, the room boxes, the body skin and the epoch refresh,
+`SecondaryStats`, `Penetration`), `scene/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin
+lists, found from the world and projected against it), `scene/colliders/witness.rs` (`BodyWitness`: a collider world of its
+own kept for observers, with `secondary_physics` on or off), `scene/body_skin.rs` (`BodySkin`: the skinned body mesh the dress
+is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/modern_cloth.rs` (the modern dress:
+`DynamicCloth::update_modern`, its `ModernCloth` state; the shared skeleton is `DynamicCloth::update_with`),
+`AutonomousScene::{set_secondary_physics, secondary_stats, hair_guides_head_local, hair_roots_head_local, body_skin,
+hair_penetration, cloth_penetrations, body_witness, observe_body}`, and `blend.rs`, `scene/blend_plan.rs` (`BlendPlan`),
+`PreparedCloth::blend_into`. With the keys off the `secondary.rs` base solvers and `secondary/source_cloth.rs` (the original
+hair and dress) run alone, and the presented pose and lighting are the authoritative ones, bit for bit.
 
 ## Mods and content layers
 
@@ -188,7 +194,7 @@ session, and ends the world when the closure returns. Its methods:
 - `state()`: the world as it is now.
 - `drain_events()`: takes the events recorded since the last call.
 - `physics()`: the presentation physics summary (`world/physics.rs`): per-garment reach, pinned and loose points, the presented body's distance from the authoritative one, and the collider world's `SecondaryStats`. `WorldState::reach` derives from the same pieces.
-- `frame()`: the presented scene of the current state. With `modern-visuals` it chains `Frame::previous` (the frame handed out before, if it was 1 to `MAX_BLEND_TICKS` updates earlier), so `BlendPlan` and the cloth blend run headless when it is called once per tick.
+- `frame()`: the presented scene of the current state. It chains `Frame::previous` (the frame handed out before, if it was 1 to `MAX_BLEND_TICKS` updates earlier), so `BlendPlan` and the cloth blend run headless when it is called once per tick.
 
 A session has no pass thread. Passes run inside `step`, so the caller controls time.
 
@@ -297,9 +303,8 @@ determinism, clock, debug setters, shop purchase, ending start). The `Session` w
 models and 232 textures with source-specific node, geometry and texture names, so everything that needs a `Session`
 (command validation, MCP tools) is tier 2.
 
-Compiled-out requests are tier 1 and run only in the builds that leave the feature out: `openosaka-runtime/src/lib.rs`
-(`modern-physics`, `modern-visuals` keys) and `world/build.rs` (`audio=on`) as `--lib` unit tests, and
-`crates/openosaka-app/tests/compiled_out.rs` (`import`, `mods`, `debug`, `report`, `reference`, `window`, `wallpaper`) as one test
-per feature. CI's `features` job runs them with `cargo test -p openosaka-runtime --no-default-features --lib` and
-`cargo test -p openosaka-app --no-default-features --test compiled_out`; the default `cargo test --workspace` asserts the
-opposite (nothing reported) for the runtime keys.
+Compiled-out requests are tier 1 and run only in the builds that leave the feature out: `world/build.rs` (`audio=on`) as a
+`--lib` unit test, and `crates/openosaka-app/tests/compiled_out.rs` (`import`, `mods`, `debug`, `report`, `reference`,
+`window`, `wallpaper`) as one test per feature. CI's `features` job runs them with
+`cargo test -p openosaka-runtime --no-default-features --lib` and
+`cargo test -p openosaka-app --no-default-features --test compiled_out`.

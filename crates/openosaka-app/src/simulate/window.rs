@@ -8,13 +8,11 @@ use std::{
 
 use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Settings};
 use openosaka_render::{GpuContext, Presenter, TextureSampling};
-#[cfg(feature = "modern-visuals")]
 use openosaka_runtime::MAX_BLEND_TICKS;
 use openosaka_runtime::{
     Autonomous, CameraPointer, ClipMask, FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, modern_passes,
     report, snapshot,
 };
-#[cfg(feature = "modern-visuals")]
 use openosaka_scene::scene::{BlendPlan, PreparedScene};
 use openosaka_scene::scene::{MenuScene, SceneAssets};
 use winit::{
@@ -46,7 +44,6 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
     let startup = splash.is_some();
     let shared = Shared::new(startup);
     shared.set_speed_milli(options.settings.speed_milli);
-    #[cfg(feature = "modern-visuals")]
     if options.settings.interpolation && options.pacing == Pacing::Modern && options.capture.is_none() {
         // The pass thread publishes a real state at least this often, so every blend spans few updates.
         shared.set_publish_span(MAX_BLEND_TICKS as u32);
@@ -110,17 +107,12 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
             paused: startup,
             shared,
             frame: None,
-            #[cfg(feature = "modern-visuals")]
             interpolate: options.settings.interpolation
                 && options.pacing == Pacing::Modern
                 && options.capture.is_none(),
-            #[cfg(feature = "modern-visuals")]
             from: None,
-            #[cfg(feature = "modern-visuals")]
             span_us: 0,
-            #[cfg(feature = "modern-visuals")]
             plan: None,
-            #[cfg(feature = "modern-visuals")]
             blended: None,
             start,
             failure: None,
@@ -205,21 +197,16 @@ pub(super) struct App<'w, 's> {
     /// The frame drawn last; redrawn until a newer frame is published.
     pub(super) frame: Option<Frame<'s>>,
     /// Modern window pacing with `interpolation=on` and no capture: draw in-between states of two game updates.
-    #[cfg(feature = "modern-visuals")]
     pub(super) interpolate: bool,
     /// The real state just before `frame` (at most [`MAX_BLEND_TICKS`] updates earlier): where the move to `frame`
     /// starts, held on screen instead when the two cannot blend. `None` when there is nothing close enough to start
     /// from (a jump, or a wider gap would deform).
-    #[cfg(feature = "modern-visuals")]
     pub(super) from: Option<PreparedScene<'s, 's>>,
     /// Microseconds between the publication of `from` and of `frame`: the length of the move.
-    #[cfg(feature = "modern-visuals")]
     pub(super) span_us: u64,
     /// The `t`-independent blend work for `from` -> `frame`; `None` with a `from` that is held.
-    #[cfg(feature = "modern-visuals")]
     pub(super) plan: Option<BlendPlan>,
     /// Reused storage for the blended scene drawn at each present.
-    #[cfg(feature = "modern-visuals")]
     pub(super) blended: Option<PreparedScene<'s, 's>>,
     pub(super) start: Instant,
     pub(super) failure: Option<String>,
@@ -382,10 +369,7 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
             }
             Wake::CommandApplied { id, error } => {
                 // A resolution change re-lays out the frames: nothing of the old canvas may be blended in.
-                #[cfg(feature = "modern-visuals")]
-                {
-                    self.from = None;
-                }
+                self.from = None;
                 if let Some(to) = self.shared.take_reprojection()
                     && let Some(frame) = self.frame.as_mut()
                 {

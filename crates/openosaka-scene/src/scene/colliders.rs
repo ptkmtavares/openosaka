@@ -1,4 +1,4 @@
-//! The analytic collider world of the modern secondary motion (feature `modern-physics`, setting `secondary_physics`).
+//! The analytic collider world of the modern secondary motion (setting `secondary_physics`).
 //!
 //! The hair and the dress meet a small set of closed shapes instead of the drawn triangles:
 //!

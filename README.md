@@ -160,7 +160,6 @@ Every optional module is a Cargo feature. The `openosaka-app` default enables al
 | Feature (crate) | Enables |
 |---|---|
 | `audio` (`openosaka-app`, `openosaka-runtime`, `openosaka-wallpaper`) | sound; without it `audio=on` is reported and sound stays off |
-| `modern` (`openosaka-runtime`, `openosaka-wallpaper`, `openosaka-scene`) | `modern-physics` and `modern-visuals`: hair and cloth contacts, frame interpolation, smooth transitions |
 | `window` (`openosaka-app`) | the game window; without it only `play --headless`, `import` and `mod` remain |
 | `import` (`openosaka-app`) | the `import` subcommand |
 | `mods` (`openosaka-app`, needs `import`) | the `mod` subcommand |
@@ -168,6 +167,9 @@ Every optional module is a Cargo feature. The `openosaka-app` default enables al
 | `wallpaper` (`openosaka-app`) | `mode=wallpaper`, which launches `openosaka-wallpaper` |
 | `debug` (`openosaka-app`, includes `report`) | the `debug` subcommands: the MCP debug server (`openosaka debug mcp`), `debug replay` of a recorded session or report zip; its `frame_capture` tool also needs `window` |
 | `report` (`openosaka-app`) | the `report` subcommand and the crash report |
+
+The modern presentation and physics (smooth transitions, smooth lighting, frame interpolation, hair and dress contacts) are
+always built; the `modern.*` settings turn each of them off.
 
 A headless build without a window, sound or mods, for example on a server:
 

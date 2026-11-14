@@ -81,12 +81,8 @@ fn run_passes<'s>(
             break;
         }
         let batch = (speed.floor() as u64).max(1);
-        // A pass covers at most `publish_span` updates when a presenter interpolates (`0` = a whole batch, also
-        // without the `modern-visuals` feature).
-        #[cfg(feature = "modern-visuals")]
+        // A pass covers at most `publish_span` updates when a presenter interpolates (`0` = a whole batch).
         let limit = u64::from(shared.publish_span.load(Ordering::Relaxed));
-        #[cfg(not(feature = "modern-visuals"))]
-        let limit = 0_u64;
         let span = if limit == 0 { batch } else { batch.min(limit) };
         let mut due = ((now / TICK_US) as u64).saturating_sub(ticks);
         if due < span {
@@ -195,7 +191,6 @@ pub fn snapshot<'s>(world: &mut Autonomous<'s>) -> Result<Frame<'s>, String> {
         state: world.presentation_state.take().unwrap_or_default(),
         real_us: 0,
         cut: std::mem::take(&mut world.cut),
-        #[cfg(feature = "modern-visuals")]
         previous: None,
     })
 }

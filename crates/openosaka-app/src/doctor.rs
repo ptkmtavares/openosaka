@@ -8,7 +8,7 @@ use std::{
     process,
 };
 
-use openosaka_config::{Mode, PersistenceCli, Settings, cli::SettingsArgs, default_state_dir, keys};
+use openosaka_config::{Mode, PersistenceCli, Settings, cli::SettingsArgs, default_state_dir};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
     journal::content_fingerprint,
@@ -94,7 +94,7 @@ impl Report {
     pub(crate) fn collect(args: &SettingsArgs, gpu: bool) -> Self {
         let loaded = args.load_existing();
         let settings = loaded.as_ref().ok();
-        let mut checks = vec![build_check(settings), settings_check(args, &loaded)];
+        let mut checks = vec![build_check(), settings_check(args, &loaded)];
         if let Some(settings) = settings {
             let content = settings.content_dir();
             checks.push(content_check(&content));
@@ -165,32 +165,19 @@ pub(crate) fn run(args: &SettingsArgs, doctor: DoctorArgs) -> Result<(), AppErro
     }
 }
 
-fn build_check(settings: Option<&Settings>) -> Check {
+fn build_check() -> Check {
     let info = crate::build_info();
     let modified = if info.dirty == Some(true) { ", modified" } else { "" };
-    let detail = format!(
-        "openosaka {} (commit {}{modified}, {}, {}); features: {}",
-        info.version,
-        info.commit,
-        info.profile,
-        info.target,
-        info.features.join(" ")
-    );
-    // Modern keys the settings turned on that this build cannot honour.
-    let missing: Vec<&str> = settings
-        .into_iter()
-        .flat_map(|settings| settings.modern_on.iter().copied())
-        .filter(|name| {
-            keys::key(name)
-                .and_then(|key| key.feature)
-                .is_some_and(|feature| !info.features.iter().any(|built| built == feature))
-        })
-        .collect();
-    if missing.is_empty() {
-        return Check::ok("build", detail);
-    }
-    Check::new("build", Status::Warn, format!("{detail}; turned on but compiled out: {}", missing.join(", "))).with_fix(
-        "use a build that has the matching modern-* feature, or turn the setting off with `openosaka config set KEY off`",
+    Check::ok(
+        "build",
+        format!(
+            "openosaka {} (commit {}{modified}, {}, {}); features: {}",
+            info.version,
+            info.commit,
+            info.profile,
+            info.target,
+            info.features.join(" ")
+        ),
     )
 }
 

@@ -114,8 +114,7 @@ impl WallpaperCli {
             .filter(|_| self.settings.config.is_none())
             .and_then(|path| old_format_warning(&path));
         let settings = self.settings.load()?;
-        let mut warnings: Vec<String> = old_format.into_iter().collect();
-        warnings.extend(openosaka_runtime::warn_compiled_out(&settings));
+        let warnings: Vec<String> = old_format.into_iter().collect();
         let persistence = settings
             .persistence(self.persistence.into_cli(), false, |key| std::env::var_os(key), cfg!(windows))
             .map_err(invalid)?;

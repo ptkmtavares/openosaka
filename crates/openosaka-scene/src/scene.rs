@@ -1,4 +1,3 @@
-#[cfg(feature = "modern-visuals")]
 use crate::blend;
 #[cfg(feature = "reference")]
 use crate::pose::{CachedTarget, FACE_SELECTOR_COMPONENT, TEXTURE_TARGET_TYPE};
@@ -26,26 +25,19 @@ use std::{
     ops::Range,
     sync::atomic::{AtomicU64, Ordering},
 };
-#[cfg(feature = "modern-physics")]
 mod body_skin;
-#[cfg(feature = "modern-physics")]
 pub(crate) mod colliders;
 mod ending_overlay;
 mod menu_overlay;
-#[cfg(feature = "modern-physics")]
 mod modern_hair;
 #[cfg(test)]
-#[cfg(feature = "modern-physics")]
 mod no_names;
 #[cfg(test)]
 #[cfg(feature = "reference")]
 mod setup_derivation;
 mod tv_overlay;
-#[cfg(feature = "modern-physics")]
 pub use body_skin::BodyMesh;
-#[cfg(feature = "modern-physics")]
 use colliders::ColliderWorld;
-#[cfg(feature = "modern-physics")]
 pub use colliders::{BodyWitness, CapsuleView, GarmentCost, Penetration, SecondaryStats};
 use ending_overlay::EndingScene;
 pub use ending_overlay::{ENDING_MODELS, EndingOverlay, SmokePuff};
@@ -53,7 +45,6 @@ pub use menu_overlay::{
     MENU_MODELS, MenuDialog, MenuScene, MenuSetting, MenuTarget, MenuView, menu_hit, menu_targets,
     source_scale as menu_source_scale,
 };
-#[cfg(feature = "modern-physics")]
 use modern_hair::{ModernHair, derive_strand_radii};
 use tv_overlay::ShopScene;
 pub use tv_overlay::{
@@ -63,7 +54,6 @@ pub use tv_overlay::{
 
 mod assets;
 mod autonomous;
-#[cfg(feature = "modern-visuals")]
 mod blend_plan;
 mod prepared;
 mod queue;
@@ -78,7 +68,6 @@ pub use assets::{
     SceneAssets, TextureResource,
 };
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
-#[cfg(feature = "modern-visuals")]
 pub use blend_plan::BlendPlan;
 use prepared::*;
 pub use prepared::{

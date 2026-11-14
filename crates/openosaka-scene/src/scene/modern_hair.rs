@@ -1,4 +1,4 @@
-//! The modern hair (feature `modern-physics`, setting `secondary_physics`): the nine free guides of the hair on the
+//! The modern hair (setting `secondary_physics`): the nine free guides of the hair on the
 //! shared solver ([`Solver`]) and the collider world.
 //!
 //! Seven guides are roots the head carries; the nine free guides hang from them. The original solver resets the roots

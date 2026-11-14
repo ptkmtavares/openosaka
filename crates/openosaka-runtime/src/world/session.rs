@@ -69,7 +69,6 @@ use openosaka_scene::scene::SceneAssets;
 
 use crate::journal::PointerInput;
 
-#[cfg(feature = "modern-visuals")]
 use super::shared::{MAX_BLEND_TICKS, PreviousFrame};
 use super::{
     HEADING,
@@ -83,7 +82,6 @@ use super::{
 };
 
 pub use super::physics::{BodyDeviation, ClothPiece, HairView, Physics};
-#[cfg(feature = "modern-physics")]
 pub use openosaka_scene::scene::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
 
 /// Largest [`Command::SetSpeed`]: engine updates per tick. A tick runs them one pass each, so this bounds the work
@@ -186,11 +184,11 @@ pub enum Timing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Setting {
-    /// Quaternion transition layer over action boundaries (`modern-visuals`).
+    /// Quaternion transition layer over action boundaries.
     SmoothTransitions(bool),
-    /// Room-light transition (`modern-visuals`).
+    /// Room-light transition.
     SmoothLighting(bool),
-    /// The modern hair and dress (`modern-physics`): one solver with weight, air drag and inertia over the analytic
+    /// The modern hair and dress: one solver with weight, air drag and inertia over the analytic
     /// body and room volumes; switching it rebuilds the collider world and restarts the hair.
     SecondaryPhysics(bool),
 }
@@ -324,13 +322,6 @@ pub enum CommandError {
         /// The accepted range, as text.
         allowed: &'static str,
     },
-    /// The option needs a Cargo feature this build left out.
-    FeatureUnavailable {
-        /// The option's settings key (`smooth_transitions`, ...).
-        setting: &'static str,
-        /// The Cargo feature that provides it.
-        feature: &'static str,
-    },
     /// The scene refused the change.
     Scene(String),
 }
@@ -350,9 +341,6 @@ impl fmt::Display for CommandError {
             }
             Self::UnknownItem { key, valid } => write!(f, "unknown item {key:?}; valid items: {}", valid.join(", ")),
             Self::OutOfRange { what, value, allowed } => write!(f, "{what} {value} is outside {allowed}"),
-            Self::FeatureUnavailable { setting, feature } => {
-                write!(f, "{setting} is unavailable: this build has no `{feature}` feature")
-            }
             Self::Scene(error) => write!(f, "scene: {error}"),
         }
     }
@@ -543,11 +531,11 @@ pub struct Reach {
 /// The settings a session can change at run time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// Quaternion transition layer over action boundaries (`modern-visuals`).
+    /// Quaternion transition layer over action boundaries.
     pub smooth_transitions: bool,
-    /// Room-light transition (`modern-visuals`).
+    /// Room-light transition.
     pub smooth_lighting: bool,
-    /// The modern hair and dress (`modern-physics`).
+    /// The modern hair and dress.
     pub secondary_physics: bool,
     /// Menu `HirahiraMode`.
     pub hirahira: bool,
@@ -681,7 +669,6 @@ pub struct Session<'s> {
     carry: f32,
     paused: bool,
     /// The frame [`Self::frame`] handed out last: the next one blends from it (`Frame::previous`).
-    #[cfg(feature = "modern-visuals")]
     shown: Option<PreviousFrame<'s>>,
 }
 
@@ -734,7 +721,6 @@ impl<'s> Session<'s> {
                 speed: 1.0,
                 carry: 0.0,
                 paused: false,
-                #[cfg(feature = "modern-visuals")]
                 shown: None,
             };
             let value = run(&mut session)?;
@@ -902,15 +888,12 @@ impl<'s> Session<'s> {
     fn set_option(&mut self, setting: Setting) -> Result<(), CommandError> {
         match setting {
             Setting::SmoothTransitions(on) => {
-                require(cfg!(feature = "modern-visuals"), "smooth_transitions", "modern-visuals")?;
                 self.world.visual.smooth_transitions = on;
             }
             Setting::SmoothLighting(on) => {
-                require(cfg!(feature = "modern-visuals"), "smooth_lighting", "modern-visuals")?;
                 self.world.visual.smooth_lighting = on;
             }
             Setting::SecondaryPhysics(on) => {
-                require(cfg!(feature = "modern-physics"), "secondary_physics", "modern-physics")?;
                 self.world.visual.secondary_physics = on;
                 self.rebuild_secondary()?;
             }
@@ -918,18 +901,12 @@ impl<'s> Session<'s> {
         Ok(())
     }
 
-    #[cfg(feature = "modern-physics")]
     fn rebuild_secondary(&mut self) -> Result<(), CommandError> {
         let on = self.world.visual.secondary_physics;
         let lines =
             self.world.scene.set_secondary_physics(on).map_err(|error| CommandError::Scene(error.to_string()))?;
         super::build::report_skipped(&lines, true, &mut std::io::stderr());
         self.world.skipped = lines;
-        Ok(())
-    }
-
-    #[cfg(not(feature = "modern-physics"))]
-    fn rebuild_secondary(&mut self) -> Result<(), CommandError> {
         Ok(())
     }
 
@@ -961,11 +938,10 @@ impl<'s> Session<'s> {
     /// The presented scene of the current state, without advancing anything: what the window would draw now. The
     /// presentation is built here, never during [`Self::step`]. Drawing it needs a renderer (`openosaka-render`).
     ///
-    /// With `modern-visuals` the frame carries the one handed out before it as `previous` while that was 1 to
+    /// The frame carries the one handed out before it as `previous` while that was 1 to
     /// [`MAX_BLEND_TICKS`] updates earlier, as the window's mailbox does: a presenter's interpolation can be driven
     /// headless by calling this once per tick.
     pub fn frame(&mut self) -> Result<Frame<'s>, SessionError> {
-        #[cfg_attr(not(feature = "modern-visuals"), expect(unused_mut, reason = "only `previous` is assigned"))]
         let mut frame = if self.world.sim.updates() == 0 {
             self.world.initial_frame().map_err(failed)?
         } else {
@@ -973,7 +949,6 @@ impl<'s> Session<'s> {
             self.world.presentation_updates = self.world.sim.updates();
             snapshot(&mut self.world).map_err(failed)?
         };
-        #[cfg(feature = "modern-visuals")]
         {
             let updates = frame.updates;
             frame.previous = self
@@ -994,7 +969,6 @@ impl<'s> Session<'s> {
 
     /// The skinned vertices of the actor's body as `(position, normal)` as of the last update: the surface a garment must not
     /// be inside of. A witness for tests and the debug server; the simulation is not touched.
-    #[cfg(feature = "modern-physics")]
     pub fn body_skin(&mut self) -> BodyMesh {
         self.world.scene.body_skin().unwrap_or_default()
     }
@@ -1145,8 +1119,4 @@ fn finite(what: &'static str, value: f32) -> Result<(), CommandError> {
 
 fn ranged(what: &'static str, value: f32, max: f32, allowed: &'static str) -> Result<(), CommandError> {
     if value > 0.0 && value <= max { Ok(()) } else { Err(CommandError::OutOfRange { what, value, allowed }) }
-}
-
-fn require(compiled: bool, setting: &'static str, feature: &'static str) -> Result<(), CommandError> {
-    if compiled { Ok(()) } else { Err(CommandError::FeatureUnavailable { setting, feature }) }
 }

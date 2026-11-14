@@ -1,5 +1,4 @@
-//! The modern secondary-motion solver, shared by the hair and the dress (feature `modern-physics`, setting
-//! `secondary_physics`).
+//! The modern secondary-motion solver, shared by the hair and the dress (setting `secondary_physics`).
 //!
 //! The original solvers have no momentum and no air: the hair damps every guide to 40% of its speed per substep and the
 //! dress forgets its speed at every stage, so both just follow the body with a delay. This solver is the same

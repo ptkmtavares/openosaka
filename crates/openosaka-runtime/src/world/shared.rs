@@ -32,12 +32,10 @@ pub struct Frame<'s> {
     pub cut: bool,
     /// The frame published just before this one that the presenter never took (the mailbox keeps the newest two):
     /// with `publish_span` set, the real state at most [`MAX_BLEND_TICKS`] ticks earlier, to blend from.
-    #[cfg(feature = "modern-visuals")]
     pub previous: Option<Box<PreviousFrame<'s>>>,
 }
 
 /// What the presenter blends from: a published scene and when/at which update it was published.
-#[cfg(feature = "modern-visuals")]
 pub struct PreviousFrame<'s> {
     /// Draw data of the earlier frame.
     pub scene: PreparedScene<'s, 's>,
@@ -50,7 +48,6 @@ pub struct PreviousFrame<'s> {
 /// Largest span, in game updates, a presented blend may cover. Two skin palettes mixed independently miss the
 /// arc their bones follow by about the square of the turn between them, so a wider gap deforms the body: a pass
 /// publishes at least this often and the presenter never blends across more.
-#[cfg(feature = "modern-visuals")]
 pub const MAX_BLEND_TICKS: u64 = 2;
 
 /// Verified menu actions applied by the world owner (`menu` setters `0045a500..0045a750`, helper `457fa0`).
@@ -113,7 +110,6 @@ pub struct Shared<'s> {
     /// Game speed multiplier in thousandths (modern pacing only); `1000` = original rate.
     speed_milli: AtomicU32,
     /// Most updates one published frame may cover (`0` = unlimited): see [`Shared::set_publish_span`].
-    #[cfg(feature = "modern-visuals")]
     pub(super) publish_span: AtomicU32,
     /// The frontend ended with an error: the pass thread skips the shutdown save.
     pub(super) fatal: AtomicBool,
@@ -149,7 +145,6 @@ impl<'s> Shared<'s> {
             presented: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             speed_milli: AtomicU32::new(ORIGINAL_SPEED_MILLI),
-            #[cfg(feature = "modern-visuals")]
             publish_span: AtomicU32::new(0),
             fatal: AtomicBool::new(false),
             present_due_us: AtomicU64::new(0),
@@ -296,14 +291,12 @@ impl<'s> Shared<'s> {
 
     /// Makes the pass thread publish a frame at least every `ticks` updates (`0` = once per pass, however long),
     /// so an interpolating presenter always has two real states that close together to blend between.
-    #[cfg(feature = "modern-visuals")]
     pub fn set_publish_span(&self, ticks: u32) {
         self.publish_span.store(ticks, Ordering::Relaxed);
     }
 
     /// Stores `frame`; a frame still waiting in the mailbox becomes its `previous`. `frame.cut` already describes
     /// exactly that pair.
-    #[cfg(feature = "modern-visuals")]
     pub fn publish(&self, mut frame: Frame<'s>) {
         let mut slot = lock(&self.slot, "frame mailbox");
         let dropped = slot.take().and_then(|mut old| {
@@ -312,15 +305,6 @@ impl<'s> Shared<'s> {
             old.previous.take()
         });
         *slot = Some(frame);
-        drop(slot);
-        drop(dropped);
-    }
-
-    /// Stores `frame`, replacing a frame still waiting in the mailbox.
-    #[cfg(not(feature = "modern-visuals"))]
-    pub fn publish(&self, frame: Frame<'s>) {
-        let mut slot = lock(&self.slot, "frame mailbox");
-        let dropped = slot.replace(frame);
         drop(slot);
         drop(dropped);
     }

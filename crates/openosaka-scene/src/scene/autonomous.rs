@@ -78,13 +78,11 @@ pub struct AutonomousScene<'source> {
     palette_scratch: Vec<Mat4>,
     /// Collider world and the modern hair of `secondary_physics`; `None` = off (the Original secondary motion,
     /// bit-identical).
-    #[cfg(feature = "modern-physics")]
     secondary: Option<(ColliderWorld, ModernHair)>,
     hair_override_at_consume: [bool; 7],
     /// Head world of the last `update`, for the read-only head-local guide view.
     hair_head_world: Mat4,
     /// Every hair guide at construction, in the frame of the head: the rest pose of the modern hair.
-    #[cfg(feature = "modern-physics")]
     hair_rest_in_head: [Vec3; 16],
     /// Parent-chain memo of one `update`'s head/hair-anchor forward kinematics.
     fk_memo: Vec<(usize, Mat4)>,
@@ -230,7 +228,6 @@ impl<'source> AutonomousScene<'source> {
             .ok_or_else(|| SceneError("OSAKA/head: source hair head transform is missing".into()))?;
         // Where the head carries every guide: its construction position in the frame of the head (the actor is placed in
         // the room afterwards, so the first positions of a running hair are not in this frame).
-        #[cfg(feature = "modern-physics")]
         let hair_rest_in_head = {
             let inverse = math::inverse(&pose.fresh_actor_fk(head)?)?;
             // The back hair hangs by its weight: each back guide straight down from its root, a rod's length away (the
@@ -366,11 +363,9 @@ impl<'source> AutonomousScene<'source> {
             palette_scratch,
             shop,
             ending,
-            #[cfg(feature = "modern-physics")]
             secondary: None,
             hair_override_at_consume: [false; 7],
             hair_head_world: math::identity(),
-            #[cfg(feature = "modern-physics")]
             hair_rest_in_head,
             fk_memo: Vec::new(),
         })
@@ -383,7 +378,6 @@ impl<'source> AutonomousScene<'source> {
     /// descriptor names and the model lacks is skipped; the returned lines (`warning: <layer>/<model>: collider <what>
     /// skipped: <reason>`, one per skipped collider, empty when off) are for the caller to print once per world it keeps, on
     /// stderr (stdout belongs to the MCP server).
-    #[cfg(feature = "modern-physics")]
     pub fn set_secondary_physics(&mut self, on: bool) -> Result<Vec<String>, SceneError> {
         let mut lines = Vec::new();
         self.secondary = if on {
@@ -423,7 +417,6 @@ impl<'source> AutonomousScene<'source> {
 
     /// The reference lengths of the collider world (the actor's) and of the hair, `None` while `secondary_physics` is off.
     #[cfg(test)]
-    #[cfg(feature = "modern-physics")]
     pub(super) fn reference_lengths(&self) -> Option<(f32, f32)> {
         let (world, hair) = self.secondary.as_ref()?;
         Some((world.reference_length(), hair.reference_length()))
@@ -444,7 +437,6 @@ impl<'source> AutonomousScene<'source> {
     /// Read-only witness: the skinned vertices of the actor's body mesh as `(position, normal)`, as of the last update,
     /// and its triangles (indices into them), for measuring how far a garment is inside the body (empty while the secondary physics is off). Never changes the
     /// simulation.
-    #[cfg(feature = "modern-physics")]
     pub fn body_skin(&mut self) -> Result<BodyMesh, SceneError> {
         let Some((world, _)) = self.secondary.as_mut() else { return Ok(BodyMesh::default()) };
         world.refresh_skin(&mut self.pose, self.epoch)?;
@@ -475,7 +467,6 @@ impl<'source> AutonomousScene<'source> {
     /// How far the hair (guides and segment middles, with the strand's half-width) is inside the room and the body
     /// shapes it collides with, as of the last update (`None` while `secondary_physics` is off). Never changes the
     /// simulation.
-    #[cfg(feature = "modern-physics")]
     pub fn hair_penetration(&mut self) -> Option<Penetration> {
         let (world, hair) = self.secondary.as_mut()?;
         Some(hair.penetration(&self.hair, world))
@@ -483,7 +474,6 @@ impl<'source> AutonomousScene<'source> {
 
     /// How far each garment's loose points are inside the room and the body shapes of the dress, in scene order (`None`
     /// while `secondary_physics` is off).
-    #[cfg(feature = "modern-physics")]
     pub fn cloth_penetrations(&self) -> Option<Vec<Penetration>> {
         let (world, _) = self.secondary.as_ref()?;
         Some(self.cloths.iter().map(|cloth| cloth.solver.penetration(world)).collect())
@@ -493,7 +483,6 @@ impl<'source> AutonomousScene<'source> {
     /// point of the garment at its first update; `None` for a garment that has not been updated yet (and the whole list while
     /// `secondary_physics` is off). Which of them the garment does not collide with is up to the capsules' `meets`.
     #[cfg(test)]
-    #[cfg(feature = "modern-physics")]
     pub(crate) fn pin_exclusions(&self) -> Option<Vec<Option<u32>>> {
         self.secondary.as_ref()?;
         Some(self.cloths.iter().map(|cloth| cloth.solver.pinned()).collect())
@@ -501,27 +490,23 @@ impl<'source> AutonomousScene<'source> {
 
     /// The bones whose skin the dress ignores (`None` while `secondary_physics` is off).
     #[cfg(test)]
-    #[cfg(feature = "modern-physics")]
     pub(crate) fn ignored_skin_bones(&self) -> Option<Vec<String>> {
         let (world, _) = self.secondary.as_ref()?;
         Some(world.ignored_skin_bones(&self.pose))
     }
 
     /// How many room volumes the collider world holds (`None` while `secondary_physics` is off).
-    #[cfg(feature = "modern-physics")]
     pub fn secondary_volumes(&self) -> Option<usize> {
         self.secondary.as_ref().map(|(world, _)| world.volume_count())
     }
 
     /// What each garment's modern stages cost so far, in cloth order (`None` while `secondary_physics` is off).
-    #[cfg(feature = "modern-physics")]
     pub fn cloth_costs(&self) -> Option<Vec<GarmentCost>> {
         self.secondary.as_ref()?;
         Some(self.cloths.iter().map(|cloth| cloth.solver.cost()).collect())
     }
 
     /// What the collider world did so far (`None` while `secondary_physics` is off).
-    #[cfg(feature = "modern-physics")]
     pub fn secondary_stats(&self) -> Option<SecondaryStats> {
         self.secondary.as_ref().map(|(world, _)| world.stats())
     }
@@ -868,7 +853,6 @@ impl<'source> AutonomousScene<'source> {
             anchors[slot] = [world[12], world[13], world[14]];
         }
         // The modern hair (`secondary_physics`) replaces the original integration; without it the source solver runs.
-        #[cfg(feature = "modern-physics")]
         let modern = match self.secondary.as_mut() {
             Some((world, hair)) => {
                 let started = std::time::Instant::now();
@@ -882,8 +866,6 @@ impl<'source> AutonomousScene<'source> {
             }
             None => false,
         };
-        #[cfg(not(feature = "modern-physics"))]
-        let modern = false;
         if !modern {
             for _ in 0..HAIR_SUBSTEPS {
                 self.hair.integrate_step(anchors, self.secondary_force);
@@ -954,16 +936,13 @@ impl<'source> AutonomousScene<'source> {
         // type-7 material (`00460979`), which only nodes enqueued by the gate-guarded traversal
         // `00472180` reach; a hidden garment's cloth keeps its last state.
         // The dress is held outside the skin of the body as drawn: the palettes of the body mesh in this pose.
-        #[cfg(feature = "modern-physics")]
         if let Some((world, _)) = self.secondary.as_mut() {
             let started = std::time::Instant::now();
             world.refresh_skin(&mut self.pose, epoch)?;
             world.record(started.elapsed(), false);
         }
         let (queue, pose, assets) = (&self.queue, &self.pose, self.assets);
-        #[cfg(feature = "modern-physics")]
         let mut world = self.secondary.as_mut().map(|(world, _)| world);
-        #[cfg(feature = "modern-physics")]
         if let (Some(world), true) = (world.as_deref_mut(), colliders.is_some()) {
             world.begin_tick(pose, epoch, &mut self.fk_memo)?;
         }
@@ -984,7 +963,6 @@ impl<'source> AutonomousScene<'source> {
             let Some(colliders) = colliders.as_ref() else { continue };
             let frame = ClothFrame { palettes: &cloth.palette_scratch, parents, elapsed_ms: cloth_elapsed_ms };
             // A collider world (`secondary_physics`) means the modern dress; without one the original dress runs untouched.
-            #[cfg(feature = "modern-physics")]
             if let Some(world) = world.as_deref_mut() {
                 cloth.solver.update_modern(frame, self.body, self.secondary_force, colliders, emit, world)?;
                 continue;

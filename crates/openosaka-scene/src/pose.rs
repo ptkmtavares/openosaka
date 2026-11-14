@@ -32,7 +32,7 @@ impl PoseNodeId {
         self.0
     }
 
-    #[cfg(all(test, feature = "modern-physics"))]
+    #[cfg(test)]
     pub(crate) const fn for_test(index: usize) -> Self {
         Self(index)
     }
@@ -571,7 +571,6 @@ impl<'a> PoseState<'a> {
 
     /// `global_at` that never stamps the epoch cache: a consumed same-epoch G is returned as consumers will see it,
     /// anything else is computed from the current locals and left uncached (contact queries must not freeze G).
-    #[cfg(feature = "modern-physics")]
     pub(crate) fn global_peek(&self, id: PoseNodeId, epoch: u64) -> Result<math::Mat4, SceneError> {
         if let Some((stamp, matrix)) = self.global_cache.get(id.0).copied().flatten() {
             if stamp == epoch {

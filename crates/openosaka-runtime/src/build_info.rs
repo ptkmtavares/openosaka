@@ -37,13 +37,9 @@ impl BuildInfo {
 }
 
 /// The build identity of the running binary. `extra_features` are the frontend's own features (name, on or off); the
-/// runtime adds the ones it has itself (`audio`, `modern-physics`, `modern-visuals`).
+/// runtime adds the one it has itself (`audio`).
 pub fn build_info(extra_features: &[(&'static str, bool)]) -> BuildInfo {
-    let own = [
-        ("audio", cfg!(feature = "audio")),
-        ("modern-physics", cfg!(feature = "modern-physics")),
-        ("modern-visuals", cfg!(feature = "modern-visuals")),
-    ];
+    let own = [("audio", cfg!(feature = "audio"))];
     BuildInfo {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         commit: env!("OPENOSAKA_COMMIT").to_owned(),

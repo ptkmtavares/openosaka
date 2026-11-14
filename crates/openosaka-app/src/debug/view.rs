@@ -17,19 +17,14 @@ fn offer(offer: &Offer) -> Value {
 }
 
 /// The physics and transition summary: per-garment reach, the presented body's distance from the authoritative one,
-/// the hair (the free guides in the head's frame) and, with `modern-physics` and `secondary_physics` on, how far the
+/// the hair (the free guides in the head's frame) and, with `secondary_physics` on, how far the
 /// hair and each garment are inside the room and the body shapes, and the collider world's counters and cost.
 pub(super) fn physics(physics: &Physics) -> Value {
-    #[cfg_attr(
-        not(feature = "modern-physics"),
-        expect(unused_mut, reason = "the secondary-physics views are added only with modern-physics")
-    )]
     let mut value = json!({
         "cloth": physics.cloth.iter().map(|piece| json!({ "reach": piece.reach, "pinned": piece.pinned, "loose": piece.loose })).collect::<Vec<_>>(),
         "body_deviation": { "mean": physics.body.mean, "max": physics.body.max },
         "hair": { "guides": physics.hair.guides },
     });
-    #[cfg(feature = "modern-physics")]
     {
         let penetration = |found: Option<openosaka_runtime::session::Penetration>| {
             found.map_or(

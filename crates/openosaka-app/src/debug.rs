@@ -10,9 +10,8 @@
 //!   that feeds a recording back into a world.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` is the world the first two
 //!   (and nothing else) start and drive: `world_start`, the options, the scenario, steps and frames.
-//! - `audit`: `debug audit transitions|dress`, the two audits of `openosaka-runtime` as commands (needs `modern-visuals`).
+//! - `audit`: `debug audit transitions|dress`, the two audits of `openosaka-runtime` as commands.
 //! - [`DEBUG_GUIDE`]: what bare `openosaka debug` prints.
-#[cfg(feature = "modern-visuals")]
 pub(crate) mod audit;
 pub(crate) mod bench;
 mod bundle;

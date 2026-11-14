@@ -6,16 +6,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-default = ["audio", "modern"]
+default = ["audio"]
 # Source cue playback (rodio/cpal). Without it a requested `audio=on` is reported and sound stays off.
 audio = ["dep:openosaka-audio"]
-modern = ["modern-physics", "modern-visuals"]
-# Modern secondary physics for hair and dress (`openosaka-scene/modern-physics`).
-modern-physics = ["openosaka-scene/modern-physics"]
-# Smooth transitions and lighting (`world/visual.rs`, `world/lighting.rs`) and frame interpolation (`openosaka-scene/modern-visuals`).
-modern-visuals = ["openosaka-scene/modern-visuals"]
-# The transition and dress audits as library entry points (`openosaka_runtime::audit`, `debug audit` in `openosaka-app`); the audits
-# also need `modern-visuals` (the dress audit `modern-physics` too). The `#[ignore]`d audit tests need no feature.
+# The transition and dress audits as library entry points (`openosaka_runtime::audit`, `debug audit` in `openosaka-app`).
+# The `#[ignore]`d audit tests need no feature.
 audit = []
 
 [dependencies]

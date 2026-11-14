@@ -124,8 +124,6 @@ fn main() {
         feature = "debug",
         feature = "import",
         feature = "mods",
-        feature = "modern-physics",
-        feature = "modern-visuals",
         feature = "reference",
         feature = "report",
         feature = "wallpaper",
@@ -139,15 +137,7 @@ fn compiled_out(feature: &str, request: &str) {
 
 /// The `compiled_out` warning, then the error of a command that has nothing left to run.
 #[cfg_attr(
-    all(
-        feature = "debug",
-        feature = "import",
-        feature = "mods",
-        feature = "modern-physics",
-        feature = "modern-visuals",
-        feature = "reference",
-        feature = "report"
-    ),
+    all(feature = "debug", feature = "import", feature = "mods", feature = "reference", feature = "report"),
     expect(dead_code, reason = "used only by builds that leave a feature out")
 )]
 fn nothing_to_run(feature: &str, request: &str) -> AppError {
@@ -241,8 +231,6 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
 }
 
 /// `debug audit transitions|dress`: the audits live in `openosaka-runtime` behind its `audit` feature, which `debug` turns on.
-/// The transition audit needs `modern-visuals` and the dress audit `modern-physics` too; without them the request is
-/// reported as compiled out.
 fn audit_command(settings: &SettingsArgs, command: cli::AuditCommand) -> Result<(), AppError> {
     #[cfg(not(feature = "debug"))]
     {
@@ -251,24 +239,8 @@ fn audit_command(settings: &SettingsArgs, command: cli::AuditCommand) -> Result<
     }
     #[cfg(feature = "debug")]
     match command {
-        cli::AuditCommand::Transitions(args) => {
-            #[cfg(feature = "modern-visuals")]
-            return Ok(debug::audit::transitions(settings, *args)?);
-            #[cfg(not(feature = "modern-visuals"))]
-            {
-                let _ = (settings, args);
-                Err(nothing_to_run("modern-visuals", "the `debug audit transitions` subcommand"))
-            }
-        }
-        cli::AuditCommand::Dress(args) => {
-            #[cfg(all(feature = "modern-visuals", feature = "modern-physics"))]
-            return Ok(debug::audit::dress(settings, *args)?);
-            #[cfg(not(all(feature = "modern-visuals", feature = "modern-physics")))]
-            {
-                let _ = (settings, args);
-                Err(nothing_to_run("modern-physics", "the `debug audit dress` subcommand"))
-            }
-        }
+        cli::AuditCommand::Transitions(args) => Ok(debug::audit::transitions(settings, *args)?),
+        cli::AuditCommand::Dress(args) => Ok(debug::audit::dress(settings, *args)?),
     }
 }
 
@@ -408,8 +380,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
     }
     let content = content_dir(settings_args, &mut settings)?;
     let overrides: Overrides = settings_args.overrides();
-    let mut warnings: Vec<String> = old_format.into_iter().collect();
-    warnings.extend(openosaka_runtime::warn_compiled_out(&settings));
+    let warnings: Vec<String> = old_format.into_iter().collect();
     let frontend = match (headless_passes, &capture) {
         (Some(_), _) => "headless",
         (None, Some(_)) => "capture",

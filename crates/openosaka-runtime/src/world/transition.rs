@@ -8,8 +8,8 @@
 //!   ([`Step`]: a controller boundary, a reset, a gate change, `dt`, whether smoothing is on) in; the presented instance and
 //!   the [`BodyEvent`] out (`Glide` while the layer carries the body to the authoritative pose, `Authoritative` when what is
 //!   presented is that pose: the dress reads nothing else of the difference), the presented bones through
-//!   [`Transition::samples`] and [`Transition::pose`]. Smoothing off (or the `modern-visuals` feature off, which compiles
-//!   [`super::identity`] instead of this module) shows the authoritative pose bit for bit, always `Authoritative`.
+//!   [`Transition::samples`] and [`Transition::pose`]. Smoothing off shows the authoritative pose bit for bit, always
+//!   `Authoritative`.
 //! * [`Transition::present_prop`], [`Transition::begin_props`] and [`Transition::reparented`]: the same for the props
 //!   (a held item moving to or from a hand resets rather than blends).
 //! * [`Transition::request_cut`] and [`Transition::cut_at`]: a forced action cuts instead of blending from the

@@ -1,4 +1,4 @@
-//! The skinned surface of the body that the modern dress is held outside of (feature `modern-physics`).
+//! The skinned surface of the body that the modern dress is held outside of.
 //!
 //! The analytic body shapes of [`super::colliders`] are fitted to the median skin, so the hips, the belly and the thighs
 //! swell past them while the actor walks, sits or turns, and a dress held at a shape sinks into the skin. The dress is

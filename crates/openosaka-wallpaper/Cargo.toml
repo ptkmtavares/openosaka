@@ -6,11 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-default = ["audio", "modern"]
+default = ["audio"]
 audio = ["openosaka-runtime/audio"]
-modern = ["modern-physics", "modern-visuals"]
-modern-physics = ["openosaka-runtime/modern-physics"]
-modern-visuals = ["openosaka-runtime/modern-visuals"]
 
 [dependencies]
 clap.workspace = true

@@ -5,14 +5,12 @@
 //!
 //! The file is TOML in sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`,
 //! `[controls]`, `[debug]`). Every setting is one [`keys::Key`] of the registry in `keys`: its name (`display.vsync`),
-//! accepted values, default, documentation, the cargo feature it needs and the code that validates a value and moves
+//! accepted values, default, documentation and the code that validates a value and moves
 //! it between the file and [`Settings`]. The parser, the writer, `--set KEY=VALUE`, the generated default file
 //! ([`default_settings_text`]) and the `config` commands all read that one table. Unknown sections, unknown keys,
 //! duplicate keys and values of the wrong type are errors that name the key.
 //!
-//! The keys in [`MODERN_KEYS`] take effect only in a build with the `modern-visuals` / `modern-physics` feature; set to
-//! `true` in a build without it they are listed in [`Settings::modern_on`] and reported as unavailable (the run goes
-//! on without them). `display.width` and `display.height` are set together or not at all. Relative `paths.*` values
+//! `display.width` and `display.height` are set together or not at all. Relative `paths.*` values
 //! resolve against the settings file's parent directory. `openosaka import` writes the original `tsu_han.cfg` values
 //! into the keys; unset keys use the shipped `tsu_han.cfg` defaults.
 //!
@@ -74,14 +72,14 @@ impl std::str::FromStr for UiScale {
 /// Startup-only presentation choices; original fixtures explicitly opt out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VisualOptions {
-    /// Smooth screen transitions; only builds with `modern-visuals` honor it.
+    /// Smooth screen transitions.
     pub smooth_transitions: bool,
-    /// Smooth lighting; only builds with `modern-visuals` honor it.
+    /// Smooth lighting.
     pub smooth_lighting: bool,
     /// UI scale of the presentation.
     pub ui_scale: UiScale,
     /// The modern secondary motion: one solver with weight, air drag and inertia for the hair and the dress, over the
-    /// analytic body and room volumes; only effective in builds with `modern-physics`; never changes gameplay state.
+    /// analytic body and room volumes; never changes gameplay state.
     pub secondary_physics: bool,
 }
 
@@ -243,10 +241,6 @@ pub struct Settings {
     pub speed_key: Option<String>,
     /// Present interpolated states between game updates (window, modern pacing).
     pub interpolation: bool,
-    /// The [`MODERN_KEYS`] the file or `--set` set to `true`, in [`MODERN_KEYS`] order; unset keys are not listed. A
-    /// build compiled without the matching `modern-*` feature reports exactly these
-    /// (`openosaka_runtime::warn_compiled_out`).
-    pub modern_on: Vec<&'static str>,
     /// Buy the shop offer automatically once the windup elapses.
     pub autobuy: bool,
     /// Milliseconds the offer stays open before autobuy clicks.
@@ -306,7 +300,6 @@ impl Default for Settings {
             speed_presets: vec![500, 1000, 2000, 4000, 10000],
             speed_key: Some(DEFAULT_SPEED_KEY.to_owned()),
             interpolation: true,
-            modern_on: Vec::new(),
             autobuy: false,
             autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
             vsync: true,
@@ -414,15 +407,6 @@ impl Settings {
             return Err("controls.report_key and controls.speed_key must differ".to_owned());
         }
         Ok(())
-    }
-
-    /// Records that the modern key `name` was set to `on` (or off again), keeping [`MODERN_KEYS`] order.
-    fn note_modern(&mut self, name: &'static str, on: bool) {
-        self.modern_on.retain(|listed| *listed != name);
-        if on {
-            self.modern_on.push(name);
-            self.modern_on.sort_by_key(|listed| MODERN_KEYS.iter().position(|key| key == listed));
-        }
     }
 
     /// The content directory: the file's or CLI `content`, else `content` next to the settings file (the default
@@ -561,11 +545,6 @@ const DEFAULT_REPORT_KEY: &str = "F12";
 const DEFAULT_JOURNAL: bool = true;
 /// Shipped `debug.journal_keep`: the number of recent session journals kept.
 const DEFAULT_JOURNAL_KEEP: u32 = 10;
-
-/// The presentation and physics keys that only a build with the `modern-physics` or `modern-visuals` feature honors,
-/// in the order [`Settings::modern_on`] lists them.
-pub const MODERN_KEYS: [&str; 4] =
-    ["modern.smooth_transitions", "modern.smooth_lighting", "modern.secondary_physics", "modern.interpolation"];
 
 /// Settings-file pairs of a `WindowMode` (0 = clipped window, 1 = plain window, 2 = borderless fullscreen): the
 /// mapping of the in-game menu's `Shape` row, shared with `openosaka import`.
@@ -797,24 +776,6 @@ mod tests {
         assert!(refused("[modern]\nhair_physics = true\n").starts_with("unknown key `modern.hair_physics`"));
         assert!(parse("[modern]\nsecondary_contacts = true\n", base()).is_err());
         assert!(parse("collisions = \"modern\"\n", base()).is_err());
-    }
-
-    /// Only keys the file sets to `true` are remembered as requests, in registry order; defaults and `false` are not.
-    #[test]
-    fn modern_keys_set_on_are_listed_in_registry_order() {
-        assert!(parsed("").modern_on.is_empty());
-        let text = "[modern]\ninterpolation = true\nsmooth_lighting = false\nsecondary_physics = true\n[display]\nmipmaps = true\n";
-        assert_eq!(parsed(text).modern_on, ["modern.secondary_physics", "modern.interpolation"]);
-        let flipped = parsed(text)
-            .with_overrides(&Overrides {
-                set: vec![
-                    ("modern.interpolation".into(), "off".into()),
-                    ("modern.smooth_transitions".into(), "on".into()),
-                ],
-                ..Overrides::default()
-            })
-            .unwrap();
-        assert_eq!(flipped.modern_on, ["modern.smooth_transitions", "modern.secondary_physics"]);
     }
 
     /// First run: the missing explicit file is created from the registry and loads as the defaults.

@@ -8,11 +8,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::SceneError;
-#[cfg(feature = "modern-physics")]
 use modern_cloth::ModernCloth;
 use openosaka_content::{GeometryDef, MaterialDef, physics::ClothProfile};
 
-#[cfg(feature = "modern-physics")]
 mod modern_cloth;
 mod source_cloth;
 
@@ -20,10 +18,8 @@ pub(crate) const HAIR_ANCHORS: [usize; 7] = [0, 3, 6, 8, 10, 12, 14];
 pub(crate) const HAIR_TOPOLOGY: [(usize, usize); 9] =
     [(0, 1), (1, 2), (3, 4), (4, 5), (6, 7), (8, 9), (10, 11), (12, 13), (14, 15)];
 /// The first `HAIR_TOPOLOGY` pair of the back hair (the strands behind the head), which hangs by its weight at rest.
-#[cfg(feature = "modern-physics")]
 pub(crate) const HAIR_BACK_FIRST: usize = 4;
 /// The guide pairs that are the two ends of a strand of two segments (the modern hair resists bending there).
-#[cfg(feature = "modern-physics")]
 pub(crate) const HAIR_BENDS: [(usize, usize); 2] = [(0, 2), (3, 5)];
 const HAIR_DAMPING: f32 = 0.4;
 /// Integration steps of the hair per simulation tick; each is followed by a constraint pass, and the shared force is
@@ -92,7 +88,6 @@ pub struct Hair {
     rest_local: [Vec3; 16],
     pairs: [ClothPair; 9],
     /// Rest distance of the ends of each two-segment strand ([`HAIR_BENDS`]): what the modern hair's bend links hold.
-    #[cfg(feature = "modern-physics")]
     chords: [f32; 2],
 }
 
@@ -113,7 +108,6 @@ impl Hair {
             previous: initial_fk,
             rest_local,
             pairs,
-            #[cfg(feature = "modern-physics")]
             chords: HAIR_BENDS.map(|(a, c)| length_xyz(sub3(initial_fk[a], initial_fk[c]))),
         })
     }
@@ -145,19 +139,16 @@ impl Hair {
     }
 
     /// Rest lengths of the nine guide pairs in `HAIR_TOPOLOGY` order (what the modern solver keeps its rods at).
-    #[cfg(feature = "modern-physics")]
     pub(crate) fn rest_lengths(&self) -> [f32; 9] {
         core::array::from_fn(|index| self.pairs[index].rest_length)
     }
 
     /// Rest distance between the ends of each strand of two segments (`HAIR_BENDS` order).
-    #[cfg(feature = "modern-physics")]
     pub(crate) fn rest_chords(&self) -> [f32; 2] {
         self.chords
     }
 
     /// Current and previous points for the modern solver, which integrates and constrains them itself.
-    #[cfg(feature = "modern-physics")]
     pub(crate) fn state_mut(&mut self) -> (&mut [Vec3; 16], &mut [Vec3; 16]) {
         (&mut self.points, &mut self.previous)
     }
@@ -259,7 +250,6 @@ impl PreparedCloth {
     }
 }
 
-#[cfg(feature = "modern-visuals")]
 impl PreparedCloth {
     /// Whether `blend_into` can mix `self` with `to`: equal sizes, whole f32 words.
     #[expect(clippy::manual_is_multiple_of, reason = "bit-exact source arithmetic: keep the original form")]
@@ -321,7 +311,6 @@ pub struct DynamicCloth {
     /// `dynamic_weight > 0`: the only points a contact may move (pins never move).
     loose: Vec<bool>,
     /// The state only the modern dress keeps (`secondary_physics`); the original dress never reads it.
-    #[cfg(feature = "modern-physics")]
     modern: ModernCloth,
     /// The palette of the dynamic bone at the last update: with `previous_baseline`, where the body carried every point rigidly
     /// then ([`DynamicCloth::carry_with_body`]). Left out of `state_digest`: only a glide reads it, and its effect is in the points.
@@ -348,8 +337,6 @@ impl DynamicCloth {
     /// The groups define per-point constraint links; all constraints and dynamic weights are then derived from
     /// source records.
     pub fn new(geometry: &GeometryDef, material: &MaterialDef, profile: &ClothProfile) -> Result<Self, SceneError> {
-        #[cfg(not(feature = "modern-physics"))]
-        let _ = profile;
         let (stride, lanes) = match material.source_type {
             CLOTH_TYPE6 => (TYPE6_STRIDE, TYPE6_LANES),
             CLOTH_TYPE7 => (TYPE7_STRIDE, TYPE7_LANES),
@@ -467,7 +454,6 @@ impl DynamicCloth {
 
         let output_vertices = Arc::new(vertex_bytes.to_vec());
         let loose = vertices.iter().map(|vertex| vertex.dynamic_weight > 0.0).collect();
-        #[cfg(feature = "modern-physics")]
         let modern = ModernCloth::new(&vertices, &pairs, profile);
         Ok(Self {
             points: vec![[0.0; 3]; count],
@@ -484,7 +470,6 @@ impl DynamicCloth {
             previous_dynamic: math::identity(),
             initialized: false,
             loose,
-            #[cfg(feature = "modern-physics")]
             modern,
         })
     }
@@ -524,7 +509,6 @@ impl DynamicCloth {
             pair.rest_length =
                 if pair.welded { 0.0 } else { length_xyz(sub3(self.points[pair.a], self.points[pair.b])) };
         }
-        #[cfg(feature = "modern-physics")]
         self.modern.seeded(&self.pairs);
         self.previous.copy_from_slice(&self.points);
         self.previous_baseline.copy_from_slice(&self.current_baseline);
@@ -897,7 +881,6 @@ struct HelperSource {
 }
 
 /// The source helper colliders of the dress (`COLLIDER_HELPERS`): shapes the collider world holds beside the body's capsules.
-#[cfg(feature = "modern-physics")]
 pub(crate) const HELPER_COUNT: usize = COLLIDER_HELPERS.len();
 const COLLIDER_HELPERS: [HelperSource; 6] = [
     HelperSource {
@@ -1030,9 +1013,7 @@ fn dot_cloth(a: Vec3, b: Vec3) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "modern-physics")]
     use crate::scene::colliders::{ColliderWorld, GarmentCost};
-    #[cfg(feature = "modern-physics")]
     use modern_cloth::skin_shares;
 
     #[test]
@@ -1580,7 +1561,6 @@ mod tests {
     /// The skirt of the modern dress is driven by the pinned points' motion; a glide of the presented body (20 units in
     /// one update, of which the loose points are carried along with all but what the cloth follows itself) must not kick
     /// it harder than a run does.
-    #[cfg(feature = "modern-physics")]
     #[test]
     fn a_glide_of_the_presented_body_does_not_kick_the_skirt() {
         let rows =
@@ -1605,7 +1585,6 @@ mod tests {
 
     /// The skirt answers to the body's travel along the floor: a body that sinks as much as it moves back (onto a seat or a bed)
     /// drives it much less than one that walks, and one that only sinks does not drive it at all.
-    #[cfg(feature = "modern-physics")]
     #[test]
     fn the_skirt_answers_to_the_level_travel_of_the_body() {
         let rows =
@@ -1636,7 +1615,6 @@ mod tests {
 
     /// The skirt takes the push out of the skin in proportion to its links from the pins: none for the row next to them, all
     /// from the skin hold's `rows` rows on, and everything that no link reaches.
-    #[cfg(feature = "modern-physics")]
     #[test]
     fn the_rows_next_to_the_pins_take_none_of_the_skin_push() {
         let vertex = |dynamic_weight| SourceVertex {
@@ -1661,7 +1639,6 @@ mod tests {
 
     /// Starting the secondary physics again starts the garment's cost, solver and side of the collider world (the pins it found)
     /// over, keeping what is fixed by the garment.
-    #[cfg(feature = "modern-physics")]
     #[test]
     fn restarting_the_modern_physics_resets_the_cost_and_the_solver() {
         let rows =
@@ -1687,7 +1664,6 @@ mod tests {
 
     /// A modern dress that stood at rest for a few updates sleeps; it wakes when the body moves, or when the pinned points
     /// have crept away.
-    #[cfg(feature = "modern-physics")]
     #[test]
     fn a_dress_at_rest_goes_to_sleep_and_wakes_when_the_body_moves() {
         let rows =
@@ -2054,7 +2030,6 @@ mod tests {
     // ---- lengths relative to the actor and to the garment
 
     /// `profile` of a garment `factor` times as large: every length (and speed, per update) of it scaled.
-    #[cfg(feature = "modern-physics")]
     fn scaled(profile: ClothProfile, factor: f32) -> ClothProfile {
         let mut profile = profile;
         profile.clearance *= factor;
@@ -2077,7 +2052,6 @@ mod tests {
     /// A 2 x 3 ribbon hanging from two pins, 2 units between its columns and rows, beside a body capsule and over a floor, all
     /// `factor` times as large as at 1, with gravity `factor` times as strong; the pins walk 30 updates and stand 30 more. Returns
     /// the points after each of 60 updates and how many contact rounds the world moved a point in.
-    #[cfg(feature = "modern-physics")]
     fn ribbon_beside_a_body(factor: f32) -> (Vec<Vec<Vec3>>, u64) {
         use crate::scene::colliders::{BASE_ACTOR_REFERENCE, Shape};
         let at = |x: f32, y: f32| [x * factor, y * factor, 0.0];
@@ -2111,7 +2085,6 @@ mod tests {
 
     /// A world, a body and a garment `k` times as large, with `k` times the gravity, move `k` times as far (the relative lengths
     /// of the collider world and the garment: contact skin, travel, settling, reaches).
-    #[cfg(feature = "modern-physics")]
     #[test]
     fn a_scaled_world_and_garment_move_in_proportion() {
         let (small, pushed) = ribbon_beside_a_body(1.0);

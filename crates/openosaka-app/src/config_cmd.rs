@@ -74,11 +74,6 @@ fn first_sentence(doc: &str) -> &str {
     doc.find(". ").map_or(doc, |end| &doc[..=end])
 }
 
-/// Whether this build has the Cargo feature a key needs (always true for a key without one).
-fn built(key: &Key, features: &[String]) -> bool {
-    key.feature.is_none_or(|feature| features.iter().any(|built| built == feature))
-}
-
 /// The settings file of this command line: `--config`, else the default location.
 fn settings_path(args: &SettingsArgs) -> Result<PathBuf, AppError> {
     Ok(args
@@ -117,7 +112,6 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
             .map_err(|message| format!("settings file {}: {message}", path.display()))?,
         None => BTreeSet::new(),
     };
-    let build = crate::build_info();
     let file = settings.source.as_ref().map(|path| path.display().to_string());
     if json {
         let entries: Vec<Json> = keys::keys()
@@ -130,8 +124,6 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
                     "source": source_of(key, args, &defined).name(),
                     "doc": key.doc,
                     "values": key.values,
-                    "feature": key.feature,
-                    "built": built(key, &build.features),
                 })
             })
             .collect();
@@ -150,9 +142,8 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
             section = key.section();
             println!("[{section}]");
         }
-        let compiled_out = if built(key, &build.features) { "" } else { "   (compiled out in this build)" };
         println!(
-            "  {} = {}   ({}){compiled_out}   {}",
+            "  {} = {}   ({})   {}",
             key.short_name(),
             literal(key.get(&settings)),
             source.name(),
@@ -243,17 +234,12 @@ fn reset_all(args: &SettingsArgs, yes: bool) -> Result<(), AppError> {
 
 /// `config explain [KEY]`.
 fn explain(name: Option<&str>) -> Result<(), AppError> {
-    let features = crate::build_info().features;
     match name {
         Some(name) => {
             let key = key_named(name)?;
             println!("{}", key.name);
             println!("  values:  {}", key.values);
             println!("  default: {}", if key.default.is_empty() { UNSET } else { key.default });
-            if let Some(feature) = key.feature {
-                let note = if built(key, &features) { "" } else { " (compiled out in this build)" };
-                println!("  needs:   the `{feature}` feature{note}");
-            }
             println!("\n{}", key.doc);
         }
         None => {
@@ -267,8 +253,7 @@ fn explain(name: Option<&str>) -> Result<(), AppError> {
                     println!("[{section}]");
                 }
                 let default = if key.default.is_empty() { UNSET } else { key.default };
-                let note = if built(key, &features) { "" } else { "   (compiled out in this build)" };
-                println!("  {}   {}   (default {default}){note}", key.name, key.values);
+                println!("  {}   {}   (default {default})", key.name, key.values);
                 println!("      {}", first_sentence(key.doc));
             }
             println!("\n`openosaka config explain KEY` gives the full description of one setting.");
@@ -319,15 +304,6 @@ mod tests {
         assert_eq!(first_sentence("One. Two."), "One.");
         assert_eq!(first_sentence("No period"), "No period");
         assert_eq!(first_sentence("Ends here."), "Ends here.");
-    }
-
-    #[test]
-    fn a_key_without_a_feature_is_always_built() {
-        let backend = keys::key("display.backend").expect("display.backend exists");
-        assert!(built(backend, &[]));
-        let smooth = keys::key("modern.smooth_transitions").expect("modern.smooth_transitions exists");
-        assert!(!built(smooth, &[]));
-        assert!(built(smooth, &["modern-visuals".to_owned()]));
     }
 
     #[test]

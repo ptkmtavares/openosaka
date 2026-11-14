@@ -1,10 +1,7 @@
-//! The presentation layer as `Autonomous` uses it: the smoothing one with the `modern-visuals` feature, its identity form
-//! ([`super::identity`]) without. Both have the same interface, so the pass is one path in every build.
+//! The presentation layer as `Autonomous` uses it: the smoothing transitions and lamp, each switched by its setting
+//! (`VisualOptions`); with the setting off they show the authoritative state, as the original does.
 use openosaka_scene::secondary::BodyEvent;
 
-#[cfg(not(feature = "modern-visuals"))]
-pub(super) use super::identity::{LampTransition, PoseBoundary, Step, Transition};
-#[cfg(feature = "modern-visuals")]
 pub(super) use super::{
     lighting::LampTransition,
     transition::{PoseBoundary, Step, Transition},

@@ -47,7 +47,6 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
     }
     let steps = load_scenario(args.scenario.as_deref(), "debug capture")?;
     let settings = settings_args.load_existing()?;
-    openosaka_runtime::warn_compiled_out(&settings);
     fs::create_dir_all(&args.out).map_err(|error| format!("{}: {error}", args.out.display()))?;
 
     let client = Client::start(Setup::new(&settings, settings_args.config.clone()))?;

@@ -5,9 +5,7 @@ use std::{
 };
 
 use openosaka_render::{GpuContext, GpuProfile, PresentModeRequest, canvas_region, scene_layout};
-#[cfg(feature = "modern-visuals")]
 use openosaka_runtime::MAX_BLEND_TICKS;
-#[cfg(feature = "modern-visuals")]
 use openosaka_scene::scene::BlendPlan;
 use winit::event_loop::ActiveEventLoop;
 
@@ -86,7 +84,6 @@ impl App<'_, '_> {
     }
 
     /// Redraws at `at` (or at the capped redraw already due, if earlier).
-    #[cfg(feature = "modern-visuals")]
     fn redraw_at(&mut self, at: Instant) {
         if self.visible() {
             self.redraw_due = Some(self.redraw_due.map_or(at, |due| due.min(at)));
@@ -100,7 +97,6 @@ impl App<'_, '_> {
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
-        #[cfg(feature = "modern-visuals")]
         if let Some(mut frame) = self.shared.take() {
             // Blend from the unseen frame published just before this one, else from the frame shown before it.
             let (from, from_us, from_updates) = match (frame.previous.take(), self.frame.take()) {
@@ -114,10 +110,6 @@ impl App<'_, '_> {
             // until the move would have reached `frame`, so the new state never shows a tick early and then stalls.
             self.from = from.filter(|_| self.interpolate && close);
             self.plan = self.from.as_ref().filter(|_| !frame.cut).and_then(|from| BlendPlan::new(from, &frame.scene));
-            self.frame = Some(frame);
-        }
-        #[cfg(not(feature = "modern-visuals"))]
-        if let Some(frame) = self.shared.take() {
             self.frame = Some(frame);
         }
         let Some(frame) = self.frame.as_ref() else { return Ok(()) };
@@ -190,9 +182,7 @@ impl App<'_, '_> {
         // Interpolation: until the newest game state is fully reached, draw the state `t` of the way from what was
         // on screen when it arrived (or, when the two cannot blend, keep that state). `t` advances with real time over
         // the interval between the two updates.
-        #[cfg(feature = "modern-visuals")]
         let reached_at = self.start + Duration::from_micros(frame.real_us.saturating_add(self.span_us));
-        #[cfg(feature = "modern-visuals")]
         let scene = {
             let t = if self.from.is_none() || self.span_us == 0 {
                 1.0
@@ -213,8 +203,6 @@ impl App<'_, '_> {
                 (None, _) => &frame.scene,
             }
         };
-        #[cfg(not(feature = "modern-visuals"))]
-        let scene = &frame.scene;
         let mut drawn =
             context.draw(presenter, self.assets, scene, overlay).map_err(|error| format!("drawing frame: {error}"))?;
         if drawn.skipped_outdated {
@@ -277,7 +265,6 @@ impl App<'_, '_> {
         }
         // A move to the newest state is still in progress: keep presenting at the display rate (vsync / `max_fps`). A
         // held state changes only when the move would have ended: one redraw then.
-        #[cfg(feature = "modern-visuals")]
         match (self.from.is_some(), self.plan.is_some()) {
             (true, true) => self.request_present(),
             (true, false) => self.redraw_at(reached_at),

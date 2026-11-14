@@ -6,16 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-default = ["reference", "modern"]
+default = ["reference"]
 # Replay of the original source fixtures (`scene/reference/`): the reference-capture tool and its parity tests.
 reference = []
-# Everything the original game does not have: the umbrella of `modern-physics` and `modern-visuals`.
-modern = ["modern-physics", "modern-visuals"]
-# Modern secondary physics for hair and dress (`scene/colliders.rs`, `secondary_solver.rs`, `scene/modern_hair.rs`); without it the
-# original secondary motion runs alone.
-modern-physics = []
-# Frame interpolation (`BlendPlan`); without it nothing blends two presented states.
-modern-visuals = []
 
 [dependencies]
 openosaka-content.workspace = true

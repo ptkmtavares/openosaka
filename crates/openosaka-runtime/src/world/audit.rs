@@ -25,16 +25,12 @@ const TELEPORT: f32 = 8.0;
 /// below about 55.
 const CLOTH_LIMIT: f32 = 80.0;
 /// Default natural seeds of the dress audit.
-#[cfg(feature = "modern-physics")]
 const DRESS_SEEDS: u32 = 12;
 /// Default sampling period of the dress audit, in updates.
-#[cfg(feature = "modern-physics")]
 const DRESS_EVERY: u32 = 4;
 /// Default share of the forced pairs the dress audit keeps: one in this many.
-#[cfg(feature = "modern-physics")]
 const DRESS_FORCED_STRIDE: usize = 8;
 /// Default rows of the worst-instant tables of the dress audit.
-#[cfg(feature = "modern-physics")]
 const DRESS_LIST: usize = 30;
 
 /// What an audit produced.
@@ -142,7 +138,6 @@ impl Default for TransitionAuditOptions {
 }
 
 /// Options of the dress audit. `Default` is the standard run (12 natural seeds in the three dress modes).
-#[cfg(feature = "modern-physics")]
 #[derive(Clone, Debug)]
 pub struct DressAuditOptions {
     /// Natural seeds stepped (the transition audit's seed sequence).
@@ -180,7 +175,6 @@ pub struct DressAuditOptions {
     pub transition: TransitionAuditOptions,
 }
 
-#[cfg(feature = "modern-physics")]
 impl Default for DressAuditOptions {
     fn default() -> Self {
         Self {
@@ -212,7 +206,6 @@ pub fn transition_audit(content: &ContentStore, options: &TransitionAuditOptions
 
 /// Runs the dress audit (what the eye sees of the modern dress on the presented pose). `Err` only when the audit cannot
 /// run; the dress audit enforces no gate, so [`AuditOutput::failures`] stays empty.
-#[cfg(feature = "modern-physics")]
 pub fn dress_audit(content: &ContentStore, options: &DressAuditOptions) -> Result<AuditOutput, String> {
     super::dress_audit::run(content, options)
 }
@@ -246,7 +239,6 @@ mod tests {
         assert!(!t.legacy && !t.loose && !t.list_bones);
     }
 
-    #[cfg(feature = "modern-physics")]
     #[test]
     fn the_default_dress_options_are_the_standard_run() {
         let d = DressAuditOptions::default();

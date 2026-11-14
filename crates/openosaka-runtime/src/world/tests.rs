@@ -608,7 +608,6 @@ fn simulation_speed_scales_the_callback_rate() {
 
 /// Presentation interpolation: two consecutive frames of a real run blend to exactly the older one at 0, the
 /// newer one at 1, and a point between at 0.5; frames of one steady stretch share their drawn structure.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn consecutive_frames_blend_between_their_endpoints() {
@@ -699,7 +698,6 @@ fn consecutive_frames_blend_between_their_endpoints() {
 
 /// A camera drag reorders the draws by depth from one update to the next; every consecutive pair still blends, and
 /// the blend starts each draw from that same draw of the older frame.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn a_camera_drag_keeps_consecutive_frames_blendable() {
@@ -746,7 +744,6 @@ fn a_camera_drag_keeps_consecutive_frames_blendable() {
 /// Blending two skin palettes misses the arc the bones follow by about the square of the turn between them, so
 /// the error against the real intermediate tick grows quickly with the gap: that is why a blend never spans more
 /// than `MAX_BLEND_TICKS` updates.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn blending_a_wide_gap_deforms_much_more_than_a_two_tick_gap() {
@@ -796,7 +793,6 @@ fn blending_a_wide_gap_deforms_much_more_than_a_two_tick_gap() {
 /// With a publish span, a fast run publishes a real state every `MAX_BLEND_TICKS` updates or less, a slow
 /// presenter (a poll every four publications) still finds the unseen frame before each one, and the update rate
 /// stays `60 x speed`.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn a_fast_run_publishes_frames_at_most_two_updates_apart() {
@@ -951,7 +947,6 @@ fn skipped_presentations_do_not_change_simulation_or_later_frames() {
 /// Real autonomous chain (walk arrivals, door handoffs, actions) at one pass per update: the committed camera
 /// words (what the profile save writes) and the whole sim state line are the same with smooth transitions on and
 /// off, and an off/off control is identical too. Presentation may differ; authoritative state may not.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn smooth_transitions_leave_committed_camera_and_sim_state_authoritative() {
@@ -979,7 +974,6 @@ fn smooth_transitions_leave_committed_camera_and_sim_state_authoritative() {
 /// `smooth_transitions=off` is the Original path: every published bone is the authoritative scalar set, bit for bit,
 /// the smoother's world-frame state is never touched, and the simulation (sim state line, committed camera) is
 /// identical to the on-mode run, so the layer cannot change gameplay.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn smooth_transitions_off_publishes_the_authoritative_pose_bit_for_bit() {
@@ -1022,7 +1016,6 @@ fn smooth_transitions_off_publishes_the_authoritative_pose_bit_for_bit() {
 /// A repeated clip (`A, A` with or without a blend marker) is a visible source discontinuity: the controller
 /// retires the first run (current -> none) and `set` restarts the object, so `PoseBoundary` changes at the restart
 /// and the layer sees a Boundary. Read-only observation of the controller: nothing in the simulation is altered.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
@@ -1071,7 +1064,6 @@ fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
 
 /// F5: a handoff (or teleport) step is one-shot; the next boundary must not read its negative as a second
 /// counter-move.
-#[cfg(feature = "modern-visuals")]
 #[test]
 fn koshi_shift_does_not_remember_a_one_shot_step_as_steady_motion() {
     use super::{transition::KoshiShift, visual::VisualEvent};
@@ -1089,7 +1081,6 @@ fn koshi_shift_does_not_remember_a_one_shot_step_as_steady_motion() {
 
 /// The instance stopping while koshi's counter-move stops with it, inside a running blend, is an exchange between the
 /// two, not a velocity change of the blended channel.
-#[cfg(feature = "modern-visuals")]
 #[test]
 fn koshi_shift_follows_an_exchange_with_the_instance_inside_a_blend() {
     use super::{transition::KoshiShift, visual::VisualEvent};
@@ -1107,7 +1098,6 @@ fn koshi_shift_follows_an_exchange_with_the_instance_inside_a_blend() {
 /// it as into the bed) is recognised so that every bone is cut; a walk arrival's instance step (3 to 125 units in natural
 /// play) and a koshi pop with the instance in place are not. A smaller relocation (a koshi pop with an instance move of 60
 /// units that does not cancel it) is still followed by koshi's channel alone, as before.
-#[cfg(feature = "modern-visuals")]
 #[test]
 fn a_relocation_is_told_from_a_pose_pop_and_a_handoff() {
     use super::{transition::KoshiShift, visual::VisualEvent};
@@ -1128,7 +1118,6 @@ fn a_relocation_is_told_from_a_pose_pop_and_a_handoff() {
 /// The gameplay instance translation passes through unblended and is kept out of koshi's blended frame: a stop of
 /// the instance leaves nothing in the residual (blending in a frame that includes it carried its velocity on for
 /// ~20 units), while a handoff (instance +D, koshi world -D) stays continuous in the composite.
-#[cfg(feature = "modern-visuals")]
 #[test]
 fn koshi_blend_frame_ignores_instance_stop_and_follows_handoff() {
     use super::{
@@ -1185,7 +1174,6 @@ fn koshi_blend_frame_ignores_instance_stop_and_follows_handoff() {
 /// Hair-tip flicker: the smoother's Boundary window must not clear the seven hair-anchor override roots. Real
 /// world through the stand->none->walk boundary near update 1047 (seed 1791895437): every update after the
 /// first consumes all seven roots with their solver override still installed.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn smooth_transitions_keep_hair_anchor_overrides_through_a_boundary() {
@@ -1221,7 +1209,6 @@ fn smooth_transitions_keep_hair_anchor_overrides_through_a_boundary() {
 /// Smooth off: loose cloth is re-seeded at the snap ticks (max loose step >= 3, Original). Smooth on: the dress is carried (no
 /// cloth-only pop): at each authoritative snap tick the loose cloth moves no more than the presented pins glide plus 1 unit
 /// (tick 5410 is a body relocation too, but not a real teleport: it blends as before).
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn smoothed_cloth_is_carried_through_a_baseline_step_not_reseeded() {
@@ -1319,7 +1306,6 @@ fn catch_up_then_resolution_reprojects_the_shown_frame_only() {
     .unwrap();
 }
 
-#[cfg(feature = "modern-physics")]
 fn secondary_spec<'a>(
     assets: &'a RealAssets,
     pointer: &'a super::input::CameraPointer,
@@ -1333,7 +1319,6 @@ fn secondary_spec<'a>(
 /// Secondary physics: the collider world builds from the real scene (every bone and room mesh exists), never moves a
 /// pin (pin positions are bit-identical to the off run), never touches authoritative state, and loose cloth over
 /// the floor footprint never ends a tick below it.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn secondary_physics_keeps_pins_exact_and_authoritative_state_untouched() {
@@ -1377,7 +1362,6 @@ fn secondary_physics_keeps_pins_exact_and_authoritative_state_untouched() {
 
 /// Secondary physics on the real assets: `on` leaves the authoritative state and every cloth pin identical (nothing
 /// reads the hair or the dress back) and changes the hair and the dress themselves.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn secondary_physics_changes_only_the_hair_and_the_dress() {
@@ -1422,7 +1406,6 @@ fn secondary_physics_changes_only_the_hair_and_the_dress() {
 
 /// With secondary physics on, a pass of several callbacks presents its last callback: the shown cloth bytes equal those of
 /// the same number of single-callback passes, and stay the solver's own allocation.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn secondary_physics_catch_up_keeps_the_shown_cloth_frame_and_allocation() {
@@ -1518,7 +1501,6 @@ fn modern_secondary_state_is_independent_of_pass_grouping() {
 
 /// The same Modern grouping contract with the secondary physics on, through the first walk and the hands-up
 /// window: the modern solver must not make the secondary state depend on callback grouping.
-#[cfg(feature = "modern-physics")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn modern_secondary_state_with_secondary_physics_is_independent_of_pass_grouping() {
@@ -1687,7 +1669,6 @@ fn first_walk_does_not_extrapolate_constructor_placement_as_motion() {
 /// teleporter clip leaves for the sky and `doorIn00` brings it back: 2993 units). Only a real teleport is tested for it (the
 /// layer cuts there, see `a_teleporter_use_is_cut_for_every_bone`); a pop inside the room (770 units in the forced matrix)
 /// is not it and stays a blend.
-#[cfg(feature = "modern-visuals")]
 #[test]
 fn a_koshi_pop_that_leaves_the_room_is_told_from_one_inside_it() {
     use super::transition::KoshiShift;
@@ -1702,7 +1683,6 @@ fn a_koshi_pop_that_leaves_the_room_is_told_from_one_inside_it() {
 /// of a scripted-only run (real content) `present` is called again with no boundary and no time (a continuation), and with a
 /// reset: the first must agree with the words it presented, the second must present the authoritative pose, `Authoritative`.
 /// With smoothing off the event is always `Authoritative`; the run must contain updates the layer glided in.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn the_body_event_is_a_glide_exactly_while_the_layer_carries_the_body() {
@@ -1752,7 +1732,6 @@ fn the_body_event_is_a_glide_exactly_while_the_layer_carries_the_body() {
 /// Plays `commands` (scripted only, real content, smoothing on) and returns, for every update in which the gameplay instance
 /// moves by more than room size, how many presented bones differ from the authoritative pose (and whether the presented
 /// instance does): `(update, moved, differing)`; a cut update has `differing == 0`.
-#[cfg(feature = "modern-visuals")]
 fn relocation_updates(
     commands: Vec<openosaka_sim::action::Command>,
     watch: &[&str],
@@ -1797,14 +1776,12 @@ fn relocation_updates(
     .unwrap()
 }
 
-#[cfg(feature = "modern-visuals")]
 fn command(name: &'static str, params: &[&str]) -> openosaka_sim::action::Command {
     openosaka_sim::action::Command { name, params: params.iter().map(|p| (*p).to_string()).collect() }
 }
 
 /// A real teleport, Osaka leaving through the door or coming back in, is a cut for every bone, prop and the instance:
 /// nothing is glided or lagged across it, so at that update the presented pose is the authoritative one.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn a_door_exit_and_entry_are_cut_for_every_bone() {
@@ -1826,7 +1803,6 @@ fn a_door_exit_and_entry_are_cut_for_every_bone() {
 }
 
 /// The teleporter item: the clips that take her away and bring her back are cut the same way.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn a_teleporter_use_is_cut_for_every_bone() {
@@ -1852,7 +1828,6 @@ fn a_teleporter_use_is_cut_for_every_bone() {
 /// Going into the bed relocates the body too, but it is no teleport: the presentation keeps blending it as before the cut
 /// existed (`317286c`; its bed digests are matched by the `secondary_physics` gate), so
 /// at the update of the relocation the presented pose is not the authoritative one.
-#[cfg(feature = "modern-visuals")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn a_bed_entry_is_not_cut() {

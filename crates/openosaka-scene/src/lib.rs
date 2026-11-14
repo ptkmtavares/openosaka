@@ -4,10 +4,9 @@
 //! Modules: `scene` (`SceneAssets`, `PreparedScene`, `BlendPlan`, setup/queue, overlays, collider world),
 //! `pose` (pose state and cached clips), `secondary` (hair/cloth physics), `camera` (source camera).
 //! Feature `reference` (default): replay of the original source fixtures (`scene::reference`: `ReferenceInputs`, `SceneState`, `prepare_reference`).
-//! Feature `modern` (default) = `modern-physics` (the shared hair and dress solver over simplified body and room volumes) + `modern-visuals` (`BlendPlan`, frame interpolation).
+//! The modern parts are always compiled and chosen at run time: the shared hair and dress solver over simplified body and room volumes (`secondary_physics`) and `BlendPlan` (frame interpolation).
 //! Depends only on `openosaka-content` and `openosaka-core`. Must not depend on `openosaka-formats`, `openosaka-import`, `openosaka-sim`,
 //! `openosaka-render`, `openosaka-runtime`, `openosaka-audio`, `openosaka-config` or any windowing/GPU crate.
-#[cfg(feature = "modern-visuals")]
 mod blend;
 /// The source camera controller and its provider queue.
 pub mod camera;
@@ -17,7 +16,6 @@ pub mod pose;
 pub mod scene;
 /// Hair and cloth secondary motion.
 pub mod secondary;
-#[cfg(feature = "modern-physics")]
 mod secondary_solver;
 
 /// Unit-test fixtures (tier 2): the imported content directory named by `OPENOSAKA_CONTENT` and local fixture trees.

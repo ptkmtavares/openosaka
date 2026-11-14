@@ -3,20 +3,14 @@
 use std::sync::{Mutex, MutexGuard};
 
 #[cfg(any(test, feature = "audit"))]
-#[cfg(feature = "modern-visuals")]
 pub(crate) mod audit;
 mod autonomous;
 mod build;
 mod canvas;
 mod diagnostics;
 #[cfg(any(test, feature = "audit"))]
-#[cfg(feature = "modern-physics")]
-#[cfg(feature = "modern-visuals")]
 mod dress_audit;
-#[cfg(not(feature = "modern-visuals"))]
-mod identity;
 mod input;
-#[cfg(feature = "modern-visuals")]
 mod lighting;
 mod passes;
 mod physics;
@@ -26,12 +20,9 @@ pub mod session;
 mod shared;
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "modern-visuals")]
 mod transition;
 #[cfg(any(test, feature = "audit"))]
-#[cfg(feature = "modern-visuals")]
 mod transition_audit;
-#[cfg(feature = "modern-visuals")]
 mod visual;
 
 pub use autonomous::Autonomous;
@@ -45,7 +36,6 @@ pub use openosaka_content::ClipMask;
 pub use passes::{Interaction, modern_passes, snapshot};
 pub use profile::install_profile_image;
 pub use shared::{FinishOnUnwind, Frame, MenuCommand, MenuValues, Shared, Wake, end_passes};
-#[cfg(feature = "modern-visuals")]
 pub use shared::{MAX_BLEND_TICKS, PreviousFrame};
 
 /// Index of the heading (rotation about the vertical axis) in a nine-word transform
