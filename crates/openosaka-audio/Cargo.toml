@@ -3,6 +3,7 @@ name = "openosaka-audio"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+publish.workspace = true
 
 [dependencies]
 openosaka-content.workspace = true

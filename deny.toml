@@ -1,0 +1,52 @@
+# cargo-deny (`.github/workflows/deny.yml`): advisories, licenses, banned or duplicated crates, and dependency sources.
+# An ignore entry here is a decision, not a silence: it names the advisory, why it does not apply and what removes it.
+[graph]
+all-features = true
+# The two targets a release ships; crates only Android or macOS pull in are out of scope.
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+
+[advisories]
+# The crates this workspace depends on directly must be maintained; an unmaintained transitive crate is a warning.
+unmaintained = "workspace"
+ignore = [
+    # ruzstd 0.7.3: a small zstd frame can make the decoder allocate without bound. The only user is basisu 0.1.0
+    # (which pins ruzstd 0.7 and has no newer release), and the only call that reaches it is
+    # `basisu::Transcoder::new` in openosaka-import's `uastc_psnr_db`, which opens the KTX2 file the importer has just
+    # encoded itself to measure the quality loss; it never sees a file from a mod or from the original game. The game
+    # reads KTX2 files through the `zstd` crate (`openosaka-content`, `ContentStore::load_texture`), which is patched.
+    # Remove this entry when basisu moves to ruzstd >= 0.9.1.
+    { id = "RUSTSEC-2026-0344", reason = "only reached on the importer's own freshly encoded KTX2; see deny.toml" },
+]
+
+[licenses]
+# Permissive licenses only. A new one fails the check and is added here deliberately.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The workspace crates are `publish = false` and carry no license field.
+ignore = true
+
+[bans]
+# Two versions of one crate cost build time and binary size; listed, not fatal.
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between the unpublished workspace crates carry no version.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

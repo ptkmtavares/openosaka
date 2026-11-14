@@ -6,6 +6,8 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
+# Nothing is published to crates.io: the workspace ships binaries.
+publish = false
 
 [workspace.dependencies]
 # Linux: every audio system cpal offers that does not stop the game from starting, tried in order by
