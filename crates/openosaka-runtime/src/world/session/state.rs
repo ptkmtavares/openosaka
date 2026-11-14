@@ -105,11 +105,11 @@ pub struct WorldState {
     pub updates: u64,
     /// Time of the game day and its speed.
     pub clock: GameClock,
-    /// Updates per tick ([`Command::SetSpeed`]).
+    /// Updates per tick ([`super::Command::SetSpeed`]).
     pub speed: f32,
-    /// A paused session advances no update ([`Command::SetPaused`]).
+    /// A paused session advances no update ([`super::Command::SetPaused`]).
     pub paused: bool,
-    /// Whether the actor chooses its own actions ([`Command::SetAutonomy`]).
+    /// Whether the actor chooses its own actions ([`super::Command::SetAutonomy`]).
     pub autonomous: bool,
     /// Actor money (`+60`); wraps like the source's integer.
     pub money: u32,
@@ -123,7 +123,7 @@ pub struct WorldState {
     pub position: [f32; 3],
     /// The actor instance's rotation about the vertical axis, radians.
     pub heading: f32,
-    /// Whether the actor is asleep ([`Command::SetSleeping`]).
+    /// Whether the actor is asleep ([`super::Command::SetSleeping`]).
     pub sleeping: bool,
     /// The three need floats (`+50`, `+54`, `+58`) the supplier reads; their meaning is not named in the source.
     pub needs: Needs,
@@ -182,7 +182,7 @@ pub enum EventKind {
     },
     /// The TV shop closed.
     ShopClosed,
-    /// The receiver became owned (a purchase, a callback or [`Command::GrantItem`]).
+    /// The receiver became owned (a purchase, a callback or [`super::Command::GrantItem`]).
     ItemGained(String),
     /// The receiver stopped being owned.
     ItemLost(String),

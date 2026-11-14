@@ -52,7 +52,7 @@ pub struct SessionConfig {
     pub canvas: Canvas,
     /// Seconds of the game day to start at; `None` is the source's start (18:00).
     pub world_seconds: Option<f32>,
-    /// The presentation options ([`Command::SetOption`] changes them later). They never change the simulation.
+    /// The presentation options ([`super::Command::SetOption`] changes them later). They never change the simulation.
     pub visual: VisualOptions,
     /// `HirahiraMode`; `None` keeps the shipped default (`openosaka_config::DEFAULT_HIRAHIRA`).
     pub hirahira: Option<bool>,
