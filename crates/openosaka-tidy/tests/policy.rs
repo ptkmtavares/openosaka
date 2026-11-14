@@ -124,9 +124,8 @@ const FEATURES: &[(&str, &[&str])] = &[
 
 /// Every source file over [`MAX_LINES`] with its line count when it was recorded: a ratchet that only goes down.
 const LARGE: &[(&str, usize)] = &[
-    ("crates/openosaka-app/tests/mods_end_to_end.rs", 1175),
-    ("crates/openosaka-app/tests/sim_original/controller.rs", 3702),
-    ("crates/openosaka-config/src/lib.rs", 1216),
+    ("crates/openosaka-app/tests/mods_end_to_end.rs", 1152),
+    ("crates/openosaka-config/src/lib.rs", 1214),
     ("crates/openosaka-content/src/model.rs", 1282),
     ("crates/openosaka-content/src/physics.rs", 1138),
     ("crates/openosaka-import/src/modpack/model_in.rs", 1762),
@@ -135,16 +134,16 @@ const LARGE: &[(&str, usize)] = &[
     ("crates/openosaka-runtime/src/persistence.rs", 1047),
     ("crates/openosaka-runtime/src/world/dress_audit.rs", 2883),
     ("crates/openosaka-runtime/src/world/session.rs", 1122),
-    ("crates/openosaka-runtime/src/world/tests.rs", 1843),
+    ("crates/openosaka-runtime/src/world/tests.rs", 1828),
     ("crates/openosaka-runtime/src/world/transition_audit.rs", 2580),
     ("crates/openosaka-runtime/src/world/visual.rs", 1227),
-    ("crates/openosaka-runtime/tests/it/secondary_physics.rs", 1356),
+    ("crates/openosaka-runtime/tests/it/secondary_physics.rs", 1286),
     ("crates/openosaka-scene/src/camera.rs", 1426),
     ("crates/openosaka-scene/src/pose.rs", 1003),
     ("crates/openosaka-scene/src/scene/autonomous.rs", 1009),
     ("crates/openosaka-scene/src/scene/colliders.rs", 1499),
     ("crates/openosaka-scene/src/scene/reference/replay.rs", 1158),
-    ("crates/openosaka-scene/src/scene/tv_overlay.rs", 1369),
+    ("crates/openosaka-scene/src/scene/tv_overlay.rs", 1368),
     ("crates/openosaka-scene/src/secondary.rs", 2107),
     ("crates/openosaka-sim/tests/it/action.rs", 1239),
 ];
