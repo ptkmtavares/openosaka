@@ -19,9 +19,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: 5
-  # Rust warnings fail every job, not only Clippy. The compiler is pinned (rust-toolchain.toml), so a new warning can
-  # only come from a change in this repository or from a reviewed toolchain bump.
-  RUSTFLAGS: -D warnings
+  # Lint warnings of the workspace crates fail every job (Cargo `build.warnings`); dependencies are not affected and
+  # `RUSTFLAGS` stays empty, so local and CI builds share the cache.
+  CARGO_BUILD_WARNINGS: deny
 jobs:
   check:
     runs-on: ubuntu-24.04

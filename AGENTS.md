@@ -78,7 +78,7 @@ OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RU
 OPENOSAKA_CONTENT=/path/to/content cargo test -p <crate> --release --offline --test <target> -- --include-ignored <test-name-filter>
 ```
 
-CI (`.github/workflows/`) runs the same tier-1 commands in debug with `RUSTFLAGS=-D warnings`; `bash .github/scripts/features.sh` runs its feature-off checks locally.
+CI (`.github/workflows/`) runs the same tier-1 commands in debug with `CARGO_BUILD_WARNINGS=deny`; `bash .github/scripts/features.sh` runs its feature-off checks locally.
 
 ## Testing contract
 
