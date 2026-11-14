@@ -1,14 +1,12 @@
 //! Mod models: `modpack::convert_model` turns a glTF/GLB into the GLB the runtime reads
 //! and proves it with the runtime's own `decode_glb_model` + `validate_model`. The input glTF files are built here.
 use crate::modpack::{Scratch, error, mod_toml, stored, write_files, write_mod};
-use image::{DynamicImage, ImageFormat, RgbaImage};
 use openosaka_content::ModelAsset;
 use openosaka_content::contract::validate_model;
 use openosaka_content::model::{NodeReference, PrimitiveMode, ShaderKind, decode_glb_model};
 use openosaka_import::modpack::convert_model;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::io::Cursor;
 
 // ------------------------------------------------------------------------------------------------ glTF builder
 
@@ -258,11 +256,13 @@ fn ok(gl: &Gl) -> ModelAsset {
 }
 
 fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
-    let mut out = Cursor::new(Vec::new());
-    DynamicImage::ImageRgba8(RgbaImage::from_pixel(width, height, image::Rgba(rgba)))
-        .write_to(&mut out, ImageFormat::Png)
-        .expect("png");
-    out.into_inner()
+    let mut out = Vec::new();
+    let mut encoder = ::png::Encoder::new(&mut out, width, height);
+    encoder.set_color(::png::ColorType::Rgba);
+    let mut writer = encoder.write_header().expect("png header");
+    writer.write_image_data(&rgba.repeat(width as usize * height as usize)).expect("png");
+    drop(writer); // writes the IEND chunk
+    out
 }
 
 // ------------------------------------------------------------------------------------------------ glTF uri

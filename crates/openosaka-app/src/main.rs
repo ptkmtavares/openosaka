@@ -5,7 +5,8 @@
 //! content/settings/save import), `mods` (`mod add|build|list`), `debug` (the developer suite: the MCP server,
 //! scenarios, the world thread they share), `simulate`
 //! (windowed/headless/capture run, HUD, splash, input, the F12 bug mark), `reference` (reference-profile capture),
-//! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers). `main` parses the command line,
+//! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers), `png` (PNG encoding and the `debug` tools'
+//! pixel buffer). `main` parses the command line,
 //! installs the crash hook and dispatches.
 //! Must not depend on `openosaka-wallpaper` (it launches that executable as an optional plugin) or `openosaka-audio` directly.
 //!
@@ -33,6 +34,8 @@ mod import;
 mod menu;
 #[cfg(feature = "mods")]
 mod mods;
+#[cfg(any(feature = "debug", all(feature = "report", feature = "window")))]
+mod png;
 #[cfg(feature = "window")]
 mod ppm;
 #[cfg(feature = "reference")]

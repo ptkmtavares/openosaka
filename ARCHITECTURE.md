@@ -107,15 +107,15 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | `openosaka-scene` | `modern-visuals` | `blend.rs`, `scene/blend_plan.rs` (`BlendPlan`), `PreparedCloth::blend_into` | nothing blends two presented states |
 | `openosaka-scene` | `modern` | `modern-physics` + `modern-visuals` | both off |
 | `openosaka-scene` | `reference` | `scene/reference/` (replay of the original source fixtures) | no reference-capture tool |
-| `openosaka-import` | `mods` | `modpack`, `zip`, `image` | no `mod add|build|list` |
+| `openosaka-import` | `mods` | `modpack`, `zip`, `png` | no `mod add|build|list` |
 | `openosaka-app` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
 | `openosaka-app` | `window` | `openosaka-render`, `openosaka-scene`, `openosaka-sim`, `winit` (window handles through `winit::raw_window_handle`), `x11rb`, and the window, present, splash, hud, input, menu, cursor and shape modules | headless only: `play --headless`, `import`, `mod`, `debug mcp` without frame capture |
 | `openosaka-app` | `import` | `openosaka-import`, the `import` subcommand | no `import` |
 | `openosaka-app` | `mods` (needs `import`) | `openosaka-import/mods`, the `mod` subcommand | no `mod` |
 | `openosaka-app` | `reference` (needs `window`) | `openosaka-scene/reference`, the reference-capture tool | no reference tool |
 | `openosaka-app` | `wallpaper` | the `mode=wallpaper` plugin launcher | `mode=wallpaper` runs as an ordinary window |
-| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `image` (PNG), `openosaka-runtime/audit`, the `debug` subcommands (`debug mcp` in `src/mcp/`) | no `debug` subcommands; `frame_capture` also needs `window` and returns an error naming the feature without it |
-| `openosaka-app` | `report` | `zip`, `image`, `serde`, `serde_json`; the `report` subcommand and the crash report | no `report` subcommand |
+| `openosaka-app` | `debug` (includes `report`) | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, `openosaka-runtime/audit`, the `debug` subcommands (`debug mcp` in `src/mcp/`) | no `debug` subcommands; `frame_capture` also needs `window` and returns an error naming the feature without it |
+| `openosaka-app` | `report` | `zip`, `png`, `serde`, `serde_json`; the `report` subcommand and the crash report | no `report` subcommand |
 | `openosaka-runtime` | `audit` | the transition and dress audits as library entry points (`debug audit`) | no audits in the library |
 | `openosaka-app` | `modern-physics`, `modern-visuals`, `modern` | forward the `openosaka-runtime` features; `modern-visuals` also gates the window's frame interpolation (`present.rs`, `window.rs`) | as in `openosaka-runtime`; no interpolation |
 | `openosaka-wallpaper` | `audio`, `modern-physics`, `modern-visuals`, `modern` | forward the `openosaka-runtime` features | as in `openosaka-runtime` |

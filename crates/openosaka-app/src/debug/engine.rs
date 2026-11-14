@@ -387,7 +387,6 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
 /// Offscreen frame rendering, which needs the window feature's renderer.
 #[cfg(feature = "window")]
 mod capture {
-    use image::ImageEncoder;
     use openosaka_render::{GpuContext, GpuProfile, Presenter, TextureSampling};
     use openosaka_runtime::session::Session;
 
@@ -447,9 +446,7 @@ mod capture {
                 .readback_rgba(&mut gpu.presenter)
                 .map_err(|error| format!("reading back the frame: {error}"))?;
             let mut png = Vec::new();
-            image::codecs::png::PngEncoder::new(&mut png)
-                .write_image(&rgba, size.0, size.1, image::ExtendedColorType::Rgba8)
-                .map_err(|error| format!("encoding the PNG: {error}"))?;
+            crate::png::encode(&mut png, size, &rgba).map_err(|error| format!("encoding the PNG: {error}"))?;
             Ok((png, size))
         }
     }

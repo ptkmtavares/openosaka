@@ -7,8 +7,8 @@ publish.workspace = true
 
 [features]
 default = ["mods"]
-# Mod pipeline (`modpack`: add/build/list of `mods/`) and its zip/image/glTF inputs.
-mods = ["dep:zip", "dep:image"]
+# Mod pipeline (`modpack`: add/build/list of `mods/`) and its zip/png/glTF inputs.
+mods = ["dep:zip", "dep:png"]
 
 [dependencies]
 # Mod builds validate and merge against the runtime's loaders and contract (`openosaka-content` only dev-depends back on this crate).
@@ -19,9 +19,9 @@ openosaka-sim.workspace = true
 basis-universal.workspace = true
 basisu.workspace = true
 blake3.workspace = true
-image = { workspace = true, optional = true }
 ogg.workspace = true
 opus.workspace = true
+png = { workspace = true, optional = true }
 rubato.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -33,6 +33,8 @@ zstd.workspace = true
 # `tests/it/mod_anim.rs`: a converted mod animation drives the scene's `CachedClip` like the base clip (the scene dev-depends back on this crate).
 openosaka-scene.workspace = true
 ktx2.workspace = true
+# `tests/it/mod_inputs.rs` and `mod_models.rs`: the PNG inputs of the mod tests are encoded here.
+png.workspace = true
 
 [lints]
 workspace = true

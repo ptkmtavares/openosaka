@@ -9,7 +9,7 @@
     clippy::panic,
     reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
 )]
-use std::io::{Cursor, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -358,10 +358,13 @@ fn hair_mesh_with_outlier() -> Example {
 }
 
 fn png() -> Vec<u8> {
-    let image = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]));
-    let mut bytes = Cursor::new(Vec::new());
-    image.write_to(&mut bytes, image::ImageFormat::Png).expect("encode PNG");
-    bytes.into_inner()
+    let mut bytes = Vec::new();
+    let mut encoder = ::png::Encoder::new(&mut bytes, 8, 8);
+    encoder.set_color(::png::ColorType::Rgba);
+    let mut writer = encoder.write_header().expect("PNG header");
+    writer.write_image_data(&[200, 30, 30, 255].repeat(8 * 8)).expect("encode PNG");
+    drop(writer); // writes the IEND chunk
+    bytes
 }
 
 /// A 16-bit mono PCM WAV: `seconds` of a 440 Hz tone at `rate`.

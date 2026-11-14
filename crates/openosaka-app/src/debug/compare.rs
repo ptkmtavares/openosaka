@@ -11,16 +11,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use image::{ImageFormat, Rgba, RgbaImage};
 use serde_json::{Value, json};
 
-use crate::cli::CompareArgs;
+use crate::{cli::CompareArgs, png::Rgba};
 
 /// How many differing JSON pointers a report names.
 const MAX_POINTERS: usize = 20;
 
 /// The colour of a differing pixel in a difference image.
-const DIFFERENCE_PIXEL: Rgba<u8> = Rgba([255, 0, 0, 255]);
+const DIFFERENCE_PIXEL: [u8; 4] = [255, 0, 0, 255];
 
 /// `debug compare`.
 pub(crate) fn run(args: CompareArgs) -> Result<(), Box<dyn Error>> {
@@ -130,9 +129,7 @@ fn describe(file: &Value) -> String {
 
 /// Compares two PNGs; `None` when either does not decode (the pair is then compared as bytes).
 fn png(relative: &str, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> Result<Option<Value>, String> {
-    let decode =
-        |bytes: &[u8]| image::load_from_memory_with_format(bytes, ImageFormat::Png).map(|image| image.to_rgba8());
-    let (Ok(a), Ok(b)) = (decode(bytes_a), decode(bytes_b)) else {
+    let (Ok(a), Ok(b)) = (Rgba::decode(bytes_a), Rgba::decode(bytes_b)) else {
         return Ok(None);
     };
     if a.dimensions() != b.dimensions() {
@@ -145,10 +142,10 @@ fn png(relative: &str, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> Re
     let (mut differing, mut max_delta) = (0_u64, 0_u8);
     // The bounding box of the differing pixels: left, top, right, bottom (inclusive).
     let mut bounds: Option<(u32, u32, u32, u32)> = None;
-    let mut difference = args.out.as_ref().map(|_| RgbaImage::new(a.width(), a.height()));
-    for (x, y, pixel_a) in a.enumerate_pixels() {
-        let pixel_b = b.get_pixel(x, y);
-        let delta = pixel_a.0.iter().zip(pixel_b.0).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+    let mut difference = args.out.as_ref().map(|_| Rgba::filled(a.width(), a.height(), [0; 4]));
+    for (x, y, pixel_a) in a.pixels() {
+        let pixel_b = b.pixel(x, y);
+        let delta = pixel_a.into_iter().zip(pixel_b).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
         max_delta = max_delta.max(delta);
         let differs = delta > args.tolerance;
         if differs {
@@ -158,12 +155,8 @@ fn png(relative: &str, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> Re
             }));
         }
         if let Some(difference) = difference.as_mut() {
-            let [red, green, blue, _] = pixel_a.0;
-            difference.put_pixel(
-                x,
-                y,
-                if differs { DIFFERENCE_PIXEL } else { Rgba([red / 2, green / 2, blue / 2, 255]) },
-            );
+            let [red, green, blue, _] = pixel_a;
+            difference.set_pixel(x, y, if differs { DIFFERENCE_PIXEL } else { [red / 2, green / 2, blue / 2, 255] });
         }
     }
     let mut entry = json!({
@@ -180,7 +173,7 @@ fn png(relative: &str, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> Re
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
-        difference.save_with_format(&path, ImageFormat::Png).map_err(|error| format!("{}: {error}", path.display()))?;
+        difference.save(&path)?;
         entry["diff_image"] = json!(path.display().to_string());
     }
     Ok(Some(entry))

@@ -358,11 +358,19 @@ fn debug_run_plays_a_scenario_and_saves_a_frame() -> TestResult {
 #[cfg(feature = "debug")]
 fn capture_folder(path: &Path, changed: Option<(u32, u32)>, second_line: &str) -> TestResult {
     std::fs::create_dir_all(path)?;
-    let mut frame = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+    let mut pixels = [10, 20, 30, 255].repeat(4 * 4);
     if let Some((x, y)) = changed {
-        frame.put_pixel(x, y, image::Rgba([200, 20, 30, 255]));
+        let at = (y as usize * 4 + x as usize) * 4;
+        pixels[at..at + 4].copy_from_slice(&[200, 20, 30, 255]);
     }
-    frame.save_with_format(path.join("frame.png"), image::ImageFormat::Png)?;
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 4, 4);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&pixels)?;
+    writer.finish()?;
+    std::fs::write(path.join("frame.png"), bytes)?;
     std::fs::write(path.join("trace.jsonl"), format!("{{\"u\":1,\"state\":{{\"money\":5}}}}\n{second_line}\n"))?;
     Ok(())
 }

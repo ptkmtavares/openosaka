@@ -1,13 +1,11 @@
 //! Mod texture and sound inputs: `modpack::convert_texture` / `convert_sound` and their wiring in `mod build`.
-//! Images are generated here with the `image` crate and WAV by hand.
+//! Images are generated here with the `png` encoder and WAV by hand.
 use crate::common::base_content;
 use crate::modpack::{Scratch, base_bytes, error, mod_toml, stored, write_mod};
-use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use openosaka_content::BuildRecord;
 use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_import::modpack::{self, ModState};
-use std::io::Cursor;
 use std::path::PathBuf;
 
 /// `bytes` written as `scratch/<name>`.
@@ -26,18 +24,50 @@ fn sound(scratch: &Scratch, logical: &str, name: &str, bytes: &[u8]) -> openosak
     modpack::convert_sound(logical, &file(scratch, name, bytes))
 }
 
-/// Smooth opaque gradient (UASTC reaches its 40 dB floor on it) with an optional alpha ramp.
-fn gradient(width: u32, height: u32, alpha: bool) -> RgbaImage {
-    RgbaImage::from_fn(width, height, |x, y| {
-        let a = if alpha { (x * 255 / (width - 1)) as u8 } else { 255 };
-        image::Rgba([(x * 255 / (width - 1)) as u8, (y * 255 / (height - 1)) as u8, 128 + ((x + y) % 32) as u8, a])
-    })
+/// A raw 8-bit test image of one PNG colour type, written out by [`Img::png`].
+struct Img {
+    width: u32,
+    height: u32,
+    color: png::ColorType,
+    data: Vec<u8>,
 }
 
-fn encode(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
-    let mut out = Cursor::new(Vec::new());
-    image.write_to(&mut out, format).expect("encode image");
-    out.into_inner()
+impl Img {
+    /// The image whose pixel (`x`, `y`) is `pixel(x, y)`: `N` samples, as many as `color` has (the encoder refuses a mismatch).
+    fn from_fn<const N: usize>(
+        width: u32,
+        height: u32,
+        color: png::ColorType,
+        pixel: impl Fn(u32, u32) -> [u8; N],
+    ) -> Self {
+        let pixel = &pixel;
+        let data = (0..height).flat_map(|y| (0..width).flat_map(move |x| pixel(x, y))).collect();
+        Self { width, height, color, data }
+    }
+
+    /// Fully transparent black RGBA.
+    fn blank(width: u32, height: u32) -> Self {
+        Self::from_fn(width, height, png::ColorType::Rgba, |_, _| [0; 4])
+    }
+
+    fn png(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
+        encoder.set_color(self.color);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().expect("PNG header");
+        writer.write_image_data(&self.data).expect("encode PNG");
+        writer.finish().expect("finish PNG");
+        out
+    }
+}
+
+/// Smooth opaque gradient (UASTC reaches its 40 dB floor on it) with an optional alpha ramp.
+fn gradient(width: u32, height: u32, alpha: bool) -> Img {
+    Img::from_fn(width, height, png::ColorType::Rgba, |x, y| {
+        let a = if alpha { (x * 255 / (width - 1)) as u8 } else { 255 };
+        [(x * 255 / (width - 1)) as u8, (y * 255 / (height - 1)) as u8, 128 + ((x + y) % 32) as u8, a]
+    })
 }
 
 /// The KTX2 header's VkFormat (`None` = UASTC) and level count.
@@ -123,38 +153,31 @@ fn rms(samples: &[i16]) -> f64 {
 fn png_with_alpha_becomes_lossless_ktx2() {
     let scratch = Scratch::new("alpha");
     let image = gradient(32, 24, true);
-    let out = texture(
-        &scratch,
-        "textures/skin",
-        "skin.png",
-        &encode(DynamicImage::ImageRgba8(image.clone()), ImageFormat::Png),
-    )
-    .expect("convert");
+    let out = texture(&scratch, "textures/skin", "skin.png", &image.png()).expect("convert");
     let (format, levels) = ktx2_format(&out);
     assert_eq!(format, Some(ktx2::Format::R8G8B8A8_UNORM));
     assert_eq!(levels, 6, "full mip chain of 32x24");
     let texture = decode_ktx2_rgba(&out).expect("the runtime loader reads it");
     assert_eq!((texture.width, texture.height), (32, 24));
-    assert_eq!(texture.base_rgba(), image.as_raw().as_slice(), "alpha textures are bit-exact");
+    assert_eq!(texture.base_rgba(), image.data.as_slice(), "alpha textures are bit-exact");
 }
 
 #[test]
 fn png_keeps_its_pixels_and_the_extension_is_matched_without_regard_to_case() {
     let scratch = Scratch::new("lossless");
     let image = gradient(20, 12, true);
-    let bytes = encode(DynamicImage::ImageRgba8(image.clone()), ImageFormat::Png);
+    let bytes = image.png();
     for name in ["x.png", "X.PNG"] {
         let out = texture(&scratch, "textures/x", name, &bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(decode_ktx2_rgba(&out).expect("loader").base_rgba(), image.as_raw().as_slice(), "{name}");
+        assert_eq!(decode_ktx2_rgba(&out).expect("loader").base_rgba(), image.data.as_slice(), "{name}");
     }
 }
 
 #[test]
 fn opaque_png_becomes_uastc_ktx2_with_mips() {
     let scratch = Scratch::new("opaque");
-    let rgb =
-        DynamicImage::ImageRgb8(RgbImage::from_fn(64, 48, |x, y| image::Rgb([(x * 4) as u8, (y * 5) as u8, 140])));
-    let out = texture(&scratch, "textures/photo", "photo.png", &encode(rgb, ImageFormat::Png)).expect("convert");
+    let rgb = Img::from_fn(64, 48, png::ColorType::Rgb, |x, y| [(x * 4) as u8, (y * 5) as u8, 140]);
+    let out = texture(&scratch, "textures/photo", "photo.png", &rgb.png()).expect("convert");
     let (format, levels) = ktx2_format(&out);
     assert_eq!(format, None, "UASTC has no VkFormat");
     assert_eq!(levels, 7, "full mip chain of 64x48");
@@ -162,15 +185,12 @@ fn opaque_png_becomes_uastc_ktx2_with_mips() {
     assert_eq!((decoded.width, decoded.height, decoded.mips.len()), (64, 48, 7));
     assert!(decoded.base_rgba().as_chunks::<4>().0.iter().all(|texel| texel[3] == 255));
     // A size that is not a multiple of 4 takes the same road.
-    let odd = encode(
-        DynamicImage::ImageRgb8(RgbImage::from_fn(37, 21, |x, y| image::Rgb([(x * 6) as u8, (y * 11) as u8, 90]))),
-        ImageFormat::Png,
-    );
+    let odd = Img::from_fn(37, 21, png::ColorType::Rgb, |x, y| [(x * 6) as u8, (y * 11) as u8, 90]).png();
     let decoded =
         decode_ktx2_rgba(&texture(&scratch, "textures/odd", "odd.png", &odd).expect("convert odd")).expect("loader");
     assert_eq!((decoded.width, decoded.height), (37, 21));
     // An RGBA PNG whose texels are all opaque is opaque too (the runtime decides alpha from the texels).
-    let opaque = encode(DynamicImage::ImageRgba8(gradient(32, 32, false)), ImageFormat::Png);
+    let opaque = gradient(32, 32, false).png();
     assert_eq!(ktx2_format(&texture(&scratch, "textures/o", "o.png", &opaque).expect("convert")).0, None);
 }
 
@@ -178,19 +198,18 @@ fn opaque_png_becomes_uastc_ktx2_with_mips() {
 fn ui_images_keep_exact_pixels_in_one_level_and_clip_masks_are_single_channel() {
     let scratch = Scratch::new("ui");
     let image = gradient(30, 20, true);
-    let png = encode(DynamicImage::ImageRgba8(image.clone()), ImageFormat::Png);
+    let png = image.png();
     let out = texture(&scratch, "ui/splash", "splash.png", &png).expect("convert");
     assert_eq!(ktx2_format(&out), (Some(ktx2::Format::R8G8B8A8_UNORM), 1));
-    assert_eq!(decode_ktx2_rgba(&out).expect("loader").base_rgba(), image.as_raw().as_slice());
+    assert_eq!(decode_ktx2_rgba(&out).expect("loader").base_rgba(), image.data.as_slice());
 
-    let mask = DynamicImage::ImageLuma8(image::GrayImage::from_fn(640, 640, |x, y| {
-        image::Luma([if (x / 64 + y / 64) % 2 == 0 { 255 } else { 0 }])
-    }));
-    let out = texture(&scratch, "ui/clip_640", "clip_640.png", &encode(mask, ImageFormat::Png)).expect("convert mask");
+    let mask =
+        Img::from_fn(640, 640, png::ColorType::Grayscale, |x, y| [if (x / 64 + y / 64) % 2 == 0 { 255 } else { 0 }]);
+    let out = texture(&scratch, "ui/clip_640", "clip_640.png", &mask.png()).expect("convert mask");
     assert_eq!(ktx2_format(&out), (Some(ktx2::Format::R8_UNORM), 1));
     openosaka_content::ui::decode_clip_mask(&out, 640).expect("the runtime mask loader reads it");
     // A mask of another size than its name says is refused with the runtime's message.
-    let wrong = encode(DynamicImage::ImageLuma8(image::GrayImage::new(10, 10)), ImageFormat::Png);
+    let wrong = Img::from_fn(10, 10, png::ColorType::Grayscale, |_, _| [0]).png();
     texture(&scratch, "ui/clip_800", "clip_800.png", &wrong).expect_err("mask size");
 }
 
@@ -208,7 +227,7 @@ fn ktx2_inputs_are_validated_and_copied() {
 #[test]
 fn extension_content_mismatch_and_unknown_extensions_rejected() {
     let scratch = Scratch::new("mismatch");
-    let png = encode(DynamicImage::ImageRgba8(gradient(16, 16, false)), ImageFormat::Png);
+    let png = gradient(16, 16, false).png();
     let wav_bytes = wav(1, 8000, &sine(8000, 1, 0.1));
     let message = error(texture(&scratch, "textures/x", "a.png", &wav_bytes));
     assert!(message.contains("does not match the content"), "{message}");
@@ -226,7 +245,7 @@ fn extension_content_mismatch_and_unknown_extensions_rejected() {
 fn texture_over_16384_rejected_before_decode() {
     let scratch = Scratch::new("huge");
     // A real image one texel over the side cap of a mod texture (8192, what common GPUs can sample).
-    let wide = encode(DynamicImage::ImageRgba8(RgbaImage::new(16385, 1)), ImageFormat::Png);
+    let wide = Img::blank(16385, 1).png();
     let message = error(texture(&scratch, "textures/x", "wide.png", &wide));
     assert!(message.contains("16385x1") && message.contains("8192"), "{message}");
     // A header that declares 100000x100000 and has nothing to decode: refused from the header alone.
@@ -242,17 +261,17 @@ fn texture_over_16384_rejected_before_decode() {
 #[test]
 fn texture_side_cap_is_8192() {
     let scratch = Scratch::new("side-cap");
-    let at_cap = encode(DynamicImage::ImageRgba8(RgbaImage::new(8192, 1)), ImageFormat::Png);
+    let at_cap = Img::blank(8192, 1).png();
     let out = texture(&scratch, "textures/x", "cap.png", &at_cap).expect("8192 passes");
     let decoded = openosaka_content::texture::decode_ktx2_rgba(&out).expect("runtime loads it");
     assert_eq!((decoded.width, decoded.height), (8192, 1));
-    for (name, image) in [("wide.png", RgbaImage::new(8193, 1)), ("tall.png", RgbaImage::new(1, 8193))] {
-        let bytes = encode(DynamicImage::ImageRgba8(image), ImageFormat::Png);
+    for (name, image) in [("wide.png", Img::blank(8193, 1)), ("tall.png", Img::blank(1, 8193))] {
+        let bytes = image.png();
         let message = error(texture(&scratch, "textures/x", name, &bytes));
         assert!(message.contains("8193") && message.contains("8192"), "{name}: {message}");
     }
     // A KTX2 input is held to the same cap (the runtime loader alone would take it up to 16384).
-    let tall = encode(DynamicImage::ImageRgba8(RgbaImage::new(1, 8192)), ImageFormat::Png);
+    let tall = Img::blank(1, 8192).png();
     let ktx2 = texture(&scratch, "textures/x", "tall.png", &tall).expect("8192 tall passes");
     texture(&scratch, "textures/y", "tall.ktx2", &ktx2).expect("a KTX2 at the cap passes");
 }
@@ -328,7 +347,7 @@ fn truncated_file_rejected() {
     assert!(message.contains("truncated"), "{message}");
     // Cut inside the header too.
     error(sound(&scratch, "sounds/x", "head.wav", &whole[..30]));
-    let png = encode(DynamicImage::ImageRgba8(gradient(64, 64, true)), ImageFormat::Png);
+    let png = gradient(64, 64, true).png();
     let message = error(texture(&scratch, "textures/x", "cut.png", &png[..png.len() / 2]));
     assert!(message.contains("truncated") || message.contains("invalid"), "{message}");
 }
@@ -337,15 +356,12 @@ fn truncated_file_rejected() {
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn png_and_ktx2_same_logical_rejected() {
     let scratch = Scratch::new("same");
-    let image = DynamicImage::ImageRgba8(gradient(16, 16, true));
+    let image = gradient(16, 16, true);
     let source = scratch.src("same");
     write_mod(
         &source,
         "same",
-        &[
-            ("textures/x.png", &encode(image.clone(), ImageFormat::Png)),
-            ("textures/x.ktx2", &base_bytes("textures/WHITETEX.ktx2")),
-        ],
+        &[("textures/x.png", &image.png()), ("textures/x.ktx2", &base_bytes("textures/WHITETEX.ktx2"))],
     );
     let message = error(scratch.add(&source));
     assert!(
@@ -357,10 +373,7 @@ fn png_and_ktx2_same_logical_rejected() {
     write_mod(
         &source,
         "same-case",
-        &[
-            ("textures/X.PNG", &encode(image.clone(), ImageFormat::Png)),
-            ("textures/x.ktx2", &base_bytes("textures/WHITETEX.ktx2")),
-        ],
+        &[("textures/X.PNG", &image.png()), ("textures/x.ktx2", &base_bytes("textures/WHITETEX.ktx2"))],
     );
     let message = error(scratch.add(&source));
     assert!(message.contains("same resource"), "{message}");
@@ -372,18 +385,17 @@ fn png_and_ktx2_same_logical_rejected() {
 fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
     let scratch = Scratch::new("build");
     let alpha = gradient(32, 32, true);
-    let opaque =
-        DynamicImage::ImageRgb8(RgbImage::from_fn(64, 64, |x, y| image::Rgb([(x * 4) as u8, (y * 4) as u8, 100])));
+    let opaque = Img::from_fn(64, 64, png::ColorType::Rgb, |x, y| [(x * 4) as u8, (y * 4) as u8, 100]);
     let source = scratch.src("inputs");
     write_mod(
         &source,
         "inputs",
         &[
-            ("textures/Skin_Alpha.png", &encode(DynamicImage::ImageRgba8(alpha.clone()), ImageFormat::Png)),
-            ("textures/photo.png", &encode(opaque, ImageFormat::Png)),
-            ("textures/sub/deep.png", &encode(DynamicImage::ImageRgba8(alpha.clone()), ImageFormat::Png)),
+            ("textures/Skin_Alpha.png", &alpha.png()),
+            ("textures/photo.png", &opaque.png()),
+            ("textures/sub/deep.png", &alpha.png()),
             ("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2")),
-            ("ui/overlay.png", &encode(DynamicImage::ImageRgba8(alpha.clone()), ImageFormat::Png)),
+            ("ui/overlay.png", &alpha.png()),
             ("sounds/beep.wav", &wav(1, 22_050, &sine(22_050, 1, 0.3))),
             ("sounds/tone_stereo.wav", &wav(2, 44_100, &sine(44_100, 2, 0.25))),
             ("sounds/HELI2.opus", &base_bytes("sounds/HELI2.opus")),
@@ -411,7 +423,7 @@ fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
     assert!(store.warnings().is_empty(), "{:?}", store.warnings());
     assert_eq!(store.origin("textures/Skin_Alpha"), Some("inputs"));
     // The modder's spelling is kept; the runtime finds it without regard to case.
-    assert_eq!(store.load_texture("skin_alpha").expect("alpha texture").base_rgba(), alpha.as_raw().as_slice());
+    assert_eq!(store.load_texture("skin_alpha").expect("alpha texture").base_rgba(), alpha.data.as_slice());
     assert_eq!(store.load_texture("photo").expect("opaque texture").mips.len(), 7);
     store.load_texture("sub/deep").expect("nested texture");
     let overlay = store.read_bytes("ui/overlay", "ktx2").expect("ui image");

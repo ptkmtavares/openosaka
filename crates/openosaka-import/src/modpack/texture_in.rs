@@ -14,7 +14,6 @@
 use super::reject;
 use crate::texture::{encode_lossless_r8_no_mips, encode_lossless_rgba_no_mips, encode_texture};
 use crate::{ImportError, Result};
-use image::{DynamicImage, ImageDecoder, ImageFormat, Limits};
 use openosaka_content::texture::{MAX_DECODED_BYTES, decode_ktx2_rgba};
 use openosaka_content::ui::decode_clip_mask;
 use openosaka_formats::tga::TexturePixels;
@@ -26,6 +25,8 @@ use std::path::Path;
 pub(super) const MOD_MAX_DIMENSION: u32 = 8192;
 /// Alpha of a fully opaque texel. Any texel below it makes a `textures/` image lossless (the runtime's own rule).
 const OPAQUE_ALPHA: u8 = 255;
+/// The eight bytes every PNG file starts with.
+const PNG_SIGNATURE: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
 /// Prefix of a `ui/clip_<size>` name, matched case-insensitively.
 const CLIP_PREFIX: &str = "clip_";
 /// Bytes per RGBA8 texel.
@@ -152,13 +153,14 @@ fn decoded_bytes(width: u32, height: u32, mips: bool) -> u64 {
 }
 
 fn decode(bytes: &[u8]) -> Result<Rgba8> {
-    if image::guess_format(bytes).ok() != Some(ImageFormat::Png) {
+    if !bytes.starts_with(&PNG_SIGNATURE) {
         return Err(reject("the .png extension does not match the content, which is not a PNG file"));
     }
-    let invalid = |e: image::ImageError| reject(format!("invalid or truncated PNG: {e}"));
-    let mut decoder =
-        image::ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png).into_decoder().map_err(invalid)?;
-    let (width, height) = decoder.dimensions();
+    let invalid = |e: png::DecodingError| reject(format!("invalid or truncated PNG: {e}"));
+    // The limit bounds the decoder's own buffers (a row, the unfiltering window); the pixels are allocated below, after the checks.
+    let limits = png::Limits { bytes: usize::try_from(MAX_DECODED_BYTES).unwrap_or(usize::MAX) };
+    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
+    let (width, height) = decoder.read_header_info().map_err(invalid)?.size();
     if width == 0 || height == 0 || width > MOD_MAX_DIMENSION || height > MOD_MAX_DIMENSION {
         return Err(reject(format!(
             "image {width}x{height}: each side must be between 1 and {MOD_MAX_DIMENSION} pixels"
@@ -171,11 +173,21 @@ fn decode(bytes: &[u8]) -> Result<Rgba8> {
             MAX_DECODED_BYTES >> 20
         )));
     }
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MOD_MAX_DIMENSION);
-    limits.max_image_height = Some(MOD_MAX_DIMENSION);
-    limits.max_alloc = Some(MAX_DECODED_BYTES);
-    decoder.set_limits(limits).map_err(invalid)?;
-    let rgba = DynamicImage::from_decoder(decoder).map_err(invalid)?.into_rgba8().into_raw();
+    // Palette, tRNS, grayscale and 16-bit inputs become 8-bit with an alpha channel: RGBA, or gray + alpha.
+    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(invalid)?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| reject(format!("decoded image {width}x{height} does not fit in memory")))?;
+    let mut rgba = vec![0; size];
+    let frame = reader.next_frame(&mut rgba).map_err(invalid)?;
+    rgba.truncate(frame.buffer_size());
+    match frame.color_type {
+        png::ColorType::Rgba => {}
+        png::ColorType::GrayscaleAlpha => {
+            rgba = rgba.as_chunks::<2>().0.iter().flat_map(|&[gray, alpha]| [gray, gray, gray, alpha]).collect();
+        }
+        other => return Err(reject(format!("invalid PNG: the decoder returned {other:?} pixels, not RGBA"))),
+    }
     Ok(Rgba8 { width, height, rgba })
 }

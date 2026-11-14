@@ -86,14 +86,11 @@ pub(crate) fn on_crash(session: &Path) {
 /// Writes a screenshot of the in-game bug mark: an RGBA image of `size` as a PNG.
 #[cfg(feature = "window")]
 pub(crate) fn write_png(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
-    use image::ImageEncoder;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
     }
     let file = File::create(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    image::codecs::png::PngEncoder::new(io::BufWriter::new(file))
-        .write_image(rgba, size.0, size.1, image::ExtendedColorType::Rgba8)
-        .map_err(|error| format!("{}: {error}", path.display()))
+    crate::png::encode(io::BufWriter::new(file), size, rgba).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 /// `<state>/reports/openosaka-report-<id>.zip` for the session folder `<state>/sessions/<id>`.

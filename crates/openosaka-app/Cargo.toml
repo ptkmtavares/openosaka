@@ -30,9 +30,9 @@ reference = ["window", "openosaka-scene/reference"]
 wallpaper = []
 # `openosaka-app debug`: the debug suite (the MCP server over stdio with rmcp and a current-thread tokio runtime, scenarios,
 # replay, trace, capture, compare, bench, audits). `frame_capture` also needs `window`. Includes `report`.
-debug = ["report", "dep:rmcp", "dep:tokio", "dep:schemars", "dep:serde", "dep:image", "dep:toml", "openosaka-runtime/audit"]
+debug = ["report", "dep:rmcp", "dep:tokio", "dep:schemars", "dep:serde", "dep:png", "dep:toml", "openosaka-runtime/audit"]
 # `openosaka-app report` and the crash report: packages a session journal with the settings into a zip.
-report = ["dep:zip", "dep:image", "dep:serde"]
+report = ["dep:zip", "dep:png", "dep:serde"]
 
 [dependencies]
 openosaka-config.workspace = true
@@ -53,7 +53,7 @@ serde = { workspace = true, optional = true }
 # `config show --json`, `doctor --json` and the debug suite.
 serde_json.workspace = true
 tokio = { workspace = true, optional = true }
-image = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
 zip = { workspace = true, optional = true }
 # `debug replay`: the header's settings literals back into values.
 toml = { workspace = true, optional = true }
@@ -68,7 +68,7 @@ openosaka-import.workspace = true
 # and a zip that tries to escape `mods/`.
 openosaka-core.workspace = true
 openosaka-scene = { workspace = true, features = ["reference"] }
-image.workspace = true
+png.workspace = true
 openosaka-audio.workspace = true
 zip.workspace = true
 # `tests/sim_original`: the simulation driven by the original save, through the legacy and native codecs.
