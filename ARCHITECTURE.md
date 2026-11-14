@@ -213,6 +213,38 @@ Replay (`crates/openosaka-app/src/debug/{bundle,replay}.rs`) reuses the same thr
 - MCP is an adapter over `Session`. It never runs a second simulation, and nothing but protocol goes to MCP stdout.
 - A compiled-out request prints a warning; it never fails silently.
 
+## Direction
+
+The workspace is being migrated incrementally, crate by crate, with gameplay preserved and the tree green after every
+commit. The sections above describe what exists today; this one is the target the migration moves toward.
+
+| Crate | Owns after the migration | Change from today |
+|---|---|---|
+| `openosaka-core` | math (the matrices and the one vector module), `curve` | gains the vector helpers duplicated in about 8 places; loses `VertexLayout`, `OSAKA_ROOT_SCALE` and `save` (to `openosaka-content`) and `CoreError(String)` |
+| `openosaka-formats` | original-format parsers, the native save codec, the one `atomic_replace` | gains `atomic_replace` (6 copies today) |
+| `openosaka-content` | `ContentStore`, layers, asset types | gains `VertexLayout` and the save view |
+| `openosaka-config` | settings, keys, paths, the shared `cli` arguments; the only reader of user-directory environment variables | none |
+| `openosaka-sim`, `openosaka-scene` | as today; the scene with the `modern-*` code always compiled | god modules split; `scene/reference/` moves to the app's `debug` |
+| `openosaka-audio`, `openosaka-render` | as today | typed errors |
+| `openosaka-runtime` | world loop, session, persistence, journal | the audits and the stdout output leave it |
+| `openosaka-app` | CLI, window frontend, `import`/`mod`/`debug`/`report` commands, the audits under `debug` | gains the audits |
+| `openosaka-wallpaper` | the wallpaper executable | shares the window shell with the app |
+| `openosaka-tidy` | repository policy tests | none |
+
+Rules of the target:
+
+- Every library exposes typed error enums (hand-written `Display` and `Error`, no error crate), never `String` or
+  `Box<dyn Error>` in `pub` signatures.
+- Libraries do not print to stdout.
+- The only Cargo features are `window`, `audio`, `import`, `mods` and `debug`; `modern-*`, `audit`, `reference` and
+  `report` become runtime configuration or always-compiled code.
+- No source file is over 1000 lines.
+
+Open points, decided in the plan of the named phase:
+
+- whether the shared winit shell is a new crate (`window-shell`);
+- whether `openosaka-core` and `openosaka-formats` merge (`core-cleanup`).
+
 ## Decision rationale
 
 - **Cargo features, not traits, for optional modules.** Audio, the window, the importer and MCP have heavy, platform-specific
