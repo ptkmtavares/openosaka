@@ -29,7 +29,7 @@ use super::{
 use crate::{
     SceneError,
     pose::{PoseNodeId, PoseState},
-    secondary::{HELPER_COUNT, add3, scale3, sub3},
+    secondary::HELPER_COUNT,
 };
 
 mod garment;
@@ -381,8 +381,8 @@ fn held_by_pins(shapes: &[Shape], points: &[Vec3], loose: &[bool]) -> u32 {
     let mut held = 0;
     for (slot, shape) in shapes.iter().enumerate() {
         let inside = |p: &Vec3| {
-            let away = sub3(*p, shape.nearest(*p));
-            dot(away, away) <= shape.radius * shape.radius
+            let away = math::sub(*p, shape.nearest(*p));
+            math::dot(away, away) <= shape.radius * shape.radius
         };
         if points.iter().zip(loose).any(|(p, &loose)| !loose && inside(p)) {
             held |= 1 << slot;
@@ -391,21 +391,13 @@ fn held_by_pins(shapes: &[Shape], points: &[Vec3], loose: &[bool]) -> u32 {
     held
 }
 
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn lerp(a: Vec3, b: Vec3, t: f32) -> Vec3 {
-    add3(a, scale3(sub3(b, a), t))
-}
-
 fn f32_at(record: &[u8], field: usize) -> f32 {
     f32::from_le_bytes([record[field * 4], record[field * 4 + 1], record[field * 4 + 2], record[field * 4 + 3]])
 }
 
 impl Shape {
     fn at(from: &Self, to: &Self, alpha: f32) -> Self {
-        Self { a: lerp(from.a, to.a, alpha), b: lerp(from.b, to.b, alpha), radius: to.radius }
+        Self { a: math::lerp(from.a, to.a, alpha), b: math::lerp(from.b, to.b, alpha), radius: to.radius }
     }
 
     /// Nearest point of the axis to `p`.
@@ -434,8 +426,8 @@ struct Capsule {
 
 impl Capsule {
     fn of(shape: &Shape) -> Self {
-        let ab = sub3(shape.b, shape.a);
-        let squared = dot(ab, ab);
+        let ab = math::sub(shape.b, shape.a);
+        let squared = math::dot(ab, ab);
         Self {
             a: shape.a,
             ab,
@@ -445,8 +437,8 @@ impl Capsule {
     }
 
     fn nearest(&self, p: Vec3) -> Vec3 {
-        let along = (dot(sub3(p, self.a), self.ab) * self.inverse).clamp(0.0, 1.0);
-        add3(self.a, scale3(self.ab, along))
+        let along = (math::dot(math::sub(p, self.a), self.ab) * self.inverse).clamp(0.0, 1.0);
+        math::add(self.a, math::scale(self.ab, along))
     }
 }
 
@@ -512,7 +504,7 @@ fn contains(world: &Bounds, radius: f32, p: Vec3) -> bool {
 fn slide(world: &Bounds, radius: f32, from: Vec3, push: Vec3, lengths: &Lengths) -> Vec3 {
     let lo: Vec3 = world[0].map(|value| value - radius);
     let hi: Vec3 = world[1].map(|value| value + radius);
-    if !contains(world, radius, add3(from, push)) {
+    if !contains(world, radius, math::add(from, push)) {
         return push;
     }
     if contains(world, radius, from) {
@@ -528,7 +520,7 @@ fn slide(world: &Bounds, radius: f32, from: Vec3, push: Vec3, lengths: &Lengths)
         }
         let mut along = push;
         along[axis] = 0.0;
-        return scale3(along, SLIDE);
+        return math::scale(along, SLIDE);
     }
     // Entering: the face crossed last is the one the push meets (the others are behind it by then).
     let mut met: Option<(usize, f32, f32)> = None;
@@ -555,10 +547,13 @@ fn slide(world: &Bounds, radius: f32, from: Vec3, push: Vec3, lengths: &Lengths)
 /// Removes the speed into the surface from a point a contact moved `pushed` units, and rubs the rest; a point that
 /// barely slides sticks.
 fn settle(point: Vec3, previous: &mut Vec3, normal: Vec3, pushed: f32, stick: f32, friction: f32) {
-    let speed = sub3(point, *previous);
-    let tangential = sub3(speed, scale3(normal, dot(speed, normal)));
-    *previous =
-        if length_of(tangential) <= stick * pushed { point } else { sub3(point, scale3(tangential, 1.0 - friction)) };
+    let speed = math::sub(point, *previous);
+    let tangential = math::sub(speed, math::scale(normal, math::dot(speed, normal)));
+    *previous = if math::length(tangential) <= stick * pushed {
+        point
+    } else {
+        math::sub(point, math::scale(tangential, 1.0 - friction))
+    };
 }
 
 /// The bits set in the slot mask `near` (one per slot of [`Garment`]'s live volumes or of the shapes), lowest first.
@@ -570,10 +565,6 @@ fn slots(mut near: u64) -> impl Iterator<Item = usize> {
             slot
         })
     })
-}
-
-fn length_of(a: Vec3) -> f32 {
-    dot(a, a).sqrt()
 }
 
 impl ColliderWorld {
@@ -814,8 +805,8 @@ impl ColliderWorld {
         let (mut near, mut found) = (f32::INFINITY, None);
         for (slot, shape) in self.current.iter().take(self.body.len()).chain(extra).enumerate() {
             let q = shape.nearest(point);
-            let away = sub3(point, q);
-            let gap = dot(away, away).sqrt() - shape.radius - radius;
+            let away = math::sub(point, q);
+            let gap = math::dot(away, away).sqrt() - shape.radius - radius;
             // Within reach of one shape is within reach: no need to look for the nearest.
             if gap <= reach {
                 return None;
@@ -825,8 +816,8 @@ impl ColliderWorld {
             }
         }
         let (_, q, away, shape_radius) = found?;
-        let distance = length_of(away);
-        let target = add3(q, scale3(away, (shape_radius + radius + reach) / distance));
+        let distance = math::length(away);
+        let target = math::add(q, math::scale(away, (shape_radius + radius + reach) / distance));
         Some(self.feasible(target, point, radius))
     }
 
@@ -880,8 +871,8 @@ impl ColliderWorld {
                 .filter(|&(slot, shape)| shape.counts(meets) && excluded >> slot & 1 == 0)
                 .map(|(slot, _)| {
                     let shape = &self.current[slot];
-                    let away = sub3(p, shape.nearest(p));
-                    (shape.radius + r - dot(away, away).sqrt()).max(0.0)
+                    let away = math::sub(p, shape.nearest(p));
+                    (shape.radius + r - math::dot(away, away).sqrt()).max(0.0)
                 })
                 .fold(0.0_f32, f32::max);
             let stray = self
@@ -890,8 +881,8 @@ impl ColliderWorld {
                 .take(self.body.len())
                 .chain(extra)
                 .map(|shape| {
-                    let away = sub3(p, shape.nearest(p));
-                    (dot(away, away).sqrt() - shape.radius - r).max(0.0)
+                    let away = math::sub(p, shape.nearest(p));
+                    (math::dot(away, away).sqrt() - shape.radius - r).max(0.0)
                 })
                 .reduce(f32::min)
                 .unwrap_or(0.0);

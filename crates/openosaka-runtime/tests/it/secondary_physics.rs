@@ -6,6 +6,7 @@
 //! original; the gates are the constants below.
 use openosaka_config::VisualOptions;
 use openosaka_content::ContentStore;
+use openosaka_core::math::{dot, length, sub};
 use std::sync::LazyLock;
 
 use openosaka_runtime::session::{
@@ -93,18 +94,6 @@ fn run(on: bool, setup: &[Command], script: &[Command], ticks: u32, vertices: bo
         Ok(seen)
     })
     .expect("the session runs")
-}
-
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn length(a: Vec3) -> f32 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
-}
-
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 fn mean(points: &[Vec3]) -> Vec3 {

@@ -7,7 +7,7 @@ use openosaka_core::math::{self, Mat4, Vec3};
 
 use super::{
     BodyEvent, ClothFrame, ClothPair, ClothUpdate, Collider, DEFAULT_FORCE, DynamicCloth, SEAM_REST_LENGTH,
-    SourceVertex, Stage, TYPE7_SUBSTEPS, add3, length_xyz, scale3, square_xyz, sub3,
+    SourceVertex, Stage, TYPE7_SUBSTEPS,
 };
 use crate::SceneError;
 use crate::scene::colliders::{
@@ -156,7 +156,10 @@ impl DynamicCloth {
         solver.set_motion(Motion {
             spring: 0.0,
             retain: self.modern.profile.retain,
-            gravity: add3(scale3(force, 1.0 / TYPE7_SUBSTEPS as f32), scale3(shift, 1.0 / steps.max(1) as f32)),
+            gravity: math::add(
+                math::scale(force, 1.0 / TYPE7_SUBSTEPS as f32),
+                math::scale(shift, 1.0 / steps.max(1) as f32),
+            ),
         });
         let (helpers_before, helpers_now) = (helper_shapes(previous_colliders), helper_shapes(colliders));
         let helpers: Option<(&[Shape], &[Shape])> = Some((&helpers_before, &helpers_now));
@@ -184,9 +187,9 @@ impl DynamicCloth {
                 &[],
                 |points, _| {
                     for (index, vertex) in vertices.iter().enumerate() {
-                        let delta = sub3(current[index], before[index]);
-                        let base = add3(before[index], scale3(delta, alpha));
-                        points[index] = add3(base, scale3(points[index], vertex.dynamic_weight));
+                        let delta = math::sub(current[index], before[index]);
+                        let base = math::add(before[index], math::scale(delta, alpha));
+                        points[index] = math::add(base, math::scale(points[index], vertex.dynamic_weight));
                     }
                 },
                 |points, previous| {
@@ -201,7 +204,7 @@ impl DynamicCloth {
         for ((now, before), _) in
             self.points.iter().zip(&self.modern.start).zip(&self.loose).filter(|(_, loose)| **loose)
         {
-            (total, count) = (total + length_xyz(sub3(*now, *before)), count + 1);
+            (total, count) = (total + math::length(math::sub(*now, *before)), count + 1);
         }
         self.modern.sleep.moved = total / count.max(1) as f32;
         self.follow_swing();
@@ -221,8 +224,8 @@ impl DynamicCloth {
     /// Where the body carries every loose point rigidly this update: its source skinning with the dynamic bone's palette.
     fn carried_targets(&mut self, dynamic: &Mat4) {
         for (index, vertex) in self.vertices.iter().enumerate().filter(|(_, vertex)| vertex.dynamic_weight > 0.0) {
-            let carried = scale3(math::transform_position(vertex.position, dynamic), vertex.dynamic_weight);
-            self.modern.rigid[index] = add3(self.current_baseline[index], carried);
+            let carried = math::scale(math::transform_position(vertex.position, dynamic), vertex.dynamic_weight);
+            self.modern.rigid[index] = math::add(self.current_baseline[index], carried);
         }
     }
 
@@ -230,8 +233,8 @@ impl DynamicCloth {
     pub(super) fn sleeps(&mut self) -> bool {
         let rest = self.modern.profile.sleep;
         let motion = self.pinned_motion();
-        let swing = (length_xyz(self.modern.swing.offset), length_xyz(self.modern.swing.speed));
-        let quiet = length_xyz(motion) <= rest.motion
+        let swing = (math::length(self.modern.swing.offset), math::length(self.modern.swing.speed));
+        let quiet = math::length(motion) <= rest.motion
             && swing.0 <= rest.swing[0]
             && swing.1 <= rest.swing[1]
             && self.modern.sleep.moved <= rest.moved;
@@ -243,8 +246,8 @@ impl DynamicCloth {
         if self.modern.sleep.quiet <= rest.after {
             return false;
         }
-        self.modern.sleep.drift = add3(self.modern.sleep.drift, motion);
-        if length_xyz(self.modern.sleep.drift) > rest.drift {
+        self.modern.sleep.drift = math::add(self.modern.sleep.drift, motion);
+        if math::length(self.modern.sleep.drift) > rest.drift {
             self.modern.sleep = Sleep { moved: self.modern.sleep.moved, ..Sleep::default() };
             return false;
         }
@@ -256,7 +259,7 @@ impl DynamicCloth {
         let (sum, pinned) = self.vertices.iter().enumerate().filter(|(_, vertex)| vertex.dynamic_weight == 0.0).fold(
             (0.0_f32, 0_u32),
             |(sum, count), (index, _)| {
-                (sum + length_xyz(sub3(self.current_baseline[index], self.previous_baseline[index])), count + 1)
+                (sum + math::length(math::sub(self.current_baseline[index], self.previous_baseline[index])), count + 1)
             },
         );
         sum / pinned.max(1) as f32
@@ -267,13 +270,15 @@ impl DynamicCloth {
         let (sum, pinned) = self.vertices.iter().enumerate().filter(|(_, vertex)| vertex.dynamic_weight == 0.0).fold(
             ([0.0_f32; 3], 0_u32),
             |(sum, count), (index, _)| {
-                (add3(sum, sub3(self.current_baseline[index], self.previous_baseline[index])), count + 1)
+                (math::add(sum, math::sub(self.current_baseline[index], self.previous_baseline[index])), count + 1)
             },
         );
-        let mean = if pinned == 0 { [0.0; 3] } else { scale3(sum, 1.0 / pinned as f32) };
-        let length = length_xyz(mean);
+        let mean = if pinned == 0 { [0.0; 3] } else { math::scale(sum, 1.0 / pinned as f32) };
+        let length = math::length(mean);
         match self.modern.profile.swing {
-            Some(swing) if length > f32::EPSILON => scale3(mean, swing.limit * (length / swing.limit).tanh() / length),
+            Some(swing) if length > f32::EPSILON => {
+                math::scale(mean, swing.limit * (length / swing.limit).tanh() / length)
+            }
             _ => mean,
         }
     }
@@ -302,13 +307,14 @@ impl DynamicCloth {
         };
         let motion = self.travel();
         let swing = &mut self.modern.swing;
-        let accel = sub3(motion, swing.body);
+        let accel = math::sub(motion, swing.body);
         swing.body = motion;
         let (w, z) = (params.frequency, params.damping);
-        let pull = add3(scale3(swing.offset, w * w), scale3(add3(swing.speed, motion), 2.0 * z * w));
-        swing.speed = sub3(sub3(swing.speed, pull), accel);
-        swing.offset = add3(swing.offset, swing.speed);
-        add3(swing.speed, scale3(motion, params.carry))
+        let pull =
+            math::add(math::scale(swing.offset, w * w), math::scale(math::add(swing.speed, motion), 2.0 * z * w));
+        swing.speed = math::sub(math::sub(swing.speed, pull), accel);
+        swing.offset = math::add(swing.offset, swing.speed);
+        math::add(swing.speed, math::scale(motion, params.carry))
     }
 
     /// The skirt cannot lag farther than the body lets it: what the oscillator holds beyond how far the loose points are
@@ -319,18 +325,18 @@ impl DynamicCloth {
         let (mut sum, mut weights) = ([0.0_f32; 3], 0.0_f32);
         for ((vertex, point), rigid) in self.vertices.iter().zip(&self.points).zip(&self.modern.rigid) {
             let weight = vertex.dynamic_weight;
-            sum = add3(sum, scale3(sub3(*point, *rigid), weight));
+            sum = math::add(sum, math::scale(math::sub(*point, *rigid), weight));
             weights += weight * weight;
         }
         if weights <= 0.0 {
             return;
         }
-        let held = length_xyz(self.modern.swing.offset);
-        let reach = length_xyz(scale3(sum, 1.0 / weights)) + params.slack;
+        let held = math::length(self.modern.swing.offset);
+        let reach = math::length(math::scale(sum, 1.0 / weights)) + params.slack;
         if held > reach {
             let keep = reach / held;
-            self.modern.swing.offset = scale3(self.modern.swing.offset, keep);
-            self.modern.swing.speed = scale3(self.modern.swing.speed, keep);
+            self.modern.swing.offset = math::scale(self.modern.swing.offset, keep);
+            self.modern.swing.speed = math::scale(self.modern.swing.speed, keep);
         }
     }
 
@@ -485,7 +491,8 @@ fn tether(
 ) {
     for index in (0..points.len()).filter(|&index| loose[index]) {
         // Cheap first: a point near where the body carries it is near the body.
-        if square_xyz(sub3(points[index], rigid[index])) <= silhouette.rigid_near * silhouette.rigid_near {
+        let off = math::sub(points[index], rigid[index]);
+        if math::dot(off, off) <= silhouette.rigid_near * silhouette.rigid_near {
             continue;
         }
         if let Some(target) = world.silhouette_shell(points[index], radius[index], helpers, silhouette.distance) {

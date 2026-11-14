@@ -4,11 +4,7 @@ use crate::action::Command;
 use crate::actor::ActorState;
 use crate::controller::{Predicate, parse_float_prefix};
 use crate::walk::chain_matrix;
-use openosaka_core::math::{Vec3, transform_position};
-
-fn length(vector: Vec3) -> f32 {
-    ((vector[0] * vector[0] + vector[1] * vector[1]) + vector[2] * vector[2]).sqrt()
-}
+use openosaka_core::math::{self, Vec3, transform_position};
 
 /// Factor by which `circle_waypoint_pc24` inflates the perpendicular waypoint past the circle
 /// radius (binary32 `0x3f99999a`, 1.2), applied in both the exact-zero and nonzero separation paths.
@@ -20,7 +16,7 @@ const CIRCLE_WAYPOINT_INFLATION: f32 = 1.2;
 #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
 pub fn circle_waypoint_pc24(start: Vec3, target: Vec3, center: Vec3, radius: f32) -> Option<Vec3> {
     let delta = [target[0] - start[0], 0.0, target[2] - start[2]];
-    let distance = length(delta);
+    let distance = math::length(delta);
     if !(distance >= 1.0) {
         return None;
     }
@@ -29,7 +25,7 @@ pub fn circle_waypoint_pc24(start: Vec3, target: Vec3, center: Vec3, radius: f32
     let relative = [center[0] - start[0], 0.0, center[2] - start[2]];
     let projection = (relative[2] * direction[2] + relative[1] * direction[1]) + relative[0] * direction[0];
     let perpendicular: Vec3 = core::array::from_fn(|i| direction[i] * projection - relative[i]);
-    let separation = length(perpendicular);
+    let separation = math::length(perpendicular);
     if separation >= radius {
         return None;
     }

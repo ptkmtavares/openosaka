@@ -265,15 +265,43 @@ pub fn transform_normal(vector: Vec3, matrix: &Mat4) -> Vec3 {
     ]
 }
 
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
+/// Component-wise sum `a + b`.
+pub fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+/// Component-wise difference `a - b`.
+pub fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// `vector` with every component multiplied by `factor`.
+pub fn scale(vector: Vec3, factor: f32) -> Vec3 {
+    [vector[0] * factor, vector[1] * factor, vector[2] * factor]
+}
+
+/// `a + (b - a) * t`, the unclamped linear interpolation from `a` to `b`.
+pub fn lerp(a: Vec3, b: Vec3, t: f32) -> Vec3 {
+    add(a, scale(sub(b, a), t))
+}
+
+/// Cross product `a × b`.
+pub fn cross(a: Vec3, b: Vec3) -> Vec3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn dot_xyz(a: Vec3, b: Vec3) -> f32 {
+/// Dot product, rounded product by product and summed `(x + y) + z`. The source's other groupings (`z`, `y`, `x`) are not
+/// this function: a caller that must keep one writes its own.
+pub fn dot(a: Vec3, b: Vec3) -> f32 {
     let x = a[0] * b[0];
     let y = a[1] * b[1];
     let z = a[2] * b[2];
     (x + y) + z
+}
+
+/// Euclidean length, `sqrt((x * x + y * y) + z * z)`.
+pub fn length(vector: Vec3) -> f32 {
+    dot(vector, vector).sqrt()
 }
 
 /// Right-handed view matrix from `eye` toward `target`, with `up` steering the roll.
@@ -281,24 +309,7 @@ pub fn look_at_rh(eye: Vec3, target: Vec3, up: Vec3, epsilon: f32) -> Mat4 {
     let z = normalize([eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]], epsilon);
     let x = normalize(cross(up, z), epsilon);
     let y = cross(z, x);
-    [
-        x[0],
-        y[0],
-        z[0],
-        0.0,
-        x[1],
-        y[1],
-        z[1],
-        0.0,
-        x[2],
-        y[2],
-        z[2],
-        0.0,
-        -dot_xyz(x, eye),
-        -dot_xyz(y, eye),
-        -dot_xyz(z, eye),
-        1.0,
-    ]
+    [x[0], y[0], z[0], 0.0, x[1], y[1], z[1], 0.0, x[2], y[2], z[2], 0.0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1.0]
 }
 
 /// Right-handed perspective projection with vertical field of view `fov` in radians; depth maps to 0..=1.
@@ -608,5 +619,14 @@ mod tests {
         close(point[0], -3.0, 1.0e-6);
         close(point[1], 2.0, 1.0e-6);
         close(point[2], 0.0, 1.0e-6);
+    }
+
+    #[test]
+    fn dot_and_length_sum_left_to_right() {
+        // (1e8 + 1) rounds to 1e8 in f32, so the grouping `(x + y) + z` is visible; `x + (y + z)` would give 1.
+        assert_eq!(dot([1.0e8, 1.0, -1.0e8], [1.0; 3]), 0.0);
+        assert_eq!(length([3.0, 4.0, 12.0]), 13.0);
+        assert_eq!(cross([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]), [0.0, 0.0, 1.0]);
+        assert_eq!(lerp([0.0; 3], [2.0, 4.0, 6.0], 0.5), [1.0, 2.0, 3.0]);
     }
 }

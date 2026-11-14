@@ -6,16 +6,13 @@
 //! ([`ColliderWorld`]: the body shapes, the room volumes, the skin it is held outside of, the epoch refresh) knows nothing of how
 //! many garments there are. The world is only read by `begin` and counted into by `project`.
 use openosaka_content::physics::SkinHold;
-use openosaka_core::math::Vec3;
+use openosaka_core::math::{self, Vec3};
 
 use super::{
     Bounds, Capsule, ColliderWorld, Contact, MAX_SHAPES, MAX_VOLUMES, NO_SHAPE, PAIRS_HINT, Points, ROUNDS, Shape,
-    bounds_of, contains, dot, exit, held_by_pins, length_of, settle, slide, slots, within,
+    bounds_of, contains, exit, held_by_pins, settle, slide, slots, within,
 };
-use crate::{
-    scene::body_skin::GarmentSkin,
-    secondary::{add3, scale3, sub3},
-};
+use crate::scene::body_skin::GarmentSkin;
 
 /// What a garment's coming stages can touch, found once by [`Garment::begin`]: the shapes (at the start and the end of the
 /// update) and the pairs of a shape and a point within reach of it, and the room volumes near the garment with the points within
@@ -196,9 +193,9 @@ impl Garment {
             for i in (0..points.len()).filter(|&i| loose[i]) {
                 for slot in slots(boxed).filter(|&slot| within(&self.window[slot], points[i])) {
                     let near = swept[slot].iter().any(|capsule| {
-                        let away = sub3(points[i], capsule.nearest(points[i]));
+                        let away = math::sub(points[i], capsule.nearest(points[i]));
                         let limit = capsule.radius + radius[i] + lengths.travel;
-                        dot(away, away) <= limit * limit
+                        math::dot(away, away) <= limit * limit
                     });
                     if near {
                         self.shapes.push((slot as u8, i as u16));
@@ -269,8 +266,8 @@ impl Garment {
                 for &(slot, _) in &shapes[cursor..end] {
                     let shape = &now[usize::from(slot)];
                     let q = shape.nearest(points[i]);
-                    let away = sub3(points[i], q);
-                    let squared = dot(away, away);
+                    let away = math::sub(points[i], q);
+                    let squared = math::dot(away, away);
                     let limit = shape.radius + r - tightness;
                     // The contact band: a point within the skin of the surface is held at the skin (resting contact).
                     let band = limit + lengths.skin;
@@ -282,40 +279,41 @@ impl Garment {
                     // A push is the whole depth up to half the cap and fades to nothing at the cap: a hard cut would
                     // flip a point sitting on it between being pushed and left every update.
                     // A point the body drags along (not one it left deep before) is let be pushed `drive` deeper.
-                    let before = sub3(entered[i], shape.nearest(entered[i]));
-                    let held = band - dot(before, before).sqrt() > 0.5 * self.max_push;
+                    let before = math::sub(entered[i], shape.nearest(entered[i]));
+                    let held = band - math::dot(before, before).sqrt() > 0.5 * self.max_push;
                     let cap = self.max_push + if held { 0.0 } else { self.drive };
                     let travel = if depth <= 0.5 * cap { depth } else { (cap - depth).max(0.0) };
                     if travel <= 0.0 {
                         continue;
                     }
-                    let normal = if distance > f32::EPSILON { scale3(away, 1.0 / distance) } else { [0.0, 1.0, 0.0] };
-                    push = add3(push, scale3(normal, travel));
+                    let normal =
+                        if distance > f32::EPSILON { math::scale(away, 1.0 / distance) } else { [0.0, 1.0, 0.0] };
+                    push = math::add(push, math::scale(normal, travel));
                     deepest = deepest.max(travel);
                 }
                 // Two shapes on the same side must not push twice as far as the deeper one needs.
-                let wanted = length_of(push);
+                let wanted = math::length(push);
                 if wanted <= 0.0 {
                     break;
                 }
-                let push = if wanted > deepest { scale3(push, deepest / wanted) } else { push };
+                let push = if wanted > deepest { math::scale(push, deepest / wanted) } else { push };
                 let wanted = wanted.min(deepest);
                 let slid = allowed(i, points[i], push, r);
-                let travelled = length_of(slid);
+                let travelled = math::length(slid);
                 if slid != push {
                     dropped += 1;
                     if travelled <= 0.0 {
                         break;
                     }
                 }
-                let target = add3(points[i], slid);
+                let target = math::add(points[i], slid);
                 if slots(self.near[i]).any(|slot| {
                     let world = &volumes[self.live[slot]].world;
                     contains(world, r - lengths.intruded_slack, target) && !contains(world, r, points[i])
                 }) {
                     intruded += 1;
                 }
-                let normal = scale3(push, 1.0 / wanted);
+                let normal = math::scale(push, 1.0 / wanted);
                 points[i] = target;
                 settle(target, &mut previous[i], normal, travelled, self.stick, self.friction);
                 moved += 1;
@@ -338,7 +336,7 @@ impl Garment {
                 if depth <= lengths.skin_deadband {
                     continue;
                 }
-                let push = scale3(normal, depth);
+                let push = math::scale(normal, depth);
                 let slid = allowed(i, points[i], push, radius[i]);
                 // The room wins: a push it cuts is dropped, not half done (a point caught between the skin and a surface
                 // would be shoved back and forth).
@@ -346,7 +344,7 @@ impl Garment {
                     dropped += 1;
                     continue;
                 }
-                points[i] = add3(points[i], slid);
+                points[i] = math::add(points[i], slid);
                 settle(points[i], &mut previous[i], normal, depth, self.stick, self.friction);
                 moved += 1;
             }

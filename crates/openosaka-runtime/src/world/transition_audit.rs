@@ -98,7 +98,7 @@ use super::{
 use openosaka_config::Pacing;
 use openosaka_config::VisualOptions;
 use openosaka_content::ContentStore;
-use openosaka_core::math::{Mat4, local_matrix, multiply};
+use openosaka_core::math::{Mat4, length, local_matrix, multiply, sub};
 use openosaka_sim::action::Command;
 use openosaka_sim::registry::{ENTRIES, Kind};
 use std::collections::HashMap;
@@ -367,7 +367,7 @@ impl Trace {
         let (spin, before) = (rel_vec(&self.dm[p], &self.dm[i]), rel_vec(&self.dm[pp], &self.dm[p]));
         let shift = |k: usize| sub(self.wp[k], self.twp[k]);
         let (step, previous) = (sub(shift(i), shift(p)), sub(shift(p), shift(pp)));
-        [norm(spin), norm(step), norm(sub(spin, before)), norm(sub(step, previous))]
+        [length(spin), length(step), length(sub(spin, before)), length(sub(step, previous))]
     }
     fn at(&self, frame: usize, bone: usize) -> usize {
         frame * self.bones + bone
@@ -395,16 +395,16 @@ impl Trace {
             (sub(self.inst[frame], self.inst[frame - 1]), sub(self.inst[frame - 1], self.inst[frame - 2]));
         let (rest, rest_before) = (sub(step, carried), sub(before, carried_before));
         let (pos_step, pos_acc) = if self.legacy {
-            (norm(step), norm(sub(step, before)))
+            (length(step), length(sub(step, before)))
         } else if self.loose {
-            (norm(step).min(norm(rest)), norm(sub(step, before)).min(norm(sub(rest, rest_before))))
+            (length(step).min(length(rest)), length(sub(step, before)).min(length(sub(rest, rest_before))))
         } else {
             (
-                norm(if rest_basis.0 { rest } else { step }),
-                norm(if rest_basis.1 { sub(rest, rest_before) } else { sub(step, before) }),
+                length(if rest_basis.0 { rest } else { step }),
+                length(if rest_basis.1 { sub(rest, rest_before) } else { sub(step, before) }),
             )
         };
-        [norm(rv[i]), pos_step, norm(sub(rv[i], rv[p])), pos_acc]
+        [length(rv[i]), pos_step, length(sub(rv[i], rv[p])), pos_acc]
     }
     /// For each position metric (step, acceleration) of `bone` at `frame`: whether the authoritative pose is quieter
     /// without the gameplay instance's own motion (the basis [`Self::series`] scores both poses on).
@@ -414,7 +414,7 @@ impl Trace {
         let (carried, carried_before) =
             (sub(self.inst[frame], self.inst[frame - 1]), sub(self.inst[frame - 1], self.inst[frame - 2]));
         let (rest, rest_before) = (sub(step, carried), sub(before, carried_before));
-        (norm(rest) < norm(step), norm(sub(rest, rest_before)) < norm(sub(step, before)))
+        (length(rest) < length(step), length(sub(rest, rest_before)) < length(sub(step, before)))
     }
     /// The authoritative pose's [`Self::series`].
     fn authoritative(&self, frame: usize, bone: usize) -> [f32; 4] {
@@ -428,13 +428,13 @@ impl Trace {
         let rel = sub(self.rp[i], self.rp[p]);
         let rel_before = sub(self.rp[p], self.rp[pp]);
         (
-            [rot_step, pos_step, rot_acc, pos_acc, norm(rel), norm(sub(rel, rel_before))],
-            norm(sub(self.tl[i], self.tl[p])),
+            [rot_step, pos_step, rot_acc, pos_acc, length(rel), length(sub(rel, rel_before))],
+            length(sub(self.tl[i], self.tl[p])),
         )
     }
     /// Gameplay-instance translation step of `frame` (>= 1).
     fn instance_step(&self, frame: usize) -> f32 {
-        norm(sub(self.inst[frame], self.inst[frame - 1]))
+        length(sub(self.inst[frame], self.inst[frame - 1]))
     }
     /// The gameplay instance teleports within the second-difference window of `frame` (>= 2): the layer passes instance
     /// translation through by design, so position metrics of just these frames are not judged (rotation still is).
@@ -443,12 +443,6 @@ impl Trace {
     }
 }
 
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn norm(a: [f32; 3]) -> f32 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
-}
 fn rot3(m: &Mat4) -> [f32; 9] {
     [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]]
 }
@@ -461,7 +455,7 @@ fn rel_mat(a: &[f32; 9], b: &[f32; 9]) -> [f32; 9] {
 fn world_rotation(m: &Mat4) -> [f32; 9] {
     let row = |r: usize| {
         let v = [m[r * 4], m[r * 4 + 1], m[r * 4 + 2]];
-        let n = norm(v).max(1e-12);
+        let n = length(v).max(1e-12);
         [v[0] / n, v[1] / n, v[2] / n]
     };
     let (a, b, c) = (row(0), row(1), row(2));
@@ -473,7 +467,7 @@ fn rel_vec(a: &[f32; 9], b: &[f32; 9]) -> [f32; 3] {
     let rel = |r: usize, c: usize| (0..3).map(|k| a[k * 3 + r] * b[k * 3 + c]).sum::<f32>();
     let trace = rel(0, 0) + rel(1, 1) + rel(2, 2);
     let s = [(rel(1, 2) - rel(2, 1)) * 0.5, (rel(2, 0) - rel(0, 2)) * 0.5, (rel(0, 1) - rel(1, 0)) * 0.5];
-    let sin = norm(s);
+    let sin = length(s);
     let theta = sin.atan2((trace - 1.0) * 0.5);
     if sin > 1e-7 { [s[0] * theta / sin, s[1] * theta / sin, s[2] * theta / sin] } else { s }
 }
@@ -558,8 +552,8 @@ impl Capturer {
             trace.dm.push(rel_mat(&target_rotation, &rotation));
             self.previous_target[bone] = target_rotation;
             trace.twp.push([target_matrix[12], target_matrix[13], target_matrix[14]]);
-            trace.rr.push(norm(rel_vec(&rot3(&unit_scale(t)), &rot3(&unit_scale(&s)))));
-            trace.tr.push(norm(sub([s[0], s[1], s[2]], [t[0], t[1], t[2]])));
+            trace.rr.push(length(rel_vec(&rot3(&unit_scale(t)), &rot3(&unit_scale(&s)))));
+            trace.tr.push(length(sub([s[0], s[1], s[2]], [t[0], t[1], t[2]])));
         }
         trace.cloth.push(physics::cloth_pieces(world).iter().map(|piece| piece.reach).fold(0.0, f32::max));
         let body = physics::body_deviation(world);
@@ -2403,8 +2397,8 @@ fn mode_lists_take_on_and_off_only() {
 fn rotation_vector_and_histogram_helpers() {
     let a = rot3(&unit_scale(&[0.0; 9]));
     let b = rot3(&unit_scale(&[0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 1.0, 1.0, 1.0]));
-    assert!((norm(rel_vec(&a, &b)) - 0.3).abs() < 1e-5);
-    assert!(norm(rel_vec(&b, &b)) < 1e-6);
+    assert!((length(rel_vec(&a, &b)) - 0.3).abs() < 1e-5);
+    assert!(length(rel_vec(&b, &b)) < 1e-6);
     let mut hist = Hist::new();
     for v in 1..=1000 {
         hist.add(v as f32 * 0.001);

@@ -864,7 +864,8 @@ impl CameraController {
     fn manual_enter(&mut self) {
         let target = self.committed.0;
         let eye = setter_eye(&self.config, target);
-        self.manual_radius = length_source([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
+        // The length of the offset (`004649a0`): `sqrt((x*x + y*y) + z*z)`, each x87 operation rounded to f32.
+        self.manual_radius = math::length([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
     }
 
     /// Manual update (`0040cbc0`). A left-button drag orbits the target about the eye, or with Shift
@@ -1245,12 +1246,6 @@ impl CameraController {
         let view = math::inverse(&global)?;
         Ok(CameraMatrices { projection: pose.projection, view })
     }
-}
-
-/// Length of an offset (`004649a0`): `sqrt((x*x + y*y) + z*z)`, each x87 operation rounded to f32.
-fn length_source(v: Vec3) -> f32 {
-    let [x, y, z] = v;
-    ((x * x + y * y) + z * z).sqrt()
 }
 
 /// Rotation about Y (`0048e620`, SSE layout over the packed sincos `004986a0`): row-vector

@@ -27,7 +27,7 @@ use super::{
 use crate::{
     SceneError,
     pose::PoseState,
-    secondary::{HAIR_ANCHORS, HAIR_BACK_FIRST, HAIR_BENDS, HAIR_TOPOLOGY, Hair, add3, scale3, sub3},
+    secondary::{HAIR_ANCHORS, HAIR_BACK_FIRST, HAIR_BENDS, HAIR_TOPOLOGY, Hair},
     secondary_solver::{Link, Motion, Solver},
 };
 
@@ -55,12 +55,8 @@ pub(crate) const DAMPING_RATIO: f32 = 0.8;
 /// Share of the bend one pass removes between the ends of a strand of two segments.
 const BEND_STIFFNESS: f32 = 0.2;
 
-fn lerp(a: Vec3, b: Vec3, t: f32) -> Vec3 {
-    add3(a, scale3(sub3(b, a), t))
-}
-
 fn midpoint(a: Vec3, b: Vec3) -> Vec3 {
-    scale3(add3(a, b), 0.5)
+    math::scale(math::add(a, b), 0.5)
 }
 
 /// Persistent state of the modern hair; the guides themselves live in [`Hair`].
@@ -180,12 +176,12 @@ impl ModernHair {
         let mut from = self.previous_anchors.unwrap_or(anchors);
         let mut carried = 0;
         for slot in 0..ROOTS {
-            let shift = sub3(anchors[slot], from[slot]);
+            let shift = math::sub(anchors[slot], from[slot]);
             if shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2] > self.carry * self.carry {
                 carried += 1;
                 for guide in (0..GUIDES).filter(|&guide| self.root_of[guide] == slot && self.loose[guide]) {
-                    points[guide] = add3(points[guide], shift);
-                    previous[guide] = add3(previous[guide], shift);
+                    points[guide] = math::add(points[guide], shift);
+                    previous[guide] = math::add(previous[guide], shift);
                 }
                 from[slot] = anchors[slot];
             }
@@ -212,7 +208,7 @@ impl ModernHair {
                 |points, previous| {
                     for (slot, &guide) in HAIR_ANCHORS.iter().enumerate() {
                         previous[guide] = points[guide];
-                        points[guide] = lerp(from[slot], anchors[slot], alpha);
+                        points[guide] = math::lerp(from[slot], anchors[slot], alpha);
                     }
                 },
                 |points, previous| {
@@ -268,12 +264,12 @@ fn take(points: &mut [Vec3], previous: &mut [Vec3], probes: &[Vec3; PROBES], pro
     points[..GUIDES].copy_from_slice(&probes[..GUIDES]);
     previous[..GUIDES].copy_from_slice(&probes_before[..GUIDES]);
     for (index, &(a, b)) in HAIR_TOPOLOGY.iter().enumerate() {
-        let delta = sub3(probes[GUIDES + index], middles[index]);
+        let delta = math::sub(probes[GUIDES + index], middles[index]);
         if delta == [0.0; 3] {
             continue;
         }
         if HAIR_ANCHORS.contains(&a) {
-            shift(points, previous, b, scale3(delta, 2.0));
+            shift(points, previous, b, math::scale(delta, 2.0));
         } else {
             shift(points, previous, a, delta);
             shift(points, previous, b, delta);
@@ -282,8 +278,8 @@ fn take(points: &mut [Vec3], previous: &mut [Vec3], probes: &[Vec3; PROBES], pro
 }
 
 fn shift(points: &mut [Vec3], previous: &mut [Vec3], guide: usize, delta: Vec3) {
-    points[guide] = add3(points[guide], delta);
-    previous[guide] = add3(previous[guide], delta);
+    points[guide] = math::add(points[guide], delta);
+    previous[guide] = math::add(previous[guide], delta);
 }
 
 /// The share of the half-width the back strands keep from the body: a back strand is a ribbon that lies against the back, so its

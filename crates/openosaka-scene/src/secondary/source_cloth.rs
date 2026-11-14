@@ -3,8 +3,8 @@
 use openosaka_core::math::{self, Vec3};
 
 use super::{
-    BodyEvent, ClothFrame, ClothUpdate, Collider, DynamicCloth, NORMAL_EPSILON, Stage, TYPE7_SUBSTEPS, add3,
-    apply_pair_constraints, dot_cloth, integrate_points, scale3, sub3,
+    BodyEvent, ClothFrame, ClothUpdate, Collider, DynamicCloth, NORMAL_EPSILON, Stage, TYPE7_SUBSTEPS,
+    apply_pair_constraints, dot_cloth, integrate_points,
 };
 use crate::SceneError;
 
@@ -63,10 +63,10 @@ impl DynamicCloth {
     /// that are not the dynamic bone's with itself (source skinning: `w = 1` leaves it alone).
     fn mix_baseline(&mut self, alpha: f32) {
         for (index, vertex) in self.vertices.iter().enumerate() {
-            let baseline_delta = sub3(self.current_baseline[index], self.previous_baseline[index]);
-            let mixture = add3(
-                add3(self.previous_baseline[index], scale3(baseline_delta, alpha)),
-                scale3(self.points[index], vertex.dynamic_weight),
+            let baseline_delta = math::sub(self.current_baseline[index], self.previous_baseline[index]);
+            let mixture = math::add(
+                math::add(self.previous_baseline[index], math::scale(baseline_delta, alpha)),
+                math::scale(self.points[index], vertex.dynamic_weight),
             );
             self.points[index] = mixture;
         }
@@ -79,9 +79,9 @@ fn interpolate_colliders(previous: &[Collider; 6], current: &[Collider; 6], alph
         let new = current[index];
         let mut vectors = old.vectors;
         for lane in 0..4 {
-            let before = scale3(old.vectors[lane], 1.0 - alpha);
-            let after = scale3(new.vectors[lane], alpha);
-            vectors[lane] = add3(before, after);
+            let before = math::scale(old.vectors[lane], 1.0 - alpha);
+            let after = math::scale(new.vectors[lane], alpha);
+            vectors[lane] = math::add(before, after);
             if old.kind == 0 && lane == 2 {
                 vectors[lane] = math::normalize(vectors[lane], NORMAL_EPSILON);
             }
@@ -96,32 +96,34 @@ fn collide_point(mut point: Vec3, colliders: &[Collider; 6]) -> Vec3 {
             let [a, b, axis, center] = collider.vectors;
             let radius = collider.scalars[0];
             let broadphase = collider.scalars[2];
-            let center_delta = sub3(point, center);
-            if dot_cloth(center_delta, center_delta) >= broadphase || dot_cloth(sub3(a, b), sub3(point, b)) <= 0.0 {
+            let center_delta = math::sub(point, center);
+            if dot_cloth(center_delta, center_delta) >= broadphase
+                || dot_cloth(math::sub(a, b), math::sub(point, b)) <= 0.0
+            {
                 continue;
             }
-            let projection = dot_cloth(sub3(b, a), sub3(point, a));
+            let projection = dot_cloth(math::sub(b, a), math::sub(point, a));
             if projection <= 0.0 {
                 continue;
             }
-            let nearest = add3(a, scale3(axis, projection / collider.scalars[1]));
-            let delta = sub3(point, nearest);
+            let nearest = math::add(a, math::scale(axis, projection / collider.scalars[1]));
+            let delta = math::sub(point, nearest);
             let square = dot_cloth(delta, delta);
             if square == 0.0 || radius * radius < square {
                 continue;
             }
             let distance = square.sqrt();
-            point = add3(nearest, scale3(scale3(delta, 1.0 / distance), radius));
+            point = math::add(nearest, math::scale(math::scale(delta, 1.0 / distance), radius));
         } else {
             let nearest = collider.vectors[0];
             let radius = collider.scalars[0];
-            let delta = sub3(point, nearest);
+            let delta = math::sub(point, nearest);
             let square = dot_cloth(delta, delta);
             if square >= collider.scalars[1] || square == 0.0 {
                 continue;
             }
             let distance = square.sqrt();
-            point = add3(nearest, scale3(scale3(delta, 1.0 / distance), radius));
+            point = math::add(nearest, math::scale(math::scale(delta, 1.0 / distance), radius));
         }
     }
     point

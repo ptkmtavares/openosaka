@@ -14,9 +14,7 @@
 //! * the contact projection runs last, so what the solver hands back is out of the world.
 //!
 //! No allocation after [`Solver::new`], no randomness, one fixed order: the same inputs give the same bits.
-use openosaka_core::math::Vec3;
-
-use crate::secondary::{add3, length_xyz, scale3, sub3};
+use openosaka_core::math::{self, Vec3};
 
 /// A distance constraint between particles `a` and `b`.
 #[derive(Clone, Copy, Debug)]
@@ -152,9 +150,10 @@ impl Solver {
                 continue;
             }
             let current = *point;
-            let speed = scale3(sub3(current, *before), self.motion.retain);
-            let pull = rest.get(index).map_or([0.0; 3], |rest| scale3(sub3(*rest, current), self.motion.spring));
-            *point = add3(add3(add3(current, speed), self.motion.gravity), pull);
+            let speed = math::scale(math::sub(current, *before), self.motion.retain);
+            let pull =
+                rest.get(index).map_or([0.0; 3], |rest| math::scale(math::sub(*rest, current), self.motion.spring));
+            *point = math::add(math::add(math::add(current, speed), self.motion.gravity), pull);
             *before = current;
         }
     }
@@ -162,15 +161,15 @@ impl Solver {
     /// One pass over the links. A link with a kinematic end moves only the loose end.
     fn relax(&self, points: &mut [Vec3]) {
         for edge in &self.edges {
-            let delta = sub3(points[edge.a], points[edge.b]);
-            let length = length_xyz(delta);
+            let delta = math::sub(points[edge.a], points[edge.b]);
+            let length = math::length(delta);
             if length == 0.0 {
                 continue;
             }
             let fold = if length < edge.rest { self.compression } else { 1.0 };
-            let correction = scale3(delta, (edge.rest - length) / length * fold);
-            points[edge.a] = add3(points[edge.a], scale3(correction, edge.on_a));
-            points[edge.b] = sub3(points[edge.b], scale3(correction, edge.on_b));
+            let correction = math::scale(delta, (edge.rest - length) / length * fold);
+            points[edge.a] = math::add(points[edge.a], math::scale(correction, edge.on_a));
+            points[edge.b] = math::sub(points[edge.b], math::scale(correction, edge.on_b));
         }
     }
 }
@@ -201,7 +200,7 @@ mod tests {
         run(&solver, &mut points, &mut previous, 4000);
         assert_eq!(points[0], [0.0; 3], "the pin never moves");
         for i in 0..3 {
-            let length = length_xyz(sub3(points[i + 1], points[i]));
+            let length = math::length(math::sub(points[i + 1], points[i]));
             assert!((length - 2.0).abs() < 0.1, "link {i} is {length} long");
         }
         assert!(points[3][1] < -5.5 && points[3][0].abs() < 0.1, "the tip hangs below the pin: {:?}", points[3]);

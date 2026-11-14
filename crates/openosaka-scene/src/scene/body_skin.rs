@@ -20,7 +20,7 @@ use super::{SceneAssets, colliders::Lengths};
 use crate::{
     SceneError,
     pose::{PoseNodeId, PoseState},
-    secondary::{BONE_INDEX_RECIPROCAL, add3, scale3, sub3},
+    secondary::BONE_INDEX_RECIPROCAL,
 };
 
 /// Bytes of a type4 (skinned body) vertex: position, normal, four weights, four bone selectors, two texture coordinates.
@@ -245,7 +245,7 @@ impl BodySkin {
                 for (vertex, (position, _)) in everywhere.iter().enumerate().filter(|&(vertex, _)| {
                     self.all[vertex].weighs() && !self.ignored[usize::from(self.all[vertex].dominant())]
                 }) {
-                    let away = sub3(*point, *position);
+                    let away = math::sub(*point, *position);
                     let squared = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
                     if squared < self.lengths.fit_reach * self.lengths.fit_reach {
                         candidates.push((squared, vertex));
@@ -285,7 +285,7 @@ impl GarmentSkin {
     /// update (the skin does not move within it): only the distance is taken at `p`. `None` when the point has no plane.
     pub(super) fn contact(&self, index: usize, p: Vec3) -> Option<(Vec3, f32)> {
         let (centre, normal) = (*self.planes.get(index)?)?;
-        let away = sub3(p, centre);
+        let away = math::sub(p, centre);
         Some((normal, away[0] * normal[0] + away[1] * normal[1] + away[2] * normal[2]))
     }
 }
@@ -297,18 +297,18 @@ fn plane_at(garment: &GarmentSkin, reach: f32, index: usize, p: Vec3) -> Option<
     let (mut total, mut centre, mut normal) = (0.0_f32, [0.0; 3], [0.0; 3]);
     for &entry in garment.near.get(index)?.iter().filter(|&&entry| entry != NO_VERTEX) {
         let (position, vertex_normal) = garment.skinned[usize::from(entry)];
-        let away = sub3(p, position);
+        let away = math::sub(p, position);
         let squared = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
         if squared < reach * reach {
             let near = 1.0 - squared.sqrt() / reach;
             let weight = near * near;
             total += weight;
-            centre = add3(centre, scale3(position, weight));
-            normal = add3(normal, scale3(vertex_normal, weight));
+            centre = math::add(centre, math::scale(position, weight));
+            normal = math::add(normal, math::scale(vertex_normal, weight));
         }
     }
     let normal = math::normalize(normal, f32::EPSILON);
-    (total > 0.0 && normal != [0.0; 3]).then(|| (scale3(centre, 1.0 / total), normal))
+    (total > 0.0 && normal != [0.0; 3]).then(|| (math::scale(centre, 1.0 / total), normal))
 }
 
 /// Calls `visit(position, lanes)` for every weighted vertex of the skinned (type4) submeshes of the actor `osaka` (only those of
@@ -384,7 +384,7 @@ pub(super) fn segment_lengths(
 ) -> Vec<f32> {
     ends.into_iter()
         .filter_map(|(from, to)| {
-            let along = sub3(bind_position(pose, to).ok()?, bind_position(pose, from).ok()?);
+            let along = math::sub(bind_position(pose, to).ok()?, bind_position(pose, from).ok()?);
             Some(
                 (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]).sqrt()
                     * bind_scale(pose, from).ok()?,
@@ -395,12 +395,11 @@ pub(super) fn segment_lengths(
 
 /// The distance of `point` to the segment `a b` (to `a` when they coincide).
 pub(super) fn distance_to_segment(point: Vec3, a: Vec3, b: Vec3) -> f32 {
-    let (along, from) = (sub3(b, a), sub3(point, a));
-    let dot = |u: Vec3, v: Vec3| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
-    let length_squared = dot(along, along);
-    let t = if length_squared > 0.0 { (dot(from, along) / length_squared).clamp(0.0, 1.0) } else { 0.0 };
-    let off = sub3(from, scale3(along, t));
-    dot(off, off).sqrt()
+    let (along, from) = (math::sub(b, a), math::sub(point, a));
+    let length_squared = math::dot(along, along);
+    let t = if length_squared > 0.0 { (math::dot(from, along) / length_squared).clamp(0.0, 1.0) } else { 0.0 };
+    let off = math::sub(from, math::scale(along, t));
+    math::dot(off, off).sqrt()
 }
 
 /// The radius (world units) of the capsule from the bone `from` to the bone `to` of each of `ends`, derived from the skin of the
@@ -466,8 +465,8 @@ fn skin(palettes: &[Mat4], vertex: &SkinVertex) -> (Vec3, Vec3) {
     for lane in 0..LANES {
         let palette = &palettes[usize::from(vertex.bones[lane])];
         let weight = vertex.weights[lane];
-        position = add3(position, scale3(math::transform_position(vertex.position, palette), weight));
-        normal = add3(normal, scale3(math::transform_normal(vertex.normal, palette), weight));
+        position = math::add(position, math::scale(math::transform_position(vertex.position, palette), weight));
+        normal = math::add(normal, math::scale(math::transform_normal(vertex.normal, palette), weight));
     }
     (position, math::normalize(normal, f32::EPSILON))
 }

@@ -101,14 +101,20 @@ impl Hair {
         }
         let pairs = core::array::from_fn(|index| {
             let (a, b) = HAIR_TOPOLOGY[index];
-            ClothPair { a, b, weight: 0.5, rest_length: length_xyz(sub3(initial_fk[a], initial_fk[b])), welded: false }
+            ClothPair {
+                a,
+                b,
+                weight: 0.5,
+                rest_length: math::length(math::sub(initial_fk[a], initial_fk[b])),
+                welded: false,
+            }
         });
         Ok(Self {
             points: initial_fk,
             previous: initial_fk,
             rest_local,
             pairs,
-            chords: HAIR_BENDS.map(|(a, c)| length_xyz(sub3(initial_fk[a], initial_fk[c]))),
+            chords: HAIR_BENDS.map(|(a, c)| math::length(math::sub(initial_fk[a], initial_fk[c]))),
         })
     }
 
@@ -160,7 +166,7 @@ impl Hair {
         let head_inverse = math::inverse(head_world)?;
         Ok(core::array::from_fn(|slot| {
             let (a_index, b_index) = OVERRIDES[slot];
-            let world_direction = sub3(points[b_index], points[a_index]);
+            let world_direction = math::sub(points[b_index], points[a_index]);
             let local_direction = if a_index == 1 {
                 math::transform_normal(math::normalize(world_direction, NORMAL_EPSILON), &head_inverse)
             } else {
@@ -507,7 +513,7 @@ impl DynamicCloth {
         }
         for pair in &mut self.pairs {
             pair.rest_length =
-                if pair.welded { 0.0 } else { length_xyz(sub3(self.points[pair.a], self.points[pair.b])) };
+                if pair.welded { 0.0 } else { math::length(math::sub(self.points[pair.a], self.points[pair.b])) };
         }
         self.modern.seeded(&self.pairs);
         self.previous.copy_from_slice(&self.points);
@@ -541,16 +547,16 @@ impl DynamicCloth {
     /// re-seed). A translation of all points by the pins' mean step cannot follow a turn and leaves the skirt off the hips.
     fn carry_with_body(&mut self, dynamic: &Mat4) {
         for (index, vertex) in self.vertices.iter().enumerate().filter(|(_, vertex)| vertex.dynamic_weight > 0.0) {
-            let swung = sub3(
+            let swung = math::sub(
                 math::transform_position(vertex.position, dynamic),
                 math::transform_position(vertex.position, &self.previous_dynamic),
             );
-            let moved = add3(
-                sub3(self.current_baseline[index], self.previous_baseline[index]),
-                scale3(swung, vertex.dynamic_weight),
+            let moved = math::add(
+                math::sub(self.current_baseline[index], self.previous_baseline[index]),
+                math::scale(swung, vertex.dynamic_weight),
             );
-            self.points[index] = add3(self.points[index], moved);
-            self.previous[index] = add3(self.previous[index], moved);
+            self.points[index] = math::add(self.points[index], moved);
+            self.previous[index] = math::add(self.previous[index], moved);
         }
     }
 
@@ -597,7 +603,8 @@ impl DynamicCloth {
             if outcome.reset {
                 for (index, vertex) in self.vertices.iter().enumerate() {
                     let dynamic = math::transform_position(vertex.position, &frame.palettes[self.dynamic_bone]);
-                    self.points[index] = add3(self.current_baseline[index], scale3(dynamic, vertex.dynamic_weight));
+                    self.points[index] =
+                        math::add(self.current_baseline[index], math::scale(dynamic, vertex.dynamic_weight));
                 }
                 behave(self, Stage::Settle);
             } else {
@@ -667,7 +674,10 @@ impl DynamicCloth {
             .iter()
             .zip(&self.current_baseline)
             .map(|(vertex, baseline)| {
-                add3(*baseline, scale3(math::transform_position(vertex.position, dynamic), vertex.dynamic_weight))
+                math::add(
+                    *baseline,
+                    math::scale(math::transform_position(vertex.position, dynamic), vertex.dynamic_weight),
+                )
             })
             .collect()
     }
@@ -722,17 +732,17 @@ fn integrate_points(points: &mut [Vec3], previous: &mut [Vec3], damping: f32, fo
 
 fn apply_pair_constraints(points: &mut [Vec3], pairs: &[ClothPair]) {
     for pair in pairs {
-        let delta = sub3(points[pair.a], points[pair.b]);
-        let length = length_xyz(delta);
+        let delta = math::sub(points[pair.a], points[pair.b]);
+        let length = math::length(delta);
         if length == 0.0 {
             continue;
         }
         let difference = pair.rest_length - length;
         let fraction = difference / length;
         let amount = fraction * pair.weight;
-        let correction = scale3(delta, amount);
-        points[pair.a] = add3(points[pair.a], correction);
-        points[pair.b] = sub3(points[pair.b], correction);
+        let correction = math::scale(delta, amount);
+        points[pair.a] = math::add(points[pair.a], correction);
+        points[pair.b] = math::sub(points[pair.b], correction);
     }
 }
 
@@ -769,7 +779,7 @@ fn derived_pairs(
         a.lanes == b.lanes
             && a.bones == b.bones
             && a.weights == b.weights
-            && length_xyz(sub3(a.position, b.position)) <= SEAM_REST_LENGTH
+            && math::length(math::sub(a.position, b.position)) <= SEAM_REST_LENGTH
     };
     let mut cells: HashMap<[i64; 3], Vec<usize>> = HashMap::with_capacity(count);
     for (index, vertex) in vertices.iter().enumerate() {
@@ -816,7 +826,10 @@ fn baseline_reset(previous: &[Vec3], current: &[Vec3]) -> bool {
 
 /// Some baseline point moved at least `squared_units.sqrt()` units between two updates.
 fn baseline_stepped(previous: &[Vec3], current: &[Vec3], squared_units: f32) -> bool {
-    previous.iter().zip(current).any(|(old, new)| square_xyz(sub3(*new, *old)) >= squared_units)
+    previous.iter().zip(current).any(|(old, new)| {
+        let moved = math::sub(*new, *old);
+        math::dot(moved, moved) >= squared_units
+    })
 }
 
 /// Units a presented body moves in one update at which it has been relocated, not glided: its garment is re-seeded on it, since
@@ -839,7 +852,7 @@ fn skinned_position(vertex: &SourceVertex, palettes: &[Mat4], dynamic_bone: usiz
             continue;
         }
         let position = math::transform_position(vertex.position, &palettes[vertex.bones[lane]]);
-        result = add3(result, scale3(position, vertex.weights[lane]));
+        result = math::add(result, math::scale(position, vertex.weights[lane]));
     }
     result
 }
@@ -848,13 +861,13 @@ fn skinned_position(vertex: &SourceVertex, palettes: &[Mat4], dynamic_bone: usiz
 fn skinned_normal(vertex: &SourceVertex, palettes: &[Mat4]) -> Vec3 {
     let first = math::transform_normal(vertex.normal, &palettes[vertex.bones[0]]);
     let second = math::transform_normal(vertex.normal, &palettes[vertex.bones[1]]);
-    let weighted = add3(scale3(first, vertex.weights[0]), scale3(second, vertex.weights[1]));
+    let weighted = math::add(math::scale(first, vertex.weights[0]), math::scale(second, vertex.weights[1]));
     let normal = source_shape_normalize(weighted);
     if vertex.lanes == 2 {
         return normal;
     }
     let third = math::transform_normal(vertex.normal, &palettes[vertex.bones[2]]);
-    source_shape_normalize(add3(normal, scale3(third, vertex.weights[2])))
+    source_shape_normalize(math::add(normal, math::scale(third, vertex.weights[2])))
 }
 
 fn write_vertex_vector(output: &mut [u8], offset: usize, value: Vec3) {
@@ -944,29 +957,29 @@ pub(crate) fn source_colliders(parents: ColliderParents, force: &mut Vec3, force
         let world = math::multiply(&local, parent_matrix(source.parent, &parents));
         let origin = math::transform_position([0.0; 3], &world);
         let radius_edge = math::transform_position([source.radius, 0.0, 0.0], &world);
-        let radius_delta = sub3(radius_edge, origin);
+        let radius_delta = math::sub(radius_edge, origin);
         let radius_square = dot_cloth(radius_delta, radius_delta);
         let radius = radius_square.sqrt();
         if let Some(length) = source.length {
             let length_edge = math::transform_position([length, 0.0, 0.0], &world);
-            let length_delta = sub3(length_edge, origin);
+            let length_delta = math::sub(length_edge, origin);
             let world_length = dot_cloth(length_delta, length_delta).sqrt();
             let half_length = length * 0.5;
             let a = math::transform_position([0.0, half_length, 0.0], &world);
             let b = math::transform_position([0.0, -half_length, 0.0], &world);
-            let delta = sub3(b, a);
+            let delta = math::sub(b, a);
             // CONFIRMED `004527a9..0045284c`: only the two leg helpers have +10c set;
             // generation order is LegL, LegR, Koshi, then three Koshi spheres.
             if index < force_helpers.len() && force_helpers[index] && delta[1] > 0.0 {
                 let length = ((delta[2] * delta[2] + delta[0] * delta[0]) + delta[1] * delta[1]).sqrt();
                 // Preserve the force branch's Z²+X²+Y² grouping, not the collider-axis dot.
                 // Original x87 retained reciprocal precision for Z is not yet measured.
-                let normalized = scale3(delta, 1.0 / length);
+                let normalized = math::scale(delta, 1.0 / length);
                 let k = LEG_FORCE_SCALE;
                 *force = [normalized[0] * k, -k, normalized[2] * k];
             }
             let axis = source_shape_normalize(delta);
-            let center = scale3(add3(a, b), 0.5);
+            let center = math::scale(math::add(a, b), 0.5);
             let broadphase = radius * radius + world_length * world_length;
             Collider { kind: 0, scalars: [radius, world_length, broadphase], vectors: [a, b, axis, center] }
         } else {
@@ -975,32 +988,9 @@ pub(crate) fn source_colliders(parents: ColliderParents, force: &mut Vec3, force
     })
 }
 
-pub(crate) fn add3(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-pub(crate) fn sub3(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-pub(crate) fn scale3(value: Vec3, factor: f32) -> Vec3 {
-    [value[0] * factor, value[1] * factor, value[2] * factor]
-}
-
-fn square_xyz(value: Vec3) -> f32 {
-    let x = value[0] * value[0];
-    let y = value[1] * value[1];
-    let z = value[2] * value[2];
-    (x + y) + z
-}
-
-pub(crate) fn length_xyz(value: Vec3) -> f32 {
-    square_xyz(value).sqrt()
-}
-
 fn source_shape_normalize(vector: Vec3) -> Vec3 {
     let reciprocal_length = 1.0 / dot_cloth(vector, vector).sqrt();
-    scale3(vector, reciprocal_length)
+    math::scale(vector, reciprocal_length)
 }
 
 fn dot_cloth(a: Vec3, b: Vec3) -> f32 {
@@ -1251,13 +1241,14 @@ mod tests {
         let anchors = HAIR_ANCHORS.map(|index| hair.points[index]);
         hair.integrate_step(anchors, force);
         let first = hair.points[2];
-        assert_eq!(first, add3([2.0, 0.0, 0.0], produced.map(|value| value / 5.0)));
+        assert_eq!(first, math::add([2.0, 0.0, 0.0], produced.map(|value| value / 5.0)));
         // A subsequent nonpositive producer is not an engine flush.
         cloth.update(ClothFrame { palettes: &moved, parents: far_parents(), elapsed_ms: 0.0 }, &mut force).unwrap();
         assert_eq!(force, produced);
         hair.integrate_step(anchors, force);
-        let delta = add3(scale3(sub3(first, [2.0, 0.0, 0.0]), HAIR_DAMPING), produced.map(|value| value / 5.0));
-        assert_eq!(hair.points[2], add3(first, delta), "later callback hair consumes the same shared force");
+        let delta =
+            math::add(math::scale(math::sub(first, [2.0, 0.0, 0.0]), HAIR_DAMPING), produced.map(|value| value / 5.0));
+        assert_eq!(hair.points[2], math::add(first, delta), "later callback hair consumes the same shared force");
     }
 
     #[test]
@@ -1278,7 +1269,7 @@ mod tests {
         assert_eq!(outcome.temporal_stage_count, 1);
         assert_ne!(force, DEFAULT_FORCE);
         for (index, point) in cloth.current_points().iter().enumerate() {
-            let expected = add3([index as f32, 0.0, 0.0], force.map(|value| value / 5.0));
+            let expected = math::add([index as f32, 0.0, 0.0], force.map(|value| value / 5.0));
             for (actual, expected) in point.iter().zip(expected) {
                 assert!((actual - expected).abs() < 0.000001, "point {index} must use the current helper force");
             }
@@ -1574,13 +1565,13 @@ mod tests {
         cloth.current_baseline[0] = [20.0, 0.0, 0.0];
         let mut worst = 0.0_f32;
         for _ in 0..200 {
-            worst = worst.max(length_xyz(cloth.advance_swing()));
+            worst = worst.max(math::length(cloth.advance_swing()));
             cloth.previous_baseline[0] = cloth.current_baseline[0];
         }
         assert!(worst > 0.1, "a glide drives the skirt: {worst}");
         let limit = ClothProfile::skirt().swing.unwrap().limit;
         assert!(worst <= 2.0 * limit, "a 20 unit glide kicked the skirt {worst} units in one update");
-        assert!(length_xyz(cloth.modern.swing.offset) < 0.05, "and it settles: {:?}", cloth.modern.swing.offset);
+        assert!(math::length(cloth.modern.swing.offset) < 0.05, "and it settles: {:?}", cloth.modern.swing.offset);
     }
 
     /// The skirt answers to the body's travel along the floor: a body that sinks as much as it moves back (onto a seat or a bed)
@@ -1775,14 +1766,14 @@ mod tests {
         turn[10] = 0.0;
         let turned = [turn; 2];
         let target = openosaka_core::math::transform_position([10.0, 0.0, 0.0], &turn);
-        assert!(length_xyz(sub3(target, [10.0, 0.0, 0.0])) > 3.0, "the turn moves the rigid target");
+        assert!(math::length(math::sub(target, [10.0, 0.0, 0.0])) > 3.0, "the turn moves the rigid target");
         // A full update of stages: by its last one the pin stands (nearly) where the turn puts it.
         let outcome =
             update_without_contacts(&mut cloth, frame(&turned, 50.0), BodyEvent::Glide, [0.0; 3], &colliders).unwrap();
         assert!(!outcome.reset, "a glided turn is carried, not re-seeded");
         let point = cloth.current_points()[1];
         assert!(
-            length_xyz(sub3(point, target)) < 1.0,
+            math::length(math::sub(point, target)) < 1.0,
             "the loose point at {point:?} was left behind its target {target:?}"
         );
     }
@@ -1934,7 +1925,7 @@ mod tests {
         let points = cloth.current_points();
         assert!(points.iter().flatten().all(|value| value.is_finite()), "{points:?}");
         for (copy, original) in [(4, 1), (7, 2)] {
-            let apart = length_xyz(sub3(points[copy], points[original]));
+            let apart = math::length(math::sub(points[copy], points[original]));
             assert!(apart < 1.0, "vertex {copy} stays welded to {original}: {apart}");
         }
     }
@@ -2071,7 +2062,7 @@ mod tests {
         let mut world = ColliderWorld::synthetic(&[capsule], &[floor], BASE_ACTOR_REFERENCE * factor);
         let mut scratch = DEFAULT_FORCE;
         let colliders = source_colliders(far_parents(), &mut scratch, [true; 2]);
-        let force = scale3(DEFAULT_FORCE, factor);
+        let force = math::scale(DEFAULT_FORCE, factor);
         let mut history = Vec::new();
         for update in 0..60_u8 {
             let walked = f32::from(update.min(30)) * 0.1 * factor;

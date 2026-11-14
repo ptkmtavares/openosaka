@@ -61,6 +61,7 @@ use super::{
 };
 use openosaka_config::{Pacing, VisualOptions};
 use openosaka_content::ContentStore;
+use openosaka_core::math::{add, cross, dot, length, scale, sub};
 use openosaka_scene::scene::BodyWitness;
 use openosaka_sim::registry::{ENTRIES, Kind};
 use std::collections::{BTreeMap, HashMap};
@@ -194,24 +195,6 @@ impl<'a> Cfg<'a> {
 
 type V = [f32; 3];
 
-fn sub(a: V, b: V) -> V {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn add(a: V, b: V) -> V {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-fn scale(a: V, k: f32) -> V {
-    [a[0] * k, a[1] * k, a[2] * k]
-}
-fn dot(a: V, b: V) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: V, b: V) -> V {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-fn length(a: V) -> f32 {
-    dot(a, a).sqrt()
-}
 fn unit(a: V) -> V {
     let n = length(a);
     if n > 0.0 { scale(a, 1.0 / n) } else { a }
