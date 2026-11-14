@@ -20,12 +20,14 @@ fn save_target(
     settings: &Settings,
     cli_save_dir: Option<PathBuf>,
 ) -> Result<Option<openosaka_config::Persistence>, String> {
-    settings.persistence(
-        PersistenceCli { save_dir: cli_save_dir, ..PersistenceCli::default() },
-        false,
-        |key| std::env::var_os(key),
-        cfg!(windows),
-    )
+    settings
+        .persistence(
+            PersistenceCli { save_dir: cli_save_dir, ..PersistenceCli::default() },
+            false,
+            |key| std::env::var_os(key),
+            cfg!(windows),
+        )
+        .map_err(|error| error.to_string())
 }
 
 /// The original game directory is never written: refuses a profile directory that resolves to or under it.

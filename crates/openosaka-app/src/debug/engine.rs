@@ -57,7 +57,7 @@ impl Setup {
     /// The setup of the loaded `settings`; `config_file` is the `--config` the settings came from, if any.
     pub(super) fn new(settings: &Settings, config_file: Option<PathBuf>) -> Self {
         Self {
-            content: settings.content_dir(),
+            content: settings.content_dir().map_err(|error| error.to_string()),
             mods: settings.mods_dir(),
             visual: settings.visual,
             backend: settings.backend,

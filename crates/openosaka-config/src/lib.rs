@@ -30,8 +30,10 @@ use std::{
 };
 
 pub mod cli;
+mod error;
 pub mod keys;
 mod write;
+pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
 pub use write::{Change, Publication, SettingsWriteError};
 
@@ -340,19 +342,18 @@ impl Settings {
             warn_old_format(&path);
         }
         let text = match std::fs::read(&path) {
-            Ok(bytes) => String::from_utf8(bytes)
-                .map_err(|_| invalid(format!("settings file {}: not valid UTF-8", path.display())))?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound && !required => return Ok(Self::default()),
-            Err(error) => {
-                return Err(io::Error::new(error.kind(), format!("reading settings file {}: {error}", path.display())));
+            Ok(bytes) => {
+                String::from_utf8(bytes).map_err(|_| invalid(SettingsError::NotUtf8 { path: path.clone() }))?
             }
+            Err(error) if error.kind() == io::ErrorKind::NotFound && !required => return Ok(Self::default()),
+            Err(source) => return Err(io::Error::new(source.kind(), SettingsError::Read { path, source })),
         };
         parse(&text, path.parent().unwrap_or(Path::new("")))
             .map(|mut settings| {
                 settings.source = Some(path.clone());
                 settings
             })
-            .map_err(|message| invalid(format!("settings file {}: {message}", path.display())))
+            .map_err(|source| invalid(SettingsError::File { path: path.clone(), source: Box::new(source) }))
     }
 
     /// [`Settings::load`] for the frontends: a settings file that does not exist yet (the explicit one, else the
@@ -383,7 +384,7 @@ impl Settings {
     }
 
     /// Apply the command-line values over the file values: every `--set` (registry-validated), then `--content`.
-    pub fn with_overrides(mut self, overrides: &Overrides) -> Result<Self, String> {
+    pub fn with_overrides(mut self, overrides: &Overrides) -> Result<Self, SettingsError> {
         for (name, text) in &overrides.set {
             let key = keys::key(name).ok_or_else(|| keys::unknown_key(name))?;
             let value = key.parse_cli(text)?;
@@ -397,12 +398,12 @@ impl Settings {
     }
 
     /// Cross-key rules, checked after every key is applied.
-    fn finish(&self) -> Result<(), String> {
+    fn finish(&self) -> Result<(), SettingsError> {
         if self.size.is_some_and(|(width, height)| width == 0 || height == 0) {
-            return Err("display.width and display.height must be set together".to_owned());
+            return Err(SettingsError::SizeNotPaired);
         }
         if self.speed_key.is_some() && self.speed_key == self.report_key {
-            return Err("controls.report_key and controls.speed_key must differ".to_owned());
+            return Err(SettingsError::KeysCollide);
         }
         Ok(())
     }
@@ -434,9 +435,9 @@ impl Settings {
 
     /// [`Settings::content_path`] when it holds imported content (`base/content.toml`); otherwise the error that
     /// tells the user how to create it.
-    pub fn content_dir(&self) -> Result<PathBuf, String> {
+    pub fn content_dir(&self) -> Result<PathBuf, SettingsError> {
         let path = self.content_path();
-        if path.join("base/content.toml").is_file() { Ok(path) } else { Err(missing_content(&path)) }
+        if path.join("base/content.toml").is_file() { Ok(path) } else { Err(SettingsError::ContentMissing { path }) }
     }
 
     /// Requested (not renderer-resolved) values, one line per group.
@@ -553,15 +554,6 @@ pub fn window_mode_pairs(mode: u8) -> [(&'static str, &'static str); 2] {
     ]
 }
 
-/// The error for a content directory without imported content.
-pub fn missing_content(path: &Path) -> String {
-    format!(
-        "content not found at {}; run: openosaka import --game <original-dir> --content {}",
-        path.display(),
-        path.display()
-    )
-}
-
 /// Default settings file location; `env` looks up an environment variable.
 pub fn default_path(env: impl Fn(&str) -> Option<OsString>, windows: bool) -> Option<PathBuf> {
     let set = |key: &str| env(key).filter(|value| !value.is_empty());
@@ -623,38 +615,40 @@ impl Settings {
         stateless: bool,
         env: impl Fn(&str) -> Option<OsString>,
         windows: bool,
-    ) -> Result<Option<Persistence>, String> {
+    ) -> Result<Option<Persistence>, SettingsError> {
         let on = cli.mode.or(self.persistence).unwrap_or(!stateless);
         if !on {
             if cli.recover {
-                return Err("--recover-backup requires persistence on".into());
+                return Err(SettingsError::RecoverNeedsProfile);
             }
             return Ok(None);
         }
         if stateless && (cli.mode != Some(true) || cli.save_dir.is_none()) {
-            return Err("headless and capture runs write a profile only with an explicit `--persistence on` and `--save-dir PATH` on the command line".into());
+            return Err(SettingsError::StatelessProfile);
         }
-        let dir = cli.save_dir.or_else(|| self.save_dir.clone()).or_else(|| default_state_dir(env, windows)).ok_or(
-            "no default state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA); pass --save-dir PATH or set paths.save_dir",
-        )?;
+        let dir = cli
+            .save_dir
+            .or_else(|| self.save_dir.clone())
+            .or_else(|| default_state_dir(env, windows))
+            .ok_or(SettingsError::NoStateDir)?;
         Ok(Some(Persistence { dir, recover: cli.recover }))
     }
 }
 
-fn invalid(message: String) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message)
+fn invalid(error: SettingsError) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, error)
 }
 
 /// Parse file text; relative paths resolve against `base`. Errors name the offending key.
-pub fn parse(text: &str, base: &Path) -> Result<Settings, String> {
-    let table = text.parse::<toml::Table>().map_err(|error| error.to_string().trim_end().to_owned())?;
+pub fn parse(text: &str, base: &Path) -> Result<Settings, SettingsError> {
+    let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
     let mut settings = Settings::default();
     for (section, item) in &table {
         let Some(entries) = item.as_table() else {
-            return Err(format!("top-level key `{section}`: settings live in sections, e.g. [display]"));
+            return Err(SettingsError::TopLevelKey { key: section.clone() });
         };
         if !keys::sections().contains(&section.as_str()) {
-            return Err(format!("unknown section [{section}]; sections: {}", keys::sections().join(", ")));
+            return Err(SettingsError::UnknownSection { section: section.clone() });
         }
         for (name, value) in entries {
             let dotted = format!("{section}.{name}");
@@ -668,8 +662,8 @@ pub fn parse(text: &str, base: &Path) -> Result<Settings, String> {
 
 /// The dotted keys (`section.key`) the file text sets, commented-out lines excluded; a key present with any value
 /// counts as defined.
-pub fn defined_keys(text: &str) -> Result<BTreeSet<String>, String> {
-    let table = text.parse::<toml::Table>().map_err(|error| error.to_string().trim_end().to_owned())?;
+pub fn defined_keys(text: &str) -> Result<BTreeSet<String>, SettingsError> {
+    let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
     Ok(table
         .iter()
         .filter_map(|(section, item)| item.as_table().map(|entries| (section, entries)))
@@ -690,7 +684,7 @@ mod tests {
     }
 
     fn refused(text: &str) -> String {
-        parse(text, base()).unwrap_err()
+        parse(text, base()).unwrap_err().to_string()
     }
 
     #[test]
@@ -957,7 +951,9 @@ mod tests {
         assert_eq!(refused("[display]\nheight = 600\n"), "display.width and display.height must be set together");
         assert_eq!(parsed("[display]\nwidth = 800\nheight = 600\n").size, Some((800, 600)));
         let width_only = Overrides { set: vec![("display.width".into(), "640".into())], ..Overrides::default() };
-        assert!(Settings::default().with_overrides(&width_only).unwrap_err().contains("must be set together"));
+        assert!(
+            Settings::default().with_overrides(&width_only).unwrap_err().to_string().contains("must be set together")
+        );
         let file = parsed("[display]\nwidth = 800\nheight = 600\n");
         assert_eq!(file.with_overrides(&width_only).unwrap().size, Some((640, 600)));
     }
@@ -1026,7 +1022,7 @@ mod tests {
         assert_eq!(settings.content_path(), PathBuf::from("/cfg dir/content"));
         let content = settings.content_path();
         assert_eq!(
-            settings.content_dir().unwrap_err(),
+            settings.content_dir().unwrap_err().to_string(),
             format!(
                 "content not found at {}; run: openosaka import --game <original-dir> --content {}",
                 content.display(),
@@ -1061,6 +1057,7 @@ mod tests {
             Settings::default()
                 .with_overrides(&Overrides { set: vec![(name.into(), text.into())], ..Overrides::default() })
                 .unwrap_err()
+                .to_string()
         };
         assert_eq!(one("display.vsync", "maybe"), "`display.vsync` must be true or false (found \"maybe\")");
         assert!(one("display.nope", "1").starts_with("unknown key `display.nope`; keys of [display]: "));
@@ -1156,7 +1153,7 @@ mod tests {
         cli: PersistenceCli,
         stateless: bool,
         vars: &[(&str, &str)],
-    ) -> Result<Option<Persistence>, String> {
+    ) -> Result<Option<Persistence>, SettingsError> {
         parsed(file).persistence(cli, stateless, env(vars), false)
     }
 
@@ -1178,7 +1175,7 @@ mod tests {
         assert!(resolve("[game]\npersistence = false\n", cli_on, false, STATE).unwrap().is_some());
         let cli_off = PersistenceCli { mode: Some(false), ..Default::default() };
         assert!(resolve("", cli_off, false, STATE).unwrap().is_none());
-        let error = resolve("", PersistenceCli::default(), false, &[]).unwrap_err();
+        let error = resolve("", PersistenceCli::default(), false, &[]).unwrap_err().to_string();
         assert!(error.contains("--save-dir"), "{error}");
     }
 
@@ -1187,7 +1184,8 @@ mod tests {
         assert!(resolve("", PersistenceCli::default(), true, STATE).unwrap().is_none());
         // An implicitly loaded `game.persistence = true` (file) is an error, with or without a file save_dir.
         for file in ["[game]\npersistence = true\n", "[game]\npersistence = true\n[paths]\nsave_dir = \"p\"\n"] {
-            assert!(resolve(file, PersistenceCli::default(), true, STATE).unwrap_err().contains("--persistence on"));
+            let error = resolve(file, PersistenceCli::default(), true, STATE).unwrap_err().to_string();
+            assert!(error.contains("--persistence on"));
             let dir_only = PersistenceCli { save_dir: Some("d".into()), ..Default::default() };
             assert!(resolve(file, dir_only, true, STATE).is_err());
             let on_only = PersistenceCli { mode: Some(true), ..Default::default() };
@@ -1208,6 +1206,7 @@ mod tests {
         assert!(
             resolve("[game]\npersistence = false\n", recover, false, STATE)
                 .unwrap_err()
+                .to_string()
                 .contains("requires persistence")
         );
     }

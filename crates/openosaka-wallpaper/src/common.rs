@@ -129,9 +129,9 @@ impl WallpaperCli {
     }
 }
 
-/// Invalid-input error carrying `message`.
-fn invalid(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+/// Invalid-input error carrying `error`.
+fn invalid(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, error)
 }
 
 /// Rejects settings the wallpaper frontend cannot honour. `mode` is not checked: openosaka

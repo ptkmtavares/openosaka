@@ -300,7 +300,7 @@ fn reference_command(settings: &SettingsArgs, args: cli::ReferenceArgs) -> Resul
 fn content_dir(args: &SettingsArgs, settings: &mut Settings) -> Result<PathBuf, AppError> {
     let missing = match settings.content_dir() {
         Ok(dir) => return Ok(dir),
-        Err(message) => message,
+        Err(error) => error.to_string(),
     };
     let hint = format!("{missing}\nRun: openosaka import --game <original-game-dir>");
     #[cfg(feature = "import")]
@@ -309,7 +309,7 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings) -> Result<PathBuf, 
         let Some(game) = prompt_game_dir(&preamble)? else { return Err(AppError::NotSetUp(hint)) };
         import::run(&ImportArgs { game: Some(game), ..ImportArgs::default() }, args)?;
         *settings = args.load()?;
-        return settings.content_dir().map_err(AppError::NotSetUp);
+        return settings.content_dir().map_err(|error| AppError::NotSetUp(error.to_string()));
     }
     let _ = args;
     Err(AppError::NotSetUp(hint))

@@ -119,8 +119,8 @@ impl std::error::Error for SettingsWriteError {}
 
 use SettingsWriteError as E;
 
-fn invalid(message: String) -> E {
-    E::Invalid { message }
+fn invalid(message: impl fmt::Display) -> E {
+    E::Invalid { message: message.to_string() }
 }
 fn unsafe_path(path: &Path, reason: &'static str) -> E {
     E::UnsafePath { path: path.to_owned(), reason }

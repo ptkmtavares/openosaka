@@ -11,6 +11,7 @@ use toml::Value;
 use crate::{
     Backend, Fit, Fullscreen, MAX_FUNCTION_KEY, MAX_VOLUME, Mode, Pacing, RESOLUTION_BIG, RESOLUTION_MEDIUM,
     RESOLUTION_SMALL, SPEED_SCALE, Settings, UiScale,
+    error::{Expectation, SettingsError},
 };
 
 /// Highest `debug.journal_keep`.
@@ -52,7 +53,7 @@ pub struct Key {
     pub doc: &'static str,
     kind: Kind,
     get: fn(&Settings) -> Option<Value>,
-    set: fn(&mut Settings, &Value, &Path) -> Result<(), String>,
+    set: fn(&mut Settings, &Value, &Path) -> Result<(), SettingsError>,
 }
 
 const fn entry(
@@ -62,7 +63,7 @@ const fn entry(
     default: &'static str,
     doc: &'static str,
     get: fn(&Settings) -> Option<Value>,
-    set: fn(&mut Settings, &Value, &Path) -> Result<(), String>,
+    set: fn(&mut Settings, &Value, &Path) -> Result<(), SettingsError>,
 ) -> Key {
     Key { name, values, default, doc, kind, get, set }
 }
@@ -93,19 +94,19 @@ impl Key {
     }
 
     /// Whether `value` is acceptable for this key; the error names the key and the allowed values.
-    pub fn check(&self, value: &Value) -> Result<(), String> {
+    pub fn check(&self, value: &Value) -> Result<(), SettingsError> {
         self.kind.check(self.name, value)
     }
 
     /// Validates `value` and stores it into `settings`; relative paths resolve against `base`.
-    pub fn apply(&self, settings: &mut Settings, value: &Value, base: &Path) -> Result<(), String> {
+    pub fn apply(&self, settings: &mut Settings, value: &Value, base: &Path) -> Result<(), SettingsError> {
         self.check(value)?;
         (self.set)(settings, value, base)
     }
 
     /// Turns command-line text (`--set KEY=VALUE`, `config set KEY VALUE`) into a validated TOML value. Booleans
     /// take `on|off|true|false`, numbers and lists their plain text, strings and paths the text unquoted.
-    pub fn parse_cli(&self, text: &str) -> Result<Value, String> {
+    pub fn parse_cli(&self, text: &str) -> Result<Value, SettingsError> {
         let typed = match self.kind {
             Kind::Bool => match text {
                 "on" | "true" => Some(Value::Boolean(true)),
@@ -125,26 +126,25 @@ impl Key {
 }
 
 impl Kind {
-    fn check(self, name: &str, value: &Value) -> Result<(), String> {
-        let fail =
-            |expected: String| -> Result<(), String> { Err(format!("`{name}` must be {expected} (found {value})")) };
+    fn check(self, name: &'static str, value: &Value) -> Result<(), SettingsError> {
+        let fail = |expected: Expectation| Err(SettingsError::invalid(name, expected, value));
         match self {
             Kind::Bool => {
                 if value.is_bool() {
                     Ok(())
                 } else {
-                    fail("true or false".to_owned())
+                    fail(Expectation::Bool)
                 }
             }
             Kind::UInt { min, max } => match value.as_integer().and_then(|n| u64::try_from(n).ok()) {
                 Some(n) if (min..=max).contains(&n) => Ok(()),
-                _ => fail(format!("an integer {min}..={max}")),
+                _ => fail(Expectation::UInt { min, max }),
             },
             Kind::Float => {
                 if as_float(value).ok().and_then(speed_milli).is_some() {
                     Ok(())
                 } else {
-                    fail("a number > 0".to_owned())
+                    fail(Expectation::Number)
                 }
             }
             Kind::FloatList => match value.as_array() {
@@ -154,30 +154,21 @@ impl Kind {
                 {
                     Ok(())
                 }
-                _ => fail("a non-empty array of numbers > 0".to_owned()),
+                _ => fail(Expectation::NumberList),
             },
             Kind::Enum(values) => match value.as_str() {
                 Some(text) if values.contains(&text) => Ok(()),
-                _ => fail(one_of(values)),
+                _ => fail(Expectation::OneOf(values)),
             },
             Kind::Path | Kind::Text => match value.as_str() {
                 Some(text) if !text.is_empty() => Ok(()),
-                _ => fail("a non-empty string".to_owned()),
+                _ => fail(Expectation::NonEmptyString),
             },
             Kind::KeyName => match value.as_str() {
                 Some(text) if key_name(text).is_some() => Ok(()),
-                _ => fail("\"F1\"..\"F12\", \"A\"..\"Z\", \"0\"..\"9\" or \"off\"".to_owned()),
+                _ => fail(Expectation::KeyName),
             },
         }
-    }
-}
-
-/// `"a"`, `"b"` or `"c"`.
-fn one_of(values: &[&str]) -> String {
-    let quoted: Vec<String> = values.iter().map(|value| format!("\"{value}\"")).collect();
-    match quoted.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => quoted.join(""),
     }
 }
 
@@ -225,27 +216,27 @@ fn key_name(text: &str) -> Option<Option<String>> {
     valid_key(&upper).then_some(Some(upper))
 }
 
-fn mismatch(value: &Value) -> String {
-    format!("unexpected value {value}")
+fn mismatch(value: &Value) -> SettingsError {
+    SettingsError::unexpected(value)
 }
 
-fn as_bool(value: &Value) -> Result<bool, String> {
+fn as_bool(value: &Value) -> Result<bool, SettingsError> {
     value.as_bool().ok_or_else(|| mismatch(value))
 }
 
-fn as_uint(value: &Value) -> Result<u64, String> {
+fn as_uint(value: &Value) -> Result<u64, SettingsError> {
     value.as_integer().and_then(|n| u64::try_from(n).ok()).ok_or_else(|| mismatch(value))
 }
 
-fn as_u32(value: &Value) -> Result<u32, String> {
-    u32::try_from(as_uint(value)?).map_err(|error| error.to_string())
+fn as_u32(value: &Value) -> Result<u32, SettingsError> {
+    u32::try_from(as_uint(value)?).map_err(|_| mismatch(value))
 }
 
-fn as_text(value: &Value) -> Result<&str, String> {
+fn as_text(value: &Value) -> Result<&str, SettingsError> {
     value.as_str().ok_or_else(|| mismatch(value))
 }
 
-fn as_float(value: &Value) -> Result<f64, String> {
+fn as_float(value: &Value) -> Result<f64, SettingsError> {
     match value {
         Value::Float(number) => Ok(*number),
         Value::Integer(number) => Ok(*number as f64),
@@ -253,7 +244,7 @@ fn as_float(value: &Value) -> Result<f64, String> {
     }
 }
 
-fn milli_of(value: &Value) -> Result<u32, String> {
+fn milli_of(value: &Value) -> Result<u32, SettingsError> {
     speed_milli(as_float(value)?).ok_or_else(|| mismatch(value))
 }
 
@@ -318,7 +309,7 @@ macro_rules! uint_key {
             $doc,
             |$s| Some(Value::Integer(i64::from($place))),
             |$s, value, _| {
-                $place = <$ty>::try_from(as_uint(value)?).map_err(|error| error.to_string())?;
+                $place = <$ty>::try_from(as_uint(value)?).map_err(|_| mismatch(value))?;
                 Ok(())
             },
         )
@@ -747,14 +738,10 @@ pub fn section_keys(section: &str) -> Vec<&'static str> {
     KEYS.iter().filter(|key| key.section() == section).map(Key::short_name).collect()
 }
 
-/// The error for an unknown `section.key`; it lists the keys of the section, or the sections when that is unknown.
-pub fn unknown_key(name: &str) -> String {
-    let (section, _) = name.split_once('.').unwrap_or((name, ""));
-    if sections().contains(&section) && name.contains('.') {
-        format!("unknown key `{name}`; keys of [{section}]: {}", section_keys(section).join(", "))
-    } else {
-        format!("unknown key `{name}`; keys look like `section.key`, sections: {}", sections().join(", "))
-    }
+/// The error for an unknown `section.key`; its message lists the keys of the section, or the sections when that is
+/// unknown.
+pub fn unknown_key(name: &str) -> SettingsError {
+    SettingsError::UnknownKey { name: name.to_owned() }
 }
 
 /// The settings file written on first run: every key commented out with its default, grouped in sections.
@@ -905,28 +892,31 @@ mod tests {
     #[test]
     fn parse_cli_takes_the_plain_text_of_every_kind() {
         let value = |name: &str, text: &str| key(name).unwrap().parse_cli(text);
-        assert_eq!(value("display.vsync", "on"), Ok(Value::Boolean(true)));
-        assert_eq!(value("display.vsync", "false"), Ok(Value::Boolean(false)));
-        assert_eq!(value("audio.volume", "40"), Ok(Value::Integer(40)));
-        assert_eq!(value("game.speed", "2"), Ok(Value::Float(2.0)));
-        assert_eq!(value("display.backend", "vulkan"), Ok(Value::String("vulkan".into())));
-        assert_eq!(value("paths.content", "my content/pack#1"), Ok(Value::String("my content/pack#1".into())));
+        assert_eq!(value("display.vsync", "on").unwrap(), Value::Boolean(true));
+        assert_eq!(value("display.vsync", "false").unwrap(), Value::Boolean(false));
+        assert_eq!(value("audio.volume", "40").unwrap(), Value::Integer(40));
+        assert_eq!(value("game.speed", "2").unwrap(), Value::Float(2.0));
+        assert_eq!(value("display.backend", "vulkan").unwrap(), Value::String("vulkan".into()));
+        assert_eq!(value("paths.content", "my content/pack#1").unwrap(), Value::String("my content/pack#1".into()));
         assert_eq!(
-            value("game.speed_presets", "0.5, 3,10000"),
-            Ok(Value::Array(vec![Value::Float(0.5), Value::Float(3.0), Value::Float(10000.0)]))
+            value("game.speed_presets", "0.5, 3,10000").unwrap(),
+            Value::Array(vec![Value::Float(0.5), Value::Float(3.0), Value::Float(10000.0)])
         );
         assert_eq!(
-            value("game.speed_presets", "[1, 2.5]"),
-            Ok(Value::Array(vec![Value::Float(1.0), Value::Float(2.5)]))
+            value("game.speed_presets", "[1, 2.5]").unwrap(),
+            Value::Array(vec![Value::Float(1.0), Value::Float(2.5)])
         );
-        assert_eq!(value("controls.speed_key", "q"), Ok(Value::String("q".into())));
+        assert_eq!(value("controls.speed_key", "q").unwrap(), Value::String("q".into()));
         assert_eq!(
-            value("display.vsync", "maybe").unwrap_err(),
+            value("display.vsync", "maybe").unwrap_err().to_string(),
             "`display.vsync` must be true or false (found \"maybe\")"
         );
-        assert_eq!(value("audio.volume", "101").unwrap_err(), "`audio.volume` must be an integer 0..=100 (found 101)");
         assert_eq!(
-            value("display.backend", "metal").unwrap_err(),
+            value("audio.volume", "101").unwrap_err().to_string(),
+            "`audio.volume` must be an integer 0..=100 (found 101)"
+        );
+        assert_eq!(
+            value("display.backend", "metal").unwrap_err().to_string(),
             "`display.backend` must be \"auto\", \"vulkan\" or \"opengl\" (found \"metal\")"
         );
         for (name, text) in [
@@ -954,11 +944,11 @@ mod tests {
     #[test]
     fn unknown_keys_list_their_section() {
         assert_eq!(
-            unknown_key("display.x"),
+            unknown_key("display.x").to_string(),
             format!("unknown key `display.x`; keys of [display]: {}", section_keys("display").join(", "))
         );
-        assert!(unknown_key("nope").contains("sections: paths, game"));
-        assert!(unknown_key("nope.key").contains("sections: paths, game"));
+        assert!(unknown_key("nope").to_string().contains("sections: paths, game"));
+        assert!(unknown_key("nope.key").to_string().contains("sections: paths, game"));
         assert!(section_keys("display").contains(&"backend"));
         assert_eq!(key("display.backend").map(Key::short_name), Some("backend"));
         assert!(key("display.nope").is_none());

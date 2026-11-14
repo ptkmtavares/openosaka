@@ -4,7 +4,7 @@ use std::{io, path::PathBuf};
 
 use clap::Args;
 
-use crate::{Overrides, PersistenceCli, Settings, keys};
+use crate::{Overrides, PersistenceCli, Settings, SettingsError, keys};
 
 /// The settings every frontend reads: the file, the content directory and `--set` overrides.
 /// Precedence: defaults < file < `--set` < `--content`.
@@ -23,9 +23,8 @@ pub struct SettingsArgs {
 }
 
 /// `KEY=VALUE`, split at the first `=`; KEY must be a settings key.
-fn parse_set(text: &str) -> Result<(String, String), String> {
-    let (name, value) =
-        text.split_once('=').ok_or_else(|| format!("`{text}` is not KEY=VALUE, e.g. display.vsync=off"))?;
+fn parse_set(text: &str) -> Result<(String, String), SettingsError> {
+    let (name, value) = text.split_once('=').ok_or_else(|| SettingsError::NotKeyValue { text: text.to_owned() })?;
     if keys::key(name).is_none() {
         return Err(keys::unknown_key(name));
     }
@@ -69,11 +68,11 @@ pub struct PersistenceArgs {
     pub recover_backup: bool,
 }
 
-fn parse_on_off(text: &str) -> Result<bool, String> {
+fn parse_on_off(text: &str) -> Result<bool, SettingsError> {
     match text {
         "on" => Ok(true),
         "off" => Ok(false),
-        _ => Err("expected on or off".to_owned()),
+        _ => Err(SettingsError::NotOnOff),
     }
 }
 

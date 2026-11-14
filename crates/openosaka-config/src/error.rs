@@ -1,0 +1,199 @@
+//! Why a settings value, a settings file or a command-line option is rejected.
+use std::fmt;
+use std::path::PathBuf;
+
+use toml::Value;
+
+use crate::keys;
+
+/// What a settings key accepts, for the message of a value that does not fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expectation {
+    /// `true` or `false`.
+    Bool,
+    /// An integer within the inclusive limits.
+    UInt {
+        /// Lowest accepted value.
+        min: u64,
+        /// Highest accepted value.
+        max: u64,
+    },
+    /// A number > 0.
+    Number,
+    /// A non-empty array of numbers > 0.
+    NumberList,
+    /// One of the listed strings.
+    OneOf(&'static [&'static str]),
+    /// A non-empty string.
+    NonEmptyString,
+    /// `F1`..`F12`, `A`..`Z`, `0`..`9` or `off`.
+    KeyName,
+}
+
+impl fmt::Display for Expectation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bool => f.write_str("true or false"),
+            Self::UInt { min, max } => write!(f, "an integer {min}..={max}"),
+            Self::Number => f.write_str("a number > 0"),
+            Self::NumberList => f.write_str("a non-empty array of numbers > 0"),
+            Self::OneOf(values) => {
+                let quoted: Vec<String> = values.iter().map(|value| format!("\"{value}\"")).collect();
+                match quoted.split_last() {
+                    Some((last, rest)) if !rest.is_empty() => write!(f, "{} or {last}", rest.join(", ")),
+                    _ => f.write_str(&quoted.join("")),
+                }
+            }
+            Self::NonEmptyString => f.write_str("a non-empty string"),
+            Self::KeyName => f.write_str("\"F1\"..\"F12\", \"A\"..\"Z\", \"0\"..\"9\" or \"off\""),
+        }
+    }
+}
+
+/// Why settings text, a settings file, a `--set` option or the profile options are rejected.
+#[derive(Debug)]
+pub enum SettingsError {
+    /// The settings text is not valid TOML.
+    Syntax(toml::de::Error),
+    /// A key outside any section.
+    TopLevelKey {
+        /// The key.
+        key: String,
+    },
+    /// A `[section]` that does not exist.
+    UnknownSection {
+        /// The section name.
+        section: String,
+    },
+    /// A `section.key` that is not in the registry; the message lists what is.
+    UnknownKey {
+        /// The name as written.
+        name: String,
+    },
+    /// A value of the wrong type or outside the accepted range.
+    Invalid {
+        /// The key.
+        key: &'static str,
+        /// What the key accepts.
+        expected: Expectation,
+        /// The value found.
+        found: Value,
+    },
+    /// A value the key's setter cannot use.
+    Unexpected {
+        /// The value found.
+        found: Value,
+    },
+    /// A `--set` argument without `=`.
+    NotKeyValue {
+        /// The argument as written.
+        text: String,
+    },
+    /// A value that is neither `on` nor `off`.
+    NotOnOff,
+    /// Only one of `display.width` and `display.height` is set.
+    SizeNotPaired,
+    /// `controls.report_key` and `controls.speed_key` name the same key.
+    KeysCollide,
+    /// `--recover-backup` without a profile.
+    RecoverNeedsProfile,
+    /// A headless or capture run asked for a profile without both explicit command-line options.
+    StatelessProfile,
+    /// No profile directory is configured and none can be derived.
+    NoStateDir,
+    /// The content directory holds no imported content.
+    ContentMissing {
+        /// The directory that was checked.
+        path: PathBuf,
+    },
+    /// The settings file could not be read.
+    Read {
+        /// The settings file.
+        path: PathBuf,
+        /// The underlying failure.
+        source: std::io::Error,
+    },
+    /// The settings file is not UTF-8.
+    NotUtf8 {
+        /// The settings file.
+        path: PathBuf,
+    },
+    /// The settings file is invalid; `source` says why.
+    File {
+        /// The settings file.
+        path: PathBuf,
+        /// What is wrong with it.
+        source: Box<SettingsError>,
+    },
+}
+
+impl SettingsError {
+    /// A value of the wrong type or range for `key`.
+    pub(crate) fn invalid(key: &'static str, expected: Expectation, found: &Value) -> Self {
+        Self::Invalid { key, expected, found: found.clone() }
+    }
+
+    /// A value the setter of its key cannot use.
+    pub(crate) fn unexpected(found: &Value) -> Self {
+        Self::Unexpected { found: found.clone() }
+    }
+}
+
+impl fmt::Display for SettingsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Syntax(error) => f.write_str(error.to_string().trim_end()),
+            Self::TopLevelKey { key } => {
+                write!(f, "top-level key `{key}`: settings live in sections, e.g. [display]")
+            }
+            Self::UnknownSection { section } => {
+                write!(f, "unknown section [{section}]; sections: {}", keys::sections().join(", "))
+            }
+            Self::UnknownKey { name } => {
+                let (section, _) = name.split_once('.').unwrap_or((name, ""));
+                if keys::sections().contains(&section) && name.contains('.') {
+                    write!(f, "unknown key `{name}`; keys of [{section}]: {}", keys::section_keys(section).join(", "))
+                } else {
+                    write!(
+                        f,
+                        "unknown key `{name}`; keys look like `section.key`, sections: {}",
+                        keys::sections().join(", ")
+                    )
+                }
+            }
+            Self::Invalid { key, expected, found } => write!(f, "`{key}` must be {expected} (found {found})"),
+            Self::Unexpected { found } => write!(f, "unexpected value {found}"),
+            Self::NotKeyValue { text } => write!(f, "`{text}` is not KEY=VALUE, e.g. display.vsync=off"),
+            Self::NotOnOff => f.write_str("expected on or off"),
+            Self::SizeNotPaired => f.write_str("display.width and display.height must be set together"),
+            Self::KeysCollide => f.write_str("controls.report_key and controls.speed_key must differ"),
+            Self::RecoverNeedsProfile => f.write_str("--recover-backup requires persistence on"),
+            Self::StatelessProfile => f.write_str(
+                "headless and capture runs write a profile only with an explicit `--persistence on` and `--save-dir PATH` on the command line",
+            ),
+            Self::NoStateDir => f.write_str(
+                "no default state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA); pass --save-dir PATH or set paths.save_dir",
+            ),
+            Self::ContentMissing { path } => write!(
+                f,
+                "content not found at {}; run: openosaka import --game <original-dir> --content {}",
+                path.display(),
+                path.display()
+            ),
+            Self::Read { path, source } => write!(f, "reading settings file {}: {source}", path.display()),
+            Self::NotUtf8 { path } => write!(f, "settings file {}: not valid UTF-8", path.display()),
+            Self::File { path, source } => write!(f, "settings file {}: {source}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for SettingsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Syntax(error) => Some(error),
+            Self::Read { source, .. } => Some(source),
+            Self::File { source, .. } => Some(source.as_ref()),
+            _ => None,
+        }
+    }
+}

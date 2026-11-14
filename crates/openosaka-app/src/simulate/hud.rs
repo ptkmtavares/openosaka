@@ -66,7 +66,8 @@ impl App<'_, '_> {
         let written = self.settings.update(&changes, &self.protected).map_err(Persist::from)?;
         // The file is already published here; the overrides were validated at startup, so this only fails when the
         // new file makes them collide (a cross-key rule), and the session keeps its previous settings.
-        self.settings = written.with_overrides(&self.overrides).map_err(Persist::Published)?;
+        self.settings =
+            written.with_overrides(&self.overrides).map_err(|error| Persist::Published(error.to_string()))?;
         Ok(())
     }
 

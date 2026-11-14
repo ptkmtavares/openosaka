@@ -96,7 +96,7 @@ impl Report {
         let settings = loaded.as_ref().ok();
         let mut checks = vec![build_check(), settings_check(args, &loaded)];
         if let Some(settings) = settings {
-            let content = settings.content_dir();
+            let content = settings.content_dir().map_err(|error| error.to_string());
             checks.push(content_check(&content));
             if let Ok(content) = &content {
                 checks.push(mods_check(settings, content));
@@ -260,8 +260,8 @@ fn profile_check(settings: &Settings) -> Check {
     let dir = match persistence {
         Ok(Some(persistence)) => persistence.dir,
         Ok(None) => return Check::ok("profile", "progress is not saved (game.persistence = false)"),
-        Err(message) => {
-            return Check::new("profile", Status::Fail, message)
+        Err(error) => {
+            return Check::new("profile", Status::Fail, error.to_string())
                 .with_fix("set a folder with `openosaka config set paths.save_dir <dir>`");
         }
     };
