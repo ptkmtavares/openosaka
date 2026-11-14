@@ -1,97 +1,87 @@
 # OpenOsaka — Agent Contract
 
-Native Rust reimplementation of *Ayumu Kasuga's Mail Order Life* (also known as Tsu-han, Virtual Osaka or Osaka Simulator).
-The goal is the same gameplay and premise, subtly modernized and optimized.
-Bit-exactness with the original is not a goal.
-
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for system design and boundaries; use [GLOSSARY.md](GLOSSARY.md) for project vocabulary.
+Native Rust reimplementation of *Ayumu Kasuga's Mail Order Life* (*Tsu-han*, *Virtual Osaka*, *Osaka Simulator*): the same gameplay and premise, subtly modernized and optimized; bit-exactness is not a goal.
+Design: [ARCHITECTURE.md](ARCHITECTURE.md). Vocabulary: [GLOSSARY.md](GLOSSARY.md). How-to: the skills in `.agents/skills/`.
 
 ## Clarify before changing
 
-1. Before implementing a user-requested change, ask numbered questions to understand what the user really wants.
-2. Include a recommended answer for every question, worded so “yes” accepts it.
-3. Ask independent questions in one round and wait for the answers before editing.
-4. Use the harness ask/question tool when available (for example, `ask` or `AskUserQuestion`); otherwise ask in chat.
-5. Look up facts discoverable from the repository, compiler, tests, or command help. Never ask the user to find repository facts.
-6. Read-only investigations and requests the user explicitly exempts do not require clarification.
-7. A brief from an orchestrating agent that already relays the maintainer's answers counts as clarified.
+Before implementing a user-requested change, ask numbered questions in one round, each with a recommended answer worded so "yes" accepts it, through the harness ask tool when there is one (`ask`, `AskUserQuestion`), else in chat; wait for the answers before editing.
 
-## Language and repository boundary
+- Look up repository, compiler, test and `--help` facts yourself; never ask the user for them.
+- Read-only investigations, requests the user exempts, and an orchestrator's brief that relays the maintainer's answers need no questions.
 
-- Use English for code, identifiers, comments, logs, CLI/help/error text, commit messages, and published files. Talk to the user in the language they use.
-- Published: `.agents/`, `.cargo/`, `.github/`, `crates/`, `docs/` (the user documentation), `assets/brand/` README images, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitattributes`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
-- Local-only: `knowledge/`, `reverse/`, `reference/`, `original/`, `tools/`, `vendor/`, `dist/`, `TODO.md`, `.omp/`, `.superpowers/`, `.runtime/`. These trees may not exist on GitHub.
-- `docs/` holds only the user documentation: an mdBook source (`book.toml`, `docs/SUMMARY.md`) published to GitHub Pages, with the parts `docs/play/` and `docs/modding/`. Link pages with their `.md` file name and list every new page in `SUMMARY.md`. Notes, specs and reviews go to local `knowledge/`.
-- Code, tests, builds, and published docs MUST NOT depend on local-only trees. CI runs Cargo directly, not scripts under `tools/`.
-- When local reverse-engineering trees exist, `.omp/RULES.md` is normative for reverse-engineering and evidence rules; follow it. GitHub contributors do not need that local file.
-- NEVER execute or modify `$OPENOSAKA_ORIGINAL` or `original/pristine/`. The original game is input only for the importer and its tests; other crates use imported content.
+## Boundaries
 
-## Product and feature rules
+- English for code, identifiers, comments, logs, CLI/help/error text, commit messages and published files; talk to the user in their language.
+- Published: `.agents/`, `.cargo/`, `.github/`, `crates/`, `docs/`, `assets/brand/` README images, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitattributes`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
+- Local-only (may not exist on GitHub): `knowledge/`, `reverse/`, `reference/`, `original/`, `tools/`, `vendor/`, `dist/`, `TODO.md`, `.omp/`, `.superpowers/`, `.runtime/`. Code, tests, builds, CI and published docs never depend on them; CI runs Cargo directly. Notes, specs and reviews go to `knowledge/`.
+- `docs/` is the mdBook user documentation only (`docs/play/`, `docs/modding/`, published to GitHub Pages): link pages by their `.md` name and list every new page in `docs/SUMMARY.md`.
+- When local reverse-engineering trees exist, `.omp/RULES.md` is normative for reverse-engineering and evidence.
+- NEVER execute or modify `$OPENOSAKA_ORIGINAL` or `original/pristine/`. The original game is input only for the importer and its tests; every other crate reads imported content.
 
-- Preserve the same gameplay and premise, including economy, actions, shop, items, and endings. A gameplay behavior change requires explicit maintainer approval before implementation; never infer approval.
-- Modernization or optimization that preserves gameplay needs no approval. Bit-exactness, pure-move-only file splits, and incidental table-order parity are not goals. Preserve same-seed determinism within one build; table order matters where it defines gameplay.
-- Optional modules are default-on Cargo features. Gate feature-only modules, imports, types, and entry points at module/item granularity with `cfg(feature = "...")`; every feature MUST compile off. Reuse existing paths, add no feature-only trait, and verify enabled and disabled builds.
-- Respect feature dependencies, including `mods` requiring `import`. `modern` groups modern physics and visuals; `game.autobuy`, `game.speed`, and `game.pacing` remain runtime configuration. Do not assume an unfinished feature table.
-- A runtime request for a compiled-out feature prints a `warning:` line (lowercase prefix, on stderr) and continues normally, not a startup error. A subcommand or window run that then has nothing left to run (`import`, `mod`, `report`, `debug`, the reference tool, a window) also exits non-zero. `debug` includes `report`.
-- MCP is a debug interface over the runtime Session (`openosaka debug mcp`); it MUST NOT create a second simulation or bypass gameplay approval. It is a thin adapter: new debug capabilities are `Command` variants of the Session first, then a tool.
-- The `openosaka-app` command line is one clap derive tree in `crates/openosaka-app/src/cli.rs` (every command is always present; a build without its feature answers with `compiled_out`); the arguments shared by the frontends (`--config`, `--content`, `--set KEY=VALUE`, the profile options) are `openosaka_config::cli::{SettingsArgs, PersistenceArgs}`. Add a command or an option there, not a hand-written parser; a setting is a `Key` of the registry in `openosaka-config/src/keys.rs`, not a new flag.
+## Gameplay and features
 
-## Architecture and Rust conventions
+- Gameplay (economy, actions, shop, items, endings) is preserved. A gameplay behavior change needs explicit maintainer approval before implementation; never infer it. Modernization that preserves gameplay needs none.
+- Same seed, same build, same result. Table order matters where it defines gameplay; incidental order and bit-exactness do not.
+- A Cargo feature exists only to remove a heavy or platform dependency; a new one needs maintainer approval [tidy `FEATURES`]. Optional behavior is runtime configuration (`game.autobuy`, `game.speed`, `game.pacing`). Gate at module/item granularity, respect feature dependencies (`mods` needs `import`), and every feature compiles off (`bash .github/scripts/features.sh`).
+- A runtime request for a compiled-out feature prints a `warning:` line (lowercase, stderr) and continues. A subcommand or window run left with nothing to run (`import`, `mod`, `report`, `debug` including `report`, the reference tool, a window) also exits non-zero.
+- MCP (`openosaka debug mcp`) is a thin adapter over the runtime `Session`: no second simulation, no gameplay bypass. A new debug capability is a `Session` `Command` variant first, then a tool.
+- The `openosaka-app` command line is one clap derive tree in `crates/openosaka-app/src/cli.rs`; every command is always present and a build without its feature answers with `compiled_out`. Shared arguments are `openosaka_config::cli::{SettingsArgs, PersistenceArgs}`. A setting is a `Key` in `crates/openosaka-config/src/keys.rs`, not a new flag.
 
-- Keep platform, GPU, and windowing code out of `openosaka-core`, `openosaka-sim`, `openosaka-scene`, and `openosaka-content`. Simulation and scene state MUST NOT depend on renderer, GPU, window, or platform types.
-- Use `wgpu` as the shared renderer, Vulkan as the preferred backend, and GL/GLES as compatibility fallback. Prefer WGSL; keep backend-specific logic at the backend boundary.
-- Window and wallpaper frontends reuse the same simulation and renderer. Keep wallpaper update cadence independent of presentation; avoid busy loops, sleep instead of polling, present only when useful, throttle when hidden/idle where supported, and reuse GPU resources.
-- Prefer small public interfaces and deep modules. Add a seam only where behavior actually varies; do not add speculative traits or abstractions.
-- Do not add dependencies without maintainer approval. Prefer borrowing to cloning when ownership permits. Library errors are typed enums implementing `std::error::Error` and `Display`; no new error crates without maintainer approval.
-- Avoid magic values. Give nontrivial domain constants a named `const` and `///` documentation explaining why the value exists and citing its source/evidence. Exempt `0`, `1`, `2`, identities, data tables, and test literals.
-- Outside tests, do not use `unwrap()`, `expect()`, or `panic!()` except a proven invariant may use `#[expect(clippy::expect_used, reason = "...")]` with a precise reason. Prefer reasoned `#[expect]` over `#[allow]`.
-- Keep code and user-facing diagnostics in English. Preserve unrelated user changes and make the smallest complete change.
+## Code
 
-## Workspace lints and commands
+Hard rules; the bracket names the check that enforces each.
 
-Workspace `[workspace.lints]` deny Clippy `unwrap_used`, `expect_used`, `panic`, and `allow_attributes_without_reason`, and rustc `missing_docs`, in every crate. `clippy.toml` exempts `#[test]` functions and `#[cfg(test)]` code; write `#[cfg(test)]` and `#[cfg(feature = "...")]` as two attributes, because Clippy does not see `cfg(all(test, ...))`. Integration test crates (`tests/`) carry one crate-level `#![expect(..., reason = "...")]` for the helpers' `unwrap`/`expect`/`panic` and a `//!` line. Do not enable Clippy pedantic. Invariant exceptions use reasoned `#[expect]`.
+- No `unwrap()`, `expect()` or `panic!()` outside tests [clippy]; a proven invariant uses `#[expect(clippy::expect_used, reason = "...")]`.
+- Suppress a lint only with `#[expect(..., reason = "...")]` [clippy `allow_attributes`].
+- Every `unsafe` block has a `// SAFETY:` comment naming its invariant [clippy].
+- Libraries never print to stdout; binaries own stdout, diagnostics go to stderr [clippy `print_stdout`].
+- A module with children is `foo.rs` plus `foo/`, never `mod.rs` [clippy `mod_module_files`].
+- Private by default; `pub` only for the crate's interface [rustc `unreachable_pub`].
+- Files stay at or under 1000 lines [tidy `LARGE` ratchet].
+- No platform, GPU or windowing types in `openosaka-core`, `-formats`, `-content`, `-sim`, `-scene` [tidy `INTERNAL` graph]. `wgpu` is the shared renderer: Vulkan first, GL/GLES fallback, WGSL shaders, backend-specific logic at the backend boundary.
+- Deep modules with small interfaces; a seam (trait, generic) only where behavior varies today. Borrow before cloning.
+- A nontrivial domain constant is a named `const` whose `///` says why it exists and cites its evidence; `0`, `1`, `2`, identities, data tables and test literals are exempt.
+- Library errors are typed enums with hand-written `Display` and `Error`; no `String` errors, no new error crates.
+- Write `#[cfg(test)]` and `#[cfg(feature = "...")]` as two attributes; Clippy's test exemptions (`clippy.toml`) do not see `cfg(all(test, ...))`. Integration test crates carry one crate-level `#![expect(..., reason = "...")]` for their helpers and a `//!` line. Clippy pedantic stays off.
+- Window and wallpaper reuse the same simulation and renderer. The wallpaper's update cadence is independent of presentation: it sleeps instead of polling, presents only when useful, throttles when hidden or idle, and reuses GPU resources.
+
+Patterns and modern idioms: `skill://openosaka-code`.
+
+## Dependencies
+
+- A dependency only where a little own code cannot do the job (codecs, GPU, windowing, audio I/O, TOML, CLI, MCP), at its latest stable release.
+- A new dependency needs maintainer approval [tidy `EXTERNAL`]. Versions live only in `[workspace.dependencies]`; members use `workspace = true` [tidy].
+
+How to evaluate, add or upgrade one: `skill://openosaka-deps`.
+
+## Tests
+
+- Test behavior through public interfaces with deterministic, self-contained synthetic fixtures; never derive an expectation from a captured future state. **Tier 1** uses synthetic fixtures only and always runs, CI included.
+- **Tier 2** reads an outside directory from an environment variable and carries one `#[ignore = "needs ..."]` naming every variable it reads: `imported content (OPENOSAKA_CONTENT)`, `the original game (OPENOSAKA_ORIGINAL)` (importer tests only), `local fixtures (OPENOSAKA_RUNTIME)`, `local fixtures (OPENOSAKA_REVERSE)`; several combine in one text. A missing variable or path fails naming it: never skip silently, never fall back to a repository path, never hardcode local-only trees. Only the importer's tests import content; scratch directories live under the system temp directory.
+- Integration tests drive the game through the `openosaka-runtime` `Session` (`Session::with(&content, &config, |session| ..)`, `step`, `state`, `command`, `drain_events`). Nothing reachable from a `Session` or `debug mcp` prints to stdout; the tier-1 MCP test fails on any non-JSON-RPC stdout line.
+- Drive, capture, compare, benchmark and audit the game with `openosaka debug` (bare `openosaka debug` prints the recipes), never an ad-hoc script; a missing capability is a new `Session` command, MCP tool or `debug` subcommand.
+- Replace frame/save/wait-based tests with behavior tests through the driver; delete an old test only after its equivalent exists, and never re-pin incidental outputs.
+
+What is worth testing, and what to delete: `skill://openosaka-tests`.
+
+## Commands
 
 ```sh
 cargo fmt --all
-cargo build --workspace --offline
-cargo clippy --workspace --all-targets --offline -- -D warnings
-cargo test --workspace --release --offline
-```
-
-Run `cargo fmt --all` before committing.
-
-Focused commands (tests run in release: the simulation is too slow in debug):
-
-```sh
-cargo build -p <crate> --offline
-cargo clippy -p <crate> --all-targets --offline -- -D warnings
-cargo test -p <crate> --release --offline
-cargo test -p <crate> --release --offline --test <target>
-cargo test -p <crate> --release --offline <test-name-filter>
-```
-
-`cargo test --workspace --release --offline` runs tier 1 only. Tier 2 runs locally with the imported content, the original game and the local fixture trees; each variable is a directory:
-
-```sh
+cargo build --workspace --offline                                   # or -p <crate>
+cargo clippy --workspace --all-targets --offline -- -D warnings      # or -p <crate> --all-targets
+cargo test --workspace --release --offline                          # tier 1
+cargo test -p <crate> --release --offline [--test <target>] [<test-name-filter>]
 OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RUNTIME=/path/to/runtime-fixtures OPENOSAKA_REVERSE=/path/to/reverse-evidence \
-  cargo test --workspace --release --offline -- --include-ignored
-OPENOSAKA_CONTENT=/path/to/content cargo test -p <crate> --release --offline --test <target> -- --include-ignored <test-name-filter>
+  cargo test --workspace --release --offline -- --include-ignored    # tier 2; one crate: -p <crate> --test <target> -- --include-ignored <filter>
 ```
 
-CI (`.github/workflows/`) runs the same tier-1 commands in debug with `CARGO_BUILD_WARNINGS=deny`; `bash .github/scripts/features.sh` runs its feature-off checks locally.
+Tests run in release locally (the simulation is too slow in debug). CI runs tier 1 in debug with `CARGO_BUILD_WARNINGS=deny`; `bash .github/scripts/features.sh` runs the feature-off checks locally.
 
-## Testing contract
+## Work and delivery
 
-- Test behavior through public interfaces. Prefer deterministic, self-contained synthetic fixtures; never derive expectations from captured future state.
-- **Tier 1:** synthetic-fixture tests always run, including CI; they do not require imported content or private original inputs.
-- **Tier 2:** tests that need something outside the repository read it from an environment variable and carry one `#[ignore = "needs ..."]` that names every variable the test reads: `imported content (OPENOSAKA_CONTENT)`, `the original game (OPENOSAKA_ORIGINAL)` (the importer's tests, `tsu_han.exe`, `tsu_han.dat`), `local fixtures (OPENOSAKA_RUNTIME)` (captured runtime fixtures) and `local fixtures (OPENOSAKA_REVERSE)` (reverse-engineering evidence). Several needs combine in one text, e.g. `#[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]`. Tier 2 runs locally with `--include-ignored`. A missing variable or path fails the test with a message naming it; never silently skip or pass, never fall back to a path inside the repository, and never hardcode `original/`, `reverse/` or other local-only trees. Only the importer's own tests import content. Scratch directories live under the system temp directory.
-- Use the `openosaka-runtime` Session driver for integration tests and the MCP adapter. The world borrows the loaded content, so a session is scoped: `Session::with(&content, &SessionConfig, |session| { .. })`, then `step(n)`, typed `state()`, `command(..)` and `drain_events()` (`openosaka_runtime::session`). Assert same-seed determinism within a build and gameplay invariants. Its tests live in `crates/openosaka-runtime/tests/it/session.rs` (player commands) and `session_debug.rs` (debug commands). The MCP server (`openosaka debug mcp`, `crates/openosaka-app/src/debug/`, tests in `crates/openosaka-app/tests/mcp.rs`) keeps stdout to JSON-RPC: nothing reachable from a `Session` or from the `debug mcp` subcommand may print to stdout (a session is `quiet`; diagnostics go to `eprintln!`), and the tier-1 MCP test fails on any stdout line that is not JSON-RPC.
-- Do not write ad-hoc scripts to drive, capture, compare, benchmark or audit the game (no JSON-RPC clients of `openosaka debug mcp`, no source patching for ablations): use `openosaka debug` (`replay`, `capture`, `trace`, `compare`, `bench`, `audit`, `run SCENARIO`, `mcp`; bare `openosaka debug` prints the recipes). A capability that is missing is a new `Session` command and MCP tool, or a `debug` subcommand, not a script.
-- Migrate frame/save/wait-based tests to equivalent behavior tests through the driver. Delete an old test only after an equivalent behavior test exists. Do not re-pin incidental frame/save outputs as a gate.
-
-## Commits and delivery
-
-- Make small, ordered commits, one logical change per commit. Use an English commit message that says why/what changed and how it was verified.
-- The subject follows [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): description`, with an optional scope (usually the crate name without the `openosaka-` prefix, or `docs`) and `!` before the colon for a breaking change. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Dependabot uses the `build(deps)`, `build(toolchain)` and `ci(deps)` prefixes.
-- Local commits are allowed. NEVER push, publish, release, deploy, or open external requests without explicit authorization.
-- Before concluding, check affected callers, tests, and docs; run relevant verification and report changed paths, evidence, limitations, and an appropriate commit message.
+- Each re-architecture phase runs on its own local branch from `main`, named after what it does (`rearch/<topic>`, never a number), with its plan in `knowledge/rearchitecture/`. How to run one: `skill://openosaka-phase`.
+- Small, ordered commits, one logical change each, the tree green after every one. Subjects follow Conventional Commits (`type(scope): description`, scope = crate without `openosaka-`, or `docs`; `!` for breaking); the body says why and how it was verified. Run `cargo fmt --all` first.
+- Local commits are allowed. NEVER push, publish, release, deploy or open external requests without explicit authorization. Dependabot uses `build(deps)`, `build(toolchain)` and `ci(deps)`.
+- Make the smallest complete change and preserve unrelated user changes. Before concluding, check affected callers, tests and docs, and report changed paths, evidence, limitations and a commit message.
