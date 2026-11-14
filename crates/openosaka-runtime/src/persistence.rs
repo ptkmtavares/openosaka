@@ -251,10 +251,14 @@ fn create_private_dir(dir: &Path) -> Result<(), StoreError> {
 }
 
 fn private_options() -> OpenOptions {
-    let mut o = OpenOptions::new();
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    o
+    {
+        let mut o = OpenOptions::new();
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        o
+    }
+    #[cfg(not(unix))]
+    OpenOptions::new()
 }
 
 /// Refuse symlink/special/directory entries; absent is fine.
