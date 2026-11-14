@@ -84,7 +84,9 @@ impl GpuContext {
             .recv()
             .map_err(|error| RenderError::context("waiting for RGBA map callback", error))?
             .map_err(|error| RenderError::context("mapping explicit RGBA readback", error))?;
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|error| RenderError::context("reading the mapped RGBA readback", error))?;
         for row in 0..targets.height as usize {
             let source_start = row * targets.padded_bytes_per_row as usize;
             let output_start = (targets.y as usize + row) * surface_row_bytes + targets.x as usize * crate::RGBA_BYTES;

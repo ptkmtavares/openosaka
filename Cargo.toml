@@ -45,7 +45,7 @@ smithay-client-toolkit = { version = "=0.19.2", default-features = false }
 # Real libwayland proxies: wgpu/Vulkan needs the wl_display and wl_surface C pointers.
 wayland-backend = { version = "=0.3.17", features = ["client_system"] }
 toml = "1"
-wgpu = { version = "=29.0.3", default-features = false, features = ["gles", "parking_lot", "std", "vulkan", "wgsl"] }
+wgpu = { version = "=30.0.2", default-features = false, features = ["gles", "parking_lot", "std", "vulkan", "wgsl"] }
 winit = "=0.30.13"
 zstd = "0.14"
 # Mod archives (openosaka-import): reading and, in tests, writing `.zip`; deflate + stored entries are all a mod needs. The

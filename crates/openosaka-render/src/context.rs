@@ -185,6 +185,7 @@ impl GpuContext {
             power_preference,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         }))
         .map_err(|error| AttemptError::AdapterUnavailable(error.to_string()))?;
 
@@ -222,6 +223,7 @@ impl GpuContext {
                     power_preference: profile.power_preference(),
                     compatible_surface: None,
                     force_fallback_adapter: software,
+                    apply_limit_buckets: false,
                 }))
                 .map_err(|error| failures.push(format!("{backends:?}: {error}")))
                 .ok()
@@ -392,6 +394,7 @@ fn surface_setup(
             desired_maximum_frame_latency: FRAME_LATENCY,
             alpha_mode,
             view_formats: Vec::new(),
+            color_space: wgpu::SurfaceColorSpace::Auto,
         },
         present_modes: capabilities.present_modes,
     })

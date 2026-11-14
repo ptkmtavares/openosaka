@@ -40,7 +40,7 @@ pub(crate) fn encode_draws<'a>(
         let dynamic_offset = (index as u64 * resources.uniform_stride) as u32;
         encoder.set_pipeline(&resources.pipelines[pipeline_index(draw)]);
         encoder.set_bind_group(0, Some(&groups[draw.texture_frame_id]), &[dynamic_offset]);
-        encoder.set_vertex_buffer(0, geometry.vertex.slice(..));
+        encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
         encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
     }

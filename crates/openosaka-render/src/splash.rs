@@ -211,7 +211,7 @@ impl Splash {
         if let Some(error) = block_on(scope.pop()) {
             return Err(RenderError::context("presenting the splash", error));
         }
-        texture.present();
+        self.context.queue.present(texture);
         Ok(())
     }
 }

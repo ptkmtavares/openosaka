@@ -150,11 +150,11 @@ pub(crate) fn create_scene_pipelines(
                     ShaderFamily::OverlayFlat => "vs_overlay_flat",
                 };
                 let (stride, attributes) = vertex_layout_for(family, narrow);
-                let buffers = [wgpu::VertexBufferLayout {
+                let buffers = [Some(wgpu::VertexBufferLayout {
                     array_stride: stride as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes,
-                }];
+                })];
                 let color_targets = [Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     blend: Some(wgpu::BlendState {

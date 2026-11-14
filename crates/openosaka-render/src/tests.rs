@@ -47,7 +47,7 @@ fn vertex_readback(device: &wgpu::Device, queue: &wgpu::Queue, bound: &wgpu::Buf
     });
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
     rx.recv().unwrap().unwrap();
-    let bytes = slice.get_mapped_range().to_vec();
+    let bytes = slice.get_mapped_range().unwrap().to_vec();
     readback.unmap();
     bytes
 }
@@ -198,6 +198,7 @@ fn same_size_generated_balloon_rewrites_the_bound_vertex_buffer() {
         compatible_surface: None,
         power_preference: wgpu::PowerPreference::LowPower,
         force_fallback_adapter: false,
+        apply_limit_buckets: false,
     }))
     .unwrap();
     let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
@@ -264,7 +265,7 @@ fn level_readback(
     });
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
     rx.recv().unwrap().unwrap();
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().unwrap();
     let packed = mapped.chunks(row as usize).flat_map(|line| &line[..(extent.0 * 4) as usize]).copied().collect();
     drop(mapped);
     readback.unmap();
@@ -285,6 +286,7 @@ fn upload_texture_writes_the_whole_chain_only_when_mipmaps_are_enabled() {
                 compatible_surface: None,
                 power_preference: wgpu::PowerPreference::LowPower,
                 force_fallback_adapter: software,
+                apply_limit_buckets: false,
             }))
             .ok()
         })

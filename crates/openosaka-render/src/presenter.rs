@@ -84,6 +84,7 @@ impl Presenter {
                 desired_maximum_frame_latency: 1,
                 alpha_mode: wgpu::CompositeAlphaMode::Opaque,
                 view_formats: Vec::new(),
+                color_space: wgpu::SurfaceColorSpace::Auto,
             },
             present_modes: vec![wgpu::PresentMode::Fifo],
             width: 0,

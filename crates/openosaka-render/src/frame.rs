@@ -234,7 +234,7 @@ impl GpuContext {
             if let Some(hook) = &presenter.pre_present {
                 hook();
             }
-            surface_texture.present();
+            self.queue.present(surface_texture);
         }
         if suboptimal {
             presenter.reconfigure()?;
