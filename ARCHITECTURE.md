@@ -236,7 +236,7 @@ Replay (`crates/openosaka-app/src/debug/{bundle,replay}.rs`) reuses the same thr
 ## Where to change X
 
 - **Settings key:** `crates/openosaka-config/src/lib.rs` (`Settings`, `Default`, `parse`, `describe`, the key table in the crate docs), `crates/openosaka-config/src/write.rs` if written back; help text in `crates/openosaka-app/src/main.rs` and `USAGE` in `crates/openosaka-wallpaper/src/common.rs`.
-- **Sim action or registry entry:** `crates/openosaka-sim/src/registry/table.rs` (entries), `registry/mod.rs`; action behavior in `crates/openosaka-sim/src/actor/actions.rs`; callbacks in `crates/openosaka-sim/src/callbacks/{actions,effects}.rs`.
+- **Sim action or registry entry:** `crates/openosaka-sim/src/registry/table.rs` (entries), `registry.rs`; action behavior in `crates/openosaka-sim/src/actor/actions.rs`; callbacks in `crates/openosaka-sim/src/callbacks/{actions,effects}.rs`.
 - **Action script (the commands a selected key queues):** `crates/openosaka-sim/src/action/table.rs` (`SCRIPTS`: one list of `Step`s per key); a new step kind goes in `Step` and `run` in `crates/openosaka-sim/src/action.rs`. The draw order of a script is the order of its steps, and `crates/openosaka-sim/tests/it/action_table.rs` digests the commands and RNG state of every key: a deliberate script change updates the recorded digest.
 - **Session command:** `crates/openosaka-runtime/src/world/session.rs` (`Command`, `command`).
 - **Session observation of physics and transitions:** `crates/openosaka-runtime/src/world/physics.rs` (`Physics`, `ClothPiece`, `BodyDeviation`; `Session::physics`), shown by MCP `world_state` in `view.rs`.
