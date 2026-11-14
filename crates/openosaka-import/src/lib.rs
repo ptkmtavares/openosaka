@@ -11,8 +11,7 @@
 //!   UASTC is feasible: PSNR 47.9 dB on a corpus texture.
 //! - `ktx2` 0.5 reads the container; `basisu` 0.1 (pure Rust) transcodes it to RGBA8 correctly, so the tests use
 //!   `basisu` and the `basis-universal` transcoder is not needed.
-//! - Opus: `opus` 0.3 (links system libopus via `audiopus_sys`/pkg-config). `opus` 0.4 is unusable here: its
-//!   `opusic-sys` always builds the bundled libopus with cmake, which this environment lacks. Ogg pages via `ogg`;
+//! - Opus: `opus` 0.4 (`opusic-sys` builds and statically links the bundled libopus with cmake). Ogg pages via `ogg`;
 //!   48 kHz resampling via `rubato` 5 (`Fft`).
 //! - Mod inputs (`modpack`, feature `mods`, decoders only): `png` 0.18 (the PNG decoder; no default features). `.wav` has an own strict
 //!   parser. There is no Opus input decoder: a `.opus` mod sound is validated by `openosaka-content` and copied.

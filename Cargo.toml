@@ -32,8 +32,9 @@ basisu = "0.1"
 blake3 = "1"
 ktx2 = "0.5"
 ogg = "0.9"
-# 0.4 builds a bundled libopus with cmake (absent); 0.3 links the system libopus through pkg-config.
-opus = "0.3"
+# Opus decoding (openosaka-content) and encoding (openosaka-import). 0.4's opusic-sys builds the bundled libopus with
+# cmake and links it statically, so no system libopus is needed to build or run, on Linux and Windows alike.
+opus = "0.4"
 # The importer's 48 kHz resampling of the original sounds before Opus encoding.
 rubato = "5.1"
 # WAV members are parsed by `openosaka-formats`; rodio only plays `SamplesBuffer`s, so no rodio decoder is enabled.

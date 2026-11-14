@@ -41,7 +41,8 @@ Rendered by OpenOsaka from imported content.
 ## Requirements
 
 - Rust: `rust-toolchain.toml` pins the exact compiler, and `rustup` installs it on the first `cargo` run. Only that release (the latest stable, equal to `rust-version` in `Cargo.toml`) is supported.
-- Linux: `libasound2-dev`, `libopus-dev`, `pkg-config` (ALSA and Opus development files for the audio feature).
+- Linux: `libasound2-dev`, `pkg-config` (ALSA development files for the audio feature) and `cmake` (builds the bundled libopus).
+- Windows: `cmake` (builds the bundled libopus).
 - A Vulkan or OpenGL capable GPU and driver. Select the backend with `--set display.backend=auto|vulkan|opengl` (or `openosaka config set display.backend vulkan`).
 - Your own copy of the original game, for the one-time import.
 

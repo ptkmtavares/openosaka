@@ -8,7 +8,7 @@ game**. This repository contains no original game files, so you need that copy b
 - **The original game folder**, for the one-time import. The importer only reads it and never modifies it.
 - **A GPU and driver with Vulkan or OpenGL.** OpenOsaka picks the backend by itself; see
   [Settings](Settings.md) to force one.
-- **Linux:** the ALSA and Opus libraries at run time (`libasound2`, `libopus0` on Debian and Ubuntu). Sound goes through
+- **Linux:** the ALSA library at run time (`libasound2` on Debian and Ubuntu). Sound goes through
   PulseAudio or ALSA, whichever opens first, so PipeWire works through its PulseAudio layer.
 - **Windows:** nothing beyond the graphics driver.
 
@@ -23,10 +23,10 @@ folder.
 
 ### Build from source
 
-You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. On Linux, install the development packages first:
+You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. You also need `cmake`, which builds the bundled Opus library. On Linux, install the development packages first:
 
 ```sh
-sudo apt-get install libasound2-dev libopus-dev pkg-config
+sudo apt-get install libasound2-dev pkg-config cmake
 ```
 
 Then:

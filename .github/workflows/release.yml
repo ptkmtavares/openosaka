@@ -62,9 +62,6 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-    env:
-      # See the windows job of ci.yml.
-      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     defaults:
       run:
         shell: bash
@@ -137,7 +134,7 @@ jobs:
           OpenOsaka does not ship the game. You need your own copy of the original game for the one-time import
           (`openosaka import --game /path/to/original/game`); see the README.
 
-          - Linux x86_64: needs `libasound2`, `libopus0` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
+          - Linux x86_64: needs `libasound2` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
           - Windows x86_64: needs a Vulkan or OpenGL driver.
           - Verify a download with `sha256sum -c <archive>.sha256`, and its origin with `gh attestation verify <archive> --repo ptkmtavares/openosaka`.
           EOF

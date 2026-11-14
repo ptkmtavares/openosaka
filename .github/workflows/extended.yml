@@ -32,10 +32,6 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
-    env:
-      # audiopus_sys 0.2.2 builds its bundled libopus with cmake (there is no pkg-config on Windows), and its
-      # CMakeLists.txt asks for a cmake older than 3.5, which cmake 4 refuses unless told which policy level to assume.
-      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
