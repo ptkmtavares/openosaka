@@ -1,0 +1,290 @@
+//! Reading a glTF into the runtime's model: the document checks, the buffers, the materials and their textures.
+//! [`Reader`] holds the state of one read; its meshes and its nodes are read in [`super::primitive`] and
+//! [`super::nodes`].
+
+use super::accessor::Doc;
+use super::extras::{finite, osaka_extras};
+use super::ir::{MatOut, Model, TexOut};
+use super::limits::{MAX_BUFFERS, MAX_IMAGES, MAX_MATERIALS, MAX_MESHES, MAX_NODES};
+use super::neighbour::{percent_decode, read_uri};
+use super::primitive::infer_shader;
+use super::{Files, MAX_INPUT, OsakaJoints};
+use crate::modpack::anim_in::{Gltf, index};
+use crate::modpack::reject;
+use crate::modpack::texture_in::convert_texture_bytes;
+use crate::{ImportError, Result};
+use openosaka_content::physics::ClothProfile;
+use serde_json::{Map, Value};
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+/// A resource name under `textures/` made of a file or image name: a `.png` or `.ktx2` extension is dropped and what is
+/// not `[A-Za-z0-9_-]` becomes `_`.
+fn texture_name(raw: &str) -> Option<String> {
+    let last = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let stem = match last.rsplit_once('.') {
+        Some((stem, ext)) if ["png", "ktx2"].contains(&ext.to_ascii_lowercase().as_str()) => stem,
+        _ => last,
+    };
+    let name: String =
+        stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    (!name.trim_matches('_').is_empty()).then_some(name)
+}
+
+/// The extension that picks the decoder of an image: `png` or `ktx2` by its content, else by its MIME type.
+fn image_ext(bytes: &[u8], mime: Option<&str>) -> Option<&'static str> {
+    const KTX2: &[u8] = b"\xabKTX 20\xbb\r\n\x1a\n";
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("png");
+    }
+    if bytes.starts_with(KTX2) {
+        return Some("ktx2");
+    }
+    match mime {
+        Some("image/png") => Some("png"),
+        Some("image/ktx2") => Some("ktx2"),
+        _ => None,
+    }
+}
+
+/// How the primitives that use a material look.
+#[derive(Default, Clone, Copy)]
+pub(super) struct Usage {
+    pub(super) uses: usize,
+    pub(super) skinned: usize,
+    pub(super) coloured: usize,
+}
+
+/// Buffers of the document: the GLB's BIN chunk (buffer 0) and the `uri` ones.
+fn load_buffers<'a>(gltf: &'a Gltf<'a>, is_glb: bool, files: Files) -> Result<Vec<Cow<'a, [u8]>>> {
+    let list = gltf.array("buffers");
+    if list.len() > MAX_BUFFERS {
+        return Err(reject(format!("model has {} buffers; the maximum is {MAX_BUFFERS}", list.len())));
+    }
+    let mut total = 0u64;
+    let mut out = Vec::with_capacity(list.len());
+    for (i, buffer) in list.iter().enumerate() {
+        let declared =
+            index(buffer.get("byteLength")).ok_or_else(|| reject(format!("buffer {i}: invalid byteLength")))?;
+        let data: Cow<'a, [u8]> = match buffer.get("uri") {
+            None if i == 0 && is_glb => Cow::Borrowed(gltf.bin),
+            None => return Err(reject(format!("buffer {i} has no `uri`: only buffer 0 of a .glb uses the BIN chunk"))),
+            Some(uri) => {
+                let uri = uri.as_str().ok_or_else(|| reject(format!("buffer {i}: `uri` is not a string")))?;
+                Cow::Owned(read_uri(uri, files, &format!("buffer {i}"))?)
+            }
+        };
+        if data.len() < declared {
+            let shown = buffer
+                .get("uri")
+                .and_then(Value::as_str)
+                .filter(|u| !u.starts_with("data:"))
+                .map_or_else(String::new, |u| format!(" (`{u}`)"));
+            return Err(reject(format!(
+                "buffer {i}{shown}: contains {} bytes, but the model declares {declared}",
+                data.len()
+            )));
+        }
+        total = total.saturating_add(data.len() as u64);
+        if total > MAX_INPUT {
+            return Err(reject("model buffers exceed the 256 MiB limit"));
+        }
+        out.push(data);
+    }
+    Ok(out)
+}
+
+/// Reads a glTF (`is_glb`: the binary container) into the runtime's model.
+pub(super) fn read_gltf(
+    name: &str,
+    is_glb: bool,
+    bytes: &[u8],
+    files: Files,
+    osaka_joints: OsakaJoints,
+) -> Result<Model> {
+    let gltf = if is_glb {
+        Gltf::parse(bytes)?
+    } else {
+        let json: Value =
+            serde_json::from_slice(bytes).map_err(|e| reject(format!("not a valid glTF: invalid JSON ({e})")))?;
+        if !json.is_object() {
+            return Err(reject("not a valid glTF: JSON must be an object"));
+        }
+        Gltf { json, bin: &[] }
+    };
+    let version = gltf.json.pointer("/asset/version").and_then(Value::as_str).unwrap_or_default();
+    if !version.starts_with("2.") && version != "2" {
+        return Err(reject(format!("only glTF 2.x is supported (version `{version}`)")));
+    }
+    for required in
+        gltf.json.get("extensionsRequired").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+    {
+        if ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_mesh_quantization"].contains(&required) {
+            return Err(reject(format!("required extension `{required}` is unsupported; export without it")));
+        }
+    }
+    let doc = Doc { json: &gltf.json, buffers: load_buffers(&gltf, is_glb, files)? };
+    Reader::new(name, &doc, files, osaka_joints).run()
+}
+
+pub(super) struct Reader<'a, 'd> {
+    pub(super) name: &'a str,
+    pub(super) doc: &'a Doc<'d>,
+    files: Files<'a>,
+    pub(super) osaka_joints: OsakaJoints<'a>,
+    /// glTF image -> output texture.
+    images: HashMap<usize, usize>,
+    textures: Vec<TexOut>,
+}
+
+impl<'a, 'd> Reader<'a, 'd> {
+    fn new(name: &'a str, doc: &'a Doc<'d>, files: Files<'a>, osaka_joints: OsakaJoints<'a>) -> Self {
+        Self { name, doc, files, osaka_joints, images: HashMap::new(), textures: Vec::new() }
+    }
+
+    fn run(mut self) -> Result<Model> {
+        let doc = self.doc;
+        if doc.array("meshes").len() > MAX_MESHES
+            || doc.array("nodes").len() > MAX_NODES
+            || doc.array("materials").len() > MAX_MATERIALS
+        {
+            return Err(reject(format!(
+                "model exceeds the limits ({MAX_NODES} nodes, {MAX_MESHES} meshes, {MAX_MATERIALS} materials)"
+            )));
+        }
+        let mut materials = self.materials()?;
+        let mut usage = vec![Usage::default(); materials.len()];
+        let meshes = self.meshes(&mut materials, &mut usage)?;
+        for (material, usage) in materials.iter_mut().zip(&usage) {
+            infer_shader(material, *usage)?;
+        }
+        let (nodes, roots, skin) = self.nodes(&meshes)?;
+        self.check_skin(&meshes, skin.as_ref())?;
+        let records =
+            osaka_extras(doc.json.pointer("/asset/extras"), "asset")?.and_then(|osaka| osaka.get("textures").cloned());
+        Ok(Model { nodes, roots, meshes, materials, skin, textures: self.textures, records })
+    }
+
+    // ------------------------------------------------------------------------------------------ materials
+
+    fn materials(&mut self) -> Result<Vec<MatOut>> {
+        let list = self.doc.array("materials");
+        let mut out = Vec::with_capacity(list.len().max(1));
+        for (i, material) in list.iter().enumerate() {
+            let name = material
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+                .map_or_else(|| format!("material{i}"), str::to_owned);
+            let here = format!("material `{name}`");
+            let pbr = material.get("pbrMetallicRoughness");
+            let rgba = finite::<4>(pbr.and_then(|p| p.get("baseColorFactor")), &format!("{here}: baseColorFactor"))?
+                .unwrap_or([1.0; 4]);
+            let texture = match pbr.and_then(|p| p.get("baseColorTexture")) {
+                Some(reference) => {
+                    if let Some(set) = reference.get("texCoord").and_then(Value::as_u64).filter(|&set| set != 0) {
+                        return Err(reject(format!(
+                            "{here}: only TEXCOORD_0 is supported (texture uses texCoord set {set})"
+                        )));
+                    }
+                    let tex = index(reference.get("index"))
+                        .ok_or_else(|| reject(format!("{here}: baseColorTexture has no `index`")))?;
+                    Some(self.texture(tex, &here)?)
+                }
+                None => None,
+            };
+            let mut osaka = Map::new();
+            if let Some(extras) = osaka_extras(material.get("extras"), &here)? {
+                for key in ["shader", "source_type", "extra", "cloth", "resource", "physics"] {
+                    if let Some(value) = extras.get(key) {
+                        osaka.insert(key.to_owned(), value.clone());
+                    }
+                }
+                if let Some(block) = osaka.get("physics") {
+                    if !osaka.contains_key("cloth") {
+                        return Err(reject(format!(
+                            "{here}: `physics` is the profile of a garment: the material needs `cloth`"
+                        )));
+                    }
+                    ClothProfile::parse(block, &format!("{here}: physics")).map_err(|e| reject(e.to_string()))?;
+                }
+            }
+            out.push(MatOut { name, rgba, texture, osaka });
+        }
+        Ok(out)
+    }
+
+    /// The output texture of glTF texture `tex`: its image, converted once.
+    fn texture(&mut self, tex: usize, here: &str) -> Result<usize> {
+        let texture = self
+            .doc
+            .array("textures")
+            .get(tex)
+            .ok_or_else(|| reject(format!("{here}: texture {tex} does not exist")))?;
+        let source = index(texture.get("source"))
+            .or_else(|| index(texture.pointer("/extensions/KHR_texture_basisu/source")))
+            .ok_or_else(|| reject(format!("{here}: texture {tex} has no image")))?;
+        if let Some(&done) = self.images.get(&source) {
+            return Ok(done);
+        }
+        if self.images.len() >= MAX_IMAGES {
+            return Err(reject(format!("model uses more than {MAX_IMAGES} images")));
+        }
+        let image = self
+            .doc
+            .array("images")
+            .get(source)
+            .ok_or_else(|| reject(format!("{here}: image {source} does not exist")))?;
+        let what = format!("image {source}");
+        let uri = image.get("uri").and_then(Value::as_str);
+        let bytes: Vec<u8> = match (uri, index(image.get("bufferView"))) {
+            (Some(uri), _) => read_uri(uri, self.files, &what)?,
+            (None, Some(view)) => self.view_bytes(view, &what)?.to_vec(),
+            (None, None) => return Err(reject(format!("{what}: has neither `uri` nor `bufferView`"))),
+        };
+        let file_name = uri.filter(|u| !u.starts_with("data:")).and_then(percent_decode);
+        let mime = image.get("mimeType").and_then(Value::as_str);
+        let ext = image_ext(&bytes, mime).ok_or_else(|| {
+            reject(format!("{what}: unsupported image format (accepted: PNG and KTX2; convert the image to PNG)"))
+        })?;
+        let logical = [
+            image.get("name").and_then(Value::as_str),
+            file_name.as_deref(),
+            texture.get("name").and_then(Value::as_str),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(texture_name)
+        .unwrap_or_else(|| format!("{}_image{source}", texture_name(self.name).unwrap_or_else(|| "model".to_owned())));
+        if let Some(clash) = self.textures.iter().find(|t| t.logical.eq_ignore_ascii_case(&logical)) {
+            return Err(reject(format!(
+                "two model images resolve to the same resource `textures/{}`; rename one",
+                clash.logical
+            )));
+        }
+        let ktx2 = convert_texture_bytes(&format!("textures/{logical}"), ext, &bytes).map_err(|e| match e {
+            ImportError::Mod(message) => ImportError::Mod(format!("{what} (`textures/{logical}`): {message}")),
+            other => other,
+        })?;
+        self.textures.push(TexOut { logical, ktx2 });
+        self.images.insert(source, self.textures.len() - 1);
+        Ok(self.textures.len() - 1)
+    }
+
+    fn view_bytes(&self, view: usize, what: &str) -> Result<&[u8]> {
+        let found = self
+            .doc
+            .array("bufferViews")
+            .get(view)
+            .ok_or_else(|| reject(format!("{what}: bufferView {view} does not exist")))?;
+        let buffer = index(found.get("buffer"))
+            .and_then(|b| self.doc.buffers.get(b))
+            .ok_or_else(|| reject(format!("{what}: bufferView {view} uses a missing buffer")))?;
+        let start = found.get("byteOffset").map_or(Some(0), |_| index(found.get("byteOffset")));
+        let end = start.zip(index(found.get("byteLength"))).and_then(|(s, l)| s.checked_add(l));
+        start
+            .zip(end)
+            .and_then(|(s, e)| buffer.get(s..e))
+            .ok_or_else(|| reject(format!("{what}: bufferView {view} extends past the end of the buffer")))
+    }
+}

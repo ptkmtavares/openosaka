@@ -1,0 +1,95 @@
+//! The files a glTF names by `uri`: neighbours checked to lie inside the model's folder, `data:` URIs, percent
+//! decoding and base64.
+
+use super::{Files, MAX_INPUT};
+use crate::modpack::reject;
+use crate::{ImportError, Result};
+
+pub(super) fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&b) = bytes.get(at) {
+        if b == b'%' {
+            let hex = bytes.get(at + 1..at + 3)?;
+            out.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(b);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The path a model's `uri` (percent-encoded) names, inside the model's folder: `/`-separated,
+/// relative, with no `..`, `:` (drive or scheme), `\` or control character. Anything else is outside the folder.
+fn neighbour(reference: &str, what: &str) -> Result<String> {
+    let outside = || {
+        reject(format!(
+            "{what}: `{reference}` points outside the model folder (only files alongside the model or in its subfolders are accepted)"
+        ))
+    };
+    let decoded = percent_decode(reference).ok_or_else(outside)?;
+    if decoded.is_empty()
+        || decoded.starts_with('/')
+        || decoded.contains(['\\', ':'])
+        || decoded.chars().any(char::is_control)
+    {
+        return Err(outside());
+    }
+    let mut parts = Vec::new();
+    for part in decoded.split('/') {
+        match part {
+            "." => {}
+            "" | ".." => return Err(outside()),
+            part => parts.push(part),
+        }
+    }
+    if parts.is_empty() {
+        return Err(outside());
+    }
+    Ok(parts.join("/"))
+}
+
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim_end_matches('=');
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in text.bytes() {
+        let value = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// The bytes a glTF `uri` names: a `data:` URI or a neighbour file.
+pub(super) fn read_uri(uri: &str, files: Files, what: &str) -> Result<Vec<u8>> {
+    let Some(data) = uri.get(..5).filter(|scheme| scheme.eq_ignore_ascii_case("data:")).map(|_| &uri[5..]) else {
+        return files(&neighbour(uri, what)?).map_err(|e| match e {
+            ImportError::Mod(message) => ImportError::Mod(format!("{what}: {message}")),
+            other => other,
+        });
+    };
+    let (head, payload) = data.split_once(',').ok_or_else(|| reject(format!("{what}: `data:` URI is missing `,`")))?;
+    if !head.to_ascii_lowercase().ends_with(";base64") {
+        return Err(reject(format!("{what}: only base64 `data:` URIs are supported")));
+    }
+    if payload.len() as u64 / 4 * 3 > MAX_INPUT {
+        return Err(reject(format!("{what}: `data:` URI exceeds the 256 MiB limit")));
+    }
+    base64(payload).ok_or_else(|| reject(format!("{what}: invalid base64 in `data:` URI")))
+}
