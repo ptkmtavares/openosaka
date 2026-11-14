@@ -186,7 +186,7 @@ The full feature map, with the code each feature gates, is in [ARCHITECTURE.md](
 
 ```sh
 cargo clippy --workspace --all-targets --offline -- -D warnings
-cargo test --workspace --release --offline
+cargo nextest run --workspace --release --offline
 ```
 
 - [AGENTS.md](AGENTS.md): conventions and workflow for contributors and coding agents.

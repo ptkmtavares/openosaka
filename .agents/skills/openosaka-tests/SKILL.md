@@ -69,7 +69,9 @@ missing capability is a new `Command` variant, not a test-only back door. Captur
   `tests/` is a new binary and a new link step; add a module instead.
 - Integration test crates carry one crate-level `#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic,
   reason = "...")]` and a `//!` line.
-- Run with nextest: `cargo nextest run -p <crate>`; tier 2 with `--run-ignored all` and the variables set.
+- Run with nextest; its profiles are in `.config/nextest.toml`: `cargo nextest run -p <crate>` is tier 1 (`default`);
+  tier 2 is `--profile tier2 --run-ignored all` with the variables set (the flag has no config key); `ci-windows` is the
+  Windows job's tier 1.
 - Tests run in release locally (`cargo test --release`): the simulation is too slow in debug.
 
 ## Tools

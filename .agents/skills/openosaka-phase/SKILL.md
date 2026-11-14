@@ -24,7 +24,7 @@ Each phase has its own plan; this is how to execute one.
    ```sh
    cargo fmt --all --check
    cargo clippy --workspace --all-targets --locked -- -D warnings
-   cargo nextest run --workspace --locked --no-fail-fast
+   cargo nextest run --workspace --locked
    bash .github/scripts/features.sh        # when a feature or a cfg(feature) gate changes
    ```
 

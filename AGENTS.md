@@ -13,7 +13,7 @@ Before implementing a user-requested change, ask numbered questions in one round
 ## Boundaries
 
 - English for code, identifiers, comments, logs, CLI/help/error text, commit messages and published files; talk to the user in their language.
-- Published: `.agents/`, `.cargo/`, `.github/`, `crates/`, `docs/`, `assets/brand/` README images, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitattributes`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
+- Published: `.agents/`, `.cargo/`, `.config/`, `.github/`, `crates/`, `docs/`, `assets/brand/` README images, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitattributes`, `.gitignore`, `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`.
 - Local-only (may not exist on GitHub): `knowledge/`, `reverse/`, `reference/`, `original/`, `tools/`, `vendor/`, `dist/`, `TODO.md`, `.omp/`, `.superpowers/`, `.runtime/`. Code, tests, builds, CI and published docs never depend on them; CI runs Cargo directly. Notes, specs and reviews go to `knowledge/`.
 - `docs/` is the mdBook user documentation only (`docs/play/`, `docs/modding/`, published to GitHub Pages): link pages by their `.md` name and list every new page in `docs/SUMMARY.md`.
 - When local reverse-engineering trees exist, `.omp/RULES.md` is normative for reverse-engineering and evidence.
@@ -71,13 +71,13 @@ What is worth testing, and what to delete: `skill://openosaka-tests`.
 cargo fmt --all
 cargo build --workspace --offline                                   # or -p <crate>
 cargo clippy --workspace --all-targets --offline -- -D warnings      # or -p <crate> --all-targets
-cargo test --workspace --release --offline                          # tier 1
-cargo test -p <crate> --release --offline [--test <target>] [<test-name-filter>]
+cargo nextest run --workspace --release --offline                   # tier 1 (profile `default` of .config/nextest.toml)
+cargo nextest run -p <crate> --release --offline [<test-name-filter>]
 OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RUNTIME=/path/to/runtime-fixtures OPENOSAKA_REVERSE=/path/to/reverse-evidence \
-  cargo test --workspace --release --offline -- --include-ignored    # tier 2; one crate: -p <crate> --test <target> -- --include-ignored <filter>
+  cargo nextest run --workspace --release --offline --profile tier2 --run-ignored all   # tier 2; one crate: -p <crate> [<filter>]
 ```
 
-Tests run in release locally (the simulation is too slow in debug). CI runs tier 1 in debug with `CARGO_BUILD_WARNINGS=deny`; `bash .github/scripts/features.sh` runs the feature-off checks locally.
+Tests run in release locally (the simulation is too slow in debug). CI runs tier 1 in debug with `CARGO_BUILD_WARNINGS=deny`; the `ci-windows` profile is the Windows job's tier 1. `bash .github/scripts/features.sh` runs the feature-off checks locally.
 
 ## Work and delivery
 

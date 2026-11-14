@@ -40,9 +40,9 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy (workspace, all targets)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The workspace has no doctests, so nextest runs every tier-1 test.
+      # The workspace has no doctests, so nextest runs every tier-1 test (profile `default`, .config/nextest.toml).
       - name: Tests (workspace, tier 1)
-        run: cargo nextest run --workspace --locked --no-fail-fast
+        run: cargo nextest run --workspace --locked
       # `missing_docs` is denied in every crate; this also catches broken intra-doc links and links to private items.
       # `--lib` leaves out the `openosaka` binary: the `[value]` hints of its clap help read as intra-doc links.
       - name: Rustdoc (workspace libraries)

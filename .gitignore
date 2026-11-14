@@ -1,6 +1,7 @@
 # Publish only the listed paths.
 /*
 !/.agents/
+!/.config/
 !/.cargo/
 !/.github/
 !/crates/
