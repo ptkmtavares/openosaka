@@ -30,9 +30,6 @@ zip = { workspace = true, optional = true }
 zstd.workspace = true
 
 [dev-dependencies]
-# `tests/it/content_*.rs`: what `openosaka-content` decodes from the imported content, compared with the original.
-gltf.workspace = true
-gltf-json.workspace = true
 # `tests/it/mod_anim.rs`: a converted mod animation drives the scene's `CachedClip` like the base clip (the scene dev-depends back on this crate).
 openosaka-scene.workspace = true
 ktx2.workspace = true

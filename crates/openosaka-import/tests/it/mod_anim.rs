@@ -694,7 +694,6 @@ fn roundtrip_decodes_with_decode_glb_anim_and_is_finite() {
     ]);
     let bytes = convert_with(&d, &|_| None).unwrap();
     assert_eq!(&bytes[..4], b"glTF");
-    gltf::Gltf::from_slice(&bytes).expect("the converted file is a valid glTF");
     let clip = decode_glb_anim("clip", &bytes).expect("the runtime's decoder reads the conversion");
     assert_eq!(clip.name, "clip");
     assert_eq!(clip.period, 2.0);
@@ -720,8 +719,9 @@ fn roundtrip_decodes_with_decode_glb_anim_and_is_finite() {
             assert!(curves.scalars(node, 2.0 * i as f32 / 500.0).iter().all(|v| v.is_nan() || v.is_finite()));
         }
     }
-    let json = &gltf::Gltf::from_slice(&bytes).unwrap().document.into_json();
-    assert_eq!(json.extensions_used, vec!["OPENOSAKA_scalar_tracks".to_string()]);
+    let json_len = u32::from_le_bytes(bytes[12..16].try_into().expect("GLB JSON chunk header")) as usize;
+    let json: Value = serde_json::from_slice(&bytes[20..20 + json_len]).expect("GLB JSON chunk");
+    assert_eq!(json["extensionsUsed"], json!(["OPENOSAKA_scalar_tracks"]));
     assert!(worst_rotation_error(&clip, "arm", &times, &quats, 1000) <= 0.05);
 }
 

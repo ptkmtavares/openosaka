@@ -16,8 +16,6 @@
 //!   48 kHz resampling via `rubato` 5 (`Fft`).
 //! - Mod inputs (`modpack`, feature `mods`, decoders only): `image` 0.25 (`png` only; no default features). `.wav` has an own strict
 //!   parser. There is no Opus input decoder: a `.opus` mod sound is validated by `openosaka-content` and copied.
-//! - Pinned versions differ from the plan text: `zstd` 0.13 (plan: 0.14) and `gltf`/`gltf-json` 1 (plan: 1.4); the
-//!   workspace `Cargo.toml` is authoritative.
 mod anim;
 mod error;
 mod game;

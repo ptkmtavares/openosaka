@@ -83,8 +83,6 @@ const EXTERNAL: &[(&str, &[&str])] = &[
             "basis-universal",
             "basisu",
             "blake3",
-            "gltf",
-            "gltf-json",
             "image",
             "ktx2",
             "ogg",

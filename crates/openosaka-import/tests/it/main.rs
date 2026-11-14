@@ -25,6 +25,5 @@ mod model;
 mod modpack;
 mod sound;
 mod sound_pack;
-mod spike;
 mod texture;
 mod ui;

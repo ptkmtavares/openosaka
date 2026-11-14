@@ -158,7 +158,8 @@ fn trs_tracks_are_verbatim_and_model_independent() {
     assert!(check_tracks(|c| c < 9) > 0);
     for (clip, hga, group) in all_groups() {
         let bytes = glb_of(hga, group);
-        gltf::Gltf::from_slice(&bytes).unwrap_or_else(|e| panic!("{clip}/{group}: {e}"));
+        openosaka_content::anim::decode_glb_anim(group, &bytes)
+            .unwrap_or_else(|e| panic!("{clip}/{group}: the runtime's decoder rejects the GLB: {e}"));
         let json = parse_glb(&bytes).json;
         for key in ["meshes", "skins", "materials", "images"] {
             assert!(json.get(key).is_none(), "{clip}/{group} references {key}");

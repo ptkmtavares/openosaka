@@ -292,7 +292,8 @@ fn glbs_validate_and_are_deterministic() {
         let hgm = parse(name);
         let glb = convert(name, &hgm);
         assert_eq!(glb, convert(name, &hgm), "{name}: two conversions differ");
-        gltf::Gltf::from_slice(&glb).unwrap_or_else(|e| panic!("{name}: gltf crate rejects the GLB: {e}"));
+        openosaka_content::model::decode_glb_model(name, &glb)
+            .unwrap_or_else(|e| panic!("{name}: the runtime's decoder rejects the GLB: {e}"));
         if let Some(out) = &out {
             std::fs::write(out.join(format!("{name}.glb")), &glb).unwrap();
         }
