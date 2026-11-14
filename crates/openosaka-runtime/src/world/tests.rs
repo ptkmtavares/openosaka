@@ -211,7 +211,7 @@ fn carried_item_is_presented_under_its_sim_parent_until_release() {
     let scratch = Scratch::new("carried-item");
     let pointer = super::input::CameraPointer::default();
     let spec = ending_spec(&pointer, seeded(scratch.dir(), fixture_image("ending-profile")));
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let assets = input.assets;
         let mut world = input.build()?;
         let child = world.sim.actor().pose.index_of("bodyBladeHandling").unwrap();
@@ -306,7 +306,7 @@ fn carried_subtree_queue_entries_follow_addchild_order() {
     let scratch = Scratch::new("addchild-order");
     let pointer = super::input::CameraPointer::default();
     let spec = ending_spec(&pointer, seeded(scratch.dir(), fixture_image("ending-profile")));
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, Box<dyn std::error::Error>>(spec, |input| {
         let assets = input.assets;
         let mut world = input.build()?;
         world.pass(1, false)?;
@@ -371,7 +371,7 @@ fn end_with(name: &str, frontend_fails: bool, sabotage: bool) -> (Result<(), Str
     let profile = scratch.join("profile");
     let pointer = super::input::CameraPointer::default();
     let spec = ending_spec(&pointer, seeded(profile.clone(), fixture_image("ending-profile")));
-    let result = super::build::with_world(spec, |input| {
+    let result = super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let shared = super::shared::Shared::new(false);
         let wake = |_: super::shared::Wake| false;
         Ok(thread::scope(|scope| {
@@ -438,10 +438,10 @@ fn runtime_save_keeps_unknown_mod_items() {
     let pointer = super::input::CameraPointer::default();
     let mut spec = ending_spec(&pointer, seeded(profile.clone(), original_with_mod_item()));
     spec.resolution = Some(1);
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let mut world = input.build()?;
         world.pass(1, false)?;
-        world.finish()
+        world.finish().map_err(Into::into)
     })
     .unwrap();
     let image = std::fs::read(profile.join("save.openosaka")).expect("the shutdown save was published");
@@ -461,7 +461,7 @@ fn cold_frame_and_acknowledged_pause_do_not_advance_the_world() {
     let scratch = Scratch::new("cold-frame");
     let pointer = super::input::CameraPointer::default();
     let spec = ending_spec(&pointer, seeded(scratch.dir(), fixture_image("ending-profile")));
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let mut world = input.build()?;
         let before = super::diagnostics::state_line(&world.sim);
         let frame = world.initial_frame()?;
@@ -505,7 +505,7 @@ fn paused_worker_applies_menu_commands_and_reports_values() {
     let scratch = Scratch::new("paused-worker");
     let pointer = super::input::CameraPointer::default();
     let spec = ending_spec(&pointer, seeded(scratch.dir(), fixture_image("ending-profile")));
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let mut world = input.build()?;
         let before = super::diagnostics::state_line(&world.sim);
         let shared = super::shared::Shared::new(true);
@@ -559,7 +559,7 @@ fn simulation_speed_scales_the_callback_rate() {
         let assets = real_assets();
         let mut spec = real_spec(&assets, &pointer, false);
         spec.persistence = None;
-        super::build::with_world(spec, |input| {
+        super::build::with_world::<_, crate::WorldError>(spec, |input| {
             let shared = super::shared::Shared::new(false);
             shared.set_speed_milli(speed_milli);
             let wake = |_: super::shared::Wake| true;
@@ -598,7 +598,7 @@ fn simulation_speed_scales_the_callback_rate() {
 fn consecutive_frames_blend_between_their_endpoints() {
     let assets = real_assets();
     let pointer = super::input::CameraPointer::default();
-    super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
         let mut world = input.build()?;
         for _ in 0..300 {
             world.pass(1, false)?;
@@ -688,7 +688,7 @@ fn consecutive_frames_blend_between_their_endpoints() {
 fn a_camera_drag_keeps_consecutive_frames_blendable() {
     let assets = real_assets();
     let pointer = super::input::CameraPointer::default();
-    super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
         let mut world = input.build()?;
         for _ in 0..300 {
             world.pass(1, false)?;
@@ -734,7 +734,7 @@ fn a_camera_drag_keeps_consecutive_frames_blendable() {
 fn blending_a_wide_gap_deforms_much_more_than_a_two_tick_gap() {
     let assets = real_assets();
     let pointer = super::input::CameraPointer::default();
-    super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
         let mut world = input.build()?;
         for _ in 0..2000 {
             world.pass(1, false)?;
@@ -790,7 +790,7 @@ fn a_fast_run_publishes_frames_at_most_two_updates_apart() {
     let mut spec = real_spec(&assets, &pointer, false);
     spec.persistence = None;
     spec.visual.secondary_physics = false;
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let shared = super::shared::Shared::new(false);
         shared.set_speed_milli(3000);
         shared.set_publish_span(super::MAX_BLEND_TICKS as u32);
@@ -835,7 +835,7 @@ fn frontend_panic_unwinds_without_hanging_or_saving() {
     let profile = scratch.join("profile");
     let pointer = super::input::CameraPointer::default();
     let spec = ending_spec(&pointer, seeded(profile.clone(), fixture_image("ending-profile")));
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let shared = super::shared::Shared::new(false);
         let wake = |_: super::shared::Wake| true;
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -909,7 +909,7 @@ fn skipped_presentations_do_not_change_simulation_or_later_frames() {
     let assets = real_assets();
     let run = |skip: bool| {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+        super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
             let mut world = input.build()?;
             let mut digests = Vec::new();
             for pass in 0..900_u64 {
@@ -938,7 +938,7 @@ fn smooth_transitions_leave_committed_camera_and_sim_state_authoritative() {
     let assets = real_assets();
     let run = |smooth: bool| {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(real_spec(&assets, &pointer, smooth), |input| {
+        super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, smooth), |input| {
             let mut world = input.build()?;
             let mut states = Vec::new();
             for update in 1..=700_u64 {
@@ -965,7 +965,7 @@ fn smooth_transitions_off_publishes_the_authoritative_pose_bit_for_bit() {
     let assets = real_assets();
     let run = |smooth: bool| {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(real_spec(&assets, &pointer, smooth), |input| {
+        super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, smooth), |input| {
             let mut world = input.build()?;
             let (mut states, mut compared, mut differing) = (Vec::new(), 0, 0);
             for update in 1..=700_u64 {
@@ -1012,7 +1012,7 @@ fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
     let entry = ENTRIES.iter().position(|e| matches!(e.kind, Kind::Clip { .. })).expect("a clip entry");
     for blend in [false, true] {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+        super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
             let mut world = input.build()?;
             world.sim.set_scripted_only(true);
             let name = ENTRIES[entry].action;
@@ -1164,7 +1164,7 @@ fn koshi_blend_frame_ignores_instance_stop_and_follows_handoff() {
 fn smooth_transitions_keep_hair_anchor_overrides_through_a_boundary() {
     let assets = real_assets();
     let pointer = super::input::CameraPointer::default();
-    super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
         let mut world = input.build()?;
         let mut boundaries = 0;
         let mut last = None;
@@ -1203,7 +1203,7 @@ fn smoothed_cloth_is_carried_through_a_baseline_step_not_reseeded() {
         let pointer = super::input::CameraPointer::default();
         let mut spec = real_spec(&assets, &pointer, smooth);
         spec.world_seconds = Some(43200.0);
-        let steps = super::build::with_world(spec, |input| {
+        let steps = super::build::with_world::<_, crate::WorldError>(spec, |input| {
             let mut world = input.build()?;
             let states = |world: &super::autonomous::Autonomous<'_>| -> Vec<([f32; 3], bool)> {
                 world
@@ -1255,7 +1255,7 @@ fn smoothed_cloth_is_carried_through_a_baseline_step_not_reseeded() {
 fn catch_up_then_resolution_reprojects_the_shown_frame_only() {
     let assets = real_assets();
     let pointer = super::input::CameraPointer::default();
-    super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
         let mut world = input.build()?;
         for _ in 0..40 {
             world.pass(1, false)?;
@@ -1310,7 +1310,7 @@ fn secondary_physics_keeps_pins_exact_and_authoritative_state_untouched() {
     let assets = real_assets();
     let run = |secondary: bool| {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(secondary_spec(&assets, &pointer, secondary), |input| {
+        super::build::with_world::<_, crate::WorldError>(secondary_spec(&assets, &pointer, secondary), |input| {
             let mut world = input.build()?;
             let mut states = Vec::new();
             let mut pins = Vec::new();
@@ -1356,7 +1356,7 @@ fn secondary_physics_changes_only_the_hair_and_the_dress() {
         let mut spec = real_spec(&assets, &pointer, true);
         spec.world_seconds = Some(43200.0);
         spec.visual.secondary_physics = secondary;
-        super::build::with_world(spec, |input| {
+        super::build::with_world::<_, crate::WorldError>(spec, |input| {
             let mut world = input.build()?;
             let (mut trace, mut pins, mut states) = (Vec::new(), Vec::new(), Vec::new());
             for update in 1..=1500_u64 {
@@ -1397,7 +1397,7 @@ fn secondary_physics_catch_up_keeps_the_shown_cloth_frame_and_allocation() {
     let assets = real_assets();
     let shown_after = |schedule: &[f32]| {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(secondary_spec(&assets, &pointer, true), |input| {
+        super::build::with_world::<_, crate::WorldError>(secondary_spec(&assets, &pointer, true), |input| {
             let mut world = input.build()?;
             let mut callbacks = 0;
             let mut engine = openosaka_sim::scheduler::EnginePass::default();
@@ -1449,7 +1449,7 @@ fn secondary_trace_with(
         spec.world_seconds = Some(43200.0);
         spec.visual.secondary_physics = true;
     }
-    super::build::with_world(spec, |input| {
+    super::build::with_world::<_, crate::WorldError>(spec, |input| {
         let mut world = input.build()?;
         let mut trace = std::collections::BTreeMap::new();
         let mut pass = 0;
@@ -1521,7 +1521,7 @@ fn modern_catch_up_keeps_the_shown_cloth_frame_and_allocation() {
     let assets = real_assets();
     let shown_after = |schedule: &[f32]| {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+        super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
             let mut world = input.build()?;
             let mut callbacks = 0;
             let mut engine = openosaka_sim::scheduler::EnginePass::default();
@@ -1557,7 +1557,7 @@ fn modern_catch_up_keeps_the_shown_cloth_frame_and_allocation() {
 fn successive_paused_resolution_changes_keep_dynamic_c4_exactly_generated_pv() {
     let assets = real_assets();
     let pointer = super::input::CameraPointer::default();
-    super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
         let mut world = input.build()?;
         world.apply_menu(super::shared::MenuCommand::Resolution(0))?;
         let mut shown = world.initial_frame()?;
@@ -1595,7 +1595,7 @@ fn first_walk_does_not_extrapolate_constructor_placement_as_motion() {
     let assets = real_assets();
     let run = |smooth| {
         let pointer = super::input::CameraPointer::default();
-        super::build::with_world(real_spec(&assets, &pointer, smooth), |input| {
+        super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, smooth), |input| {
             let source = input.assets;
             let mut world = input.build()?;
             let mut positions = Vec::new();
@@ -1676,7 +1676,7 @@ fn the_body_event_is_a_glide_exactly_while_the_layer_carries_the_body() {
     let assets = real_assets();
     for smooth in [false, true] {
         let pointer = super::input::CameraPointer::default();
-        let glides = super::build::with_world(real_spec(&assets, &pointer, smooth), |input| {
+        let glides = super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, smooth), |input| {
             let mut world = input.build()?;
             let bits = |scalars: &[f32; 9]| scalars.map(f32::to_bits);
             let mut glides = 0_u32;
@@ -1724,7 +1724,7 @@ fn relocation_updates(
 ) -> Vec<(u32, f32, usize)> {
     let assets = real_assets();
     let pointer = super::input::CameraPointer::default();
-    super::build::with_world(real_spec(&assets, &pointer, true), |input| {
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, true), |input| {
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
         for command in &commands {

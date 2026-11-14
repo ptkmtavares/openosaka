@@ -14,10 +14,61 @@ use openosaka_formats::{
     native_save::{NativeSave, NativeSaveError, parse_native_save},
     save::{ItemKey, ProgressView, SavedItem},
 };
-use openosaka_scene::scene::SceneSetup;
+use openosaka_scene::{SceneError, scene::SceneSetup};
 use openosaka_sim::items::{RECEIVERS, validate_native};
 
-use crate::persistence::{ProfileStore, ValidationError};
+use crate::persistence::{ProfileStore, StoreError, ValidationError};
+
+/// Why the profile could not be opened, read or installed.
+#[derive(Debug)]
+pub enum ProfileError {
+    /// The profile store refused: another session holds it, a path is unsafe, a file failed validation or an I/O
+    /// operation failed.
+    Store(StoreError),
+    /// The profile's native save does not decode.
+    Native(NativeSaveError),
+    /// The original's fresh start does not encode.
+    Encode(NativeSaveError),
+    /// The original's fresh start does not pass the native validation.
+    FreshStart(ValidationError),
+    /// The saved camera words do not load.
+    SavedCamera(SceneError),
+    /// The profile already has a native save, which is never overwritten.
+    AlreadySaved(PathBuf),
+}
+
+impl std::fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Store(error) => error.fmt(f),
+            Self::Native(error) => write!(f, "native save: {error}"),
+            Self::Encode(error) => write!(f, "encoding the fresh start: {error}"),
+            Self::FreshStart(error) => write!(f, "fresh start image: {error}"),
+            Self::SavedCamera(error) => write!(f, "saved camera: {error}"),
+            Self::AlreadySaved(dir) => {
+                write!(f, "profile {} already has a native save; it is never overwritten", dir.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for ProfileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Store(error) => Some(error),
+            Self::Native(error) | Self::Encode(error) => Some(error),
+            Self::FreshStart(error) => Some(error),
+            Self::SavedCamera(error) => Some(error),
+            Self::AlreadySaved(_) => None,
+        }
+    }
+}
+
+impl From<StoreError> for ProfileError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
 
 /// Complete native validation: codec envelope, every current receiver once with a class-valid status, and
 /// the committed camera words through the setup's setter math. A future schema is reported as such, never
@@ -56,9 +107,9 @@ impl Source {
         (!self.fresh).then_some(self.image.as_slice())
     }
 
-    pub(super) fn parse(&self, setup: &SceneSetup) -> Result<NativeSave<'_>, String> {
-        let save = parse_native_save(&self.image).map_err(|error| format!("native save: {error:?}"))?;
-        setup.validate_committed_camera(save.camera_words).map_err(|error| format!("saved camera: {error}"))?;
+    pub(super) fn parse(&self, setup: &SceneSetup) -> Result<NativeSave<'_>, ProfileError> {
+        let save = parse_native_save(&self.image).map_err(ProfileError::Native)?;
+        setup.validate_committed_camera(save.camera_words).map_err(ProfileError::SavedCamera)?;
         Ok(save)
     }
 }
@@ -73,7 +124,7 @@ const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPin
 
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
 /// validated like any native save.
-pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, String> {
+pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
     let items: Vec<SavedItem<'_>> = RECEIVERS
         .iter()
         .map(|&(key, _, _)| SavedItem {
@@ -82,9 +133,8 @@ pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, String> {
         })
         .collect();
     let view = ProgressView { camera_words: FRESH_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items };
-    let image = openosaka_formats::native_save::encode_native_save(&view)
-        .map_err(|error| format!("encoding the fresh start: {error:?}"))?;
-    validate_image(&image, setup).map_err(|error| format!("fresh start image: {error:?}"))?;
+    let image = openosaka_formats::native_save::encode_native_save(&view).map_err(ProfileError::Encode)?;
+    validate_image(&image, setup).map_err(ProfileError::FreshStart)?;
     Ok(image)
 }
 
@@ -100,7 +150,7 @@ pub(super) fn open(
     protected: &[PathBuf],
     setup: &SceneSetup,
     quiet: bool,
-) -> Result<(Option<ProfileStore>, Source), String> {
+) -> Result<(Option<ProfileStore>, Source), ProfileError> {
     let say = |line: String| {
         if !quiet {
             println!("{line}")
@@ -108,8 +158,7 @@ pub(super) fn open(
     };
     let Some(persistence) = persistence else { return Ok((None, Source::fresh(Arc::new(fresh_image(setup)?)))) };
     let store =
-        ProfileStore::open(&persistence.dir, protected, persistence.recover, |bytes| validate_image(bytes, setup))
-            .map_err(|error| error.to_string())?;
+        ProfileStore::open(&persistence.dir, protected, persistence.recover, |bytes| validate_image(bytes, setup))?;
     if let Some(recovery) = store.recovery() {
         match &recovery.quarantine {
             Some(path) => {
@@ -138,14 +187,13 @@ pub(super) fn open(
 /// primary save of the profile under `save_dir`, through the normal validated, atomic publication (one backup
 /// generation). The image must pass the complete native validation (`validate_image`); a profile that already
 /// has a native save is refused and left unchanged.
-pub fn install_profile_image(save_dir: &Path, image: &[u8]) -> Result<(), String> {
+pub fn install_profile_image(save_dir: &Path, image: &[u8]) -> Result<(), ProfileError> {
     let setup = SceneSetup::source();
-    let mut store = ProfileStore::open(save_dir, &[], false, |bytes| validate_image(bytes, &setup))
-        .map_err(|error| error.to_string())?;
+    let mut store = ProfileStore::open(save_dir, &[], false, |bytes| validate_image(bytes, &setup))?;
     if store.current_image().is_some() {
-        return Err(format!("profile {} already has a native save; it is never overwritten", save_dir.display()));
+        return Err(ProfileError::AlreadySaved(save_dir.to_path_buf()));
     }
-    store.commit(image.to_vec(), |bytes| validate_image(bytes, &setup)).map_err(|error| error.to_string())?;
+    store.commit(image.to_vec(), |bytes| validate_image(bytes, &setup))?;
     Ok(())
 }
 
@@ -188,7 +236,7 @@ mod tests {
 
     fn open_err(persistence: &Persistence, setup: &SceneSetup) -> String {
         match open(Some(persistence), &[], setup, false) {
-            Err(error) => error,
+            Err(error) => error.to_string(),
             Ok(_) => panic!("expected the profile to be refused"),
         }
     }
@@ -289,7 +337,7 @@ mod tests {
         let (tmp, setup) = (Tmp::new("protected"), setup());
         let inside = on(tmp.join("inside"));
         let error = match open(Some(&inside), &[tmp.to_path_buf()], &setup, false) {
-            Err(error) => error,
+            Err(error) => error.to_string(),
             Ok(_) => panic!("expected the profile to be refused"),
         };
         assert!(error.contains("protected"), "{error}");
@@ -314,7 +362,7 @@ mod tests {
         );
         drop((_store, parsed));
         // A second install keeps the profile untouched, even with a different image.
-        let error = install_profile_image(&tmp.dir(), &image(STOCK, 112)).unwrap_err();
+        let error = install_profile_image(&tmp.dir(), &image(STOCK, 112)).unwrap_err().to_string();
         assert!(error.contains("already has a native save"), "{error}");
         assert_eq!(fs::read(tmp.dir().join("save.openosaka")).unwrap(), primary);
     }

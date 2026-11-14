@@ -1,6 +1,6 @@
 use std::{
     collections::VecDeque,
-    error::Error,
+    fmt,
     sync::{
         Condvar, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -12,6 +12,7 @@ use std::{
 use openosaka_scene::scene::{PreparedScene, Reprojection};
 
 use super::autonomous::Autonomous;
+use super::error::WorldError;
 use super::lock;
 use super::passes::Interaction;
 
@@ -76,6 +77,26 @@ pub struct MenuValues {
     /// Completion percent, `0.0..=100.0`.
     pub progress: f32,
 }
+
+/// Why [`Shared::send_command`] refused a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandQueueError {
+    /// The finite queue is full.
+    Full,
+    /// The pass thread panicked while holding the queue.
+    Poisoned,
+}
+
+impl fmt::Display for CommandQueueError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Full => "menu command queue is full",
+            Self::Poisoned => "menu command queue poisoned",
+        })
+    }
+}
+
+impl std::error::Error for CommandQueueError {}
 
 /// Messages from the pass thread to the event loop.
 pub enum Wake {
@@ -205,10 +226,10 @@ impl<'s> Shared<'s> {
 
     /// Queues one menu command for the pass thread (applied at its next pass boundary, also while paused) and
     /// returns its id; the result arrives as [`Wake::CommandApplied`]. Refuses when the finite queue is full.
-    pub fn send_command(&self, command: MenuCommand) -> Result<u64, &'static str> {
-        let mut control = self.control.lock().map_err(|_| "menu command queue poisoned")?;
+    pub fn send_command(&self, command: MenuCommand) -> Result<u64, CommandQueueError> {
+        let mut control = self.control.lock().map_err(|_| CommandQueueError::Poisoned)?;
         if control.commands.len() >= MAX_COMMANDS {
-            return Err("menu command queue is full");
+            return Err(CommandQueueError::Full);
         }
         control.next_command += 1;
         let id = control.next_command;
@@ -228,9 +249,9 @@ impl<'s> Shared<'s> {
         &self,
         world: &mut Autonomous<'s>,
         wake: &(dyn Fn(Wake) -> bool + Sync),
-    ) -> Result<Option<bool>, String> {
+    ) -> Result<Option<bool>, WorldError> {
         let mut resumed = false;
-        let mut control = self.control.lock().map_err(|_| "pause control poisoned")?;
+        let mut control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
         loop {
             if self.stop.load(Ordering::Acquire) {
                 return Ok(Some(resumed));
@@ -253,13 +274,13 @@ impl<'s> Shared<'s> {
                         }
                     });
                 }
-                control = self.control.lock().map_err(|_| "pause control poisoned")?;
+                control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
                 control.values = Some(world.menu_values());
                 drop(control);
-                if !wake(Wake::CommandApplied { id, error: result.err() }) {
+                if !wake(Wake::CommandApplied { id, error: result.err().map(|error| error.to_string()) }) {
                     return Ok(None);
                 }
-                control = self.control.lock().map_err(|_| "pause control poisoned")?;
+                control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
                 continue;
             }
             if control.applied_request != Some(control.request) {
@@ -277,7 +298,7 @@ impl<'s> Shared<'s> {
                 if !wake(Wake::PauseApplied { request, paused }) {
                     return Ok(None);
                 }
-                control = self.control.lock().map_err(|_| "pause control poisoned")?;
+                control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
                 // Acknowledgement delivery can synchronously enqueue another request.
                 // Reconcile it before allowing another pass or waiting on the Condvar.
                 continue;
@@ -285,7 +306,7 @@ impl<'s> Shared<'s> {
             if !control.desired {
                 return Ok(Some(resumed));
             }
-            control = self.changed.wait(control).map_err(|_| "pause control poisoned")?;
+            control = self.changed.wait(control).map_err(|_| WorldError::Poisoned("pause control"))?;
         }
     }
 
@@ -339,13 +360,13 @@ impl Drop for FinishOnUnwind<'_, '_> {
 /// Joins the pass thread after the frontend loop returned and combines both outcomes: a frontend error
 /// (including a pass failure announced through [`Wake::Failed`]) wins and skips the shutdown save; otherwise
 /// the pass thread's own result, including a failed shutdown save, is returned. Panics propagate.
-pub fn end_passes(
+pub fn end_passes<E: From<WorldError>>(
     shared: &Shared<'_>,
-    pass: thread::ScopedJoinHandle<'_, Result<(), String>>,
-    frontend: Result<(), Box<dyn Error>>,
-) -> Result<(), Box<dyn Error>> {
+    pass: thread::ScopedJoinHandle<'_, Result<(), WorldError>>,
+    frontend: Result<(), E>,
+) -> Result<(), E> {
     shared.finish(frontend.is_err());
     let passed = pass.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     frontend?;
-    Ok(passed?)
+    passed.map_err(E::from)
 }

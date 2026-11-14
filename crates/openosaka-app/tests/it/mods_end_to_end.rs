@@ -19,7 +19,7 @@ use openosaka_core::{OSAKA_ROOT_SCALE, vertex_layout};
 use openosaka_import::modpack::{self, AddReport};
 use openosaka_import::{ContentWriter, SourceFile};
 use openosaka_runtime::session::{Session, SessionConfig, SessionError};
-use openosaka_runtime::{CameraPointer, WorldSpec, headless, with_world};
+use openosaka_runtime::{CameraPointer, WorldError, WorldSpec, headless, with_world};
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::pose::{CachedClip, PoseState};
 use openosaka_scene::scene::{
@@ -462,7 +462,7 @@ fn spec<'a>(content: &'a ContentStore, pointer: &'a CameraPointer) -> WorldSpec<
 /// Runs the whole game headless for `passes` passes on `store` (no fallback allowed: every layer must load).
 fn run_game(store: &ContentStore, passes: u64) {
     let pointer = CameraPointer::default();
-    with_world(spec(store, &pointer), |input| {
+    with_world::<_, WorldError>(spec(store, &pointer), |input| {
         assert!(input.fallback.is_none(), "{:?}", input.fallback);
         assert_eq!(input.content.mods().len(), store.mods().len(), "every layer is in the running world");
         let mut world = input.build()?;
@@ -849,7 +849,7 @@ fn startup_with_stale_mod_warns_and_boots() {
     );
     assert_eq!(store.origin("models/OSAKA.materials"), None);
     let pointer = CameraPointer::default();
-    with_world(spec(&store, &pointer), |input| {
+    with_world::<_, WorldError>(spec(&store, &pointer), |input| {
         assert!(input.fallback.is_none(), "a stale mod is left out at open, it is not a fallback");
         assert!(input.content.mods().is_empty());
         let mut world = input.build()?;
@@ -902,7 +902,7 @@ fn startup_falls_back_to_base_when_a_mod_breaks_the_scene() {
     assert_eq!(store.origin("models/CLOTH"), Some("bone-typo"));
 
     let pointer = CameraPointer::default();
-    let steps = with_world(spec(&store, &pointer), |input| {
+    let steps = with_world::<_, WorldError>(spec(&store, &pointer), |input| {
         assert!(input.content.mods().is_empty(), "the world runs on the base content only");
         assert_eq!(input.content.origin("models/CLOTH"), Some("base"));
         let warning = input.fallback.as_deref().expect("a fallback warning");
@@ -917,7 +917,7 @@ fn startup_falls_back_to_base_when_a_mod_breaks_the_scene() {
     // Without a broken mod there is no fallback and nothing changes.
     let clean = Env::new("fallback-clean");
     let store = clean.store();
-    with_world(spec(&store, &pointer), |input| {
+    with_world::<_, WorldError>(spec(&store, &pointer), |input| {
         assert!(input.fallback.is_none());
         Ok(())
     })
@@ -935,7 +935,7 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
     assert_eq!(store.origin("anims/osakaWalk04"), Some("wrong-clip"));
 
     let pointer = CameraPointer::default();
-    with_world(spec(&store, &pointer), |input| {
+    with_world::<_, WorldError>(spec(&store, &pointer), |input| {
         let warning = input.fallback.as_deref().expect("a fallback warning");
         assert!(warning.contains("wrong-clip"), "{warning}");
         assert!(input.content.mods().is_empty());
@@ -949,7 +949,7 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
     let profile = openosaka_config::Persistence { dir: env.root.join("profile"), recover: false };
     let mut with_profile = spec(&store, &pointer);
     with_profile.persistence = Some(profile.clone());
-    with_world(with_profile, |input| {
+    with_world::<_, WorldError>(with_profile, |input| {
         assert!(input.fallback.is_some() && input.store.is_some());
         let mut world = input.build()?;
         headless(&mut world, 30)
@@ -958,7 +958,7 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
 
     let mut inside_mods = spec(&store, &pointer);
     inside_mods.persistence = Some(openosaka_config::Persistence { dir: env.mods().join("profile"), recover: false });
-    let error = with_world(inside_mods, |_| Ok(())).expect_err("a profile under mods/ is refused");
+    let error = with_world::<_, WorldError>(inside_mods, |_| Ok(())).expect_err("a profile under mods/ is refused");
     assert!(!error.to_string().is_empty());
 }
 
@@ -977,7 +977,7 @@ fn startup_returns_the_base_error_when_the_retry_fails_too() {
     assert_eq!(store.mods().len(), 1);
 
     let pointer = CameraPointer::default();
-    let error = with_world(spec(&store, &pointer), |_| Ok(())).expect_err("both attempts fail");
+    let error = with_world::<_, WorldError>(spec(&store, &pointer), |_| Ok(())).expect_err("both attempts fail");
     let message = error.to_string();
     assert!(message.contains("CLOTH"), "{message}");
     assert!(!message.contains("spineMissing"), "the base error, not the mod's: {message}");

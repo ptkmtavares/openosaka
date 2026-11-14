@@ -23,6 +23,24 @@ pub enum NativeSaveError {
     Invalid(FormatError),
 }
 
+impl std::fmt::Display for NativeSaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedVersion(version) => write!(f, "unsupported native save version {version}"),
+            Self::Invalid(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for NativeSaveError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Invalid(error) => Some(error),
+            Self::UnsupportedVersion(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 /// Decoded native save: camera words, balance and saved items.
 pub struct NativeSave<'a> {

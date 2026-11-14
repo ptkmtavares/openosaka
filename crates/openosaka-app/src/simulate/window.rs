@@ -343,7 +343,7 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
         report(&world.sim, self.start, self.shared.presented.load(Ordering::Relaxed), &mut self.last_report);
         match snapshot(world) {
             Ok(frame) => self.shared.publish(frame),
-            Err(error) => return self.fail(event_loop, error),
+            Err(error) => return self.fail(event_loop, error.to_string()),
         }
         self.awaiting_present = true;
         self.request_present();

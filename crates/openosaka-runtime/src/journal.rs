@@ -524,31 +524,78 @@ fn write_crash(dir: &Path, info: &PanicHookInfo<'_>) -> io::Result<()> {
     fs::write(dir.join(CRASH_FILE), serde_json::to_vec_pretty(&crash).map_err(io::Error::other)?)
 }
 
+/// Why a session journal could not be read.
+#[derive(Debug)]
+pub enum JournalError {
+    /// `header.json` is not a header.
+    Header(serde_json::Error),
+    /// A line of `journal.jsonl` other than the last is not an entry.
+    Entry {
+        /// The 1-based line among the non-blank ones.
+        line: usize,
+        /// What the parser rejected.
+        source: serde_json::Error,
+    },
+    /// A file of the session directory could not be read.
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// Why it failed.
+        source: io::Error,
+    },
+    /// `journal.jsonl` is not UTF-8.
+    NotUtf8,
+}
+
+impl std::fmt::Display for JournalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Header(error) => write!(f, "{HEADER_FILE}: {error}"),
+            Self::Entry { line, source } => write!(f, "{JOURNAL_FILE}: line {line}: {source}"),
+            Self::Read { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::NotUtf8 => write!(f, "{JOURNAL_FILE}: not valid UTF-8"),
+        }
+    }
+}
+
+impl std::error::Error for JournalError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Header(source) | Self::Entry { source, .. } => Some(source),
+            Self::Read { source, .. } => Some(source),
+            Self::NotUtf8 => None,
+        }
+    }
+}
+
 /// Parses a `header.json`.
-pub fn parse_header(bytes: &[u8]) -> Result<Header, String> {
-    serde_json::from_slice(bytes).map_err(|error| format!("{HEADER_FILE}: {error}"))
+pub fn parse_header(bytes: &[u8]) -> Result<Header, JournalError> {
+    serde_json::from_slice(bytes).map_err(JournalError::Header)
 }
 
 /// Parses the text of a `journal.jsonl`. Blank lines are skipped. A last line that does not parse is the write the
 /// process died in: it is dropped; any other bad line is an error naming it.
-pub fn parse_entries(text: &str) -> Result<Vec<Entry>, String> {
+pub fn parse_entries(text: &str) -> Result<Vec<Entry>, JournalError> {
     let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
     let mut entries = Vec::with_capacity(lines.len());
     for (index, line) in lines.iter().enumerate() {
         match serde_json::from_str(line) {
             Ok(entry) => entries.push(entry),
             Err(_) if index + 1 == lines.len() => {}
-            Err(error) => return Err(format!("{JOURNAL_FILE}: line {}: {error}", index + 1)),
+            Err(source) => return Err(JournalError::Entry { line: index + 1, source }),
         }
     }
     Ok(entries)
 }
 
 /// Reads a session directory: its header and its entries.
-pub fn read_dir(dir: &Path) -> Result<(Header, Vec<Entry>), String> {
-    let read = |name: &str| fs::read(dir.join(name)).map_err(|error| format!("{}: {error}", dir.join(name).display()));
+pub fn read_dir(dir: &Path) -> Result<(Header, Vec<Entry>), JournalError> {
+    let read = |name: &str| {
+        let path = dir.join(name);
+        fs::read(&path).map_err(|source| JournalError::Read { path, source })
+    };
     let header = parse_header(&read(HEADER_FILE)?)?;
-    let text = String::from_utf8(read(JOURNAL_FILE)?).map_err(|_| format!("{JOURNAL_FILE}: not valid UTF-8"))?;
+    let text = String::from_utf8(read(JOURNAL_FILE)?).map_err(|_| JournalError::NotUtf8)?;
     Ok((header, parse_entries(&text)?))
 }
 
@@ -643,7 +690,7 @@ mod tests {
     fn a_bad_line_in_the_middle_is_an_error() {
         let error =
             parse_entries("{\"u\":1,\"paused\":true}\nnot json\n{\"u\":2,\"paused\":false}\n").expect_err("bad line");
-        assert!(error.contains("line 2"), "{error}");
+        assert!(error.to_string().contains("line 2"), "{error}");
     }
 
     #[test]

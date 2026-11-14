@@ -105,10 +105,10 @@ impl Bundle {
 
         let header_bytes = source.require(HEADER_FILE)?;
         check_format(&header_bytes)?;
-        let header = journal::parse_header(&header_bytes)?;
+        let header = journal::parse_header(&header_bytes).map_err(|error| error.to_string())?;
         let text =
             String::from_utf8(source.require(JOURNAL_FILE)?).map_err(|_| format!("{JOURNAL_FILE}: not valid UTF-8"))?;
-        let mut entries = journal::parse_entries(&text)?;
+        let mut entries = journal::parse_entries(&text).map_err(|error| error.to_string())?;
         // Stable: the entries of one update keep their file order, the state check first.
         entries.sort_by_key(|entry| (entry.u, !matches!(entry.kind, EntryKind::Check { .. })));
 

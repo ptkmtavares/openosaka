@@ -21,7 +21,7 @@
 //! Its input is never changed and nothing it computes reaches the simulation: the camera candidate and the saved
 //! camera read the authoritative pose.
 
-use std::error::Error;
+use super::error::WorldError;
 
 use openosaka_scene::scene::PoseWrite;
 use openosaka_scene::secondary::BodyEvent;
@@ -102,11 +102,11 @@ impl KoshiBasis {
         presented: impl Fn(usize) -> [f32; 9],
         presented_instance: &[f32; 9],
         source_instance: &[f32; 9],
-    ) -> Result<Self, Box<dyn Error>> {
+    ) -> Result<Self, WorldError> {
         use openosaka_core::math::{inverse, local_matrix, multiply};
         let chain = |scalars_of: &dyn Fn(usize) -> [f32; 9],
                      instance: &[f32; 9]|
-         -> Result<openosaka_core::math::Mat4, Box<dyn Error>> {
+         -> Result<openosaka_core::math::Mat4, WorldError> {
             let ancestor = |index: usize| {
                 let mut scalars = scalars_of(index);
                 if index == root {
@@ -114,7 +114,7 @@ impl KoshiBasis {
                 }
                 local_matrix(&scalars)
             };
-            let first = pose.parent(koshi).ok_or("OSAKA/koshi has no parent")?;
+            let first = pose.parent(koshi).ok_or(WorldError::Contract("OSAKA/koshi has no parent"))?;
             let mut parent = ancestor(first);
             let mut node = pose.parent(first);
             while let Some(index) = node {
@@ -133,7 +133,7 @@ impl KoshiBasis {
     }
 
     /// The basis of osakaRoot itself: only the instance (without its translation) above it.
-    pub(super) fn root(presented_instance: &[f32; 9], source_instance: &[f32; 9]) -> Result<Self, Box<dyn Error>> {
+    pub(super) fn root(presented_instance: &[f32; 9], source_instance: &[f32; 9]) -> Result<Self, WorldError> {
         use openosaka_core::math::{inverse, local_matrix};
         let matrix = |instance: &[f32; 9]| {
             let mut instance = *instance;
@@ -343,18 +343,18 @@ pub(super) struct Transition {
 impl Transition {
     /// The layer for the pose `sim` starts from. With `smooth` the pose must be evaluable in index order (every parent
     /// before its child, koshi's ancestors before koshi), which the original path never relies on.
-    pub(super) fn new(sim: &Simulation<'_>, smooth: bool) -> Result<Self, Box<dyn Error>> {
+    pub(super) fn new(sim: &Simulation<'_>, smooth: bool) -> Result<Self, WorldError> {
         let actor = sim.actor();
         let pose = &actor.pose;
         let camera_nodes = (
-            pose.index_of("koshi").ok_or("OSAKA/koshi missing from the source pose")?,
-            pose.index_of("osakaRoot").ok_or("OSAKA/osakaRoot missing from the source pose")?,
+            pose.index_of("koshi").ok_or(WorldError::Contract("OSAKA/koshi missing from the source pose"))?,
+            pose.index_of("osakaRoot").ok_or(WorldError::Contract("OSAKA/osakaRoot missing from the source pose"))?,
         );
         // Presented ancestors are evaluated before koshi in index order, which the smoother relies on (the Original path never does).
         let mut ancestor = pose.parent(camera_nodes.0);
         while let Some(index) = ancestor {
             if smooth && index >= camera_nodes.0 {
-                return Err("OSAKA/koshi has an ancestor that is not evaluated before it".into());
+                return Err(WorldError::Contract("OSAKA/koshi has an ancestor that is not evaluated before it"));
             }
             ancestor = pose.parent(index);
         }
@@ -391,7 +391,7 @@ impl Transition {
         for index in 0..bones {
             let parent = pose.parent(index);
             if smooth && parent.is_some_and(|parent| parent >= index) {
-                return Err("OSAKA pose has a parent that is not evaluated before its child".into());
+                return Err(WorldError::Contract("OSAKA pose has a parent that is not evaluated before its child"));
             }
             leg[index] =
                 matches!(pose.osaka()[index].name(), "legL1" | "legR1") || parent.is_some_and(|parent| leg[parent]);
@@ -480,7 +480,7 @@ impl Transition {
 
     /// The body of a real teleport is somewhere else this update: the gameplay instance leaps room size, or (at a controller
     /// boundary) the clip puts koshi out of the room with the instance in place (the teleporter). Changes no state.
-    fn relocated(&self, actor: &ActorState<'_>, boundary: bool) -> Result<bool, Box<dyn Error>> {
+    fn relocated(&self, actor: &ActorState<'_>, boundary: bool) -> Result<bool, WorldError> {
         let instance = [actor.instance[0], actor.instance[1], actor.instance[2]];
         if self.koshi_shift.instance_leaps(&instance) {
             return Ok(true);
@@ -505,7 +505,7 @@ impl Transition {
     /// on, the update is no reset of the layer, and the presented instance or some presented bone differs from the
     /// authoritative one), `Authoritative` when what is presented is the authoritative pose bit for bit (smoothing off, a reset
     /// or cut, or a glide that has caught up).
-    pub(super) fn present(&mut self, actor: &ActorState<'_>, step: &Step) -> Result<Presented, Box<dyn Error>> {
+    pub(super) fn present(&mut self, actor: &ActorState<'_>, step: &Step) -> Result<Presented, WorldError> {
         let relocated = step.smooth
             && self.initialized
             && !step.reset_pose

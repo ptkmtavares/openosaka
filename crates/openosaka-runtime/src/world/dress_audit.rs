@@ -49,9 +49,9 @@
 //! the replay of each forced pair as the MCP server does it, 220 ticks, with the reach, L2 and the screen box of every tick.
 //! `--dump prefix` also writes the natural-group samples as `<prefix>.<mode>.tsv`, for comparing two audits.
 use super::{
-    audit::{AuditOutput, DressAuditOptions},
+    audit::{AuditOutput, DressAuditOptions, with_world},
     autonomous::Autonomous,
-    build::{WorldSpec, with_world},
+    build::WorldSpec,
     input::CameraPointer,
     physics,
     transition_audit::{

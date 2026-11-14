@@ -1,4 +1,3 @@
-use std::error::Error;
 use std::sync::Arc;
 
 use openosaka_formats::{native_save::encode_native_save, save::ProgressView};
@@ -16,10 +15,11 @@ use openosaka_sim::{
 
 use super::canvas::{projection, window_size_for};
 use super::diagnostics::{DIGEST_EVERY, pose_digest, state_line};
+use super::error::WorldError;
 use super::input::CameraPointer;
 use super::passes::interaction;
 use super::presentation::{LampTransition, PoseBoundary, Step, Transition};
-use super::profile;
+use super::profile::{self, ProfileError};
 use super::shared::{Frame, MenuCommand, MenuValues};
 use crate::journal::{EntryKind, Journal, MenuEntry, PointerInput};
 use crate::persistence::ProfileStore;
@@ -234,39 +234,37 @@ impl Autonomous<'_> {
     /// Switches the canvas to the `WindowConfig` size of `config`, clipped or not (`window_size_for`). The 3D
     /// projection aspect follows through the per-pass projection callback; the UI viewport, shop roots and the
     /// shop/ending overlays are rebuilt. The simulation itself does not depend on the canvas.
-    fn resize(&mut self, config: i32, clip: bool) -> Result<(), String> {
+    fn resize(&mut self, config: i32, clip: bool) -> Result<(), WorldError> {
         let viewport = window_size_for(config, clip)?;
         self.window_config = config;
         self.clip = clip;
         self.viewport = viewport;
         self.ui_viewport = self.visual.ui_viewport(viewport);
         self.shop_roots = ShopRoots::new(self.ui_viewport);
-        self.scene
-            .set_shop(shop_overlay(self.sim.shop(), self.sim.items(), self.ui_viewport, &self.shop_roots))
-            .map_err(|error| error.to_string())?;
+        self.scene.set_shop(shop_overlay(self.sim.shop(), self.sim.items(), self.ui_viewport, &self.shop_roots))?;
         let smoke = self.scene.take_ending_smoke();
-        self.scene.set_ending(ending_overlay(&self.sim, self.ui_viewport, smoke)).map_err(|error| error.to_string())
+        self.scene.set_ending(ending_overlay(&self.sim, self.ui_viewport, smoke)).map_err(WorldError::from)
     }
 
     /// Applies one verified menu action. Camera and Hirahira go to their owners; Sound enables or disables the
     /// audio engine (disabling stops every voice, enabling opens the device and reports a failure); a cue is
     /// audible while paused; Resolution rebuilds the canvas. A world without an audio engine (headless, or a build
     /// without the `audio` feature) reports it.
-    pub fn apply_menu(&mut self, command: MenuCommand) -> Result<(), String> {
+    pub fn apply_menu(&mut self, command: MenuCommand) -> Result<(), WorldError> {
         match command {
             MenuCommand::Camera(on) => self.scene.set_camera_auto(on),
             MenuCommand::Hirahira(on) => self.sim.set_hirahira(on),
             #[cfg(feature = "audio")]
             MenuCommand::Sound(on) => {
-                let audio = self.audio.as_mut().ok_or_else(|| "this run has no audio engine".to_owned())?;
-                audio.set_enabled(on).map_err(|error| format!("audio: {error}"))?;
+                let audio = self.audio.as_mut().ok_or(WorldError::NoAudioEngine)?;
+                audio.set_enabled(on)?;
                 // A sound switched on after the Download still needs the track: its decode starts now.
                 if on && self.ending_music {
                     request_music(audio, self.audio_content);
                 }
             }
             #[cfg(not(feature = "audio"))]
-            MenuCommand::Sound(_) => return Err("this build has no `audio` feature".to_owned()),
+            MenuCommand::Sound(_) => return Err(WorldError::NoAudioFeature),
             MenuCommand::Resolution(value) => self.resize(i32::from(value), self.clip)?,
             MenuCommand::Clip(on) => self.resize(self.window_config, on)?,
             #[cfg(feature = "audio")]
@@ -283,7 +281,7 @@ impl Autonomous<'_> {
     /// Graceful end of the run (normal close, handled signal or end of a headless run): writes the final
     /// progression and committed camera. No-op without a profile or while `context_flag` suppresses saves.
     /// Fatal errors never call this.
-    pub fn finish(&mut self) -> Result<(), Box<dyn Error>> {
+    pub fn finish(&mut self) -> Result<(), ProfileError> {
         if self.store.is_none() {
             return Ok(());
         }
@@ -295,7 +293,7 @@ impl Autonomous<'_> {
 
     /// Encodes and commits one progression snapshot (consumed by the encoder's output buffer). The image keeps the
     /// preserved unknown (mod) records after the receivers.
-    fn write(&mut self, progress: SavedProgress) -> Result<(), Box<dyn Error>> {
+    fn write(&mut self, progress: SavedProgress) -> Result<(), ProfileError> {
         let Some(store) = self.store.as_mut() else { return Ok(()) };
         let items = progress.all_items();
         let view = ProgressView {
@@ -303,7 +301,7 @@ impl Autonomous<'_> {
             balance: progress.balance,
             items: &items,
         };
-        let image = encode_native_save(&view).map_err(|error| format!("encoding the native save: {error:?}"))?;
+        let image = encode_native_save(&view).map_err(ProfileError::Encode)?;
         let setup = self.setup;
         store.commit(image, |bytes| profile::validate_image(bytes, setup))?;
         Ok(())
@@ -312,7 +310,7 @@ impl Autonomous<'_> {
     /// One engine pass of `callbacks` update callbacks (`00466250`). Only the last callback presents (camera/provider
     /// matrices, cloth bytes, draw data and palettes are prepared once, for the final state); the callbacks before it
     /// run the logic and the strict secondary physics without emitting any presentation.
-    pub fn pass(&mut self, callbacks: u32, capture_state: bool) -> Result<u32, Box<dyn Error>> {
+    pub fn pass(&mut self, callbacks: u32, capture_state: bool) -> Result<u32, WorldError> {
         for callback in 0..callbacks {
             let last_callback = callback + 1 == callbacks;
             // `00459bf0` is class 0 while the camera override is set: manual camera input is read as none.
@@ -476,7 +474,7 @@ impl Autonomous<'_> {
         self.prepare_presentation = prepare;
     }
 
-    pub(super) fn capture_presentation(&mut self, capture_state: bool) -> Result<(), Box<dyn Error>> {
+    pub(super) fn capture_presentation(&mut self, capture_state: bool) -> Result<(), WorldError> {
         self.presentation = None;
         // Cloth advances one canonical tick per pass: one callback per frame (original) or the fixed game clock (modern).
         self.scene.advance_pass(INTERVAL_MS, projection(self.viewport))?;
@@ -492,16 +490,14 @@ impl Autonomous<'_> {
 
 impl<'s> Autonomous<'s> {
     /// Construction frame at update zero, with no simulation or secondary integration.
-    pub fn initial_frame(&mut self) -> Result<Frame<'s>, String> {
-        self.scene
-            .set_appearance(
-                self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
-                self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),
-            )
-            .map_err(|error| error.to_string())?;
-        self.scene.set_item_gates(self.sim.items().scene_element_gates()).map_err(|error| error.to_string())?;
+    pub fn initial_frame(&mut self) -> Result<Frame<'s>, WorldError> {
+        self.scene.set_appearance(
+            self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
+            self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),
+        )?;
+        self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
         let lighting = *self.sim.lighting();
-        self.scene.set_time_of_day(lighting.vectors, lighting.fades).map_err(|error| error.to_string())?;
+        self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
         self.held.clear();
         self.held.extend(self.sim.actor().pose.held_type14_values());
         let actor = self.sim.actor();
@@ -511,10 +507,7 @@ impl<'s> Autonomous<'s> {
             type14: transform.type14(),
             written: true,
         });
-        let scene = self
-            .scene
-            .initial_frame(pose, &self.held, actor.instance, projection(self.viewport))
-            .map_err(|error| error.to_string())?;
+        let scene = self.scene.initial_frame(pose, &self.held, actor.instance, projection(self.viewport))?;
         Ok(Frame {
             scene,
             interaction: interaction(&self.sim),
@@ -530,9 +523,9 @@ impl<'s> Autonomous<'s> {
     /// Clip change); apply it with `PreparedScene::reproject`. The frame keeps its own FOV, view and poses: only the
     /// aspect and the UI viewport and TV roots (both open and live; the frame picks its captured stage) come from
     /// here. No time advances and no scene state is presented.
-    pub fn reprojection(&mut self) -> Result<Reprojection, String> {
+    pub fn reprojection(&mut self) -> Result<Reprojection, WorldError> {
         let ui =
             UiLayout { viewport: self.ui_viewport, tv_open: self.shop_roots.tv(0), tv_live: self.shop_roots.tv(1) };
-        self.scene.reprojection(projection(self.viewport).aspect, ui).map_err(|error| error.to_string())
+        self.scene.reprojection(projection(self.viewport).aspect, ui).map_err(WorldError::from)
     }
 }

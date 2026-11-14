@@ -88,9 +88,9 @@
 //! `--explain from,to` (the reference behind the worst ratio). Always run both modes (`off,on`): the ordinary-motion references come
 //! from the `off` run, so an `on`-only run judges against different thresholds.
 use super::{
-    audit::{AuditOutput, TransitionAuditOptions},
+    audit::{AuditOutput, TransitionAuditOptions, with_world},
     autonomous::Autonomous,
-    build::{WorldSpec, with_world},
+    build::WorldSpec,
     input::CameraPointer,
     physics,
     transition::{OFF_STAGE_MIN, PoseBoundary, RELOCATION_MIN},

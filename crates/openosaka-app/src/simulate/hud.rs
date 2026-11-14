@@ -192,7 +192,8 @@ impl App<'_, '_> {
                     return Err("Window&Clip is not supported by this window system".into());
                 }
                 // The content must hold the mask of the target canvas before anything changes.
-                clip_mask(self.content, window_size_for(i32::from(self.config), true)?)?;
+                let canvas = window_size_for(i32::from(self.config), true).map_err(|error| error.to_string())?;
+                clip_mask(self.content, canvas).map_err(|error| error.to_string())?;
                 self.queue(MenuCommand::Clip(true), setting)
             }
             MenuSetting::Shape(_) => {
@@ -230,9 +231,9 @@ impl App<'_, '_> {
 
     pub(super) fn queue(&mut self, command: MenuCommand, setting: MenuSetting) -> Result<bool, String> {
         if let Some(world) = self.world.as_deref_mut() {
-            world.apply_menu(command)?;
+            world.apply_menu(command).map_err(|error| error.to_string())?;
             if matches!(command, MenuCommand::Resolution(_) | MenuCommand::Clip(_)) {
-                let to = world.reprojection()?;
+                let to = world.reprojection().map_err(|error| error.to_string())?;
                 if let Some(frame) = self.frame.as_mut() {
                     frame.scene.reproject(&to);
                 }
@@ -243,7 +244,7 @@ impl App<'_, '_> {
             return Err("the previous change is still being applied".into());
         }
         let hud = self.hud.as_mut().ok_or("no menu")?;
-        let id = self.shared.send_command(command).map_err(str::to_owned)?;
+        let id = self.shared.send_command(command).map_err(|error| error.to_string())?;
         hud.pending = Some((id, setting));
         Ok(false)
     }
@@ -251,7 +252,7 @@ impl App<'_, '_> {
     /// The runtime already switched `WindowConfig` / `Window&Clip`: follow with the presentation canvas, the UI
     /// viewport, the window's client size (not fullscreen, as the original resizes its window) and the shape.
     pub(super) fn sync_canvas(&mut self, config: u8, clip: bool) -> Result<(), String> {
-        let canvas = window_size_for(i32::from(config), clip)?;
+        let canvas = window_size_for(i32::from(config), clip).map_err(|error| error.to_string())?;
         (self.config, self.clip) = (config, clip);
         self.viewport = canvas;
         self.ui_viewport = self.visual.ui_viewport(canvas);
@@ -279,7 +280,7 @@ impl App<'_, '_> {
         if !shape::supported(&window) {
             return Err("Window&Clip is not supported by this window system".into());
         }
-        let mask = clip_mask(self.content, self.viewport)?;
+        let mask = clip_mask(self.content, self.viewport).map_err(|error| error.to_string())?;
         // Undecorate first so the backend's client offset is the undecorated one; restore on failure.
         let was_decorated = window.is_decorated();
         window.set_decorations(false);

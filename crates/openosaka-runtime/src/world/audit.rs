@@ -7,6 +7,15 @@
 use super::transition_audit as transitions;
 use openosaka_content::ContentStore;
 
+/// `with_world` for the audits, whose closures fail with boxed errors of their own; the audits move out of this crate in
+/// the runtime-split phase.
+pub(super) fn with_world<R>(
+    spec: super::build::WorldSpec<'_>,
+    run: impl FnOnce(super::build::WorldInput<'_>) -> Result<R, Box<dyn std::error::Error>>,
+) -> Result<R, Box<dyn std::error::Error>> {
+    super::build::with_world(spec, run)
+}
+
 /// Default number of natural seeds of the transition audit.
 const TRANSITION_SEEDS: u32 = 20;
 /// Default updates per natural seed of either audit: 10 game minutes at 60 Hz.

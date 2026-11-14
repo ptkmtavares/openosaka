@@ -9,6 +9,7 @@ use openosaka_sim::{scheduler::INTERVAL_MS, simulation::Simulation};
 use super::autonomous::Autonomous;
 use super::build::WorldInput;
 use super::diagnostics::report;
+use super::error::WorldError;
 use super::shared::{Frame, ORIGINAL_SPEED_MILLI, Shared, Wake};
 
 /// Modern pacing (a deliberate modern-presentation choice): this thread runs the limiter and engine pass on the
@@ -20,10 +21,10 @@ pub fn modern_passes<'s>(
     wake: &(dyn Fn(Wake) -> bool + Sync),
     clock: Instant,
     capture_after: Option<u64>,
-) -> Result<(), String> {
+) -> Result<(), WorldError> {
     let result = run_passes(input, shared, wake, clock, capture_after);
     if let Err(error) = &result {
-        wake(Wake::Failed(error.clone()));
+        wake(Wake::Failed(error.to_string()));
     }
     result
 }
@@ -45,15 +46,15 @@ fn run_passes<'s>(
     wake: &(dyn Fn(Wake) -> bool + Sync),
     clock: Instant,
     capture_after: Option<u64>,
-) -> Result<(), String> {
-    let mut world = input.build().map_err(|error| error.to_string())?;
+) -> Result<(), WorldError> {
+    let mut world = input.build()?;
     shared.publish(world.initial_frame()?);
     if !wake(Wake::Pass) {
         shared.wait_for_stop();
         return if shared.fatal.load(Ordering::Acquire) {
             Ok(())
         } else {
-            world.finish().map_err(|error| format!("final save: {error}"))
+            world.finish().map_err(WorldError::FinalSave)
         };
     }
     // Fixed-step game clock: game time = real time x simulation_speed, one callback per `TICK_US`, so the
@@ -109,7 +110,7 @@ fn run_passes<'s>(
         world.set_prepare_presentation(prepare);
         world
             .pass(callbacks as u32, capture_after.is_some() && !pinned)
-            .map_err(|error| format!("engine pass: {error}"))?;
+            .map_err(|error| WorldError::Pass(Box::new(error)))?;
         // Once the capture frame is published it is pinned: later passes leave it in the slot.
         if prepare && !pinned {
             pinned = capture_after.is_some_and(|after| world.presentation_updates >= after);
@@ -128,7 +129,7 @@ fn run_passes<'s>(
     if shared.fatal.load(Ordering::Acquire) {
         return Ok(());
     }
-    world.finish().map_err(|error| format!("final save: {error}"))
+    world.finish().map_err(WorldError::FinalSave)
 }
 
 /// Integrates `real elapsed x speed` so changing the speed mid-run never rewinds or jumps game time.
@@ -182,8 +183,9 @@ pub(super) fn interaction(sim: &Simulation<'_>) -> Interaction {
 }
 
 /// The first-callback scene and simulation state captured for the current engine pass.
-pub fn snapshot<'s>(world: &mut Autonomous<'s>) -> Result<Frame<'s>, String> {
-    let scene = world.presentation.take().ok_or_else(|| "engine pass did not capture its presentation".to_owned())?;
+pub fn snapshot<'s>(world: &mut Autonomous<'s>) -> Result<Frame<'s>, WorldError> {
+    let scene =
+        world.presentation.take().ok_or(WorldError::Contract("engine pass did not capture its presentation"))?;
     Ok(Frame {
         scene,
         interaction: interaction(&world.sim),

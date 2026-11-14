@@ -1,4 +1,3 @@
-use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,6 +16,7 @@ use openosaka_sim::{
 
 use super::autonomous::Autonomous;
 use super::canvas::{projection, window_size_for};
+use super::error::WorldError;
 use super::input::CameraPointer;
 use super::passes::random_seed;
 use super::presentation::{LampTransition, Transition};
@@ -109,27 +109,22 @@ pub struct AudioSetup<'s> {
 impl AudioSetup<'_> {
     /// Source `PlaySegmentEx` flags 0 (primary segment): a new voice replaces the previous one
     /// (a deliberate modern-presentation choice; the replacement itself is documentation-derived, LIKELY).
-    pub fn open(self) -> Result<openosaka_audio::Audio, Box<dyn Error>> {
+    pub fn open(self) -> Result<openosaka_audio::Audio, openosaka_content::AudioError> {
         let members = openosaka_audio::load_content_members(self.content)?;
-        Ok(openosaka_audio::Audio::open(
-            self.enabled,
-            self.volume,
-            openosaka_audio::VoicePolicy::ReplacePrimary,
-            members,
-        )?)
+        openosaka_audio::Audio::open(self.enabled, self.volume, openosaka_audio::VoicePolicy::ReplacePrimary, members)
     }
 }
 
 impl<'s> WorldInput<'s> {
     /// Assembles the world, printing the seed and restored-camera lines unless `quiet`.
-    pub fn build(self) -> Result<Autonomous<'s>, Box<dyn Error>> {
+    pub fn build(self) -> Result<Autonomous<'s>, WorldError> {
         let announce = !self.quiet;
         self.assemble(announce, true)
     }
 
     /// Assembles a throwaway world from the same data (no profile lock, no audio device, nothing printed) to prove
     /// the content builds; the world is dropped.
-    fn trial(&self) -> Result<(), Box<dyn Error>> {
+    fn trial(&self) -> Result<(), WorldError> {
         WorldInput {
             store: None,
             #[cfg(feature = "audio")]
@@ -148,7 +143,7 @@ impl<'s> WorldInput<'s> {
         clippy::print_stdout,
         reason = "prints the seed and restored-camera lines; stdout leaves the library in the runtime-split phase"
     )]
-    fn assemble(self, announce: bool, keep: bool) -> Result<Autonomous<'s>, Box<dyn Error>> {
+    fn assemble(self, announce: bool, keep: bool) -> Result<Autonomous<'s>, WorldError> {
         let ui_viewport = self.visual.ui_viewport(self.viewport);
         let sim = Simulation::new(self.content, self.hgm, self.props, &self.progress, self.start)?;
         if announce {
@@ -256,7 +251,7 @@ struct Loaded {
     menu: Option<SceneAssets>,
 }
 
-fn load(content: &ContentStore, menu: bool) -> Result<Loaded, Box<dyn Error>> {
+fn load(content: &ContentStore, menu: bool) -> Result<Loaded, WorldError> {
     let shop = ShopClips::load(content)?;
     let wardrobe_texture_files = openosaka_sim::AppearanceState::texture_files().collect::<Vec<_>>();
     let model_names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
@@ -267,8 +262,12 @@ fn load(content: &ContentStore, menu: bool) -> Result<Loaded, Box<dyn Error>> {
 
 /// The OSAKA model and the scene models whose transforms actor groups animate (e.g. `conga`, `chair`, `doorLocator`),
 /// in scene order. Borrowed from the loaded assets, so each model is read from the content once.
-fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset>), Box<dyn Error>> {
-    let osaka = assets.assets.iter().find(|asset| asset.name == "OSAKA").ok_or("OSAKA model is not loaded")?;
+fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset>), WorldError> {
+    let osaka = assets
+        .assets
+        .iter()
+        .find(|asset| asset.name == "OSAKA")
+        .ok_or(WorldError::Contract("OSAKA model is not loaded"))?;
     let props = assets
         .assets
         .iter()
@@ -285,17 +284,24 @@ fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset
 }
 
 /// Where a world failure came from: only content (the mods' layers) can be retried on the base content alone.
-enum Failure {
-    Content(Box<dyn Error>),
-    Other(Box<dyn Error>),
+enum Failure<E> {
+    Content(WorldError),
+    Setup(WorldError),
+    Run(E),
 }
 
-impl Failure {
-    fn into_error(self) -> Box<dyn Error> {
+impl<E: From<WorldError>> Failure<E> {
+    fn into_error(self) -> E {
         match self {
-            Self::Content(error) | Self::Other(error) => error,
+            Self::Content(error) | Self::Setup(error) => error.into(),
+            Self::Run(error) => error,
         }
     }
+}
+
+/// A world failure that content cannot cure: it is not retried on the base content.
+fn setup_failed<E>(error: impl Into<WorldError>) -> Failure<E> {
+    Failure::Setup(error.into())
 }
 
 /// Loads the content data, then calls `run` with the resulting [`WorldInput`] (the world borrows the loaded
@@ -306,10 +312,10 @@ impl Failure {
 /// content or assembling a trial world with the mods fails, the error is printed to stderr naming the layers and the
 /// world is built once more from the base content alone ([`WorldInput::fallback`] carries the message). If that
 /// fails too, its error is returned. Without mods nothing is retried and no trial world is built.
-pub fn with_world<R>(
+pub fn with_world<R, E: From<WorldError>>(
     spec: WorldSpec<'_>,
-    run: impl FnOnce(WorldInput<'_>) -> Result<R, Box<dyn Error>>,
-) -> Result<R, Box<dyn Error>> {
+    run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
+) -> Result<R, E> {
     for warning in spec.content.warnings() {
         eprintln!("{warning}");
     }
@@ -322,7 +328,7 @@ pub fn with_world<R>(
             );
             eprintln!("{message}");
             // The base content that was already readable once; a store that cannot reopen it fails like any other.
-            let base = spec.content.base_only().map_err(|error| format!("base content: {error}"))?;
+            let base = spec.content.base_only().map_err(WorldError::BaseContent)?;
             world(&spec, &base, Some(message), &mut run).map_err(Failure::into_error)
         }
         other => other.map_err(Failure::into_error),
@@ -335,20 +341,19 @@ pub fn with_world<R>(
     clippy::print_stdout,
     reason = "prints the window, pacing and audio lines; stdout leaves the library in the runtime-split phase"
 )]
-fn world<R, F>(
+fn world<R, E, F>(
     spec: &WorldSpec<'_>,
     content: &ContentStore,
     fallback: Option<String>,
     run: &mut Option<F>,
-) -> Result<R, Failure>
+) -> Result<R, Failure<E>>
 where
-    F: FnOnce(WorldInput<'_>) -> Result<R, Box<dyn Error>>,
+    F: FnOnce(WorldInput<'_>) -> Result<R, E>,
 {
     let loaded = load(content, spec.menu).map_err(Failure::Content)?;
-    let other = |error: Box<dyn Error>| Failure::Other(error);
     let setup = SceneSetup::source();
     let window_config = i32::from(spec.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG));
-    let viewport = window_size_for(window_config, spec.clip).map_err(|error| other(error.into()))?;
+    let viewport = window_size_for(window_config, spec.clip).map_err(setup_failed)?;
     if !spec.quiet {
         println!(
             "window {}x{} (WindowConfig {window_config}{})",
@@ -371,18 +376,18 @@ where
         .map(Path::to_path_buf)
         .chain([spec.content.mods_dir().to_path_buf()])
         .collect();
-    let (store, source_save) = profile::open(spec.persistence.as_ref(), &protected, &setup, spec.quiet)
-        .map_err(|error| other(error.into()))?;
+    let (store, source_save) =
+        profile::open(spec.persistence.as_ref(), &protected, &setup, spec.quiet).map_err(setup_failed)?;
     // A pending Initialize starts from the verified fresh state (the original's one-shot `ClearMode` bypass of the
     // save load, `00459712`); the profile lock and validation above are unchanged, so the old save survives
     // until the first normal commit (the store's backup then keeps it).
     let source_save = if spec.initialize {
-        let image = profile::fresh_image(&setup).map_err(|error| other(error.into()))?;
+        let image = profile::fresh_image(&setup).map_err(setup_failed)?;
         profile::Source::native(std::sync::Arc::new(image))
     } else {
         source_save
     };
-    let parsed = source_save.parse(&setup).map_err(|error| other(error.into()))?;
+    let parsed = source_save.parse(&setup).map_err(setup_failed)?;
     let hirahira = spec.hirahira.unwrap_or(DEFAULT_HIRAHIRA);
     let pacing = match spec.pacing {
         Pacing::Modern => "modern: fixed game clock, independent of the frame rate",
@@ -465,8 +470,8 @@ where
     input.journal = spec.journal.as_ref().and_then(|journal| {
         open_journal(journal, spec, content, seed, input.fallback.as_deref(), source_save.start_image())
     });
-    let Some(run) = run.take() else { return Err(other("internal error: the world was handed over twice".into())) };
-    run(input).map_err(Failure::Other)
+    let Some(run) = run.take() else { return Err(Failure::Setup(WorldError::HandedOver)) };
+    run(input).map_err(Failure::Run)
 }
 
 /// Creates the session directory of `journal` for a world about to run on `content` (`spec.content` is the content

@@ -1,10 +1,10 @@
 //! Why a world could not be built, advanced or ended.
 use std::fmt;
 
-use openosaka_content::ContentError;
+use openosaka_content::{AudioError, ContentError};
 use openosaka_core::CoreError;
 use openosaka_scene::SceneError;
-use openosaka_sim::registry::RegistryError;
+use openosaka_sim::{registry::RegistryError, simulation::SimulationError};
 
 use super::canvas::CanvasError;
 use super::profile::ProfileError;
@@ -18,12 +18,14 @@ pub enum WorldError {
     BaseContent(ContentError),
     /// The action registry could not be built from the content.
     Registry(RegistryError),
+    /// The simulation could not step.
+    Simulation(SimulationError),
     /// The scene rejected its inputs.
     Scene(SceneError),
     /// A curve or a matrix operation failed.
     Core(CoreError),
     /// The audio engine could not load its sounds or open the output.
-    Audio(openosaka_content::AudioError),
+    Audio(AudioError),
     /// The window canvas or its clip mask is unavailable.
     Canvas(CanvasError),
     /// The profile could not be opened, read or validated.
@@ -32,8 +34,8 @@ pub enum WorldError {
     FinalSave(ProfileError),
     /// An engine pass failed.
     Pass(Box<WorldError>),
-    /// A part the world needs is absent.
-    Missing(&'static str),
+    /// A fact the world relies on does not hold (a node, a model or a captured frame is missing).
+    Contract(&'static str),
     /// A menu command needs the audio engine and this world has none.
     NoAudioEngine,
     /// A menu command needs sound and this build has no `audio` feature.
@@ -50,6 +52,7 @@ impl fmt::Display for WorldError {
             Self::Content(error) => error.fmt(f),
             Self::BaseContent(error) => write!(f, "base content: {error}"),
             Self::Registry(error) => error.fmt(f),
+            Self::Simulation(error) => error.fmt(f),
             Self::Scene(error) => error.fmt(f),
             Self::Core(error) => error.fmt(f),
             Self::Audio(error) => error.fmt(f),
@@ -57,7 +60,7 @@ impl fmt::Display for WorldError {
             Self::Profile(error) => error.fmt(f),
             Self::FinalSave(error) => write!(f, "final save: {error}"),
             Self::Pass(error) => write!(f, "engine pass: {error}"),
-            Self::Missing(what) => f.write_str(what),
+            Self::Contract(what) => f.write_str(what),
             Self::NoAudioEngine => f.write_str("this run has no audio engine"),
             Self::NoAudioFeature => f.write_str("this build has no `audio` feature"),
             Self::Poisoned(what) => write!(f, "{what} poisoned"),
@@ -71,13 +74,16 @@ impl std::error::Error for WorldError {
         match self {
             Self::Content(error) | Self::BaseContent(error) => Some(error),
             Self::Registry(error) => Some(error),
+            Self::Simulation(error) => Some(error),
             Self::Scene(error) => Some(error),
             Self::Core(error) => Some(error),
             Self::Audio(error) => Some(error),
             Self::Canvas(error) => Some(error),
             Self::Profile(error) | Self::FinalSave(error) => Some(error),
             Self::Pass(error) => Some(error.as_ref()),
-            _ => None,
+            Self::Contract(_) | Self::NoAudioEngine | Self::NoAudioFeature | Self::Poisoned(_) | Self::HandedOver => {
+                None
+            }
         }
     }
 }
@@ -95,9 +101,10 @@ macro_rules! from_source {
 from_source! {
     ContentError => Content,
     RegistryError => Registry,
+    SimulationError => Simulation,
     SceneError => Scene,
     CoreError => Core,
-    openosaka_content::AudioError => Audio,
+    AudioError => Audio,
     CanvasError => Canvas,
     ProfileError => Profile,
 }

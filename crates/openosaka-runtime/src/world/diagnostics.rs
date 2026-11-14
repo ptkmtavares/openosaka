@@ -1,9 +1,10 @@
-use std::{error::Error, time::Instant};
+use std::time::Instant;
 
 use openosaka_scene::scene::PreparedScene;
 use openosaka_sim::simulation::Simulation;
 
 use super::autonomous::Autonomous;
+use super::error::WorldError;
 
 /// Failure when an engine pass left no presentation; every pass presents its last callback.
 const NO_PRESENTATION: &str = "engine pass did not present its last callback";
@@ -17,7 +18,7 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// Deterministic run: `passes` engine passes of exactly one interval, digest every 600 passes. The session journal
 /// (if any) gets its `End` entry when the run is over.
-pub fn headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), Box<dyn Error>> {
+pub fn headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldError> {
     let result = run_headless(world, passes);
     match &result {
         Ok(()) => world.journal_end("quit", None),
@@ -30,7 +31,7 @@ pub fn headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), Box<dyn E
     clippy::print_stdout,
     reason = "prints the headless progress and digest lines; stdout leaves the library in the runtime-split phase"
 )]
-fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), Box<dyn Error>> {
+fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldError> {
     let (mut offered, mut created, mut handed_back) = (false, false, false);
     for pass in 1..=passes {
         let checkpoint = pass % DIGEST_EVERY == 0 || pass == passes;
@@ -48,13 +49,13 @@ fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), Box<dyn E
             println!("ending scene handed back at update {}", world.sim.updates());
         }
         if checkpoint {
-            let prepared = world.presentation.as_ref().ok_or(NO_PRESENTATION)?;
+            let prepared = world.presentation.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
             let state = world.presentation_state.take().unwrap_or_else(|| state_line(&world.sim));
             let frame = frame_digest(prepared);
             println!("pass {pass} {state} frame {frame:016x}");
         }
     }
-    let prepared = world.presentation.as_ref().ok_or(NO_PRESENTATION)?;
+    let prepared = world.presentation.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
     let crt_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "Tv").count();
     let lcd_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "tv2003lcdvc").count();
     println!("tv draws crt {crt_draws} lcd {lcd_draws}");

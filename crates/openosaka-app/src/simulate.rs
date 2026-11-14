@@ -153,7 +153,7 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         journal: options.journal.clone(),
     };
     with_world(spec, |input| match options.headless_passes {
-        Some(passes) => headless(&mut input.build()?, passes),
+        Some(passes) => headless(&mut input.build()?, passes).map_err(Into::into),
         #[cfg(feature = "window")]
         None => {
             let journal = input.journal.clone();
