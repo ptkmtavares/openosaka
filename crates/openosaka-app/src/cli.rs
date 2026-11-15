@@ -523,7 +523,7 @@ pub(crate) struct CompareArgs {
 pub(crate) enum Overlay {
     /// The TV shop, opened on an item with `--offer` and opened again when it closes
     Shop,
-    /// The ending scene, started again when it ends
+    /// The ending scene, started again when it ends (the actor's own choices are off, so no TV shop opens meanwhile)
     Ending,
     /// The in-game menu, prepared for a view that changes at every update
     Menu,

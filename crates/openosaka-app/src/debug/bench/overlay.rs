@@ -3,9 +3,10 @@
 //!
 //! The shop and the ending are opened with the session commands a debugger uses (`shop_offer`, `trigger_ending`): the
 //! simulation then evolves them by its own rules, so a frame is timed only while the overlay is up and the overlay is
-//! opened again when it closes. The menu belongs to the window, not to the session: it is a [`MenuScene`] that the bench
-//! prepares next to every frame, for a view that differs at every update (the pointer moving over the targets, the two
-//! dialogs opening), which is the work the window repeats while the pointer moves over the open menu.
+//! opened again when it closes (the ending bench also switches the actor's own choices off, see [`Held::new`]). The menu
+//! belongs to the window, not to the session: it is a [`MenuScene`] that the bench prepares next to every frame, for a
+//! view that differs at every update (the pointer moving over the targets, the two dialogs opening), which is the work
+//! the window repeats while the pointer moves over the open menu.
 use std::hint::black_box;
 
 use openosaka_runtime::{
@@ -48,11 +49,16 @@ impl<'a> Held<'a> {
         offer: &'a str,
         menu_assets: Option<&'a SceneAssets>,
         canvas: Canvas,
-        session: &Session<'_>,
+        session: &mut Session<'_>,
     ) -> Result<Self, SessionError> {
         let kind = match overlay {
             Overlay::Shop => Kind::Shop(offer),
-            Overlay::Ending => Kind::Ending,
+            Overlay::Ending => {
+                // The ending ends and is started again for as long as the bench runs; the actor's own choices would open
+                // the TV shop in between, and the shop and the ending are never presented together.
+                session.command(Command::SetAutonomy(false)).map_err(|error| SessionError::new(error.to_string()))?;
+                Kind::Ending
+            }
             Overlay::Menu => {
                 let assets = menu_assets.ok_or_else(|| SessionError::new("the menu assets were not loaded"))?;
                 let state = session.state();
