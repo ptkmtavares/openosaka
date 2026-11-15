@@ -316,9 +316,13 @@ fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult 
             assert!(order.len() == 4 && order.windows(2).all(|pair| pair[0] <= pair[1]), "{key}.{figure}: {allocs}");
         }
     }
-    // Building a frame asks the allocator for memory: the counter is live while the bench runs.
+    // The first frames build the buffers the next ones reuse: the counter is live while the bench runs.
     assert!(counted["frame_allocs"]["count"]["max"].as_u64().is_some_and(|max| max > 0), "{counted}");
     assert!(counted["frame_allocs"]["bytes"]["max"].as_u64().is_some_and(|max| max > 0), "{counted}");
+    // A steady update and a steady presented frame allocate nothing: only the first frames fill the recycled buffers.
+    for key in ["step_allocs", "frame_allocs"] {
+        assert_eq!(counted[key]["count"]["median"], 0, "{key}: {counted}");
+    }
 
     let without_frames = bench(&[])?;
     assert_eq!(without_frames["step_allocs"]["timed"], 40);
