@@ -396,11 +396,8 @@ impl<'s> Session<'s> {
         };
         {
             let updates = frame.updates;
-            frame.previous = self
-                .shown
-                .take()
-                .filter(|shown| shown.updates < updates && updates - shown.updates <= MAX_BLEND_TICKS)
-                .map(Box::new);
+            frame.previous =
+                self.shown.take().filter(|shown| shown.updates < updates && updates - shown.updates <= MAX_BLEND_TICKS);
             self.shown = Some(PreviousFrame { scene: frame.scene.clone(), real_us: frame.real_us, updates });
         }
         Ok(frame)

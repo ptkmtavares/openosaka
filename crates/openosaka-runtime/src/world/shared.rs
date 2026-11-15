@@ -33,7 +33,7 @@ pub struct Frame<'s> {
     pub cut: bool,
     /// The frame published just before this one that the presenter never took (the mailbox keeps the newest two):
     /// with `publish_span` set, the real state at most [`MAX_BLEND_TICKS`] ticks earlier, to blend from.
-    pub previous: Option<Box<PreviousFrame<'s>>>,
+    pub previous: Option<PreviousFrame<'s>>,
 }
 
 /// What the presenter blends from: a published scene and when/at which update it was published.
@@ -321,8 +321,7 @@ impl<'s> Shared<'s> {
     pub fn publish(&self, mut frame: Frame<'s>) {
         let mut slot = lock(&self.slot, "frame mailbox");
         let dropped = slot.take().and_then(|mut old| {
-            frame.previous =
-                Some(Box::new(PreviousFrame { scene: old.scene, real_us: old.real_us, updates: old.updates }));
+            frame.previous = Some(PreviousFrame { scene: old.scene, real_us: old.real_us, updates: old.updates });
             old.previous.take()
         });
         *slot = Some(frame);
