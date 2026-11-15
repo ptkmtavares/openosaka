@@ -22,6 +22,10 @@ const I16_FULL_SCALE: f32 = 32768.0;
 /// Frames per FFT chunk of the resampler (our choice). Chunking only affects speed; the output is trimmed or padded
 /// to the exact frame count afterwards.
 const RESAMPLER_CHUNK_FRAMES: usize = 1024;
+/// Most frames of one FFT output block the resampler may plan (our choice). A block is the chunk times the rate ratio, so
+/// a 1 Hz sound asked for [`RESAMPLER_CHUNK_FRAMES`] would plan a 49-million-point FFT, over 2 GiB, from a header and a
+/// few bytes. Rates under 750 Hz take a smaller chunk that keeps the block at this size; the rest keep their chunk.
+const RESAMPLER_MAX_BLOCK_FRAMES: usize = 1 << 16;
 /// Encoder bitrate for mono sounds (our choice).
 const MONO_BITRATE: i32 = 64_000;
 /// Encoder bitrate for stereo sounds (our choice, double the mono rate).
@@ -41,6 +45,13 @@ fn encode_err(what: &str, e: impl std::fmt::Display) -> ImportError {
     ImportError::Encode(format!("{what}: {e}"))
 }
 
+/// Input frames per FFT chunk for sounds of `sample_rate`: [`RESAMPLER_CHUNK_FRAMES`], less when the output block would
+/// pass [`RESAMPLER_MAX_BLOCK_FRAMES`].
+fn chunk_frames(sample_rate: u32) -> usize {
+    let block_limited = RESAMPLER_MAX_BLOCK_FRAMES * sample_rate as usize / OPUS_RATE as usize;
+    block_limited.clamp(1, RESAMPLER_CHUNK_FRAMES)
+}
+
 /// Interleaved f32 samples resampled to exactly `round(frames * 48000 / rate)` frames per channel.
 fn resample(channels: usize, sample_rate: u32, samples: &[i16]) -> Result<Vec<f32>> {
     let frames = samples.len() / channels;
@@ -55,7 +66,7 @@ fn resample(channels: usize, sample_rate: u32, samples: &[i16]) -> Result<Vec<f3
     }
     let adapter = InterleavedOwned::new_from(input, channels, frames).map_err(|e| encode_err("resampler input", e))?;
     let mut resampler =
-        Fft::<f32>::new(sample_rate as usize, OPUS_RATE as usize, RESAMPLER_CHUNK_FRAMES, channels, FixedSync::Both)
+        Fft::<f32>::new(sample_rate as usize, OPUS_RATE as usize, chunk_frames(sample_rate), channels, FixedSync::Both)
             .map_err(|e| encode_err("resampler", e))?;
     let mut out = resampler.process_all(&adapter, frames, None).map_err(|e| encode_err("resample", e))?.take_data();
     out.resize(target * channels, 0.0);

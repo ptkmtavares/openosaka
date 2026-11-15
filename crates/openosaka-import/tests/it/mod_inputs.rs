@@ -1,7 +1,7 @@
 //! Mod texture and sound inputs: `modpack::convert_texture` / `convert_sound` and their wiring in `mod build`.
 //! Images are generated here with the `png` encoder and WAV by hand.
 use crate::common::base_content;
-use crate::hostile::{check, cuts, damaged, damages, peak_bytes, within_ceiling};
+use crate::hostile::{CEILING, check, cuts, damaged, damages, peak_bytes, within_ceiling};
 use crate::modpack::{Scratch, base_bytes, error, mod_toml, stored, write_mod};
 use openosaka_content::BuildRecord;
 use openosaka_content::sound::decode_opus_sound;
@@ -460,6 +460,20 @@ fn a_wav_cut_short_is_refused() {
 }
 
 #[test]
+fn a_damaged_wav_is_refused_or_converted_to_an_opus_the_runtime_reads() {
+    let seeds = wav_seeds();
+    let scratch = Scratch::new("wav-damaged");
+    check(500, damages(&seeds), |case| {
+        let (result, peak) = peak_bytes(|| sound(&scratch, "sounds/x", "damaged.wav", &damaged(&seeds, &case)));
+        within_ceiling(peak)?;
+        if let Ok(opus) = result {
+            decoded(&opus);
+        }
+        Ok(())
+    });
+}
+
+#[test]
 fn a_damaged_opus_is_refused_or_kept_as_it_is() {
     let scratch = Scratch::new("opus-damaged");
     let seed = sound(&scratch, "sounds/x", "seed.wav", &wav(1, 48_000, &sine(48_000, 1, 0.1))).expect("a valid seed");
@@ -863,4 +877,14 @@ fn rate_192k_still_converts() {
     let sound = decoded(&out);
     assert_eq!((sound.channels, sound.sample_rate), (2, 48_000));
     assert_eq!(sound.samples.len() / 2, 12_000);
+}
+
+#[test]
+fn a_one_hertz_sound_does_not_plan_a_giant_resampler() {
+    // Found by the hostile WAV property: the resampler's FFT block is its chunk times the rate ratio, so 1 Hz asked for
+    // a 49-million-point FFT (over 2 GiB) from a 440-byte file. 220 samples at 1 Hz are 220 s, under the 10-minute cap.
+    let scratch = Scratch::new("one-hertz");
+    let (result, peak) = peak_bytes(|| sound(&scratch, "sounds/x", "slow.wav", &wav(1, 1, &sine(22_050, 1, 0.01))));
+    result.expect("220 s is under the cap");
+    assert!(peak <= CEILING, "the conversion held {peak} bytes at once");
 }
