@@ -76,6 +76,10 @@ missing capability is a new `Command` variant, not a test-only back door. Captur
 
 ## Tools
 
-- proptest only where it replaces a hand-written list of hostile inputs (format readers), and only after the
-  maintainer approves the dependency.
+- proptest (an `openosaka-import` dev-dependency, approved for that crate only) generates hostile inputs for the mod
+  format readers: `crates/openosaka-import/tests/it/hostile.rs` holds the generators (a cut, a flipped bit, a length
+  that lies, an edited glTF value), the fixed-seed runner `check` and the allocation ceiling; each reader's test builds a
+  valid file, damages it and asserts "refused or valid, never a panic, never past the ceiling". A failure prints the
+  shrunk damage: turn it into a hand-written regression case. `PROPTEST_CASES=100000` runs a longer local soak. Do not
+  use it elsewhere without maintainer approval.
 - cargo-mutants runs locally on `openosaka-sim` to find untested behavior; it is not a CI gate.

@@ -33,6 +33,9 @@ basisu = "0.1"
 blake3 = "1"
 ktx2 = "0.5"
 ogg = "0.9"
+# Dev-only, openosaka-import's tests: generates the hostile mod inputs (truncated, bit-flipped, lying headers) that the
+# format readers must refuse without panicking. `std` is all it needs: no fork, timeout or bit-set machinery.
+proptest = { version = "1", default-features = false, features = ["std"] }
 # Opus decoding (openosaka-content) and encoding (openosaka-import). 0.4's opusic-sys builds the bundled libopus with
 # cmake and links it statically, so no system libopus is needed to build or run, on Linux and Windows alike.
 opus = "0.4"

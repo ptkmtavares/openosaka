@@ -1,11 +1,14 @@
 //! Mod texture and sound inputs: `modpack::convert_texture` / `convert_sound` and their wiring in `mod build`.
 //! Images are generated here with the `png` encoder and WAV by hand.
 use crate::common::base_content;
+use crate::hostile::{check, cuts, damaged, damages, peak_bytes, within_ceiling};
 use crate::modpack::{Scratch, base_bytes, error, mod_toml, stored, write_mod};
 use openosaka_content::BuildRecord;
 use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_import::modpack::{self, ModState};
+use proptest::prelude::*;
+use proptest::sample::select;
 use std::path::PathBuf;
 
 /// `bytes` written as `scratch/<name>`.
@@ -357,17 +360,120 @@ fn twenty_minute_sound_rejected() {
     sound(&scratch, "sounds/x", "ok.wav", &wav(1, 8_000, &sine(8_000, 1, 599.0))).expect("599 s is under the cap");
 }
 
+/// Valid PNGs of the colour types the reader sees: RGBA, RGB and (the size of the `ui/clip_16` mask) grayscale.
+fn png_seeds() -> Vec<Vec<u8>> {
+    vec![
+        gradient(16, 12, true).png(),
+        Img::from_fn(17, 9, png::ColorType::Rgb, |x, y| [(x * 9) as u8, (y * 20) as u8, 90]).png(),
+        Img::from_fn(16, 16, png::ColorType::Grayscale, |x, y| [(x * 15 + y) as u8]).png(),
+    ]
+}
+
+/// Valid KTX2 files as the converter writes them: lossless RGBA with mips, UASTC with mips, and a single-channel mask.
+fn ktx2_seeds() -> Vec<Vec<u8>> {
+    let scratch = Scratch::new("ktx2-seeds");
+    let build = |logical: &str, png: Vec<u8>| texture(&scratch, logical, "seed.png", &png).expect("a valid seed");
+    let mask = Img::from_fn(16, 16, png::ColorType::Grayscale, |x, y| [(x * 15 + y) as u8]).png();
+    vec![
+        build("textures/x", gradient(16, 12, true).png()),
+        build("textures/x", gradient(16, 16, false).png()),
+        build("ui/clip_16", mask),
+    ]
+}
+
+/// What the texture converter files a hostile image under; `ui/clip_16` is the mask the grayscale seeds fit.
+const TEXTURE_LOGICALS: [&str; 3] = ["textures/x", "ui/x", "ui/clip_16"];
+
+/// Converts `bytes` as `name` (its extension names the format): refused (`None`), or a KTX2 the runtime's loader reads
+/// under the side cap; within the allocation ceiling either way.
+fn refused_or_loadable(
+    scratch: &Scratch,
+    logical: &str,
+    name: &str,
+    bytes: &[u8],
+) -> Result<Option<Vec<u8>>, TestCaseError> {
+    let (result, peak) = peak_bytes(|| texture(scratch, logical, name, bytes));
+    within_ceiling(peak)?;
+    let Ok(ktx2) = result else { return Ok(None) };
+    if logical.starts_with("ui/clip_") {
+        openosaka_content::ui::decode_clip_mask(&ktx2, 16).expect("a mask the runtime loader cannot read");
+    } else {
+        let loaded = decode_ktx2_rgba(&ktx2).expect("a texture the runtime loader cannot read");
+        prop_assert!(loaded.width <= 8192 && loaded.height <= 8192, "{}x{}", loaded.width, loaded.height);
+    }
+    Ok(Some(ktx2))
+}
+
+/// Valid WAVs: mono PCM16, stereo PCM16, and a WAVE_FORMAT_EXTENSIBLE float32.
+fn wav_seeds() -> Vec<Vec<u8>> {
+    let floats: Vec<u8> = (0..120).flat_map(|n| ((n as f32 * 0.3).sin() * 0.5).to_le_bytes()).collect();
+    vec![
+        wav(1, 22_050, &sine(22_050, 1, 0.01)),
+        wav(2, 48_000, &sine(48_000, 2, 0.004)),
+        riff_of(&fmt_extensible(3, 1, 44_100, 32), &floats),
+    ]
+}
+
 #[test]
-fn truncated_file_rejected() {
-    let scratch = Scratch::new("cut");
-    let whole = wav(1, 22_050, &sine(22_050, 1, 0.5));
-    let message = error(sound(&scratch, "sounds/x", "cut.wav", &whole[..whole.len() / 2]));
-    assert!(message.contains("truncated"), "{message}");
-    // Cut inside the header too.
-    error(sound(&scratch, "sounds/x", "head.wav", &whole[..30]));
-    let png = gradient(64, 64, true).png();
-    let message = error(texture(&scratch, "textures/x", "cut.png", &png[..png.len() / 2]));
-    assert!(message.contains("truncated") || message.contains("invalid"), "{message}");
+fn a_png_cut_short_is_refused() {
+    // Cut anywhere before the closing `IEND` chunk (12 bytes): the pixels are incomplete or the stream is unfinished.
+    let seeds: Vec<Vec<u8>> = png_seeds().iter().map(|png| png[..png.len() - 12].to_vec()).collect();
+    let scratch = Scratch::new("png-cut");
+    check(500, cuts(&seeds), |(seed, len)| {
+        let result = texture(&scratch, "textures/x", "cut.png", &seeds[seed][..len]);
+        prop_assert!(result.is_err(), "a prefix of {len} of {} bytes was accepted", seeds[seed].len());
+        Ok(())
+    });
+}
+
+#[test]
+fn a_damaged_png_is_refused_or_converted_to_a_texture_the_runtime_reads() {
+    let seeds = png_seeds();
+    let scratch = Scratch::new("png-damaged");
+    check(400, (select(TEXTURE_LOGICALS.to_vec()), damages(&seeds)), |(logical, case)| {
+        refused_or_loadable(&scratch, logical, "damaged.png", &damaged(&seeds, &case)).map(drop)
+    });
+}
+
+#[test]
+fn a_damaged_ktx2_is_refused_or_kept_as_it_is() {
+    let seeds = ktx2_seeds();
+    let scratch = Scratch::new("ktx2-damaged");
+    check(1_000, (select(TEXTURE_LOGICALS.to_vec()), damages(&seeds)), |(logical, case)| {
+        let bytes = damaged(&seeds, &case);
+        if let Some(kept) = refused_or_loadable(&scratch, logical, "damaged.ktx2", &bytes)? {
+            prop_assert!(kept == bytes, "an accepted KTX2 is copied unchanged");
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn a_wav_cut_short_is_refused() {
+    let seeds = wav_seeds();
+    let scratch = Scratch::new("wav-cut");
+    check(500, cuts(&seeds), |(seed, len)| {
+        let result = sound(&scratch, "sounds/x", "cut.wav", &seeds[seed][..len]);
+        prop_assert!(result.is_err(), "a prefix of {len} of {} bytes was accepted", seeds[seed].len());
+        Ok(())
+    });
+}
+
+#[test]
+fn a_damaged_opus_is_refused_or_kept_as_it_is() {
+    let scratch = Scratch::new("opus-damaged");
+    let seed = sound(&scratch, "sounds/x", "seed.wav", &wav(1, 48_000, &sine(48_000, 1, 0.1))).expect("a valid seed");
+    let seeds = vec![seed];
+    check(1_000, damages(&seeds), |case| {
+        let bytes = damaged(&seeds, &case);
+        let (result, peak) = peak_bytes(|| sound(&scratch, "sounds/x", "damaged.opus", &bytes));
+        within_ceiling(peak)?;
+        if let Ok(kept) = result {
+            prop_assert!(kept == bytes, "an accepted Opus file is copied unchanged");
+            decoded(&kept);
+        }
+        Ok(())
+    });
 }
 
 #[test]

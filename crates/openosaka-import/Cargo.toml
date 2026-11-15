@@ -35,6 +35,8 @@ openosaka-scene.workspace = true
 ktx2.workspace = true
 # `tests/it/mod_inputs.rs` and `mod_models.rs`: the PNG inputs of the mod tests are encoded here.
 png.workspace = true
+# `tests/it/hostile.rs`: generates the hostile inputs of the mod readers.
+proptest.workspace = true
 
 [lints]
 workspace = true

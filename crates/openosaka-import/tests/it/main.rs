@@ -13,6 +13,8 @@ mod content_model;
 mod content_sound;
 mod content_texture;
 mod game;
+#[cfg(feature = "mods")]
+mod hostile;
 mod legacy_save;
 mod manifest;
 #[cfg(feature = "mods")]

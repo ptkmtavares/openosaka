@@ -1,9 +1,11 @@
 //! What the converter refuses: unsupported interpolation, sparse accessors, empty or zero-length clips, malformed
 //! channels and files, and work that grows past its bounds.
 use super::{Curves, Doc, chan, convert, convert_with, doc, euler_quat, rot, trans};
+use crate::hostile::{check, cuts, damaged, damages, edge32, edit_cases, edited, peak_bytes, within_ceiling};
 use crate::modpack::error;
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_import::modpack::convert_animation;
+use proptest::prelude::*;
 use serde_json::{Value, json};
 
 #[test]
@@ -101,84 +103,102 @@ fn unsupported_and_malformed_channels_are_rejected_with_a_message() {
     assert!(run(&short).contains("key times"), "{}", run(&short));
 }
 
-#[test]
-fn malformed_input_is_refused_without_panicking() {
-    let valid = doc(&[
-        trans("n", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]]),
-        rot("n", &[0.0, 1.0, 2.0], &[[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0]]),
-    ]);
-    let bytes = valid.glb();
-    assert!(convert_animation("clip", &bytes, &|_| None).is_ok());
-    // Every truncation, and a header whose declared length is wrong.
-    for len in 0..bytes.len() {
-        assert!(convert_animation("clip", &bytes[..len], &|_| None).is_err(), "prefix {len}");
-    }
-    let mut longer = bytes.clone();
-    longer.push(0);
-    assert!(convert_animation("clip", &longer, &|_| None).is_err());
-    let mut wrong_magic = bytes.clone();
-    wrong_magic[0] = b'X';
-    assert!(convert_animation("clip", &wrong_magic, &|_| None).is_err());
-    assert!(convert_animation("", &bytes, &|_| None).is_err());
-    // A BIN chunk length or JSON chunk length pointing past the file.
-    for (offset, value) in [(12usize, u32::MAX), (12, 3), (bytes.len() - valid.bin.len() - 8, u32::MAX)] {
-        let mut broken = bytes.clone();
-        broken[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-        assert!(convert_animation("clip", &broken, &|_| None).is_err(), "chunk length {value} at {offset}");
-    }
-
-    // Pathological accessors: each is an error or a clean conversion, never a panic.
-    let edits: &[(&str, Value)] = &[
-        ("/accessors/0/count", json!(0)),
-        ("/accessors/0/count", json!(1u64 << 40)),
-        ("/accessors/0/count", json!(-1)),
-        ("/accessors/0/count", json!("2")),
-        ("/accessors/0/byteOffset", json!(u64::MAX)),
-        ("/accessors/0/byteOffset", json!(1)),
-        ("/accessors/0/bufferView", json!(99)),
-        ("/accessors/0/bufferView", json!(-1)),
-        ("/accessors/0/componentType", json!(5123)),
-        ("/accessors/0/type", json!("VEC3")),
-        ("/accessors/1/type", json!("VEC4")),
-        ("/bufferViews/0/byteLength", json!(u64::MAX)),
-        ("/bufferViews/0/byteLength", json!(0)),
-        ("/bufferViews/0/byteOffset", json!(u64::MAX)),
-        ("/bufferViews/0/byteStride", json!(0)),
-        ("/bufferViews/0/byteStride", json!(3)),
-        ("/bufferViews/0/byteStride", json!(u64::MAX)),
-        ("/bufferViews/0/buffer", json!(1)),
-        ("/animations/0/samplers/0/input", json!(99)),
-        ("/animations/0/samplers/0/output", json!(0)),
-        ("/animations/0/channels/0/sampler", json!(99)),
-        ("/animations/0/channels/0/target/node", json!(u64::MAX)),
-        ("/animations/0/channels/0/target/path", json!(3)),
-        ("/nodes/0/name", json!("")),
-        ("/nodes", json!(5)),
-        ("/accessors", json!({})),
-        ("/bufferViews", json!(null)),
-        ("/animations", json!([null])),
+/// The valid animations the hostile ones are made from: two channels of one node, and scale and rotation channels on two.
+fn seeds() -> Vec<Doc> {
+    let seeds = vec![
+        doc(&[
+            trans("n", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]]),
+            rot("n", &[0.0, 1.0, 2.0], &[[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0]]),
+        ]),
+        doc(&[
+            trans("a", &[0.0, 0.5, 1.0, 1.5], &[[0.0; 3], [1.0; 3], [2.0; 3], [3.0; 3]]),
+            chan("a", "scale", &[0.0, 1.0], &[1.0, 1.0, 1.0, 2.0, 2.0, 2.0]),
+            rot("b", &[0.0, 1.0], &[[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.0]]),
+        ]),
     ];
-    for (pointer, value) in edits {
-        let mut d = Doc { json: valid.json.clone(), bin: valid.bin.clone() };
-        let (parent, key) = pointer.rsplit_once('/').expect("pointer");
-        let parent = d.json.pointer_mut(parent).unwrap_or_else(|| panic!("pointer {pointer}"));
-        match parent {
-            Value::Object(map) => {
-                map.insert(key.to_owned(), value.clone());
-            }
-            _ => panic!("pointer {pointer}: parent is not an object"),
-        }
-        if let Ok(out) = convert_animation("clip", &d.glb(), &|_| None) {
-            let clip = decode_glb_anim("clip", &out).expect("a conversion the runtime cannot read");
-            assert!(
-                clip.tracks
-                    .iter()
-                    .flat_map(|t| &t.segments)
-                    .all(|s| s.duration.is_finite() && s.delta.is_finite() && s.base.is_finite())
-            );
-        }
+    for (index, seed) in seeds.iter().enumerate() {
+        convert_animation("clip", &seed.glb(), &|_| None).unwrap_or_else(|e| panic!("seed {index} is valid: {e}"));
     }
-    // A strided accessor is read through its stride.
+    seeds
+}
+
+/// Converts `bytes`: refused, or a clip the runtime reads whose every segment is finite, within the allocation ceiling.
+fn refused_or_finite(bytes: &[u8]) -> Result<(), TestCaseError> {
+    let (result, peak) = peak_bytes(|| convert_animation("clip", bytes, &|_| None));
+    within_ceiling(peak)?;
+    if let Ok(converted) = result {
+        let clip = decode_glb_anim("clip", &converted).expect("a conversion the runtime cannot read");
+        let finite = clip
+            .tracks
+            .iter()
+            .flat_map(|t| &t.segments)
+            .all(|s| s.duration.is_finite() && s.delta.is_finite() && s.base.is_finite());
+        prop_assert!(finite, "a converted clip has a segment that is not finite");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cut_or_extended_animation_is_refused() {
+    let seeds: Vec<Vec<u8>> = seeds().iter().map(Doc::glb).collect();
+    check(1_000, cuts(&seeds), |(seed, len)| {
+        prop_assert!(convert_animation("clip", &seeds[seed][..len], &|_| None).is_err(), "prefix {len}");
+        Ok(())
+    });
+    check(256, (0..seeds.len(), prop::collection::vec(any::<u8>(), 1..16)), |(seed, extra)| {
+        let extended = [seeds[seed].as_slice(), &extra].concat();
+        prop_assert!(convert_animation("clip", &extended, &|_| None).is_err(), "{} extra bytes", extra.len());
+        Ok(())
+    });
+}
+
+#[test]
+fn a_container_header_that_lies_is_refused() {
+    // The magic, the file length and the length of each chunk: any other value is a broken file.
+    let seeds: Vec<Vec<u8>> = seeds().iter().map(Doc::glb).collect();
+    let fields: Vec<Vec<usize>> = seeds
+        .iter()
+        .map(|bytes| {
+            let json_len = u32::from_le_bytes(bytes[12..16].try_into().expect("four bytes")) as usize;
+            vec![0, 8, 12, 12 + 8 + json_len]
+        })
+        .collect();
+    let lie = (0..seeds.len(), 0..4usize, edge32());
+    check(1_000, lie, |(seed, field, value)| {
+        let at = fields[seed][field];
+        let mut broken = seeds[seed].clone();
+        let truth = u32::from_le_bytes(broken[at..at + 4].try_into().expect("four bytes"));
+        prop_assume!(value != truth);
+        broken[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        prop_assert!(convert_animation("clip", &broken, &|_| None).is_err(), "{value} at {at} instead of {truth}");
+        Ok(())
+    });
+}
+
+#[test]
+fn a_damaged_animation_file_is_refused_or_converted_to_finite_clips() {
+    let seeds: Vec<Vec<u8>> = seeds().iter().map(Doc::glb).collect();
+    check(2_000, damages(&seeds), |case| refused_or_finite(&damaged(&seeds, &case)));
+}
+
+#[test]
+fn an_animation_with_edited_gltf_values_is_refused_or_converted_to_finite_clips() {
+    let docs = seeds();
+    let jsons: Vec<Value> = docs.iter().map(|d| d.json.clone()).collect();
+    check(4_000, edit_cases(&jsons), |case| {
+        let edited = Doc { json: edited(&jsons, &case), bin: docs[case.0].bin.clone() };
+        refused_or_finite(&edited.glb())
+    });
+}
+
+#[test]
+fn an_empty_clip_name_is_refused() {
+    let valid = doc(&[trans("n", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]])]);
+    assert!(convert_animation("", &valid.glb(), &|_| None).is_err());
+}
+
+#[test]
+fn a_strided_accessor_is_read_through_its_stride() {
     let mut strided = doc(&[trans("n", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]])]);
     let mut padded = Vec::new();
     for v in [0.0f32, 0.0, 0.0, 9.0, 1.0, 1.0, 1.0, 9.0] {

@@ -85,6 +85,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
             "ogg",
             "opus",
             "png",
+            "proptest",
             "rubato",
             "serde",
             "serde_json",

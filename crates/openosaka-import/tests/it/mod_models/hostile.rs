@@ -1,9 +1,14 @@
 //! Hostile input: malformed, truncated, oversized or over-budget model files are refused with a message and never panic.
-use super::{Gl, Prim, convert_glb, convert_json, error, prop, write_files};
+use super::{
+    Gl, Prim, blender_skirt, convert_glb, convert_json, convert_model, decoded, error, pack, png, prop, skinned_quad,
+    skirt_json, write_files,
+};
+use crate::hostile::{check, cuts, damaged, damages, edit_cases, edited, peak_bytes, within_ceiling};
 use crate::modpack::Scratch;
-use openosaka_import::modpack::convert_model;
+use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::path::Path;
 
 #[test]
 fn malformed_gltf_is_refused_with_a_message() {
@@ -82,31 +87,65 @@ fn malformed_gltf_is_refused_with_a_message() {
     }
 }
 
+/// Valid models to damage: a plain prop, one with an embedded texture, and a Blender skirt whose `openosaka` extras (cloth
+/// and physics) are a String of JSON.
+fn seeds() -> Vec<Gl> {
+    let mut textured = prop();
+    let view = textured.bin.view(&png(8, 8, [10, 200, 30, 255]));
+    textured.images.push(json!({ "mimeType": "image/png", "bufferView": view }));
+    textured.textures.push(json!({ "source": 0 }));
+    textured.materials[0]["pbrMetallicRoughness"]["baseColorTexture"] = json!({ "index": 0 });
+    let physics = json!({ "class": "skirt", "clearance": 0.08, "friction": 0.25 });
+    let skirt = blender_skirt(skinned_quad(), skirt_json(json!([[1], [2], [3], [0]]), physics));
+    let seeds = vec![prop(), textured, skirt];
+    for (index, seed) in seeds.iter().enumerate() {
+        convert_glb(seed).unwrap_or_else(|e| panic!("seed {index} is a valid model: {e}"));
+    }
+    seeds
+}
+
+/// Converts `bytes` as `prop.glb`: refused, or a GLB the runtime's own loader accepts, within the allocation ceiling.
+fn refused_or_valid(dir: &Path, bytes: &[u8]) -> Result<(), TestCaseError> {
+    write_files(dir, &[("prop.glb", bytes)]);
+    let (result, peak) = peak_bytes(|| convert_model("PROP", &dir.join("prop.glb"), &HashSet::new()));
+    within_ceiling(peak)?;
+    if let Ok(converted) = result {
+        decoded(&converted);
+    }
+    Ok(())
+}
+
 #[test]
-fn truncated_and_corrupted_glb_files_never_panic() {
-    let bytes = prop().glb();
-    let scratch = Scratch::new("model-truncated");
+fn a_model_cut_short_is_refused() {
+    let seeds: Vec<Vec<u8>> = seeds().iter().map(Gl::glb).collect();
+    let scratch = Scratch::new("model-cut");
     let dir = scratch.root.join("in");
-    for end in (0..bytes.len()).step_by(7) {
-        write_files(&dir, &[("prop.glb", &bytes[..end])]);
-        assert!(convert_model("PROP", &dir.join("prop.glb"), &HashSet::new()).is_err(), "prefix of {end} bytes");
-    }
-    // Byte-by-byte damage to the JSON chunk: refused or converted, never a panic (a panic aborts the test binary).
-    let mut damaged = bytes.clone();
-    for at in 12..bytes.len().min(700) {
-        let saved = damaged[at];
-        damaged[at] = damaged[at].wrapping_add(1);
-        write_files(&dir, &[("prop.glb", &damaged)]);
-        let _ = convert_model("PROP", &dir.join("prop.glb"), &HashSet::new());
-        damaged[at] = saved;
-    }
-    // A GLB that lies about its chunk lengths.
-    for patch in [(12usize, u32::MAX), (16, 0), (8, 0), (8, u32::MAX)] {
-        let mut lying = bytes.clone();
-        lying[patch.0..patch.0 + 4].copy_from_slice(&patch.1.to_le_bytes());
-        write_files(&dir, &[("prop.glb", &lying)]);
-        let _ = convert_model("PROP", &dir.join("prop.glb"), &HashSet::new());
-    }
+    check(512, cuts(&seeds), |(seed, len)| {
+        write_files(&dir, &[("prop.glb", &seeds[seed][..len])]);
+        let result = convert_model("PROP", &dir.join("prop.glb"), &HashSet::new());
+        prop_assert!(result.is_err(), "a prefix of {len} of {} bytes was accepted", seeds[seed].len());
+        Ok(())
+    });
+}
+
+#[test]
+fn a_damaged_model_file_is_refused_or_converted_to_a_valid_glb() {
+    let seeds: Vec<Vec<u8>> = seeds().iter().map(Gl::glb).collect();
+    let scratch = Scratch::new("model-damaged");
+    let dir = scratch.root.join("in");
+    check(1_500, damages(&seeds), |case| refused_or_valid(&dir, &damaged(&seeds, &case)));
+}
+
+#[test]
+fn a_model_with_edited_gltf_values_is_refused_or_converted_to_a_valid_glb() {
+    let models = seeds();
+    let docs: Vec<Value> = models.iter().map(|gl| gl.json(None)).collect();
+    let scratch = Scratch::new("model-edited");
+    let dir = scratch.root.join("in");
+    check(3_000, edit_cases(&docs), |case| {
+        let index = case.0;
+        refused_or_valid(&dir, &pack(&edited(&docs, &case), &models[index].bin.data))
+    });
 }
 
 #[test]
