@@ -536,6 +536,9 @@ pub(crate) struct BenchArgs {
     /// Also time the rendering of a frame
     #[arg(long)]
     pub frame: bool,
+    /// Do not count allocations (they are counted per update, and per frame with --frame, unless this is given)
+    #[arg(long)]
+    pub no_allocations: bool,
     /// Print JSON
     #[arg(long)]
     pub json: bool,

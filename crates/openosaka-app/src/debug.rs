@@ -10,9 +10,11 @@
 //!   that feeds a recording back into a world.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` is the world the first two
 //!   (and nothing else) start and drive: `world_start`, the options, the scenario, steps and frames.
+//! - `allocation`: the binary's counting global allocator, which `bench` reads to report allocations per update and frame.
 //! - `audit`: `debug audit transitions|dress`, the two audits of `openosaka-runtime` as commands.
 //! - `reference` (needs `window`): `debug reference`, the original source fixtures replayed through the GPU renderer.
 //! - [`DEBUG_GUIDE`]: what bare `openosaka debug` prints.
+mod allocation;
 pub(crate) mod audit;
 pub(crate) mod bench;
 mod bundle;
@@ -40,7 +42,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
   a visual glitch at an update: openosaka debug capture --seed N --at U1,U2 --variant NAME:KEY=VALUE --out DIR
   physics numbers over time: openosaka debug trace --seed N --updates U --with physics --out FILE
   before and after a change: run `debug capture` or `debug trace` on both builds, then openosaka debug compare A B
-  performance: openosaka debug bench --updates 30000 --json
+  performance (time and allocations per update): openosaka debug bench --updates 30000 --json
   transition or dress regressions: openosaka debug audit transitions --out DIR; openosaka debug audit dress --out DIR
   interactive probing: openosaka debug mcp; a fixed sequence of calls: openosaka debug run SCENARIO
   environment problems: openosaka doctor --json

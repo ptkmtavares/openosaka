@@ -103,7 +103,7 @@ a feature leaves its dependencies out (`cargo check -p <crate> --no-default-feat
 | `openosaka-app` | `import` | `openosaka-import`, the `import` subcommand | no `import` |
 | `openosaka-app` | `mods` (needs `import`) | `openosaka-import/mods`, the `mod` subcommand | no `mod` |
 | `openosaka-app` | `wallpaper` | the `mode=wallpaper` plugin launcher | `mode=wallpaper` runs as an ordinary window |
-| `openosaka-app` | `debug` | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, the `debug` subcommands (`debug mcp` in `src/mcp/`; `debug reference` in `src/debug/reference.rs` also needs `window`) | no `debug` subcommands; `frame_capture` and `debug reference` also need `window` and return an error naming the feature without it |
+| `openosaka-app` | `debug` | `rmcp`, `tokio` (one current-thread runtime), `schemars`, `serde`, `serde_json`, `png`, the `debug` subcommands (`debug mcp` in `src/mcp/`; `debug reference` in `src/debug/reference.rs` also needs `window`), and the counting global allocator (`src/debug/allocation.rs`: one relaxed load per allocation until a `debug bench` run enables it) | no `debug` subcommands and the system allocator; `frame_capture` and `debug reference` also need `window` and return an error naming the feature without it |
 | `openosaka-wallpaper` | `audio` | forwards `openosaka-runtime/audio` | as `openosaka-runtime` |
 
 A request for a module that the build left out prints

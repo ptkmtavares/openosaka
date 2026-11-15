@@ -289,6 +289,47 @@ fn debug_run_plays_a_scenario_and_saves_a_frame() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "debug")]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult {
+    let content = openosaka_testkit::content();
+    let content = content.to_string_lossy();
+    let scratch = Scratch::new("debug-bench")?;
+    let bench = |extra: &[&str]| -> Result<Value, Box<dyn Error>> {
+        let mut args =
+            vec!["--content", &content, "debug", "bench", "--updates", "40", "--warmup", "20", "--repeat", "1"];
+        args.push("--json");
+        args.extend_from_slice(extra);
+        let output = scratch.run(&args)?;
+        assert!(output.status.success(), "{}", stderr(&output));
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+
+    let counted = bench(&["--frame"])?;
+    for (key, timed) in [("step_allocs", 40), ("frame_allocs", 40)] {
+        let allocs = &counted[key];
+        assert_eq!(allocs["timed"], timed, "{key}: {counted}");
+        for figure in ["count", "bytes"] {
+            let order: Vec<f64> =
+                ["min", "median", "p99", "max"].iter().filter_map(|stat| allocs[figure][stat].as_f64()).collect();
+            assert!(order.len() == 4 && order.windows(2).all(|pair| pair[0] <= pair[1]), "{key}.{figure}: {allocs}");
+        }
+    }
+    // Building a frame asks the allocator for memory: the counter is live while the bench runs.
+    assert!(counted["frame_allocs"]["count"]["max"].as_u64().is_some_and(|max| max > 0), "{counted}");
+    assert!(counted["frame_allocs"]["bytes"]["max"].as_u64().is_some_and(|max| max > 0), "{counted}");
+
+    let without_frames = bench(&[])?;
+    assert_eq!(without_frames["step_allocs"]["timed"], 40);
+    assert!(without_frames["frame_allocs"].is_null() && without_frames["frame_us"].is_null(), "{without_frames}");
+
+    let uncounted = bench(&["--frame", "--no-allocations"])?;
+    assert!(uncounted["step_allocs"].is_null() && uncounted["frame_allocs"].is_null(), "{uncounted}");
+    assert_eq!(uncounted["step_us"]["count"], 40, "the timings are still taken: {uncounted}");
+    Ok(())
+}
+
 /// A folder with `frame.png` (4x4, one flat colour with `changed` set to another) and a `trace.jsonl` of two lines.
 #[cfg(feature = "debug")]
 fn capture_folder(path: &Path, changed: Option<(u32, u32)>, second_line: &str) -> TestResult {
