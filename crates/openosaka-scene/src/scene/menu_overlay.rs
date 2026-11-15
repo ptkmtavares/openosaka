@@ -16,8 +16,11 @@
 //! * LIKELY draw order: ascending node Y, FIFO within equal Y (background, buttons, numbers, stars, dialogs).
 //! * LIKELY: while a dialog is up the button that opened it keeps its `over` node (the button update `004289b0` only
 //!   runs in the no-dialog branch of `0042a950`, and the click that opened the dialog was inside its rectangle).
+use super::frame_vec::FramePool;
 use super::tv_overlay::push_mesh_draws;
 use super::*;
+use openosaka_core::text::StackText;
+use std::fmt::Write as _;
 
 /// Models the menu needs.
 pub const MENU_MODELS: &[&str] = &["CONFIGMENU"];
@@ -185,10 +188,9 @@ fn dialog_spec(dialog: MenuDialog) -> &'static DialogSpec {
     DIALOGS.iter().find(|spec| spec.dialog == dialog).expect("every MenuDialog has a spec")
 }
 
-/// Glyphs of the longest money text: nine digits (`BALANCE_MAX`) and two commas.
-const MONEY_GLYPHS: usize = 11;
-/// Capacity hint for the items of one menu scene (background, buttons, glyphs, stars, dialog).
-const ITEMS_HINT: usize = 40;
+/// Bytes of the longest `%.2f` text of a finite float: the sign, the 39 integer digits of `f32::MAX`, the point and
+/// two decimals, with room to spare.
+const PERCENT_TEXT_BYTES: usize = 48;
 /// Elements of a row-vector matrix before its translation row: the three basis rows.
 const BASIS_ELEMENTS: usize = 12;
 /// Scale of the keyboard-focus preview star relative to the authored star.
@@ -215,6 +217,9 @@ enum Glyph {
     Comma,
 }
 
+/// The glyph nodes of the digits, by digit.
+const DIGIT_NODES: [&str; 10] = ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9"];
+
 impl Glyph {
     fn advance(self) -> f32 {
         match self {
@@ -222,19 +227,32 @@ impl Glyph {
             Self::Point | Self::Comma => PUNCTUATION_ADVANCE,
         }
     }
+
+    /// The `CONFIGMENU` group node that draws the glyph.
+    fn node_name(self) -> Result<&'static str, SceneError> {
+        match self {
+            Self::Digit(digit) => DIGIT_NODES
+                .get(usize::from(digit))
+                .copied()
+                .ok_or_else(|| contract(format!("menu digit {digit} has no glyph node"))),
+            Self::Point => Ok("nConma"),
+            Self::Comma => Ok("nKanma"),
+        }
+    }
 }
 
-/// `0042b580` digit order: least significant digit first, a comma after every third digit while digits remain.
-fn money_glyphs(balance: u32) -> Vec<Glyph> {
+/// `0042b580` digit order: least significant digit first, a comma after every third digit while digits remain. Written
+/// into `glyphs`, emptied first.
+fn money_glyphs_into(balance: u32, glyphs: &mut Vec<Glyph>) {
+    glyphs.clear();
     let mut rest = balance.min(BALANCE_MAX);
-    let mut glyphs = Vec::with_capacity(MONEY_GLYPHS);
     let mut count = 0;
     loop {
         glyphs.push(Glyph::Digit((rest % 10) as u8));
         rest /= 10;
         count += 1;
         if rest == 0 {
-            return glyphs;
+            return;
         }
         if count % 3 == 0 {
             glyphs.push(Glyph::Comma);
@@ -242,33 +260,32 @@ fn money_glyphs(balance: u32) -> Vec<Glyph> {
     }
 }
 
-/// `%.2f` of the float (C promotes it to double), least significant character first.
-fn percent_glyphs(progress: f32) -> Result<Vec<Glyph>, SceneError> {
+/// `%.2f` of the float (C promotes it to double), least significant character first. Written into `glyphs`, emptied
+/// first.
+fn percent_glyphs_into(progress: f32, glyphs: &mut Vec<Glyph>) -> Result<(), SceneError> {
     if !progress.is_finite() {
         return Err(contract(format!("menu progress {progress} is not finite")));
     }
-    Ok(format!("{:.2}", f64::from(progress))
-        .bytes()
-        .rev()
-        .filter_map(|byte| match byte {
-            b'0'..=b'9' => Some(Glyph::Digit(byte - b'0')),
-            b'.' => Some(Glyph::Point),
-            _ => None,
-        })
-        .collect())
+    let mut text = StackText::<PERCENT_TEXT_BYTES>::new();
+    write!(text, "{:.2}", f64::from(progress))
+        .map_err(|_| contract(format!("menu progress {progress} does not fit its text")))?;
+    glyphs.clear();
+    glyphs.extend(text.as_str().bytes().rev().filter_map(|byte| match byte {
+        b'0'..=b'9' => Some(Glyph::Digit(byte - b'0')),
+        b'.' => Some(Glyph::Point),
+        _ => None,
+    }));
+    Ok(())
 }
 
 /// `0042b460`: glyph centres right to left from the string's right edge `right`.
-fn layout_glyphs(glyphs: &[Glyph], right: f32) -> Vec<(Glyph, f32)> {
+fn layout_glyphs(glyphs: &[Glyph], right: f32) -> impl Iterator<Item = (Glyph, f32)> + '_ {
     let mut edge = right;
-    glyphs
-        .iter()
-        .map(|&glyph| {
-            let centre = edge - glyph.advance() * 0.5;
-            edge = centre - glyph.advance() * 0.5;
-            (glyph, centre)
-        })
-        .collect()
+    glyphs.iter().map(move |&glyph| {
+        let centre = edge - glyph.advance() * 0.5;
+        edge = centre - glyph.advance() * 0.5;
+        (glyph, centre)
+    })
 }
 
 /// The original's scale (`0042a8b0`: `w * 0.15625`, with the `0.01` pointer factor): `w / 640`.
@@ -343,12 +360,30 @@ fn selected(view: &MenuView, setting: MenuSetting) -> bool {
     }
 }
 
-/// One drawn group node: its world matrix, mesh and name.
+/// One drawn group node: its world matrix, mesh and name, and its place in the order the nodes were listed.
 struct Item<'source> {
     world: Mat4,
     mesh: usize,
     name: &'source str,
     alpha: f32,
+    sequence: usize,
+}
+
+/// What a build reads and refills: the items and glyphs of the scene being built, emptied at its start and never freed,
+/// so that a build allocates nothing once they have grown.
+#[derive(Default)]
+struct MenuWorkspace<'source> {
+    items: Vec<Item<'source>>,
+    glyphs: Vec<Glyph>,
+}
+
+/// The vectors of the scenes the menu handed out, taken back once no frame holds them.
+#[derive(Default)]
+struct MenuPools<'source> {
+    draws: FramePool<PreparedDraw<'source, 'source>>,
+    palette_rows: FramePool<[[f32; 4]; 3]>,
+    lights: FramePool<PreparedLight<'source>>,
+    cloths: FramePool<PreparedCloth>,
 }
 
 /// Builds the prepared draws of the menu panel; retains the last scene so an unchanged view reuses it.
@@ -358,6 +393,8 @@ pub struct MenuScene<'source> {
     producer_id: u64,
     revision: u64,
     last: Option<(MenuView, PreparedScene<'source, 'source>)>,
+    work: MenuWorkspace<'source>,
+    pools: MenuPools<'source>,
 }
 
 impl<'source> MenuScene<'source> {
@@ -371,7 +408,15 @@ impl<'source> MenuScene<'source> {
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
-        Ok(Self { assets, asset, producer_id, revision: 1, last: None })
+        Ok(Self {
+            assets,
+            asset,
+            producer_id,
+            revision: 1,
+            last: None,
+            work: MenuWorkspace::default(),
+            pools: MenuPools::default(),
+        })
     }
 
     fn model(&self) -> &'source ModelAsset {
@@ -427,19 +472,16 @@ impl<'source> MenuScene<'source> {
             mesh,
             name: model.nodes[node].name.as_str(),
             alpha: 1.0,
+            sequence: items.len(),
         });
         Ok(())
     }
 
     fn glyph_items(&self, glyphs: &[Glyph], right: [f32; 2], items: &mut Vec<Item<'source>>) -> Result<(), SceneError> {
         for (glyph, centre) in layout_glyphs(glyphs, right[0]) {
-            let name = match glyph {
-                Glyph::Digit(digit) => format!("n{digit}"),
-                Glyph::Point => "nConma".into(),
-                Glyph::Comma => "nKanma".into(),
-            };
-            let node = self.node(&name)?;
-            self.item(&name, &[(node, [centre, right[1]])], items)?;
+            let name = glyph.node_name()?;
+            let node = self.node(name)?;
+            self.item(name, &[(node, [centre, right[1]])], items)?;
         }
         Ok(())
     }
@@ -448,6 +490,8 @@ impl<'source> MenuScene<'source> {
     /// across prepares of the same `MenuScene`. An unchanged `view` returns the previous scene, revision included.
     pub fn prepare(&mut self, view: &MenuView) -> Result<&PreparedScene<'source, 'source>, SceneError> {
         if self.last.as_ref().map(|(last, _)| last) != Some(view) {
+            // The scene being replaced goes first, so that the vectors it held are free for the build.
+            self.last = None;
             let scene = self.build(view)?;
             self.last = Some((view.clone(), scene));
         }
@@ -456,28 +500,43 @@ impl<'source> MenuScene<'source> {
         Ok(scene)
     }
 
+    /// [`build_in`](Self::build_in) in the menu's own workspace, which goes back whatever the outcome.
     fn build(&mut self, view: &MenuView) -> Result<PreparedScene<'source, 'source>, SceneError> {
+        let mut work = std::mem::take(&mut self.work);
+        let scene = self.build_in(view, &mut work);
+        self.work = work;
+        scene
+    }
+
+    fn build_in(
+        &mut self,
+        view: &MenuView,
+        work: &mut MenuWorkspace<'source>,
+    ) -> Result<PreparedScene<'source, 'source>, SceneError> {
         let (width, height) = view.viewport;
         if width == 0 || height == 0 {
             return Err(contract(format!("menu viewport {width}x{height} is empty")));
         }
         let scale = view.scale;
         let (hover, dialog) = (view.hover, view.dialog);
-        let mut items = Vec::with_capacity(ITEMS_HINT);
+        work.items.clear();
+        let items = &mut work.items;
 
-        self.item("background", &[], &mut items)?;
+        self.item("background", &[], items)?;
         for button in &BUTTONS {
             let over = match dialog {
                 Some(dialog) => dialog_spec(dialog).opener == button.target,
                 None => hover == Some(button.target),
             };
-            self.item(if over { button.over } else { button.normal }, &[], &mut items)?;
+            self.item(if over { button.over } else { button.normal }, &[], items)?;
         }
-        self.glyph_items(&money_glyphs(view.balance), MONEY_RIGHT, &mut items)?;
-        self.glyph_items(&percent_glyphs(view.progress)?, PERCENT_RIGHT, &mut items)?;
+        money_glyphs_into(view.balance, &mut work.glyphs);
+        self.glyph_items(&work.glyphs, MONEY_RIGHT, items)?;
+        percent_glyphs_into(view.progress, &mut work.glyphs)?;
+        self.glyph_items(&work.glyphs, PERCENT_RIGHT, items)?;
         for (name, at) in [("nYen", YEN_AT), ("nPercent", PERCENT_SIGN_AT)] {
             let node = self.node(name)?;
-            self.item(name, &[(node, at)], &mut items)?;
+            self.item(name, &[(node, at)], items)?;
         }
         // Keyboard-only feedback: reuse the authored star under the unchanged selected star. Pointer hover
         // remains exactly the original selector semantics, and hit areas never depend on this preview.
@@ -485,7 +544,7 @@ impl<'source> MenuScene<'source> {
             && dialog.is_none()
             && let Some(star) = STARS.iter().find(|star| hover == Some(MenuTarget::Setting(star.setting)))
         {
-            self.item(star.node, &[], &mut items)?;
+            self.item(star.node, &[], items)?;
             #[expect(clippy::expect_used, reason = "`item` pushed exactly one Item and returned Ok")]
             let glow = items.last_mut().expect("item pushed the glow");
             for component in &mut glow.world[..BASIS_ELEMENTS] {
@@ -494,18 +553,19 @@ impl<'source> MenuScene<'source> {
             glow.alpha = GLOW_ALPHA;
         }
         for star in STARS.iter().filter(|star| selected(view, star.setting)) {
-            self.item(star.node, &[], &mut items)?;
+            self.item(star.node, &[], items)?;
         }
         if let Some(dialog) = dialog {
             let spec = dialog_spec(dialog);
             let overrides = [(self.node(spec.frame)?, spec.centre)];
-            self.item(spec.frame, &overrides, &mut items)?;
+            self.item(spec.frame, &overrides, items)?;
             for (names, target) in [(spec.cancel, MenuTarget::DialogCancel), (spec.ok, MenuTarget::DialogConfirm)] {
-                self.item(names[usize::from(hover == Some(target))], &overrides, &mut items)?;
+                self.item(names[usize::from(hover == Some(target))], &overrides, items)?;
             }
         }
-        // ascending node Y, FIFO within equal Y
-        items.sort_by(|a, b| a.world[13].total_cmp(&b.world[13]));
+        // ascending node Y, FIFO within equal Y: the listing order is the tie-break, which is what a stable sort
+        // gives, without its buffer
+        items.sort_unstable_by(|a, b| a.world[13].total_cmp(&b.world[13]).then_with(|| a.sequence.cmp(&b.sequence)));
 
         // 1 model unit = `scale` pixels; model Y becomes depth so every draw stays nearer than the game scene.
         let view_matrix: Mat4 =
@@ -529,8 +589,9 @@ impl<'source> MenuScene<'source> {
             ORTHO_NEAR * p22,
             1.0,
         ];
-        let mut draws = Vec::with_capacity(items.len());
-        for item in items {
+        let mut draw_buffer = self.pools.draws.checkout();
+        let draws = draw_buffer.make_mut();
+        for item in items.iter() {
             let first = draws.len();
             push_mesh_draws(
                 self.assets,
@@ -543,7 +604,7 @@ impl<'source> MenuScene<'source> {
                 None,
                 &[],
                 false,
-                &mut draws,
+                draws,
             )?;
             if item.alpha != 1.0 {
                 for draw in &mut draws[first..] {
@@ -552,7 +613,7 @@ impl<'source> MenuScene<'source> {
             }
         }
         // Flat shading: zero light, ambient 1, light colour 1 leave `texture * material colour` (`vs_overlay_static`).
-        for draw in &mut draws {
+        for draw in draws.iter_mut() {
             draw.object_light_position = [0.0; 4];
             draw.ambient = [1.0; 4];
         }
@@ -563,9 +624,15 @@ impl<'source> MenuScene<'source> {
             world_position: [0.0; 4],
             view_position: [0.0; 4],
         };
+        let mut light_buffer = self.pools.lights.checkout();
+        light_buffer.make_mut().extend([light, light]);
         let pv = math::multiply(&view_matrix, &projection);
         let revision = self.revision;
         self.revision = revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
+        // The menu has no skins and no cloths: their vectors are empty ones, kept all the same so that they are not new
+        // ones every time.
+        let palette_rows = self.pools.palette_rows.checkout();
+        let cloths = self.pools.cloths.checkout();
         Ok(PreparedScene {
             phase: "menu",
             producer_id: self.producer_id,
@@ -573,14 +640,14 @@ impl<'source> MenuScene<'source> {
             camera: CameraMatrices { projection, view: view_matrix },
             projection_rows: shader_rows(&projection),
             pv_rows: shader_rows(&pv),
-            draws: draws.into(),
-            palette_rows: FrameVec::default(),
+            draws: self.pools.draws.finish(draw_buffer),
+            palette_rows: self.pools.palette_rows.finish(palette_rows),
             clear_rgba: [0.0; 4],
             clear_depth: 1.0,
             ambient: [1.0; 4],
-            lights: vec![light, light].into(),
+            lights: self.pools.lights.finish(light_buffer),
             cloth: None,
-            cloths: FrameVec::default(),
+            cloths: self.pools.cloths.finish(cloths),
             overlay: Some(OverlayCamera { pv_rows: shader_rows(&pv), projection_rows: shader_rows(&projection) }),
             ui: None,
         })
@@ -614,27 +681,69 @@ mod tests {
         }
     }
 
+    fn money(balance: u32) -> Vec<Glyph> {
+        let mut glyphs = Vec::new();
+        money_glyphs_into(balance, &mut glyphs);
+        glyphs
+    }
+
+    fn percent(progress: f32) -> Result<Vec<Glyph>, SceneError> {
+        let mut glyphs = Vec::new();
+        percent_glyphs_into(progress, &mut glyphs)?;
+        Ok(glyphs)
+    }
+
     /// Ink centres of `7,940 円` and `16.67 %` measured on `after-menu.png` (640x480), columns of the red ink runs.
     #[test]
     fn number_layout_matches_the_screenshot_ink() {
-        let money = [(349.0, 357.0), (362.0, 362.0), (367.0, 375.0), (378.0, 387.0), (391.0, 400.0)];
-        let percent = [(351.0, 354.0), (360.0, 369.0), (373.0, 374.0), (378.0, 387.0), (391.0, 399.0)];
+        let money_ink = [(349.0, 357.0), (362.0, 362.0), (367.0, 375.0), (378.0, 387.0), (391.0, 400.0)];
+        let percent_ink = [(351.0, 354.0), (360.0, 369.0), (373.0, 374.0), (378.0, 387.0), (391.0, 399.0)];
         let centres = |glyphs: Vec<Glyph>, right: f32| {
-            let mut laid = layout_glyphs(&glyphs, right);
+            let mut laid: Vec<_> = layout_glyphs(&glyphs, right).collect();
             laid.reverse();
             laid.into_iter().map(|(_, centre)| 320.0 + centre).collect::<Vec<_>>()
         };
         for (measured, laid) in [
-            (money, centres(money_glyphs(7940), MONEY_RIGHT[0])),
-            (percent, centres(percent_glyphs(16.67).unwrap(), PERCENT_RIGHT[0])),
+            (money_ink, centres(money(7940), MONEY_RIGHT[0])),
+            (percent_ink, centres(percent(16.67).unwrap(), PERCENT_RIGHT[0])),
         ] {
             assert_eq!(laid.len(), measured.len());
             for ((low, high), predicted) in measured.into_iter().zip(laid) {
                 assert!((predicted - (low + high) * 0.5).abs() <= 2.0, "{predicted} vs ink {low}..{high}");
             }
         }
-        assert_eq!(money_glyphs(0), [Glyph::Digit(0)]);
-        assert_eq!(money_glyphs(u32::MAX).len(), 11);
+        assert_eq!(money(0), [Glyph::Digit(0)]);
+        assert_eq!(money(u32::MAX).len(), 11);
+    }
+
+    /// The glyph text is the `%.2f` of the double, whatever its size: the buffer holds the largest float, and what is
+    /// not a number is refused.
+    #[test]
+    fn percent_glyphs_are_the_characters_of_the_formatted_double() {
+        for progress in [0.0, -0.004, 16.67, 100.0, f32::MAX, f32::MIN, f32::MIN_POSITIVE] {
+            let expected: Vec<_> = format!("{:.2}", f64::from(progress))
+                .bytes()
+                .rev()
+                .filter_map(|byte| match byte {
+                    b'0'..=b'9' => Some(Glyph::Digit(byte - b'0')),
+                    b'.' => Some(Glyph::Point),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(percent(progress).unwrap(), expected, "{progress}");
+        }
+        assert!(percent(f32::NAN).is_err());
+        assert!(percent(f32::INFINITY).is_err());
+    }
+
+    #[test]
+    fn glyph_nodes_are_the_names_the_format_gave() {
+        for digit in 0..10 {
+            assert_eq!(Glyph::Digit(digit).node_name().unwrap(), format!("n{digit}"));
+        }
+        assert!(Glyph::Digit(10).node_name().is_err());
+        assert_eq!(Glyph::Point.node_name().unwrap(), "nConma");
+        assert_eq!(Glyph::Comma.node_name().unwrap(), "nKanma");
     }
 
     #[test]
