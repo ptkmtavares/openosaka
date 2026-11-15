@@ -8,7 +8,10 @@
 //! dialogs opening), which is the work the window repeats while the pointer moves over the open menu.
 use std::hint::black_box;
 
-use openosaka_runtime::session::{Canvas, Command, Session, SessionError};
+use openosaka_runtime::{
+    Frame,
+    session::{Canvas, Command, Session, SessionError},
+};
 use openosaka_scene::scene::{
     MenuDialog, MenuScene, MenuTarget, MenuView, SceneAssets, menu_source_scale, menu_targets,
 };
@@ -110,8 +113,8 @@ impl<'a> Held<'a> {
 
     /// The frame of the session with the overlay up. The menu is prepared for its next view; the shop and the ending are
     /// part of the frame itself.
-    pub(super) fn frame(&mut self, session: &mut Session<'_>) -> Result<(), SessionError> {
-        black_box(session.frame()?);
+    pub(super) fn frame<'s>(&mut self, session: &mut Session<'s>) -> Result<Frame<'s>, SessionError> {
+        let frame = session.frame()?;
         if let Kind::Menu(menu) = &mut self.kind {
             let (dialog, target) = menu.cycle[menu.next % menu.cycle.len()];
             // Alternating the keyboard preview exercises the glow star of the focused row as well.
@@ -121,6 +124,6 @@ impl<'a> Held<'a> {
             let scene = menu.scene.prepare(&view).map_err(|error| SessionError::new(error.to_string()))?;
             black_box(scene);
         }
-        Ok(())
+        Ok(frame)
     }
 }

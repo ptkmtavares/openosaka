@@ -331,6 +331,14 @@ fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult 
     let uncounted = bench(&["--frame", "--no-allocations"])?;
     assert!(uncounted["step_allocs"].is_null() && uncounted["frame_allocs"].is_null(), "{uncounted}");
     assert_eq!(uncounted["step_us"]["count"], 40, "the timings are still taken: {uncounted}");
+
+    // `--blend` implies `--frame` and times the presenter's blend once per frame.
+    let blended = bench(&["--blend"])?;
+    for key in ["blend_us", "frame_us"] {
+        assert_eq!(blended[key]["count"], 40, "{key}: {blended}");
+    }
+    assert_eq!(blended["blend_allocs"]["timed"], 40, "{blended}");
+    assert!(counted["blend_us"].is_null() && counted["blend_allocs"].is_null(), "{counted}");
     Ok(())
 }
 

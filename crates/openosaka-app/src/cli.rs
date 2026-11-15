@@ -553,6 +553,10 @@ pub(crate) struct BenchArgs {
     /// The receiver `--overlay shop` offers, as `list_items` names it (default bodyBlade, an item with a skinned part)
     #[arg(long, value_name = "KEY", requires = "overlay")]
     pub offer: Option<String>,
+    /// Also time what the window's presenter does with each frame: plan the blend from the previous frame and write the
+    /// state half way between (implies --frame)
+    #[arg(long)]
+    pub blend: bool,
     /// Do not count allocations (they are counted per update, and per frame with --frame, unless this is given)
     #[arg(long)]
     pub no_allocations: bool,

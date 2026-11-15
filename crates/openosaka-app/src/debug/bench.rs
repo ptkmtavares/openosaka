@@ -8,7 +8,7 @@
 //! bytes requested, see [`allocation`]) of each timed update and frame as the same four figures and their mean (unless
 //! `--no-allocations`), the peak resident memory of the process (Linux; `null` elsewhere), the physics summary at the
 //! end and the build. `--overlay` keeps the shop, the ending or the menu open and times only the frames drawn with it up
-//! (see [`overlay`]).
+//! (see [`overlay`]); `--blend` also times what the window's presenter does with each frame (see [`blend`]).
 use std::{
     error::Error,
     fs,
@@ -32,6 +32,7 @@ use super::{
 };
 use crate::cli::{BenchArgs, Overlay};
 
+mod blend;
 mod overlay;
 
 /// The receiver `--overlay shop` offers unless `--offer` names one: an item whose model has a skinned part, which the
@@ -97,13 +98,39 @@ impl Counted {
     }
 }
 
+/// The timings and the allocations of one measured quantity.
+struct Meter {
+    timings: Samples,
+    /// `None` when the allocations are not counted.
+    allocs: Option<Counted>,
+}
+
+impl Meter {
+    fn new(count: bool) -> Self {
+        Self { timings: Samples::default(), allocs: count.then(Counted::default) }
+    }
+
+    /// Runs `work` and records its time and allocations. The snapshots sit outside the timer and the figures are
+    /// recorded after the second one, so the bench's own pushes are in neither measurement.
+    fn measure<R>(&mut self, work: impl FnOnce() -> R) -> R {
+        let before = allocation::snapshot();
+        let began = Instant::now();
+        let result = work();
+        let elapsed = began.elapsed();
+        let allocated = allocation::snapshot().since(before);
+        self.timings.record(elapsed);
+        if let Some(counted) = self.allocs.as_mut() {
+            counted.record(allocated);
+        }
+        result
+    }
+}
+
 /// What the bench thread measured.
 struct Measured {
-    steps: Samples,
-    frames: Samples,
-    /// The allocations of each update and of each frame; `None` when they are not counted.
-    step_allocs: Option<Counted>,
-    frame_allocs: Option<Counted>,
+    step: Meter,
+    frame: Meter,
+    blend: Meter,
     physics: Value,
 }
 
@@ -146,7 +173,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
     }
     let (seed, updates, repeat, overlay, count) =
         (args.seed, args.updates, args.repeat, args.overlay, !args.no_allocations);
-    let frame = args.frame || overlay.is_some();
+    let blend = args.blend;
+    let frame = args.frame || overlay.is_some() || blend;
     let offer = args.offer.clone().unwrap_or_else(|| DEFAULT_OFFER.to_owned());
     let canvas = canvas_name(args.world.canvas).canvas();
 
@@ -168,14 +196,14 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
             // Counting starts once the content is open; only the snapshots around each update and frame read it.
             let _counting = count.then(allocation::enable);
             let mut measured = Measured {
-                steps: Samples::default(),
-                frames: Samples::default(),
-                step_allocs: count.then(Counted::default),
-                frame_allocs: (count && frame).then(Counted::default),
+                step: Meter::new(count),
+                frame: Meter::new(count),
+                blend: Meter::new(count),
                 physics: Value::Null,
             };
             for _ in 0..repeat {
-                let (first_step, first_frame) = (measured.steps.all.len(), measured.frames.all.len());
+                let first = (measured.step.timings.all.len(), measured.frame.timings.all.len());
+                let first_blend = measured.blend.timings.all.len();
                 Session::with(&store, &config, |session| {
                     let commands = serde_json::from_value::<ConfigSet>(options.clone())
                         .map_err(|error| SessionError::new(error.to_string()))?
@@ -189,52 +217,38 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                             overlay::Held::new(overlay, &shop_offer, menu_assets.as_ref(), config.canvas, session)
                         })
                         .transpose()?;
+                    let mut presenter = blend.then(blend::Blend::default);
                     for _ in 0..updates {
                         if let Some(held) = held.as_mut() {
                             held.keep_open(session)?;
                         }
-                        // The snapshots sit outside the timer and the timings are recorded after the second one, so
-                        // the bench's own pushes are in neither measurement.
-                        let before = allocation::snapshot();
-                        let began = Instant::now();
-                        session.step(1)?;
-                        let elapsed = began.elapsed();
-                        let allocated = allocation::snapshot().since(before);
-                        measured.steps.record(elapsed);
-                        if let Some(counted) = measured.step_allocs.as_mut() {
-                            counted.record(allocated);
-                        }
+                        measured.step.measure(|| session.step(1))?;
                         // With an overlay a frame is timed only while it is up.
                         if frame && held.as_mut().is_none_or(|held| held.is_open(session)) {
-                            let before = allocation::snapshot();
-                            let began = Instant::now();
-                            match held.as_mut() {
-                                Some(held) => held.frame(session)?,
-                                None => {
-                                    black_box(session.frame()?);
-                                }
+                            let shown = measured.frame.measure(|| match held.as_mut() {
+                                Some(held) => held.frame(session),
+                                None => session.frame(),
+                            })?;
+                            if let Some(presenter) = presenter.as_mut() {
+                                measured.blend.measure(|| presenter.present(&shown));
                             }
-                            let elapsed = began.elapsed();
-                            let allocated = allocation::snapshot().since(before);
-                            measured.frames.record(elapsed);
-                            if let Some(counted) = measured.frame_allocs.as_mut() {
-                                counted.record(allocated);
-                            }
+                            black_box(shown);
                         }
                     }
                     measured.physics = view::physics(&session.physics());
                     Ok(())
                 })
                 .map_err(|error| error.to_string())?;
-                measured.steps.end_repeat(first_step);
-                measured.frames.end_repeat(first_frame);
+                measured.step.timings.end_repeat(first.0);
+                measured.frame.timings.end_repeat(first.1);
+                measured.blend.timings.end_repeat(first_blend);
             }
             Ok(measured)
         })?
         .join()
         .map_err(|_| "the bench thread panicked")??;
 
-    let Measured { mut steps, mut frames, mut step_allocs, mut frame_allocs, physics } = measured;
+    let Measured { mut step, frame: mut frame_meter, blend: mut blend_meter, physics } = measured;
     let report = json!({
         "build": serde_json::to_value(crate::build_info())?,
         "seed": seed,
@@ -243,14 +257,16 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "repeat": repeat,
         "canvas": format!("{:?}", args.world.canvas).to_lowercase(),
         "options": args.world.options.iter().map(|(key, value)| json!([key, value])).collect::<Vec<_>>(),
-        "step_us": steps.summary(),
-        "frame_us": if frame { frames.summary() } else { Value::Null },
+        "step_us": step.timings.summary(),
+        "frame_us": if frame { frame_meter.timings.summary() } else { Value::Null },
+        "blend_us": if blend { blend_meter.timings.summary() } else { Value::Null },
         "overlay": args.overlay.map(|overlay| json!({
             "kind": format!("{overlay:?}").to_lowercase(),
             "offer": (overlay == Overlay::Shop).then_some(offer.as_str()),
         })),
-        "step_allocs": step_allocs.as_mut().map(Counted::summary),
-        "frame_allocs": frame_allocs.as_mut().map(Counted::summary),
+        "step_allocs": step.allocs.as_mut().map(Counted::summary),
+        "frame_allocs": frame_meter.allocs.as_mut().filter(|_| frame).map(Counted::summary),
+        "blend_allocs": blend_meter.allocs.as_mut().filter(|_| blend).map(Counted::summary),
         "peak_rss_kib": peak_rss_kib(),
         "physics": physics,
     });
@@ -295,11 +311,24 @@ fn print_summary(report: &Value) {
         "seed {}, {} updates after {} of warm-up, {} repeats",
         report["seed"], report["updates"], report["warmup"], report["repeat"]
     );
+    if !report["overlay"].is_null() {
+        let overlay = &report["overlay"];
+        match overlay["offer"].as_str() {
+            Some(offer) => {
+                println!("overlay: {} ({offer}) kept open; frames timed only while it is up", overlay["kind"])
+            }
+            None => println!("overlay: {} kept open; frames timed only while it is up", overlay["kind"]),
+        }
+    }
     line("step", &report["step_us"]);
     allocations("step", &report["step_allocs"]);
     if !report["frame_us"].is_null() {
         line("frame", &report["frame_us"]);
         allocations("frame", &report["frame_allocs"]);
+    }
+    if !report["blend_us"].is_null() {
+        line("blend", &report["blend_us"]);
+        allocations("blend", &report["blend_allocs"]);
     }
     match report["peak_rss_kib"].as_u64() {
         Some(kib) => println!("peak memory: {} MiB", kib / 1024),
