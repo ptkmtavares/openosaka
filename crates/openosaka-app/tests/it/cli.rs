@@ -334,6 +334,53 @@ fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult 
     Ok(())
 }
 
+#[cfg(feature = "debug")]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn debug_bench_times_the_frames_drawn_with_an_overlay_open() -> TestResult {
+    let content = openosaka_testkit::content();
+    let content = content.to_string_lossy();
+    let scratch = Scratch::new("debug-bench-overlay")?;
+    let bench = |extra: &[&str]| -> std::io::Result<Output> {
+        let mut args = vec![
+            "--content",
+            &content,
+            "debug",
+            "bench",
+            "--updates",
+            "40",
+            "--warmup",
+            "20",
+            "--repeat",
+            "1",
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        scratch.run(&args)
+    };
+    for overlay in ["shop", "ending", "menu"] {
+        let output = bench(&["--overlay", overlay])?;
+        assert!(output.status.success(), "{overlay}: {}", stderr(&output));
+        let report: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(report["overlay"]["kind"], overlay, "{report}");
+        // `--overlay` implies `--frame`, and each of the 40 updates is followed by a frame with the overlay up.
+        assert_eq!(report["frame_allocs"]["timed"], 40, "{overlay}: {report}");
+        assert_eq!(report["frame_us"]["count"], 40, "{overlay}: {report}");
+    }
+    let candidate = bench(&["--overlay", "shop", "--offer", "kotatsu"])?;
+    assert!(candidate.status.success(), "{}", stderr(&candidate));
+    let report: Value = serde_json::from_slice(&candidate.stdout)?;
+    assert_eq!(report["overlay"]["offer"], "kotatsu", "{report}");
+
+    let unknown = bench(&["--overlay", "shop", "--offer", "nope"])?;
+    assert!(!unknown.status.success());
+    assert!(stderr(&unknown).contains("nope"), "{}", stderr(&unknown));
+    let stray = bench(&["--overlay", "menu", "--offer", "kotatsu"])?;
+    assert!(!stray.status.success());
+    assert!(stderr(&stray).contains("--offer needs --overlay shop"), "{}", stderr(&stray));
+    Ok(())
+}
+
 /// A folder with `frame.png` (4x4, one flat colour with `changed` set to another) and a `trace.jsonl` of two lines.
 #[cfg(feature = "debug")]
 fn capture_folder(path: &Path, changed: Option<(u32, u32)>, second_line: &str) -> TestResult {

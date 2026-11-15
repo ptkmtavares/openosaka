@@ -518,6 +518,17 @@ pub(crate) struct CompareArgs {
     pub json: bool,
 }
 
+/// An overlay `debug bench` keeps open while it times frames.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Overlay {
+    /// The TV shop, opened on an item with `--offer` and opened again when it closes
+    Shop,
+    /// The ending scene, started again when it ends
+    Ending,
+    /// The in-game menu, prepared for a view that changes at every update
+    Menu,
+}
+
 /// `openosaka debug bench`.
 #[derive(Args, Clone, Debug)]
 pub(crate) struct BenchArgs {
@@ -536,6 +547,12 @@ pub(crate) struct BenchArgs {
     /// Also time the rendering of a frame
     #[arg(long)]
     pub frame: bool,
+    /// Keep an overlay open while timing the frames (implies --frame): a frame is timed only while it is up
+    #[arg(long, value_enum, value_name = "OVERLAY")]
+    pub overlay: Option<Overlay>,
+    /// The receiver `--overlay shop` offers, as `list_items` names it (default bodyBlade, an item with a skinned part)
+    #[arg(long, value_name = "KEY", requires = "overlay")]
+    pub offer: Option<String>,
     /// Do not count allocations (they are counted per update, and per frame with --frame, unless this is given)
     #[arg(long)]
     pub no_allocations: bool,
