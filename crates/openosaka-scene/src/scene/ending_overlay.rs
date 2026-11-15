@@ -284,12 +284,12 @@ impl<'source> AutonomousScene<'source> {
         let Some(ending) = self.ending.as_mut() else { return Ok(()) };
         let Some(overlay) = ending.overlay.as_ref() else { return Ok(()) };
         let (cursor, mask_alpha) = (overlay.roll_cursor, overlay.mask_alpha);
-        ending.refresh_alpha(&mut prepared.draws, cursor)?;
+        ending.refresh_alpha(prepared.draws.make_mut(), cursor)?;
         if let Some(index) = prepared.draws.iter().position(|draw| draw.source_transform_name == MASK_NODE) {
             if (prepared.draws[index].material_rgba[3] != 1.0) == (mask_alpha != 1.0) {
-                prepared.draws[index].material_rgba[3] = mask_alpha;
+                prepared.draws.make_mut()[index].material_rgba[3] = mask_alpha;
             } else {
-                prepared.draws.remove(index);
+                prepared.draws.make_mut().remove(index);
             }
         }
         Ok(())

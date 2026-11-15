@@ -372,3 +372,38 @@ fn type7_stage_count_uses_one_plus_floor_and_caps_at_three_frames() {
     assert_eq!(type7_stage_count(0.0), 1);
     assert_eq!(type7_stage_count(50.0), 3 * TYPE7_SUBSTEPS as usize);
 }
+
+#[test]
+fn an_output_a_frame_holds_is_never_written_and_a_released_one_is_reused() {
+    let bytes = vertex_bytes(&[
+        vertex([0.0; 3], [1.0, 0.0, 0.0], [0, 1, 0]),
+        vertex([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0, 1, 0]),
+    ]);
+    let descriptor = words(&[1, u32::MAX, u32::MAX]);
+    let (geometry, material) = cloth_fixture(&bytes, &descriptor);
+    let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
+    let mut force = DEFAULT_FORCE;
+    let mut update = |cloth: &mut DynamicCloth, shift: f32| {
+        let palettes = [math::identity(), identity_with_x(shift)];
+        cloth.update(ClothFrame { palettes: &palettes, parents: far_parents(), elapsed_ms: 50.0 }, &mut force).unwrap();
+    };
+    update(&mut cloth, 0.0);
+    let first = cloth.output_vertices().as_ptr();
+
+    // A frame holds the output: the next update writes another buffer and leaves the held one as it was.
+    let shown = cloth.prepared_output();
+    let held = shown.output_vertices().to_vec();
+    update(&mut cloth, 4.0);
+    assert_eq!(shown.output_vertices(), held, "a held output does not change");
+    assert_ne!(cloth.output_vertices(), held, "the garment moved");
+    assert_ne!(cloth.output_vertices().as_ptr(), first);
+
+    // Once the frame lets go, its buffer is written again instead of a new one being copied.
+    drop(shown);
+    let second = cloth.output_vertices().as_ptr();
+    let shown = cloth.prepared_output();
+    update(&mut cloth, 8.0);
+    assert_ne!(cloth.output_vertices().as_ptr(), second);
+    assert_eq!(cloth.output_vertices().as_ptr(), first, "the released buffer comes back");
+    drop(shown);
+}

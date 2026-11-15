@@ -241,9 +241,9 @@ pub struct PreparedScene<'scene, 'source> {
     /// View-times-projection matrix of `camera` as shader rows (the dynamic-cloth `c4` rows).
     pub pv_rows: [[f32; 4]; 4],
     /// Draws in submission order: context, pass, depth bucket, then queue sequence.
-    pub draws: Vec<PreparedDraw<'scene, 'source>>,
+    pub draws: FrameVec<PreparedDraw<'scene, 'source>>,
     /// Bone palettes of every skinned draw, three shader rows per bone; draws index them by `palette_rows`.
-    pub palette_rows: Vec<[[f32; 4]; 3]>,
+    pub palette_rows: FrameVec<[[f32; 4]; 3]>,
     /// Colour the target is cleared to before the pass.
     pub clear_rgba: [f32; 4],
     /// Depth the depth buffer is cleared to before the pass.
@@ -251,11 +251,11 @@ pub struct PreparedScene<'scene, 'source> {
     /// Ambient colour of the scene's time of day.
     pub ambient: [f32; 4],
     /// Lights draws select by `light_index`: the main light, then the overlay light when an overlay is drawn.
-    pub lights: Vec<PreparedLight<'source>>,
+    pub lights: FrameVec<PreparedLight<'source>>,
     /// The first of `cloths`, kept for callers that handle a single garment.
     pub cloth: Option<PreparedCloth>,
     /// Deformed vertex output of every dynamic garment; draws select one by `cloth_index`.
-    pub cloths: Vec<PreparedCloth>,
+    pub cloths: FrameVec<PreparedCloth>,
     /// Orthographic camera of the 2D overlay draws; `None` when no overlay is drawn.
     pub overlay: Option<OverlayCamera>,
     /// Layout metadata of the 2D overlay (shop or ending) draws, for [`PreparedScene::reproject`].
@@ -329,7 +329,7 @@ impl PreparedScene<'_, '_> {
         self.camera.projection = projection;
         self.projection_rows = shader_rows(&projection);
         self.pv_rows = shader_rows(&math::multiply(&self.camera.view, &projection));
-        for draw in self.draws.iter_mut().filter(|draw| draw.perspective_projection) {
+        for draw in self.draws.make_mut().iter_mut().filter(|draw| draw.perspective_projection) {
             if matches!(draw.shader_family, ShaderFamily::Skin3 | ShaderFamily::Skin4 | ShaderFamily::Skin2) {
                 draw.matrix_rows = self.projection_rows;
             } else if draw.shader_family == ShaderFamily::Dynamic {
@@ -358,11 +358,11 @@ impl PreparedScene<'_, '_> {
                 // Every shop draw sits under the TV root: a root change translates the world, and the skins' palettes.
                 let root = if *tv_live { layout.tv_live } else { layout.tv_open };
                 let delta = [root[0] - tv_root[0], root[1] - tv_root[1]];
-                for palette in &mut self.palette_rows[ui.palette_start..] {
+                for palette in &mut self.palette_rows.make_mut()[ui.palette_start..] {
                     palette[0][3] += delta[0];
                     palette[1][3] += delta[1];
                 }
-                for draw in &mut self.draws[ui.draw_start..] {
+                for draw in &mut self.draws.make_mut()[ui.draw_start..] {
                     if draw.shader_family == ShaderFamily::Skin3 {
                         draw.matrix_rows = camera.projection_rows;
                     } else {
@@ -379,7 +379,9 @@ impl PreparedScene<'_, '_> {
                         balloon_root,
                         &math::multiply(&main.view, &main.projection),
                     );
-                    if let Some(draw) = self.draws[ui.draw_start..].iter_mut().find(|draw| draw.balloon_tip.is_some()) {
+                    if let Some(draw) =
+                        self.draws.make_mut()[ui.draw_start..].iter_mut().find(|draw| draw.balloon_tip.is_some())
+                    {
                         draw.balloon_tip = Some(tip);
                     }
                 }
@@ -389,7 +391,7 @@ impl PreparedScene<'_, '_> {
                 // The credits root scales x and y by the viewport height: world' = world * diag(r, r, 1, 1).
                 let scale =
                     ending_overlay::credits_root(layout.viewport.1)[0] / ending_overlay::credits_root(ui.viewport.1)[0];
-                for draw in &mut self.draws[ui.draw_start..] {
+                for draw in &mut self.draws.make_mut()[ui.draw_start..] {
                     if !draw.generated {
                         for row in 0..4 {
                             draw.world[row * 4] *= scale;

@@ -30,7 +30,9 @@ impl<'source> AutonomousScene<'source> {
         if overlay.updates == 0 {
             return Ok(());
         }
-        let Some(draw) = presentation.draws.iter_mut().find(|draw| draw.source_transform_name == "TvBalloon") else {
+        let Some(draw) =
+            presentation.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon")
+        else {
             return Ok(());
         };
         self.camera.set()?;

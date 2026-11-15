@@ -59,7 +59,7 @@ fn draw_blocks_and_frame_constants_carry_the_source_registers() {
             .iter()
             .position(|draw| matches!(draw.shader_family, ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom))
             .unwrap();
-        let mut draw = frame.draws.swap_remove(overlay_index);
+        let mut draw = frame.draws.make_mut().swap_remove(overlay_index);
         draw.matrix_rows = std::array::from_fn(|row| [20.0 + row as f32; 4]);
         draw.material_rgba = [1.25, -0.0, 3.5, 4.75];
         draw.ambient = [0.25, 0.5, 0.75, 1.0];
@@ -70,9 +70,11 @@ fn draw_blocks_and_frame_constants_carry_the_source_registers() {
         light.rgba = [30.0; 4];
         light.view_position = [31.0; 4];
         light.world_position = [32.0; 4];
-        frame.lights = vec![frame.lights[0], light];
-        frame.palette_rows =
-            (0..28).map(|index| std::array::from_fn(|row| [100.0 + (index * 3 + row) as f32; 4])).collect();
+        frame.lights = vec![frame.lights[0], light].into();
+        frame.palette_rows = (0..28)
+            .map(|index| std::array::from_fn(|row| [100.0 + (index * 3 + row) as f32; 4]))
+            .collect::<Vec<_>>()
+            .into();
         let words = |bytes: &[u8]| -> Vec<u32> {
             bytes.as_chunks::<4>().0.iter().map(|&word| u32::from_ne_bytes(word)).collect()
         };
@@ -128,7 +130,7 @@ fn draw_blocks_and_frame_constants_carry_the_source_registers() {
         );
         assert_eq!([at(112), at(128), at(144)], [[30.0; 4], [31.0; 4], [32.0; 4]]);
 
-        frame.lights = vec![frame.lights[0]; MAX_LIGHTS + 1];
+        frame.lights = vec![frame.lights[0]; MAX_LIGHTS + 1].into();
         assert!(write_frame_constants(&mut constants, frame, origin).is_err(), "too many lights");
     });
 }
@@ -183,7 +185,7 @@ fn same_size_generated_balloon_rewrites_the_bound_vertex_buffer() {
         .unwrap();
     scene.finish_pass();
     let mut frame = scene.prepare().unwrap();
-    let draw = frame.draws.iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
+    let draw = frame.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
     let source_bytes = draw.geometry.selected_vertices().to_vec();
 
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -416,7 +418,7 @@ fn draw_cost_is_reported() {
     // A play frame draws about 73 submeshes; the whole static pose queues 208 (nothing gated), 222 with the shop.
     for (shop, keep) in [(false, 73), (false, usize::MAX), (true, usize::MAX)] {
         with_prepared_scene(shop, |assets, scene| {
-            scene.draws.truncate(keep);
+            scene.draws.make_mut().truncate(keep);
             let (mut context, mut presenter) = crate::GpuContext::headless(
                 (1280, 1024),
                 openosaka_config::Backend::Vulkan,
@@ -472,7 +474,7 @@ fn retained_draw_commands_draw_the_pixels_of_the_direct_loop() {
         assert!(context.retain_draws, "a Vulkan context retains the draws of the primary scene");
         let all = scene.draws.len();
         for kept in [all, all - 1] {
-            scene.draws.truncate(kept);
+            scene.draws.make_mut().truncate(kept);
             context.retain_draws = false;
             context.draw(&mut presenter, assets, scene, None).unwrap();
             let direct = context.readback_rgba(&mut presenter).unwrap();
@@ -567,11 +569,11 @@ fn a_palette_over_one_window_draws_the_pixels_of_a_palette_in_one() {
         const FILLER: usize = 400;
         let real = scene.palette_rows.len();
         assert!(real > 0 && (real + FILLER + real) * 3 > 2 * crate::constants::PALETTE_BINDING_ROWS);
-        let copy = scene.palette_rows.clone();
-        scene.palette_rows.extend(std::iter::repeat_n([[7.0; 4]; 3], FILLER));
-        scene.palette_rows.extend(copy);
+        let copy = scene.palette_rows.to_vec();
+        scene.palette_rows.make_mut().extend(std::iter::repeat_n([[7.0; 4]; 3], FILLER));
+        scene.palette_rows.make_mut().extend(copy);
         let mut moved = 0;
-        for draw in scene.draws.iter_mut().filter(|draw| !draw.palette_rows.is_empty()) {
+        for draw in scene.draws.make_mut().iter_mut().filter(|draw| !draw.palette_rows.is_empty()) {
             moved += 1;
             if moved % 2 == 0 {
                 draw.palette_rows = draw.palette_rows.start + real + FILLER..draw.palette_rows.end + real + FILLER;
@@ -618,7 +620,7 @@ fn a_recreated_generated_buffer_is_not_drawn_from_a_stale_bundle() {
         assert!(presenter.uniforms.as_ref().unwrap().retained_bundle().is_some(), "the bundle is recorded");
         let before = context.readback_rgba(&mut presenter).unwrap();
 
-        let balloon = scene.draws.iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
+        let balloon = scene.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
         balloon.balloon_tip = Some([5600.0, 6950.0]);
         // Dropping the slot makes the next revision create the generated buffers again.
         context.primary.as_mut().unwrap().1.generated = None;

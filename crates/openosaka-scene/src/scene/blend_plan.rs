@@ -224,9 +224,9 @@ impl BlendPlan {
         out.producer_id = to.producer_id;
         out.clear_depth = to.clear_depth;
         if !kept {
-            out.draws.clone_from(&to.draws);
-            out.palette_rows.clone_from(&to.palette_rows);
-            out.lights.clone_from(&to.lights);
+            out.draws.copy_from(&to.draws);
+            out.palette_rows.copy_from(&to.palette_rows);
+            out.lights.copy_from(&to.lights);
             out.overlay.clone_from(&to.overlay);
             out.ui.clone_from(&to.ui);
         }
@@ -244,10 +244,11 @@ impl BlendPlan {
                 _ => out.cloth.clone_from(&to.cloth),
             }
         }
-        out.cloths.truncate(to.cloths.len());
-        let kept_cloths = out.cloths.len();
-        out.cloths.extend_from_slice(&to.cloths[kept_cloths..]);
-        for ((a, b), cloth) in from.cloths.iter().zip(&to.cloths).zip(&mut out.cloths) {
+        let cloths = out.cloths.make_mut();
+        cloths.truncate(to.cloths.len());
+        let kept_cloths = cloths.len();
+        cloths.extend_from_slice(&to.cloths[kept_cloths..]);
+        for ((a, b), cloth) in from.cloths.iter().zip(&to.cloths).zip(cloths.iter_mut()) {
             a.blend_into(b, t, cloth);
         }
         if one_buffer {
@@ -273,16 +274,16 @@ impl BlendPlan {
         out.clear_rgba = blend::mix_all(&from.clear_rgba, &to.clear_rgba, t);
         out.ambient = blend::mix_all(&from.ambient, &to.ambient, t);
         for (((palette, a), b), ends) in
-            out.palette_rows.iter_mut().zip(&from.palette_rows).zip(&to.palette_rows).zip(&self.palette)
+            out.palette_rows.make_mut().iter_mut().zip(&from.palette_rows).zip(&to.palette_rows).zip(&self.palette)
         {
             *palette = blend::mix_affine_with(ends, a, b, t);
         }
-        for ((light, a), b) in out.lights.iter_mut().zip(&from.lights).zip(&to.lights) {
+        for ((light, a), b) in out.lights.make_mut().iter_mut().zip(&from.lights).zip(&to.lights) {
             light.rgba = blend::mix_all(&a.rgba, &b.rgba, t);
             light.world_position = blend::mix_all(&a.world_position, &b.world_position, t);
             light.view_position = blend::mix_all(&a.view_position, &b.view_position, t);
         }
-        for ((draw, b), plan) in out.draws.iter_mut().zip(&to.draws).zip(&self.draws) {
+        for ((draw, b), plan) in out.draws.make_mut().iter_mut().zip(&to.draws).zip(&self.draws) {
             let a = &from.draws[plan.source];
             let world = mix_transform(&plan.world, &a.world, &b.world, t);
             draw.matrix_rows = match plan.kind {

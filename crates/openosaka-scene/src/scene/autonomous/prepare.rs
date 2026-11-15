@@ -65,8 +65,12 @@ impl<'source> AutonomousScene<'source> {
             draw_count += row.draws.len();
             palette_count += row.draws.iter().filter_map(|draw| draw.palette_bones).sum::<usize>();
         }
-        let mut draws = Vec::with_capacity(draw_count);
-        let mut palette_rows = Vec::with_capacity(palette_count);
+        let mut draw_buffer = self.cache.draws.checkout();
+        let draws = draw_buffer.make_mut();
+        draws.reserve(draw_count);
+        let mut palette_buffer = self.cache.palette_rows.checkout();
+        let palette_rows = palette_buffer.make_mut();
+        palette_rows.reserve(palette_count);
         for (queue_sequence, queued) in self.queued.iter().enumerate() {
             let queue_index = queued.queue_index;
             let owner = &self.queue[queue_index];
@@ -196,12 +200,14 @@ impl<'source> AutonomousScene<'source> {
         };
         // The ending's smoke is queued into the main context before the main root (`0041d257` vs `00453930`):
         // the scene rows move behind the smoke ordinals, then everything sorts together.
-        for draw in &mut draws {
+        for draw in draws.iter_mut() {
             draw.queue_sequence += ending_main.len() as u64;
         }
         draws.extend(ending_main);
-        sort_draws(&mut draws, &mut self.cache.order);
-        let mut lights = vec![light];
+        sort_draws(draws, &mut self.cache.order);
+        let mut light_buffer = self.cache.lights.checkout();
+        let lights = light_buffer.make_mut();
+        lights.push(light);
         let mut ui = None;
         let overlay = match (self.shop_frame(&light)?, ending_indicator) {
             (Some(_), Some(_)) => {
@@ -242,7 +248,9 @@ impl<'source> AutonomousScene<'source> {
             }
             (None, None) => None,
         };
-        let cloths = self.cloths.iter().map(|cloth| cloth.solver.prepared_output()).collect::<Vec<_>>();
+        let mut cloth_buffer = self.cache.cloths.checkout();
+        cloth_buffer.make_mut().extend(self.cloths.iter().map(|cloth| cloth.solver.prepared_output()));
+        let cloths = self.cache.cloths.finish(cloth_buffer);
         let cloth = cloths.first().cloned();
         let revision = self.revision;
         Ok(PreparedScene {
@@ -252,12 +260,12 @@ impl<'source> AutonomousScene<'source> {
             camera,
             projection_rows: shader_rows(&camera.projection),
             pv_rows: shader_rows(&view_projection),
-            draws,
-            palette_rows,
+            draws: self.cache.draws.finish(draw_buffer),
+            palette_rows: self.cache.palette_rows.finish(palette_buffer),
             clear_rgba: argb_rgba(CLEAR_ARGB),
             clear_depth: CLEAR_DEPTH,
             ambient: self.time_of_day_vectors[1],
-            lights,
+            lights: self.cache.lights.finish(light_buffer),
             overlay,
             ui,
             cloth,

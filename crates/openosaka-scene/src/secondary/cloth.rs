@@ -43,6 +43,10 @@ const FOLLOWED_STEP: f32 = 3.0;
 const SOURCE_RESET_SQUARED: f32 = FOLLOWED_STEP * FOLLOWED_STEP;
 const TYPE7_SUBSTEPS: u32 = 5;
 const TYPE7_FRAME_MS: f32 = f32::from_bits(0x4185_5555);
+/// Most output buffers a garment keeps besides the current one. A frontend holds a garment's output in the frame being
+/// presented, the mailbox, and the previous frame of each (and a scene's recycled vectors still name an older one), so a
+/// handful rotate; a buffer past the bound is not kept, it frees with the last frame that holds it.
+const SPARE_OUTPUTS: usize = 8;
 
 /// Per-update values that must come from the generated rig and renderer clock.
 pub struct ClothFrame<'a> {
@@ -106,6 +110,10 @@ pub struct DynamicCloth {
     current_baseline: Vec<Vec3>,
     previous_baseline: Vec<Vec3>,
     output_vertices: Arc<Vec<u8>>,
+    /// Output buffers that frames held when the garment moved on to another: every one has the bytes of the current
+    /// buffer except the positions and normals, which the next write replaces, so the garment writes into one that no
+    /// frame holds any more instead of copying the current one.
+    spare_outputs: Vec<Arc<Vec<u8>>>,
     previous_colliders: Option<[Collider; 6]>,
     initialized: bool,
     /// `dynamic_weight > 0`: the only points a contact may move (pins never move).
@@ -266,6 +274,7 @@ impl DynamicCloth {
             stride,
             lanes,
             output_vertices,
+            spare_outputs: Vec::with_capacity(SPARE_OUTPUTS),
             previous_colliders: None,
             previous_dynamic: math::identity(),
             initialized: false,
@@ -291,7 +300,7 @@ impl DynamicCloth {
             self.current_baseline[index] = skinned_position(vertex, palettes, self.dynamic_bone, true);
         }
         self.seed_points(palettes);
-        let output = Arc::make_mut(&mut self.output_vertices);
+        let output = writable_output(&mut self.output_vertices, &mut self.spare_outputs);
         for (index, vertex) in self.vertices.iter().enumerate() {
             write_vertex_vector(output, index * self.stride, self.points[index]);
             write_vertex_vector(output, index * self.stride + NORMAL_OFFSET, skinned_normal(vertex, palettes));
@@ -421,7 +430,7 @@ impl DynamicCloth {
             }
         }
         if emit {
-            let output_vertices = Arc::make_mut(&mut self.output_vertices);
+            let output_vertices = writable_output(&mut self.output_vertices, &mut self.spare_outputs);
             for (index, vertex) in self.vertices.iter().enumerate() {
                 let normal = skinned_normal(vertex, frame.palettes);
                 write_vertex_vector(output_vertices, index * self.stride, self.points[index]);
@@ -557,6 +566,25 @@ fn skinned_normal(vertex: &SourceVertex, palettes: &[Mat4]) -> Vec3 {
     }
     let third = math::transform_normal(vertex.normal, &palettes[vertex.bones[2]]);
     source_shape_normalize(math::add(normal, math::scale(third, vertex.weights[2])))
+}
+
+/// The buffer the next output of a garment is written to: `current` while no frame holds it, otherwise the garment moves on
+/// to a spare that no frame holds (the only copy is the first time the frames in flight outnumber the buffers). Every
+/// vertex's position and normal is written afterwards and no other byte of an output ever changes, so a spare is the output
+/// a copy of `current` would be.
+fn writable_output<'a>(current: &'a mut Arc<Vec<u8>>, spares: &mut Vec<Arc<Vec<u8>>>) -> &'a mut Vec<u8> {
+    if Arc::get_mut(current).is_none() {
+        let idle = spares.iter_mut().position(|spare| Arc::get_mut(spare).is_some());
+        let next = match idle {
+            Some(at) => spares.swap_remove(at),
+            None => Arc::new(Vec::clone(current)),
+        };
+        let held = std::mem::replace(current, next);
+        if spares.len() < SPARE_OUTPUTS {
+            spares.push(held);
+        }
+    }
+    Arc::make_mut(current)
 }
 
 fn write_vertex_vector(output: &mut [u8], offset: usize, value: Vec3) {

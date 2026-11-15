@@ -50,6 +50,7 @@ pub use tv_overlay::{
 mod assets;
 mod autonomous;
 mod blend_plan;
+mod frame_vec;
 mod prepared;
 mod queue;
 mod reference;
@@ -63,6 +64,8 @@ pub use assets::{
 };
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
 pub use blend_plan::BlendPlan;
+use frame_vec::FramePool;
+pub use frame_vec::FrameVec;
 use prepared::*;
 pub use prepared::{
     PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,

@@ -66,6 +66,11 @@ pub(super) struct PrepareCache<'source> {
     rows: Vec<Option<RowTemplate<'source>>>,
     /// Scratch of the draw sort: key and place of every draw.
     pub(super) order: Vec<(DrawKey, usize)>,
+    /// The vectors of the scenes `prepare` handed out, taken back once no frame holds them.
+    pub(super) draws: FramePool<PreparedDraw<'source, 'source>>,
+    pub(super) palette_rows: FramePool<[[f32; 4]; 3]>,
+    pub(super) lights: FramePool<PreparedLight<'source>>,
+    pub(super) cloths: FramePool<PreparedCloth>,
 }
 
 impl<'source> PrepareCache<'source> {
