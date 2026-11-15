@@ -74,7 +74,7 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 
 | Crate | Owns | Must not depend on |
 |---|---|---|
-| `openosaka-core` | `math` (bit-exact SDK matrix math and the one vector module), `curve` (cached HGA curve sampling), `fs` (`replace_file`, `replace_dir`: the crash-safe replacement the importer's `order.txt`, `base` and mod-layer swaps use) | any other `osaka-*` |
+| `openosaka-core` | `math` (bit-exact SDK matrix math and the one vector module), `curve` (cached HGA curve sampling), `fs` (`replace_file`, `replace_dir`: the crash-safe replacement the importer's `order.txt`, `base` and mod-layer swaps use), `text` (`StackText`: formatting into an array, for the paths that must not allocate) | any other `osaka-*` |
 | `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer; `VertexLayout`/`vertex_layout` (the qualified source vertex layouts) and `OSAKA_ROOT_SCALE` (`contract`); `save` (`ItemKey`, `SavedItem`, `ProgressView`: keyed item states and the persisted progression view) and `native_save` (the profile image codec, `OPENOSV` v1) | any other `osaka-*`; original formats, importer; platform, GPU, audio |
 | `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing` | any other `osaka-*` |
 | `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`) | import, render, runtime, audio, config; platform |
@@ -233,7 +233,7 @@ commit. The sections above describe what exists today; this one is the target th
 
 | Crate | Owns after the migration | Change from today |
 |---|---|---|
-| `openosaka-core` | math (the matrices and the one vector module), `curve`, `fs` (the crash-safe file and directory replacement) | none |
+| `openosaka-core` | math (the matrices and the one vector module), `curve`, `fs` (the crash-safe file and directory replacement), `text` (`StackText`, `write!` into an array) | none |
 | `openosaka-content` | `ContentStore`, layers, asset types, the vertex layouts, the save types and the native profile codec | none |
 | `openosaka-import` | the importer, with the original-format parsers (`original`) | `modpack` and the catalog split into smaller modules |
 | `openosaka-config` | settings, keys, paths, the shared `cli` arguments; the only reader of user-directory environment variables | none |

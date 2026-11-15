@@ -112,7 +112,8 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
                 && options.capture.is_none(),
             from: None,
             span_us: 0,
-            plan: None,
+            plan: BlendPlan::default(),
+            blendable: false,
             blended: None,
             start,
             failure: None,
@@ -204,8 +205,11 @@ pub(super) struct App<'w, 's> {
     pub(super) from: Option<PreparedScene<'s, 's>>,
     /// Microseconds between the publication of `from` and of `frame`: the length of the move.
     pub(super) span_us: u64,
-    /// The `t`-independent blend work for `from` -> `frame`; `None` with a `from` that is held.
-    pub(super) plan: Option<BlendPlan>,
+    /// The `t`-independent blend work for `from` -> `frame`, refilled for every new frame in the same storage; meaningful
+    /// only while `blendable`.
+    pub(super) plan: BlendPlan,
+    /// Whether `from` and `frame` can blend (`plan` was fitted to them); `false` with a `from` that is held.
+    pub(super) blendable: bool,
     /// Reused storage for the blended scene drawn at each present.
     pub(super) blended: Option<PreparedScene<'s, 's>>,
     pub(super) start: Instant,

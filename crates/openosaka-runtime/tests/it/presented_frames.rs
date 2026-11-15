@@ -67,7 +67,8 @@ fn scene_digest(scene: &PreparedScene<'_, '_>) -> u64 {
 }
 
 /// One word per tick: the digest of the frame and of its blends with the frame before (when they blend), the blends
-/// into one reused scene (as the window does) and into fresh copies, which must agree.
+/// into one reused scene by one refitted plan (as the window does) and into fresh copies by a fresh plan, which must
+/// agree.
 fn frame_words(visual: VisualOptions) -> Vec<u64> {
     let content = ContentStore::open(base_content()).expect("open the base content");
     let mut config = SessionConfig::new(SEED);
@@ -75,22 +76,25 @@ fn frame_words(visual: VisualOptions) -> Vec<u64> {
     Session::with(&content, &config, |session: &mut Session<'_>| -> Result<Vec<u64>, SessionError> {
         let mut words = Vec::new();
         let mut reused: Option<PreparedScene<'_, '_>> = None;
+        let mut plan = BlendPlan::default();
         for tick in 0..TICKS {
             session.step(1)?;
             let frame = session.frame()?;
             let mut hash = Fnv(scene_digest(&frame.scene));
             if let Some(previous) = frame.previous.as_ref()
-                && let Some(plan) = BlendPlan::new(&previous.scene, &frame.scene)
+                && plan.fit(&previous.scene, &frame.scene)
             {
+                let mut fresh_plan = BlendPlan::default();
+                assert!(fresh_plan.fit(&previous.scene, &frame.scene), "tick {tick}: a fresh plan refuses the pair");
                 let mixed = reused.get_or_insert_with(|| frame.scene.clone());
                 for t in BLEND_TS {
                     plan.apply(&previous.scene, &frame.scene, t, mixed);
                     let mut fresh = frame.scene.clone();
-                    plan.apply(&previous.scene, &frame.scene, t, &mut fresh);
+                    fresh_plan.apply(&previous.scene, &frame.scene, t, &mut fresh);
                     assert_eq!(
                         scene_digest(mixed),
                         scene_digest(&fresh),
-                        "tick {tick}: blend at {t} into a reused scene"
+                        "tick {tick}: blend at {t} into a reused scene by a refitted plan"
                     );
                     hash.word(scene_digest(mixed) as u32);
                     hash.word((scene_digest(mixed) >> 32) as u32);

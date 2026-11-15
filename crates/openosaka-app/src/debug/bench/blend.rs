@@ -15,7 +15,7 @@ const BLEND_AT: f32 = 0.5;
 /// What the presenter keeps between frames.
 #[derive(Default)]
 pub(super) struct Blend<'s> {
-    plan: Option<BlendPlan>,
+    plan: BlendPlan,
     blended: Option<PreparedScene<'s, 's>>,
 }
 
@@ -23,9 +23,10 @@ impl<'s> Blend<'s> {
     /// The blend the presenter builds when it takes `frame`; nothing when there is no earlier frame to blend from.
     pub(super) fn present(&mut self, frame: &Frame<'s>) {
         let from = frame.previous.as_ref().map(|previous| &previous.scene);
-        self.plan = from.filter(|_| !frame.cut).and_then(|from| BlendPlan::new(from, &frame.scene));
-        if let (Some(from), Some(plan)) = (from, self.plan.as_ref()) {
-            plan.apply(from, &frame.scene, BLEND_AT, self.blended.get_or_insert_with(|| frame.scene.clone()));
+        if let Some(from) = from.filter(|_| !frame.cut)
+            && self.plan.fit(from, &frame.scene)
+        {
+            self.plan.apply(from, &frame.scene, BLEND_AT, self.blended.get_or_insert_with(|| frame.scene.clone()));
             black_box(&self.blended);
         }
     }

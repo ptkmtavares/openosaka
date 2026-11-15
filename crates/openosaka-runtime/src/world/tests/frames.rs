@@ -72,7 +72,10 @@ fn consecutive_frames_blend_between_their_endpoints() {
                 to: &openosaka_scene::scene::PreparedScene<'a, 'b>,
                 t: f32,
             ) -> Option<openosaka_scene::scene::PreparedScene<'a, 'b>> {
-                let plan = openosaka_scene::scene::BlendPlan::new(from, to)?;
+                let mut plan = openosaka_scene::scene::BlendPlan::default();
+                if !plan.fit(from, to) {
+                    return None;
+                }
                 let mut out = to.clone();
                 plan.apply(from, to, t, &mut out);
                 Some(out)
@@ -158,19 +161,35 @@ fn a_camera_drag_keeps_consecutive_frames_blendable() {
             (draw.queue_sequence, draw.material_sequence, draw.mesh_index, draw.submesh_index)
         };
         let mut reordered = 0;
+        // One plan serves every pair, as the presenter's does: refitted in its own storage, it must plan what a fresh
+        // one plans.
+        let mut plan = openosaka_scene::scene::BlendPlan::default();
         // Back and forth, two seconds each way.
         for tick in 0..600 {
             pointer.motion(if (tick / 120) % 2 == 0 { 9.0 } else { -9.0 }, 0.0);
             world.pass(1, false)?;
             let next = super::passes::snapshot(&mut world)?;
             let (from, to) = (&previous.scene, &next.scene);
-            let plan = openosaka_scene::scene::BlendPlan::new(from, to)
-                .unwrap_or_else(|| panic!("drag tick {tick}: the pair does not blend"));
+            assert!(plan.fit(from, to), "drag tick {tick}: the pair does not blend");
+            let mut fresh = openosaka_scene::scene::BlendPlan::default();
+            assert!(fresh.fit(from, to));
             if from.draws.iter().zip(&to.draws).any(|(a, b)| identity(a) != identity(b)) {
                 reordered += 1;
             }
             let mut start = to.clone();
             plan.apply(from, to, 0.0, &mut start);
+            let mut middle = to.clone();
+            plan.apply(from, to, 0.5, &mut middle);
+            let mut middle_fresh = to.clone();
+            fresh.apply(from, to, 0.5, &mut middle_fresh);
+            for (a, b) in middle.draws.iter().zip(&middle_fresh.draws) {
+                assert_eq!(
+                    (a.matrix_rows, a.world, a.material_rgba),
+                    (b.matrix_rows, b.world, b.material_rgba),
+                    "drag tick {tick}: a refitted plan blends another way than a fresh one"
+                );
+            }
+            assert_eq!(middle.palette_rows, middle_fresh.palette_rows);
             for draw in &start.draws {
                 let source = from.draws.iter().find(|a| identity(a) == identity(draw)).expect("the same draw");
                 assert_eq!(draw.matrix_rows, source.matrix_rows, "drag tick {tick}: a draw starts from another draw");
@@ -212,7 +231,8 @@ fn blending_a_wide_gap_deforms_much_more_than_a_two_tick_gap() {
             for k in 0..frames.len() - gap {
                 for j in 1..gap {
                     let (from, to) = (&frames[k].scene, &frames[k + gap].scene);
-                    let plan = openosaka_scene::scene::BlendPlan::new(from, to).unwrap();
+                    let mut plan = openosaka_scene::scene::BlendPlan::default();
+                    assert!(plan.fit(from, to));
                     let mut blend = to.clone();
                     plan.apply(from, to, j as f32 / gap as f32, &mut blend);
                     for (m, truth) in blend.palette_rows.iter().zip(&frames[k + j].scene.palette_rows) {

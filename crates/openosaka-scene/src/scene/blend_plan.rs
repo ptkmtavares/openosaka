@@ -38,38 +38,55 @@ fn draw_identity(draw: &PreparedDraw<'_, '_>) -> DrawIdentity {
     )
 }
 
-/// For each draw of `to`, the index of the same draw in `from`; `None` when the two frames do not hold the same draws.
-/// Draws that only changed places in the depth order (the camera turned) are matched by [`draw_identity`]; equal
-/// identities pair in their order. Frames in the same order (the usual case) pair by position and allocate nothing here.
-fn pair_draws(from: &[PreparedDraw<'_, '_>], to: &[PreparedDraw<'_, '_>]) -> Option<Pairing> {
+/// What [`pair_draws`] found.
+#[derive(Clone, Copy)]
+enum Pairing {
+    /// Each draw of `to` is at the same index in `from`.
+    InPlace,
+    /// Each draw of `to` is at `PairScratch::sources[index]` in `from`.
+    Moved,
+}
+
+/// The scratch of [`pair_draws`], kept between pairs so that pairing allocates nothing once it has grown.
+#[derive(Default)]
+struct PairScratch {
+    /// Identity and index of every draw of `from` and of `to`, sorted by identity.
+    from: Vec<(DrawIdentity, usize)>,
+    to: Vec<(DrawIdentity, usize)>,
+    /// For each draw of `to`, where it is in `from`; filled when the pairing is [`Pairing::Moved`].
+    sources: Vec<usize>,
+}
+
+/// How the draws of `to` pair with those of `from`; `None` when the two frames do not hold the same draws. Draws that
+/// only changed places in the depth order (the camera turned) are matched by [`draw_identity`]; equal identities pair
+/// in their order. Frames in the same order (the usual case) pair by position and use no scratch.
+fn pair_draws(
+    scratch: &mut PairScratch,
+    from: &[PreparedDraw<'_, '_>],
+    to: &[PreparedDraw<'_, '_>],
+) -> Option<Pairing> {
     if from.len() != to.len() {
         return None;
     }
     if from.iter().zip(to).all(|(a, b)| same_draw(a, b)) {
         return Some(Pairing::InPlace);
     }
-    let keyed = |draws: &[PreparedDraw<'_, '_>]| {
-        let mut keys: Vec<(DrawIdentity, usize)> =
-            draws.iter().enumerate().map(|(index, draw)| (draw_identity(draw), index)).collect();
+    let keyed = |keys: &mut Vec<(DrawIdentity, usize)>, draws: &[PreparedDraw<'_, '_>]| {
+        keys.clear();
+        keys.extend(draws.iter().enumerate().map(|(index, draw)| (draw_identity(draw), index)));
         keys.sort_unstable();
-        keys
     };
-    let mut sources = vec![0; to.len()];
-    for ((identity_a, a), (identity_b, b)) in keyed(from).into_iter().zip(keyed(to)) {
+    keyed(&mut scratch.from, from);
+    keyed(&mut scratch.to, to);
+    scratch.sources.clear();
+    scratch.sources.resize(to.len(), 0);
+    for (&(identity_a, a), &(identity_b, b)) in scratch.from.iter().zip(&scratch.to) {
         if identity_a != identity_b || !same_draw(&from[a], &to[b]) {
             return None;
         }
-        sources[b] = a;
+        scratch.sources[b] = a;
     }
-    Some(Pairing::Moved(sources))
-}
-
-/// Where each draw of `to` is in `from`.
-enum Pairing {
-    /// At the same index.
-    InPlace,
-    /// At `sources[index]`.
-    Moved(Vec<usize>),
+    Some(Pairing::Moved)
 }
 
 /// Rows 0..3 of the shader form of an affine matrix (`[R | t]`); `None` when its last column is not `(0,0,0,1)`.
@@ -92,8 +109,10 @@ fn affine_matrix(rows: &[[f32; 4]; 3]) -> Mat4 {
 }
 
 /// The t-independent part of [`mix_transform`]: the affine decomposition when both are affine, else linear.
+#[derive(Default)]
 enum TransformEnds {
     Affine(blend::AffineEnds),
+    #[default]
     Linear,
 }
 
@@ -124,7 +143,9 @@ fn composed_rows(kind: u8, world: &Mat4, view: &Mat4, projection: &Mat4) -> [[f3
 }
 
 /// Everything about blending a fixed `(from, to)` pair that does not depend on `t`, so each present only pays for
-/// the `t`-dependent mixing ([`BlendPlan::apply`]).
+/// the `t`-dependent mixing ([`BlendPlan::apply`]). One plan serves every pair of a run: [`fit`](Self::fit) refills it
+/// in the storage it already has.
+#[derive(Default)]
 pub struct BlendPlan {
     view: TransformEnds,
     /// Whether `pv_rows` / `projection_rows` are still the product of the camera in both frames.
@@ -132,6 +153,8 @@ pub struct BlendPlan {
     projection_holds: bool,
     draws: Vec<DrawPlan>,
     palette: Vec<blend::AffineEnds>,
+    /// The scratch of the pairing of the draws.
+    pairing: PairScratch,
     /// The revision of the scene this plan last wrote: that scene still holds everything `to` fixes, so the next
     /// [`apply`](Self::apply) into it only rewrites what depends on `t`. A value below [`FIRST_BLEND_REVISION`] means none.
     written: AtomicU64,
@@ -146,9 +169,14 @@ struct DrawPlan {
 }
 
 impl BlendPlan {
-    /// `None` when the two frames are not the same drawn structure (an item appeared, the shop opened, ...): the
-    /// caller shows `to`. The same draws in another depth order (the camera turned) still blend.
-    pub fn new(from: &PreparedScene<'_, '_>, to: &PreparedScene<'_, '_>) -> Option<Self> {
+    /// Plans the blend from `from` to `to`, replacing what the plan held, and answers whether it can: `false` when the
+    /// two frames are not the same drawn structure (an item appeared, the shop opened, ...), and the caller shows `to`;
+    /// the plan then holds nothing and must not be applied. The same draws in another depth order (the camera turned)
+    /// still blend. Once the plan has held a pair as large, this allocates nothing.
+    pub fn fit(&mut self, from: &PreparedScene<'_, '_>, to: &PreparedScene<'_, '_>) -> bool {
+        *self.written.get_mut() = 0;
+        self.draws.clear();
+        self.palette.clear();
         if from.producer_id != to.producer_id
             || from.phase != to.phase
             || from.palette_rows.len() != to.palette_rows.len()
@@ -156,16 +184,16 @@ impl BlendPlan {
             || from.cloths.len() != to.cloths.len()
             || from.overlay.is_some() != to.overlay.is_some()
         {
-            return None;
+            return false;
         }
-        let pairing = pair_draws(&from.draws, &to.draws)?;
+        let Some(pairing) = pair_draws(&mut self.pairing, &from.draws, &to.draws) else { return false };
         if !from.cloths.iter().zip(&to.cloths).all(|(a, b)| a.blendable(b)) {
-            return None;
+            return false;
         }
         if let (Some(a), Some(b)) = (&from.cloth, &to.cloth)
             && !a.blendable(b)
         {
-            return None;
+            return false;
         }
         let holds = |kind: u8, from_rows: &[[f32; 4]; 4], to_rows: &[[f32; 4]; 4]| {
             let holds = |camera: &CameraMatrices, rows: &[[f32; 4]; 4]| {
@@ -173,10 +201,11 @@ impl BlendPlan {
             };
             holds(&from.camera, from_rows) && holds(&to.camera, to_rows)
         };
-        let draws = to.draws.iter().enumerate().map(|(index, b)| {
-            let source = match &pairing {
+        let sources = &self.pairing.sources;
+        self.draws.extend(to.draws.iter().enumerate().map(|(index, b)| {
+            let source = match pairing {
                 Pairing::InPlace => index,
-                Pairing::Moved(sources) => sources[index],
+                Pairing::Moved => sources[index],
             };
             let a = &from.draws[source];
             DrawPlan {
@@ -187,20 +216,12 @@ impl BlendPlan {
                         && composed_rows(kind, &b.world, &to.camera.view, &to.camera.projection) == b.matrix_rows
                 }),
             }
-        });
-        Some(Self {
-            view: TransformEnds::new(&from.camera.view, &to.camera.view),
-            pv_holds: holds(1, &from.pv_rows, &to.pv_rows),
-            projection_holds: holds(2, &from.projection_rows, &to.projection_rows),
-            draws: draws.collect(),
-            palette: from
-                .palette_rows
-                .iter()
-                .zip(&to.palette_rows)
-                .map(|(a, b)| blend::AffineEnds::new(a, b))
-                .collect(),
-            written: AtomicU64::new(0),
-        })
+        }));
+        self.palette.extend(from.palette_rows.iter().zip(&to.palette_rows).map(|(a, b)| blend::AffineEnds::new(a, b)));
+        self.view = TransformEnds::new(&from.camera.view, &to.camera.view);
+        self.pv_holds = holds(1, &from.pv_rows, &to.pv_rows);
+        self.projection_holds = holds(2, &from.projection_rows, &to.projection_rows);
+        true
     }
 
     /// Writes into `out` the presented state `t` of the way from `from` to `to` (`0 <= t <= 1`): cameras, per-draw

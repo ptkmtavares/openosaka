@@ -6,7 +6,6 @@ use std::{
 
 use openosaka_render::{GpuContext, GpuProfile, PresentModeRequest, canvas_region, scene_layout};
 use openosaka_runtime::MAX_BLEND_TICKS;
-use openosaka_scene::scene::BlendPlan;
 use winit::event_loop::ActiveEventLoop;
 
 use openosaka_runtime::journal::{EntryKind, Journal, MARKS_DIR};
@@ -109,7 +108,10 @@ impl App<'_, '_> {
             // A state that cannot blend (a cut, another drawn structure) keeps the blend's clock: `from` stays on screen
             // until the move would have reached `frame`, so the new state never shows a tick early and then stalls.
             self.from = from.filter(|_| self.interpolate && close);
-            self.plan = self.from.as_ref().filter(|_| !frame.cut).and_then(|from| BlendPlan::new(from, &frame.scene));
+            self.blendable = match self.from.as_ref() {
+                Some(from) if !frame.cut => self.plan.fit(from, &frame.scene),
+                _ => false,
+            };
             self.frame = Some(frame);
         }
         let Some(frame) = self.frame.as_ref() else { return Ok(()) };
@@ -192,14 +194,14 @@ impl App<'_, '_> {
             };
             if t >= 1.0 {
                 self.from = None;
-                self.plan = None;
+                self.blendable = false;
             }
-            match (self.from.as_ref(), self.plan.as_ref()) {
-                (Some(from), Some(plan)) => {
-                    plan.apply(from, &frame.scene, t, self.blended.get_or_insert_with(|| frame.scene.clone()));
+            match (self.from.as_ref(), self.blendable) {
+                (Some(from), true) => {
+                    self.plan.apply(from, &frame.scene, t, self.blended.get_or_insert_with(|| frame.scene.clone()));
                     self.blended.as_ref().unwrap_or(&frame.scene)
                 }
-                (Some(from), None) => from,
+                (Some(from), false) => from,
                 (None, _) => &frame.scene,
             }
         };
@@ -265,7 +267,7 @@ impl App<'_, '_> {
         }
         // A move to the newest state is still in progress: keep presenting at the display rate (vsync / `max_fps`). A
         // held state changes only when the move would have ended: one redraw then.
-        match (self.from.is_some(), self.plan.is_some()) {
+        match (self.from.is_some(), self.blendable) {
             (true, true) => self.request_present(),
             (true, false) => self.redraw_at(reached_at),
             (false, _) => {}

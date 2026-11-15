@@ -155,6 +155,7 @@ fn session_frames_chain_and_blend_through_a_transition() {
     use openosaka_scene::scene::BlendPlan;
 
     let (mut pairs, mut planned) = (0, 0);
+    let mut plan = BlendPlan::default();
     light_saber_run(VisualOptions::default(), 3850, 3900, |session| {
         let frame = session.frame()?;
         let Some(previous) = frame.previous.as_ref() else {
@@ -163,7 +164,7 @@ fn session_frames_chain_and_blend_through_a_transition() {
         };
         assert_eq!(previous.updates + 1, frame.updates);
         pairs += 1;
-        if let Some(plan) = BlendPlan::new(&previous.scene, &frame.scene) {
+        if plan.fit(&previous.scene, &frame.scene) {
             planned += 1;
             let mut mixed = frame.scene.clone();
             plan.apply(&previous.scene, &frame.scene, 0.0, &mut mixed);
