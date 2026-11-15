@@ -136,7 +136,7 @@ fn clothing_sprite(key: &str) -> Option<&'static str> {
 /// `004e550c` item receivers use their `ITEM_MODELS` model under `*Handling`.
 pub fn candidate_display(key: &str, clothing: bool, accessory_node: Option<&'static str>) -> CandidateDisplay {
     if clothing {
-        clothing_sprite(key).map_or(CandidateDisplay::Card, |sprite| CandidateDisplay::Clothing(sprite.to_string()))
+        clothing_sprite(key).map_or(CandidateDisplay::Card, CandidateDisplay::Clothing)
     } else if let Some(node) = accessory_node {
         CandidateDisplay::Accessory(node)
     } else if let Some(&(_, model, _)) = super::ITEM_MODELS.iter().find(|(item, _, _)| *item == key) {

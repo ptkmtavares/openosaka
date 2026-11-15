@@ -213,9 +213,12 @@ impl<'source> AutonomousScene<'source> {
             (Some(_), Some(_)) => {
                 return Err(contract("the shop and the ending overlays cannot be presented together".into()));
             }
-            (Some(mut frame), None) => {
+            (Some(frame), None) => {
+                let Some(work) = self.shop.as_mut().map(|shop| &mut shop.work) else {
+                    return Err(contract("a shop frame needs the shop models".into()));
+                };
                 let palette_start = palette_rows.len();
-                for draw in &mut frame.draws {
+                for draw in &mut work.draws {
                     if !draw.palette_rows.is_empty() {
                         draw.palette_rows.start += palette_start;
                         draw.palette_rows.end += palette_start;
@@ -227,8 +230,8 @@ impl<'source> AutonomousScene<'source> {
                     viewport: frame.viewport,
                     kind: frame.ui,
                 });
-                palette_rows.extend(frame.palette_rows);
-                draws.extend(frame.draws);
+                palette_rows.append(&mut work.palette_rows);
+                draws.append(&mut work.draws);
                 lights.push(frame.light);
                 if let Some(light) = frame.skin_light {
                     lights.push(light);

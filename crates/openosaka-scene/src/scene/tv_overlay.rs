@@ -59,7 +59,7 @@ pub enum CandidateDisplay {
     /// Accessory receiver's constructor-backed OSAKA group, placed by the item bounds law.
     Accessory(&'static str),
     /// Clothing: the `clothSpriteImage` plane shows this `CLOTHR_*` texture (no 3D item).
-    Clothing(String),
+    Clothing(&'static str),
     /// A `004e550c` item receiver (`ITEM_MODELS`): its model (name) under the `*Handling` group, placed by the
     /// derived item law (`00426090`); the item clip is not yet played.
     Item(&'static str),
@@ -173,12 +173,29 @@ pub(super) struct ShopScene<'source> {
     animate: CachedClip<'source>,
     items: Vec<(&'static str, &'source str, CachedClip<'source>)>,
     overlay: Option<ShopOverlay>,
+    /// The nodes and buffers the overlay's pass works with.
+    pub(super) work: ShopWorkspace<'source>,
 }
 
-/// Overlay draws, camera and light for one engine pass.
+/// What the shop's pass reads and refills at every pass: the mesh nodes of its models (fixed, found once) and the buffers
+/// it writes into (emptied at the start of a pass, never freed), so that a pass allocates nothing once they have grown.
+#[derive(Default)]
+pub(super) struct ShopWorkspace<'source> {
+    tv_nodes: Vec<MeshNode<'source>>,
+    dial_node: Option<MeshNode<'source>>,
+    animate_nodes: Vec<MeshNode<'source>>,
+    samples: Vec<(&'source str, u32, f32)>,
+    channels: Vec<(&'source str, [f32; 5])>,
+    locals: Vec<(Mat4, bool)>,
+    pieces: Vec<(usize, &'source str, Mat4)>,
+    boxes: Vec<([f32; 3], f32)>,
+    /// The overlay draws of the pass, in the order the source draws them, and the skin palettes they refer to.
+    pub(super) draws: Vec<PreparedDraw<'source, 'source>>,
+    pub(super) palette_rows: Vec<[[f32; 4]; 3]>,
+}
+
+/// Overlay camera, light and stage for one engine pass; its draws and palettes are in the scene's [`ShopWorkspace`].
 pub(super) struct ShopFrame<'source> {
-    pub draws: Vec<PreparedDraw<'source, 'source>>,
-    pub palette_rows: Vec<[[f32; 4]; 3]>,
     pub camera: OverlayCamera,
     pub light: PreparedLight<'source>,
     pub skin_light: Option<PreparedLight<'source>>,
@@ -192,7 +209,7 @@ type MeshNode<'source> = (usize, &'source str, usize);
 
 impl<'source> ShopScene<'source> {
     pub(super) fn new(
-        assets: &SceneAssets,
+        assets: &'source SceneAssets,
         pose: &PoseState<'source>,
         clips: &'source ShopClips,
     ) -> Result<Self, SceneError> {
@@ -216,6 +233,12 @@ impl<'source> ShopScene<'source> {
                 .ok_or_else(|| contract(format!("item clip model {model} is not loaded")))?;
             items.push((*model, clip.name.as_str(), CachedClip::new_supported(clip, pose, asset)?));
         }
+        let work = ShopWorkspace {
+            tv_nodes: mesh_nodes(assets, tv_asset),
+            dial_node: mesh_nodes(assets, dial_asset).first().copied(),
+            animate_nodes: mesh_nodes(assets, animate_asset),
+            ..ShopWorkspace::default()
+        };
         Ok(Self {
             tv_asset,
             animate_asset,
@@ -226,6 +249,7 @@ impl<'source> ShopScene<'source> {
             animate: CachedClip::new(&clips.animate, pose, animate_asset)?,
             items,
             overlay: None,
+            work,
         })
     }
 }

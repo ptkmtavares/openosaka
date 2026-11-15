@@ -5,10 +5,10 @@ use super::*;
 use crate::pose::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
 use std::sync::LazyLock;
 
-/// Per-target UV channels (`TVAnimateTexture`): `(texture name, [tu, tv, rw, su, sv])`, the controls
-/// at components 15..19. Targets without a channel keep `[0, 0, 0, 1, 1]`.
-pub(super) fn uv_channels<'s>(samples: &[(&'s str, u32, f32)]) -> Vec<(&'s str, [f32; 5])> {
-    let mut channels: Vec<(&'s str, [f32; 5])> = Vec::new();
+/// Per-target UV channels (`TVAnimateTexture`), written into `channels` (emptied first): `(texture name, [tu, tv, rw, su,
+/// sv])`, the controls at components 15..19. Targets without a channel keep `[0, 0, 0, 1, 1]`.
+pub(super) fn uv_channels_into<'s>(samples: &[(&'s str, u32, f32)], channels: &mut Vec<(&'s str, [f32; 5])>) {
+    channels.clear();
     for &(target, component, value) in samples {
         let Some(index) =
             component.checked_sub(TEXTURE_CHANNEL_FIRST_COMPONENT).filter(|index| *index < TEXTURE_CHANNEL_COMPONENTS)
@@ -24,7 +24,6 @@ pub(super) fn uv_channels<'s>(samples: &[(&'s str, u32, f32)]) -> Vec<(&'s str, 
         };
         channels[slot].1[index as usize] = value;
     }
-    channels
 }
 
 /// `c91..c92` for a texture: `M = S*R(rw)`, translation `(tu, tv) + c - M*c` about `c = (0.5, 0.5)`.

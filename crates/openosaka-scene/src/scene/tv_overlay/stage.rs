@@ -101,26 +101,27 @@ pub(super) fn item_world(scale: f32, centre: [f32; 3], spin: f32, root: [f32; 2]
     matrix
 }
 
-/// Per-node pose of an item model: the current local matrix of each node (its TRS, which the item clip drives) and
-/// whether the node is drawn. The shop shows the candidate whatever the save owns, so a node is drawn when its HGM
-/// rest attributes allow it, or when the item clip has enabled it through its `v` controls. The room's
-/// element gate (ownership) is not used; BODYBLADE's `bodyBlade_b*` nodes are skin bones, not mesh variants.
-pub(super) fn pose_locals(
+/// Per-node pose of an item model, written into `out` (emptied first): the current local matrix of each node (its TRS,
+/// which the item clip drives) and whether the node is drawn. The shop shows the candidate whatever the save owns, so a
+/// node is drawn when its HGM rest attributes allow it, or when the item clip has enabled it through its `v` controls.
+/// The room's element gate (ownership) is not used; BODYBLADE's `bodyBlade_b*` nodes are skin bones, not mesh variants.
+pub(super) fn pose_locals_into(
     pose: &PoseState<'_>,
     asset: usize,
     model: &ModelAsset,
     group: usize,
-) -> Result<Vec<(Mat4, bool)>, SceneError> {
-    (0..model.nodes.len())
-        .map(|index| {
-            let id = pose.node_for_scene_node(asset, index)?;
-            let local = match model.nodes[index].reference {
-                NodeReference::Transform(_) => math::local_matrix(&pose.local_scalars(id)?),
-                _ => math::identity(),
-            };
-            Ok((local, rest_visible(model, index, group) || pose.render_enabled(id)?))
-        })
-        .collect()
+    out: &mut Vec<(Mat4, bool)>,
+) -> Result<(), SceneError> {
+    out.clear();
+    for index in 0..model.nodes.len() {
+        let id = pose.node_for_scene_node(asset, index)?;
+        let local = match model.nodes[index].reference {
+            NodeReference::Transform(_) => math::local_matrix(&pose.local_scalars(id)?),
+            _ => math::identity(),
+        };
+        out.push((local, rest_visible(model, index, group) || pose.render_enabled(id)?));
+    }
+    Ok(())
 }
 
 /// HGM rest visibility of a node from the item group down: every transform on its path, up to and including the
@@ -142,28 +143,30 @@ fn rest_visible(model: &ModelAsset, index: usize, group: usize) -> bool {
     true
 }
 
-/// Item draw pieces (`00426090`): every drawn mesh under the group node `group` as `(mesh, node name, chain)`, the
-/// chain relative to the group and including the group's own TRS, plus the bounds centre `c` and half-extent `w`
-/// (`00463740`): the union of per-mesh boxes, each centre taken through its chain and each radius (the geometry
-/// bounds radius, HGM `prefix[0]`) scaled by the chain's largest column norm. `None` when no mesh is drawn.
-#[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
-pub(super) fn item_pieces<'s>(
+/// Item draw pieces (`00426090`): every drawn mesh under the group node `group` as `(mesh, node name, chain)` in
+/// `pieces` (emptied first), the chain relative to the group and including the group's own TRS, plus the bounds centre
+/// `c` and half-extent `w` (`00463740`): the union of per-mesh boxes, each centre taken through its chain and each
+/// radius (the geometry bounds radius, HGM `prefix[0]`) scaled by the chain's largest column norm. `boxes` is the
+/// scratch of those boxes. `None` when no mesh is drawn.
+pub(super) fn item_pieces_into<'s>(
     asset: &'s Asset,
     group: usize,
     locals: &[(Mat4, bool)],
-) -> Result<Option<(Vec<(usize, &'s str, Mat4)>, [f32; 3], f32)>, SceneError> {
+    pieces: &mut Vec<(usize, &'s str, Mat4)>,
+    boxes: &mut Vec<([f32; 3], f32)>,
+) -> Option<([f32; 3], f32)> {
+    pieces.clear();
+    boxes.clear();
     if !locals[group].1 {
-        return Ok(None);
+        return None;
     }
-    let mut pieces = Vec::new();
-    let mut boxes: Vec<([f32; 3], f32)> = Vec::new();
-    collect_item(asset, group, locals[group].0, locals, &mut pieces, &mut boxes);
+    collect_item(asset, group, locals[group].0, locals, pieces, boxes);
     if boxes.is_empty() {
-        return Ok(None);
+        return None;
     }
     let mut low = [f32::MAX; 3];
     let mut high = [f32::MIN; 3];
-    for (centre, radius) in &boxes {
+    for (centre, radius) in boxes.iter() {
         for axis in 0..3 {
             low[axis] = low[axis].min(centre[axis] - radius);
             high[axis] = high[axis].max(centre[axis] + radius);
@@ -171,7 +174,7 @@ pub(super) fn item_pieces<'s>(
     }
     let centre: [f32; 3] = std::array::from_fn(|axis| (low[axis] + high[axis]) * 0.5);
     let half = (0..3).map(|axis| high[axis] - centre[axis]).fold(f32::MIN, f32::max);
-    Ok(Some((pieces, centre, half)))
+    Some((centre, half))
 }
 
 fn collect_item<'s>(

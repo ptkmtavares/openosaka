@@ -168,21 +168,27 @@ impl<'a> CachedClip<'a> {
     }
 
     /// Samples the texture-channel controls (`target_type` 3, components 15..19) of one group at
-    /// `query`, as `(texture name, component, value)` in source order. These are not applied to the pose.
-    pub fn texture_channels(&self, group_name: &str, query: f32) -> Result<Vec<(&'a str, u32, f32)>, SceneError> {
+    /// `query`, as `(texture name, component, value)` in source order, into `samples` (emptied first). These are not
+    /// applied to the pose.
+    pub(crate) fn texture_channels_into(
+        &self,
+        group_name: &str,
+        query: f32,
+        samples: &mut Vec<(&'a str, u32, f32)>,
+    ) -> Result<(), SceneError> {
         let group = self
             .groups
             .iter()
             .find(|group| group.name == group_name)
             .ok_or_else(|| contract(format!("HGA group {group_name} is missing")))?;
-        let mut samples = Vec::new();
+        samples.clear();
         for &index in &group.control_indices {
             let control = self.controls[index];
             if let CachedTarget::Unsupported { target, target_type: TEXTURE_TARGET_TYPE, component } = control.target {
                 samples.push((target, component, self.curves[control.curve].sample(query)?));
             }
         }
-        Ok(samples)
+        Ok(())
     }
 
     /// Samples the material-transparency controls (`target_type` 1, component 20) of one group at `query`,

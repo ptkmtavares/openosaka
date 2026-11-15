@@ -1,8 +1,8 @@
 //! The shop overlay as the autonomous scene presents it: installing the overlay, applying its clips and preparing its draws
 //! for one pass.
-use super::draw::{push_balloon, push_mesh_draws, uv_channels};
+use super::draw::{push_balloon, push_mesh_draws, uv_channels_into};
 use super::stage::{
-    item_pieces, item_world, mesh_nodes, overlay_light, overlay_projection, overlay_view, pose_locals, translation,
+    item_pieces_into, item_world, overlay_light, overlay_projection, overlay_view, pose_locals_into, translation,
     wheel_transform,
 };
 use super::*;
@@ -86,18 +86,38 @@ impl<'source> AutonomousScene<'source> {
     }
 
     /// Overlay draws for this pass, in source order and then sorted by depth as the original does:
-    /// ZWrite-on draws by descending world z, then ZWrite-off planes by ascending z (stable).
+    /// ZWrite-on draws by descending world z, then ZWrite-off planes by ascending z (stable). The draws and the skin
+    /// palettes are left in the shop's [`ShopWorkspace`], which the caller drains.
     pub(in crate::scene) fn shop_frame(
         &mut self,
         main_light: &PreparedLight<'source>,
     ) -> Result<Option<ShopFrame<'source>>, SceneError> {
-        let (tv_asset, animate_asset, dial_asset, osaka_asset, overlay, samples) = {
-            let Some(shop) = self.shop.as_ref() else { return Ok(None) };
-            let Some(overlay) = shop.overlay.clone() else { return Ok(None) };
-            let samples = shop.animate.texture_channels(ANIMATE_GROUP, overlay.animate_query)?;
-            (shop.tv_asset, shop.animate_asset, shop.dial_asset, shop.osaka_asset, overlay, samples)
-        };
-        let channels = uv_channels(&samples);
+        let Some(shop) = self.shop.as_mut() else { return Ok(None) };
+        let Some(overlay) = shop.overlay.clone() else { return Ok(None) };
+        // The workspace leaves the shop for the pass, so that the pass can use the scene as a whole, and goes back
+        // whatever the outcome.
+        let mut work = std::mem::take(&mut shop.work);
+        let assets = (shop.tv_asset, shop.animate_asset, shop.dial_asset, shop.osaka_asset);
+        let sampled = shop.animate.texture_channels_into(ANIMATE_GROUP, overlay.animate_query, &mut work.samples);
+        let frame = sampled.and_then(|()| self.shop_frame_in(main_light, &overlay, assets, &mut work));
+        if let Some(shop) = self.shop.as_mut() {
+            shop.work = work;
+        }
+        frame.map(Some)
+    }
+
+    /// [`shop_frame`](Self::shop_frame) for `overlay` in `work`, with the texture channels of the sale board already
+    /// sampled; `(tv, animate, dial, osaka)` are the asset indices of the shop's models.
+    fn shop_frame_in(
+        &mut self,
+        main_light: &PreparedLight<'source>,
+        overlay: &ShopOverlay,
+        (tv_asset, animate_asset, dial_asset, osaka_asset): (usize, usize, usize, usize),
+        work: &mut ShopWorkspace<'source>,
+    ) -> Result<ShopFrame<'source>, SceneError> {
+        work.draws.clear();
+        work.palette_rows.clear();
+        uv_channels_into(&work.samples, &mut work.channels);
         let assets = self.assets;
         let epoch = self.epoch;
         let view = overlay_view();
@@ -112,16 +132,13 @@ impl<'source> AutonomousScene<'source> {
         let clothing = matches!(overlay.display, CandidateDisplay::Clothing(_));
         let sprite = match &overlay.display {
             CandidateDisplay::Clothing(name) => {
-                assets.texture_name_indices.get(name.as_str()).map(|&index| assets.textures[index].name.as_str())
+                assets.texture_name_indices.get(*name).map(|&index| assets.textures[index].name.as_str())
             }
             _ => None,
         };
-        let mut draws = Vec::new();
-        let mut palette_rows = Vec::new();
 
         // TV frame, mascot and clothing parts in node order (ZWrite-on, except the sale-board-like planes).
-        let tv_nodes = mesh_nodes(assets, tv_asset);
-        for &(scene_index, name, mesh) in &tv_nodes {
+        for &(scene_index, name, mesh) in &work.tv_nodes {
             if name == MONEY_BOX_NODE || ALWAYS_HIDDEN_NODES.contains(&name) {
                 continue;
             }
@@ -152,14 +169,14 @@ impl<'source> AutonomousScene<'source> {
                 &view,
                 &projection,
                 texture,
-                &channels,
+                &work.channels,
                 depth_write,
-                &mut draws,
+                &mut work.draws,
             )?;
         }
 
         if overlay.updates >= 1
-            && let Some(&(dial_index, _, dial_mesh)) = mesh_nodes(assets, dial_asset).first()
+            && let Some((dial_index, _, dial_mesh)) = work.dial_node
         {
             let dial_node = self.pose.node_for_scene_node(dial_asset, dial_index)?;
             let dial_global = self.pose.global_at(dial_node, epoch)?;
@@ -178,7 +195,7 @@ impl<'source> AutonomousScene<'source> {
                     None,
                     &[],
                     true,
-                    &mut draws,
+                    &mut work.draws,
                 )?;
             }
         }
@@ -193,10 +210,17 @@ impl<'source> AutonomousScene<'source> {
                         .iter()
                         .position(|node| node.name == group_name)
                         .ok_or_else(|| contract(format!("OSAKA has no {group_name} group")))?;
-                    let locals = pose_locals(&self.pose, osaka_asset, model, group)?;
-                    if let Some((pieces, centre, w)) = item_pieces(&assets.assets[osaka_asset], group, &locals)? {
+                    pose_locals_into(&self.pose, osaka_asset, model, group, &mut work.locals)?;
+                    let bounds = item_pieces_into(
+                        &assets.assets[osaka_asset],
+                        group,
+                        &work.locals,
+                        &mut work.pieces,
+                        &mut work.boxes,
+                    );
+                    if let Some((centre, w)) = bounds {
                         let item = item_world(ITEM_NUMERATOR / w, centre, overlay.spin, root);
-                        for (mesh, node_name, chain) in pieces {
+                        for &(mesh, node_name, chain) in &work.pieces {
                             push_mesh_draws(
                                 assets,
                                 osaka_asset,
@@ -208,7 +232,7 @@ impl<'source> AutonomousScene<'source> {
                                 None,
                                 &[],
                                 true,
-                                &mut draws,
+                                &mut work.draws,
                             )?;
                         }
                     }
@@ -233,12 +257,14 @@ impl<'source> AutonomousScene<'source> {
                     } else {
                         handling
                     };
-                    let locals = pose_locals(&self.pose, asset, model, group)?;
-                    if let Some((pieces, centre, w)) = item_pieces(&assets.assets[asset], group, &locals)? {
+                    pose_locals_into(&self.pose, asset, model, group, &mut work.locals)?;
+                    let bounds =
+                        item_pieces_into(&assets.assets[asset], group, &work.locals, &mut work.pieces, &mut work.boxes);
+                    if let Some((centre, w)) = bounds {
                         let item = item_world(ITEM_NUMERATOR / w, centre, overlay.spin, root);
                         let item_view = math::multiply(&item, &view);
-                        for (mesh, node_name, chain) in pieces {
-                            let start = draws.len();
+                        for &(mesh, node_name, chain) in &work.pieces {
+                            let start = work.draws.len();
                             push_mesh_draws(
                                 assets,
                                 asset,
@@ -250,31 +276,31 @@ impl<'source> AutonomousScene<'source> {
                                 None,
                                 &[],
                                 true,
-                                &mut draws,
+                                &mut work.draws,
                             )?;
-                            for draw in &mut draws[start..] {
+                            for draw in &mut work.draws[start..] {
                                 if draw.shader_family != ShaderFamily::Skin3 {
                                     continue;
                                 }
-                                let palette_start = palette_rows.len();
+                                let palette_start = work.palette_rows.len();
                                 for binding in &assets.assets[asset].material_bones[draw.material_index] {
                                     let mut node = model.nodes.iter().position(|node|
                                         matches!(node.reference, NodeReference::Transform(transform) if transform == binding.transform))
                                         .ok_or_else(|| contract(format!("BODYBLADE skin bone {} has no scene node", binding.transform)))?;
-                                    let mut bone_chain = locals[node].0;
+                                    let mut bone_chain = work.locals[node].0;
                                     while node != handling {
                                         node = model.nodes[node].parent.ok_or_else(|| {
                                             contract("BODYBLADE skin bone is outside its Handling group".into())
                                         })?;
-                                        bone_chain = math::multiply(&bone_chain, &locals[node].0);
+                                        bone_chain = math::multiply(&bone_chain, &work.locals[node].0);
                                     }
                                     let bone = self.pose.node_for_transform(binding.asset, binding.transform)?;
                                     let matrix =
                                         math::multiply(self.pose.bind(bone)?, &math::multiply(&bone_chain, &item_view));
                                     let rows = shader_rows(&matrix);
-                                    palette_rows.push([rows[0], rows[1], rows[2]]);
+                                    work.palette_rows.push([rows[0], rows[1], rows[2]]);
                                 }
-                                draw.palette_rows = palette_start..palette_rows.len();
+                                draw.palette_rows = palette_start..work.palette_rows.len();
                                 // The secondary skinned draw has identity world; its item placement lives in the palette.
                                 draw.world = math::identity();
                                 draw.light_index = 2;
@@ -289,9 +315,9 @@ impl<'source> AutonomousScene<'source> {
         }
 
         // Money box (its digits are drawn over the wheels), then the balloon.
-        for &(scene_index, name, mesh) in tv_nodes.iter().filter(|(_, name, _)| *name == MONEY_BOX_NODE) {
+        for &(scene_index, name, mesh) in work.tv_nodes.iter().filter(|(_, name, _)| *name == MONEY_BOX_NODE) {
             let Some(world) = self.node_world(tv_asset, scene_index, &root_translation, epoch)? else { continue };
-            push_mesh_draws(assets, tv_asset, mesh, name, world, &view, &projection, None, &[], true, &mut draws)?;
+            push_mesh_draws(assets, tv_asset, mesh, name, world, &view, &projection, None, &[], true, &mut work.draws)?;
         }
         let (tip, balloon_camera) = if overlay.updates == 0 {
             (None, None)
@@ -299,10 +325,10 @@ impl<'source> AutonomousScene<'source> {
             let main = self.current_camera.ok_or_else(|| contract("shop balloon requires the main camera".into()))?;
             (Some(overlay.projected_balloon_tip(&math::multiply(&main.view, &main.projection))), Some(main))
         };
-        push_balloon(assets, root_translation, &view, &projection, &mut draws, tip)?;
+        push_balloon(assets, root_translation, &view, &projection, &mut work.draws, tip)?;
 
         // Sale board planes: ZWrite off, UV channels from the TVAnimateTexture clip.
-        for &(scene_index, name, mesh) in &mesh_nodes(assets, animate_asset) {
+        for &(scene_index, name, mesh) in &work.animate_nodes {
             let Some(world) = self.node_world(animate_asset, scene_index, &root_translation, epoch)? else { continue };
             push_mesh_draws(
                 assets,
@@ -313,20 +339,25 @@ impl<'source> AutonomousScene<'source> {
                 &view,
                 &projection,
                 None,
-                &channels,
+                &work.channels,
                 false,
-                &mut draws,
+                &mut work.draws,
             )?;
         }
 
-        draws.sort_by(|a, b| {
+        // The source's stable sort by depth. Every draw carries its place in source order (`queue_sequence`, set when it
+        // is pushed), so an unstable sort on the depth and then on that place is the stable sort, without its buffer.
+        work.draws.sort_unstable_by(|a, b| {
             let group = |draw: &PreparedDraw<'_, '_>| u8::from(!draw.depth_write);
-            group(a).cmp(&group(b)).then_with(|| {
-                let (za, zb) = (a.world[14], b.world[14]);
-                if a.depth_write { zb.total_cmp(&za) } else { za.total_cmp(&zb) }
-            })
+            group(a)
+                .cmp(&group(b))
+                .then_with(|| {
+                    let (za, zb) = (a.world[14], b.world[14]);
+                    if a.depth_write { zb.total_cmp(&za) } else { za.total_cmp(&zb) }
+                })
+                .then_with(|| a.queue_sequence.cmp(&b.queue_sequence))
         });
-        let skin_light = if palette_rows.is_empty() {
+        let skin_light = if work.palette_rows.is_empty() {
             None
         } else {
             let position = [main_light.world_position[0], main_light.world_position[1], main_light.world_position[2]];
@@ -344,14 +375,6 @@ impl<'source> AutonomousScene<'source> {
             balloon_live: overlay.updates > 1,
             balloon_camera,
         };
-        Ok(Some(ShopFrame {
-            draws,
-            palette_rows,
-            camera,
-            light: overlay_light(),
-            skin_light,
-            viewport: overlay.viewport,
-            ui,
-        }))
+        Ok(ShopFrame { camera, light: overlay_light(), skin_light, viewport: overlay.viewport, ui })
     }
 }

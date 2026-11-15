@@ -434,7 +434,7 @@ fn overlay_draws_are_sorted_by_depth_as_captured() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn clothing_sprites_follow_the_constructor_literals() {
     // `jazi` passes `clothR_jaziRed` (captured sprite); every clothing sprite is in the catalog.
-    assert_eq!(candidate_display("jazi", true, None), CandidateDisplay::Clothing("CLOTHR_JAZIRED".to_string()));
+    assert_eq!(candidate_display("jazi", true, None), CandidateDisplay::Clothing("CLOTHR_JAZIRED"));
     assert_eq!(candidate_display("jazi", false, None), CandidateDisplay::Card);
     assert_eq!(CLOTHING_SPRITES.len(), 22);
     let sprites = store().list_prefix("textures/CLOTHR_");
