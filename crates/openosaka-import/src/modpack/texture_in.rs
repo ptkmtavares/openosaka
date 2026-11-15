@@ -39,6 +39,21 @@ const LUMA_B: u32 = 29;
 const LUMA_ROUNDING: u32 = 128;
 /// Shift that divides the weighted sum back by 256.
 const LUMA_SHIFT: u32 = 8;
+/// Bytes of a little-endian `u32`, the word of a KTX2 index and the size word that opens a data format descriptor.
+const WORD_LEN: usize = size_of::<u32>();
+/// Offset, in a KTX2 file, of the data format descriptor's own offset and length: two words in the index that follows
+/// the header fields (KTX2 specification, section 2.1).
+const KTX2_DFD_INDEX_AT: usize = 48;
+/// Bytes of a descriptor block's header: vendor and type word, version, block size (data format specification, 6.1).
+const DFD_BLOCK_HEADER_LEN: usize = 8;
+/// Offset of a block's `u16` size inside its header.
+const DFD_BLOCK_SIZE_AT: usize = 6;
+/// The header of a basic block: vendor 0, type 0, version 2, ahead of its size.
+const DFD_BASIC_HEADER: [u8; DFD_BLOCK_SIZE_AT] = [0, 0, 0, 0, 2, 0];
+/// Where the four texel block dimension bytes of a basic block lie, counted from the start of the block's data: after
+/// the colour model, primaries, transfer function and flags.
+const DFD_TEXEL_DIMENSIONS_AT: usize = 4;
+const DFD_TEXEL_DIMENSIONS_LEN: usize = 4;
 
 /// What the runtime does with the image, by the folder of its logical name.
 #[derive(Clone, Copy)]
@@ -80,6 +95,7 @@ pub fn convert_texture(logical: &str, file: &Path) -> Result<Vec<u8>> {
 pub(super) fn convert_texture_bytes(logical: &str, ext: &str, bytes: &[u8]) -> Result<Vec<u8>> {
     let kind = Kind::of(logical);
     if ext == "ktx2" {
+        check_texel_block_dimensions(bytes)?;
         validate(kind, bytes)?;
         return Ok(bytes.to_vec());
     }
@@ -115,6 +131,41 @@ pub(super) fn convert_texture_bytes(logical: &str, ext: &str, bytes: &[u8]) -> R
     validate(kind, &ktx2)
         .map_err(|e| ImportError::Contract(format!("generated KTX2 failed the game loader's validation: {e}")))?;
     Ok(ktx2)
+}
+
+/// Refuses a basic descriptor block whose texel block dimensions the `ktx2` reader would turn into a panic.
+///
+/// `ktx2` 0.5 reads each of the four dimension bytes as `NonZeroU8::new(byte + 1).unwrap()` while it opens a file, so a
+/// descriptor that writes 255 aborts the process (the release profile aborts on a panic). A file that is broken in any
+/// other way is left to the reader, which refuses it; remove this when `ktx2` returns an error for 255.
+fn check_texel_block_dimensions(bytes: &[u8]) -> Result<()> {
+    let word = |at: usize| -> Option<usize> {
+        let raw = bytes.get(at..at.checked_add(WORD_LEN)?)?;
+        usize::try_from(u32::from_le_bytes(raw.try_into().ok()?)).ok()
+    };
+    let Some((offset, length)) = word(KTX2_DFD_INDEX_AT).zip(word(KTX2_DFD_INDEX_AT + WORD_LEN)) else {
+        return Ok(());
+    };
+    let Some(mut blocks) =
+        offset.checked_add(WORD_LEN).zip(offset.checked_add(length)).and_then(|(start, end)| bytes.get(start..end))
+    else {
+        return Ok(());
+    };
+    while let Some(header) = blocks.get(..DFD_BLOCK_HEADER_LEN) {
+        let size = usize::from(u16::from_le_bytes([header[DFD_BLOCK_SIZE_AT], header[DFD_BLOCK_SIZE_AT + 1]]));
+        if size < DFD_BLOCK_HEADER_LEN {
+            break;
+        }
+        let Some((block, rest)) = blocks.split_at_checked(size) else { break };
+        let dimensions = block
+            .get(DFD_BLOCK_HEADER_LEN + DFD_TEXEL_DIMENSIONS_AT..)
+            .and_then(|data| data.get(..DFD_TEXEL_DIMENSIONS_LEN));
+        if header[..DFD_BLOCK_SIZE_AT] == DFD_BASIC_HEADER && dimensions.is_some_and(|dims| dims.contains(&u8::MAX)) {
+            return Err(reject("the data format descriptor declares a texel block dimension of 256"));
+        }
+        blocks = rest;
+    }
+    Ok(())
 }
 
 /// The runtime's own loaders accept it.

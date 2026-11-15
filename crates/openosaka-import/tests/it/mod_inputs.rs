@@ -225,6 +225,24 @@ fn ktx2_inputs_are_validated_and_copied() {
 }
 
 #[test]
+fn a_ktx2_whose_descriptor_the_reader_cannot_open_is_refused() {
+    // `ktx2` 0.5 turns each of the four texel block dimensions into `NonZeroU8::new(byte + 1).unwrap()`: a descriptor that
+    // writes 255 aborts the process (release builds abort on a panic) while the file is opened. Found by damaging a valid
+    // KTX2 with proptest; the first basic block's descriptor starts 16 bytes after the DFD offset (header word at 48).
+    let scratch = Scratch::new("ktx2-dimensions");
+    let valid = texture(&scratch, "textures/x", "seed.png", &gradient(16, 16, false).png()).expect("a valid seed");
+    let dfd = u32::from_le_bytes(valid[48..52].try_into().expect("four bytes")) as usize;
+    for dimension in 0..4 {
+        let mut hostile = valid.clone();
+        hostile[dfd + 16 + dimension] = 255;
+        for logical in ["textures/x", "ui/x", "ui/clip_16"] {
+            texture(&scratch, logical, "hostile.ktx2", &hostile)
+                .expect_err(&format!("{logical}, dimension {dimension} is refused"));
+        }
+    }
+}
+
+#[test]
 fn extension_content_mismatch_and_unknown_extensions_rejected() {
     let scratch = Scratch::new("mismatch");
     let png = gradient(16, 16, false).png();
