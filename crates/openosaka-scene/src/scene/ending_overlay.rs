@@ -100,16 +100,28 @@ pub(super) struct EndingScene<'source> {
     /// The pass being prepared enqueued the unmarked credit materials in the opaque bucket (`00470f50`); the opaque
     /// draw (`00472240`) applies them, setting the marker, and then skips them.
     credits_opaque: bool,
+    /// The nodes and buffers the overlay's pass works with.
+    pub(super) work: EndingWorkspace<'source>,
 }
 
-/// Draws of the ending for one pass: `main` goes after the room (main pass); `indicator` uses the
-/// overlay camera (indicator pass).
-pub(super) struct EndingFrame<'source> {
-    pub main: Vec<PreparedDraw<'source, 'source>>,
-    pub indicator: Vec<PreparedDraw<'source, 'source>>,
+/// What the ending's pass reads and refills at every pass: the mesh nodes of its models (fixed, found once) and the
+/// draws it writes (emptied at the start of a pass, never freed), so that a pass allocates nothing once they have
+/// grown. `main` goes after the room (main pass); `indicator` uses the overlay camera (indicator pass).
+#[derive(Default)]
+pub(super) struct EndingWorkspace<'source> {
+    roll_nodes: Vec<tv_overlay::MeshNode<'source>>,
+    smoke_nodes: Vec<tv_overlay::MeshNode<'source>>,
+    pub(super) main: Vec<PreparedDraw<'source, 'source>>,
+    pub(super) indicator: Vec<PreparedDraw<'source, 'source>>,
+}
+
+/// Camera and stage of the ending's draws for one pass; the draws are in the scene's [`EndingWorkspace`].
+pub(super) struct EndingFrame {
     pub camera: OverlayCamera,
     /// The UI viewport the indicator draws were prepared for.
     pub viewport: (u32, u32),
+    /// How many draws the main pass takes (`work.main`).
+    pub main_len: usize,
 }
 
 /// The mask quad: a four-vertex strip for the two triangles of `endingMaskGeometry`, position and UV
@@ -132,7 +144,7 @@ static MASK: LazyLock<GeneratedModel> = LazyLock::new(|| {
 
 impl<'source> EndingScene<'source> {
     pub(super) fn new(
-        assets: &SceneAssets,
+        assets: &'source SceneAssets,
         pose: &PoseState<'source>,
         clip: &'source ClipGroup,
     ) -> Result<Self, SceneError> {
@@ -145,6 +157,11 @@ impl<'source> EndingScene<'source> {
         };
         let roll_asset = asset(ROLL_MODEL)?;
         let smoke_asset = asset(SMOKE_MODEL)?;
+        let work = EndingWorkspace {
+            roll_nodes: tv_overlay::mesh_nodes(assets, roll_asset),
+            smoke_nodes: tv_overlay::mesh_nodes(assets, smoke_asset),
+            ..EndingWorkspace::default()
+        };
         Ok(Self {
             roll_asset,
             smoke_asset,
@@ -153,6 +170,7 @@ impl<'source> EndingScene<'source> {
             transparency_scratch: Vec::with_capacity(ROLL_TRANSPARENCY_HINT),
             credits_marked: false,
             credits_opaque: false,
+            work,
         })
     }
 
@@ -315,21 +333,43 @@ impl<'source> AutonomousScene<'source> {
         Ok(Some(math::multiply(&self.pose.fresh_actor_fk(node)?, root)))
     }
 
-    /// Ending draws for this pass, or `None` while the ending is not presented.
-    pub(super) fn ending_frame(
+    /// Ending draws for this pass, or `None` while the ending is not presented. The draws are left in the ending's
+    /// [`EndingWorkspace`], which the caller drains.
+    pub(super) fn ending_frame(&mut self, smoke_camera: CameraMatrices) -> Result<Option<EndingFrame>, SceneError> {
+        let Some(ending) = self.ending.as_mut() else { return Ok(None) };
+        let Some(overlay) = ending.overlay.take() else { return Ok(None) };
+        // The overlay and the workspace leave the ending for the pass, so that the pass can use the scene as a whole,
+        // and go back whatever the outcome.
+        let mut work = std::mem::take(&mut ending.work);
+        let assets = (ending.roll_asset, ending.smoke_asset, ending.credits_opaque);
+        let sampled = match overlay.roll_cursor {
+            Some(cursor) => {
+                ending.roll.material_transparency_into(ROLL_GROUP, cursor.trunc(), &mut ending.transparency_scratch)
+            }
+            None => {
+                ending.transparency_scratch.clear();
+                Ok(())
+            }
+        };
+        let frame = sampled.and_then(|()| self.ending_frame_in(smoke_camera, &overlay, assets, &mut work));
+        if let Some(ending) = self.ending.as_mut() {
+            ending.overlay = Some(overlay);
+            ending.work = work;
+        }
+        frame
+    }
+
+    /// [`ending_frame`](Self::ending_frame) for `overlay` in `work`, with the roll's material transparency already
+    /// sampled; `(roll, smoke, credits_opaque)` are the asset indices of the ending's models and its queue state.
+    fn ending_frame_in(
         &mut self,
         smoke_camera: CameraMatrices,
-    ) -> Result<Option<EndingFrame<'source>>, SceneError> {
-        let (roll_asset, smoke_asset, credits_opaque, overlay) = {
-            let Some(ending) = self.ending.as_mut() else { return Ok(None) };
-            let Some(overlay) = ending.overlay.clone() else { return Ok(None) };
-            if let Some(cursor) = overlay.roll_cursor {
-                ending.roll.material_transparency_into(ROLL_GROUP, cursor.trunc(), &mut ending.transparency_scratch)?;
-            } else {
-                ending.transparency_scratch.clear();
-            }
-            (ending.roll_asset, ending.smoke_asset, ending.credits_opaque, overlay)
-        };
+        overlay: &EndingOverlay,
+        (roll_asset, smoke_asset, credits_opaque): (usize, usize, bool),
+        work: &mut EndingWorkspace<'source>,
+    ) -> Result<Option<EndingFrame>, SceneError> {
+        work.main.clear();
+        work.indicator.clear();
         let transparency = self.ending.as_ref().map_or(&[][..], |ending| ending.transparency_scratch.as_slice());
         let assets = self.assets;
         let epoch = self.epoch;
@@ -339,15 +379,12 @@ impl<'source> AutonomousScene<'source> {
             pv_rows: shader_rows(&math::multiply(&view, &projection)),
             projection_rows: shader_rows(&projection),
         };
-        let mut main = Vec::new();
-        let mut indicator = Vec::new();
         let mut queued_credits = 0_u64;
 
         // Smoke (main pass): one SMOKE mesh draw per particle under `smoke_camera`, the camera as it stood when callback one's
         // scene update queued it (before that update's camera update). `00470f50` queues each into the main
         // context's transparent buckets by its view-space depth, so `prepare` sorts them with the scene draws.
         if !overlay.smoke.is_empty() {
-            let smoke_nodes = tv_overlay::mesh_nodes(assets, smoke_asset);
             let inverse_view = math::inverse(&smoke_camera.view)?;
             let eye = [inverse_view[12], inverse_view[13], inverse_view[14]];
             let (far, buckets) = self
@@ -360,7 +397,7 @@ impl<'source> AutonomousScene<'source> {
             // so on an equal bucket smoke precedes the scene's rows; `prepare` shifts those rows behind these ordinals.
             let first_sequence = 0_u64;
             for (ordinal, puff) in overlay.smoke.iter().enumerate() {
-                for &(scene_index, name, mesh) in &smoke_nodes {
+                for &(scene_index, name, mesh) in &work.smoke_nodes {
                     // The factory enables the smoke mesh (`smokeShape+0x50 = 1`), so no render gate applies.
                     let node_id = self.pose.node_for_scene_node(smoke_asset, scene_index)?;
                     let node = self.pose.global_at(node_id, epoch)?;
@@ -371,7 +408,7 @@ impl<'source> AutonomousScene<'source> {
                         buckets,
                         QueuePass::Secondary,
                     )?;
-                    let start = main.len();
+                    let start = work.main.len();
                     tv_overlay::push_mesh_draws(
                         assets,
                         smoke_asset,
@@ -383,9 +420,9 @@ impl<'source> AutonomousScene<'source> {
                         None,
                         &[],
                         false,
-                        &mut main,
+                        &mut work.main,
                     )?;
-                    for draw in &mut main[start..] {
+                    for draw in &mut work.main[start..] {
                         draw.shader_family = ShaderFamily::Static;
                         // Main-pass smoke is drawn under the main camera: it follows a re-projection of the shown frame.
                         draw.perspective_projection = true;
@@ -403,7 +440,7 @@ impl<'source> AutonomousScene<'source> {
         // E hides its whole subtree (the mask included) when its gate is off (FadeIn exit).
         if overlay.root && overlay.credits {
             let root = credits_root(overlay.viewport.1);
-            for &(scene_index, name, mesh) in &tv_overlay::mesh_nodes(assets, roll_asset) {
+            for &(scene_index, name, mesh) in &work.roll_nodes {
                 let Some(world) = self.roll_world(roll_asset, scene_index, &root)? else { continue };
                 let enqueue_ordinal = queued_credits;
                 queued_credits += 1;
@@ -417,7 +454,7 @@ impl<'source> AutonomousScene<'source> {
                 if credits_opaque && material != STATIC_TRANSPARENT_MATERIAL {
                     continue;
                 }
-                let start = indicator.len();
+                let start = work.indicator.len();
                 tv_overlay::push_mesh_draws(
                     assets,
                     roll_asset,
@@ -429,7 +466,7 @@ impl<'source> AutonomousScene<'source> {
                     end_texture(material),
                     &[],
                     false,
-                    &mut indicator,
+                    &mut work.indicator,
                 )?;
                 let signed_depth = math::transform_position([world[12], world[13], world[14]], &view)[2];
                 let bucket = depth_bucket(signed_depth, INDICATOR_FAR, INDICATOR_BUCKETS, QueuePass::Secondary)?;
@@ -437,7 +474,7 @@ impl<'source> AutonomousScene<'source> {
                     .iter()
                     .find(|(target, _)| *target == material)
                     .map(|(_, transparency)| 1.0 - transparency);
-                for draw in &mut indicator[start..] {
+                for draw in &mut work.indicator[start..] {
                     draw.context_slot = 1;
                     draw.queue_sequence = enqueue_ordinal;
                     draw.bucket = bucket;
@@ -448,13 +485,13 @@ impl<'source> AutonomousScene<'source> {
             }
         }
         if overlay.root && overlay.mask {
-            let index = indicator.len();
-            push_mask(assets, &view, &projection, overlay.mask_alpha, &mut indicator)?;
-            indicator[index].queue_sequence = queued_credits;
+            let index = work.indicator.len();
+            push_mask(assets, &view, &projection, overlay.mask_alpha, &mut work.indicator)?;
+            work.indicator[index].queue_sequence = queued_credits;
         }
         // 004715f0 flushes opaque before transparent, ascending buckets and FIFO records within each bucket.
         // Explicit enqueue/child ordinals retain equal-depth order without an allocating stable sort.
-        indicator.sort_unstable_by_key(|draw| {
+        work.indicator.sort_unstable_by_key(|draw| {
             (
                 draw.context_slot,
                 match draw.pass {
@@ -466,10 +503,10 @@ impl<'source> AutonomousScene<'source> {
                 draw.submesh_index,
             )
         });
-        if main.is_empty() && indicator.is_empty() {
+        if work.main.is_empty() && work.indicator.is_empty() {
             return Ok(None);
         }
-        Ok(Some(EndingFrame { main, indicator, camera, viewport: overlay.viewport }))
+        Ok(Some(EndingFrame { camera, viewport: overlay.viewport, main_len: work.main.len() }))
     }
 }
 

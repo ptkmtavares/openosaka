@@ -194,22 +194,24 @@ impl<'source> AutonomousScene<'source> {
             }
         }
         let smoke_camera = self.smoke_camera.unwrap_or(camera);
-        let (ending_main, ending_indicator) = match self.ending_frame(smoke_camera)? {
-            Some(frame) => (frame.main, Some((frame.indicator, frame.camera, frame.viewport))),
-            None => (Vec::new(), None),
-        };
+        let ending = self.ending_frame(smoke_camera)?;
+        let ending_main_len = ending.as_ref().map_or(0, |frame| frame.main_len);
         // The ending's smoke is queued into the main context before the main root (`0041d257` vs `00453930`):
         // the scene rows move behind the smoke ordinals, then everything sorts together.
         for draw in draws.iter_mut() {
-            draw.queue_sequence += ending_main.len() as u64;
+            draw.queue_sequence += ending_main_len as u64;
         }
-        draws.extend(ending_main);
+        if ending_main_len > 0
+            && let Some(work) = self.ending.as_mut().map(|ending| &mut ending.work)
+        {
+            draws.append(&mut work.main);
+        }
         sort_draws(draws, &mut self.cache.order);
         let mut light_buffer = self.cache.lights.checkout();
         let lights = light_buffer.make_mut();
         lights.push(light);
         let mut ui = None;
-        let overlay = match (self.shop_frame(&light)?, ending_indicator) {
+        let overlay = match (self.shop_frame(&light)?, ending) {
             (Some(_), Some(_)) => {
                 return Err(contract("the shop and the ending overlays cannot be presented together".into()));
             }
@@ -238,16 +240,19 @@ impl<'source> AutonomousScene<'source> {
                 }
                 Some(frame.camera)
             }
-            (None, Some((indicator, camera, viewport))) => {
+            (None, Some(frame)) => {
+                let Some(work) = self.ending.as_mut().map(|ending| &mut ending.work) else {
+                    return Err(contract("an ending frame needs the ending models".into()));
+                };
                 ui = Some(RetainedUi {
                     draw_start: draws.len(),
                     palette_start: palette_rows.len(),
-                    viewport,
+                    viewport: frame.viewport,
                     kind: UiKind::Ending,
                 });
-                draws.extend(indicator);
+                draws.append(&mut work.indicator);
                 lights.push(tv_overlay::overlay_light());
-                Some(camera)
+                Some(frame.camera)
             }
             (None, None) => None,
         };

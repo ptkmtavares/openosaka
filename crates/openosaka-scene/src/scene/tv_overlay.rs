@@ -205,7 +205,7 @@ pub(super) struct ShopFrame<'source> {
 }
 
 /// One scene node that references a mesh: scene index, scene name, mesh index.
-type MeshNode<'source> = (usize, &'source str, usize);
+pub(super) type MeshNode<'source> = (usize, &'source str, usize);
 
 impl<'source> ShopScene<'source> {
     pub(super) fn new(
