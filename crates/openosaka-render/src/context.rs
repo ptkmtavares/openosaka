@@ -36,6 +36,31 @@ impl GpuProfile {
     }
 }
 
+/// What kind of adapter a [`GpuContext`] runs on. The cost of an integrated adapter is part of the CPU package's, and
+/// a software adapter's is all CPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdapterKind {
+    /// A graphics card with its own memory and power budget.
+    Discrete,
+    /// The GPU of the CPU package (an Intel iGPU, an AMD APU): its power is inside the package's.
+    Integrated,
+    /// A software rasterizer (llvmpipe, lavapipe, WARP): the work runs on the CPU.
+    Software,
+    /// A virtual GPU or an adapter the driver does not classify.
+    Other,
+}
+
+impl From<wgpu::DeviceType> for AdapterKind {
+    fn from(device_type: wgpu::DeviceType) -> Self {
+        match device_type {
+            wgpu::DeviceType::DiscreteGpu => Self::Discrete,
+            wgpu::DeviceType::IntegratedGpu => Self::Integrated,
+            wgpu::DeviceType::Cpu => Self::Software,
+            wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => Self::Other,
+        }
+    }
+}
+
 /// Uncaptured wgpu device errors, shared with every presenter of the device.
 pub(crate) type ErrorSink = Arc<Mutex<Option<String>>>;
 
@@ -48,6 +73,7 @@ pub struct GpuContext {
     pub(crate) queue: wgpu::Queue,
     backend: wgpu::Backend,
     device_name: String,
+    adapter_kind: AdapterKind,
     pub(crate) depth_format: wgpu::TextureFormat,
     pub(crate) errors: ErrorSink,
     pub(crate) present_layout: wgpu::BindGroupLayout,
@@ -291,6 +317,7 @@ impl GpuContext {
             overlay: None,
             sampling,
             retain_draws: adapter_info.backend == wgpu::Backend::Vulkan,
+            adapter_kind: AdapterKind::from(adapter_info.device_type),
         })
     }
 
@@ -327,6 +354,11 @@ impl GpuContext {
     /// The adapter's name as the driver reports it.
     pub fn device_name(&self) -> &str {
         &self.device_name
+    }
+
+    /// What kind of adapter the device runs on, as the driver reports it.
+    pub fn adapter_kind(&self) -> AdapterKind {
+        self.adapter_kind
     }
 
     pub(crate) fn take_uncaptured_error(&self) -> Option<String> {
