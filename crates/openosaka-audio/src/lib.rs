@@ -502,8 +502,8 @@ impl Audio {
         }
     }
 
-    /// Lets the output wind down once nothing has played for a while: the stream pauses after
-    /// [`AUDIO_IDLE_PAUSE`] and the device closes after [`AUDIO_IDLE_CLOSE`] (the next voice resumes or opens it
+    /// Lets the output wind down once nothing has played for a while: the stream pauses after `AUDIO_IDLE_PAUSE` (3 s)
+    /// and the device closes after `AUDIO_IDLE_CLOSE` (30 s) (the next voice resumes or opens it
     /// again). `now` is the caller's clock; a frontend calls this after every pass, and while the game is paused for as
     /// long as the answer says to. A voice that is paused with the game is not playing, but keeps the device open.
     /// Returns how long after `now` a call can change something (a pause or close due, or a voice to be found ended),
