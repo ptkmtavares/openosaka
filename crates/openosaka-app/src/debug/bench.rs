@@ -223,7 +223,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                             overlay::Held::new(overlay, &shop_offer, menu_assets.as_ref(), config.canvas, session)
                         })
                         .transpose()?;
-                    let mut presenter = blend.then(blend::Blend::default);
+                    let mut presenter = blend.then(|| blend::Blend::new(session.assets()));
                     let mut renderer = render
                         .then(|| render::Renderer::new(session.canvas_size(), setup.backend, setup.mipmaps))
                         .transpose()?;

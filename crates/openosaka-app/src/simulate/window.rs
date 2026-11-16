@@ -112,7 +112,7 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
                 && options.capture.is_none(),
             from: None,
             span_us: 0,
-            plan: BlendPlan::default(),
+            plan: BlendPlan::for_assets(assets),
             blendable: false,
             blended: None,
             start,

@@ -5,19 +5,23 @@
 //! `simulate/present.rs` driven headless: plan the blend from the previous frame to the new one, then write the state
 //! half way between into the scene the presenter keeps.
 use openosaka_runtime::Frame;
-use openosaka_scene::scene::{BlendPlan, PreparedScene};
+use openosaka_scene::scene::{BlendPlan, PreparedScene, SceneAssets};
 
 /// How far between the two frames the bench blends: any `t` below 1 takes the whole path.
 const BLEND_AT: f32 = 0.5;
 
 /// What the presenter keeps between frames.
-#[derive(Default)]
 pub(super) struct Blend<'s> {
     plan: BlendPlan,
     blended: Option<PreparedScene<'s, 's>>,
 }
 
 impl<'s> Blend<'s> {
+    /// A presenter of frames of `assets`, its plan sized for them as the window's is.
+    pub(super) fn new(assets: &SceneAssets) -> Self {
+        Self { plan: BlendPlan::for_assets(assets), blended: None }
+    }
+
     /// The scene the presenter draws when it takes `frame`: the blend from the previous frame to `frame`, or `frame`'s
     /// own scene when there is no earlier frame to blend from or the two cannot blend.
     pub(super) fn present<'a>(&'a mut self, frame: &'a Frame<'s>) -> &'a PreparedScene<'s, 's> {
