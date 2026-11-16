@@ -430,14 +430,20 @@ impl Wake for ThreadWake {
     }
 }
 
+/// Polls `future` to completion on this thread, parking while it is pending. The waker is made once per thread: a poll
+/// that is ready at once (the error scopes of a draw) allocates nothing.
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
-    let waker = Waker::from(Arc::new(ThreadWake(thread::current())));
-    let mut context = Context::from_waker(&waker);
-    let mut future = pin!(future);
-    loop {
-        match future.as_mut().poll(&mut context) {
-            Poll::Ready(output) => return output,
-            Poll::Pending => thread::park(),
-        }
+    thread_local! {
+        static WAKER: Waker = Waker::from(Arc::new(ThreadWake(thread::current())));
     }
+    WAKER.with(|waker| {
+        let mut context = Context::from_waker(waker);
+        let mut future = pin!(future);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(output) => return output,
+                Poll::Pending => thread::park(),
+            }
+        }
+    })
 }

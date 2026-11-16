@@ -185,7 +185,7 @@ impl UniformSlots {
                 frame_scratch: vec![0; palette_offset + PALETTE_BINDING_ROWS * ROW_BYTES],
                 palette_offset,
                 palette_capacity_rows: PALETTE_BINDING_ROWS,
-                palette_windows: Vec::new(),
+                palette_windows: Vec::with_capacity(resources.draw_capacity),
                 frame_group,
                 groups,
                 packed_revision: None,
@@ -246,8 +246,10 @@ impl UniformSlots {
         resources: &SceneResources,
         scene: &PreparedScene<'_, '_>,
     ) -> Result<(), RenderError> {
-        let windows = palette_windows(&scene.draws, resources.palette_align_rows)?;
-        let reach = windows.iter().max().copied().unwrap_or(0) + PALETTE_BINDING_ROWS;
+        let mut reach = PALETTE_BINDING_ROWS;
+        for window in palette_windows(&scene.draws, resources.palette_align_rows) {
+            reach = reach.max(window? + PALETTE_BINDING_ROWS);
+        }
         let rows = reach.max(scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY);
         if rows <= self.palette_capacity_rows {
             return Ok(());
@@ -297,8 +299,10 @@ impl UniformSlots {
         put_rows(&mut self.frame_scratch[self.palette_offset..palette_end], 0, scene.palette_rows.iter().flatten());
         let stride = usize::try_from(resources.uniform_stride)
             .map_err(|_| RenderError("uniform stride does not fit host address space".into()))?;
-        let windows = palette_windows(&scene.draws, resources.palette_align_rows)?;
-        for (index, (draw, &window)) in scene.draws.iter().zip(&windows).enumerate() {
+        self.palette_windows.clear();
+        let windows = palette_windows(&scene.draws, resources.palette_align_rows);
+        for (index, (draw, window)) in scene.draws.iter().zip(windows).enumerate() {
+            let window = window?;
             // Screen-covering ending fills stay unscaled: the fade mask (`endingMask`, +-800 canvas px) and the credits
             // backdrop (`backgroundEndRollShape`; EndRoll gates the mask off after update 3) cover the whole canvas in
             // the bars, so unscaled they cover the whole wider surface instead of leaving the widened room visible
@@ -314,9 +318,8 @@ impl UniformSlots {
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
             write_draw_block(dest, scene, draw, x_scale, window)?;
+            self.palette_windows.push((window * ROW_BYTES) as u32);
         }
-        self.palette_windows.clear();
-        self.palette_windows.extend(windows.iter().map(|&window| (window * ROW_BYTES) as u32));
         self.packed_revision = Some(revision);
         Ok(true)
     }
@@ -371,14 +374,17 @@ fn frame_bindings(
     Ok((buffer, group))
 }
 
-/// The first palette row of the window each draw of `draws` is drawn with. The window (`PALETTE_BINDING_ROWS` rows,
-/// bound at a dynamic offset that is a multiple of `align_rows`) stays where it is while the next draw's palette fits
-/// in it, so a scene whose palettes total at most one window never rebinds it. A draw reads up to
-/// `DRAW_PALETTE_ENTRIES` entries from its first one, whatever its own entry count.
-pub(crate) fn palette_windows(draws: &[PreparedDraw<'_, '_>], align_rows: usize) -> Result<Vec<usize>, RenderError> {
+/// The first palette row of the window each draw of `draws` is drawn with, in order. The window (`PALETTE_BINDING_ROWS`
+/// rows, bound at a dynamic offset that is a multiple of `align_rows`) stays where it is while the next draw's palette
+/// fits in it, so a scene whose palettes total at most one window never rebinds it. A draw reads up to
+/// `DRAW_PALETTE_ENTRIES` entries from its first one, whatever its own entry count. A draw whose palette fits no window
+/// is an error.
+pub(crate) fn palette_windows(
+    draws: &[PreparedDraw<'_, '_>],
+    align_rows: usize,
+) -> impl Iterator<Item = Result<usize, RenderError>> {
     let mut origin = 0;
-    let mut windows = Vec::with_capacity(draws.len());
-    for draw in draws {
+    draws.iter().map(move |draw| {
         if !draw.palette_rows.is_empty() {
             let start = draw.palette_rows.start * PALETTE_ROWS_PER_ENTRY;
             let end = start + draw.palette_rows.len().max(DRAW_PALETTE_ENTRIES) * PALETTE_ROWS_PER_ENTRY;
@@ -392,9 +398,8 @@ pub(crate) fn palette_windows(draws: &[PreparedDraw<'_, '_>], align_rows: usize)
                 }
             }
         }
-        windows.push(origin);
-    }
-    Ok(windows)
+        Ok(origin)
+    })
 }
 
 /// The frame constants of `scene` into `dest` (the `FrameConstants` block): the raster origin, the source's constant

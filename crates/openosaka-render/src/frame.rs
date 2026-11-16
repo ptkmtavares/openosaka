@@ -3,7 +3,7 @@ use openosaka_scene::scene::{PreparedScene, SceneAssets};
 use crate::{
     PresentedFrame, RenderError, TextureSampling,
     constants::{SceneExtent, UniformSlots},
-    context::{GpuContext, block_on},
+    context::GpuContext,
     draws::encode_draws,
     presenter::Presenter,
     resources::SceneResources,
@@ -140,12 +140,11 @@ impl GpuContext {
             &self.primary.as_ref().ok_or_else(|| RenderError("primary resources missing before encoding".into()))?.1;
         let primary_uniforms =
             presenter.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
-        let validation_scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let surface_view =
             acquired.as_ref().map(|(texture, _)| texture.texture.create_view(&wgpu::TextureViewDescriptor::default()));
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("ordered source scene and presentation passes"),
-        });
+        // Nothing of the frame's own is labelled: wgpu copies a label into a `String` of its own for the encoder and for
+        // each pass, every frame. A validation error names what failed and is caught after the submit.
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let encoded: Result<(), RenderError>;
         {
             let color_attachments = [Some(wgpu::RenderPassColorAttachment {
@@ -163,7 +162,7 @@ impl GpuContext {
                 },
             })];
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("source ordered draw queue"),
+                label: None,
                 color_attachments: &color_attachments,
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &targets.depth_view,
@@ -194,10 +193,7 @@ impl GpuContext {
                 Ok(())
             })();
         }
-        if let Err(error) = encoded {
-            drop(block_on(validation_scope.pop()));
-            return Err(error);
-        }
+        encoded?;
         if let Some(surface_view) = &surface_view {
             let color_attachments = [Some(wgpu::RenderPassColorAttachment {
                 view: surface_view,
@@ -206,7 +202,7 @@ impl GpuContext {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
             })];
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("single fullscreen source-image presentation"),
+                label: None,
                 color_attachments: &color_attachments,
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -227,7 +223,7 @@ impl GpuContext {
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([encoder.finish()]);
-        if let Some(error) = block_on(validation_scope.pop()) {
+        if let Some(error) = self.take_uncaptured_error() {
             return Err(RenderError::context("submitting source render/presentation passes", error));
         }
         if let Some((surface_texture, _)) = acquired {
