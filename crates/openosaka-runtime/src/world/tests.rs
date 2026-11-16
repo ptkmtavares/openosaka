@@ -144,5 +144,5 @@ fn real_spec<'a>(
 }
 
 fn command(name: &'static str, params: &[&str]) -> openosaka_sim::action::Command {
-    openosaka_sim::action::Command { name, params: params.iter().map(|p| (*p).to_string()).collect() }
+    openosaka_sim::action::Command { name, params: openosaka_sim::action::Params::copy_of(params).unwrap() }
 }

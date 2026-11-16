@@ -124,7 +124,7 @@ fn first_draw_at_or_above(threshold: f32) -> u16 {
 }
 
 fn tokens(commands: &[Command]) -> Vec<(String, Vec<String>)> {
-    commands.iter().map(|c| (c.name.to_string(), c.params.clone())).collect()
+    commands.iter().map(|c| (c.name.to_string(), c.params.iter().map(ToString::to_string).collect())).collect()
 }
 
 fn walk_group(x: f32, z: f32, pre: bool, post: bool) -> Vec<(String, Vec<String>)> {

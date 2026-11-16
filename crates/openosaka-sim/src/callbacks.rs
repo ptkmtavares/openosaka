@@ -8,9 +8,10 @@
 //! no RNG and the clip/walk/wait/fade updates do not draw), and no action updated later in the same
 //! update reads state that a body writes.
 use crate::Rng;
+use crate::action::{Params, Token};
 use crate::actor::ActorState;
 use crate::clothing::change_clothing;
-use crate::controller::{Action, parse_float_prefix};
+use crate::controller::Action;
 use crate::items::accessory_bucket;
 use crate::simulation::{Brain, Items};
 
@@ -45,13 +46,13 @@ impl CallbackKind {
     }
 }
 
-/// One dispatched callback call: the `set` tokens, applied after the controller update.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One dispatched callback call: the `set` parameters, applied after the controller update.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CallbackEvent {
     /// Callback kind.
     pub kind: CallbackKind,
-    /// `set` tokens.
-    pub tokens: Vec<String>,
+    /// `set` parameters.
+    pub params: Params,
 }
 
 mod actions;

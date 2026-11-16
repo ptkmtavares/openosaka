@@ -12,8 +12,8 @@ pub fn ending(brain: &mut Brain) {
 
 /// `eaten` (`0044dcb0`): with at least one token, the receiver named by the first token gets
 /// `vt+14(0)`, which clears its status. Empty tokens do nothing.
-pub fn eaten(items: &mut Items<'_>, tokens: &[String]) {
-    if let Some(key) = tokens.first() {
+pub fn eaten(items: &mut Items<'_>, params: &Params) {
+    if let Some(key) = params.first().and_then(Token::as_text) {
         items.deactivate(key);
     }
 }
@@ -23,19 +23,19 @@ pub fn eaten(items: &mut Items<'_>, tokens: &[String]) {
 /// Any other first token moves the element out of the room: translation X/Y/Z (`+4c/+64/+7c`,
 /// model `+5c/+74/+8c`) = (0, -2000, -2000) (`c4fa0000`), then its dirty interface `+130` (cache
 /// invalidation only). Empty tokens do nothing.
-pub fn room_out(actor: &mut ActorState<'_>, tokens: &[String]) {
-    match tokens.first().map(String::as_str) {
+pub fn room_out(actor: &mut ActorState<'_>, params: &Params) {
+    match params.first().map(Token::as_text) {
         None => {}
-        Some("in") => actor.room_flag = Some(1.0),
-        Some("out") => actor.room_flag = Some(0.0),
+        Some(Some("in")) => actor.room_flag = Some(1.0),
+        Some(Some("out")) => actor.room_flag = Some(0.0),
         Some(_) => actor.instance[..3].copy_from_slice(&[0.0, -2000.0, -2000.0]),
     }
 }
 
 /// `changeCloth` (`0044d510`): deactivates the active clothing (presentation only), then chooses
 /// the clothing to activate. Returns the worn clothing name.
-pub fn change_cloth(items: &Items<'_>, hirahira: bool, tokens: &[String], rng: &mut Rng) -> &'static str {
-    change_clothing(|name| items.active(name), hirahira, tokens.first().map(String::as_str), rng)
+pub fn change_cloth(items: &Items<'_>, hirahira: bool, params: &Params, rng: &mut Rng) -> &'static str {
+    change_clothing(|name| items.active(name), hirahira, params.first().and_then(Token::as_text), rng)
 }
 
 /// Normalization literal `[4e44a4]` (`38000100`) applied to each `rand()` (`004ac43b`) draw.
@@ -65,24 +65,31 @@ fn unwear_active(items: &mut Items<'_>) {
 /// enabled bucket 0..3 with entries draws against `(n/total)·1.5` (`[4e5a5c]`); on success a second
 /// draw picks entry `rand % n` to wear (`0044d331..0044d3bc`).
 #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
-pub fn change_acce(items: &mut Items<'_>, tokens: &[String], rng: &mut Rng) {
+pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     unwear_active(items);
-    if tokens.first().map(String::as_str) != Some("select") {
+    if params.first().and_then(Token::as_text) != Some("select") {
         if normalized(rng.next_u15()) < f32::from_bits(0x3dcc_cccd) && items.active("chiyoMimi") {
             items.set_worn("chiyoMimi", true);
         }
         return;
     }
-    let mut buckets: [Vec<&str>; 5] = Default::default();
+    // The buckets are read off the candidates (`worn` is the only state the wearing changes, so the members of a bucket
+    // are the same before and after it) instead of being kept: how many each holds, then the members themselves.
+    let mut counts = [0_usize; 5];
     for candidate in items.candidates.iter().filter(|candidate| candidate.v04 && candidate.v18) {
         #[expect(clippy::expect_used, reason = "every 004e5440 receiver has a +38 bucket")]
         let bucket = accessory_bucket(candidate.key).expect("every 004e5440 receiver has a +38 bucket");
-        buckets[bucket].push(candidate.key);
+        counts[bucket] += 1;
     }
-    let total = buckets.iter().map(Vec::len).sum::<usize>() as f32;
+    let total = counts.iter().sum::<usize>() as f32;
     let mut enabled = [true; 4];
-    let set_chance = buckets[4].len() as f32 / total;
-    for &key in &buckets[4] {
+    let set_chance = counts[4] as f32 / total;
+    for position in 0..items.candidates.len() {
+        let candidate = items.candidates[position];
+        if !(candidate.v04 && candidate.v18) || accessory_bucket(candidate.key) != Some(4) {
+            continue;
+        }
+        let key = candidate.key;
         let (partners, disabled): (&[&str], &[usize]) = match key {
             "haibane" => (&["haibaneRing"], &[0]),
             "etonaOsage" => (&["etonaWing", "etonaKubiwa", "etonaBraceletR", "etonaBraceletL"], &[0, 1, 3]),
@@ -95,11 +102,19 @@ pub fn change_acce(items: &mut Items<'_>, tokens: &[String], rng: &mut Rng) {
         partners.iter().for_each(|partner| items.set_worn(partner, true));
         disabled.iter().for_each(|&bucket| enabled[bucket] = false);
     }
-    for (bucket, members) in buckets[..4].iter().enumerate() {
-        let chance = members.len() as f32 / total * f32::from_bits(0x3fc0_0000);
-        if enabled[bucket] && !members.is_empty() && normalized(rng.next_u15()) < chance {
-            let pick = usize::from(rng.next_u15()) % members.len();
-            items.set_worn(members[pick], true);
+    for (bucket, &count) in counts[..4].iter().enumerate() {
+        let chance = count as f32 / total * f32::from_bits(0x3fc0_0000);
+        if enabled[bucket] && count != 0 && normalized(rng.next_u15()) < chance {
+            let pick = usize::from(rng.next_u15()) % count;
+            let member = items
+                .candidates
+                .iter()
+                .filter(|candidate| candidate.v04 && candidate.v18 && accessory_bucket(candidate.key) == Some(bucket))
+                .map(|candidate| candidate.key)
+                .nth(pick);
+            if let Some(key) = member {
+                items.set_worn(key, true);
+            }
         }
     }
 }

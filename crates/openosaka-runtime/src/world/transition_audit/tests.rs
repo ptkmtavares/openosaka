@@ -2,7 +2,7 @@
 //! accepted exceptions (tier 1).
 
 use openosaka_core::math::length;
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::registry::ENTRIES;
 
 use super::gates::{
@@ -49,7 +49,7 @@ fn rotation_vector_and_histogram_helpers() {
 
 #[test]
 fn script_pairs_join_the_pose_bearing_commands_only() {
-    let command = |name: &'static str| Command { name, params: vec![] };
+    let command = |name: &'static str| Command { name, params: Params::NONE };
     let script = Script {
         key: "test",
         commands: ["blend", "walk", "blend", "washHands00", "changeAcce", "washHands01", "wait"].map(command).to_vec(),

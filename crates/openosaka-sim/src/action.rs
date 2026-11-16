@@ -6,7 +6,10 @@
 use crate::Rng;
 use std::num::NonZeroU16;
 
+mod params;
 mod table;
+
+pub use params::{MAX_PARAMS, Params, ParamsError, Token};
 
 /// Timing token of the clip replay that holds the final pose of `punchingBag03` and `lightSaber02`: the literal at
 /// `0x505338` that the `punchingBag` builder (`push` at `0x447702`) and the `lightSaber` builder (`0x447d7f`,
@@ -27,23 +30,13 @@ const COORDINATE_X_KOTATSU_OFFSET: f32 = 100.0;
 const COORDINATE_X_OFFSET: f32 = -200.0;
 /// Offset added to the scaled Z draw.
 const COORDINATE_Z_OFFSET: f32 = 100.0;
-/// One queued command: original name literal plus its formatted text tokens.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One queued command: original name literal plus its parameters, a plain value (see [`Params`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Command {
     /// Original command name literal.
     pub name: &'static str,
-    /// Formatted parameter tokens.
-    pub params: Vec<String>,
-}
-
-impl Command {
-    fn new(name: &'static str, params: &[&str]) -> Self {
-        Self { name, params: params.iter().map(|p| p.to_string()).collect() }
-    }
-    /// Original `%f` formatting of float32 promoted to double.
-    fn floats(name: &'static str, values: &[f32]) -> Self {
-        Self { name, params: values.iter().map(|v| format!("{:.6}", f64::from(*v))).collect() }
-    }
+    /// Parameter tokens.
+    pub params: Params,
 }
 
 /// Origin extracted from one registered action object's stored construction matrix (`+18`).
@@ -156,11 +149,11 @@ pub fn coordinate_target(kotatsu_active: bool, rng: &mut Rng) -> (f32, f32) {
 /// Walk command group (`0044c630`).
 fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, pre_blend: bool, post_blend: bool) {
     if pre_blend {
-        out.push(Command::floats("blend", &[0.0, 30.0]));
+        out.push(Command { name: "blend", params: Params::floats(&[0.0, 30.0]) });
     }
-    out.push(Command::floats(if sleeping { "walkSleep00" } else { "walk" }, &[x, z]));
+    out.push(Command { name: if sleeping { "walkSleep00" } else { "walk" }, params: Params::floats(&[x, z]) });
     if post_blend {
-        out.push(Command::floats("blend", &[0.0, 15.0]));
+        out.push(Command { name: "blend", params: Params::floats(&[0.0, 15.0]) });
     }
 }
 fn action_origin(actor: &Actor<'_>, action_name: &'static str) -> Result<[f32; 3], ExpansionError> {
@@ -244,11 +237,15 @@ struct Arm {
 /// and only [`Step::Draw`], [`Step::Rolled`] and a drawn [`Target`] consume RNG, so the draw order of a script is the
 /// order of its steps.
 #[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a static table of plain data: the parameters are built at compile time, so that running a step copies them \
+              and allocates nothing"
+)]
 enum Step {
-    /// A command with literal text tokens (`Command::new`).
-    Emit(&'static str, &'static [&'static str]),
-    /// A command with literal float parameters (`Command::floats`).
-    Floats(&'static str, &'static [f32]),
+    /// A command with literal parameters, tokens (`table::emit`) or floats (`table::floats`), typed when the table is
+    /// built.
+    Emit(&'static str, Params),
     /// A command whose two float parameters are the X and Z of the stored origin of the named registered action
     /// object: (command, action object).
     AtOrigin(&'static str, &'static str),
@@ -271,11 +268,10 @@ enum Step {
 fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>) -> Result<(), ExpansionError> {
     for step in steps {
         match *step {
-            Step::Emit(name, params) => out.push(Command::new(name, params)),
-            Step::Floats(name, values) => out.push(Command::floats(name, values)),
+            Step::Emit(name, params) => out.push(Command { name, params }),
             Step::AtOrigin(name, object) => {
                 let [x, _, z] = action_origin(actor, object)?;
-                out.push(Command::floats(name, &[x, z]));
+                out.push(Command { name, params: Params::floats(&[x, z]) });
             }
             Step::Walk(target, blend) => {
                 let (x, z) = match target {
@@ -296,7 +292,7 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
             }
             Step::Rolled(name, modulus, offset) => {
                 let value = i32::from(rng.next_u15() % modulus) + offset;
-                out.push(Command::floats(name, &[value as f32]));
+                out.push(Command { name, params: Params::floats(&[value as f32]) });
             }
             Step::IfByte5d(set, clear) => run(if actor.byte_5d { set } else { clear }, actor, rng, out)?,
             Step::Seq(steps) => run(steps, actor, rng, out)?,
@@ -305,14 +301,30 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
     Ok(())
 }
 
-/// Script expansion (`00445990`) for one selected key: the steps of its entry in `table::SCRIPTS`, run by `run`.
+/// How many keys have a script: the most distinct keys a history can count.
+pub(crate) fn script_count() -> usize {
+    table::SCRIPTS.len()
+}
+
+/// Script expansion (`00445990`) for one selected key: the steps of its entry in `table::SCRIPTS`, run by `run`, appended
+/// to `out`. Answers the key as the table spells it, or `None` for a key the original's dispatch does not know, which
+/// expands to the source's empty vector.
 ///
-/// Every source-recognized supplier key is expanded; keys absent from the original dispatch return
-/// the source's empty vector.
+/// Every source-recognized supplier key is expanded.
+pub fn expand_script_into(
+    key: &str,
+    actor: &Actor<'_>,
+    rng: &mut Rng,
+    out: &mut Vec<Command>,
+) -> Result<Option<&'static str>, ExpansionError> {
+    let Some((name, steps)) = table::SCRIPTS.iter().find(|(name, _)| *name == key) else { return Ok(None) };
+    run(steps, actor, rng, out)?;
+    Ok(Some(name))
+}
+
+/// [`expand_script_into`] into a new vector.
 pub fn expand_script(key: &str, actor: &Actor<'_>, rng: &mut Rng) -> Result<Vec<Command>, ExpansionError> {
     let mut out = Vec::new();
-    if let Some((_, steps)) = table::SCRIPTS.iter().find(|(name, _)| *name == key) {
-        run(steps, actor, rng, &mut out)?;
-    }
+    expand_script_into(key, actor, rng, &mut out)?;
     Ok(out)
 }

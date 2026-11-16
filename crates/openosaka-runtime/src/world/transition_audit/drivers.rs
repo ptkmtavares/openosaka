@@ -1,7 +1,7 @@
 //! The worlds of a run and the natural and forced drivers that play them.
 
 use openosaka_config::{Pacing, VisualOptions};
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::registry::{ENTRIES, Kind};
 
 use super::analysis::analyze;
@@ -112,20 +112,24 @@ pub(in crate::world) fn drive(
             }
             _ => None,
         };
-        if visit.blend
-            && !world.sim.push_command(&Command { name: "blend", params: vec!["0".into(), format!("{}", cfg.blend)] })
-        {
-            return Err(AuditError::BlendRejected);
+        if visit.blend {
+            let blend =
+                Params::copy_of(&["0".to_owned(), format!("{}", cfg.blend)]).map_err(|_| AuditError::BlendRejected)?;
+            if !world.sim.push_command(&Command { name: "blend", params: blend }) {
+                return Err(AuditError::BlendRejected);
+            }
         }
         let name = ENTRIES[visit.entry].action;
         // A walk takes its target, every other clip the play time (none: it plays to its end).
         let params = match walk_target {
-            Some(target) => vec![format!("{:.6}", target[0]), format!("{:.6}", target[2])],
-            None if cfg.play_ms <= 0.0 => vec![],
-            None => vec![format!("{}t", cfg.play_ms as i32)],
+            Some(target) => Ok(Params::floats(&[target[0], target[2]])),
+            None if cfg.play_ms <= 0.0 => Ok(Params::NONE),
+            None => Params::copy_of(&[format!("{}t", cfg.play_ms as i32)]),
         };
+        let rejected = || AuditError::Rejected { script: None, command: name };
+        let params = params.map_err(|_| rejected())?;
         if !world.sim.push_command(&Command { name, params }) {
-            return Err(AuditError::Rejected { script: None, command: name });
+            return Err(rejected());
         }
         // A clip leaves the root where the previous action ended; only walks move the estimate.
         if let Some(target) = walk_target {

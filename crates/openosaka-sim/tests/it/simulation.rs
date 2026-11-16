@@ -1,6 +1,6 @@
 use crate::common::{model, osaka, store};
 use openosaka_sim::Rng;
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::controller::Controller;
 use openosaka_sim::simulation::{Brain, World};
 use openosaka_sim::supplier::Needs;
@@ -108,7 +108,7 @@ fn wakeup_selection_matches_the_live_wake_receipt() {
     let built = openosaka_sim::registry::build(store(), osaka(), &[]).unwrap();
     let objects = built.objects;
     let mut controller = Controller::default();
-    assert!(controller.push(&Command { name: "stand", params: vec!["1t".to_string()] }, &objects));
+    assert!(controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &objects));
     let active = |_: &str| false;
     let world = |seconds: f32| World {
         seconds,

@@ -280,8 +280,8 @@ impl Fnv {
                 for command in commands {
                     self.bytes(command.name.as_bytes());
                     self.bytes(&[0]);
-                    for param in &command.params {
-                        self.bytes(param.as_bytes());
+                    for param in command.params.iter() {
+                        self.bytes(param.to_string().as_bytes());
                         self.bytes(&[0]);
                     }
                     self.bytes(&[1]);

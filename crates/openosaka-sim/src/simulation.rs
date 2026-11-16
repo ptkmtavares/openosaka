@@ -1,6 +1,6 @@
 //! Actor root preparation `00411210`: fallback/supplier selection, hourly needs, selection
 //! callback `0044bf80`, command insertion and history append, before the controller update.
-use crate::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script, fallback_script};
+use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Params, expand_script_into, fallback_script};
 use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
@@ -22,6 +22,8 @@ use openosaka_core::math::Vec3;
 
 /// Actor `+80`: the Osaka constructor passes `[4e59a0]` = 600.0f (`0042da1f`) to `00410e20`.
 const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
+/// Capacity the expansion scratch is kept at: the commands of the longest script, with room to spare.
+const COMMANDS_HINT: usize = 64;
 
 /// Seconds in a game day: the world clock's `seconds` counts 0..86400 (`WorldClock` hour/minute breakdown).
 const DAY_SECONDS: f32 = 86_400.0;
@@ -50,6 +52,8 @@ pub struct Brain {
     pub world_flag_write: Option<bool>,
     /// Saved world seconds `+84`.
     saved_seconds: Option<f32>,
+    /// Scratch of the script expansion: the commands of the script just selected.
+    commands: Vec<Command>,
 }
 
 /// Inputs that are part of the world/save state rather than the actor.
@@ -139,16 +143,23 @@ impl Brain {
                 self.saved_seconds = Some(world.seconds);
             }
         }
-        let commands = expand_script(key, &decision(self, world), rng)?;
-        if !commands.is_empty() {
-            self.selected(key);
-            for command in &commands {
-                // `004114c6` ignores the insertion result; unregistered names are dropped there.
-                controller.push(command, objects);
+        // The expansion works in a scratch the brain keeps, taken out so that the actor inputs can borrow the brain.
+        let mut commands = std::mem::take(&mut self.commands);
+        commands.clear();
+        commands.reserve(COMMANDS_HINT);
+        let expanded = expand_script_into(key, &decision(self, world), rng, &mut commands);
+        let result = expanded.map(|selected| {
+            if let Some(key) = selected.filter(|_| !commands.is_empty()) {
+                self.selected(key);
+                for command in &commands {
+                    // `004114c6` ignores the insertion result; unregistered names are dropped there.
+                    controller.push(command, objects);
+                }
+                self.history.append(key);
             }
-            self.history.append(key);
-        }
-        Ok(())
+        });
+        self.commands = commands;
+        result
     }
 }
 
@@ -424,7 +435,7 @@ impl<'a> Simulation<'a> {
         let clothing = choose_startup_clothing(progress.items, start.hirahira, &mut rng);
         let appearance = AppearanceState::new(clothing);
         let mut controller = Controller::default();
-        controller.push(&Command { name: "stand", params: vec!["1t".to_string()] }, &registry.objects);
+        controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &registry.objects);
         let mut brain = Brain::new();
         brain.actor_60 = progress.balance;
         let items = crate::items::from_save(progress.items);
@@ -565,9 +576,12 @@ impl<'a> Simulation<'a> {
             command_predicate(state, context, command, kotatsu)
         };
         self.controller.update(actor_dt, &mut self.objects, &mut self.actor, &mut predicate)?;
-        for event in std::mem::take(&mut self.actor.callbacks) {
-            self.apply_callback(event);
+        // The bodies queue nothing, so the events are read in place and the queue keeps its room.
+        for index in 0..self.actor.callbacks.len() {
+            let event = self.actor.callbacks[index];
+            self.apply_callback(&event);
         }
+        self.actor.callbacks.clear();
         for (index, worn) in self.accessories_worn().into_iter().enumerate() {
             if worn != worn_before[index] {
                 self.actor.pose.set_gate(crate::items::ACCESSORY_NODES[index].1, if worn { 1.0 } else { 0.0 });
@@ -582,18 +596,18 @@ impl<'a> Simulation<'a> {
 
     /// Applies one callback body queued by `CallbackAction::set` after the controller update.
     /// See the `callbacks` module doc for why this matches the original call point.
-    fn apply_callback(&mut self, event: CallbackEvent) {
+    fn apply_callback(&mut self, event: &CallbackEvent) {
         match event.kind {
             CallbackKind::Japanet => callbacks::japanet(&mut self.brain),
             CallbackKind::Ending => callbacks::ending(&mut self.brain),
-            CallbackKind::Eaten => callbacks::eaten(&mut self.items, &event.tokens),
-            CallbackKind::RoomOut => callbacks::room_out(&mut self.actor, &event.tokens),
+            CallbackKind::Eaten => callbacks::eaten(&mut self.items, &event.params),
+            CallbackKind::RoomOut => callbacks::room_out(&mut self.actor, &event.params),
             CallbackKind::ChangeCloth => {
-                self.clothing = callbacks::change_cloth(&self.items, self.hirahira, &event.tokens, &mut self.rng);
+                self.clothing = callbacks::change_cloth(&self.items, self.hirahira, &event.params, &mut self.rng);
                 self.appearance.install(self.clothing);
                 self.apply_appearance_gates();
             }
-            CallbackKind::ChangeAcce => callbacks::change_acce(&mut self.items, &event.tokens, &mut self.rng),
+            CallbackKind::ChangeAcce => callbacks::change_acce(&mut self.items, &event.params, &mut self.rng),
         }
     }
 
@@ -603,15 +617,20 @@ impl<'a> Simulation<'a> {
     pub fn set_hirahira(&mut self, on: bool) {
         self.hirahira = on;
         if !on {
-            let tokens = if self.brain.sleeping { vec!["pajama".to_owned()] } else { Vec::new() };
-            self.apply_callback(CallbackEvent { kind: CallbackKind::ChangeCloth, tokens });
+            let params = if self.brain.sleeping { Params::words(&["pajama"]) } else { Params::NONE };
+            self.apply_callback(&CallbackEvent { kind: CallbackKind::ChangeCloth, params });
         }
     }
 
-    /// Audio calls made by the callbacks since the previous take, in source order. Presentation
+    /// Audio calls made by the callbacks since the previous [`Self::clear_audio_events`], in source order. Presentation
     /// output only: draining never affects simulation state or digests.
-    pub fn take_audio_events(&mut self) -> Vec<AudioEvent> {
-        std::mem::take(&mut self.audio)
+    pub fn audio_events(&self) -> &[AudioEvent] {
+        &self.audio
+    }
+
+    /// Forgets the audio calls read through [`Self::audio_events`], keeping the room for the next ones.
+    pub fn clear_audio_events(&mut self) {
+        self.audio.clear();
     }
 
     /// Actor state.

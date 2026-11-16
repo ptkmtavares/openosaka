@@ -116,10 +116,12 @@ fn drive(
         run.fingerprints.push(fingerprint(sim));
         index += 1;
         if drain_every != 0 && index % drain_every == 0 {
-            run.events.extend(sim.take_audio_events().into_iter().map(|event| (index - 1, event)));
+            run.events.extend(sim.audio_events().iter().map(|&event| (index - 1, event)));
+            sim.clear_audio_events();
         }
     }
-    run.events.extend(sim.take_audio_events().into_iter().map(|event| (index - 1, event)));
+    run.events.extend(sim.audio_events().iter().map(|&event| (index - 1, event)));
+    sim.clear_audio_events();
     run
 }
 

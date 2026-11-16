@@ -10,7 +10,7 @@ use openosaka_import::original::save::{SaveFile, parse_save};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};
 use openosaka_sim::{
     AudioEvent,
-    action::Command,
+    action::{Command, Params},
     actor::{ActorState, ChainPose},
     controller::{Controller, Objects, Predicate},
     items::from_save,
@@ -102,7 +102,7 @@ fn run(
     let mut cues = Vec::new();
     let mut prints = Vec::new();
     let collect = |sim: &mut Simulation<'_>, update: usize, cues: &mut Vec<(usize, String)>| {
-        for event in sim.take_audio_events() {
+        for &event in sim.audio_events() {
             if let AudioEvent::Cue(key) = event
                 && key != "tvJingle"
                 && key != "tvRegi"
@@ -110,6 +110,7 @@ fn run(
                 cues.push((update, key.to_owned()));
             }
         }
+        sim.clear_audio_events();
     };
     for update in 0..updates {
         let offer = click_ending && {
@@ -198,7 +199,7 @@ fn world<'a>(hgm: &'a ModelAsset, props: &[&'a ModelAsset]) -> World<'a> {
 fn play(w: &mut World<'_>, name: &'static str, mut watch: impl FnMut(&Objects<'_>, &ActorState<'_>, &Controller)) {
     let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
     for action in [name, "stand", "stand"] {
-        let params = if action == "stand" { vec!["1t".to_string()] } else { Vec::new() };
+        let params = if action == "stand" { Params::words(&["1t"]) } else { Params::NONE };
         assert!(w.controller.push(&Command { name: action, params }, &w.objects), "{action}");
     }
     for _ in 0..20_000 {
@@ -557,7 +558,7 @@ fn wrapper_hook_zeroes_child_trs_at_its_boundary() {
                     actor.pose.written()[child],
                 )
             };
-            w.objects.get_mut(object).set(&[], &mut w.actor).unwrap();
+            w.objects.get_mut(object).set(&Params::NONE, &mut w.actor).unwrap();
             let after_set = state(&w.actor);
             // The move the scene mirrors is published exactly when the node moves (flag0: setter, flag1: retire hook).
             let moved = vec![(binding.parent, binding.child)];

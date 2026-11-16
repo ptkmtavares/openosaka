@@ -61,7 +61,7 @@ fn a_forced_action_runs_now_or_behind_the_queue() {
         session.drain_events();
         let running = step_until(session, 10, |state| state.action.as_deref() == Some("sleep"))?;
         assert!(running.queue.is_empty());
-        assert!(kinds(session).contains(&EventKind::ActionStarted("sleep".into())));
+        assert!(kinds(session).contains(&EventKind::ActionStarted("sleep")));
 
         session
             .command(Command::ForceAction { action: "wait".into(), params: vec!["600t".into()], timing: Timing::Next })

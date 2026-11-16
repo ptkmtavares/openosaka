@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::registry::{ENTRIES, Kind};
 
 use super::analysis::analyze;
@@ -117,7 +117,8 @@ pub(in crate::world) fn scripts(
                     .iter()
                     .map(|c| {
                         let walk = entry_of(c.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }));
-                        (c.name, if walk { vec![] } else { c.params.clone() })
+                        let params = if walk { Vec::new() } else { c.params.iter().map(ToString::to_string).collect() };
+                        (c.name, params)
                     })
                     .collect();
                 let count = seen.entry(structure).or_insert(0);
@@ -133,9 +134,9 @@ pub(in crate::world) fn scripts(
                 {
                     let [x, _, z] = origin.stored_origin;
                     let lead = [
-                        Command { name: "blend", params: vec![format!("{:.6}", 0.0), format!("{:.6}", 30.0)] },
-                        Command { name: "walk", params: vec![format!("{x:.6}"), format!("{z:.6}")] },
-                        Command { name: "blend", params: vec![format!("{:.6}", 0.0), format!("{:.6}", 15.0)] },
+                        Command { name: "blend", params: Params::floats(&[0.0, 30.0]) },
+                        Command { name: "walk", params: Params::floats(&[x, z]) },
+                        Command { name: "blend", params: Params::floats(&[0.0, 15.0]) },
                     ];
                     commands.splice(0..0, lead);
                 }

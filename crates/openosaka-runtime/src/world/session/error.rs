@@ -52,6 +52,8 @@ pub enum CommandError {
     },
     /// The scene refused the change.
     Scene(String),
+    /// The parameters do not fit a queued command: more than it takes, or a token longer than it holds.
+    Params(openosaka_sim::action::ParamsError),
 }
 
 impl fmt::Display for CommandError {
@@ -70,6 +72,7 @@ impl fmt::Display for CommandError {
             Self::UnknownItem { key, valid } => write!(f, "unknown item {key:?}; valid items: {}", valid.join(", ")),
             Self::OutOfRange { what, value, allowed } => write!(f, "{what} {value} is outside {allowed}"),
             Self::Scene(error) => write!(f, "scene: {error}"),
+            Self::Params(error) => write!(f, "action parameters: {error}"),
         }
     }
 }

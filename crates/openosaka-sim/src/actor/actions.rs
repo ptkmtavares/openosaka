@@ -1,5 +1,9 @@
 use super::*;
+use crate::action::Params;
 
+/// The clip timing a walk sets: `infinit`, and `continue` when the walk carries on from the one before.
+const TIMING: Params = Params::words(&["infinit"]);
+const TIMING_CONTINUED: Params = Params::words(&["infinit", "continue"]);
 fn words(cursor: f32, position: [f32; 3], yaw: f32, stopped: bool, remaining: f32) -> [u32; 7] {
     [
         cursor.to_bits(),
@@ -33,9 +37,9 @@ impl<'a> ClipAction<'a> {
 }
 
 impl Action for ClipAction<'_> {
-    fn set(&mut self, tokens: &[String], actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        self.clip.set_tokens(tokens);
-        let continued = tokens.get(1).map(String::as_str) == Some("continue");
+    fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+        self.clip.set_params(params);
+        let continued = params.get(1).and_then(Token::as_text) == Some("continue");
         (self.position, self.yaw) = setter_root(continued, self.zero_root, &self.stored, actor)?;
         Ok(())
     }
@@ -85,8 +89,8 @@ impl<'a> WrapperAction<'a> {
 }
 
 impl Action for WrapperAction<'_> {
-    fn set(&mut self, tokens: &[String], actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        self.clip.set(tokens, actor)?;
+    fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+        self.clip.set(params, actor)?;
         if self.at_set {
             self.reparent(actor);
         }
@@ -139,16 +143,12 @@ impl<'a> WalkAction<'a> {
 impl Action for WalkAction<'_> {
     /// Setter `004039b0`: target X/Z from tokens (Y 0), clip `infinit` (+`continue` from the
     /// third token), stopped cleared, then the clip setter's root capture.
-    fn set(&mut self, tokens: &[String], actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        let token = |index: usize| tokens.get(index).map_or(0.0, |t| parse_float_prefix(t));
-        self.walk.target = [token(0), 0.0, token(1)];
-        let continued = tokens.get(2).map(String::as_str) == Some("continue");
-        let mut timing = vec!["infinit".to_string()];
-        if continued {
-            timing.push("continue".to_string());
-        }
+    fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+        let number = |index: usize| params.get(index).map_or(0.0, Token::number);
+        self.walk.target = [number(0), 0.0, number(1)];
+        let continued = params.get(2).and_then(Token::as_text) == Some("continue");
         self.walk.stopped = false;
-        self.walk.clip.set_tokens(&timing);
+        self.walk.clip.set_params(if continued { &TIMING_CONTINUED } else { &TIMING });
         (self.walk.position, self.walk.yaw) = setter_root(continued, false, &self.stored, actor)?;
         Ok(())
     }
@@ -191,9 +191,9 @@ pub struct WaitAction {
 impl Action for WaitAction {
     /// Setter `00404210`: no token leaves the state unchanged; otherwise
     /// `+5c = ftol(atof(token0))`, `+58 = 0`.
-    fn set(&mut self, tokens: &[String], _actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        if let Some(first) = tokens.first() {
-            self.limit = parse_float_prefix(first) as i32;
+    fn set(&mut self, params: &Params, _actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+        if let Some(first) = params.first() {
+            self.limit = first.number() as i32;
             self.elapsed = 0.0;
         }
         Ok(())

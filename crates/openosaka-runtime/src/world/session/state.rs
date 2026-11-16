@@ -164,8 +164,8 @@ pub struct Event {
 pub enum EventKind {
     /// A sound event of the simulation (cue, music load/play/unload), whether or not a device plays it.
     Audio(AudioEvent),
-    /// The controller started an action.
-    ActionStarted(String),
+    /// The controller started an action: its registry name.
+    ActionStarted(&'static str),
     /// The TV shop opened an offer.
     ShopOpened {
         /// Receiver key of the offered item.

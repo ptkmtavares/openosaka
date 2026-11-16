@@ -16,7 +16,7 @@ use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_content::{ContentStore, ModelAsset};
 use openosaka_import::original::save::{SaveFile, parse_save};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};
-use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
+use openosaka_sim::action::{ActionOrigin, Actor, Command, Params, expand_script};
 use openosaka_sim::registry::{self, ENTRIES, Kind};
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;
@@ -110,7 +110,7 @@ fn ending_save() -> SaveFile<'static> {
 #[derive(Debug, Default)]
 struct Trace {
     steps: usize,
-    /// `(step, event)` of `Simulation::take_audio_events`, drained after every step.
+    /// `(step, event)` of `Simulation::audio_events`, cleared after every step.
     sounds: Vec<(usize, AudioEvent)>,
     /// `(step, osaka_face bits)` whenever the held `osaka_face` selector changes.
     faces: Vec<(usize, Option<u32>)>,
@@ -126,7 +126,8 @@ impl Trace {
     fn step(&mut self, sim: &mut Simulation<'_>, input: ShopInput) {
         let step = self.steps;
         sim.step(INTERVAL_MS, input).expect("simulation step");
-        self.sounds.extend(sim.take_audio_events().into_iter().map(|event| (step, event)));
+        self.sounds.extend(sim.audio_events().iter().map(|&event| (step, event)));
+        sim.clear_audio_events();
         let face = sim.actor().pose.held_type14("osaka_face").map(f32::to_bits);
         if self.previous_face != Some(face) {
             self.faces.push((step, face));
@@ -305,7 +306,7 @@ fn clip_trace(action: &'static str) -> Trace {
     let start = Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false };
     let mut sim = simulation(&distributed_save(), start);
     sim.set_scripted_only(true);
-    assert!(sim.push_command(&Command { name: action, params: Vec::new() }), "{action} rejected");
+    assert!(sim.push_command(&Command { name: action, params: Params::NONE }), "{action} rejected");
     let mut trace = Trace::default();
     // The constructor's `stand(1t)` runs first; the clip is done once nothing is current or queued.
     while !(trace.steps > 0 && sim.controller().current().is_none() && sim.controller().queue_is_empty()) {

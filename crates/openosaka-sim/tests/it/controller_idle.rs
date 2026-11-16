@@ -1,4 +1,4 @@
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::{ActorState, ChainPose, ClipAction, GroupTracks};
 use openosaka_sim::controller::{Controller, Objects, Predicate};
 
@@ -15,12 +15,12 @@ fn an_empty_selection_preserves_deferred_action_until_a_successor_runs() {
     let mut actor = ActorState::cold_start(rest);
     let mut controller = Controller::default();
     let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
-    assert!(controller.push(&Command { name: "stand", params: vec!["1t".to_string()] }, &objects));
+    assert!(controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &objects));
     controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
     assert_eq!((controller.current(), controller.deferred()), (None, Some(0)));
     controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
     assert_eq!((controller.current(), controller.deferred()), (None, Some(0)));
-    assert!(controller.push(&Command { name: "stand", params: vec!["10000t".to_string()] }, &objects));
+    assert!(controller.push(&Command { name: "stand", params: Params::words(&["10000t"]) }, &objects));
     controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
     assert_eq!((controller.current(), controller.deferred()), (Some(0), None));
 }
@@ -30,8 +30,8 @@ fn an_empty_selection_preserves_deferred_action_until_a_successor_runs() {
 fn insertion_rejects_unregistered_names_but_queues_blend() {
     let objects = Objects::new(Vec::new());
     let mut controller = Controller::default();
-    assert!(!controller.push(&Command { name: "monkey", params: vec!["10000t".to_string()] }, &objects));
+    assert!(!controller.push(&Command { name: "monkey", params: Params::words(&["10000t"]) }, &objects));
     assert!(controller.queue_is_empty());
-    assert!(controller.push(&Command { name: "blend", params: vec!["0".to_string(), "30".to_string()] }, &objects));
+    assert!(controller.push(&Command { name: "blend", params: Params::words(&["0", "30"]) }, &objects));
     assert_eq!(controller.queue_names(), ["blend"]);
 }

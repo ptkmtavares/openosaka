@@ -1,7 +1,7 @@
 //! Original action controller (`00402170`), queue selector (`00401eb0`) and clip object
 //! (`00403040`/`004031f0`/`00403460`).
 //! Arithmetic follows the sampled live x87 control word `007f`.
-use crate::action::Command;
+use crate::action::{Command, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
 use openosaka_content::{ClipGroup, ContentStore};
@@ -44,8 +44,8 @@ pub struct WalkMotion {
 
 /// One registered action object (`map[name]+0x1c`) with its original virtual hooks.
 pub trait Action {
-    /// Setter `vt+08` with the queued command tokens.
-    fn set(&mut self, tokens: &[String], actor: &mut ActorState<'_>) -> Result<(), ControllerError>;
+    /// Setter `vt+08` with the queued command parameters.
+    fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError>;
     /// Prepare `vt+10(blending)`.
     fn prepare(&mut self, _blending: bool, _actor: &mut ActorState<'_>) {}
     /// Update `vt+14(dt, additive, weight)`; returns whether the action keeps running.
@@ -97,23 +97,23 @@ impl Clip {
 
 impl Clip {
     /// Setter `004031f0` timing part (instance-root capture is done by the owning action).
-    pub fn set_tokens(&mut self, tokens: &[String]) {
+    pub fn set_params(&mut self, params: &[Token]) {
         self.multiplier = 1.0;
         let mut start = 0.0;
-        if let Some(first) = tokens.first() {
-            match first.as_str() {
-                "infinit" => self.multiplier = 1000.0,
-                "last" => start = self.frames as f32,
-                token => {
-                    let value = parse_float_prefix(token);
+        if let Some(first) = params.first() {
+            match first.as_text() {
+                Some("infinit") => self.multiplier = 1000.0,
+                Some("last") => start = self.frames as f32,
+                _ => {
+                    let value = first.number();
                     self.multiplier = value;
-                    if token.ends_with('t') {
+                    if first.is_ticks() {
                         self.multiplier = (f32::from_bits(ANIMATION_SCALE) / self.frames as f32) * value;
                     }
                 }
             }
         }
-        if tokens.get(1).map(String::as_str) == Some("continue") {
+        if params.get(1).and_then(Token::as_text) == Some("continue") {
             start = self.cursor;
             self.multiplier += self.cursor / self.frames as f32;
         }
@@ -181,12 +181,6 @@ impl std::fmt::Display for ControllerError {
 
 impl std::error::Error for ControllerError {}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Node {
-    name: String,
-    tokens: Vec<String>,
-}
-
 /// Registered objects by original command name.
 pub struct Objects<'a> {
     entries: Vec<(&'static str, Box<dyn Action + 'a>)>,
@@ -229,7 +223,7 @@ impl<'a> Objects<'a> {
 /// Controller owner state (`+10..+40` and queue `+24`).
 #[derive(Debug, Default)]
 pub struct Controller {
-    queue: VecDeque<Node>,
+    queue: VecDeque<Command>,
     deferred: Option<usize>,
     current: Option<usize>,
     state: u8,
@@ -248,7 +242,7 @@ impl Controller {
         if command.name != "blend" && !objects.contains(command.name) {
             return false;
         }
-        self.queue.push_back(Node { name: command.name.to_string(), tokens: command.params.clone() });
+        self.queue.push_back(*command);
         true
     }
     /// Debug: abandons the running action and the queue, taking the transition an action that completes takes
@@ -274,7 +268,7 @@ impl Controller {
     }
     /// Names of queued commands, in order.
     pub fn queue_names(&self) -> Vec<&str> {
-        self.queue.iter().map(|node| node.name.as_str()).collect()
+        self.queue.iter().map(|node| node.name).collect()
     }
     /// Index of the running action.
     pub fn current(&self) -> Option<usize> {
@@ -316,7 +310,7 @@ impl Controller {
             if node.name == "blend" {
                 found = true;
             } else {
-                return Ok((found, Some(objects.index(&node.name)?)));
+                return Ok((found, Some(objects.index(node.name)?)));
             }
         }
         Ok((found, None))
@@ -333,26 +327,25 @@ impl Controller {
         let mut chosen = None;
         while index < self.queue.len() {
             if self.queue[index].name == "blend" {
-                let tokens = &self.queue[index].tokens;
-                self.blend_start = tokens.first().map_or(0.0, |t| parse_float_prefix(t));
-                self.bound = tokens.get(1).map_or(0.0, |t| parse_float_prefix(t));
+                let params = &self.queue[index].params;
+                self.blend_start = params.first().map_or(0.0, Token::number);
+                self.bound = params.get(1).map_or(0.0, Token::number);
                 self.blend = true;
                 index += 1;
                 continue;
             }
-            let object = objects.index(&self.queue[index].name)?;
+            let object = objects.index(self.queue[index].name)?;
             let context = self.deferred.map_or("", |deferred| objects.name(deferred));
-            let node = &self.queue[index];
-            let command = Command { name: objects.name(object), params: node.tokens.clone() };
+            let command = Command { name: objects.name(object), params: self.queue[index].params };
             match predicate(actor, context, &command) {
                 Predicate::Replace(output) => {
-                    self.queue[index] = Node { name: output.name.to_string(), tokens: output.params };
+                    self.queue[index] = output;
                 }
                 Predicate::Insert(output) => {
-                    self.queue.insert(index, Node { name: output.name.to_string(), tokens: output.params });
+                    self.queue.insert(index, output);
                 }
                 Predicate::Dispatch => {
-                    objects.get_mut(object).set(&self.queue[index].tokens, actor)?;
+                    objects.get_mut(object).set(&self.queue[index].params, actor)?;
                     chosen = Some(object);
                     index += 1;
                     break;

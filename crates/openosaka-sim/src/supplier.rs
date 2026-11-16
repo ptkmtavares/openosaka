@@ -56,34 +56,42 @@ impl Needs {
     }
 }
 
-/// Selected-key history `+64` and counted map `+70` (appended at `004114dd`).
-#[derive(Debug, Clone, Default)]
+/// Selected-key history `+64` and counted map `+70` (appended at `004114dd`). The original's `+64` keeps every selected
+/// key; only the latest is ever read, so only the latest is kept.
+#[derive(Debug, Clone)]
 pub struct History {
-    keys: Vec<String>,
-    counts: Vec<(String, i32)>,
+    latest: Option<&'static str>,
+    counts: Vec<(&'static str, i32)>,
+}
+
+impl Default for History {
+    /// Empty, with room for the count of every key a script can select: counting never allocates.
+    fn default() -> Self {
+        Self { latest: None, counts: Vec::with_capacity(crate::action::script_count()) }
+    }
 }
 
 impl History {
     /// Most recent key, if any.
     pub fn latest(&self) -> Option<&str> {
-        self.keys.last().map(String::as_str)
+        self.latest
     }
     /// Records one key and updates its count.
-    pub fn append(&mut self, key: &str) {
-        self.keys.push(key.to_string());
-        match self.counts.iter_mut().find(|(name, _)| name == key) {
+    pub fn append(&mut self, key: &'static str) {
+        self.latest = Some(key);
+        match self.counts.iter_mut().find(|(name, _)| *name == key) {
             Some((_, count)) => *count += 1,
-            None => self.counts.push((key.to_string(), 1)),
+            None => self.counts.push((key, 1)),
         }
     }
     /// `wakeup` reset (`00410b80`).
     pub fn clear(&mut self) {
-        self.keys.clear();
+        self.latest = None;
         self.counts.clear();
     }
     /// Repetition getter `G(k)` (`0044c1d0`).
     pub fn repetition(&self, key: &str) -> f32 {
-        let Some(&(_, count)) = self.counts.iter().find(|(name, _)| name == key) else { return 1.0 };
+        let Some(&(_, count)) = self.counts.iter().find(|(name, _)| *name == key) else { return 1.0 };
         if self.latest() == Some(key) {
             return 0.0;
         }

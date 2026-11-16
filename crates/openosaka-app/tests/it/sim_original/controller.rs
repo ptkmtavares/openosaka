@@ -1,6 +1,6 @@
 use openosaka_content::save::ItemKey;
 use openosaka_import::original::save::parse_save;
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::ActorState;
 use openosaka_sim::controller::Controller;
 use openosaka_sim::registry;
@@ -60,7 +60,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
     let origins = built.origins;
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut controller = Controller::default();
-    assert!(controller.push(&Command { name: "stand", params: vec!["1t".to_string()] }, &objects));
+    assert!(controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &objects));
     let mut rng = Rng::new(1_791_478_514);
     rng.next_u15(); // startup clothing draw (crates/openosaka-sim/tests/clothing.rs)
     let mut brain = Brain::new();

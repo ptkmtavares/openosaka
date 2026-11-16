@@ -1,4 +1,4 @@
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::{ActorState, ChainPose, GroupTracks, WalkAction};
 use openosaka_sim::controller::{Action, Controller, Objects, Predicate};
 use openosaka_sim::{predicate, registry};
@@ -24,8 +24,11 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         };
         let previous = if case == 2 { "stand" } else { name };
         let position = predicate::actor_position(&actor);
-        let params =
-            if previous == "stand" { vec!["0".into()] } else { vec![position[0].to_string(), position[2].to_string()] };
+        let params = if previous == "stand" {
+            Params::words(&["0"])
+        } else {
+            Params::copy_of(&[position[0].to_string(), position[2].to_string()]).unwrap()
+        };
         assert!(controller.push(&Command { name: previous, params }, &built.objects));
         let mut normal = |state: &ActorState<'_>, context: &str, input: &Command| {
             predicate::command_predicate(state, context, input, false)
@@ -40,10 +43,10 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         assert_eq!(controller.state(), 0);
         assert!(controller.queue_is_empty());
         let params = match case {
-            3 => vec![],
-            5 => vec!["continue".into(), "continue".into()],
-            6 => vec!["200".into(), "200".into(), "continue".into()],
-            _ => vec!["continue".into()],
+            3 => Params::NONE,
+            5 => Params::words(&["continue", "continue"]),
+            6 => Params::words(&["200", "200", "continue"]),
+            _ => Params::words(&["continue"]),
         };
         let input = Command { name, params };
         assert!(controller.push(&input, &built.objects));
@@ -66,7 +69,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
 
 #[derive(Debug)]
 struct SetReceipt {
-    tokens: Vec<String>,
+    params: Params,
     target: [f32; 3],
     cursor: f32,
     position: [f32; 3],
@@ -82,13 +85,13 @@ struct ObservedWalk<'a> {
 impl Action for ObservedWalk<'_> {
     fn set(
         &mut self,
-        tokens: &[String],
+        params: &Params,
         actor: &mut ActorState<'_>,
     ) -> Result<(), openosaka_sim::controller::ControllerError> {
-        self.inner.set(tokens, actor)?;
+        self.inner.set(params, actor)?;
         let walk = &self.inner.walk;
         self.sets.borrow_mut().push(SetReceipt {
-            tokens: tokens.to_vec(),
+            params: *params,
             target: walk.target,
             cursor: walk.clip.cursor(),
             position: walk.position,
@@ -126,10 +129,8 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     let mut actor = ActorState::cold_start(ChainPose::rest(hgm).unwrap());
     let position = predicate::actor_position(&actor);
     let mut controller = Controller::default();
-    assert!(
-        controller
-            .push(&Command { name: "walk", params: vec![position[0].to_string(), position[2].to_string()] }, &objects)
-    );
+    let at = Params::copy_of(&[position[0].to_string(), position[2].to_string()]).unwrap();
+    assert!(controller.push(&Command { name: "walk", params: at }, &objects));
     let mut normal = |state: &ActorState<'_>, context: &str, input: &Command| {
         predicate::command_predicate(state, context, input, false)
     };
@@ -143,9 +144,9 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     let cursor = f32::from_bits(objects.snapshot(0)[0]);
     assert!(cursor > 0.0);
     let instance = actor.instance;
-    let tokens = vec!["200".into(), "200".into(), "continue".into()];
+    let params = Params::words(&["200", "200", "continue"]);
     sets.borrow_mut().clear();
-    assert!(controller.push(&Command { name: "walk", params: tokens.clone() }, &objects));
+    assert!(controller.push(&Command { name: "walk", params }, &objects));
     let mut dispatch = |state: &ActorState<'_>, context: &str, input: &Command| {
         let output = predicate::command_predicate(state, context, input, false);
         assert!(matches!(output, Predicate::Dispatch));
@@ -154,7 +155,7 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     controller.update(0.0, &mut objects, &mut actor, &mut dispatch).unwrap();
     let sets = sets.borrow();
     assert_eq!(sets.len(), 1);
-    assert_eq!(sets[0].tokens, tokens);
+    assert_eq!(sets[0].params, params);
     assert_eq!(sets[0].target, [200.0, 0.0, 200.0]);
     assert_eq!(sets[0].cursor.to_bits(), cursor.to_bits());
     assert_eq!(sets[0].position, [instance[0], instance[1], instance[2]]);
@@ -197,11 +198,12 @@ fn finite_diameter_insertions_keep_requested_destination_through_real_controller
         actor.instance[0] = start[0];
         actor.instance[2] = start[2];
         assert_eq!(predicate::actor_position(&actor), start);
-        let input = Command { name: "walk", params: vec![target[0].to_string(), target[2].to_string()] };
+        let params = Params::copy_of(&[target[0].to_string(), target[2].to_string()]).unwrap();
+        let input = Command { name: "walk", params };
         let Predicate::Insert(inserted) = predicate::command_predicate(&actor, "", &input, kotatsu) else {
             panic!("diameter must insert the approved detour");
         };
-        assert_eq!(inserted.params, expected_tokens);
+        assert_eq!(inserted.params.iter().map(ToString::to_string).collect::<Vec<_>>(), expected_tokens);
         let mut controller = Controller::default();
         assert!(controller.push(&input, &objects));
         let mut normal = |state: &ActorState<'_>, context: &str, command: &Command| {
@@ -222,7 +224,7 @@ fn finite_diameter_insertions_keep_requested_destination_through_real_controller
         );
         assert_eq!(controller.state(), 0, "case {case}: route must complete; sets={sets:?}");
         assert!(sets.len() >= 2);
-        assert_eq!(sets.last().unwrap().tokens, input.params);
+        assert_eq!(sets.last().unwrap().params, input.params);
         assert_eq!(sets.last().unwrap().target, target);
         assert!(sets.iter().all(|set| set.target.into_iter().all(f32::is_finite)));
         // Source Walk::update ends motion only when twice the step strictly exceeds

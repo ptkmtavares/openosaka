@@ -1,8 +1,8 @@
 //! Original walking-command predicate `0044c330`, provider `00450060` and circle waypoint
 //! helper `004155e0`, in the sampled 24-bit/nearest mode. No RNG is consumed here.
-use crate::action::Command;
+use crate::action::{Command, Params};
 use crate::actor::ActorState;
-use crate::controller::{Predicate, parse_float_prefix};
+use crate::controller::Predicate;
 use crate::walk::chain_matrix;
 use openosaka_core::math::{self, Vec3, transform_position};
 
@@ -69,18 +69,15 @@ pub fn command_predicate(actor: &ActorState<'_>, context: &str, input: &Command,
     if !matches!(input.name, "walk" | "walkSleep00") {
         return Predicate::Dispatch;
     }
-    if context == input.name && input.params.iter().any(|token| token == "continue") {
+    if context == input.name && input.params.iter().any(|token| token.as_text() == Some("continue")) {
         return Predicate::Dispatch;
     }
     if input.params.len() < 2 {
         return Predicate::Dispatch;
     }
-    let target = [parse_float_prefix(&input.params[0]), 0.0, parse_float_prefix(&input.params[1])];
+    let target = [input.params[0].number(), 0.0, input.params[1].number()];
     match waypoint(actor_position(actor), target, kotatsu_active) {
-        Some(point) => Predicate::Insert(Command {
-            name: input.name,
-            params: vec![format!("{:.6}", f64::from(point[0])), format!("{:.6}", f64::from(point[2]))],
-        }),
+        Some(point) => Predicate::Insert(Command { name: input.name, params: Params::floats(&[point[0], point[2]]) }),
         None => Predicate::Dispatch,
     }
 }

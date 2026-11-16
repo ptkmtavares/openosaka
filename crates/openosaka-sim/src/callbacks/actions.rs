@@ -15,8 +15,8 @@ impl CallbackAction {
 }
 
 impl Action for CallbackAction {
-    fn set(&mut self, tokens: &[String], actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        actor.callbacks.push(CallbackEvent { kind: self.kind, tokens: tokens.to_vec() });
+    fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+        actor.callbacks.push(CallbackEvent { kind: self.kind, params: *params });
         Ok(())
     }
     fn update(&mut self, _dt: f32, _additive: bool, _weight: f32, _actor: &mut ActorState<'_>) -> bool {
@@ -56,11 +56,11 @@ impl Action for FadeAction {
     /// Setter `004043d0`: fewer than seven tokens return without state change. Otherwise
     /// `from = (t0,t1,t2)`, `to = (t3,t4,t5)` as `atof` prefixes, `duration = ftol(atof(t6))`, and
     /// `elapsed = 0`.
-    fn set(&mut self, tokens: &[String], _actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        if tokens.len() < 7 {
+    fn set(&mut self, params: &Params, _actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+        if params.len() < 7 {
             return Ok(());
         }
-        let value = |index: usize| parse_float_prefix(&tokens[index]);
+        let value = |index: usize| params[index].number();
         self.from = [value(0), value(1), value(2)];
         self.to = [value(3), value(4), value(5)];
         self.duration = value(6) as i32;

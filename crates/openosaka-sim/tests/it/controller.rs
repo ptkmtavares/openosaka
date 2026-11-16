@@ -4,11 +4,12 @@
 /// duration of 0 (`atof`), and such a clip toggled between the cursors -1 and 0 every update: the pose alternated.
 #[test]
 fn a_clip_started_on_last_holds_its_final_frame_through_blend_updates() {
+    use openosaka_sim::action::Token;
     use openosaka_sim::controller::Clip;
 
     let cursors = |token: &str| {
         let mut clip = Clip::new(250.0);
-        clip.set_tokens(&[token.to_string()]);
+        clip.set_params(&[Token::copy_of(token).unwrap()]);
         (0..4)
             .map(|_| {
                 clip.advance(0.0);

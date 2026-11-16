@@ -366,12 +366,12 @@ impl Autonomous<'_> {
                 self.write(progress)?;
             }
             // Drain after each callback so catch-up callbacks keep their own event order.
-            let audio_events = self.sim.take_audio_events();
+            let audio_events = self.sim.audio_events();
             if let Some(recorded) = self.recorded_audio.as_mut() {
-                recorded.extend_from_slice(&audio_events);
+                recorded.extend_from_slice(audio_events);
             }
             #[cfg(feature = "audio")]
-            for event in audio_events {
+            for &event in audio_events {
                 if let Some(audio) = self.audio.as_mut() {
                     match event {
                         openosaka_sim::AudioEvent::Cue(key) => {
@@ -395,8 +395,7 @@ impl Autonomous<'_> {
                     }
                 }
             }
-            #[cfg(not(feature = "audio"))]
-            drop(audio_events);
+            self.sim.clear_audio_events();
             self.scene.set_shop(shop_overlay(self.sim.shop(), self.sim.items(), self.ui_viewport, &self.shop_roots))?;
             let smoke = self.scene.take_ending_smoke();
             self.scene.set_ending(ending_overlay(&self.sim, self.ui_viewport, smoke))?;

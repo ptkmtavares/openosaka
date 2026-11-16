@@ -62,7 +62,7 @@ use error::failed;
 pub use error::{CommandError, SessionError};
 use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
-use openosaka_sim::{ending::Phase, items::RECEIVERS, shop::Shop};
+use openosaka_sim::{action::Params, ending::Phase, items::RECEIVERS, shop::Shop};
 
 pub use openosaka_sim::supplier::Needs;
 
@@ -226,6 +226,7 @@ impl<'s> Session<'s> {
             }
             Command::ForceAction { action, params, timing } => {
                 let name = known_action(&action)?;
+                let params = Params::copy_of(&params).map_err(CommandError::Params)?;
                 self.force(name, params, timing);
                 Ok(())
             }
@@ -234,13 +235,14 @@ impl<'s> Session<'s> {
                 if !clip_names().contains(&name) {
                     return Err(CommandError::NotAClip { name: clip, valid: clip_names() });
                 }
-                self.force(name, vec![format!("{duration_ms}t")], timing);
+                let params = Params::copy_of(&[format!("{duration_ms}t")]).map_err(CommandError::Params)?;
+                self.force(name, params, timing);
                 Ok(())
             }
             Command::WalkTo { x, z, timing } => {
                 finite("walk x", x)?;
                 finite("walk z", z)?;
-                self.force("walk", vec![format!("{x:.6}"), format!("{z:.6}")], timing);
+                self.force("walk", Params::floats(&[x, z]), timing);
                 Ok(())
             }
             Command::SetAutonomy(on) => {
@@ -318,7 +320,7 @@ impl<'s> Session<'s> {
 
     /// Queues or runs a registry action the way root preparation does (queue insertion), after an interrupt for
     /// [`Timing::Now`].
-    fn force(&mut self, name: &'static str, params: Vec<String>, timing: Timing) {
+    fn force(&mut self, name: &'static str, params: Params, timing: Timing) {
         if timing == Timing::Now {
             self.world.sim.interrupt_action();
             // The interruption puts the actor wherever the new action starts, which need not be anywhere near where
@@ -482,7 +484,7 @@ impl<'s> Session<'s> {
         if action != watch.action {
             watch.action = action;
             if let Some(index) = action {
-                push(EventKind::ActionStarted(sim.objects().name(index).to_owned()));
+                push(EventKind::ActionStarted(sim.objects().name(index)));
             }
         }
         let shop = sim.shop();

@@ -1,6 +1,6 @@
 use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_sim::Rng;
-use openosaka_sim::action::Command;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::ActorState;
 use openosaka_sim::callbacks::{self, CallbackAction, CallbackEvent, CallbackKind, FadeAction};
 use openosaka_sim::controller::{Action, Controller};
@@ -11,8 +11,8 @@ use openosaka_sim::simulation::Brain;
 
 use crate::common::{osaka as model, store as load};
 
-fn tokens(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| value.to_string()).collect()
+fn tokens(values: &[&str]) -> Params {
+    Params::copy_of(values).unwrap()
 }
 
 fn saved(key: &'static [u8], status: u32) -> SavedItem<'static> {
@@ -85,13 +85,13 @@ fn callback_set_queues_each_call_and_update_finishes_at_once() {
     let built = registry::build(source, model(), &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut callback = CallbackAction::new(CallbackKind::Japanet);
-    callback.set(&[], &mut actor).unwrap();
+    callback.set(&Params::NONE, &mut actor).unwrap();
     callback.set(&tokens(&["x"]), &mut actor).unwrap();
     assert_eq!(
         actor.callbacks,
         vec![
-            CallbackEvent { kind: CallbackKind::Japanet, tokens: vec![] },
-            CallbackEvent { kind: CallbackKind::Japanet, tokens: tokens(&["x"]) },
+            CallbackEvent { kind: CallbackKind::Japanet, params: Params::NONE },
+            CallbackEvent { kind: CallbackKind::Japanet, params: tokens(&["x"]) },
         ]
     );
     callback.prepare(false, &mut actor);
@@ -107,11 +107,11 @@ fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
     let mut built = registry::build(source, model(), &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut controller = Controller::default();
-    assert!(controller.push(&Command { name: "japanet", params: vec![] }, &built.objects));
+    assert!(controller.push(&Command { name: "japanet", params: Params::NONE }, &built.objects));
     let mut predicate =
         |state: &ActorState<'_>, context: &str, command: &Command| command_predicate(state, context, command, false);
     controller.update(0.0, &mut built.objects, &mut actor, &mut predicate).unwrap();
-    assert_eq!(actor.callbacks, vec![CallbackEvent { kind: CallbackKind::Japanet, tokens: vec![] }]);
+    assert_eq!(actor.callbacks, vec![CallbackEvent { kind: CallbackKind::Japanet, params: Params::NONE }]);
     assert_eq!(controller.current(), None);
     assert_eq!(controller.deferred().map(|index| built.objects.name(index)), Some("japanet"));
 }
@@ -131,7 +131,7 @@ fn eaten_clears_only_the_named_receiver_status() {
     let save = [saved(b"haibane", 1), saved(b"bodyVac", 1), saved(b"clothPink", 1)];
     let mut items = from_save(&save);
     assert!(items.active("haibane") && items.active("bodyVac"));
-    callbacks::eaten(&mut items, &[]);
+    callbacks::eaten(&mut items, &Params::NONE);
     assert!(items.active("haibane"), "no token does nothing");
     callbacks::eaten(&mut items, &tokens(&["unknownKey"]));
     assert!(items.active("haibane"), "an absent key does nothing");
@@ -151,7 +151,7 @@ fn room_out_sets_the_model_gate_or_moves_the_instance_out_of_the_room() {
     let source = load();
     let built = registry::build(source, model(), &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
-    callbacks::room_out(&mut actor, &[]);
+    callbacks::room_out(&mut actor, &Params::NONE);
     assert_eq!(
         (actor.room_flag, actor.instance[..3].to_vec()),
         (None, vec![200.0, 0.0, 200.0]),
@@ -179,7 +179,7 @@ fn change_acce_without_select_unwears_active_and_draws_chiyo_mimi_once() {
         items.set_worn("kumaMimi", true);
         items.set_worn("witchCap", true);
         let mut rng = Rng::new(seed);
-        callbacks::change_acce(&mut items, &[], &mut rng);
+        callbacks::change_acce(&mut items, &Params::NONE, &mut rng);
         assert_eq!(worn(&items), expected, "seed {seed}");
         let mut one = Rng::new(seed);
         one.next_u15();
@@ -239,7 +239,7 @@ fn change_cloth_draws_once_only_when_no_eligible_name_matches() {
     let mut expected = Rng::new(4242);
     let rank = u32::from(expected.next_u15()) % 2;
     let mut rng = Rng::new(4242);
-    let worn = callbacks::change_cloth(&items, false, &[], &mut rng);
+    let worn = callbacks::change_cloth(&items, false, &Params::NONE, &mut rng);
     assert_eq!(worn, if rank == 0 { "clothTrainingA" } else { "swim" });
     assert_eq!(rng.state(), expected.state(), "exactly one draw without tokens");
 
@@ -277,7 +277,7 @@ fn change_cloth_reads_pajama_as_pajama_orange_and_empty_wardrobe_selects_default
 fn change_cloth_hirahira_excludes_default_and_draws_once_over_the_rest() {
     let items = from_save(&[saved(b"clothDefault", 1), saved(b"clothPink", 1)]);
     let mut rng = Rng::new(11);
-    assert_eq!(callbacks::change_cloth(&items, true, &[], &mut rng), "clothPink");
+    assert_eq!(callbacks::change_cloth(&items, true, &Params::NONE, &mut rng), "clothPink");
     let mut expected = Rng::new(11);
     expected.next_u15();
     assert_eq!(rng.state(), expected.state());

@@ -53,17 +53,17 @@ const fn arm(when: Cond, then: &'static [Step]) -> Arm {
 
 /// A command without parameters.
 const fn cue(name: &'static str) -> Step {
-    Step::Emit(name, &[])
+    Step::Emit(name, Params::NONE)
 }
 
 /// A command with literal text tokens.
-const fn emit(name: &'static str, params: &'static [&'static str]) -> Step {
-    Step::Emit(name, params)
+const fn emit(name: &'static str, params: &[&'static str]) -> Step {
+    Step::Emit(name, Params::words(params))
 }
 
 /// A command with literal float parameters.
-const fn floats(name: &'static str, values: &'static [f32]) -> Step {
-    Step::Floats(name, values)
+const fn floats(name: &'static str, values: &[f32]) -> Step {
+    Step::Emit(name, Params::floats(values))
 }
 
 /// A walk to a literal room position.

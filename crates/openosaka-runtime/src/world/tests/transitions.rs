@@ -10,7 +10,7 @@ use super::*;
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
     use openosaka_sim::{
-        action::Command,
+        action::{Command, Params},
         registry::{ENTRIES, Kind},
     };
     let assets = real_assets();
@@ -21,10 +21,10 @@ fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
             let mut world = input.build()?;
             world.sim.set_scripted_only(true);
             let name = ENTRIES[entry].action;
-            let play = vec!["300t".to_string()];
-            assert!(world.sim.push_command(&Command { name, params: play.clone() }));
+            let play = Params::words(&["300t"]);
+            assert!(world.sim.push_command(&Command { name, params: play }));
             if blend {
-                assert!(world.sim.push_command(&Command { name: "blend", params: vec!["0".into(), "30".into()] }));
+                assert!(world.sim.push_command(&Command { name: "blend", params: Params::words(&["0", "30"]) }));
             }
             assert!(world.sim.push_command(&Command { name, params: play }));
             let (mut starts, mut restart_boundary, mut gap) = (0, false, false);
