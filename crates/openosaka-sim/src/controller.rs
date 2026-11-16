@@ -236,6 +236,11 @@ pub struct Controller {
 }
 
 impl Controller {
+    /// A controller whose queue has the room for `commands` queued commands.
+    pub fn with_queue_capacity(commands: usize) -> Self {
+        Self { queue: VecDeque::with_capacity(commands), ..Self::default() }
+    }
+
     /// Queue insertion `00401b60`: `blend` is enqueued without a lookup; any other name absent
     /// from the registry is rejected (`AL=0`, `00401bb7`) and nothing is queued.
     pub fn push(&mut self, command: &Command, objects: &Objects<'_>) -> bool {

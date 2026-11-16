@@ -22,7 +22,8 @@ use openosaka_core::math::Vec3;
 
 /// Actor `+80`: the Osaka constructor passes `[4e59a0]` = 600.0f (`0042da1f`) to `00410e20`.
 const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
-/// Capacity the expansion scratch is kept at: the commands of the longest script, with room to spare.
+/// Capacity the expansion scratch and the controller's queue start at: the commands of the longest script, with room to
+/// spare.
 const COMMANDS_HINT: usize = 64;
 
 /// Seconds in a game day: the world clock's `seconds` counts 0..86400 (`WorldClock` hour/minute breakdown).
@@ -438,7 +439,7 @@ impl<'a> Simulation<'a> {
         let mut rng = Rng::new(start.seed);
         let clothing = choose_startup_clothing(progress.items, start.hirahira, &mut rng);
         let appearance = AppearanceState::new(clothing);
-        let mut controller = Controller::default();
+        let mut controller = Controller::with_queue_capacity(COMMANDS_HINT);
         controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &registry.objects);
         let mut brain = Brain::new();
         brain.actor_60 = progress.balance;
@@ -760,6 +761,11 @@ impl<'a> Simulation<'a> {
     /// (`0045a30b..0045a310`); a newer request replaces an untaken older one.
     pub fn take_save_request(&mut self) -> Option<SavedProgress> {
         self.pending_save.take()
+    }
+    /// Gives back a snapshot taken by [`take_save_request`](Self::take_save_request) once it is written, so that the next
+    /// close refills its storage instead of allocating.
+    pub fn recycle_save_request(&mut self, snapshot: SavedProgress) {
+        self.save_spare = snapshot;
     }
     /// Captures the progression for the frontend's writer at a shop close, in the storage of the request it replaces (or
     /// the spare), so that a close allocates nothing while nobody takes the requests. A suppressed save (`context_flag`)

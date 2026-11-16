@@ -295,14 +295,14 @@ impl Autonomous<'_> {
             return Ok(());
         }
         match self.sim.saved_progress() {
-            Some(progress) => self.write(progress),
+            Some(progress) => self.write(&progress),
             None => Ok(()),
         }
     }
 
     /// Encodes and commits one progression snapshot (consumed by the encoder's output buffer). The image keeps the
     /// preserved unknown (mod) records after the receivers.
-    fn write(&mut self, progress: SavedProgress) -> Result<(), ProfileError> {
+    fn write(&mut self, progress: &SavedProgress) -> Result<(), ProfileError> {
         let Some(store) = self.store.as_mut() else { return Ok(()) };
         let items = progress.all_items();
         let view = ProgressView {
@@ -369,7 +369,9 @@ impl Autonomous<'_> {
             // A source save request (shop close) is written before this callback's camera update, so the
             // committed camera is the one the source writer would read at that boundary.
             if let Some(progress) = self.sim.take_save_request() {
-                self.write(progress)?;
+                let written = self.write(&progress);
+                self.sim.recycle_save_request(progress);
+                written?;
             }
             // Drain after each callback so catch-up callbacks keep their own event order.
             let audio_events = self.sim.audio_events();
