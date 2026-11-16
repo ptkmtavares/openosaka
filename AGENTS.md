@@ -83,5 +83,6 @@ Tests run in release locally (the simulation is too slow in debug). CI runs tier
 
 - Each re-architecture phase runs on its own local branch from `main`, named after what it does (`rearch/<topic>`, never a number), with its plan in `knowledge/rearchitecture/`. How to run one: `skill://openosaka-phase`.
 - Small, ordered commits, one logical change each, the tree green after every one. Subjects follow Conventional Commits (`type(scope): description`, scope = crate without `openosaka-`, or `docs`; `!` for breaking); the body says why and how it was verified. Run `cargo fmt --all` first.
+- Commit messages and committed files are published: never name the maintainer's machine (hardware models, device or output names, compositor, user names, absolute or local script paths). Say "a discrete GPU", "the default output device", "two outputs"; numbers are fine.
 - Local commits are allowed. NEVER push, publish, release, deploy or open external requests without explicit authorization. Dependabot uses `build(deps)`, `build(toolchain)` and `ci(deps)`.
 - Make the smallest complete change and preserve unrelated user changes. Before concluding, check affected callers, tests and docs, and report changed paths, evidence, limitations and a commit message.
