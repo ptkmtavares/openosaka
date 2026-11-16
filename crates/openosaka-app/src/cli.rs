@@ -557,6 +557,10 @@ pub(crate) struct BenchArgs {
     /// state half way between (implies --frame)
     #[arg(long)]
     pub blend: bool,
+    /// Also draw each frame as the window does, on an offscreen GPU renderer, and time and count the draw call alone: the
+    /// blended scene (and with `--overlay menu` the panel) goes through `GpuContext::draw` (implies --blend)
+    #[arg(long)]
+    pub render: bool,
     /// Do not count allocations (they are counted per update, and per frame with --frame, unless this is given)
     #[arg(long)]
     pub no_allocations: bool,

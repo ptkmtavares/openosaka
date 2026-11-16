@@ -14,7 +14,7 @@ use openosaka_runtime::{
     session::{Canvas, Command, Session, SessionError},
 };
 use openosaka_scene::scene::{
-    MenuDialog, MenuScene, MenuTarget, MenuView, SceneAssets, menu_source_scale, menu_targets,
+    MenuDialog, MenuScene, MenuTarget, MenuView, PreparedScene, SceneAssets, menu_source_scale, menu_targets,
 };
 
 use crate::cli::Overlay;
@@ -35,8 +35,11 @@ enum Kind<'a> {
 
 /// The menu panel and the views it cycles through.
 struct Menu<'a> {
+    assets: &'a SceneAssets,
     scene: MenuScene<'a>,
     base: MenuView,
+    /// The view of the frame just prepared.
+    view: MenuView,
     /// Every `(dialog, hovered target)` pair of the panel, in cycle order.
     cycle: Vec<(Option<MenuDialog>, MenuTarget)>,
     next: usize,
@@ -88,7 +91,7 @@ impl<'a> Held<'a> {
                     cycle.extend(menu_targets(dialog).into_iter().map(|target| (dialog, target)));
                 }
                 let scene = MenuScene::new(assets).map_err(|error| SessionError::new(error.to_string()))?;
-                Kind::Menu(Box::new(Menu { scene, base, cycle, next: 0 }))
+                Kind::Menu(Box::new(Menu { assets, scene, view: base.clone(), base, cycle, next: 0 }))
             }
         };
         Ok(Self { kind, closed: true })
@@ -124,12 +127,21 @@ impl<'a> Held<'a> {
         if let Kind::Menu(menu) = &mut self.kind {
             let (dialog, target) = menu.cycle[menu.next % menu.cycle.len()];
             // Alternating the keyboard preview exercises the glow star of the focused row as well.
-            let view =
+            menu.view =
                 MenuView { hover: Some(target), dialog, keyboard_focus: menu.next % 2 == 0, ..menu.base.clone() };
             menu.next += 1;
-            let scene = menu.scene.prepare(&view).map_err(|error| SessionError::new(error.to_string()))?;
+            let scene = menu.scene.prepare(&menu.view).map_err(|error| SessionError::new(error.to_string()))?;
             black_box(scene);
         }
         Ok(frame)
+    }
+
+    /// What the window draws over the frame: the menu panel [`frame`](Self::frame) just prepared, with the assets it
+    /// draws from; nothing for the shop and the ending, which are part of the frame itself.
+    pub(super) fn overlay(&mut self) -> Result<Option<(&'a SceneAssets, &PreparedScene<'a, 'a>)>, SessionError> {
+        let Kind::Menu(menu) = &mut self.kind else { return Ok(None) };
+        // The view is unchanged since `frame`, so this is the scene it prepared.
+        let scene = menu.scene.prepare(&menu.view).map_err(|error| SessionError::new(error.to_string()))?;
+        Ok(Some((menu.assets, scene)))
     }
 }

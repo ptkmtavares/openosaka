@@ -1,0 +1,122 @@
+//! `debug bench --render`: draws each frame on an offscreen GPU renderer, the way the window draws it, so that the
+//! allocations and the time of `GpuContext::draw` are measured too.
+//!
+//! Only the draw call is timed and counted. The context, its pipelines and the upload of the scene's textures are the
+//! one-time GPU setup: the first frame is drawn before the timing starts (see [`Renderer::is_warm`]). After each timed
+//! draw the frame is read back, which makes the GPU finish it, so one frame's work never waits behind the previous
+//! one's; the readback is outside the measurement.
+#[cfg(not(feature = "window"))]
+pub(super) use off::{Renderer, available};
+#[cfg(feature = "window")]
+pub(super) use on::{Renderer, available};
+
+#[cfg(feature = "window")]
+mod on {
+    use std::hint::black_box;
+
+    use openosaka_config::Backend;
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, TextureSampling};
+    use openosaka_runtime::session::SessionError;
+    use openosaka_scene::scene::{PreparedScene, SceneAssets};
+
+    /// Whether `--render` runs: this build has the renderer, so what was asked for.
+    pub(in crate::debug::bench) fn available(requested: bool) -> bool {
+        requested
+    }
+
+    /// An offscreen renderer of the canvas size.
+    pub(in crate::debug::bench) struct Renderer {
+        /// Declared first so it drops before its context.
+        presenter: Presenter,
+        context: GpuContext,
+        warm: bool,
+    }
+
+    impl Renderer {
+        /// The renderer for a canvas of `size` on `backend`, with the sampling the settings ask for.
+        pub(in crate::debug::bench) fn new(
+            size: (u32, u32),
+            backend: Backend,
+            mipmaps: bool,
+        ) -> Result<Self, SessionError> {
+            let (context, presenter) =
+                GpuContext::headless(size, backend, GpuProfile::Interactive, TextureSampling { mipmaps })
+                    .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
+            Ok(Self { presenter, context, warm: false })
+        }
+
+        /// Whether a frame was drawn already: the first draw builds the GPU copy of the scene.
+        pub(in crate::debug::bench) fn is_warm(&self) -> bool {
+            self.warm
+        }
+
+        /// Draws `scene` with `overlay` over it.
+        pub(in crate::debug::bench) fn draw(
+            &mut self,
+            assets: &SceneAssets,
+            scene: &PreparedScene<'_, '_>,
+            overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+        ) -> Result<(), SessionError> {
+            let drawn = self
+                .context
+                .draw(&mut self.presenter, assets, scene, overlay)
+                .map_err(|error| SessionError::new(format!("drawing the frame: {error}")))?;
+            if !drawn.submitted {
+                return Err(SessionError::new("the renderer drew nothing"));
+            }
+            self.warm = true;
+            Ok(())
+        }
+
+        /// Waits for the GPU to finish the last frame by reading it back.
+        pub(in crate::debug::bench) fn settle(&mut self) -> Result<(), SessionError> {
+            let rgba = self
+                .context
+                .readback_rgba(&mut self.presenter)
+                .map_err(|error| SessionError::new(format!("reading back the frame: {error}")))?;
+            black_box(rgba);
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(feature = "window"))]
+mod off {
+    use openosaka_config::Backend;
+    use openosaka_runtime::session::SessionError;
+    use openosaka_scene::scene::{PreparedScene, SceneAssets};
+
+    /// Whether `--render` runs: never, and a request for it is warned about (`compiled_out`).
+    pub(in crate::debug::bench) fn available(requested: bool) -> bool {
+        if requested {
+            crate::compiled_out("window", "`--render`");
+        }
+        false
+    }
+
+    /// There is no renderer in this build: `--render` is refused before a bench starts, so none is ever made.
+    pub(in crate::debug::bench) enum Renderer {}
+
+    impl Renderer {
+        pub(in crate::debug::bench) fn new(_: (u32, u32), _: Backend, _: bool) -> Result<Self, SessionError> {
+            Err(SessionError::new("this build has no `window` feature"))
+        }
+
+        pub(in crate::debug::bench) fn is_warm(&self) -> bool {
+            match *self {}
+        }
+
+        pub(in crate::debug::bench) fn draw(
+            &mut self,
+            _: &SceneAssets,
+            _: &PreparedScene<'_, '_>,
+            _: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+        ) -> Result<(), SessionError> {
+            match *self {}
+        }
+
+        pub(in crate::debug::bench) fn settle(&mut self) -> Result<(), SessionError> {
+            match *self {}
+        }
+    }
+}

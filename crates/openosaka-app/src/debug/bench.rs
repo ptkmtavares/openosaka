@@ -8,7 +8,8 @@
 //! bytes requested, see [`allocation`]) of each timed update and frame as the same four figures and their mean (unless
 //! `--no-allocations`), the peak resident memory of the process (Linux; `null` elsewhere), the physics summary at the
 //! end and the build. `--overlay` keeps the shop, the ending or the menu open and times only the frames drawn with it up
-//! (see [`overlay`]); `--blend` also times what the window's presenter does with each frame (see [`blend`]).
+//! (see [`overlay`]); `--blend` also times what the window's presenter does with each frame (see [`blend`]); `--render`
+//! also draws each of them on an offscreen GPU renderer and times and counts that draw (see [`render`]).
 use std::{
     error::Error,
     fs,
@@ -34,6 +35,7 @@ use crate::cli::{BenchArgs, Overlay};
 
 mod blend;
 mod overlay;
+mod render;
 
 /// The receiver `--overlay shop` offers unless `--offer` names one: an item whose model has a skinned part, which the
 /// shop draws through a bone palette of its own.
@@ -131,6 +133,7 @@ struct Measured {
     step: Meter,
     frame: Meter,
     blend: Meter,
+    render: Meter,
     physics: Value,
 }
 
@@ -173,7 +176,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
     }
     let (seed, updates, repeat, overlay, count) =
         (args.seed, args.updates, args.repeat, args.overlay, !args.no_allocations);
-    let blend = args.blend;
+    let render = render::available(args.render);
+    let blend = args.blend || render;
     let frame = args.frame || overlay.is_some() || blend;
     let offer = args.offer.clone().unwrap_or_else(|| DEFAULT_OFFER.to_owned());
     let canvas = canvas_name(args.world.canvas).canvas();
@@ -199,11 +203,13 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 step: Meter::new(count),
                 frame: Meter::new(count),
                 blend: Meter::new(count),
+                render: Meter::new(count),
                 physics: Value::Null,
             };
             for _ in 0..repeat {
                 let first = (measured.step.timings.all.len(), measured.frame.timings.all.len());
                 let first_blend = measured.blend.timings.all.len();
+                let first_render = measured.render.timings.all.len();
                 Session::with(&store, &config, |session| {
                     let commands = serde_json::from_value::<ConfigSet>(options.clone())
                         .map_err(|error| SessionError::new(error.to_string()))?
@@ -218,6 +224,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                         })
                         .transpose()?;
                     let mut presenter = blend.then(blend::Blend::default);
+                    let mut renderer = render
+                        .then(|| render::Renderer::new(session.canvas_size(), setup.backend, setup.mipmaps))
+                        .transpose()?;
                     for _ in 0..updates {
                         if let Some(held) = held.as_mut() {
                             held.keep_open(session)?;
@@ -229,10 +238,23 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                                 Some(held) => held.frame(session),
                                 None => session.frame(),
                             })?;
-                            if let Some(presenter) = presenter.as_mut() {
-                                measured.blend.measure(|| presenter.present(&shown));
+                            let drawn = match presenter.as_mut() {
+                                Some(presenter) => measured.blend.measure(|| presenter.present(&shown)),
+                                None => &shown.scene,
+                            };
+                            if let Some(renderer) = renderer.as_mut() {
+                                let overlay = match held.as_mut() {
+                                    Some(held) => held.overlay()?,
+                                    None => None,
+                                };
+                                if !renderer.is_warm() {
+                                    renderer.draw(session.assets(), drawn, overlay)?;
+                                    renderer.settle()?;
+                                }
+                                measured.render.measure(|| renderer.draw(session.assets(), drawn, overlay))?;
+                                renderer.settle()?;
                             }
-                            black_box(shown);
+                            black_box(drawn);
                         }
                     }
                     measured.physics = view::physics(&session.physics());
@@ -242,13 +264,15 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 measured.step.timings.end_repeat(first.0);
                 measured.frame.timings.end_repeat(first.1);
                 measured.blend.timings.end_repeat(first_blend);
+                measured.render.timings.end_repeat(first_render);
             }
             Ok(measured)
         })?
         .join()
         .map_err(|_| "the bench thread panicked")??;
 
-    let Measured { mut step, frame: mut frame_meter, blend: mut blend_meter, physics } = measured;
+    let Measured { mut step, frame: mut frame_meter, blend: mut blend_meter, render: mut render_meter, physics } =
+        measured;
     let report = json!({
         "build": serde_json::to_value(crate::build_info())?,
         "seed": seed,
@@ -260,6 +284,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "step_us": step.timings.summary(),
         "frame_us": if frame { frame_meter.timings.summary() } else { Value::Null },
         "blend_us": if blend { blend_meter.timings.summary() } else { Value::Null },
+        "render_us": if render { render_meter.timings.summary() } else { Value::Null },
         "overlay": args.overlay.map(|overlay| json!({
             "kind": format!("{overlay:?}").to_lowercase(),
             "offer": (overlay == Overlay::Shop).then_some(offer.as_str()),
@@ -267,6 +292,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "step_allocs": step.allocs.as_mut().map(Counted::summary),
         "frame_allocs": frame_meter.allocs.as_mut().filter(|_| frame).map(Counted::summary),
         "blend_allocs": blend_meter.allocs.as_mut().filter(|_| blend).map(Counted::summary),
+        "render_allocs": render_meter.allocs.as_mut().filter(|_| render).map(Counted::summary),
         "peak_rss_kib": peak_rss_kib(),
         "physics": physics,
     });
@@ -329,6 +355,10 @@ fn print_summary(report: &Value) {
     if !report["blend_us"].is_null() {
         line("blend", &report["blend_us"]);
         allocations("blend", &report["blend_allocs"]);
+    }
+    if !report["render_us"].is_null() {
+        line("render", &report["render_us"]);
+        allocations("render", &report["render_allocs"]);
     }
     match report["peak_rss_kib"].as_u64() {
         Some(kib) => println!("peak memory: {} MiB", kib / 1024),

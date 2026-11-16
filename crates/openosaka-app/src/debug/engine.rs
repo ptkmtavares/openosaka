@@ -42,9 +42,7 @@ pub(super) struct Setup {
     pub content: Result<PathBuf, String>,
     pub mods: PathBuf,
     pub visual: VisualOptions,
-    #[cfg_attr(not(feature = "window"), expect(dead_code, reason = "only a frame capture creates a renderer"))]
     pub backend: Backend,
-    #[cfg_attr(not(feature = "window"), expect(dead_code, reason = "only a frame capture creates a renderer"))]
     pub mipmaps: bool,
     pub config_file: Option<PathBuf>,
     /// Every registry key with its effective value (what `config_get` reports as `settings`).

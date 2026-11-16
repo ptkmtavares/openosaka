@@ -389,6 +389,46 @@ fn debug_bench_times_the_frames_drawn_with_an_overlay_open() -> TestResult {
     Ok(())
 }
 
+/// `--render` draws each frame (the presenter's blend, with the menu panel over it) on an offscreen renderer and times
+/// the draw call alone, after the first draw has built the GPU copy of the scene.
+#[cfg(feature = "debug")]
+#[cfg(feature = "window")]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter (a software one will do)"]
+fn debug_bench_draws_each_frame_on_the_offscreen_renderer() -> TestResult {
+    let content = openosaka_testkit::content();
+    let content = content.to_string_lossy();
+    let scratch = Scratch::new("debug-bench-render")?;
+    for extra in [&["--render"][..], &["--render", "--overlay", "menu"]] {
+        let mut args = vec![
+            "--content",
+            &content,
+            "debug",
+            "bench",
+            "--updates",
+            "20",
+            "--warmup",
+            "20",
+            "--repeat",
+            "1",
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        let output = scratch.run(&args)?;
+        assert!(output.status.success(), "{extra:?}: {}", stderr(&output));
+        let report: Value = serde_json::from_slice(&output.stdout)?;
+        // `--render` implies `--blend` and `--frame`, and every frame is drawn once.
+        for key in ["render_us", "render_allocs", "blend_us", "frame_us"] {
+            assert_eq!(
+                report[key]["count"].as_u64().or(report[key]["timed"].as_u64()),
+                Some(20),
+                "{extra:?} {key}: {report}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// A folder with `frame.png` (4x4, one flat colour with `changed` set to another) and a `trace.jsonl` of two lines.
 #[cfg(feature = "debug")]
 fn capture_folder(path: &Path, changed: Option<(u32, u32)>, second_line: &str) -> TestResult {
