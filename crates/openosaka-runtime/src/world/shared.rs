@@ -2,7 +2,7 @@ use std::{
     collections::VecDeque,
     fmt,
     sync::{
-        Condvar, Mutex,
+        Condvar, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread,
@@ -135,7 +135,9 @@ pub struct Shared<'s> {
     /// The frontend ended with an error: the pass thread skips the shutdown save.
     pub(super) fatal: AtomicBool,
     /// Microseconds on the pass clock of the next presentation: see [`Shared::set_present_due_us`].
-    pub(super) present_due_us: AtomicU64,
+    present_due_us: AtomicU64,
+    /// The pass thread sleeps in [`Shared::idle`] as a hidden-presentation sleep: a presenter that shows again must wake it.
+    hidden_waiting: AtomicBool,
     control: Mutex<PauseControl>,
     changed: Condvar,
     reprojection: Mutex<Option<Reprojection>>,
@@ -169,6 +171,7 @@ impl<'s> Shared<'s> {
             publish_span: AtomicU32::new(0),
             fatal: AtomicBool::new(false),
             present_due_us: AtomicU64::new(0),
+            hidden_waiting: AtomicBool::new(false),
             control: Mutex::new(PauseControl {
                 desired: initially_paused,
                 applied: None,
@@ -183,16 +186,54 @@ impl<'s> Shared<'s> {
         }
     }
 
-    /// Sets the game speed multiplier in thousandths; the pass thread applies it at its next pass.
+    /// Sets the game speed multiplier in thousandths; the pass thread applies it at its next pass. A sleeping pass
+    /// thread wakes to recompute its deadline at the new speed.
     pub fn set_speed_milli(&self, milli: u32) {
         self.speed_milli.store(milli, Ordering::Relaxed);
+        self.wake_pass();
     }
 
     /// When the presenter next shows a frame, in microseconds since the pass clock: the pass thread builds a
     /// frame only for the pass that ends near it. `0` = every pass (the window default); `u64::MAX` = nothing
-    /// will be presented.
+    /// will be presented. A pass thread that sleeps out hidden time (see `HIDDEN_BATCH` in `passes`) wakes at once to
+    /// look at the new value, so showing again never waits for that sleep to end.
     pub fn set_present_due_us(&self, us: u64) {
-        self.present_due_us.store(us, Ordering::Relaxed);
+        // Sequentially consistent with the flag the sleeper sets before it reads this value: one of the two sees the other.
+        self.present_due_us.store(us, Ordering::SeqCst);
+        if self.hidden_waiting.load(Ordering::SeqCst) {
+            self.wake_pass();
+        }
+    }
+
+    /// The value last given to [`Shared::set_present_due_us`].
+    pub(super) fn present_due_us(&self) -> u64 {
+        self.present_due_us.load(Ordering::SeqCst)
+    }
+
+    /// Wakes the pass thread if it sleeps in [`Shared::idle`]. Taking the lock orders this after the sleeper's check.
+    fn wake_pass(&self) {
+        let _control = self.control.lock().unwrap_or_else(PoisonError::into_inner);
+        self.changed.notify_all();
+    }
+
+    /// Sleeps the pass thread for `timeout`, or until it has something to act on: the stop flag, a queued menu command,
+    /// a pause request, a new speed, or `unchanged` turning false (it is evaluated under the lock; a presenter's
+    /// [`Shared::set_present_due_us`] wakes the sleeper only when `hidden`). Returns early or on time: the caller
+    /// looks at the clock and decides.
+    pub(super) fn idle(&self, timeout: Duration, hidden: bool, unchanged: impl Fn() -> bool) {
+        let control = self.control.lock().unwrap_or_else(PoisonError::into_inner);
+        self.hidden_waiting.store(hidden, Ordering::SeqCst);
+        drop(
+            self.changed
+                .wait_timeout_while(control, timeout, |control| {
+                    !self.stop.load(Ordering::Acquire)
+                        && control.commands.is_empty()
+                        && control.applied_request == Some(control.request)
+                        && unchanged()
+                })
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        self.hidden_waiting.store(false, Ordering::SeqCst);
     }
 
     /// Blocks until [`Shared::stop`] is set (polled every [`STOP_POLL`]; the setter does not signal).
@@ -368,4 +409,105 @@ pub fn end_passes<E: From<WorldError>>(
     let passed = pass.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     frontend?;
     passed.map_err(E::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    /// A sleep nothing may end by itself within the test.
+    const LONG: Duration = Duration::from_secs(30);
+    /// What ends a sleep must do it far sooner than [`LONG`], even on a loaded machine.
+    const PROMPT: Duration = Duration::from_secs(10);
+    /// How long the other thread waits before it acts, so the sleeper is asleep by then.
+    const LATER: Duration = Duration::from_millis(100);
+
+    /// A mailbox in the state the pass thread sleeps in: the initial pause state applied, nothing queued.
+    fn ready() -> Shared<'static> {
+        let shared = Shared::new(false);
+        let mut control = lock(&shared.control, "pause control");
+        control.applied = Some(false);
+        control.applied_request = Some(control.request);
+        drop(control);
+        shared
+    }
+
+    /// How long the pass thread's `idle(timeout, hidden, unchanged)` lasted while `act` ran on another thread
+    /// [`LATER`] after it began.
+    fn slept(
+        shared: &Shared<'_>,
+        timeout: Duration,
+        hidden: bool,
+        unchanged: impl Fn() -> bool,
+        act: impl FnOnce() + Send,
+    ) -> Duration {
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(LATER);
+                act();
+            });
+            let started = Instant::now();
+            shared.idle(timeout, hidden, unchanged);
+            started.elapsed()
+        })
+    }
+
+    #[test]
+    fn showing_again_wakes_a_hidden_sleep_at_once() {
+        let shared = ready();
+        shared.set_present_due_us(u64::MAX);
+        let asleep =
+            slept(&shared, LONG, true, || shared.present_due_us() == u64::MAX, || shared.set_present_due_us(0));
+        assert!(asleep < PROMPT, "a show did not wake the sleep: {asleep:?}");
+    }
+
+    #[test]
+    fn a_due_time_that_still_hides_does_not_end_a_hidden_sleep() {
+        let shared = ready();
+        shared.set_present_due_us(u64::MAX);
+        let timeout = 3 * LATER;
+        let asleep = slept(
+            &shared,
+            timeout,
+            true,
+            || shared.present_due_us() == u64::MAX,
+            || {
+                shared.set_present_due_us(u64::MAX);
+            },
+        );
+        assert!(asleep >= timeout, "the sleep ended early: {asleep:?}");
+    }
+
+    #[test]
+    fn a_visible_sleep_ignores_the_presenter() {
+        let shared = ready();
+        let timeout = 3 * LATER;
+        let asleep = slept(&shared, timeout, false, || true, || shared.set_present_due_us(7));
+        assert!(asleep >= timeout, "the sleep ended early: {asleep:?}");
+    }
+
+    #[test]
+    fn stop_a_pause_a_command_and_a_new_speed_end_a_sleep() {
+        type Act = fn(&Shared<'_>);
+        let acts: [(&str, Act); 4] = [
+            ("stop", |shared| shared.finish(false)),
+            ("pause", |shared| {
+                shared.request_pause(true);
+            }),
+            ("command", |shared| {
+                let _ = shared.send_command(MenuCommand::Camera(true));
+            }),
+            ("speed", |shared| shared.set_speed_milli(2000)),
+        ];
+        for hidden in [false, true] {
+            for (name, act) in acts {
+                let shared = ready();
+                let speed = shared.speed_milli();
+                let asleep = slept(&shared, LONG, hidden, || shared.speed_milli() == speed, || act(&shared));
+                assert!(asleep < PROMPT, "{name} did not end the sleep (hidden {hidden}): {asleep:?}");
+            }
+        }
+    }
 }

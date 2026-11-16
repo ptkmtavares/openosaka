@@ -4,6 +4,7 @@
 
 mod carried;
 mod frames;
+mod hidden;
 mod lifecycle;
 mod relocation;
 mod resolution;

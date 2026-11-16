@@ -89,11 +89,32 @@ fn run_passes<'s>(
         // A pass covers at most `publish_span` updates when a presenter interpolates (`0` = a whole batch).
         let limit = u64::from(shared.publish_span.load(Ordering::Relaxed));
         let span = if limit == 0 { batch } else { batch.min(limit) };
-        let mut due = ((now / TICK_US) as u64).saturating_sub(ticks);
+        let mut due = owed(ticks, now);
+        // Nobody sees the game and nothing is heard: sleep out a whole batch instead of waking for every update.
+        if capture_after.is_none() && !world.audible() && presentation_hidden(shared, clock) {
+            let target = hidden_ticks(speed).max(span);
+            if due < target {
+                let wait = Duration::from_secs_f64(wait_us(ticks, target, now, speed) / US_PER_SECOND);
+                shared.idle(wait, true, || game_speed(shared) == speed && presentation_hidden(shared, clock));
+                // Whatever ended the sleep (its time, a show, a menu command, a pause), the updates that came due run
+                // before anything else is applied: the order per-tick pacing would have kept.
+                due = owed(ticks, game.us(clock.elapsed(), speed));
+                if due == 0 {
+                    continue;
+                }
+            }
+            // Per-tick pacing drops a stall beyond `MAX_CATCH_UP_BATCHES` batches; the sleep itself is no stall.
+            let callbacks = due.min(target + MAX_CATCH_UP_BATCHES * batch);
+            ticks += due;
+            world.set_prepare_presentation(false);
+            world.pass(callbacks as u32, false).map_err(|error| WorldError::Pass(Box::new(error)))?;
+            report(&world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
+            continue;
+        }
         if due < span {
             // Sleep to the pass deadline in short slices so stop, pause and speed changes stay responsive.
-            let wait_us = ((ticks + span) as f64 * TICK_US - now) / speed;
-            thread::sleep(Duration::from_secs_f64(wait_us.max(0.0) / US_PER_SECOND).min(MAX_SLEEP));
+            let wait = Duration::from_secs_f64(wait_us(ticks, span, now, speed) / US_PER_SECOND);
+            thread::sleep(wait.min(MAX_SLEEP));
             continue;
         }
         // A stall (suspend, debugger) is not caught up beyond `MAX_CATCH_UP_BATCHES` batches.
@@ -107,7 +128,7 @@ fn run_passes<'s>(
         // for `STALE_PRESENT_US` past it is hidden. `due == 0` (window) prepares every pass.
         let real_us = clock.elapsed().as_micros() as u64;
         let pass_real_us = (callbacks as f64 * TICK_US / speed) as u64;
-        let due = shared.present_due_us.load(Ordering::Relaxed);
+        let due = shared.present_due_us();
         let prepare = capture_after.is_some()
             || due == 0
             || (real_us.saturating_add(pass_real_us) >= due && real_us <= due.saturating_add(STALE_PRESENT_US));
@@ -156,6 +177,12 @@ impl GameClock {
 /// A presenter silent this long after its due time is hidden: stop preparing frames.
 const STALE_PRESENT_US: u64 = 250_000;
 
+/// Longest sleep of the pass thread while nobody sees (and nobody hears) the game: the updates that come due in it
+/// run in one pass when it ends, or sooner when the game shows again, so a hidden game wakes once a second instead of
+/// once per update. A second is 60 updates at the original rate; a longer sleep would save almost nothing more (the
+/// wakeups left are 1/60 of the per-update ones) and make every show catch up that much more at once.
+const HIDDEN_BATCH: Duration = Duration::from_secs(1);
+
 /// Microseconds in a millisecond.
 const US_PER_MS: f64 = 1000.0;
 /// Microseconds in a second.
@@ -170,6 +197,28 @@ const MAX_CATCH_UP_BATCHES: u64 = 4;
 /// The game speed multiplier the frontend asked for (`1.0` = the original rate).
 fn game_speed(shared: &Shared<'_>) -> f64 {
     f64::from(shared.speed_milli()) / f64::from(ORIGINAL_SPEED_MILLI)
+}
+
+/// Updates of the game clock still to run at game time `now_us`, when `done` have run (or been dropped).
+fn owed(done: u64, now_us: f64) -> u64 {
+    ((now_us / TICK_US) as u64).saturating_sub(done)
+}
+
+/// Real microseconds until `span` more updates are owed after `done`, at `speed`; never negative.
+fn wait_us(done: u64, span: u64, now_us: f64, speed: f64) -> f64 {
+    (((done + span) as f64 * TICK_US - now_us) / speed).max(0.0)
+}
+
+/// Updates that come due in one [`HIDDEN_BATCH`] at `speed`.
+fn hidden_ticks(speed: f64) -> u64 {
+    (HIDDEN_BATCH.as_micros() as f64 * speed / TICK_US).round() as u64
+}
+
+/// Whether nothing is shown: the presenter said so (`u64::MAX`), or it is silent past its due time by
+/// [`STALE_PRESENT_US`]. A due time of `0` (the window's) means every pass is presented.
+fn presentation_hidden(shared: &Shared<'_>, clock: Instant) -> bool {
+    let due = shared.present_due_us();
+    due == u64::MAX || (due != 0 && clock.elapsed().as_micros() as u64 > due.saturating_add(STALE_PRESENT_US))
 }
 
 /// What the frame's simulation state means for the pointer (`00459bf0`: class 3 needs the TV shop, class 0 the
@@ -199,4 +248,60 @@ pub fn snapshot<'s>(world: &mut Autonomous<'s>) -> Result<Frame<'s>, WorldError>
         cut: std::mem::take(&mut world.cut),
         previous: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Real time in 1 ms steps, long enough for many batches: a pass thread that wakes for every update and one that
+    /// sleeps out [`HIDDEN_BATCH`] and then runs everything owed. At each wake of the second it has run exactly the
+    /// updates the game clock says are due, and the first is never ahead of it or behind by more than the update
+    /// in flight, so no update is lost or invented; it wakes about once per second instead of once per update.
+    #[test]
+    fn a_hidden_batch_runs_every_update_that_per_update_pacing_runs() {
+        const STEPS_MS: u64 = 125_000;
+        for speed in [0.25_f64, 1.0, 2.5, 7.0, 30.0] {
+            let span = (speed.floor() as u64).max(1);
+            let target = hidden_ticks(speed).max(span);
+            let (mut paced, mut hidden) = (0_u64, 0_u64);
+            let (mut paced_wakes, mut hidden_wakes) = (0_u32, 0_u32);
+            for ms in 1..=STEPS_MS {
+                let now = ms as f64 * 1000.0 * speed;
+                if owed(paced, now) >= span {
+                    paced += owed(paced, now);
+                    paced_wakes += 1;
+                }
+                if owed(hidden, now) >= target {
+                    hidden += owed(hidden, now);
+                    hidden_wakes += 1;
+                    assert_eq!(hidden, (now / TICK_US) as u64, "speed {speed}: the batch ran what the clock owed");
+                    assert!(
+                        paced <= hidden && hidden - paced <= span + speed.ceil() as u64,
+                        "speed {speed}: {paced} per-update against {hidden} batched"
+                    );
+                }
+            }
+            assert!(hidden_wakes >= 100, "speed {speed}: {hidden_wakes} batches in 125 s");
+            assert!(
+                hidden_wakes * 2 <= paced_wakes,
+                "speed {speed}: {hidden_wakes} batch wakes, {paced_wakes} per-update"
+            );
+        }
+    }
+
+    #[test]
+    fn a_batch_is_one_second_of_updates() {
+        assert_eq!(hidden_ticks(1.0), 60);
+        assert_eq!(hidden_ticks(2.5), 150);
+        assert_eq!(hidden_ticks(0.001), 0, "the loop never waits for less than one pass");
+    }
+
+    #[test]
+    fn the_wait_is_the_real_time_to_the_deadline_and_never_negative() {
+        assert!((wait_us(0, 1, 0.0, 1.0) - TICK_US).abs() < 1e-6);
+        assert!((wait_us(0, 1, 0.0, 2.0) - TICK_US / 2.0).abs() < 1e-6, "twice the speed, half the real time");
+        assert!((wait_us(10, 60, 5.0 * TICK_US, 1.0) - 65.0 * TICK_US).abs() < 1e-3);
+        assert_eq!(wait_us(0, 1, 1e9, 1.0), 0.0, "overdue");
+    }
 }

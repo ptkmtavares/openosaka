@@ -260,6 +260,12 @@ impl Audio {
         self.output.is_some()
     }
 
+    /// Whether anything this engine plays can be heard: a device is open and the master volume is not zero. A frontend
+    /// that stops presenting may then run the simulation in batches, because no sound would move in time.
+    pub fn audible(&self) -> bool {
+        self.output.is_some() && self.volume > 0.0
+    }
+
     /// Whether `key` resolves (via [`CUES`] or directly by member name) to a loaded sound buffer.
     pub fn has_cue(&self, key: &str) -> bool {
         self.buffer(cue_member(key).unwrap_or(key)).is_some()
@@ -437,7 +443,7 @@ mod tests {
     #[test]
     fn disabled_engine_opens_no_device_and_plays_nothing() {
         let mut audio = Audio::open(false, 80, VoicePolicy::Parallel, members()).unwrap();
-        assert!(!audio.enabled());
+        assert!(!audio.enabled() && !audio.audible());
         assert!(!audio.play_cue("kettei"));
         assert!(!audio.play_music());
         audio.stop_all();

@@ -161,6 +161,18 @@ impl Autonomous<'_> {
         }
     }
 
+    /// Whether a sound this world plays can be heard: a device is open and the volume is not zero.
+    #[cfg(feature = "audio")]
+    pub(super) fn audible(&self) -> bool {
+        self.audio.as_ref().is_some_and(openosaka_audio::Audio::audible)
+    }
+
+    /// Whether a sound this world plays can be heard: without the `audio` feature nothing plays.
+    #[cfg(not(feature = "audio"))]
+    pub(super) fn audible(&self) -> bool {
+        false
+    }
+
     /// Maps a declared canvas pixel (`--click`, a session click) to the UI viewport through the pixel centre, which is
     /// the identity for `ui_scale=original` and never double-floors for a proportional UI.
     pub(super) fn canvas_to_ui(&self, x: i32, y: i32) -> (i32, i32) {
