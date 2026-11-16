@@ -109,13 +109,7 @@ impl SceneResources {
             .ok_or_else(|| RenderError("frame palette offset overflow".into()))?;
         // Every source submesh can become a draw when traversal gates change, so the dynamic
         // uniform buffer covers all of them, not only the first prepared scene's draws.
-        let draw_capacity = assets
-            .assets
-            .iter()
-            .flat_map(|asset| &asset.model.meshes)
-            .map(|mesh| mesh.submeshes.len())
-            .sum::<usize>()
-            .max(scene.draws.len());
+        let draw_capacity = assets.draw_capacity().max(scene.draws.len());
         let uniform_bytes = uniform_stride
             .checked_mul(draw_capacity as u64)
             .ok_or_else(|| RenderError("uniform buffer size overflow".into()))?;

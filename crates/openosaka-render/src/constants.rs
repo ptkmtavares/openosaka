@@ -190,7 +190,7 @@ impl UniformSlots {
                 groups,
                 packed_revision: None,
                 uploaded_revision: None,
-                retained: RetainedDraws::default(),
+                retained: RetainedDraws::with_capacity(resources.draw_capacity),
             })
         })
     }
@@ -263,7 +263,7 @@ impl UniformSlots {
         // The new buffer is empty and the retained commands name the old group.
         self.packed_revision = None;
         self.uploaded_revision = None;
-        self.retained = RetainedDraws::default();
+        self.retained.reset();
         Ok(())
     }
 

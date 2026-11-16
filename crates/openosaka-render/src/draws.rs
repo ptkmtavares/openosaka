@@ -85,7 +85,6 @@ impl DrawShape {
 /// It lives in the presenter's [`UniformSlots`], whose bind groups the commands name: a rebuilt `SceneResources`
 /// (a new `id`) drops both together. The first present of a new shape list is encoded directly; the bundle is
 /// recorded when the next present repeats it, so a shape list drawn once never pays for a bundle.
-#[derive(Default)]
 pub(crate) struct RetainedDraws {
     shapes: Vec<DrawShape>,
     /// The generated vertex buffer the commands were recorded against: the balloon and the ending mask share one
@@ -95,6 +94,18 @@ pub(crate) struct RetainedDraws {
 }
 
 impl RetainedDraws {
+    /// A record with room for `draws` shapes, the most a scene of the presenter's resources can have.
+    pub(crate) fn with_capacity(draws: usize) -> Self {
+        Self { shapes: Vec::with_capacity(draws), generated: None, bundle: None }
+    }
+
+    /// Forgets the shapes and the bundle, keeping the room.
+    pub(crate) fn reset(&mut self) {
+        self.shapes.clear();
+        self.generated = None;
+        self.bundle = None;
+    }
+
     /// Brings the record up to date with `scene`: the bundle is kept while the shapes repeat, recorded when they
     /// repeat for the first time, and dropped when they change.
     pub(crate) fn sync(
