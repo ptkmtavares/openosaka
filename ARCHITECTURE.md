@@ -200,9 +200,14 @@ sequenceDiagram
 - Mute while hidden (`audio.mute_when_hidden`, default true). Before every pass the pass thread tells the world whether the
   presenter is hidden (`Autonomous::set_hidden`); a world with the setting mutes its engine then (`Audio::set_muted`: the
   voices stop, new ones are refused, the output stream pauses). Unmuting starts nothing, so a cue that came due while hidden
-  is never played late and the next cue after the show plays at once; the updates owed at a show run muted. The muted engine
-  is not audible, so a hidden window with sound on batches and takes the `Hidden` background level like a silent one. The
-  simulation raises its audio events the same way either way (`world/tests/audio.rs`). `false` keeps today's behavior.
+  is never played late and the next cue after the show plays at once; the updates owed at a show run muted. Music is the
+  exception: every music voice carries a `Track` (`openosaka-audio` `voice.rs`), a clock that runs while the game is not
+  paused, whether the engine plays the track or a muted one plays it silently. Muting keeps the tracks and stops their
+  players, `PlayMusic` while muted starts a track silently (up to one batch late, as the updates it comes with run at the
+  next pass), `StopAll` and `UnloadMusic` end it, and unmuting starts each unfinished track again from the frame its clock
+  has reached. The muted engine is not audible, so a hidden window with sound on batches and takes the `Hidden`
+  background level like a silent one. The simulation raises its audio events the same way either way
+  (`world/tests/audio.rs`). `false` keeps today's behavior.
 - Idle output stream (`openosaka-audio` `output.rs`). The engine builds its own cpal stream over a rodio mixer (rodio's
   device sink keeps the stream private) with the configuration rodio's sink used, so that it can pause and close it: after
   every pass the world calls `Audio::idle`, which pauses the stream once nothing has played for `AUDIO_IDLE_PAUSE` (3 s) and

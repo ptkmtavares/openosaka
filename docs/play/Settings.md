@@ -96,7 +96,7 @@ The precedence is: defaults, then the file, then `--set`, then `--content`. `ope
 |---|---|---|
 | `audio.enabled` | `true` | Sound on or off. |
 | `audio.volume` | `100` | Master volume in percent, 0 to 100. |
-| `audio.mute_when_hidden` | `true` | Silence the game while its window is hidden (minimized, covered, on another workspace) or the wallpaper is paused. Cues that come due meanwhile are not played later, sound returns the moment the game is shown, and the game uses far less of the processor while hidden. `false` keeps the sound playing and the game wakes for every update. |
+| `audio.mute_when_hidden` | `true` | Silence the game while its window is hidden (minimized, covered, on another workspace) or the wallpaper is paused. Cues that come due meanwhile are not played later, except the ending music, which goes on in time and is heard from where it has got to when the game is shown. Sound returns the moment the game is shown, and the game uses far less of the processor while hidden. `false` keeps the sound playing and the game wakes for every update. |
 
 ### `[modern]`
 

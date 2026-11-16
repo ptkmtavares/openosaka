@@ -14,6 +14,7 @@ mod content;
 mod output;
 #[cfg(target_os = "linux")]
 mod pulse;
+mod voice;
 #[cfg(target_os = "linux")]
 pub use pulse::export_pulse_server;
 
@@ -28,6 +29,7 @@ use std::num::NonZero;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use voice::{Track, Voice};
 
 /// A join of the ending-track decode that waits longer than this at `PlayMusic` is printed to stderr: the decode
 /// (about 250 ms) starts at `Download`, 1261 updates earlier, so a wait means the run is fast-forwarded. Our
@@ -89,7 +91,10 @@ pub struct Audio {
     /// [`AUDIO_IDLE_PAUSE`] after it and the device closes [`AUDIO_IDLE_CLOSE`] after it. `None` while a voice plays.
     idle_since: Cell<Option<Instant>>,
     /// Dropping a `Player` stops its sound.
-    voices: RefCell<Vec<Player>>,
+    voices: RefCell<Vec<Voice>>,
+    /// The music a muted engine would be playing: its tracks go on in time, and the engine starts them again at the
+    /// position they reached when it is unmuted (see [`Audio::set_muted`]).
+    silent: RefCell<Vec<Track>>,
 }
 
 /// Opens the first working output device: each audio system in cpal's order (Linux: PulseAudio, then ALSA), its
@@ -182,6 +187,9 @@ pub fn probe_output() -> Result<String, ProbeError> {
     }
 }
 
+/// Nanoseconds in a second, for turning a position into a sample count.
+const NANOS_PER_SECOND: u128 = 1_000_000_000;
+
 /// Largest volume percentage; 100 percent is unity gain.
 const MAX_VOLUME_PERCENT: u8 = 100;
 /// Magnitude of the most negative i16 sample (2^15). Dividing by it maps PCM16 onto [-1, 1).
@@ -220,6 +228,16 @@ impl Iterator for Pcm16 {
 }
 
 impl ExactSizeIterator for Pcm16 {}
+
+impl Pcm16 {
+    /// The same PCM from `position` on, at a whole frame (at the end when the position is past it): what a track
+    /// that played for `position` has left.
+    fn resumed_at(&self, position: Duration) -> Self {
+        let frames = position.as_nanos() * u128::from(self.sample_rate.get()) / NANOS_PER_SECOND;
+        let samples = usize::try_from(frames * u128::from(self.channels.get())).unwrap_or(usize::MAX);
+        Self { pos: samples.min(self.data.len()), duration: self.duration.saturating_sub(position), ..self.clone() }
+    }
+}
 
 impl Source for Pcm16 {
     fn current_span_len(&self) -> Option<usize> {
@@ -313,6 +331,7 @@ impl Audio {
             output,
             idle_since: Cell::new(None),
             voices: RefCell::new(Vec::new()),
+            silent: RefCell::new(Vec::new()),
         }
     }
 
@@ -333,22 +352,33 @@ impl Audio {
         self.device().is_some() && self.volume > 0.0 && !self.muted.get()
     }
 
-    /// Silences the engine, or lets it play again. Muting stops every voice, refuses new ones (`play_cue` and the
-    /// others return false) and pauses the output stream; unmuting starts nothing: what came due meanwhile is not
-    /// played late, and the stream resumes with the next voice. This is what a game nobody sees gets (see the
-    /// `audio.mute_when_hidden` setting); the device stays open for a while (a long silence closes it, as it closes
-    /// the device of an engine that plays nothing), so sound is back at once.
-    pub fn set_muted(&self, muted: bool) {
-        if self.muted.replace(muted) == muted || !muted {
+    /// Silences the engine at `now`, or lets it play again. Muting stops every voice but the music, refuses new ones
+    /// (`play_cue` and the others return false) and pauses the output stream; unmuting starts nothing but the music:
+    /// a cue that came due meanwhile is not played late, and the stream resumes with the next voice. Music is not
+    /// dropped: a track that plays when the engine is muted, or that starts meanwhile, goes on silently and is
+    /// started again at unmute from the position it reached, as if it had played on (a game paused meanwhile holds
+    /// it, as it holds a voice). This is what a game nobody sees gets (see the `audio.mute_when_hidden` setting); the
+    /// device stays open for a while (a long silence closes it, as it closes the device of an engine that plays
+    /// nothing), so sound is back at once.
+    pub fn set_muted(&self, muted: bool, now: Instant) {
+        if self.muted.replace(muted) == muted {
             return;
         }
-        let mut voices = self.voices.borrow_mut();
-        if !voices.is_empty() {
-            self.idle_since.set(None);
-        }
-        voices.clear();
-        if let Some(output) = &self.output {
-            output.pause();
+        if muted {
+            let mut voices = self.voices.borrow_mut();
+            if !voices.is_empty() {
+                self.idle_since.set(None);
+            }
+            self.silent.borrow_mut().extend(voices.drain(..).filter_map(|voice| voice.track));
+            if let Some(output) = &self.output {
+                output.pause();
+            }
+        } else {
+            let tracks = std::mem::take(&mut *self.silent.borrow_mut());
+            for track in tracks.into_iter().filter(|track| !track.finished(now)) {
+                let source = track.rest(now);
+                self.join(source, Some(track), self.paused.get());
+            }
         }
     }
 
@@ -365,15 +395,16 @@ impl Audio {
     /// Source `PlayCue`: false for disabled engine or unknown key.
     /// Resolves [`CUES`] first, then falls back to direct member name lookup.
     pub fn play_cue(&self, key: &str) -> bool {
-        self.start_voice(cue_member(key).unwrap_or(key), false)
+        self.start_voice(cue_member(key).unwrap_or(key), false, None)
     }
 
-    /// Source `PlayMusic`: plays ED_MIX_MASTER once. A decode started by [`Audio::load_music`] that is still running
-    /// is joined first (the one place the caller waits for it; a wait over `MUSIC_WAIT_REPORT` is printed to
-    /// stderr). False when disabled or when no music was loaded.
-    pub fn play_music(&mut self) -> bool {
+    /// Source `PlayMusic` at `now`: plays ED_MIX_MASTER once. A decode started by [`Audio::load_music`] that is still
+    /// running is joined first (the one place the caller waits for it; a wait over `MUSIC_WAIT_REPORT` is printed to
+    /// stderr). False when disabled or when no music was loaded; a muted engine plays it silently (see
+    /// [`Audio::set_muted`]) and says true.
+    pub fn play_music(&mut self, now: Instant) -> bool {
         self.take_decoded_music();
-        self.start_voice(MUSIC_MEMBER, false)
+        self.start_voice(MUSIC_MEMBER, false, Some(now))
     }
 
     /// Whether the ending track is loaded or its decode is running: [`Audio::load_music`] would do nothing.
@@ -436,21 +467,28 @@ impl Audio {
     /// Menu cue (`kettei`, `cancel`, `open`; `457fa0`) while the game is paused: audible at once, with the same
     /// primary-voice replacement as every cue. Paused game voices are replaced, never resumed or restarted.
     pub fn play_menu_cue(&self, key: &str) -> bool {
-        self.start_voice(cue_member(key).unwrap_or(key), true)
+        self.start_voice(cue_member(key).unwrap_or(key), true, None)
     }
 
-    /// Pauses or resumes existing voices without replacing their sinks or cursors.
+    /// Pauses or resumes existing voices without replacing their sinks or cursors, at `now`.
     /// Voices started while paused inherit the requested pause state.
-    pub fn set_paused(&self, paused: bool) {
+    pub fn set_paused(&self, paused: bool, now: Instant) {
         self.paused.set(paused);
-        let voices = self.voices.borrow();
+        let mut voices = self.voices.borrow_mut();
         let keep = usize::from(paused && self.last_is_cue.get());
-        for voice in &voices[..voices.len() - keep] {
+        let held = voices.len() - keep;
+        for voice in &mut voices[..held] {
             if paused {
-                voice.pause();
+                voice.player.pause();
             } else {
-                voice.play();
+                voice.player.play();
             }
+            if let Some(track) = &mut voice.track {
+                track.set_held(paused, now);
+            }
+        }
+        for track in self.silent.borrow_mut().iter_mut() {
+            track.set_held(paused, now);
         }
         if !paused && !voices.is_empty() {
             self.idle_since.set(None);
@@ -467,7 +505,7 @@ impl Audio {
     pub fn idle(&self, now: Instant) {
         let Some(output) = self.device().filter(|output| output.state() != State::Closed) else { return };
         let mut voices = self.voices.borrow_mut();
-        if voices.iter().any(|voice| !voice.empty() && !voice.is_paused()) {
+        if voices.iter().any(|voice| !voice.player.empty() && !voice.player.is_paused()) {
             self.idle_since.set(None);
             return;
         }
@@ -477,7 +515,7 @@ impl Audio {
         if quiet >= AUDIO_IDLE_PAUSE {
             output.pause();
         }
-        if quiet >= AUDIO_IDLE_CLOSE && voices.iter().all(Player::empty) {
+        if quiet >= AUDIO_IDLE_CLOSE && voices.iter().all(|voice| voice.player.empty()) {
             voices.clear();
             output.close();
         }
@@ -495,12 +533,13 @@ impl Audio {
 
     /// Voices still playing: started and not yet ended or stopped.
     pub fn playing(&self) -> usize {
-        self.voices.borrow().iter().filter(|voice| !voice.empty()).count()
+        self.voices.borrow().iter().filter(|voice| !voice.player.empty()).count()
     }
 
-    /// Source `StopAll`.
+    /// Source `StopAll`: every voice stops, the music that a muted engine would be playing too.
     pub fn stop_all(&self) {
         self.voices.borrow_mut().clear();
+        self.silent.borrow_mut().clear();
     }
 
     /// Source `SetEnabled`: disabling stops everything and releases the device; enabling
@@ -513,6 +552,7 @@ impl Audio {
             }
             (false, true) => {
                 self.voices.get_mut().clear();
+                self.silent.get_mut().clear();
                 self.output = None;
             }
             _ => {}
@@ -525,7 +565,7 @@ impl Audio {
     pub fn set_volume_percent(&mut self, percent: u8) {
         self.volume = percent_to_gain(percent);
         for voice in self.voices.get_mut().iter() {
-            voice.set_volume(self.volume);
+            voice.player.set_volume(self.volume);
         }
     }
 
@@ -534,25 +574,47 @@ impl Audio {
         self.buffers.iter().find(|(prepared, _)| prepared == name).map(|(_, buffer)| buffer.clone())
     }
 
-    /// The only place a voice starts.
-    fn start_voice(&self, name: &str, while_paused: bool) -> bool {
-        let Some(output) = self.device().filter(|_| !self.muted.get()) else { return false };
+    /// The only place a voice starts from a name. `music_at` is the clock of the music voice (`Some(now)`: the voice
+    /// is a track, see [`Track`]); a muted engine plays no cue, and starts a track silently.
+    fn start_voice(&self, name: &str, while_paused: bool, music_at: Option<Instant>) -> bool {
+        if self.device().is_none() {
+            return false;
+        }
         let Some(buffer) = self.buffer(name) else { return false };
+        if self.muted.get() {
+            let Some(now) = music_at else { return false };
+            let track = Track::start(buffer, now, !self.paused.get());
+            let mut silent = self.silent.borrow_mut();
+            make_room(self.policy, &mut *silent, |track| track.finished(now));
+            silent.push(track);
+            return true;
+        }
+        let track = music_at.map(|now| Track::start(buffer.clone(), now, !self.paused.get()));
+        if !self.join(buffer, track, self.paused.get() && !while_paused) {
+            return false;
+        }
+        self.last_is_cue.set(while_paused);
+        true
+    }
+
+    /// Plays `source` as a new voice on the output (opened again when it was closed), after making room for it by
+    /// the policy; paused when `held`. False when the device cannot be opened again.
+    fn join(&self, source: Pcm16, track: Option<Track>, held: bool) -> bool {
+        let Some(output) = self.device() else { return false };
         if !output.resume() {
             return false;
         }
         let Some(mixer) = output.mixer() else { return false };
         self.idle_since.set(None);
         let mut voices = self.voices.borrow_mut();
-        make_room(self.policy, &mut *voices, Player::empty);
-        let sink = Player::connect_new(&mixer);
-        sink.set_volume(self.volume);
-        if self.paused.get() && !while_paused {
-            sink.pause();
+        make_room(self.policy, &mut *voices, |voice| voice.player.empty());
+        let player = Player::connect_new(&mixer);
+        player.set_volume(self.volume);
+        if held {
+            player.pause();
         }
-        sink.append(buffer);
-        voices.push(sink);
-        self.last_is_cue.set(while_paused);
+        player.append(source);
+        voices.push(Voice { player, track });
         true
     }
 }
@@ -591,7 +653,7 @@ mod tests {
         let mut audio = Audio::open(false, 80, VoicePolicy::Parallel, members()).unwrap();
         assert!(!audio.enabled() && !audio.audible());
         assert!(!audio.play_cue("kettei"));
-        assert!(!audio.play_music());
+        assert!(!audio.play_music(Instant::now()));
         audio.stop_all();
         audio.set_volume_percent(250);
         assert_eq!(audio.volume, 1.0);
@@ -703,7 +765,7 @@ mod tests {
         assert!(!audio.music_requested());
         assert!(!audio.has_music());
         assert!(!audio.has_cue(MUSIC_MEMBER));
-        assert!(!audio.play_music());
+        assert!(!audio.play_music(Instant::now()));
     }
 
     #[test]
@@ -712,7 +774,7 @@ mod tests {
         audio.load_music_with(|| Ok(music(vec![16384, -16384])));
         assert!(audio.music_requested());
         // No device: nothing plays, but the play request takes the decoded track.
-        assert!(!audio.play_music());
+        assert!(!audio.play_music(Instant::now()));
         assert!(audio.has_music());
         assert_eq!(first_sample(&audio), Some(0.5));
         assert!(audio.decoding.is_none());
@@ -732,14 +794,14 @@ mod tests {
                 Ok(music(vec![16384]))
             });
         }
-        audio.play_music();
+        audio.play_music(Instant::now());
         assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 1, "while the decode runs or is waiting");
         let again = Arc::clone(&started);
         audio.load_music_with(move || {
             again.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(music(vec![16384]))
         });
-        audio.play_music();
+        audio.play_music(Instant::now());
         assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 1, "while the track is loaded");
         audio.unload_music();
         let after = Arc::clone(&started);
@@ -747,7 +809,7 @@ mod tests {
             after.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(music(vec![-16384]))
         });
-        audio.play_music();
+        audio.play_music(Instant::now());
         assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 2, "after an unload the next load decodes again");
         assert_eq!(first_sample(&audio), Some(-0.5));
     }
@@ -764,7 +826,7 @@ mod tests {
         audio.unload_music();
         assert!(!audio.music_requested(), "the abandoned decode is not requested any more");
         release.send(()).unwrap();
-        assert!(!audio.play_music());
+        assert!(!audio.play_music(Instant::now()));
         assert!(!audio.has_music(), "an abandoned result is dropped, never filed");
     }
 
@@ -772,15 +834,15 @@ mod tests {
     fn a_failed_or_unusable_decode_leaves_no_music() {
         let mut audio = audio_without_music();
         audio.load_music_with(|| Err(AudioError::Pack("no such file".into())));
-        assert!(!audio.play_music());
+        assert!(!audio.play_music(Instant::now()));
         assert!(!audio.has_music());
         let mut silent = music(vec![0; 4]);
         silent.channels = 0;
         audio.load_music_with(move || Ok(silent));
-        assert!(!audio.play_music());
+        assert!(!audio.play_music(Instant::now()));
         assert!(!audio.has_music());
         audio.load_music_with(|| panic!("the decode thread panics"));
-        assert!(!audio.play_music());
+        assert!(!audio.play_music(Instant::now()));
         assert!(!audio.has_music());
     }
 
@@ -802,7 +864,7 @@ mod tests {
         let mut audio = audio_without_music();
         audio.load_music(MusicSource::from_store(&store));
         assert!(!audio.has_music(), "the track is taken at PlayMusic, not at Download");
-        audio.play_music();
+        audio.play_music(Instant::now());
         let (_, pcm) = audio.buffers.iter().find(|(name, _)| name == MUSIC_MEMBER).unwrap();
         assert_eq!((pcm.channels.get(), pcm.sample_rate.get()), (eager.channels, eager.sample_rate));
         assert_eq!(pcm.data.as_slice(), eager.samples.as_slice());

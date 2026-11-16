@@ -611,7 +611,7 @@ static KEYS: &[Key] = &[
     bool_key!(
         "audio.mute_when_hidden",
         "true",
-        "Silence the game while its window is hidden (minimized, covered, on another workspace) or the wallpaper is paused: the cues that come due meanwhile are not played later, and the simulation then runs in batches that cost the processor far less. Sound returns the moment the game is shown. false keeps the sound playing, and the game wakes for every update.",
+        "Silence the game while its window is hidden (minimized, covered, on another workspace) or the wallpaper is paused: the cues that come due meanwhile are not played later, except the ending music, which goes on in time and is heard from where it has got to when the game is shown. The simulation then runs in batches that cost the processor far less. Sound returns the moment the game is shown. false keeps the sound playing, and the game wakes for every update.",
         |s| s.mute_when_hidden
     ),
     // [modern]

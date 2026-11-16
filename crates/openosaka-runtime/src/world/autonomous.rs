@@ -160,7 +160,7 @@ impl Autonomous<'_> {
     /// Pauses or resumes the audio engine, if one is open; applied with every pause request.
     pub fn set_audio_paused(&self, paused: bool) {
         if let Some(audio) = &self.audio {
-            audio.set_paused(paused);
+            audio.set_paused(paused, std::time::Instant::now());
         }
     }
 
@@ -183,7 +183,7 @@ impl Autonomous<'_> {
     #[cfg(feature = "audio")]
     pub(super) fn set_hidden(&self, hidden: bool) {
         if let (true, Some(audio)) = (self.mute_when_hidden, &self.audio) {
-            audio.set_muted(hidden);
+            audio.set_muted(hidden, std::time::Instant::now());
         }
     }
 
@@ -191,7 +191,8 @@ impl Autonomous<'_> {
     #[cfg(not(feature = "audio"))]
     pub(super) fn set_hidden(&self, _hidden: bool) {}
 
-    /// Lets the audio engine pause its output stream once nothing has played for a while; called after every pass.
+    /// Lets the audio engine wind its output down once nothing has played for a while (it pauses its stream, then closes
+    /// its device); called after every pass.
     #[cfg(feature = "audio")]
     fn settle_audio(&self) {
         if let Some(audio) = &self.audio {
@@ -435,7 +436,7 @@ impl Autonomous<'_> {
                             request_music(audio, self.audio_content);
                         }
                         openosaka_sim::AudioEvent::PlayMusic => {
-                            audio.play_music();
+                            audio.play_music(std::time::Instant::now());
                         }
                         openosaka_sim::AudioEvent::UnloadMusic => {
                             self.ending_music = false;

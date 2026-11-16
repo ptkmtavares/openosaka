@@ -42,7 +42,7 @@ fn loads_all_cues_from_content_store_and_the_ending_track_on_demand() {
     println!("Audio::load_music returned in {:?}", started.elapsed());
     assert!(audio.music_requested());
     assert!(!audio.has_music(), "the decode runs on its own thread");
-    audio.play_music(); // no device: nothing plays, the decoded track is taken
+    audio.play_music(std::time::Instant::now()); // no device: nothing plays, the decoded track is taken
     assert!(audio.has_cue(MUSIC_MEMBER), "ending track must resolve once loaded");
     audio.unload_music();
     assert!(!audio.has_music());
