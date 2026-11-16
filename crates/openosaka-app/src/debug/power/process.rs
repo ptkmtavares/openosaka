@@ -60,6 +60,12 @@ pub(super) fn parse_stat_ticks(text: &str) -> Option<u64> {
     utime.checked_add(stime)
 }
 
+/// The nice value of a `/proc/<pid>/stat` line (field 19, counted from the last `)` like [`parse_stat_ticks`]).
+pub(super) fn parse_stat_nice(text: &str) -> Option<i32> {
+    let (_, rest) = text.rsplit_once(')')?;
+    rest.split_whitespace().nth(19 - 3)?.parse().ok()
+}
+
 /// Reads a file of process `pid`. Where there is no `/proc` (Windows, macOS) the reason says so: the process figures
 /// are Linux's.
 fn read(path: &Path) -> Result<String, Unavailable> {

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{
     per_second,
-    process::{USER_HZ, parse_stat_ticks, parse_status},
+    process::{USER_HZ, parse_stat_nice, parse_stat_ticks, parse_status},
 };
 
 /// What the kernel counted for one thread.
@@ -26,6 +26,8 @@ struct Counters {
 /// One thread: its name and its first and latest readings.
 struct Thread {
     name: String,
+    /// The nice value at the latest reading (`0` when `stat` could not be read).
+    nice: i32,
     first: Counters,
     last: Counters,
 }
@@ -42,6 +44,8 @@ pub(super) struct ThreadFigure {
     pub(super) tid: u32,
     /// The thread's `comm`; the main thread (`tid` equals the process id) is marked.
     pub(super) name: String,
+    /// The nice value at the latest reading: a background thread of the project runs above `0`.
+    pub(super) nice: i32,
     pub(super) voluntary_per_s: f64,
     pub(super) nonvoluntary_per_s: f64,
     pub(super) cpu_percent: f64,
@@ -59,6 +63,7 @@ impl ThreadFigure {
             "tid": self.tid,
             "name": self.name,
             "wakeups_per_s": self.wakeups_per_s(),
+            "nice": self.nice,
             "voluntary_per_s": self.voluntary_per_s,
             "nonvoluntary_per_s": self.nonvoluntary_per_s,
             "cpu_percent": self.cpu_percent,
@@ -76,18 +81,20 @@ impl Threads {
             let directory = task.path();
             let Ok(status) = fs::read_to_string(directory.join("status")) else { continue };
             let status = parse_status(&status);
-            let ticks = fs::read_to_string(directory.join("stat")).ok().and_then(|text| parse_stat_ticks(&text));
+            let stat = fs::read_to_string(directory.join("stat")).ok();
+            let ticks = stat.as_deref().and_then(parse_stat_ticks);
+            let nice = stat.as_deref().and_then(parse_stat_nice).unwrap_or(0);
             let now = Counters {
                 voluntary: status.voluntary.unwrap_or(0),
                 nonvoluntary: status.nonvoluntary.unwrap_or(0),
                 ticks: ticks.unwrap_or(0),
             };
             match self.threads.get_mut(&tid) {
-                Some(thread) => thread.last = now,
+                Some(thread) => (thread.last, thread.nice) = (now, nice),
                 None => {
                     let name = fs::read_to_string(directory.join("comm"))
                         .map_or_else(|_| "?".to_owned(), |text| text.trim_end_matches('\n').to_owned());
-                    self.threads.insert(tid, Thread { name, first: now, last: now });
+                    self.threads.insert(tid, Thread { name, nice, first: now, last: now });
                 }
             }
         }
@@ -101,6 +108,7 @@ impl Threads {
             .map(|(&tid, thread)| ThreadFigure {
                 tid,
                 name: if tid == pid { format!("{} (main)", thread.name) } else { thread.name.clone() },
+                nice: thread.nice,
                 voluntary_per_s: per_second(
                     thread.last.voluntary.saturating_sub(thread.first.voluntary) as f64,
                     seconds,
@@ -123,16 +131,17 @@ const LISTED: usize = 12;
 
 /// The lines of the per-thread table: the busiest wakers, then the sum of the rest.
 pub(super) fn lines(threads: &[ThreadFigure]) -> Vec<String> {
-    let mut lines = vec!["threads (wakeups per second, cpu % of one core):".to_owned()];
+    let mut lines = vec!["threads (wakeups per second, cpu % of one core, nice value):".to_owned()];
     for thread in threads.iter().take(LISTED) {
         lines.push(format!(
-            "  {:>7} {:<22} {:>7.1} wakeups/s (voluntary {:.1}, nonvoluntary {:.1}), {:.1} % cpu",
+            "  {:>7} {:<22} {:>7.1} wakeups/s (voluntary {:.1}, nonvoluntary {:.1}), {:.1} % cpu, nice {}",
             thread.tid,
             thread.name,
             thread.wakeups_per_s(),
             thread.voluntary_per_s,
             thread.nonvoluntary_per_s,
-            thread.cpu_percent
+            thread.cpu_percent,
+            thread.nice
         ));
     }
     if let Some(rest) = threads.get(LISTED..).filter(|rest| !rest.is_empty()) {
@@ -214,5 +223,22 @@ mod tests {
         let mut threads = Threads::default();
         threads.sample(&scratch, 99);
         assert!(threads.figures(99, 1.0).is_empty());
+    }
+
+    #[test]
+    fn a_threads_nice_value_is_read_and_listed() {
+        let scratch = Scratch::new("power-threads-nice");
+        thread(&scratch, 7, "main", 0, 0, 0);
+        thread(&scratch, 8, "osaka-pass", 0, 0, 0);
+        // Priority 25, nice 5 (fields 18 and 19), and a command name that holds a parenthesis.
+        fs::write(scratch.join("7/task/8/stat"), "8 (osaka (pass) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 25 5 1 0 1 0 0\n")
+            .unwrap();
+        let mut threads = Threads::default();
+        threads.sample(&scratch, 7);
+
+        let figures = threads.figures(7, 1.0);
+        let nice = |name: &str| figures.iter().find(|figure| figure.name.starts_with(name)).map(|figure| figure.nice);
+        assert_eq!((nice("osaka-pass"), nice("main")), (Some(5), Some(0)));
+        assert!(lines(&figures).iter().any(|line| line.contains("osaka-pass") && line.ends_with("nice 5")));
     }
 }
