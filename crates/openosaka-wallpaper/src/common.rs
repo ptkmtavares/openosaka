@@ -32,7 +32,7 @@ fn print_line(line: std::fmt::Arguments<'_>) {
 #[command(
     name = "openosaka-wallpaper",
     about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
-    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; Wayland: after that long without input, stop drawing and release the GPU context, rebuilt on the next input; the simulation keeps running), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused), display.fit = \"bars\"|\"expand\" (expand fills an output wider than the canvas, e.g. 16:9: the 3D view widens at the same vertical FOV, camera and overlays keep the original canvas, centred).\n\
+    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery, in the power-saving mode, under a full-screen application; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile, and a window that covers the output already stops the compositor's frame callbacks), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused), display.fit = \"bars\"|\"expand\" (expand fills an output wider than the canvas, e.g. 16:9: the 3D view widens at the same vertical FOV, camera and overlays keep the original canvas, centred).\n\
 Audio is off in wallpaper mode unless settings.toml says audio.enabled = true.\n\
 Progress persists in the shared native profile by default (settings game.persistence and paths.save_dir); one session owns it, so a second exits busy: use --persistence off or another --save-dir. A handled SIGINT/SIGTERM saves before exiting."
 )]
@@ -44,6 +44,11 @@ pub(crate) struct WallpaperCli {
     pub seed: Option<u32>,
     #[command(flatten)]
     pub persistence: PersistenceArgs,
+    /// Read the power state (battery, platform profile) from this directory instead of `/`: a fixture tree for the
+    /// tests and for `openosaka debug power`, never the user's `/sys`
+    #[cfg(target_os = "linux")]
+    #[arg(long, value_name = "DIR", hide = true)]
+    pub sysfs_root: Option<PathBuf>,
 }
 
 /// Parses the process arguments; a usage error, `--help` and `--version` print and exit here.
@@ -66,6 +71,9 @@ pub(crate) struct Run {
     pub persistence: Option<Persistence>,
     /// Where this session is journaled (`debug.journal`); `None` records nothing.
     pub journal: Option<JournalSpec>,
+    /// Where the power state is read from; `None` is the system's sysfs.
+    #[cfg(target_os = "linux")]
+    pub sysfs_root: Option<PathBuf>,
 }
 
 impl Run {
@@ -131,7 +139,15 @@ impl WallpaperCli {
             &self.settings.overrides(),
             warnings,
         );
-        Ok(Run { content: settings.content_dir().map_err(invalid)?, seed: self.seed, persistence, journal, settings })
+        Ok(Run {
+            content: settings.content_dir().map_err(invalid)?,
+            seed: self.seed,
+            persistence,
+            journal,
+            #[cfg(target_os = "linux")]
+            sysfs_root: self.sysfs_root,
+            settings,
+        })
     }
 }
 

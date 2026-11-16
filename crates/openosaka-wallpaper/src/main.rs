@@ -1,13 +1,17 @@
 //! Optional wallpaper frontend: `openosaka-app` stays free of it.
 //!
-//! Modules: `common` (CLI, `Pacer`), `linux` (Wayland layer shell: `wall`, `handlers`, `idle`, `surface`, `sys`),
-//! `windows` (`app`, `ffi`, `logic`).
+//! Modules: `common` (CLI, `Pacer`), `pause` (the pause policy both frontends share), `sysfs` (Linux power state),
+//! `linux` (Wayland layer shell: `wall`, `handlers`, `idle`, `surface`, `sys`), `windows` (`app`, `ffi`, `logic`).
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
 //! and to the GPU only through `openosaka-render`.
 #![expect(clippy::print_stdout, reason = "the wallpaper binary prints its --help and status to stdout")]
 mod common;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod pause;
+#[cfg(any(target_os = "linux", test))]
+mod sysfs;
 #[cfg(any(windows, test))]
 mod windows;
 

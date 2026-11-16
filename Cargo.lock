@@ -2035,6 +2035,7 @@ dependencies = [
  "openosaka-render",
  "openosaka-runtime",
  "openosaka-scene",
+ "openosaka-testkit",
  "smithay-client-toolkit",
  "wayland-backend",
  "winit",

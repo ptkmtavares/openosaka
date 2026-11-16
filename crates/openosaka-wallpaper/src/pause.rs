@@ -1,0 +1,165 @@
+//! The wallpaper's pause policy, shared by both frontends: the conditions an OS can detect, the settings that let a
+//! condition through, and the one reason presentation is paused for. Presentation pauses and the simulation never does;
+//! hidden batching, the background level, mute and the idle audio device follow from the pause through `Shared`.
+//!
+//! | Condition | Linux | Windows | Setting |
+//! |---|---|---|---|
+//! | session locked | covered by `Idle`: a client cannot observe another client's lock | `WTS_SESSION_LOCK`, shell state 1 | always |
+//! | display off | not observed (a compositor that stops the frame callbacks of an output that is off idles it) | `GUID_SESSION_DISPLAY_STATUS` | always |
+//! | idle | `ext-idle-notify-v1` | `GetLastInputInfo` | `wallpaper.idle_pause_s` (0 = never) |
+//! | full-screen application | not observed (a compositor that stops the frame callbacks behind a covering window idles it) | shell states 2 to 4 | `wallpaper.pause_on_fullscreen` |
+//! | on battery | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.pause_on_battery` |
+//! | power saver | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.pause_on_power_saver` |
+
+use std::fmt;
+
+use openosaka_config::Settings;
+
+/// Why presentation is paused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PauseReason {
+    SessionLocked,
+    DisplayOff,
+    Idle,
+    Fullscreen,
+    OnBattery,
+    PowerSaver,
+}
+
+impl fmt::Display for PauseReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::SessionLocked => "the session is locked",
+            Self::DisplayOff => "the display is off",
+            Self::Idle => "the user is idle",
+            Self::Fullscreen => "another application runs full screen",
+            Self::OnBattery => "the computer runs on battery",
+            Self::PowerSaver => "the power-saving mode is on",
+        })
+    }
+}
+
+impl PauseReason {
+    /// Whether this pause also drops the GPU context and the presenters (the surface keeps its last frame, the next
+    /// present after the pause builds them again).
+    pub(crate) fn releases_gpu(self) -> bool {
+        matches!(self, Self::Idle)
+    }
+}
+
+/// What a frontend currently observes. Each OS fills the fields it can detect and leaves the others `false`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Conditions {
+    pub locked: bool,
+    pub display_off: bool,
+    pub idle: bool,
+    pub fullscreen: bool,
+    pub on_battery: bool,
+    pub power_saver: bool,
+}
+
+/// The conditions the settings let pause the wallpaper. A locked session, a display that is off and idleness have no
+/// switch here: the first two are always on and idleness is `wallpaper.idle_pause_s`, which decides whether the frontend
+/// ever reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Policy {
+    pub fullscreen: bool,
+    pub on_battery: bool,
+    pub power_saver: bool,
+}
+
+impl Policy {
+    pub(crate) fn from_settings(settings: &Settings) -> Self {
+        Self {
+            fullscreen: settings.wallpaper_pause_on_fullscreen,
+            on_battery: settings.wallpaper_pause_on_battery,
+            power_saver: settings.wallpaper_pause_on_power_saver,
+        }
+    }
+
+    /// The reason presentation is paused, `None` when it runs. With several conditions true the first of this order is
+    /// reported: it only names the pause in the log, every one of them pauses.
+    pub(crate) fn reason(self, now: &Conditions) -> Option<PauseReason> {
+        [
+            (now.locked, PauseReason::SessionLocked),
+            (now.display_off, PauseReason::DisplayOff),
+            (now.idle, PauseReason::Idle),
+            (now.fullscreen && self.fullscreen, PauseReason::Fullscreen),
+            (now.on_battery && self.on_battery, PauseReason::OnBattery),
+            (now.power_saver && self.power_saver, PauseReason::PowerSaver),
+        ]
+        .into_iter()
+        .find_map(|(holds, reason)| holds.then_some(reason))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: Policy = Policy { fullscreen: true, on_battery: true, power_saver: true };
+    const NONE: Policy = Policy { fullscreen: false, on_battery: false, power_saver: false };
+
+    fn only(set: impl FnOnce(&mut Conditions)) -> Conditions {
+        let mut conditions = Conditions::default();
+        set(&mut conditions);
+        conditions
+    }
+
+    /// Every condition against every policy: the three that have a switch pause only while it is on, the other three
+    /// pause always, and nothing observed means no pause. Both frontends build their `Conditions` and ask this.
+    #[test]
+    fn each_condition_pauses_unless_its_setting_lets_it_through() {
+        let table: [(Conditions, PauseReason, bool); 6] = [
+            (only(|c| c.locked = true), PauseReason::SessionLocked, false),
+            (only(|c| c.display_off = true), PauseReason::DisplayOff, false),
+            (only(|c| c.idle = true), PauseReason::Idle, false),
+            (only(|c| c.fullscreen = true), PauseReason::Fullscreen, true),
+            (only(|c| c.on_battery = true), PauseReason::OnBattery, true),
+            (only(|c| c.power_saver = true), PauseReason::PowerSaver, true),
+        ];
+        assert_eq!(ALL.reason(&Conditions::default()), None);
+        assert_eq!(NONE.reason(&Conditions::default()), None);
+        for (conditions, reason, switchable) in table {
+            assert_eq!(ALL.reason(&conditions), Some(reason), "{reason:?} with every switch on");
+            let expected = (!switchable).then_some(reason);
+            assert_eq!(NONE.reason(&conditions), expected, "{reason:?} with every switch off");
+        }
+    }
+
+    #[test]
+    fn a_switch_opens_only_its_own_condition() {
+        let everything = Conditions { fullscreen: true, on_battery: true, power_saver: true, ..Conditions::default() };
+        assert_eq!(Policy { fullscreen: true, ..NONE }.reason(&everything), Some(PauseReason::Fullscreen));
+        assert_eq!(Policy { on_battery: true, ..NONE }.reason(&everything), Some(PauseReason::OnBattery));
+        assert_eq!(Policy { power_saver: true, ..NONE }.reason(&everything), Some(PauseReason::PowerSaver));
+        assert_eq!(NONE.reason(&everything), None);
+    }
+
+    #[test]
+    fn the_always_on_conditions_come_first_in_the_reason() {
+        let all = Conditions {
+            locked: true,
+            display_off: true,
+            idle: true,
+            fullscreen: true,
+            on_battery: true,
+            power_saver: true,
+        };
+        assert_eq!(ALL.reason(&all), Some(PauseReason::SessionLocked));
+        assert_eq!(ALL.reason(&Conditions { locked: false, ..all }), Some(PauseReason::DisplayOff));
+        assert_eq!(ALL.reason(&Conditions { locked: false, display_off: false, ..all }), Some(PauseReason::Idle));
+    }
+
+    #[test]
+    fn each_setting_switches_its_own_condition() {
+        let mut settings = Settings::default();
+        assert_eq!(Policy::from_settings(&settings), ALL);
+        settings.wallpaper_pause_on_battery = false;
+        assert_eq!(Policy::from_settings(&settings), Policy { on_battery: false, ..ALL });
+        settings.wallpaper_pause_on_power_saver = false;
+        assert_eq!(Policy::from_settings(&settings), Policy { on_battery: false, power_saver: false, ..ALL });
+        settings.wallpaper_pause_on_fullscreen = false;
+        assert_eq!(Policy::from_settings(&settings), NONE);
+    }
+}

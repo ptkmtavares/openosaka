@@ -210,6 +210,22 @@ fn wallpaper_keys_default_and_parse() {
 }
 
 #[test]
+fn wallpaper_pause_conditions_default_on_and_each_opts_out() {
+    let d = Settings::default();
+    assert!(d.wallpaper_pause_on_battery && d.wallpaper_pause_on_power_saver && d.wallpaper_pause_on_fullscreen);
+    let s = parsed("[wallpaper]\npause_on_battery = false\n");
+    assert!(!s.wallpaper_pause_on_battery && s.wallpaper_pause_on_power_saver && s.wallpaper_pause_on_fullscreen);
+    let s = parsed("[wallpaper]\npause_on_power_saver = false\n");
+    assert!(s.wallpaper_pause_on_battery && !s.wallpaper_pause_on_power_saver && s.wallpaper_pause_on_fullscreen);
+    let s = parsed("[wallpaper]\npause_on_fullscreen = false\n");
+    assert!(s.wallpaper_pause_on_battery && s.wallpaper_pause_on_power_saver && !s.wallpaper_pause_on_fullscreen);
+    assert!(
+        refused("[wallpaper]\npause_on_battery = 1\n")
+            .starts_with("`wallpaper.pause_on_battery` must be true or false")
+    );
+}
+
+#[test]
 fn wallpaper_keys_reject_invalid_and_duplicate() {
     assert!(refused("[display]\nmode = \"desktop\"\n").starts_with("`display.mode` must be"));
     assert!(refused("[wallpaper]\noutput = \"\"\n").starts_with("`wallpaper.output` must be"));

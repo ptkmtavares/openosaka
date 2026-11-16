@@ -24,5 +24,8 @@ wayland-backend.workspace = true
 [target."cfg(windows)".dependencies]
 winit.workspace = true
 
+[dev-dependencies]
+openosaka-testkit.workspace = true
+
 [lints]
 workspace = true

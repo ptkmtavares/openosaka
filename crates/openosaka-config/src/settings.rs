@@ -4,7 +4,7 @@
 use crate::defaults::{
     DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS, DEFAULT_MUTE_WHEN_HIDDEN,
     DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS,
-    DEFAULT_WALLPAPER_IDLE_PAUSE_S, MAX_VOLUME, SPEED_SCALE,
+    DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
 use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, VisualOptions};
@@ -92,6 +92,12 @@ pub struct Settings {
     pub wallpaper_fps: u32,
     /// Seconds without user input before the wallpaper stops presenting (`0` = never).
     pub wallpaper_idle_pause: u32,
+    /// `wallpaper.pause_on_battery`: the wallpaper stops drawing while the computer runs on battery.
+    pub wallpaper_pause_on_battery: bool,
+    /// `wallpaper.pause_on_power_saver`: the wallpaper stops drawing while the system's power-saving mode is on.
+    pub wallpaper_pause_on_power_saver: bool,
+    /// `wallpaper.pause_on_fullscreen`: the wallpaper stops drawing while another application runs full screen.
+    pub wallpaper_pause_on_fullscreen: bool,
     /// File `game.persistence`; `None` = default (on for ordinary runs, off for headless/capture).
     pub persistence: Option<bool>,
     /// File `paths.save_dir`, resolved against the file's directory; `None` = the default state directory.
@@ -142,6 +148,9 @@ impl Default for Settings {
             wallpaper_output: None,
             wallpaper_fps: DEFAULT_WALLPAPER_FPS,
             wallpaper_idle_pause: DEFAULT_WALLPAPER_IDLE_PAUSE_S,
+            wallpaper_pause_on_battery: DEFAULT_WALLPAPER_PAUSE,
+            wallpaper_pause_on_power_saver: DEFAULT_WALLPAPER_PAUSE,
+            wallpaper_pause_on_fullscreen: DEFAULT_WALLPAPER_PAUSE,
             persistence: None,
             save_dir: None,
             seed: None,

@@ -1,6 +1,8 @@
 //! Per-output state and the present scheduler.
 
 use super::*;
+use crate::pause::{Conditions, PauseReason, Policy};
+use crate::sysfs::Sysfs;
 
 /// Fractional-scale units per logical pixel: the `wp_fractional_scale` numerator is over 120.
 const SCALE_UNITS: u32 = 120;
@@ -55,6 +57,8 @@ pub(super) struct Out {
     pub(super) pacer: Pacer,
     /// `(producer_id, revision)` of the frame last presented here.
     pub(super) shown: Option<(u64, u64)>,
+    /// A frame was presented here at least once: the layer surface holds a buffer a pause can leave on screen.
+    pub(super) drawn_once: bool,
 }
 
 impl Out {
@@ -80,9 +84,16 @@ pub(super) struct Wall {
     pub(super) output: OutputSettings,
     pub(super) stats: Stats,
     pub(super) failure: Option<String>,
-    /// The user is idle (`ext-idle-notify-v1`): nothing is drawn.
-    pub(super) idle: bool,
-    /// Presentation due time to hand to the pass thread (set by the idle handler, applied by `event_loop`).
+    /// What the wallpaper observes: the user's idleness (the compositor, `idle`) and the power state (sysfs,
+    /// `poll_power`).
+    pub(super) conditions: Conditions,
+    /// Which conditions the settings let pause the wallpaper.
+    pub(super) policy: Policy,
+    /// Why nothing is drawn; `None` while drawing.
+    pub(super) paused: Option<PauseReason>,
+    /// Where the power state is read from: the system's, or a fixture directory for tests.
+    pub(super) sysfs: Sysfs,
+    /// Presentation due time to hand to the pass thread (set by `update_pause`, applied by `event_loop`).
     pub(super) pending_due: Option<u64>,
     /// `service` skipped an output whose frame was already shown: wake the loop when a new one is published.
     pub(super) awaiting_frame: bool,
@@ -112,6 +123,58 @@ impl Wall {
             out.applied = (0, 0);
         }
         self.pool.clear();
+    }
+
+    /// Whether a pause may begin: every configured output has shown a frame. A wallpaper that starts on battery draws
+    /// its first frame and then pauses on it, instead of pausing before it ever showed anything.
+    fn warm(&self) -> bool {
+        self.outs.iter().any(|out| out.drawn_once)
+            && self.outs.iter().filter(|out| out.configured).all(|out| out.drawn_once)
+    }
+
+    /// Applies what the conditions ask for. A change is logged and handed to the pass thread (`pending_due`), which
+    /// batches its updates while presentation is paused and builds frames again at the resume; a pause that
+    /// `releases_gpu` also drops the presenters and the context.
+    pub(super) fn update_pause(&mut self) {
+        let reason = self.policy.reason(&self.conditions).filter(|_| self.warm());
+        if reason == self.paused {
+            return;
+        }
+        self.paused = reason;
+        match reason {
+            Some(reason) => {
+                if reason.releases_gpu() {
+                    self.release_gpu();
+                }
+                self.pending_due = Some(u64::MAX);
+                println!("presentation paused: {reason} (simulation keeps running)");
+            }
+            None => {
+                self.pending_due = Some(0);
+                for out in &mut self.outs {
+                    out.ready = true;
+                }
+                println!("presentation resumed");
+            }
+        }
+    }
+
+    /// Reads the power state the policy cares about from sysfs and applies it.
+    pub(super) fn poll_power(&mut self) {
+        if self.policy.on_battery {
+            self.conditions.on_battery = self.sysfs.on_battery();
+        }
+        if self.policy.power_saver {
+            self.conditions.power_saver = self.sysfs.power_saver();
+        }
+        self.update_pause();
+    }
+
+    /// Tells the pass thread about a change of the pause (`pending_due`), so it batches or builds frames at once.
+    pub(super) fn hand_over(&mut self, shared: &Shared<'_>) {
+        if let Some(us) = self.pending_due.take() {
+            shared.set_present_due_us(us);
+        }
     }
 }
 
@@ -178,6 +241,7 @@ impl Wall {
             applied: (0, 0),
             pacer: Pacer::new(self.interval),
             shown: None,
+            drawn_once: false,
         });
     }
 
@@ -195,7 +259,7 @@ impl Wall {
         let now = Instant::now();
         let mut deadline: Option<Instant> = None;
         self.awaiting_frame = false;
-        if self.idle {
+        if self.paused.is_some() {
             return Ok(None);
         }
         let key = (frame.scene.producer_id, frame.scene.revision);
@@ -296,6 +360,7 @@ impl Wall {
                 out.ready = false;
                 out.retry_at = None;
                 out.shown = Some(key);
+                out.drawn_once = true;
                 out.pacer.presented(Instant::now());
                 self.stats.present();
             } else if drawn.submitted && !(drawn.skipped_occluded || drawn.skipped_timeout) {

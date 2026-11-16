@@ -43,6 +43,11 @@ pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
 pub(crate) const DEFAULT_WALLPAPER_FPS: u32 = 60;
 /// Shipped `wallpaper.idle_pause_s`, in seconds.
 pub(crate) const DEFAULT_WALLPAPER_IDLE_PAUSE_S: u32 = 300;
+/// Shipped `wallpaper.pause_on_battery`, `wallpaper.pause_on_power_saver` and `wallpaper.pause_on_fullscreen`: a
+/// wallpaper nobody can see, or that costs energy the user is saving, stops drawing. The Windows wallpaper already
+/// paused on battery saver, energy saver and a full-screen application before they were settings. Not part of the
+/// original; modern settings.
+pub(crate) const DEFAULT_WALLPAPER_PAUSE: bool = true;
 /// Highest `volume` percent, also the shipped volume.
 pub(crate) const MAX_VOLUME: u8 = 100;
 /// Highest function key `F<n>`.

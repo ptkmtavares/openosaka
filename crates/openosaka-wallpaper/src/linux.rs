@@ -59,6 +59,8 @@ use smithay_client_toolkit::{
 };
 
 use crate::common::{Pacer, Run, Stats, output_selected};
+use crate::pause::{Conditions, Policy};
+use crate::sysfs::Sysfs;
 use surface::{Display, Surface};
 use wayland_backend::client::WaylandError;
 
@@ -66,6 +68,10 @@ use wall::Wall;
 
 /// Upper bound on one wait: keeps the periodic stats line coming while nothing is presented.
 const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
+
+/// How often the power state is read from sysfs. The wake the loop has anyway for its statistics line: a paused
+/// wallpaper wakes no more often than it did before the power conditions, and unplugging pauses it within one period.
+const POWER_POLL: Duration = STATS_EVERY;
 
 pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
@@ -111,7 +117,10 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         },
         stats: Stats::new(),
         failure: None,
-        idle: false,
+        conditions: Conditions::default(),
+        policy: Policy::from_settings(&run.settings),
+        paused: None,
+        sysfs: run.sysfs_root.clone().map_or_else(Sysfs::system, Sysfs::at),
         pending_due: None,
         awaiting_frame: false,
     };
@@ -208,18 +217,22 @@ fn event_loop(
     assets: &SceneAssets,
 ) -> Result<(), Box<dyn Error>> {
     let Link { failure, awaiting, start } = link;
+    let polls_power = wall.policy.on_battery || wall.policy.power_saver;
+    let mut power_due = Instant::now();
     let qh = queue.handle();
     let mut frame: Option<Frame<'_>> = None;
     loop {
         queue.dispatch_pending(wall)?;
+        if polls_power && Instant::now() >= power_due {
+            wall.poll_power();
+            power_due = Instant::now() + POWER_POLL;
+        }
         if let Some(error) =
             wall.failure.take().or_else(|| failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take())
         {
             return Err(error.into());
         }
-        if let Some(us) = wall.pending_due.take() {
-            shared.set_present_due_us(us);
-        }
+        wall.hand_over(shared);
         if sys::stopped() {
             println!("stopping on signal");
             return Ok(());
@@ -232,12 +245,15 @@ fn event_loop(
             Some(frame) => wall.service(&qh, assets, frame)?,
             None => None,
         };
+        // The first frame of every output makes a pause possible (`Wall::warm`).
+        wall.update_pause();
+        wall.hand_over(shared);
         shared.presented.store(wall.stats.presents(), Ordering::Relaxed);
         awaiting.store(wall.awaiting_frame, Ordering::Relaxed);
         // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there. An
         // output that is due but already shows the newest frame asks for one now: after a stall longer than
         // `STALE_PRESENT_US` (output covered) the old due would otherwise never prepare another frame.
-        if wall.interval.is_some() && !wall.idle {
+        if wall.interval.is_some() && wall.paused.is_none() {
             let now = Instant::now();
             let next = wall.outs.iter().filter_map(|out| out.pacer.due()).filter(|due| *due > now).min();
             if let Some(due) = next.or(wall.awaiting_frame.then_some(now)) {
@@ -248,7 +264,10 @@ fn event_loop(
         // Another thread (the Vulkan WSI) may already have queued events for us.
         let Some(guard) = queue.prepare_read() else { continue };
         let now = Instant::now();
-        let timeout = deadline.map_or(STATS_EVERY, |at| at.saturating_duration_since(now).min(STATS_EVERY));
+        let mut timeout = deadline.map_or(STATS_EVERY, |at| at.saturating_duration_since(now).min(STATS_EVERY));
+        if polls_power {
+            timeout = timeout.min(power_due.saturating_duration_since(now));
+        }
         let ready = sys::wait([guard.connection_fd().as_raw_fd(), wake.fd()], Some(timeout));
         if ready[0] {
             match guard.read() {

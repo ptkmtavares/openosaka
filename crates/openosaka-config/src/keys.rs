@@ -668,9 +668,27 @@ static KEYS: &[Key] = &[
         u32::MAX as u64,
         "integer seconds, 0 = never",
         "300",
-        "Seconds of user idleness before the wallpaper stops drawing and releases its GPU resources (rebuilt on the next input); the simulation keeps running. 0 never pauses.",
+        "Seconds of user idleness before the wallpaper stops drawing and releases its GPU resources (rebuilt on the next input); the simulation keeps running. 0 never pauses. Wayland reports the idleness through the compositor; Windows reads the last input time every 2 seconds.",
         u32,
         |s| s.wallpaper_idle_pause
+    ),
+    bool_key!(
+        "wallpaper.pause_on_battery",
+        "true",
+        "Stop drawing while the computer runs on battery (Linux: no mains or USB supply is online and a battery exists, read from /sys/class/power_supply; Windows: the power source setting). The simulation keeps running. Resumes on mains. false keeps drawing on battery.",
+        |s| s.wallpaper_pause_on_battery
+    ),
+    bool_key!(
+        "wallpaper.pause_on_power_saver",
+        "true",
+        "Stop drawing while the system's power-saving mode is on (Linux: the ACPI platform profile is low-power, read from /sys/firmware/acpi/platform_profile; Windows: battery saver or energy saver). The simulation keeps running. false keeps drawing in that mode.",
+        |s| s.wallpaper_pause_on_power_saver
+    ),
+    bool_key!(
+        "wallpaper.pause_on_fullscreen",
+        "true",
+        "Stop drawing while another application runs full screen or presents (Windows: full-screen application, Direct3D full screen or presentation mode). Linux has no such signal and needs none from a compositor that stops its frame callbacks behind a window that covers the output: the wallpaper then idles by itself, whatever this says. The simulation keeps running. false keeps drawing under it on Windows.",
+        |s| s.wallpaper_pause_on_fullscreen
     ),
     // [controls]
     entry(

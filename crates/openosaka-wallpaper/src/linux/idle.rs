@@ -1,6 +1,7 @@
-//! User-idle pause through `ext-idle-notify-v1`: after `wallpaper_idle_pause` seconds without input the
-//! compositor reports `idled`; the wallpaper then stops presenting and releases its GPU context and presenters (the
-//! simulation keeps running) until `resumed`, when the next present rebuilds them.
+//! User-idle pause through `ext-idle-notify-v1`: after `wallpaper.idle_pause_s` seconds without input the compositor
+//! reports `idled`; the wallpaper then stops presenting and releases its GPU context and presenters (the simulation
+//! keeps running) until `resumed`, when the next present rebuilds them. It is also how a locked session pauses it: a
+//! client cannot observe another client's `ext-session-lock`, and a locked desktop is idle.
 
 use smithay_client_toolkit::reexports::{
     client::{Dispatch, QueueHandle, delegate_noop, globals::GlobalList, protocol::wl_seat::WlSeat},
@@ -36,18 +37,12 @@ impl Dispatch<ExtIdleNotificationV1, ()> for Wall {
     ) {
         match event {
             ext_idle_notification_v1::Event::Idled => {
-                wall.idle = true;
-                wall.release_gpu();
-                wall.pending_due = Some(u64::MAX);
-                println!("idle: presentation paused");
+                wall.conditions.idle = true;
+                wall.update_pause();
             }
             ext_idle_notification_v1::Event::Resumed => {
-                wall.idle = false;
-                wall.pending_due = Some(0);
-                for out in &mut wall.outs {
-                    out.ready = true;
-                }
-                println!("idle: presentation resumed");
+                wall.conditions.idle = false;
+                wall.update_pause();
             }
             _ => {}
         }
