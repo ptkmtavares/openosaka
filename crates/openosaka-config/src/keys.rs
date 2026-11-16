@@ -675,13 +675,13 @@ static KEYS: &[Key] = &[
     bool_key!(
         "wallpaper.pause_on_battery",
         "true",
-        "Stop drawing while the computer runs on battery (Linux: no mains or USB supply is online and a battery exists, read from /sys/class/power_supply; Windows: the power source setting). The simulation keeps running. Resumes on mains. false keeps drawing on battery.",
+        "Stop drawing and free the GPU memory while the computer runs on battery (Linux: no mains or USB supply is online and a battery exists, read from /sys/class/power_supply; Windows: the power source setting). The simulation keeps running. Resumes on mains, rebuilding the GPU state in a fraction of a second. false keeps drawing on battery.",
         |s| s.wallpaper_pause_on_battery
     ),
     bool_key!(
         "wallpaper.pause_on_power_saver",
         "true",
-        "Stop drawing while the system's power-saving mode is on (Linux: the ACPI platform profile is low-power, read from /sys/firmware/acpi/platform_profile; Windows: battery saver or energy saver). The simulation keeps running. false keeps drawing in that mode.",
+        "Stop drawing and free the GPU memory while the system's power-saving mode is on (Linux: the ACPI platform profile is low-power, read from /sys/firmware/acpi/platform_profile; Windows: battery saver or energy saver). The simulation keeps running. false keeps drawing in that mode.",
         |s| s.wallpaper_pause_on_power_saver
     ),
     bool_key!(

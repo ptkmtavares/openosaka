@@ -62,8 +62,9 @@ Both systems pause under the same conditions:
 A wallpaper that starts while one of these holds draws its first frame and then pauses. It resumes when the condition ends:
 at once for input, otherwise at the next check (every 2 seconds on Windows, every 10 on Linux).
 
-Only idleness also frees the GPU memory; the other pauses keep it, which costs no wakeups. Resuming from idleness rebuilds
-the GPU state, which takes about a quarter of a second.
+Idleness, battery and the power-saving mode also free the GPU memory, since they last; the other pauses keep it, so the
+wallpaper is back on the next frame. Resuming from a pause that freed it rebuilds the GPU state, which takes a fraction of a
+second (the last frame stays on screen meanwhile).
 
 On Linux the power-saving mode is only seen where the kernel exposes an ACPI platform profile. The profile a power daemon
 shows on the desktop's bus (`power-saver`) is not read, because that needs a D-Bus connection the wallpaper does not have.

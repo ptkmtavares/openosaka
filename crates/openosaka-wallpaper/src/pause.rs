@@ -41,9 +41,12 @@ impl fmt::Display for PauseReason {
 
 impl PauseReason {
     /// Whether this pause also drops the GPU context and the presenters (the surface keeps its last frame, the next
-    /// present after the pause builds them again).
+    /// present after the pause builds them again). The pauses that last (idleness, battery, the power-saving mode) do:
+    /// the context holds its GPU memory the whole time and rebuilding it costs a fraction of a second once. The ones
+    /// that come and go with what the user does (a full-screen application, a covering window, a lock, a display that
+    /// turns off) keep it, so the wallpaper is back on the next frame.
     pub(crate) fn releases_gpu(self) -> bool {
-        matches!(self, Self::Idle)
+        matches!(self, Self::Idle | Self::OnBattery | Self::PowerSaver)
     }
 }
 

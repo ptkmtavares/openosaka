@@ -333,9 +333,9 @@ Rules of the target:
   compositor's own frame callbacks (`hidden-batching`'s
   stale presenter). Windows: shell and power notices plus `GetLastInputInfo` every `POLL_INTERVAL` (`windows/logic.rs`
   maps them onto `Conditions`). A pause is only ever applied after every output has presented one frame (`Wall::warm`,
-  `App::warm`), so a wallpaper that starts on battery shows its first frame and pauses on it. An idle pause also drops
-  the `GpuContext` and the presenters and rebuilds them on the next present (`PauseReason::releases_gpu`), so an idle
-  wallpaper holds no GPU memory; the other pauses keep the context, measured to cost no wakeups.
+  `App::warm`), so a wallpaper that starts on battery shows its first frame and pauses on it. A pause that lasts (idleness,
+  battery, the power-saving mode) also drops the `GpuContext` and the presenters and rebuilds them on the next present
+  (`PauseReason::releases_gpu`), so such a wallpaper holds no GPU memory; the others keep the context.
 - **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag,
   encoded bytes); `openosaka-render` decodes the levels it samples when it uploads, and again when a context is rebuilt.
   A simulation that never draws (headless, MCP without a capture) decodes no pixels. The consequence: a KTX2 texture
