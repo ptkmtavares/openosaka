@@ -122,10 +122,12 @@ cargo build --release -p openosaka-app -p openosaka-wallpaper
 
 Then set `display.mode = "wallpaper"` in the settings file and run `openosaka`. `openosaka` replaces itself with
 `openosaka-wallpaper` (on Windows it spawns it). Wallpaper keys (`wallpaper.output`, `wallpaper.fps`,
-`wallpaper.idle_pause_s`) are documented in the generated settings file. You can also run `openosaka-wallpaper` directly.
-On Wayland, after `wallpaper.idle_pause_s` seconds without input the wallpaper stops drawing, releases its GPU memory
+`wallpaper.idle_pause_s`, `wallpaper.pause_on_battery`, `wallpaper.pause_on_power_saver`,
+`wallpaper.pause_on_fullscreen`) are documented in the generated settings file. You can also run `openosaka-wallpaper`
+directly. After `wallpaper.idle_pause_s` seconds without input the wallpaper stops drawing, releases its GPU memory
 (the last frame stays on screen) and keeps the simulation running; the next input rebuilds the GPU state (about a
-quarter of a second).
+quarter of a second). On battery and in the system's power-saving mode it stops drawing too, and on Windows under a
+full-screen application (each has a setting to turn it off), without releasing the GPU.
 
 ## Mods
 

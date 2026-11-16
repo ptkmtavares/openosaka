@@ -35,20 +35,51 @@ program can be found.
 |---|---|---|
 | `wallpaper.output` | `all` | `all` outputs, or one output by name. |
 | `wallpaper.fps` | `60` | Frame cap. `0` follows the display rate. |
-| `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing. `0` never pauses. |
+| `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing and frees its GPU memory. `0` never pauses. |
+| `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
+| `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
+| `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows; see below). |
 
 The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume` and `audio.mute_when_hidden`, and it uses the same
 progress as the window. With sound on, the wallpaper is silent while it is paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns the profile, so a second one exits as busy: start it with `--persistence off` or another
 `--save-dir`. A handled SIGINT or SIGTERM saves before exiting.
 
-## Idle behavior
+## When it pauses
 
-After `wallpaper.idle_pause_s` seconds without input, the wallpaper stops drawing and, on Wayland, releases its GPU memory.
-The last frame stays on screen and the simulation keeps running, so Osaka's day goes on. While it is idle and the sound
-is off (the wallpaper's default) or silenced, the simulation wakes once a second to run that second's updates instead of
-once per update, which costs the processor far less. The next input rebuilds the GPU state, which takes about a quarter of a
-second.
+A paused wallpaper stops drawing and keeps the last frame on screen. The simulation keeps running, so Osaka's day goes on.
+Both systems pause under the same conditions:
+
+| Condition | Linux | Windows | Turn it off |
+|---|---|---|---|
+| No input for `wallpaper.idle_pause_s` seconds | The compositor reports it (`ext-idle-notify-v1`). | The last input time, checked every 2 seconds. | `wallpaper.idle_pause_s = 0` |
+| On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The power source. | `wallpaper.pause_on_battery = false` |
+| Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
+| A full-screen application | Not observed; see below. | Full-screen application, Direct3D full screen or presentation mode. | `wallpaper.pause_on_fullscreen = false` (Windows) |
+| The session is locked | Through idleness: a program cannot see another program's lock, and a locked desktop is idle. | The session lock. | always on |
+| The display is off | Not observed; a compositor sends no frames to an output that is off, and the wallpaper then idles by itself (see below). | The display state. | always on |
+
+A wallpaper that starts while one of these holds draws its first frame and then pauses. It resumes when the condition ends:
+at once for input, otherwise at the next check (every 2 seconds on Windows, every 10 on Linux).
+
+Only idleness also frees the GPU memory; the other pauses keep it, which costs no wakeups. Resuming from idleness rebuilds
+the GPU state, which takes about a quarter of a second.
+
+On Linux the power-saving mode is only seen where the kernel exposes an ACPI platform profile. The profile a power daemon
+shows on the desktop's bus (`power-saver`) is not read, because that needs a D-Bus connection the wallpaper does not have.
+
+## A covered output (Linux)
+
+A Wayland program is not told that another window covers its output. A compositor that stops sending a background surface
+its frame callbacks while a window covers it (a full-screen one, or any window that fills the output) makes the wallpaper
+notice: its frames stop arriving, so it behaves as a hidden wallpaper (the simulation runs in one batch a second, the
+event loop sleeps) until they come back. That is cheaper than drawing and costs no setting. It is the compositor's choice:
+one that keeps sending frames to a covered wallpaper gets a wallpaper that keeps drawing under the window.
+
+## While it is paused
+
+While it is paused and the sound is off (the wallpaper's default) or silenced, the simulation wakes once a second to run that
+second's updates instead of once per update, which costs the processor far less.
 
 With `wallpaper.fps` at 48 or less and the sound off, the simulation also wakes once per frame shown instead of once per
 update; the frames are the ones it would show anyway, up to one update (a sixtieth of a second) older.

@@ -321,9 +321,21 @@ Rules of the target:
 - **wgpu, Vulkan first, GL fallback.** `Backend::Auto` tries Vulkan, then GL (`openosaka-render/src/context.rs`).
 - **Wallpaper prepares near presentation.** A wallpaper is mostly idle. Scene preparation runs only near the next
   presentation time, so the pass thread keeps the simulation going at low cost (while nothing is shown and nothing is
-  audible, in one batch a second). While the user is idle
-  (`wallpaper_idle_pause`, `ext-idle-notify-v1`) the Linux wallpaper also drops its `GpuContext` and presenters and
-  rebuilds them on the next present (`Wall::release_gpu`), so an idle wallpaper holds no GPU memory.
+  audible, in one batch a second).
+- **One pause policy for both wallpaper frontends.** `openosaka-wallpaper/src/pause.rs` holds the conditions that pause
+  presentation (`Conditions`), the settings that let three of them through (`Policy`: `wallpaper.pause_on_battery`,
+  `wallpaper.pause_on_power_saver`, `wallpaper.pause_on_fullscreen`) and the one reason reported (`PauseReason`); each
+  frontend only fills `Conditions` from what its OS can observe. A locked session, a display that is off and idleness
+  (`wallpaper.idle_pause_s`) have no switch of their own. Linux: idleness from `ext-idle-notify-v1` (which also covers a
+  locked session: a client cannot observe another client's lock), the battery from `/sys/class/power_supply` and the
+  power-saving mode from `/sys/firmware/acpi/platform_profile` (`sysfs.rs`; `--sysfs-root DIR` points both at a fixture
+  tree; read every `POWER_POLL`, 10 s, and only for the conditions whose setting is on), a covered output through the
+  compositor's own frame callbacks (`hidden-batching`'s
+  stale presenter). Windows: shell and power notices plus `GetLastInputInfo` every `POLL_INTERVAL` (`windows/logic.rs`
+  maps them onto `Conditions`). A pause is only ever applied after every output has presented one frame (`Wall::warm`,
+  `App::warm`), so a wallpaper that starts on battery shows its first frame and pauses on it. An idle pause also drops
+  the `GpuContext` and the presenters and rebuilds them on the next present (`PauseReason::releases_gpu`), so an idle
+  wallpaper holds no GPU memory; the other pauses keep the context, measured to cost no wakeups.
 - **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag,
   encoded bytes); `openosaka-render` decodes the levels it samples when it uploads, and again when a context is rebuilt.
   A simulation that never draws (headless, MCP without a capture) decodes no pixels. The consequence: a KTX2 texture
@@ -341,7 +353,7 @@ Rules of the target:
 - **What the actor shows at a pose boundary:** `crates/openosaka-runtime/src/world/transition.rs` (`Transition::present`, `Step`; `KoshiBasis`, `KoshiShift`, `PoseBoundary`), with the node math in `world/visual.rs` (and its children `visual/{quat,hermite,frames}.rs`). `Autonomous::pass` only calls it. A real teleport (a door or teleporter action, `openosaka_sim::registry::Entry::teleports`) that relocates the body (the instance steps more than `RELOCATION_MIN`, or koshi pops out of the room) is a cut for every bone, prop and the instance (presented = authoritative at that update); every other boundary, the bed and the chair included, blends. `present` returns the presented instance and a `BodyEvent` (`openosaka_scene::secondary`): `Glide` while the layer carries the body from where it was to the authoritative pose (smoothing on, the update is no reset of the layer, and the presented instance or a presented bone differs from the authoritative one), `Authoritative` when the presented pose is the authoritative one bit for bit. The scene hands it to its cloth updates through `AuthoritativePose::body`; the dress decides its reset and its carry from the presented pose and this event alone (`DynamicCloth::update_with`), the scene keeps no second, authoritative pose. `transition_audit/` (tier 2, `--ignored`) measures it (pose, garment reach, body deviation) over natural play, the action builders' own queues (`natural-sequence`) and the forced pair matrix; the first two are gated strictly, the forced matrix only for `introduced` and `defect` rows (module docs).
 - **MCP tool:** `crates/openosaka-app/src/mcp/server.rs` (the `#[tool]` method), `params.rs` (its parameters), `worker.rs` (the `Request` variant and `handle`), `view.rs` (the JSON shape).
 - **Scene draw or shader family:** `ShaderFamily` in `crates/openosaka-scene/src/scene/prepared.rs`; shaders in `crates/openosaka-render/src/shaders/scene.wgsl`; pipelines in `crates/openosaka-render/src/pipelines.rs`; per-draw constants in `crates/openosaka-render/src/constants.rs`.
-- **Wallpaper scheduling:** pass side in `crates/openosaka-runtime/src/world/passes.rs` and `world/shared.rs`; Linux presenter in `crates/openosaka-wallpaper/src/linux.rs` and `linux/{wall,idle}.rs`; the pacer (`Pacer`, the nominal frame grid of the `wallpaper.fps` cap, used by both frontends) in `crates/openosaka-wallpaper/src/common.rs`; Windows in `crates/openosaka-wallpaper/src/windows/app.rs`.
+- **Wallpaper scheduling:** pass side in `crates/openosaka-runtime/src/world/passes.rs` and `world/shared.rs`; the pause policy in `crates/openosaka-wallpaper/src/pause.rs` and the Linux power state in `sysfs.rs`; Linux presenter in `crates/openosaka-wallpaper/src/linux.rs` and `linux/{wall,idle}.rs`; the pacer (`Pacer`, the nominal frame grid of the `wallpaper.fps` cap, used by both frontends) in `crates/openosaka-wallpaper/src/common.rs`; Windows in `crates/openosaka-wallpaper/src/windows/app.rs`.
 
 ## Testing
 
