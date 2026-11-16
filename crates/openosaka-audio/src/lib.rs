@@ -423,9 +423,9 @@ impl Audio {
         }
     }
 
-    /// Pauses the output stream once nothing has played for [`AUDIO_IDLE_PAUSE`]; the next voice resumes it. `now`
-    /// is the caller's clock: a frontend calls this after every pass. A voice that is paused with the game is not
-    /// playing.
+    /// Pauses the output stream once nothing has played for a few seconds (`AUDIO_IDLE_PAUSE`); the next voice resumes
+    /// it. `now` is the caller's clock: a frontend calls this after every pass. A voice that is paused with the game is
+    /// not playing.
     pub fn idle(&self, now: Instant) {
         let Some(output) = self.output.as_ref().filter(|output| output.running()) else { return };
         if self.voices.borrow().iter().any(|voice| !voice.empty() && !voice.is_paused()) {

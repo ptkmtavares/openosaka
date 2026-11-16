@@ -37,7 +37,8 @@ program can be found.
 | `wallpaper.fps` | `60` | Frame cap. `0` follows the display rate. |
 | `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing. `0` never pauses. |
 
-The wallpaper also reads `display.fit`, `audio.enabled` and `audio.volume`, and it uses the same progress as the window.
+The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume` and `audio.mute_when_hidden`, and it uses the same
+progress as the window. With sound on, the wallpaper is silent while it is paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns the profile, so a second one exits as busy: start it with `--persistence off` or another
 `--save-dir`. A handled SIGINT or SIGTERM saves before exiting.
 
@@ -45,13 +46,17 @@ Only one running session owns the profile, so a second one exits as busy: start 
 
 After `wallpaper.idle_pause_s` seconds without input, the wallpaper stops drawing and, on Wayland, releases its GPU memory.
 The last frame stays on screen and the simulation keeps running, so Osaka's day goes on. While it is idle and the sound
-is off (the wallpaper's default), the simulation wakes once a second to run that second's updates instead of once per
-update, which costs the processor far less. The next input rebuilds the GPU state, which takes about a quarter of a
+is off (the wallpaper's default) or silenced, the simulation wakes once a second to run that second's updates instead of
+once per update, which costs the processor far less. The next input rebuilds the GPU state, which takes about a quarter of a
 second.
+
+With `wallpaper.fps` at 48 or less and the sound off, the simulation also wakes once per frame shown instead of once per
+update; the frames are the ones it would show anyway, up to one update (a sixtieth of a second) older.
 
 ## Background priority
 
 The wallpaper asks the system to treat it as background work for as long as it runs, so the system can keep it on
 efficient cores and fold its timers into wakeups that happen anyway. On Linux that is a small timer slack and a lower
-scheduling priority (5 nice steps less than the program's own); on Windows it is EcoQoS. Nothing the wallpaper shows or plays changes. The window does the
-same only while it is hidden (minimized or covered) and not playing sound, and goes back to normal as soon as it is shown.
+scheduling priority (5 nice steps less than the program's own); on Windows it is EcoQoS. Nothing the wallpaper shows or plays
+changes. The window does the same only while it is hidden (minimized or covered) and silent (it is, with the default
+`audio.mute_when_hidden`), and goes back to normal as soon as it is shown.

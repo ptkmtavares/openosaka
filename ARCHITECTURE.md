@@ -190,13 +190,32 @@ sequenceDiagram
   callbacks (niri: about one a second) then stops delivering `RedrawRequested`. The next `RedrawRequested` or
   `Occluded(false)` sets it back to `0`; the simulation and its speed are never affected.
 - While nothing is shown (`present_due_us` is `u64::MAX`, or the presenter has been silent for `STALE_PRESENT_US` past its
-  due time), no capture runs and nothing is audible (`Autonomous::audible`: no audio engine, no open device, or volume 0),
-  the pass thread sleeps up to `HIDDEN_BATCH` (1 s) on the `Shared` pause condvar and then runs every update that came due
-  in one pass, building no frame: one wakeup a second instead of one per update. The world and the frame that follow are
-  those of one-update passes (`world/tests/hidden.rs`). A show (`Shared::set_present_due_us`), stop, a menu command, a
-  pause request or a speed change ends the sleep at once, and the updates already due run before it is acted on. The
-  sleep itself loses no update: a stall is dropped beyond `MAX_CATCH_UP_BATCHES` batches counted after it, as always.
-  Audible sound keeps per-update pacing, because batched cues would move in time.
+  due time), no capture runs and nothing is audible (`Autonomous::audible`: no audio engine, no open device, volume 0, or
+  the engine muted), the pass thread sleeps up to `HIDDEN_BATCH` (1 s) on the `Shared` pause condvar and then runs every
+  update that came due in one pass, building no frame: one wakeup a second instead of one per update. The world and the
+  frame that follow are those of one-update passes (`world/tests/hidden.rs`). A show (`Shared::set_present_due_us`), stop, a
+  menu command, a pause request or a speed change ends the sleep at once, and the updates already due run before it is
+  acted on. The sleep itself loses no update: a stall is dropped beyond `MAX_CATCH_UP_BATCHES` batches counted after it, as
+  always. Audible sound keeps per-update pacing, because batched cues would move in time.
+- Mute while hidden (`audio.mute_when_hidden`, default true). Before every pass the pass thread tells the world whether the
+  presenter is hidden (`Autonomous::set_hidden`); a world with the setting mutes its engine then (`Audio::set_muted`: the
+  voices stop, new ones are refused, the output stream pauses). Unmuting starts nothing, so a cue that came due while hidden
+  is never played late and the next cue after the show plays at once; the updates owed at a show run muted. The muted engine
+  is not audible, so a hidden window with sound on batches and takes the `Hidden` background level like a silent one. The
+  simulation raises its audio events the same way either way (`world/tests/audio.rs`). `false` keeps today's behavior.
+- Idle output stream (`openosaka-audio` `output.rs`). The engine builds its own cpal stream over a rodio mixer (rodio's
+  device sink keeps the stream private) with the configuration rodio's sink used, so that it can pause it: after every pass
+  the world calls `Audio::idle`, which pauses the stream once nothing has played for `AUDIO_IDLE_PAUSE` (3 s) and the next
+  voice, or the game's resume with paused voices, starts it again. A backend that refuses to pause keeps running and is not
+  asked again. A paused stream removes the mixer's wakeups of about 120 a second; the audio client's own threads still wake
+  a few dozen times a second.
+- Frame cadence (`Frames::plan` in `world/passes.rs`). A presenter that shows fewer frames than there are updates (a cap of
+  48 or less: `Shared::set_present_interval`, set from `wallpaper.fps` and `display.max_fps`) while nothing is audible gets
+  one pass thread wake per frame instead of one per update: the wallpaper's pass thread sleeps to the update boundary where
+  per-update pacing builds the next frame (estimated from the due time it just served, as the presenter re-arms it after
+  presenting) and runs the updates owed in one pass; the window, which takes the newest frame whenever it is ready, passes
+  once per frame's worth of updates within `publish_span`. At the original rate the frames are those of per-update pacing
+  (never more than one update older); the simulation, a capture run, audible sound and the default cap of 60 are unchanged.
 - Background priority (`openosaka_runtime::background`). The same state asks the OS to schedule the game as background work:
   the pass thread applies a `Level` before every pass and again when a hidden sleep ends, through one `Background` per thread
   that calls the platform `Hook` only when the level changes (a refused call is one `warning:` line). A shown window is

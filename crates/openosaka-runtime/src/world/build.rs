@@ -104,7 +104,7 @@ pub struct AudioSetup<'s> {
     /// Master volume percent.
     pub volume: u8,
     /// `audio.mute_when_hidden`: the engine is muted while the pass thread finds the game hidden (see
-    /// [`Autonomous::set_hidden`]).
+    /// `Autonomous::set_hidden`).
     pub mute_when_hidden: bool,
     /// Whether a device is opened now; `false` loads the cues only.
     pub enabled: bool,
