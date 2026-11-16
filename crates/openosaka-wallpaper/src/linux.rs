@@ -27,6 +27,7 @@ use std::{
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
 };
+use openosaka_runtime::background::{Background, Level, relax_event_loop};
 use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, end_passes, modern_passes};
 use openosaka_scene::scene::SceneAssets;
 use smithay_client_toolkit::{
@@ -68,6 +69,10 @@ const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
 
 pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
+    // The wallpaper is background work for its whole life; the threads it spawns from here inherit the slack.
+    if let Err(error) = relax_event_loop() {
+        eprintln!("warning: cannot relax the event loop's timers: {error}");
+    }
     let connection =
         Connection::connect_to_env().map_err(|error| format!("cannot connect to a Wayland compositor: {error}"))?;
     let (globals, mut queue) =
@@ -164,9 +169,9 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         let assets = input.assets;
         thread::scope(|scope| {
             let _unwind = FinishOnUnwind(&shared);
-            let pass = thread::Builder::new()
-                .name(PASS_THREAD.into())
-                .spawn_scoped(scope, || modern_passes(input, &shared, &notify, start, None))?;
+            let pass = thread::Builder::new().name(PASS_THREAD.into()).spawn_scoped(scope, || {
+                modern_passes(input, &shared, &notify, start, None, Background::os(Level::Background))
+            })?;
             let result = event_loop(
                 &connection,
                 &mut queue,

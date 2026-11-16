@@ -16,7 +16,8 @@ fn end_with(name: &str, frontend_fails: bool, sabotage: bool) -> (Result<(), Str
         let shared = super::shared::Shared::new(false);
         let wake = |_: super::shared::Wake| false;
         Ok(thread::scope(|scope| {
-            let pass = scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None));
+            let pass =
+                scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
             if sabotage {
                 // The lock is already held; the directory can no longer take a stage file.
                 std::fs::set_permissions(&profile, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
@@ -204,7 +205,8 @@ fn frontend_panic_unwinds_without_hanging_or_saving() {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             thread::scope(|scope| {
                 let _unwind = crate::world::FinishOnUnwind(&shared);
-                let _pass = scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None));
+                let _pass = scope
+                    .spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
                 panic!("frontend loop panicked");
             })
         }));

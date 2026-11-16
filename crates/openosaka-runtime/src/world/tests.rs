@@ -2,6 +2,7 @@
 //! profile fixtures and the world specs. The children reach those through `use super::*` and name the world's modules as
 //! `super::<module>`, which are imported here.
 
+mod background;
 mod carried;
 mod frames;
 mod hidden;
@@ -15,6 +16,7 @@ mod transitions;
 use super::{
     MAX_BLEND_TICKS, autonomous, build, canvas, diagnostics, input, passes, profile, shared, transition, visual,
 };
+use crate::background::{Background, Level};
 use openosaka_content::ContentStore;
 use openosaka_testkit::Scratch;
 use std::path::PathBuf;
@@ -22,6 +24,11 @@ use std::sync::{
     LazyLock,
     atomic::{AtomicU32, Ordering},
 };
+
+/// The pass thread of a window: foreground work, no hook called unless the presenter hides.
+fn foreground() -> Background<'static> {
+    Background::os(Level::Foreground)
+}
 
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
 pub(super) fn content() -> &'static ContentStore {

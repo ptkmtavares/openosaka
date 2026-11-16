@@ -9,6 +9,7 @@ use std::{
 use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Settings};
 use openosaka_render::{GpuContext, Presenter, TextureSampling};
 use openosaka_runtime::MAX_BLEND_TICKS;
+use openosaka_runtime::background::{Background, Level};
 use openosaka_runtime::{
     Autonomous, CameraPointer, ClipMask, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, WorldInput, end_passes,
     modern_passes, report, snapshot,
@@ -95,9 +96,9 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
         let pass = pass_input
             .map(|input| {
                 let notify = move |wake| proxy.send_event(wake).is_ok();
-                thread::Builder::new()
-                    .name(PASS_THREAD.into())
-                    .spawn_scoped(scope, move || modern_passes(input, shared, &notify, start, capture_after))
+                thread::Builder::new().name(PASS_THREAD.into()).spawn_scoped(scope, move || {
+                    modern_passes(input, shared, &notify, start, capture_after, Background::os(Level::Foreground))
+                })
             })
             .transpose()?;
         let mut app = App {

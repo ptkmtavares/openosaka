@@ -21,7 +21,8 @@ fn simulation_speed_scales_the_callback_rate() {
             shared.set_speed_milli(speed_milli);
             let wake = |_: super::shared::Wake| true;
             thread::scope(|scope| {
-                let _pass = scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None));
+                let _pass = scope
+                    .spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
                 // The world builds on the pass thread (slow under load): measure from the first game update on.
                 let latest = || loop {
                     if let Some(frame) = shared.take() {
@@ -273,7 +274,8 @@ fn a_fast_run_publishes_frames_at_most_two_updates_apart() {
         shared.set_publish_span(super::MAX_BLEND_TICKS as u32);
         let wake = |_: super::shared::Wake| true;
         thread::scope(|scope| {
-            let _pass = scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None));
+            let _pass =
+                scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
             let (mut pairs, mut widest, mut first) = (0u32, 0u64, None);
             let (mut last, began) = (0u64, Instant::now());
             while began.elapsed() < Duration::from_secs(4) {

@@ -1,6 +1,8 @@
 //! Presentation-independent application logic shared by every frontend (`openosaka-app`, the optional
 //! wallpaper plugin): project settings and the autonomous world with its pass thread.
 //!
+//! - [`background`]: telling the OS when the game is background work (a hidden window, the wallpaper): Linux timer
+//!   slack and nice value, Windows EcoQoS, one narrow [`background::Background`] per thread.
 //! - [`persistence`]: profile store (session lock, last-good image, import/recover).
 //! - [`journal`]: the session journal (inputs and state digests of a play session, the crash hook).
 //! - `world`: the autonomous world, re-exported below. Its modules:
@@ -17,6 +19,7 @@
 //! native profile codec), `openosaka-core`, `openosaka-scene`, `openosaka-sim` and `openosaka-config`; `openosaka-audio`
 //! only with the `audio` feature (default); `blake3`, `serde` and `serde_json` for the session journal. Must not depend on
 //! `openosaka-import`, `openosaka-render` or any window, GPU or platform crate.
+pub mod background;
 mod build_info;
 pub mod journal;
 pub mod persistence;

@@ -85,7 +85,7 @@ fn a_hidden_pass_thread_batches_loses_no_update_and_shows_at_once() {
             true
         };
         thread::scope(|scope| {
-            let pass = scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, clock, None));
+            let pass = scope.spawn(|| super::passes::modern_passes(input, &shared, &wake, clock, None, foreground()));
             // The world builds on the pass thread (slow under load): its first published frame is the cold one.
             while shared.take().is_none() {
                 thread::sleep(Duration::from_millis(5));

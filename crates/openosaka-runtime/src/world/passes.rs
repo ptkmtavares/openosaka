@@ -11,6 +11,7 @@ use super::build::WorldInput;
 use super::diagnostics::report;
 use super::error::WorldError;
 use super::shared::{Frame, ORIGINAL_SPEED_MILLI, Shared, Wake};
+use crate::background::Background;
 
 /// Name of the thread that runs [`modern_passes`] (the frontends spawn it with this name), so a profiler or
 /// `debug power --threads` tells it from the event loop that presents.
@@ -25,8 +26,9 @@ pub fn modern_passes<'s>(
     wake: &(dyn Fn(Wake) -> bool + Sync),
     clock: Instant,
     capture_after: Option<u64>,
+    background: Background<'_>,
 ) -> Result<(), WorldError> {
-    let result = run_passes(input, shared, wake, clock, capture_after);
+    let result = run_passes(input, shared, wake, clock, capture_after, &background);
     if let Err(error) = &result {
         wake(Wake::Failed(error.to_string()));
     }
@@ -50,6 +52,7 @@ fn run_passes<'s>(
     wake: &(dyn Fn(Wake) -> bool + Sync),
     clock: Instant,
     capture_after: Option<u64>,
+    background: &Background<'_>,
 ) -> Result<(), WorldError> {
     let mut world = input.build()?;
     shared.publish(world.initial_frame()?);
@@ -90,12 +93,18 @@ fn run_passes<'s>(
         let limit = u64::from(shared.publish_span.load(Ordering::Relaxed));
         let span = if limit == 0 { batch } else { batch.min(limit) };
         let mut due = owed(ticks, now);
-        // Nobody sees the game and nothing is heard: sleep out a whole batch instead of waking for every update.
-        if capture_after.is_none() && !world.audible() && presentation_hidden(shared, clock) {
+        // Nobody sees the game and nothing is heard: sleep out a whole batch instead of waking for every update, and
+        // let the OS treat the thread as background work (`Background`: only while this holds, and given back at once
+        // when it stops).
+        let silent = capture_after.is_none() && !world.audible() && presentation_hidden(shared, clock);
+        background.apply(silent);
+        if silent {
             let target = hidden_ticks(speed).max(span);
             if due < target {
                 let wait = Duration::from_secs_f64(wait_us(ticks, target, now, speed) / US_PER_SECOND);
                 shared.idle(wait, true, || game_speed(shared) == speed && presentation_hidden(shared, clock));
+                // A show that ended the sleep gives the level back before the owed updates run.
+                background.apply(presentation_hidden(shared, clock));
                 // Whatever ended the sleep (its time, a show, a menu command, a pause), the updates that came due run
                 // before anything else is applied: the order per-tick pacing would have kept.
                 due = owed(ticks, game.us(clock.elapsed(), speed));
