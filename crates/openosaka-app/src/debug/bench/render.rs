@@ -19,6 +19,8 @@ mod on {
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
+    use crate::debug::power::Adapter;
+
     /// Whether `--render` runs: this build has the renderer, so what was asked for.
     pub(in crate::debug::bench) fn available(requested: bool) -> bool {
         requested
@@ -48,6 +50,11 @@ mod on {
         /// Whether a frame was drawn already: the first draw builds the GPU copy of the scene.
         pub(in crate::debug::bench) fn is_warm(&self) -> bool {
             self.warm
+        }
+
+        /// The adapter the offscreen context runs on.
+        pub(in crate::debug::bench) fn adapter(&self) -> Adapter {
+            Adapter::of(&self.context)
         }
 
         /// Draws `scene` with `overlay` over it.
@@ -86,6 +93,8 @@ mod off {
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
+    use crate::debug::power::Adapter;
+
     /// Whether `--render` runs: never, and a request for it is warned about (`compiled_out`).
     pub(in crate::debug::bench) fn available(requested: bool) -> bool {
         if requested {
@@ -103,6 +112,10 @@ mod off {
         }
 
         pub(in crate::debug::bench) fn is_warm(&self) -> bool {
+            match *self {}
+        }
+
+        pub(in crate::debug::bench) fn adapter(&self) -> Adapter {
             match *self {}
         }
 

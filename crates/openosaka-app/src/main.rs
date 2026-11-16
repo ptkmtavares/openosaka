@@ -171,6 +171,7 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
         DebugCommand::Capture(args) => Ok(debug::capture::run(settings, args)?),
         DebugCommand::Compare(args) => Ok(debug::compare::run(args)?),
         DebugCommand::Bench(args) => Ok(debug::bench::run(settings, args)?),
+        DebugCommand::Power(args) => Ok(debug::power::run(settings, args)?),
         DebugCommand::Audit(command) => audit_command(settings, command),
         DebugCommand::CrashTest => crash_test(settings),
     }
@@ -190,6 +191,7 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
         DebugCommand::Capture(_) => "capture",
         DebugCommand::Compare(_) => "compare",
         DebugCommand::Bench(_) => "bench",
+        DebugCommand::Power(_) => "power",
         DebugCommand::CrashTest => "crash-test",
     };
     Err(nothing_to_run("debug", &format!("the `debug {name}` subcommand")))

@@ -293,6 +293,8 @@ pub(crate) enum DebugCommand {
     Compare(CompareArgs),
     /// Measure the speed of the simulation
     Bench(BenchArgs),
+    /// Measure the energy, wakeups and memory of a running or spawned window or wallpaper
+    Power(PowerArgs),
     /// Run the transition and dress audits
     #[command(subcommand)]
     Audit(AuditCommand),
@@ -564,11 +566,78 @@ pub(crate) struct BenchArgs {
     /// Do not count allocations (they are counted per update, and per frame with --frame, unless this is given)
     #[arg(long)]
     pub no_allocations: bool,
+    /// Also measure the whole run: CPU package energy, GPU power, CPU time, wakeups and memory (see `debug power`). Allocation
+    /// counting is process-wide and the sampler allocates, so this turns it off
+    #[arg(long)]
+    pub power: bool,
     /// Print JSON
     #[arg(long)]
     pub json: bool,
     #[command(flatten)]
     pub world: WorldOptions,
+}
+
+/// The shortest and longest `debug power --interval`, in seconds. A sample reads `/proc` and sysfs and drains
+/// `nvidia-smi`'s output, so a tenth of a second is already more disturbance than information; an hour is a sample
+/// per run.
+const INTERVAL_RANGE: std::ops::RangeInclusive<f64> = 0.1..=3600.0;
+
+/// A sampling interval in seconds.
+fn parse_interval(text: &str) -> Result<f64, String> {
+    let seconds: f64 = text.parse().map_err(|_| format!("`{text}` is not a number of seconds"))?;
+    if INTERVAL_RANGE.contains(&seconds) {
+        Ok(seconds)
+    } else {
+        Err(format!("the interval must be from {} to {} seconds", INTERVAL_RANGE.start(), INTERVAL_RANGE.end()))
+    }
+}
+
+/// The text of `openosaka debug power --help`.
+const POWER_ABOUT: &str = "Measure a running or spawned process (the window or the wallpaper) for N seconds: CPU package energy (RAPL), GPU power, \
+the process's CPU time, wakeups (context switches per second) and memory (RSS), averaged over the run.\n\n\
+    openosaka debug power --pid 1234 --seconds 60\n\
+    openosaka debug power --spawn --seconds 60 --settle 5 --baseline 30 --json -- openosaka-wallpaper --content DIR --persistence off\n\n\
+The package and GPU figures are system-wide: they include everything else running. --baseline measures the idle system first \
+(with --pid the process is already running, so use --spawn for a clean baseline). A source that cannot be read is reported as \
+unavailable and never fails the run. Spawn the program itself, not a wrapper script: only that process is measured and stopped.\n\n\
+Which hardware gives which numbers:\n\
+  cpu package W   Intel and AMD CPUs through RAPL (Linux, /sys/class/powercap); the counters are root-only on most distributions: \
+the report says how to grant read access\n\
+  gpu W           AMD cards (hwmon power1_average / power1_input), Intel discrete cards (hwmon energy1_input), NVIDIA (nvidia-smi, \
+when it is installed); read in that order, and every one that answers is listed\n\
+  integrated GPU  an Intel iGPU or an AMD APU draws inside the cpu package W (RAPL package, with its uncore and psys zones where the \
+machine has them): the GPU row says n/a, with the adapter the renderer picks (shown when the build has the window feature)\n\
+  software GPU    llvmpipe, lavapipe: n/a, the cost is in the CPU figures\n\
+  cpu %, wakeups, RSS   Linux (/proc). On Windows and macOS every source is reported unavailable and the run still succeeds.";
+
+/// `openosaka debug power`.
+#[derive(Args, Clone, Debug)]
+#[command(long_about = POWER_ABOUT)]
+pub(crate) struct PowerArgs {
+    /// Measure the running process with this id
+    #[arg(long, value_name = "PID", conflicts_with = "spawn", required_unless_present = "spawn")]
+    pub pid: Option<u32>,
+    /// Start the command given after `--` and measure it; it is stopped when the measurement ends
+    #[arg(long, requires = "command")]
+    pub spawn: bool,
+    /// The command to spawn and its arguments
+    #[arg(last = true, value_name = "COMMAND", conflicts_with = "pid")]
+    pub command: Vec<OsString>,
+    /// Seconds to measure
+    #[arg(long, value_name = "N", default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
+    pub seconds: u64,
+    /// Seconds between samples
+    #[arg(long, value_name = "S", default_value_t = 1.0, value_parser = parse_interval)]
+    pub interval: f64,
+    /// Seconds to measure the idle system first (before the process starts with --spawn)
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub baseline: u64,
+    /// Seconds to wait after spawning before the measurement starts (the content loads and the first frames draw)
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub settle: u64,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// `openosaka debug audit`.
@@ -846,6 +915,33 @@ mod tests {
             panic!("capture")
         };
         assert_eq!(capture.crop, Some(Crop { x: 1, y: 2, width: 3, height: 4 }));
+    }
+
+    #[test]
+    fn debug_power_measures_a_pid_or_a_spawned_command() {
+        let power = |args: &[&str]| match parse_from(&[&["debug", "power"], args].concat()) {
+            Ok(Cli { command: Some(Command::Debug { command: Some(DebugCommand::Power(power)) }), .. }) => Ok(power),
+            Ok(other) => panic!("not power: {other:?}"),
+            Err(error) => Err(error),
+        };
+        let pid = power(&["--pid", "12", "--seconds", "5", "--interval", "0.5", "--baseline", "3", "--json"]).unwrap();
+        assert_eq!((pid.pid, pid.seconds, pid.interval, pid.baseline, pid.json), (Some(12), 5, 0.5, 3, true));
+        let spawn =
+            power(&["--spawn", "--seconds", "60", "--settle", "5", "--", "openosaka-wallpaper", "--content", "c"])
+                .unwrap();
+        assert_eq!((spawn.spawn, spawn.settle, spawn.seconds), (true, 5, 60));
+        assert_eq!(spawn.command, ["openosaka-wallpaper", "--content", "c"].map(OsString::from));
+        assert_eq!(power(&["--pid", "1"]).unwrap().seconds, 10, "the default is a short run");
+        for refused in [
+            &[][..],
+            &["--pid", "1", "--spawn", "--", "x"],
+            &["--spawn"],
+            &["--pid", "1", "--", "x"],
+            &["--pid", "1", "--interval", "0.01"],
+            &["--pid", "1", "--seconds", "0"],
+        ] {
+            assert!(power(refused).is_err(), "{refused:?}");
+        }
     }
 
     #[test]

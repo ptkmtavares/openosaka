@@ -12,7 +12,6 @@
 //! also draws each of them on an offscreen GPU renderer and times and counts that draw (see [`render`]).
 use std::{
     error::Error,
-    fs,
     hint::black_box,
     thread,
     time::{Duration, Instant},
@@ -24,6 +23,7 @@ use openosaka_runtime::session::{Session, SessionConfig, SessionError};
 use openosaka_scene::scene::{MENU_MODELS, SceneAssets};
 use serde_json::{Value, json};
 
+use super::power::{Adapter, Monitor, Report, peak_rss_kib};
 use super::{
     allocation::{self, Allocated},
     engine::{Setup, WORKER_STACK_BYTES},
@@ -135,6 +135,8 @@ struct Measured {
     blend: Meter,
     render: Meter,
     physics: Value,
+    /// The adapter of the offscreen renderer (`--render`).
+    adapter: Option<Adapter>,
 }
 
 /// The value at `fraction` (0 to 1) of the ascending `sorted`; `None` when it is empty.
@@ -156,13 +158,6 @@ fn distribution(values: &mut [u64]) -> Value {
     })
 }
 
-/// The peak resident set of this process in KiB (`VmHWM` of `/proc/self/status`); `None` where there is no such file.
-fn peak_rss_kib() -> Option<u64> {
-    let status = fs::read_to_string("/proc/self/status").ok()?;
-    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:"))?;
-    line.split_whitespace().next()?.parse().ok()
-}
-
 /// `debug bench`.
 pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), Box<dyn Error>> {
     let warmup = u32::try_from(args.warmup).map_err(|_| format!("--warmup {} is too large", args.warmup))?;
@@ -175,13 +170,14 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         return Err("--offer needs --overlay shop".into());
     }
     let (seed, updates, repeat, overlay, count) =
-        (args.seed, args.updates, args.repeat, args.overlay, !args.no_allocations);
+        (args.seed, args.updates, args.repeat, args.overlay, !args.no_allocations && !args.power);
     let render = render::available(args.render);
     let blend = args.blend || render;
     let frame = args.frame || overlay.is_some() || blend;
     let offer = args.offer.clone().unwrap_or_else(|| DEFAULT_OFFER.to_owned());
     let canvas = canvas_name(args.world.canvas).canvas();
 
+    let monitor = args.power.then(Monitor::this_process).transpose()?;
     let shop_offer = offer.clone();
     let measured = thread::Builder::new()
         .name("openosaka-bench".into())
@@ -205,6 +201,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 blend: Meter::new(count),
                 render: Meter::new(count),
                 physics: Value::Null,
+                adapter: None,
             };
             for _ in 0..repeat {
                 let first = (measured.step.timings.all.len(), measured.frame.timings.all.len());
@@ -229,6 +226,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                     let mut renderer = render
                         .then(|| render::Renderer::new(session.canvas_size(), setup.backend, setup.mipmaps))
                         .transpose()?;
+                    if let Some(renderer) = renderer.as_ref() {
+                        measured.adapter = Some(renderer.adapter());
+                    }
                     for _ in 0..updates {
                         if let Some(held) = held.as_mut() {
                             held.keep_open(session)?;
@@ -273,9 +273,16 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         })?
         .join()
         .map_err(|_| "the bench thread panicked")??;
-
-    let Measured { mut step, frame: mut frame_meter, blend: mut blend_meter, render: mut render_meter, physics } =
-        measured;
+    let Measured {
+        mut step,
+        frame: mut frame_meter,
+        blend: mut blend_meter,
+        render: mut render_meter,
+        physics,
+        adapter,
+    } = measured;
+    // Without `--render` no GPU is used: the adapter is unknown and the report says what a missing GPU figure can mean.
+    let power = monitor.map(Monitor::stop).map(|report| report.with_adapter(adapter));
     let report = json!({
         "build": serde_json::to_value(crate::build_info())?,
         "seed": seed,
@@ -297,18 +304,19 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "blend_allocs": blend_meter.allocs.as_mut().filter(|_| blend).map(Counted::summary),
         "render_allocs": render_meter.allocs.as_mut().filter(|_| render).map(Counted::summary),
         "peak_rss_kib": peak_rss_kib(),
+        "power": power.as_ref().map(Report::value),
         "physics": physics,
     });
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        print_summary(&report);
+        print_summary(&report, power.as_ref());
     }
     Ok(())
 }
 
 /// The few lines `debug bench` prints without `--json`.
-fn print_summary(report: &Value) {
+fn print_summary(report: &Value, power: Option<&Report>) {
     let line = |label: &str, timings: &Value| {
         println!(
             "{label}: min {:.1} us, median {:.1} us, p99 {:.1} us, max {:.1} us per update ({} timed)",
@@ -366,5 +374,11 @@ fn print_summary(report: &Value) {
     match report["peak_rss_kib"].as_u64() {
         Some(kib) => println!("peak memory: {} MiB", kib / 1024),
         None => println!("peak memory: not available on this system"),
+    }
+    if let Some(power) = power {
+        println!("power over the whole run, from before the content opens to the end:");
+        for line in power.lines() {
+            println!("  {line}");
+        }
     }
 }

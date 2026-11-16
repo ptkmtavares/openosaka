@@ -306,6 +306,121 @@ fn debug_run_plays_a_scenario_and_saves_a_frame() -> TestResult {
     Ok(())
 }
 
+/// The report of `debug power --json` with `extra` arguments, run against this test process.
+#[cfg(feature = "debug")]
+fn power_report(scratch: &Scratch, extra: &[&str]) -> Result<Value, Box<dyn Error>> {
+    let pid = std::process::id().to_string();
+    let mut args = vec!["debug", "power", "--pid", &pid, "--seconds", "1", "--interval", "0.5", "--json"];
+    args.extend_from_slice(extra);
+    let output = scratch.run(&args)?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// Whether a source of a power report has a figure or says why it has none (never fails, never omitted).
+#[cfg(feature = "debug")]
+fn answered(source: &Value) -> bool {
+    ["watts", "cpu_percent"].iter().any(|figure| source[figure].is_number())
+        || ["unavailable", "not_applicable"].iter().any(|reason| source[reason].is_string())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn debug_power_measures_a_running_process_and_reports_every_source_without_failing() -> TestResult {
+    let scratch = Scratch::new("debug-power")?;
+    let report = power_report(&scratch, &[])?;
+    for source in ["package", "gpu", "process"] {
+        assert!(answered(&report[source]), "{source} has neither a figure nor a reason: {report}");
+    }
+    if cfg!(target_os = "linux") {
+        // The process is this test: its resident memory is always readable.
+        assert!(report["process"]["rss_last_kib"].as_u64().is_some_and(|kib| kib > 0), "{report}");
+        assert!(report["process"]["wakeups_per_s"].is_number(), "{report}");
+    } else {
+        assert!(report["process"]["unavailable"].is_string(), "{report}");
+    }
+    assert_eq!(report["target"]["pid"], std::process::id());
+
+    let with_baseline = power_report(&scratch, &["--baseline", "1"])?;
+    assert!(with_baseline["baseline"]["process"].is_null(), "the baseline has no process: {with_baseline}");
+    assert!(answered(&with_baseline["baseline"]["package"]), "{with_baseline}");
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn debug_power_refuses_what_it_cannot_measure() -> TestResult {
+    let scratch = Scratch::new("debug-power-refused")?;
+    let missing = scratch.run(&["debug", "power", "--pid", "4294967295", "--seconds", "1"])?;
+    // Without /proc a pid cannot be told from another, so only Linux can refuse it.
+    assert_eq!(missing.status.success(), !cfg!(target_os = "linux"), "{}", stderr(&missing));
+    let settle = scratch.run(&["debug", "power", "--pid", "1", "--settle", "2"])?;
+    assert!(!settle.status.success() && stderr(&settle).contains("--settle"), "{}", stderr(&settle));
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn debug_power_spawns_a_command_and_says_when_it_ends_early() -> TestResult {
+    let scratch = Scratch::new("debug-power-spawn")?;
+    let binary = env!("CARGO_BIN_EXE_openosaka");
+    let output = scratch.run(&["debug", "power", "--spawn", "--seconds", "5", "--json", "--", binary, "--version"])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("warning:") && stderr(&output).contains("exited on its own"),
+        "{}",
+        stderr(&output)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    assert!(report["target"]["spawned"].as_array().is_some_and(|command| command.len() == 2), "{report}");
+    let failing = scratch.run(&["debug", "power", "--spawn", "--seconds", "5", "--", binary, "--no-such-option"])?;
+    assert!(!failing.status.success(), "a command that fails is a failure of the run");
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn debug_bench_power_adds_the_whole_run_measurements_and_the_renderers_adapter() -> TestResult {
+    let content = openosaka_testkit::content();
+    let content = content.to_string_lossy();
+    let scratch = Scratch::new("debug-bench-power")?;
+    let bench = |extra: &[&str]| -> Result<Value, Box<dyn Error>> {
+        let mut args = vec![
+            "--content",
+            &content,
+            "debug",
+            "bench",
+            "--updates",
+            "40",
+            "--warmup",
+            "20",
+            "--repeat",
+            "1",
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        let output = scratch.run(&args)?;
+        assert!(output.status.success(), "{}", stderr(&output));
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let plain = bench(&[])?;
+    assert!(plain["power"].is_null(), "{plain}");
+    let measured = bench(&["--power"])?;
+    for source in ["package", "gpu", "process"] {
+        assert!(answered(&measured["power"][source]), "{source}: {measured}");
+    }
+    assert!(measured["step_allocs"].is_null(), "the sampler allocates, so --power turns the counting off: {measured}");
+    assert!(measured["power"]["adapter"].is_null(), "no renderer, no adapter: {measured}");
+    #[cfg(feature = "window")]
+    {
+        let drawn = bench(&["--power", "--render"])?;
+        assert!(drawn["power"]["adapter"]["name"].is_string(), "{drawn}");
+        assert!(drawn["power"]["adapter"]["kind"].is_string(), "{drawn}");
+    }
+    Ok(())
+}
+
 #[cfg(feature = "debug")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
