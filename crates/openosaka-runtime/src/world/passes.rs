@@ -189,8 +189,10 @@ const US_PER_MS: f64 = 1000.0;
 const US_PER_SECOND: f64 = 1e6;
 /// One simulation callback in game microseconds (the exact `INTERVAL_MS`).
 const TICK_US: f64 = INTERVAL_MS as f64 * US_PER_MS;
-/// Longest single sleep while waiting for the next pass deadline, so stop, pause and speed changes stay responsive.
-const MAX_SLEEP: Duration = Duration::from_millis(16);
+/// Longest single sleep while waiting for the next pass deadline, so stop, pause and speed changes stay responsive. A
+/// little more than one update at the original rate (16.7 ms): the pass thread sleeps once per update there instead of
+/// twice (a 16 ms slice and then the 0.7 ms left), which halves its wakeups when the game is shown.
+const MAX_SLEEP: Duration = Duration::from_millis(20);
 /// Most batches of due callbacks one pass makes up after a stall; the rest of the stall is dropped.
 const MAX_CATCH_UP_BATCHES: u64 = 4;
 
