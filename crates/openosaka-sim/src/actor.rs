@@ -558,6 +558,10 @@ pub struct ActorState<'a> {
     pub room_flag: Option<f32>,
 }
 
+/// Callback events the actor's buffer holds before it grows. The controller queues a few in one update and `Simulation`
+/// applies and clears them right after it.
+const CALLBACKS_HINT: usize = 16;
+
 impl<'a> ActorState<'a> {
     /// Cold start: instance translation from actor construction `00444a8e` (200, 0, 200).
     pub fn cold_start(pose: ChainPose<'a>) -> Self {
@@ -565,7 +569,7 @@ impl<'a> ActorState<'a> {
             instance: [200.0, 0.0, 200.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
             pose,
             accumulator: RootAccumulator::default(),
-            callbacks: Vec::new(),
+            callbacks: Vec::with_capacity(CALLBACKS_HINT),
             fade_color: None,
             room_flag: None,
         }
