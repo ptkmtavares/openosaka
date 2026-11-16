@@ -44,5 +44,7 @@ Only one running session owns the profile, so a second one exits as busy: start 
 ## Idle behavior
 
 After `wallpaper.idle_pause_s` seconds without input, the wallpaper stops drawing and, on Wayland, releases its GPU memory.
-The last frame stays on screen and the simulation keeps running, so Osaka's day goes on. The next input rebuilds the GPU
-state, which takes about a quarter of a second.
+The last frame stays on screen and the simulation keeps running, so Osaka's day goes on. While it is idle and the sound
+is off (the wallpaper's default), the simulation wakes once a second to run that second's updates instead of once per
+update, which costs the processor far less. The next input rebuilds the GPU state, which takes about a quarter of a
+second.

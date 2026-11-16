@@ -189,6 +189,14 @@ sequenceDiagram
   `FRAME_CALLBACK_EVERY`, and only in modern pacing without a capture; a compositor that throttles a hidden window's
   callbacks (niri: about one a second) then stops delivering `RedrawRequested`. The next `RedrawRequested` or
   `Occluded(false)` sets it back to `0`; the simulation and its speed are never affected.
+- While nothing is shown (`present_due_us` is `u64::MAX`, or the presenter has been silent for `STALE_PRESENT_US` past its
+  due time), no capture runs and nothing is audible (`Autonomous::audible`: no audio engine, no open device, or volume 0),
+  the pass thread sleeps up to `HIDDEN_BATCH` (1 s) on the `Shared` pause condvar and then runs every update that came due
+  in one pass, building no frame: one wakeup a second instead of one per update. The world and the frame that follow are
+  those of one-update passes (`world/tests/hidden.rs`). A show (`Shared::set_present_due_us`), stop, a menu command, a
+  pause request or a speed change ends the sleep at once, and the updates already due run before it is acted on. The
+  sleep itself loses no update: a stall is dropped beyond `MAX_CATCH_UP_BATCHES` batches counted after it, as always.
+  Audible sound keeps per-update pacing, because batched cues would move in time.
 
 ## Session driver and MCP
 
@@ -271,7 +279,8 @@ Rules of the target:
   the game reads.
 - **wgpu, Vulkan first, GL fallback.** `Backend::Auto` tries Vulkan, then GL (`openosaka-render/src/context.rs`).
 - **Wallpaper prepares near presentation.** A wallpaper is mostly idle. Scene preparation runs only near the next
-  presentation time, so the pass thread keeps the simulation going at low cost. While the user is idle
+  presentation time, so the pass thread keeps the simulation going at low cost (while nothing is shown and nothing is
+  audible, in one batch a second). While the user is idle
   (`wallpaper_idle_pause`, `ext-idle-notify-v1`) the Linux wallpaper also drops its `GpuContext` and presenters and
   rebuilds them on the next present (`Wall::release_gpu`), so an idle wallpaper holds no GPU memory.
 - **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag,
