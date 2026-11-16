@@ -203,7 +203,7 @@ sequenceDiagram
   foreground and asks for nothing; a hidden one (nothing shown, nothing audible) asks for `Level::Hidden` and gives it back at
   the show; the wallpaper rests at `Level::Background` and goes to `Hidden` while paused. Linux: per-thread timer slack
   (`PR_SET_TIMERSLACK`: 2 ms background, 50 ms hidden, reset to the default for the foreground) and, for the wallpaper only,
-  nice 5 (a thread cannot lower its nice value without privilege, so a window never raises it); the wallpaper's event loop gets
+  nice 5 above the thread's own value (relative: a session at nice -4 puts it at 1; a thread cannot lower its nice value without privilege, so a window never raises it); the wallpaper's event loop gets
   the 2 ms slack and its children inherit it. Windows: the process's EcoQoS (`SetProcessInformation(ProcessPowerThrottling)`),
   with ignored timer resolution only while hidden. macOS: nothing. `openosaka debug power --threads` lists each thread's nice value.
 

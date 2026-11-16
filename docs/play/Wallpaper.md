@@ -53,5 +53,5 @@ second.
 
 The wallpaper asks the system to treat it as background work for as long as it runs, so the system can keep it on
 efficient cores and fold its timers into wakeups that happen anyway. On Linux that is a small timer slack and a lower
-scheduling priority (nice 5); on Windows it is EcoQoS. Nothing the wallpaper shows or plays changes. The window does the
+scheduling priority (5 nice steps less than the program's own); on Windows it is EcoQoS. Nothing the wallpaper shows or plays changes. The window does the
 same only while it is hidden (minimized or covered) and not playing sound, and goes back to normal as soon as it is shown.
