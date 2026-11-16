@@ -124,7 +124,7 @@ fn a_voice_paused_with_the_game_does_not_keep_the_stream_running_and_resuming_th
 fn an_engine_without_a_device_has_nothing_to_pause_or_close() {
     let audio = Audio::open(false, 100, VoicePolicy::Parallel, members()).unwrap();
     let start = Instant::now();
-    audio.idle(start + 10 * AUDIO_IDLE_CLOSE);
+    assert_eq!(audio.idle(start + 10 * AUDIO_IDLE_CLOSE), None);
     assert!(!audio.stream_running() && !audio.stream_closed());
 }
 
@@ -149,13 +149,28 @@ fn a_quiet_engine_closes_its_device_after_the_long_idle_and_the_next_voice_opens
 }
 
 #[test]
+fn the_idle_answer_says_when_a_pause_or_a_close_is_due_and_then_that_there_is_nothing_to_wait_for() {
+    let Rig { audio, .. } = rig(VoicePolicy::Parallel, false);
+    let start = Instant::now();
+    assert_eq!(audio.idle(start), Some(AUDIO_IDLE_PAUSE));
+    assert_eq!(audio.idle(start + secs(1)), Some(AUDIO_IDLE_PAUSE - secs(1)));
+    assert_eq!(audio.idle(start + AUDIO_IDLE_PAUSE), Some(AUDIO_IDLE_CLOSE - AUDIO_IDLE_PAUSE));
+    assert_eq!(audio.idle(start + AUDIO_IDLE_CLOSE), None, "closed now");
+    assert_eq!(audio.idle(start + 2 * AUDIO_IDLE_CLOSE), None, "and a closed device has no clock");
+    assert!(audio.play_cue("kettei"));
+    assert_eq!(audio.idle(start + 3 * AUDIO_IDLE_CLOSE), Some(VOICE_POLL), "a voice is found ended by looking");
+    audio.stop_all();
+    assert_eq!(audio.idle(start + 4 * AUDIO_IDLE_CLOSE), Some(AUDIO_IDLE_PAUSE), "the clock restarts when it ended");
+}
+
+#[test]
 fn a_voice_paused_with_the_game_keeps_the_device_open_however_long_the_game_stays_paused() {
     let Rig { audio, .. } = rig(VoicePolicy::Parallel, false);
     let start = Instant::now();
     assert!(audio.play_cue("kettei"));
     audio.set_paused(true, start);
-    audio.idle(start);
-    audio.idle(start + AUDIO_IDLE_PAUSE);
+    assert_eq!(audio.idle(start), Some(AUDIO_IDLE_PAUSE));
+    assert_eq!(audio.idle(start + AUDIO_IDLE_PAUSE), None, "the stream rests, nothing more to wait for");
     audio.idle(start + 10 * AUDIO_IDLE_CLOSE);
     assert!(!audio.stream_closed() && !audio.stream_running(), "closing would end the voice the game will resume");
     audio.set_paused(false, start + 11 * AUDIO_IDLE_CLOSE);
@@ -173,7 +188,7 @@ fn a_device_that_cannot_be_opened_again_leaves_a_silent_engine_that_does_not_try
     assert_eq!(rig.opens.get(), 1);
     assert!(!rig.audio.enabled() && !rig.audio.audible(), "the engine is as one that never had a device");
     assert!(!rig.audio.play_cue("kettei") && !rig.audio.play_menu_cue("kettei"));
-    assert!(!rig.audio.play_music(start));
+    assert!(!rig.audio.play_music(start) && rig.audio.idle(start).is_none());
     assert_eq!(rig.opens.get(), 1, "one attempt, one report");
     assert_eq!(rig.audio.playing(), 0);
 }

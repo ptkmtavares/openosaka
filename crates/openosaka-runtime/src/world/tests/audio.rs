@@ -105,3 +105,34 @@ fn a_game_that_does_not_mute_when_hidden_keeps_playing() {
     })
     .expect("the run completes");
 }
+
+/// A paused game blocks the pass thread in the pause wait, which used to leave the audio engine's idle policy unrun: a
+/// stream that was running when the menu opened stayed running. The wait now ends when the engine wants its turn, so
+/// the stream pauses after the engine's idle time (3 s) with nothing playing, and the menu's cues still play.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
+fn a_paused_game_lets_its_audio_stream_rest_and_the_menu_still_plays_its_cues() {
+    /// A little over the engine's idle time before a pause, so the stream has been seen resting.
+    const PAUSED_FOR: std::time::Duration = std::time::Duration::from_millis(3600);
+    let assets = real_assets();
+    let pointer = super::input::CameraPointer::default();
+    super::build::with_world::<_, crate::WorldError>(real_spec(&assets, &pointer, false), |input| {
+        let mut world = input.build()?;
+        world.audio = Some(engine());
+        let shared = super::shared::Shared::new(true);
+        let resumed = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(PAUSED_FOR);
+                shared.request_pause(false);
+            });
+            shared.apply_pause(&mut world, &|_| true)
+        })?;
+        assert_eq!(resumed, Some(true), "the pause ended by the request, not by a stop");
+        assert_eq!(world.audio.as_ref().map(Audio::stream_running), Some(false), "the stream rested while paused");
+        world.apply_menu(MenuCommand::Cue("kettei"))?;
+        let engine = world.audio.as_ref().expect("the world has its engine");
+        assert!(engine.stream_running() && engine.playing() == 1, "a menu cue plays on a stream that rested");
+        Ok(())
+    })
+    .expect("the run completes");
+}

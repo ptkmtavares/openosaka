@@ -52,6 +52,10 @@ const AUDIO_IDLE_PAUSE: Duration = Duration::from_secs(3);
 /// game stays quiet; our choice, not a source value.
 const AUDIO_IDLE_CLOSE: Duration = Duration::from_secs(30);
 
+/// How often [`Audio::idle`] asks to be called again while a voice plays: the end of a voice is found by looking, and
+/// the voices that play while the game is paused (a menu cue) are a fraction of a second to a few seconds long.
+const VOICE_POLL: Duration = Duration::from_millis(500);
+
 /// What a new voice does to voices already playing. The source behavior is an
 /// UNRESOLVED question: LIKELY primary-segment replacement (DirectMusic docs,
 /// not observed), overlap unproven. There is deliberately no `Default`; the
@@ -500,24 +504,35 @@ impl Audio {
 
     /// Lets the output wind down once nothing has played for a while: the stream pauses after
     /// [`AUDIO_IDLE_PAUSE`] and the device closes after [`AUDIO_IDLE_CLOSE`] (the next voice resumes or opens it
-    /// again). `now` is the caller's clock; a frontend calls this after every pass. A voice that is paused with the
-    /// game is not playing, but keeps the device open.
-    pub fn idle(&self, now: Instant) {
-        let Some(output) = self.device().filter(|output| output.state() != State::Closed) else { return };
+    /// again). `now` is the caller's clock; a frontend calls this after every pass, and while the game is paused for as
+    /// long as the answer says to. A voice that is paused with the game is not playing, but keeps the device open.
+    /// Returns how long after `now` a call can change something (a pause or close due, or a voice to be found ended),
+    /// `None` when nothing will until a voice starts.
+    pub fn idle(&self, now: Instant) -> Option<Duration> {
+        let output = self.device().filter(|output| output.state() != State::Closed)?;
         let mut voices = self.voices.borrow_mut();
         if voices.iter().any(|voice| !voice.player.empty() && !voice.player.is_paused()) {
             self.idle_since.set(None);
-            return;
+            return Some(VOICE_POLL);
         }
+        let held = voices.iter().any(|voice| !voice.player.empty());
         let since = self.idle_since.get().unwrap_or(now);
         self.idle_since.set(Some(since));
         let quiet = now.saturating_duration_since(since);
         if quiet >= AUDIO_IDLE_PAUSE {
             output.pause();
         }
-        if quiet >= AUDIO_IDLE_CLOSE && voices.iter().all(|voice| voice.player.empty()) {
+        if quiet >= AUDIO_IDLE_CLOSE && !held {
             voices.clear();
             output.close();
+            return None;
+        }
+        if output.state() == State::Running {
+            Some(AUDIO_IDLE_PAUSE - quiet)
+        } else if held {
+            None
+        } else {
+            Some(AUDIO_IDLE_CLOSE - quiet)
         }
     }
 

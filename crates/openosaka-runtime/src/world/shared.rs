@@ -2,7 +2,7 @@ use std::{
     collections::VecDeque,
     fmt,
     sync::{
-        Condvar, Mutex, PoisonError,
+        Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread,
@@ -364,8 +364,33 @@ impl<'s> Shared<'s> {
             if !control.desired {
                 return Ok(Some(resumed));
             }
-            control = self.changed.wait(control).map_err(|_| WorldError::Poisoned("pause control"))?;
+            control = self.wait_paused(control, || world.settle_audio())?;
         }
+    }
+
+    /// One wait of a paused pass thread. The audio engine still has a stream to pause and a device to close while the
+    /// game is paused, so `settle` runs first (without the lock: it works on a device); its answer is how long from now
+    /// it wants to be called again, `None` for not before a voice starts. The thread then sleeps until something wakes
+    /// it (a request, a command, the stop, a speed change) or that time is up, so it wakes only when there is something to
+    /// do. What arrived while `settle` ran is not slept through: the guard comes back at once.
+    fn wait_paused<'a>(
+        &'a self,
+        control: MutexGuard<'a, PauseControl>,
+        settle: impl FnOnce() -> Option<Duration>,
+    ) -> Result<MutexGuard<'a, PauseControl>, WorldError> {
+        drop(control);
+        let due = settle();
+        let control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
+        if self.stop.load(Ordering::Acquire)
+            || !control.commands.is_empty()
+            || control.applied_request != Some(control.request)
+        {
+            return Ok(control);
+        }
+        Ok(match due {
+            Some(due) => self.changed.wait_timeout(control, due).map_err(|_| WorldError::Poisoned("pause control"))?.0,
+            None => self.changed.wait(control).map_err(|_| WorldError::Poisoned("pause control"))?,
+        })
     }
 
     /// Makes the pass thread publish a frame at least every `ticks` updates (`0` = once per pass, however long),
@@ -526,5 +551,64 @@ mod tests {
                 assert!(asleep < PROMPT, "{name} did not end the sleep (hidden {hidden}): {asleep:?}");
             }
         }
+    }
+
+    /// How long a paused pass thread's `wait_paused` lasted: `settle` is what the audio engine would answer, and `act`
+    /// runs on another thread [`LATER`] after it began.
+    fn waited(shared: &Shared<'_>, settle: impl FnOnce() -> Option<Duration>, act: impl FnOnce() + Send) -> Duration {
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(LATER);
+                act();
+            });
+            let started = Instant::now();
+            let control = lock(&shared.control, "pause control");
+            drop(shared.wait_paused(control, settle).expect("the lock is not poisoned"));
+            started.elapsed()
+        })
+    }
+
+    #[test]
+    fn a_paused_wait_ends_when_the_engine_asked_to_be_called_again_and_not_before() {
+        let shared = ready();
+        let calls = std::cell::Cell::new(0);
+        let due = 3 * LATER;
+        let waited = waited(
+            &shared,
+            || {
+                calls.set(calls.get() + 1);
+                Some(due)
+            },
+            || {},
+        );
+        assert!(waited >= due && waited < PROMPT, "{waited:?}");
+        assert_eq!(calls.get(), 1, "the engine is asked once per wait");
+    }
+
+    #[test]
+    fn a_paused_wait_with_nothing_due_sleeps_until_something_wakes_it() {
+        let shared = ready();
+        let waited = waited(
+            &shared,
+            || None,
+            || {
+                shared.request_pause(true);
+            },
+        );
+        assert!(waited >= LATER && waited < PROMPT, "{waited:?}");
+    }
+
+    #[test]
+    fn a_request_that_arrives_while_the_engine_settles_is_not_slept_through() {
+        let shared = ready();
+        let waited = waited(
+            &shared,
+            || {
+                shared.request_pause(true);
+                Some(LONG)
+            },
+            || {},
+        );
+        assert!(waited < LATER, "the wait came back at once: {waited:?}");
     }
 }

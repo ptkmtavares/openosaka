@@ -216,7 +216,12 @@ sequenceDiagram
   keeps the device open). A backend that refuses to pause keeps running and is not asked again (it still closes). A device
   that cannot be opened again is one `warning:` line and the engine is silent, as one that never had a device. A paused
   stream removes the mixer's wakeups of about 120 a second; a closed device also removes the audio client's two threads,
-  which keep waking about 19 times a second each as long as the stream exists.
+  which keep waking about 19 times a second each as long as the stream exists. A paused game (the menu open) blocks the
+  pass thread in `Shared::apply_pause`, which runs no passes; there the wait is timed (`Shared::wait_paused`): the engine's
+  `idle` answers how long from now it can change something (the pause or the close due, or a menu cue to be found ended,
+  polled every `VOICE_POLL`; `None` once the device is closed) and the thread sleeps exactly that long unless a request, a
+  command, the stop or a speed change wakes it first, so a paused game's stream pauses and its device closes without a
+  wakeup in between. A menu cue still plays: it opens the device again (the sound of the menu waits for that open).
 - Frame cadence (`Frames::plan` in `world/passes.rs`). A presenter that shows fewer frames than there are updates (a cap of
   48 or less: `Shared::set_present_interval`, set from `wallpaper.fps` and `display.max_fps`) while nothing is audible gets
   one pass thread wake per frame instead of one per update: the wallpaper's pass thread sleeps to the update boundary where

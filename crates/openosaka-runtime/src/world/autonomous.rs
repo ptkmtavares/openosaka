@@ -192,17 +192,18 @@ impl Autonomous<'_> {
     pub(super) fn set_hidden(&self, _hidden: bool) {}
 
     /// Lets the audio engine wind its output down once nothing has played for a while (it pauses its stream, then closes
-    /// its device); called after every pass.
+    /// its device); called after every pass, and while the game is paused for as long as the answer says. Returns how
+    /// long from now a call can change something, `None` when nothing will until a voice starts.
     #[cfg(feature = "audio")]
-    fn settle_audio(&self) {
-        if let Some(audio) = &self.audio {
-            audio.idle(std::time::Instant::now());
-        }
+    pub(super) fn settle_audio(&self) -> Option<std::time::Duration> {
+        self.audio.as_ref().and_then(|audio| audio.idle(std::time::Instant::now()))
     }
 
     /// Without the `audio` feature there is no engine to settle.
     #[cfg(not(feature = "audio"))]
-    fn settle_audio(&self) {}
+    pub(super) fn settle_audio(&self) -> Option<std::time::Duration> {
+        None
+    }
 
     /// Maps a declared canvas pixel (`--click`, a session click) to the UI viewport through the pixel centre, which is
     /// the identity for `ui_scale=original` and never double-floors for a proportional UI.
