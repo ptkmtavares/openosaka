@@ -173,6 +173,18 @@ impl Autonomous<'_> {
         false
     }
 
+    /// Lets the audio engine pause its output stream once nothing has played for a while; called after every pass.
+    #[cfg(feature = "audio")]
+    fn settle_audio(&self) {
+        if let Some(audio) = &self.audio {
+            audio.idle(std::time::Instant::now());
+        }
+    }
+
+    /// Without the `audio` feature there is no engine to settle.
+    #[cfg(not(feature = "audio"))]
+    fn settle_audio(&self) {}
+
     /// Maps a declared canvas pixel (`--click`, a session click) to the UI viewport through the pixel centre, which is
     /// the identity for `ui_scale=original` and never double-floors for a proportional UI.
     pub(super) fn canvas_to_ui(&self, x: i32, y: i32) -> (i32, i32) {
@@ -487,6 +499,7 @@ impl Autonomous<'_> {
             }
         }
         self.scene.finish_pass();
+        self.settle_audio();
         Ok(callbacks)
     }
 

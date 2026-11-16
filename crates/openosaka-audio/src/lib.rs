@@ -11,6 +11,7 @@
 //! stereo PCM (24 MiB), so it is not loaded with the cues: [`Audio::load_music`] decodes it on its own thread when
 //! the ending starts, [`Audio::play_music`] takes the result and [`Audio::unload_music`] frees it.
 mod content;
+mod output;
 #[cfg(target_os = "linux")]
 mod pulse;
 #[cfg(target_os = "linux")]
@@ -21,7 +22,8 @@ use std::cell::{Cell, RefCell};
 pub use content::{MusicSource, load_content_members, load_music_member};
 use openosaka_content::{AudioError, CUES, MUSIC_MEMBER, Member, cue_member};
 
-use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source};
+use output::Output;
+use rodio::{ChannelCount, Player, SampleRate, Source};
 use std::num::NonZero;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -31,6 +33,13 @@ use std::time::{Duration, Instant};
 /// (about 250 ms) starts at `Download`, 1261 updates earlier, so a wait means the run is fast-forwarded. Our
 /// diagnostic threshold, not a source value.
 const MUSIC_WAIT_REPORT: Duration = Duration::from_millis(50);
+
+/// How long the engine plays nothing before it pauses its output stream. A stream that drains an empty mixer still
+/// wakes the audio stack about 120 times a second (0.5 % of a core, measured with `openosaka debug power --threads`),
+/// so a game that has gone quiet should not pay for it. The game's cues are seconds apart and a pause with a resume
+/// costs a stream round trip (measured, see `knowledge/rearchitecture/audio-idle.md`), so a few seconds keep a burst
+/// of cues from pausing between them; our choice, not a source value.
+const AUDIO_IDLE_PAUSE: Duration = Duration::from_secs(3);
 
 /// What a new voice does to voices already playing. The source behavior is an
 /// UNRESOLVED question: LIKELY primary-segment replacement (DirectMusic docs,
@@ -64,7 +73,10 @@ pub struct Audio {
     /// The newest voice is a menu cue: the pause request that follows it (menu open) must not silence it.
     last_is_cue: Cell<bool>,
     /// `Some` exactly while enabled; dropping it ends all playback.
-    output: Option<MixerDeviceSink>,
+    output: Option<Output>,
+    /// When the engine last found nothing playing, while it still finds nothing: the stream pauses
+    /// [`AUDIO_IDLE_PAUSE`] after it. `None` while a voice plays.
+    idle_since: Cell<Option<Instant>>,
     /// Dropping a `Player` stops its sound.
     voices: RefCell<Vec<Player>>,
 }
@@ -72,7 +84,7 @@ pub struct Audio {
 /// Opens the first working output: each audio system in cpal's order (Linux: PulseAudio, then ALSA), its
 /// default device first and then the others. Every failed attempt is given to `note` (a line without line ending) so
 /// a silent machine can be diagnosed. Returns the sink and its `system / device` name.
-fn find_output(note: &mut impl FnMut(String)) -> Result<(MixerDeviceSink, String), AudioError> {
+fn find_output(note: &mut impl FnMut(String)) -> Result<(Output, String), AudioError> {
     use rodio::cpal::traits::{DeviceTrait, HostTrait};
     for &id in rodio::cpal::ALL_HOSTS {
         let system = id.name();
@@ -96,11 +108,8 @@ fn find_output(note: &mut impl FnMut(String)) -> Result<(MixerDeviceSink, String
             tried = true;
             let name =
                 device.description().map(|desc| desc.name().to_owned()).unwrap_or_else(|_| "unnamed device".to_owned());
-            match DeviceSinkBuilder::from_device(device).and_then(|builder| builder.open_sink_or_fallback()) {
-                Ok(mut stream) => {
-                    stream.log_on_drop(false);
-                    return Ok((stream, format!("{system} / {name}")));
-                }
+            match Output::open(&device) {
+                Ok(output) => return Ok((output, format!("{system} / {name}"))),
                 Err(error) => note(format!("audio: {system} / {name} failed: {error}")),
             }
         }
@@ -112,10 +121,10 @@ fn find_output(note: &mut impl FnMut(String)) -> Result<(MixerDeviceSink, String
 }
 
 /// [`find_output`] for playback: every failed attempt and the device that works are printed to stderr.
-fn open_device() -> Result<MixerDeviceSink, AudioError> {
-    let (stream, name) = find_output(&mut |line| eprintln!("{line}"))?;
+fn open_device() -> Result<Output, AudioError> {
+    let (output, name) = find_output(&mut |line| eprintln!("{line}"))?;
     eprintln!("audio: playing through {name}");
-    Ok(stream)
+    Ok(output)
 }
 
 /// Why no audio output could be opened: the attempts that failed, in the order they were tried.
@@ -220,6 +229,23 @@ fn prepare(member: Member) -> Result<(String, Pcm16), AudioError> {
     Ok((member.name, pcm))
 }
 
+/// The prepared buffers of `members`, the first of each name; every cue member must be there.
+fn prepare_all(members: Vec<Member>) -> Result<Vec<(String, Pcm16)>, AudioError> {
+    for name in CUES.iter().map(|&(_, member)| member) {
+        if !members.iter().any(|member| member.name == name) {
+            return Err(AudioError::MissingMember(name));
+        }
+    }
+    let mut buffers: Vec<(String, Pcm16)> = Vec::with_capacity(members.len());
+    for member in members {
+        if buffers.iter().any(|(prepared, _)| *prepared == member.name) {
+            continue;
+        }
+        buffers.push(prepare(member)?);
+    }
+    Ok(buffers)
+}
+
 impl Audio {
     /// `members` must contain every cue member; [`MUSIC_MEMBER`] is optional here (see [`Audio::load_music`]). When
     /// `enabled` the first working output device is opened and failure is an error; when disabled no device is
@@ -230,20 +256,26 @@ impl Audio {
         policy: VoicePolicy,
         members: Vec<Member>,
     ) -> Result<Self, AudioError> {
-        for name in CUES.iter().map(|&(_, member)| member) {
-            if !members.iter().any(|member| member.name == name) {
-                return Err(AudioError::MissingMember(name));
-            }
-        }
-        let mut buffers: Vec<(String, Pcm16)> = Vec::with_capacity(members.len());
-        for member in members {
-            if buffers.iter().any(|(prepared, _)| *prepared == member.name) {
-                continue;
-            }
-            buffers.push(prepare(member)?);
-        }
+        let buffers = prepare_all(members)?;
         let output = if enabled { Some(open_device()?) } else { None };
-        Ok(Self {
+        Ok(Self::with_output(buffers, volume_percent, policy, output))
+    }
+
+    /// An enabled engine over a virtual output: it is audible like one over a device, but no device is touched and
+    /// nothing drains its mixer, so a voice never ends by itself ([`Audio::stop_all`] ends it). For tests of what
+    /// drives an engine; `members` is as for [`Audio::open`].
+    pub fn open_virtual(volume_percent: u8, policy: VoicePolicy, members: Vec<Member>) -> Result<Self, AudioError> {
+        let buffers = prepare_all(members)?;
+        Ok(Self::with_output(buffers, volume_percent, policy, Some(Output::virtual_device())))
+    }
+
+    fn with_output(
+        buffers: Vec<(String, Pcm16)>,
+        volume_percent: u8,
+        policy: VoicePolicy,
+        output: Option<Output>,
+    ) -> Self {
+        Self {
             policy,
             buffers,
             decoding: None,
@@ -251,8 +283,9 @@ impl Audio {
             paused: Cell::new(false),
             last_is_cue: Cell::new(false),
             output,
+            idle_since: Cell::new(None),
             voices: RefCell::new(Vec::new()),
-        })
+        }
     }
 
     /// Whether an output device is open, so cues can play.
@@ -361,6 +394,43 @@ impl Audio {
                 voice.play();
             }
         }
+        if !paused && !voices.is_empty() {
+            self.resume_output();
+        }
+    }
+
+    /// Pauses the output stream once nothing has played for [`AUDIO_IDLE_PAUSE`]; the next voice resumes it. `now`
+    /// is the caller's clock: a frontend calls this after every pass. A voice that is paused with the game is not
+    /// playing.
+    pub fn idle(&self, now: Instant) {
+        let Some(output) = self.output.as_ref().filter(|output| output.running()) else { return };
+        if self.voices.borrow().iter().any(|voice| !voice.empty() && !voice.is_paused()) {
+            self.idle_since.set(None);
+            return;
+        }
+        let since = self.idle_since.get().unwrap_or(now);
+        self.idle_since.set(Some(since));
+        if now.saturating_duration_since(since) >= AUDIO_IDLE_PAUSE {
+            output.pause();
+        }
+    }
+
+    /// Whether the output stream runs (false while it is paused for lack of sound).
+    pub fn stream_running(&self) -> bool {
+        self.output.as_ref().is_some_and(Output::running)
+    }
+
+    /// Voices still playing: started and not yet ended or stopped.
+    pub fn playing(&self) -> usize {
+        self.voices.borrow().iter().filter(|voice| !voice.empty()).count()
+    }
+
+    /// Resumes the output stream if [`Audio::idle`] paused it.
+    fn resume_output(&self) {
+        self.idle_since.set(None);
+        if let Some(output) = &self.output {
+            output.resume();
+        }
     }
 
     /// Source `StopAll`.
@@ -372,7 +442,10 @@ impl Audio {
     /// opens it (error leaves the engine disabled).
     pub fn set_enabled(&mut self, enabled: bool) -> Result<(), AudioError> {
         match (enabled, self.output.is_some()) {
-            (true, false) => self.output = Some(open_device()?),
+            (true, false) => {
+                self.output = Some(open_device()?);
+                self.idle_since.set(None);
+            }
             (false, true) => {
                 self.voices.get_mut().clear();
                 self.output = None;
@@ -400,6 +473,8 @@ impl Audio {
     fn start_voice(&self, name: &str, while_paused: bool) -> bool {
         let Some(output) = &self.output else { return false };
         let Some(buffer) = self.buffer(name) else { return false };
+        output.resume();
+        self.idle_since.set(None);
         let mut voices = self.voices.borrow_mut();
         make_room(self.policy, &mut *voices, Player::empty);
         let sink = Player::connect_new(output.mixer());
@@ -644,6 +719,60 @@ mod tests {
         let address = samples.as_ptr();
         let (_, pcm) = prepare(music(samples)).unwrap();
         assert_eq!(pcm.data.as_ptr(), address);
+    }
+
+    fn virtual_engine() -> Audio {
+        Audio::open_virtual(100, VoicePolicy::Parallel, members()).unwrap()
+    }
+
+    #[test]
+    fn a_quiet_engine_pauses_its_stream_after_the_idle_time_and_the_next_voice_resumes_it() {
+        let audio = virtual_engine();
+        let start = Instant::now();
+        audio.idle(start);
+        audio.idle(start + AUDIO_IDLE_PAUSE - Duration::from_millis(1));
+        assert!(audio.stream_running(), "not yet: a burst of cues would pause between them");
+        audio.idle(start + AUDIO_IDLE_PAUSE);
+        assert!(!audio.stream_running());
+        assert!(audio.play_cue("kettei"), "a paused stream still takes a voice");
+        assert!(audio.stream_running(), "the voice resumed it");
+        assert_eq!(audio.playing(), 1);
+    }
+
+    #[test]
+    fn a_voice_that_plays_keeps_the_stream_running_and_its_end_starts_the_idle_time() {
+        let audio = virtual_engine();
+        let start = Instant::now();
+        assert!(audio.play_cue("kettei"));
+        audio.idle(start);
+        audio.idle(start + 10 * AUDIO_IDLE_PAUSE);
+        assert!(audio.stream_running());
+        audio.stop_all();
+        audio.idle(start + 10 * AUDIO_IDLE_PAUSE);
+        assert!(audio.stream_running(), "the idle time counts from when the voice ended");
+        audio.idle(start + 11 * AUDIO_IDLE_PAUSE);
+        assert!(!audio.stream_running());
+    }
+
+    #[test]
+    fn a_voice_paused_with_the_game_does_not_keep_the_stream_running_and_resuming_the_game_restarts_it() {
+        let audio = virtual_engine();
+        let start = Instant::now();
+        assert!(audio.play_cue("kettei"));
+        audio.set_paused(true);
+        audio.idle(start);
+        audio.idle(start + AUDIO_IDLE_PAUSE);
+        assert!(!audio.stream_running());
+        audio.set_paused(false);
+        assert!(audio.stream_running(), "the paused voice plays on, so the stream must run");
+    }
+
+    #[test]
+    fn an_engine_without_a_device_has_no_stream_to_pause() {
+        let audio = Audio::open(false, 100, VoicePolicy::Parallel, members()).unwrap();
+        let start = Instant::now();
+        audio.idle(start + 10 * AUDIO_IDLE_PAUSE);
+        assert!(!audio.stream_running());
     }
 
     /// The ending track decoded on its own thread is, sample for sample, the track decoded at once: a voice started
