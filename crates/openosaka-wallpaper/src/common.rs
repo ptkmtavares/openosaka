@@ -3,7 +3,7 @@
 //! observability line. Frontends supply only the surface, the event wait and the present call.
 use std::{
     error::Error,
-    io,
+    fmt, io,
     path::PathBuf,
     sync::LazyLock,
     time::{Duration, Instant},
@@ -227,23 +227,41 @@ impl Stats {
     }
 
     /// `Some(line)` once at least 10 s passed since the previous line.
-    pub(crate) fn line(&mut self, now: Instant) -> Option<String> {
+    pub(crate) fn line(&mut self, now: Instant) -> Option<StatsLine> {
         let seconds = now.duration_since(self.window_start).as_secs_f64();
         if seconds < STATS_PERIOD.as_secs_f64() {
             return None;
         }
-        let line = format!(
-            "stats t={:.0}s: {:.2} presents/s, {:.2} updates/s ({} presents, {} updates total)",
-            now.duration_since(self.started).as_secs_f64(),
-            (self.presents - self.window_presents) as f64 / seconds,
-            (self.updates - self.window_updates) as f64 / seconds,
-            self.presents,
-            self.updates,
-        );
+        let line = StatsLine {
+            elapsed: now.duration_since(self.started).as_secs_f64(),
+            presents_per_second: (self.presents - self.window_presents) as f64 / seconds,
+            updates_per_second: (self.updates - self.window_updates) as f64 / seconds,
+            presents: self.presents,
+            updates: self.updates,
+        };
         self.window_start = now;
         self.window_presents = self.presents;
         self.window_updates = self.updates;
         Some(line)
+    }
+}
+
+/// One line of [`Stats`], written straight to the output: formatting it builds no `String`.
+pub(crate) struct StatsLine {
+    elapsed: f64,
+    presents_per_second: f64,
+    updates_per_second: f64,
+    presents: u64,
+    updates: u64,
+}
+
+impl fmt::Display for StatsLine {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "stats t={:.0}s: {:.2} presents/s, {:.2} updates/s ({} presents, {} updates total)",
+            self.elapsed, self.presents_per_second, self.updates_per_second, self.presents, self.updates,
+        )
     }
 }
 
@@ -290,7 +308,7 @@ mod tests {
         }
         stats.updates(620);
         assert!(stats.line(t0 + Duration::from_secs(5)).is_none());
-        let line = stats.line(t0 + Duration::from_secs(10)).unwrap();
+        let line = stats.line(t0 + Duration::from_secs(10)).unwrap().to_string();
         assert!(line.contains("30.00 presents/s") && line.contains("62.00 updates/s"), "{line}");
         assert!(stats.line(t0 + Duration::from_secs(11)).is_none());
     }
