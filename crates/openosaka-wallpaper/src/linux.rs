@@ -27,7 +27,7 @@ use std::{
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
 };
-use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, Shared, Wake, end_passes, modern_passes};
+use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, end_passes, modern_passes};
 use openosaka_scene::scene::SceneAssets;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
@@ -164,7 +164,9 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         let assets = input.assets;
         thread::scope(|scope| {
             let _unwind = FinishOnUnwind(&shared);
-            let pass = scope.spawn(|| modern_passes(input, &shared, &notify, start, None));
+            let pass = thread::Builder::new()
+                .name(PASS_THREAD.into())
+                .spawn_scoped(scope, || modern_passes(input, &shared, &notify, start, None))?;
             let result = event_loop(
                 &connection,
                 &mut queue,

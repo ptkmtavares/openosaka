@@ -344,6 +344,17 @@ fn debug_power_measures_a_running_process_and_reports_every_source_without_faili
     let with_baseline = power_report(&scratch, &["--baseline", "1"])?;
     assert!(with_baseline["baseline"]["process"].is_null(), "the baseline has no process: {with_baseline}");
     assert!(answered(&with_baseline["baseline"]["package"]), "{with_baseline}");
+
+    assert!(report["threads"].is_null(), "per-thread figures are listed only on request: {report}");
+    let threaded = power_report(&scratch, &["--threads"])?;
+    if cfg!(target_os = "linux") {
+        let pid = u64::from(std::process::id());
+        let threads = threaded["threads"].as_array().ok_or("`threads` is a list")?;
+        assert!(
+            threads.iter().any(|thread| thread["tid"] == pid && thread["wakeups_per_s"].is_number()),
+            "the main thread of the measured process is listed: {threaded}"
+        );
+    }
     Ok(())
 }
 

@@ -53,7 +53,8 @@ openosaka debug: the developer tools. Find the situation, run the command.
      /sys/class/powercap/*/energy_uj, the report says how; gpu W from amdgpu hwmon power1_*, Intel discrete energy1_input,
      or nvidia-smi when installed; an integrated GPU draws inside the cpu package W and a software adapter (llvmpipe,
      lavapipe) on the CPU, both shown as n/a with the adapter; cpu %, wakeups and RSS need Linux's /proc; on Windows and
-     macOS every source is reported unavailable and the run succeeds. `debug power --help` has the table.)
+     macOS every source is reported unavailable and the run succeeds. `debug power --help` has the table; --threads lists
+     the wakeups and CPU time of every thread of the process, to tell its own threads from the driver's.)
   transition or dress regressions: openosaka debug audit transitions --out DIR; openosaka debug audit dress --out DIR
   interactive probing: openosaka debug mcp; a fixed sequence of calls: openosaka debug run SCENARIO
   environment problems: openosaka doctor --json

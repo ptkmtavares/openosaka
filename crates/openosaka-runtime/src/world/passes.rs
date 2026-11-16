@@ -12,6 +12,10 @@ use super::diagnostics::report;
 use super::error::WorldError;
 use super::shared::{Frame, ORIGINAL_SPEED_MILLI, Shared, Wake};
 
+/// Name of the thread that runs [`modern_passes`] (the frontends spawn it with this name), so a profiler or
+/// `debug power --threads` tells it from the event loop that presents.
+pub const PASS_THREAD: &str = "osaka-pass";
+
 /// Modern pacing (a deliberate modern-presentation choice): this thread runs the limiter and engine pass on the
 /// host clock. Presentation only reads the latest published frame and never delays a pass. The
 /// world is built here because `Simulation` is not `Send`.

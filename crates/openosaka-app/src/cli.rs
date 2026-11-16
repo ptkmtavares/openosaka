@@ -594,7 +594,7 @@ fn parse_interval(text: &str) -> Result<f64, String> {
 
 /// The text of `openosaka debug power --help`.
 const POWER_ABOUT: &str = "Measure a running or spawned process (the window or the wallpaper) for N seconds: CPU package energy (RAPL), GPU power, \
-the process's CPU time, wakeups (context switches per second) and memory (RSS), averaged over the run.\n\n\
+the process's CPU time, wakeups (context switches per second) and memory (RSS), averaged over the run; --threads adds the same per thread.\n\n\
     openosaka debug power --pid 1234 --seconds 60\n\
     openosaka debug power --spawn --seconds 60 --settle 5 --baseline 30 --json -- openosaka-wallpaper --content DIR --persistence off\n\n\
 The package and GPU figures are system-wide: they include everything else running. --baseline measures the idle system first \
@@ -635,6 +635,9 @@ pub(crate) struct PowerArgs {
     /// Seconds to wait after spawning before the measurement starts (the content loads and the first frames draw)
     #[arg(long, value_name = "N", default_value_t = 0)]
     pub settle: u64,
+    /// Also list the wakeups and CPU time of every thread of the process (which of its threads wake it)
+    #[arg(long)]
+    pub threads: bool,
     /// Print JSON
     #[arg(long)]
     pub json: bool,

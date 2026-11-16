@@ -5,7 +5,8 @@
 //! - GPU power, vendor neutral: `hwmon` power or energy files (amdgpu, Intel discrete), then `nvidia-smi` if it is
 //!   installed (see [`gpu`]). An integrated GPU's power is inside the CPU package figure and a software adapter's is
 //!   CPU work: with the adapter known ([`Adapter`]) the report says so instead of showing the GPU as missing.
-//! - The process: CPU time, context switches ("wakeups") and resident memory from `/proc/<pid>` (see [`process`]).
+//! - The process: CPU time, context switches ("wakeups") and resident memory from `/proc/<pid>` (see [`process`]); with
+//!   `--threads`, the same per thread, to tell the project's threads from the driver's (see [`threads`]).
 //!
 //! The package and GPU figures are system-wide: they include everything else running on the machine, which is why
 //! `debug power --baseline N` measures an idle system first. Every source answers [`Unavailable`] with its reason
@@ -34,10 +35,12 @@ use crate::cli::PowerArgs;
 mod gpu;
 mod process;
 mod rapl;
+mod threads;
 
 use gpu::{DeviceFigure, Gpu};
 use process::{Snapshot, USER_HZ};
 use rapl::{ZoneEnergy, Zones};
+use threads::{ThreadFigure, Threads};
 
 /// How often `debug bench --power` samples, in seconds; the counters are cumulative, so this only has to be shorter
 /// than the RAPL wrap period (minutes at package power) and long enough not to be what the bench measures.
@@ -160,6 +163,8 @@ struct Run {
     rapl: Result<Zones, Unavailable>,
     gpu: Result<Gpu, Unavailable>,
     process: Option<Tracked>,
+    /// The per-thread readings, when asked for and a process is followed.
+    threads: Option<Threads>,
 }
 
 impl Run {
@@ -184,7 +189,18 @@ impl Run {
             rapl: Zones::open(&roots.powercap),
             gpu: Gpu::open(&roots.drm, roots.nvidia_smi.as_deref(), interval),
             process,
+            threads: None,
         }
+    }
+
+    /// Also reads every thread of the followed process, from now on.
+    fn with_threads(mut self) -> Self {
+        if let Some(Tracked { pid, .. }) = &self.process {
+            let mut threads = Threads::default();
+            threads.sample(&self.proc, *pid);
+            self.threads = Some(threads);
+        }
+        self
     }
 
     /// Reads every source at `at`.
@@ -209,6 +225,11 @@ impl Run {
                 }
                 Err(_) => trail.ended = true,
             }
+            if !trail.ended
+                && let Some(threads) = self.threads.as_mut()
+            {
+                threads.sample(&self.proc, *pid);
+            }
         }
     }
 
@@ -216,12 +237,19 @@ impl Run {
     fn finish(mut self, at: Instant) -> Report {
         self.sample(at);
         let seconds = at.saturating_duration_since(self.started).as_secs_f64();
+        let pid = self.process.as_ref().map(|tracked| tracked.pid);
+        let process = self.process.map(|tracked| tracked.trail.map(|trail| ProcessFigures::new(&trail)));
+        let threads = match (self.threads, pid, &process) {
+            (Some(threads), Some(pid), Some(Ok(process))) => Some(threads.figures(pid, process.seconds)),
+            _ => None,
+        };
         Report {
             seconds,
             samples: self.samples,
             package: self.rapl.map(|zones| Package::new(zones.energy(), seconds)),
             gpu: self.gpu.and_then(|gpu| gpu.finish(seconds)),
-            process: self.process.map(|tracked| tracked.trail.map(|trail| ProcessFigures::new(&trail))),
+            process,
+            threads,
             adapter: None,
         }
     }
@@ -318,6 +346,8 @@ pub(crate) struct Report {
     gpu: Result<Vec<DeviceFigure>, Unavailable>,
     /// `None` when no process was followed.
     process: Option<Result<ProcessFigures, Unavailable>>,
+    /// What each thread of the process did, busiest waker first; `None` unless asked for (`--threads`).
+    threads: Option<Vec<ThreadFigure>>,
     /// The adapter the measured process draws with, when it is known.
     adapter: Option<Adapter>,
 }
@@ -419,6 +449,7 @@ impl Report {
                 }),
                 Some(Err(reason)) => unavailable(reason),
             },
+            "threads": self.threads.as_ref().map(|threads| threads.iter().map(ThreadFigure::value).collect::<Vec<_>>()),
         })
     }
 
@@ -479,6 +510,9 @@ impl Report {
                     process.voluntary_per_s,
                     process.nonvoluntary_per_s
                 ));
+                if let Some(threads) = &self.threads {
+                    lines.extend(threads::lines(threads));
+                }
                 lines.push(format!(
                     "memory: RSS {:.1} MiB on average, {:.1} MiB at the end, {:.1} MiB peak",
                     process.rss_mean_kib / KIB_PER_MIB,
@@ -508,8 +542,11 @@ pub(crate) struct Monitor {
 
 impl Monitor {
     /// Opens the sources, takes the first sample and starts sampling every `interval`.
-    fn start_with(roots: &Roots, target: Option<u32>, interval: Duration) -> io::Result<Self> {
+    fn start_with(roots: &Roots, target: Option<u32>, interval: Duration, threads: bool) -> io::Result<Self> {
         let mut run = Run::start(roots, target, interval, Instant::now());
+        if threads {
+            run = run.with_threads();
+        }
         let (stop, signal) = mpsc::channel::<()>();
         let thread = thread::Builder::new().name("openosaka-power".into()).spawn(move || {
             while let Err(mpsc::RecvTimeoutError::Timeout) = signal.recv_timeout(interval) {
@@ -522,7 +559,7 @@ impl Monitor {
 
     /// Follows this process, as `debug bench --power` does.
     pub(crate) fn this_process() -> io::Result<Self> {
-        Self::start_with(&Roots::system(), Some(std::process::id()), BENCH_INTERVAL)
+        Self::start_with(&Roots::system(), Some(std::process::id()), BENCH_INTERVAL, false)
     }
 
     /// Takes the last sample and returns the report.
@@ -557,9 +594,10 @@ fn measure(
     target: Option<u32>,
     interval: Duration,
     duration: Duration,
+    threads: bool,
     alive: &mut dyn FnMut() -> bool,
 ) -> io::Result<Report> {
-    let monitor = Monitor::start_with(&Roots::system(), target, interval)?;
+    let monitor = Monitor::start_with(&Roots::system(), target, interval, threads)?;
     wait(duration, alive);
     Ok(monitor.stop())
 }
@@ -595,7 +633,7 @@ fn spawned(args: &PowerArgs, interval: Duration, requested: Duration) -> Result<
     let report = {
         let mut running = || child.try_wait().is_ok_and(|status| status.is_none());
         wait(Duration::from_secs(args.settle), &mut running);
-        measure(Some(pid), interval, requested, &mut running)
+        measure(Some(pid), interval, requested, args.threads, &mut running)
     };
     // The command is stopped before a failure of the measurement is reported, so it never outlives this run.
     let exited = child.try_wait()?;
@@ -653,7 +691,7 @@ pub(crate) fn run(settings: &SettingsArgs, args: PowerArgs) -> Result<(), Box<dy
     }
     let baseline = match args.baseline {
         0 => None,
-        seconds => Some(measure(None, interval, Duration::from_secs(seconds), &mut || true)?),
+        seconds => Some(measure(None, interval, Duration::from_secs(seconds), false, &mut || true)?),
     };
     let requested = Duration::from_secs(args.seconds);
     let wallpaper = match args.pid {
@@ -661,7 +699,9 @@ pub(crate) fn run(settings: &SettingsArgs, args: PowerArgs) -> Result<(), Box<dy
         None => args.command.first().is_some_and(|program| is_wallpaper(program)),
     };
     let (report, target, exited) = match args.pid {
-        Some(pid) => (measure(Some(pid), interval, requested, &mut || exists(pid))?, json!({ "pid": pid }), None),
+        Some(pid) => {
+            (measure(Some(pid), interval, requested, args.threads, &mut || exists(pid))?, json!({ "pid": pid }), None)
+        }
         None => {
             let Spawned { report, pid, exited } = spawned(&args, interval, requested)?;
             let command: Vec<String> = args.command.iter().map(|part| part.to_string_lossy().into_owned()).collect();

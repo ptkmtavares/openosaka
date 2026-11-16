@@ -38,8 +38,9 @@ pub use world::AudioSetup;
 pub use world::session;
 pub use world::{
     Autonomous, CameraPointer, CanvasError, ClipMask, CommandQueueError, Console, FinishOnUnwind, Frame, Interaction,
-    MenuCommand, MenuValues, ProfileError, Shared, Wake, WorldError, WorldInput, WorldSpec, clip_mask, end_passes,
-    headless, install_profile_image, modern_passes, report, snapshot, window_size, window_size_for, with_world,
+    MenuCommand, MenuValues, PASS_THREAD, ProfileError, Shared, Wake, WorldError, WorldInput, WorldSpec, clip_mask,
+    end_passes, headless, install_profile_image, modern_passes, report, snapshot, window_size, window_size_for,
+    with_world,
 };
 pub use world::{MAX_BLEND_TICKS, PreviousFrame};
 /// Opens the audio output the way playback does, without printing, and returns the `system / device` name that works

@@ -34,7 +34,7 @@ pub use diagnostics::{headless, report};
 pub use error::WorldError;
 pub use input::CameraPointer;
 pub use openosaka_content::ClipMask;
-pub use passes::{Interaction, modern_passes, snapshot};
+pub use passes::{Interaction, PASS_THREAD, modern_passes, snapshot};
 pub use profile::{ProfileError, install_profile_image};
 pub use shared::{CommandQueueError, FinishOnUnwind, Frame, MenuCommand, MenuValues, Shared, Wake, end_passes};
 pub use shared::{MAX_BLEND_TICKS, PreviousFrame};

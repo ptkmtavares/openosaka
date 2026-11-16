@@ -12,7 +12,9 @@ use std::{
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
 };
-use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, modern_passes};
+use openosaka_runtime::{
+    CameraPointer, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, WorldInput, end_passes, modern_passes,
+};
 use openosaka_scene::scene::SceneAssets;
 use winit::{
     application::ApplicationHandler,
@@ -73,7 +75,9 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
             };
             proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
         };
-        let pass = scope.spawn(move || modern_passes(input, pass_shared, &notify, start, None));
+        let pass = thread::Builder::new()
+            .name(PASS_THREAD.into())
+            .spawn_scoped(scope, move || modern_passes(input, pass_shared, &notify, start, None))?;
         let mut app = App {
             outputs: Vec::new(),
             started: false,
