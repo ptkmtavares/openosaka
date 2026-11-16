@@ -8,6 +8,23 @@ use crate::support::{Scratch, stderr, stdout};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+/// The most allocations the first blend of a run may make: it gives the presenter its own copy of the frame (22 measured).
+/// A blend that allocated per draw would make more than this every time.
+#[cfg(feature = "debug")]
+const FIRST_BLEND_ALLOCS: u64 = 40;
+
+/// The most allocations the median frame of `debug bench --render` may make: all of them are wgpu's own (encoder, pass
+/// and tracker bookkeeping, the staging buffers of `write_buffer`, the submit), 57 measured. A draw of ours that
+/// allocated would add one per draw, about sixty, and cross this.
+#[cfg(feature = "debug")]
+#[cfg(feature = "window")]
+const RENDER_ALLOCS: u64 = 100;
+
+/// [`RENDER_ALLOCS`] with the menu panel drawn over the room (84 measured).
+#[cfg(feature = "debug")]
+#[cfg(feature = "window")]
+const RENDER_MENU_ALLOCS: u64 = 130;
+
 /// The entry of `key` in `config show --json`.
 fn shown(output: &Output, key: &str) -> Result<Value, Box<dyn Error>> {
     let document: Value = serde_json::from_slice(&output.stdout)?;
@@ -316,12 +333,11 @@ fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult 
             assert!(order.len() == 4 && order.windows(2).all(|pair| pair[0] <= pair[1]), "{key}.{figure}: {allocs}");
         }
     }
-    // The first frames build the buffers the next ones reuse: the counter is live while the bench runs.
-    assert!(counted["frame_allocs"]["count"]["max"].as_u64().is_some_and(|max| max > 0), "{counted}");
-    assert!(counted["frame_allocs"]["bytes"]["max"].as_u64().is_some_and(|max| max > 0), "{counted}");
-    // A steady update and a steady presented frame allocate nothing: only the first frames fill the recycled buffers.
+    // Every buffer a step and a frame fill is reserved when the world is built, so not even the first ones allocate.
     for key in ["step_allocs", "frame_allocs"] {
-        assert_eq!(counted[key]["count"]["median"], 0, "{key}: {counted}");
+        for figure in ["count", "bytes"] {
+            assert_eq!(counted[key][figure]["max"], 0, "{key}.{figure}: {counted}");
+        }
     }
 
     let without_frames = bench(&[])?;
@@ -339,6 +355,14 @@ fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult 
     }
     assert_eq!(blended["blend_allocs"]["timed"], 40, "{blended}");
     assert!(counted["blend_us"].is_null() && counted["blend_allocs"].is_null(), "{counted}");
+    // The first blend gives the presenter its own copy of the frame (about twenty allocations, once); the counter is live
+    // for it, and every later blend allocates nothing.
+    let blend = &blended["blend_allocs"]["count"];
+    assert!(blend["max"].as_u64().is_some_and(|max| (1..=FIRST_BLEND_ALLOCS).contains(&max)), "{blended}");
+    assert_eq!(blend["median"], 0, "{blended}");
+    for key in ["step_allocs", "frame_allocs"] {
+        assert_eq!(blended[key]["count"]["max"], 0, "{key}: {blended}");
+    }
     Ok(())
 }
 
@@ -366,14 +390,26 @@ fn debug_bench_times_the_frames_drawn_with_an_overlay_open() -> TestResult {
         args.extend_from_slice(extra);
         scratch.run(&args)
     };
-    for overlay in ["shop", "ending", "menu"] {
-        let output = bench(&["--overlay", overlay])?;
-        assert!(output.status.success(), "{overlay}: {}", stderr(&output));
+    // Every overlay, and each shop offer, runs its steps and frames with no allocation at all.
+    let offers = ["bodyBlade", "nekoMimi", "clothBlue", "kotatsu", "ending"];
+    let runs = [&["--overlay", "shop"][..], &["--overlay", "ending"], &["--overlay", "menu"]]
+        .into_iter()
+        .map(<[&str]>::to_vec)
+        .chain(offers.iter().map(|&offer| vec!["--overlay", "shop", "--offer", offer]));
+    for extra in runs {
+        let overlay = extra[1];
+        let output = bench(&extra)?;
+        assert!(output.status.success(), "{extra:?}: {}", stderr(&output));
         let report: Value = serde_json::from_slice(&output.stdout)?;
         assert_eq!(report["overlay"]["kind"], overlay, "{report}");
         // `--overlay` implies `--frame`, and each of the 40 updates is followed by a frame with the overlay up.
-        assert_eq!(report["frame_allocs"]["timed"], 40, "{overlay}: {report}");
-        assert_eq!(report["frame_us"]["count"], 40, "{overlay}: {report}");
+        assert_eq!(report["frame_allocs"]["timed"], 40, "{extra:?}: {report}");
+        assert_eq!(report["frame_us"]["count"], 40, "{extra:?}: {report}");
+        for key in ["step_allocs", "frame_allocs"] {
+            for figure in ["count", "bytes"] {
+                assert_eq!(report[key][figure]["max"], 0, "{extra:?} {key}.{figure}: {report}");
+            }
+        }
     }
     let candidate = bench(&["--overlay", "shop", "--offer", "kotatsu"])?;
     assert!(candidate.status.success(), "{}", stderr(&candidate));
@@ -399,7 +435,9 @@ fn debug_bench_draws_each_frame_on_the_offscreen_renderer() -> TestResult {
     let content = openosaka_testkit::content();
     let content = content.to_string_lossy();
     let scratch = Scratch::new("debug-bench-render")?;
-    for extra in [&["--render"][..], &["--render", "--overlay", "menu"]] {
+    for (extra, ceiling) in
+        [(&["--render"][..], RENDER_ALLOCS), (&["--render", "--overlay", "menu"][..], RENDER_MENU_ALLOCS)]
+    {
         let mut args = vec![
             "--content",
             &content,
@@ -425,6 +463,13 @@ fn debug_bench_draws_each_frame_on_the_offscreen_renderer() -> TestResult {
                 "{extra:?} {key}: {report}"
             );
         }
+        // Nothing of ours allocates around the draw, and the draw makes what wgpu makes and no more: a draw of ours that
+        // allocated would add one per draw to the median.
+        for key in ["step_allocs", "frame_allocs"] {
+            assert_eq!(report[key]["count"]["max"], 0, "{extra:?} {key}: {report}");
+        }
+        let median = report["render_allocs"]["count"]["median"].as_u64();
+        assert!(median.is_some_and(|median| (1..=ceiling).contains(&median)), "{extra:?} render median: {report}");
     }
     Ok(())
 }

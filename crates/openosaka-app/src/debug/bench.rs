@@ -218,6 +218,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                         session.command(command).map_err(|error| SessionError::new(error.to_string()))?;
                     }
                     session.step(warmup)?;
+                    // The bench reads the event log the way a debugger does: after each step, so that it never grows.
+                    drop(session.drain_events());
                     let mut held = overlay
                         .map(|overlay| {
                             overlay::Held::new(overlay, &shop_offer, menu_assets.as_ref(), config.canvas, session)
@@ -232,6 +234,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                             held.keep_open(session)?;
                         }
                         measured.step.measure(|| session.step(1))?;
+                        drop(session.drain_events());
                         // With an overlay a frame is timed only while it is up.
                         if frame && held.as_mut().is_none_or(|held| held.is_open(session)) {
                             let shown = measured.frame.measure(|| match held.as_mut() {
