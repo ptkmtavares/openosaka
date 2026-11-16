@@ -107,7 +107,7 @@ pub(super) struct Gpu {
     smi: Option<Smi>,
 }
 
-/// One line of the `nvidia-smi` query: `0, NVIDIA GeForce RTX 4070, 29.76`. `None` for a line without a number (`[N/A]`,
+/// One line of the `nvidia-smi` query: `0, Example GPU, 29.76`. `None` for a line without a number (`[N/A]`,
 /// `[Not Supported]`), which is how a board that does not report its power answers.
 pub(super) fn parse_smi_line(line: &str) -> Option<(u32, String, f64)> {
     let mut fields = line.split(',');
@@ -324,12 +324,9 @@ mod tests {
 
     #[test]
     fn smi_lines_give_index_name_and_watts_or_nothing() {
-        assert_eq!(
-            parse_smi_line("0, NVIDIA GeForce RTX 4070, 29.76"),
-            Some((0, "NVIDIA GeForce RTX 4070".to_owned(), 29.76))
-        );
+        assert_eq!(parse_smi_line("0, Example GPU, 29.76"), Some((0, "Example GPU".to_owned(), 29.76)));
         assert_eq!(parse_smi_line("1, Tesla T4, 70"), Some((1, "Tesla T4".to_owned(), 70.0)));
-        assert_eq!(parse_smi_line("0, NVIDIA GeForce RTX 4070, [N/A]"), None);
+        assert_eq!(parse_smi_line("0, Example GPU, [N/A]"), None);
         assert_eq!(parse_smi_line("0, Board, [Not Supported]"), None);
         assert_eq!(parse_smi_line("0, Board, NaN"), None);
         assert_eq!(parse_smi_line("0, Board, -3"), None);

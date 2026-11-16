@@ -16,7 +16,7 @@ use super::{hud::Persist, window::App};
 
 /// How long a requested redraw may stay unanswered before presentation pauses. A Wayland compositor answers the
 /// frame callbacks of a hidden window (another workspace, minimized) at most about once a second, or never, so
-/// `RedrawRequested` stops (niri: 1 present/s measured).
+/// `RedrawRequested` stops (about 1 present/s measured on such a compositor).
 /// A visible window is answered within a refresh (42 ms at 24 Hz), so a quarter second tells the two apart.
 const REDRAW_UNANSWERED: Duration = Duration::from_millis(250);
 

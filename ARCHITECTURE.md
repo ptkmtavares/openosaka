@@ -187,7 +187,7 @@ sequenceDiagram
   `REDRAW_UNANSWERED` (`simulate/present.rs`). The window asks for a frame callback with the commit itself
   (`Presenter::set_pre_present`, run right before `SurfaceTexture::present`), at most every
   `FRAME_CALLBACK_EVERY`, and only in modern pacing without a capture; a compositor that throttles a hidden window's
-  callbacks (niri: about one a second) then stops delivering `RedrawRequested`. The next `RedrawRequested` or
+  callbacks (some answer about once a second) then stops delivering `RedrawRequested`. The next `RedrawRequested` or
   `Occluded(false)` sets it back to `0`; the simulation and its speed are never affected.
 - While nothing is shown (`present_due_us` is `u64::MAX`, or the presenter has been silent for `STALE_PRESENT_US` past its
   due time), no capture runs and nothing is audible (`Autonomous::audible`: no audio engine, no open device, volume 0, or

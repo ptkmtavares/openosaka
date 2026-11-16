@@ -1,4 +1,4 @@
-//! Wayland wlr-layer-shell wallpaper frontend (Niri target).
+//! Wayland wlr-layer-shell wallpaper frontend.
 //!
 //! One background layer surface per selected `wl_output`, each with its own `openosaka_render::Presenter`. Presenters
 //! share `openosaka_render::GpuContext`s through a `GpuPool` (one wgpu instance, device and GPU copy of the scene
