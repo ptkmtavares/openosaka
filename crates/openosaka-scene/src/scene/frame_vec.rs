@@ -15,6 +15,10 @@ use std::sync::Arc;
 /// it frees when its last frame goes.
 const POOLED: usize = 8;
 
+/// Vectors of a pool that frames hold at once, at most: the frame being prepared, the one in the mailbox with its previous,
+/// and the one the presenter holds with its previous. A scene makes its pools with this many vectors ready.
+pub(crate) const IN_FLIGHT: usize = 5;
+
 /// An immutable vector shared by the frames that hold it; see the module docs.
 pub struct FrameVec<T>(Arc<Vec<T>>);
 
@@ -90,20 +94,31 @@ impl<'a, T> IntoIterator for &'a FrameVec<T> {
 /// The vectors a scene handed out, so that it can take one back when the frames that held it are gone.
 pub(crate) struct FramePool<T> {
     handed: Vec<Arc<Vec<T>>>,
+    /// Capacity of a vector the pool makes: the longest one it has handed out, or the hint it was made with.
+    capacity: usize,
 }
 
 impl<T> Default for FramePool<T> {
     fn default() -> Self {
-        Self { handed: Vec::with_capacity(POOLED) }
+        Self { handed: Vec::with_capacity(POOLED), capacity: 0 }
     }
 }
 
 impl<T> FramePool<T> {
+    /// A pool that already holds `vectors` empty vectors (at most [`POOLED`]) with room for `capacity` elements each, so
+    /// that the first frames take theirs without allocating; the vectors it makes later have the room the longest one so
+    /// far needed.
+    pub(crate) fn with_capacity(vectors: usize, capacity: usize) -> Self {
+        let mut pool = Self { handed: Vec::with_capacity(POOLED), capacity };
+        pool.handed.extend((0..vectors.min(POOLED)).map(|_| Arc::new(Vec::with_capacity(capacity))));
+        pool
+    }
+
     /// An empty vector to fill and [`finish`](Self::finish): one that no frame holds any more (it keeps its capacity), else a
     /// new one. The vector is written through [`FrameVec::make_mut`], which copies nothing while it is not shared.
     pub(crate) fn checkout(&mut self) -> FrameVec<T> {
         let Some(at) = self.handed.iter_mut().position(|vec| Arc::get_mut(vec).is_some()) else {
-            return FrameVec::default();
+            return FrameVec(Arc::new(Vec::with_capacity(self.capacity)));
         };
         let mut vec = self.handed.swap_remove(at);
         if let Some(items) = Arc::get_mut(&mut vec) {
@@ -114,6 +129,7 @@ impl<T> FramePool<T> {
 
     /// Hands out the filled `vec` and remembers it, so that a later [`checkout`](Self::checkout) can take it back.
     pub(crate) fn finish(&mut self, vec: FrameVec<T>) -> FrameVec<T> {
+        self.capacity = self.capacity.max(vec.len());
         if self.handed.len() < POOLED {
             self.handed.push(Arc::clone(&vec.0));
         }
@@ -174,5 +190,17 @@ mod tests {
         let taken: Vec<_> = (0..POOLED).map(|_| pool.checkout()).collect();
         assert!(pool.handed.is_empty());
         assert_eq!(taken.len(), POOLED);
+    }
+
+    #[test]
+    fn a_pool_made_with_capacity_has_its_vectors_ready() {
+        let mut pool = FramePool::<u32>::with_capacity(3, 16);
+        let ready: Vec<*const u32> = pool.handed.iter().map(|vec| vec.as_ptr()).collect();
+        assert_eq!(ready.len(), 3);
+        let frames: Vec<_> = (0..3).map(|_| built(&mut pool, 16)).collect();
+        assert!(frames.iter().all(|frame| ready.contains(&frame.as_ptr())), "the frames took the vectors made ready");
+        // Past the vectors made ready, a new one has the room the pool was made with.
+        let extra = pool.checkout();
+        assert!(extra.0.capacity() >= 16);
     }
 }

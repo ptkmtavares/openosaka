@@ -51,7 +51,7 @@ impl<'source> AutonomousScene<'source> {
         }
 
         let face_selector = self.held_type14.get("osaka_face").copied();
-        self.cache.sync(face_selector, self.queue.len());
+        self.cache.sync(face_selector);
         let inputs = TemplateInputs {
             assets: self.assets,
             cloths: &self.cloths,
@@ -383,7 +383,8 @@ mod tests {
     /// scene's own cache is put back, so that the next change meets the templates of the pass before it.
     fn prepared_both_ways(scene: &mut AutonomousScene<'_>, state: &str) -> (Vec<String>, Vec<u32>) {
         let kept = pass_words(&scene.prepare().unwrap());
-        let cache = std::mem::take(&mut scene.cache);
+        let fresh_cache = PrepareCache::new(scene.assets, &scene.queue, scene.cloths.len(), (0, 0));
+        let cache = std::mem::replace(&mut scene.cache, fresh_cache);
         let fresh = pass_words(&scene.prepare().unwrap());
         scene.cache = cache;
         assert_eq!(kept.0.len(), fresh.0.len(), "{state}: draws");

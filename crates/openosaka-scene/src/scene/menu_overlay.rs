@@ -16,7 +16,7 @@
 //! * LIKELY draw order: ascending node Y, FIFO within equal Y (background, buttons, numbers, stars, dialogs).
 //! * LIKELY: while a dialog is up the button that opened it keeps its `over` node (the button update `004289b0` only
 //!   runs in the no-dialog branch of `0042a950`, and the click that opened the dialog was inside its rectangle).
-use super::frame_vec::FramePool;
+use super::frame_vec::{FramePool, IN_FLIGHT};
 use super::tv_overlay::push_mesh_draws;
 use super::*;
 use openosaka_core::text::StackText;
@@ -360,6 +360,13 @@ fn selected(view: &MenuView, setting: MenuSetting) -> bool {
     }
 }
 
+/// Items the menu workspace holds before it grows. The workspace of the debug bench's menu view grew to 64 from an empty
+/// start; this leaves room for the dialogs and the longest balance (glyph nodes, buttons, stars).
+const MENU_ITEMS_HINT: usize = 96;
+/// Draws of a menu scene a pool vector holds before it grows. The pool vectors of the debug bench's menu view grew to 16
+/// from an empty start.
+const MENU_DRAWS_HINT: usize = 32;
+
 /// One drawn group node: its world matrix, mesh and name, and its place in the order the nodes were listed.
 struct Item<'source> {
     world: Mat4,
@@ -378,12 +385,24 @@ struct MenuWorkspace<'source> {
 }
 
 /// The vectors of the scenes the menu handed out, taken back once no frame holds them.
-#[derive(Default)]
 struct MenuPools<'source> {
     draws: FramePool<PreparedDraw<'source, 'source>>,
     palette_rows: FramePool<[[f32; 4]; 3]>,
     lights: FramePool<PreparedLight<'source>>,
     cloths: FramePool<PreparedCloth>,
+}
+
+impl MenuPools<'_> {
+    /// Pools with the vectors the frames in flight need ready: the menu draws a few meshes, under two lights, with no skin
+    /// and no cloth.
+    fn new() -> Self {
+        Self {
+            draws: FramePool::with_capacity(IN_FLIGHT, MENU_DRAWS_HINT),
+            palette_rows: FramePool::with_capacity(IN_FLIGHT, 0),
+            lights: FramePool::with_capacity(IN_FLIGHT, 2),
+            cloths: FramePool::with_capacity(IN_FLIGHT, 0),
+        }
+    }
 }
 
 /// Builds the prepared draws of the menu panel; retains the last scene so an unchanged view reuses it.
@@ -414,8 +433,11 @@ impl<'source> MenuScene<'source> {
             producer_id,
             revision: 1,
             last: None,
-            work: MenuWorkspace::default(),
-            pools: MenuPools::default(),
+            work: MenuWorkspace {
+                items: Vec::with_capacity(MENU_ITEMS_HINT),
+                glyphs: Vec::with_capacity(PERCENT_TEXT_BYTES),
+            },
+            pools: MenuPools::new(),
         })
     }
 

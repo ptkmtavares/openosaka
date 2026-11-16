@@ -437,6 +437,32 @@ impl SceneAssets {
     pub(super) fn appearance_texture_index(&self, filename: &str) -> Option<usize> {
         self.texture_file_indices.get(filename).copied()
     }
+
+    /// What one model asks of a frame at most: its draws (every submesh, since a change of gates can bring any of them into
+    /// view) and its skin palette rows (the bones of each submesh's material).
+    pub(super) fn demand(&self, asset: usize) -> (usize, usize) {
+        let model = &self.assets[asset].model;
+        let submeshes = model.meshes.iter().flat_map(|mesh| &mesh.submeshes);
+        submeshes.fold((0, 0), |(draws, rows), submesh| {
+            (
+                draws + 1,
+                rows + model.materials.get(submesh.material_index).map_or(0, |material| material.bone_names.len()),
+            )
+        })
+    }
+
+    /// How many draws one frame of these assets can hold: every submesh of every model. The renderer sizes its constant
+    /// buffer for it and a presenter its blend plan.
+    pub fn draw_capacity(&self) -> usize {
+        (0..self.assets.len()).map(|asset| self.demand(asset).0).sum()
+    }
+
+    /// How many skin palette rows one frame of these assets can hold: the bones of every submesh's material, counted once
+    /// per submesh.
+    pub fn palette_capacity(&self) -> usize {
+        (0..self.assets.len()).map(|asset| self.demand(asset).1).sum()
+    }
+
     /// The `(asset, resources index)` texture record a material binds: its own record, OSAKA's record of the same
     /// name for imports, `None` for `__NOTEX__`.
     pub(super) fn material_texture_resource(

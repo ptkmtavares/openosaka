@@ -398,12 +398,19 @@ fn an_output_a_frame_holds_is_never_written_and_a_released_one_is_reused() {
     assert_ne!(cloth.output_vertices(), held, "the garment moved");
     assert_ne!(cloth.output_vertices().as_ptr(), first);
 
-    // Once the frame lets go, its buffer is written again instead of a new one being copied.
+    // Frames come and go: the buffers rotate among the ones the garment made when it was built (the current output and its
+    // spares), and none is allocated or copied.
     drop(shown);
-    let second = cloth.output_vertices().as_ptr();
-    let shown = cloth.prepared_output();
-    update(&mut cloth, 8.0);
-    assert_ne!(cloth.output_vertices().as_ptr(), second);
-    assert_eq!(cloth.output_vertices().as_ptr(), first, "the released buffer comes back");
-    drop(shown);
+    let mut seen: std::collections::HashSet<*const u8> = [first, cloth.output_vertices().as_ptr()].into();
+    for step in 0..32 {
+        let shown = cloth.prepared_output();
+        update(&mut cloth, 8.0 + step as f32);
+        seen.insert(cloth.output_vertices().as_ptr());
+        drop(shown);
+    }
+    assert!(
+        seen.len() <= 1 + PREPARED_SPARES,
+        "{} buffers for a garment made with {PREPARED_SPARES} spares",
+        seen.len()
+    );
 }

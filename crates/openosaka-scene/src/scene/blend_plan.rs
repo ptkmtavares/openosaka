@@ -169,6 +169,22 @@ struct DrawPlan {
 }
 
 impl BlendPlan {
+    /// A plan whose storage already holds the largest frame pair of `assets` ([`SceneAssets::draw_capacity`] draws and
+    /// [`SceneAssets::palette_capacity`] palette rows), so that no pair ever makes it grow.
+    pub fn for_assets(assets: &SceneAssets) -> Self {
+        let (draws, palette_rows) = (assets.draw_capacity(), assets.palette_capacity());
+        Self {
+            draws: Vec::with_capacity(draws),
+            palette: Vec::with_capacity(palette_rows),
+            pairing: PairScratch {
+                from: Vec::with_capacity(draws),
+                to: Vec::with_capacity(draws),
+                sources: Vec::with_capacity(draws),
+            },
+            ..Self::default()
+        }
+    }
+
     /// Plans the blend from `from` to `to`, replacing what the plan held, and answers whether it can: `false` when the
     /// two frames are not the same drawn structure (an item appeared, the shop opened, ...), and the caller shows `to`;
     /// the plan then holds nothing and must not be applied. The same draws in another depth order (the camera turned)

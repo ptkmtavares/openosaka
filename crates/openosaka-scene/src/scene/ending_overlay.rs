@@ -9,6 +9,9 @@ use std::sync::LazyLock;
 pub const ENDING_MODELS: &[&str] = &["ENDROLL", "SMOKE"];
 /// Initial capacity of the scratch that holds the `ENDROLL` group's material transparency samples (a size hint only).
 const ROLL_TRANSPARENCY_HINT: usize = 14;
+/// Smoke puffs the ending presents at most: the particle array of the ending in `openosaka_sim` (`PARTICLES`). Each puff
+/// draws the smoke model once.
+const SMOKE_PUFFS: usize = 64;
 const ROLL_MODEL: &str = "ENDROLL";
 const SMOKE_MODEL: &str = "SMOKE";
 pub(super) const ROLL_GROUP: &str = "endRoll";
@@ -94,6 +97,8 @@ pub(super) struct EndingScene<'source> {
     smoke_asset: usize,
     roll: CachedClip<'source>,
     overlay: Option<EndingOverlay>,
+    /// The smoke buffer the next overlay takes while none is installed (see [`AutonomousScene::take_ending_smoke`]).
+    smoke_spare: Vec<SmokePuff>,
     transparency_scratch: Vec<(&'source str, f32)>,
     /// `byte[+0x61]` of the credit materials: set when a draw applies them (`00469f80`, blend flag `+0x68`).
     credits_marked: bool,
@@ -157,16 +162,21 @@ impl<'source> EndingScene<'source> {
         };
         let roll_asset = asset(ROLL_MODEL)?;
         let smoke_asset = asset(SMOKE_MODEL)?;
+        // The main pass draws every puff with the whole smoke model at most; the indicator pass the credits' meshes and the
+        // mask.
         let work = EndingWorkspace {
             roll_nodes: tv_overlay::mesh_nodes(assets, roll_asset),
             smoke_nodes: tv_overlay::mesh_nodes(assets, smoke_asset),
-            ..EndingWorkspace::default()
+            main: Vec::with_capacity(SMOKE_PUFFS * assets.demand(smoke_asset).0),
+            indicator: Vec::with_capacity(assets.demand(roll_asset).0 + 1),
         };
+        LazyLock::force(&MASK);
         Ok(Self {
             roll_asset,
             smoke_asset,
             roll: CachedClip::new(clip, pose, roll_asset)?,
             overlay: None,
+            smoke_spare: Vec::with_capacity(SMOKE_PUFFS),
             transparency_scratch: Vec::with_capacity(ROLL_TRANSPARENCY_HINT),
             credits_marked: false,
             credits_opaque: false,
@@ -266,6 +276,10 @@ impl<'source> AutonomousScene<'source> {
                     // The next ending scene creates fresh materials (marker clear).
                     ending.credits_marked = false;
                     ending.credits_opaque = false;
+                    // The smoke buffer of the overlay that goes is the next overlay's.
+                    if let Some(gone) = ending.overlay.take() {
+                        ending.smoke_spare = gone.smoke;
+                    }
                 }
                 ending.overlay = overlay;
                 Ok(())
@@ -275,14 +289,14 @@ impl<'source> AutonomousScene<'source> {
         }
     }
 
-    /// The installed ending overlay's smoke buffer, emptied, so the next overlay can refill its capacity.
+    /// The installed ending overlay's smoke buffer, emptied, so the next overlay can refill its capacity; the buffer the
+    /// ending keeps for it before one is installed.
     pub fn take_ending_smoke(&mut self) -> Vec<SmokePuff> {
-        let mut smoke = self
-            .ending
-            .as_mut()
-            .and_then(|ending| ending.overlay.as_mut())
-            .map(|overlay| std::mem::take(&mut overlay.smoke))
-            .unwrap_or_default();
+        let Some(ending) = self.ending.as_mut() else { return Vec::new() };
+        let mut smoke = match ending.overlay.as_mut() {
+            Some(overlay) => std::mem::take(&mut overlay.smoke),
+            None => std::mem::take(&mut ending.smoke_spare),
+        };
         smoke.clear();
         smoke
     }

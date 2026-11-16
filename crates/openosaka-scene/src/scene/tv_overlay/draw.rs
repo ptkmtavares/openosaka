@@ -102,6 +102,11 @@ static BALLOON: LazyLock<GeneratedModel> = LazyLock::new(|| {
     )
 });
 
+/// Builds the balloon model now, when the shop scene is made, rather than at the first shop frame.
+pub(super) fn load_balloon() {
+    LazyLock::force(&BALLOON);
+}
+
 /// Pushes one HGM mesh's submeshes under `world` (one draw each).
 #[expect(
     clippy::too_many_arguments,

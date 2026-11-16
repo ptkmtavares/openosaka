@@ -39,6 +39,9 @@ pub(super) struct DrawTemplate<'source> {
 pub(super) struct RowTemplate<'source> {
     pub(super) mesh: &'source MeshDef,
     pub(super) draws: Vec<DrawTemplate<'source>>,
+    /// The [`PrepareCache`] epoch the template was built in, 0 before it is built; it is stale once the face selector has
+    /// changed since.
+    epoch: u64,
 }
 
 /// What a row template is built from besides the row itself and the immutable assets.
@@ -50,20 +53,26 @@ pub(super) struct TemplateInputs<'a, 'source> {
     pub(super) appearance_textures: &'a HashMap<&'source str, &'source str>,
 }
 
+/// Lights a frame carries: the scene's own, the shop's overlay light, an overlay skin's and the ending indicator's.
+const LIGHTS_HINT: usize = 4;
+
 /// The state `prepare` keeps between passes.
 ///
 /// A row template is built the first time its row is drawn and kept while its inputs hold: the queue rows and their
 /// submeshes, the assets, the dynamic cloths (all fixed once the scene exists), the texture overrides of
 /// [`AutonomousScene::set_appearance`] and the face selector of the held type-14 values. A change of the order of the queue
 /// ([`AutonomousScene::set_prop_parent`]) or of the texture overrides calls [`invalidate`](Self::invalidate); a change of the
-/// face selector is noticed by [`sync`](Self::sync). What changes every pass (the material owners' colour and flags, which the
-/// time of day fades, the worlds, depths, matrices and palettes) is never kept here.
-#[derive(Default)]
+/// face selector is noticed by [`sync`](Self::sync), and the templates are then built again in the storage they have. What
+/// changes every pass (the material owners' colour and flags, which the time of day fades, the worlds, depths, matrices and
+/// palettes) is never kept here.
 pub(super) struct PrepareCache<'source> {
     /// Bits of the `osaka_face` selector the kept templates were built for; the outer `None` = nothing built.
     face_selector: Option<Option<u32>>,
-    /// One slot per queue row, in queue order; `None` = not built yet.
-    rows: Vec<Option<RowTemplate<'source>>>,
+    /// Changes with the face selector (it starts at 1, the epoch of an unbuilt template being 0): a template of another
+    /// epoch is built again.
+    epoch: u64,
+    /// One slot per queue row, in queue order, with the room for the row's draws.
+    rows: Vec<RowTemplate<'source>>,
     /// Scratch of the draw sort: key and place of every draw.
     pub(super) order: Vec<(DrawKey, usize)>,
     /// The vectors of the scenes `prepare` handed out, taken back once no frame holds them.
@@ -74,17 +83,58 @@ pub(super) struct PrepareCache<'source> {
 }
 
 impl<'source> PrepareCache<'source> {
+    /// A cache for `queue`: a slot for each row with the room for its draws, and pools whose vectors are ready for the most
+    /// a frame holds: the room's draws and skin palette rows, and the draws and palette rows of the overlay that adds the
+    /// most (`overlay`: draws, palette rows).
+    pub(super) fn new(
+        assets: &'source SceneAssets,
+        queue: &[ResolvedSceneQueue<'source>],
+        cloths: usize,
+        overlay: (usize, usize),
+    ) -> Self {
+        let draws = queue.iter().map(|row| row.submeshes.len()).sum::<usize>();
+        let palette_rows = queue
+            .iter()
+            .map(|row| {
+                let asset = &assets.assets[row.asset_index];
+                let mesh = &asset.model.meshes[row.mesh_index];
+                row.submeshes
+                    .iter()
+                    .map(|&submesh| asset.material_bones[mesh.submeshes[submesh].material_index].len())
+                    .sum::<usize>()
+            })
+            .sum::<usize>()
+            + overlay.1;
+        Self {
+            face_selector: None,
+            epoch: 1,
+            rows: queue
+                .iter()
+                .map(|row| RowTemplate {
+                    mesh: &assets.assets[row.asset_index].model.meshes[row.mesh_index],
+                    draws: Vec::with_capacity(row.submeshes.len()),
+                    epoch: 0,
+                })
+                .collect(),
+            order: Vec::with_capacity(draws + overlay.0),
+            draws: FramePool::with_capacity(IN_FLIGHT, draws + overlay.0),
+            palette_rows: FramePool::with_capacity(IN_FLIGHT, palette_rows),
+            lights: FramePool::with_capacity(IN_FLIGHT, LIGHTS_HINT),
+            cloths: FramePool::with_capacity(IN_FLIGHT, cloths),
+        }
+    }
+
     /// Drops every template: the next pass builds the rows it draws again.
     pub(super) fn invalidate(&mut self) {
         self.face_selector = None;
     }
 
-    /// Starts a pass: keeps the templates only while they were built for this face selector and this many queue rows.
-    pub(super) fn sync(&mut self, face_selector: Option<f32>, queue_rows: usize) {
+    /// Starts a pass: keeps the templates only while they were built for this face selector. A new selector makes them
+    /// stale, not gone: each is built again in its own storage when its row is drawn.
+    pub(super) fn sync(&mut self, face_selector: Option<f32>) {
         let selector = Some(face_selector.map(f32::to_bits));
-        if self.face_selector != selector || self.rows.len() != queue_rows {
-            self.rows.clear();
-            self.rows.resize_with(queue_rows, || None);
+        if self.face_selector != selector {
+            self.epoch += 1;
             self.face_selector = selector;
         }
     }
@@ -97,12 +147,16 @@ impl<'source> PrepareCache<'source> {
         face_selector: Option<f32>,
         inputs: &TemplateInputs<'_, 'source>,
     ) -> Result<&RowTemplate<'source>, SceneError> {
-        if self.rows[index].is_none() {
-            self.rows[index] = Some(build_row(index, owner, face_selector, inputs)?);
+        let epoch = self.epoch;
+        let row = self
+            .rows
+            .get_mut(index)
+            .ok_or_else(|| contract(format!("autonomous queue row {} has no draw template", index + 1)))?;
+        if row.epoch != epoch {
+            build_row(index, owner, face_selector, inputs, row)?;
+            row.epoch = epoch;
         }
-        self.rows[index]
-            .as_ref()
-            .ok_or_else(|| contract(format!("autonomous queue row {} has no draw template", index + 1)))
+        Ok(row)
     }
 }
 
@@ -111,7 +165,8 @@ fn build_row<'source>(
     owner: &ResolvedSceneQueue<'source>,
     face_selector: Option<f32>,
     inputs: &TemplateInputs<'_, 'source>,
-) -> Result<RowTemplate<'source>, SceneError> {
+    row: &mut RowTemplate<'source>,
+) -> Result<(), SceneError> {
     let assets = inputs.assets;
     let asset = &assets.assets[owner.asset_index];
     let mesh = &asset.model.meshes[owner.mesh_index];
@@ -123,7 +178,10 @@ fn build_row<'source>(
             owner.submeshes.len()
         )));
     }
-    let mut draws = Vec::with_capacity(owner.submeshes.len());
+    row.mesh = mesh;
+    let draws = &mut row.draws;
+    draws.clear();
+    draws.reserve(owner.submeshes.len());
     for &submesh_index in &owner.submeshes {
         let submesh = mesh.submeshes.get(submesh_index).ok_or_else(|| {
             contract(format!("autonomous queue row {}: HGM submesh {} is missing", queue_index + 1, submesh_index))
@@ -211,7 +269,7 @@ fn build_row<'source>(
             palette_bones,
         });
     }
-    Ok(RowTemplate { mesh, draws })
+    Ok(())
 }
 
 #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]

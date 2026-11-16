@@ -64,8 +64,8 @@ pub use assets::{
 };
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
 pub use blend_plan::BlendPlan;
-use frame_vec::FramePool;
 pub use frame_vec::FrameVec;
+use frame_vec::{FramePool, IN_FLIGHT};
 use prepared::*;
 pub use prepared::{
     PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,

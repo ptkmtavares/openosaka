@@ -245,7 +245,13 @@ impl Autonomous<'_> {
         self.ui_viewport = self.visual.ui_viewport(viewport);
         self.shop_roots = ShopRoots::new(self.ui_viewport);
         self.scene.set_shop(shop_overlay(self.sim.shop(), self.sim.items(), self.ui_viewport, &self.shop_roots))?;
-        let smoke = self.scene.take_ending_smoke();
+        self.install_ending()
+    }
+
+    /// Installs the ending state for the next scene pass. While the ending runs the overlay's smoke buffer goes to
+    /// [`ending_overlay`] and comes back with the next pass, so that a pass allocates nothing once the scene has made it.
+    fn install_ending(&mut self) -> Result<(), WorldError> {
+        let smoke = if self.sim.ending().is_some() { self.scene.take_ending_smoke() } else { Vec::new() };
         self.scene.set_ending(ending_overlay(&self.sim, self.ui_viewport, smoke)).map_err(WorldError::from)
     }
 
@@ -397,8 +403,7 @@ impl Autonomous<'_> {
             }
             self.sim.clear_audio_events();
             self.scene.set_shop(shop_overlay(self.sim.shop(), self.sim.items(), self.ui_viewport, &self.shop_roots))?;
-            let smoke = self.scene.take_ending_smoke();
-            self.scene.set_ending(ending_overlay(&self.sim, self.ui_viewport, smoke))?;
+            self.install_ending()?;
             self.scene.set_camera_override(self.sim.camera_override());
             if !frame.frozen {
                 self.scene.set_appearance(

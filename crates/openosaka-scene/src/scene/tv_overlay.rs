@@ -224,6 +224,17 @@ impl<'source> ShopScene<'source> {
         let animate_asset = asset("TVANIMATETEXTURE")?;
         let dial_asset = asset("MONEYDIAL")?;
         let osaka_asset = asset("OSAKA")?;
+        let mut work = ShopWorkspace {
+            tv_nodes: mesh_nodes(assets, tv_asset),
+            dial_node: mesh_nodes(assets, dial_asset).first().copied(),
+            animate_nodes: mesh_nodes(assets, animate_asset),
+            ..ShopWorkspace::default()
+        };
+        // The overlay's draws are the TV's, the animate texture's and the dial's, the candidate's and the balloon: the most
+        // the candidate adds is the largest of the item models (an accessory adds a few meshes of OSAKA). A pass writes the
+        // pose of every node of the model it shows, and a box for each of its submeshes.
+        let overlay_draws =
+            [tv_asset, animate_asset, dial_asset].iter().map(|&asset| assets.demand(asset).0).sum::<usize>();
         let mut items = Vec::with_capacity(clips.items.len());
         for (model, clip) in &clips.items {
             let asset = assets
@@ -233,24 +244,30 @@ impl<'source> ShopScene<'source> {
                 .ok_or_else(|| contract(format!("item clip model {model} is not loaded")))?;
             items.push((*model, clip.name.as_str(), CachedClip::new_supported(clip, pose, asset)?));
         }
-        let work = ShopWorkspace {
-            tv_nodes: mesh_nodes(assets, tv_asset),
-            dial_node: mesh_nodes(assets, dial_asset).first().copied(),
-            animate_nodes: mesh_nodes(assets, animate_asset),
-            ..ShopWorkspace::default()
-        };
-        Ok(Self {
-            tv_asset,
-            animate_asset,
-            dial_asset,
-            osaka_asset,
-            tv: CachedClip::new(&clips.tv, pose, tv_asset)?,
-            ending: CachedClip::new(&clips.ending, pose, tv_asset)?,
-            animate: CachedClip::new(&clips.animate, pose, animate_asset)?,
-            items,
-            overlay: None,
-            work,
-        })
+        let receivers = ITEM_MODELS
+            .iter()
+            .filter_map(|&(_, model, _)| assets.assets.iter().position(|asset| asset.name == model))
+            .collect::<Vec<_>>();
+        for &asset in &receivers {
+            let (draws, palette_rows) = assets.demand(asset);
+            work.draws.reserve(overlay_draws + draws + 1);
+            work.palette_rows.reserve(palette_rows);
+        }
+        for asset in receivers.into_iter().chain([osaka_asset]) {
+            work.locals.reserve(assets.assets[asset].model.nodes.len());
+            work.pieces.reserve(mesh_nodes(assets, asset).len());
+            work.boxes.reserve(assets.demand(asset).0);
+        }
+        let tv = CachedClip::new(&clips.tv, pose, tv_asset)?;
+        let ending = CachedClip::new(&clips.ending, pose, tv_asset)?;
+        let animate = CachedClip::new(&clips.animate, pose, animate_asset)?;
+        // A pass samples the texture controls of one clip: at most all its controls.
+        for clip in [&tv, &ending, &animate] {
+            work.samples.reserve(clip.controls().len());
+            work.channels.reserve(clip.controls().len());
+        }
+        draw::load_balloon();
+        Ok(Self { tv_asset, animate_asset, dial_asset, osaka_asset, tv, ending, animate, items, overlay: None, work })
     }
 }
 

@@ -240,6 +240,13 @@ impl<'source> AutonomousScene<'source> {
         // Render constructor `00452d30` sets both owners to (1,1,1,1); the world tick replaces them before the
         // first draw (`AutonomousScene::set_time_of_day`).
         let time_of_day_vectors = [[1.0; 4]; 4];
+        // The shop and the ending are never presented together: a frame holds the draws of the one that adds the most.
+        let overlay_draws = shop
+            .as_ref()
+            .map_or(0, |shop| shop.work.draws.capacity())
+            .max(ending.as_ref().map_or(0, |ending| ending.work.main.capacity() + ending.work.indicator.capacity()));
+        let overlay_palette_rows = shop.as_ref().map_or(0, |shop| shop.work.palette_rows.capacity());
+        let cache = PrepareCache::new(assets, &queue, cloths.len(), (overlay_draws, overlay_palette_rows));
         Ok(Self {
             assets,
             producer_id,
@@ -261,7 +268,7 @@ impl<'source> AutonomousScene<'source> {
             held_type14,
             appearance_textures: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
             appearance_previous: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
-            cache: PrepareCache::default(),
+            cache,
             appearance_nodes: Vec::new(),
             has_update: false,
             smoke_camera: None,
