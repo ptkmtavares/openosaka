@@ -32,7 +32,7 @@ fn print_line(line: std::fmt::Arguments<'_>) {
 #[command(
     name = "openosaka-wallpaper",
     about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
-    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; Wayland: after that long without input, stop drawing and release the GPU context, rebuilt on the next input; the simulation keeps running), audio.enabled, audio.volume, display.fit = \"bars\"|\"expand\" (expand fills an output wider than the canvas, e.g. 16:9: the 3D view widens at the same vertical FOV, camera and overlays keep the original canvas, centred).\n\
+    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; Wayland: after that long without input, stop drawing and release the GPU context, rebuilt on the next input; the simulation keeps running), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused), display.fit = \"bars\"|\"expand\" (expand fills an output wider than the canvas, e.g. 16:9: the 3D view widens at the same vertical FOV, camera and overlays keep the original canvas, centred).\n\
 Audio is off in wallpaper mode unless settings.toml says audio.enabled = true.\n\
 Progress persists in the shared native profile by default (settings game.persistence and paths.save_dir); one session owns it, so a second exits busy: use --persistence off or another --save-dir. A handled SIGINT/SIGTERM saves before exiting."
 )]
@@ -99,6 +99,7 @@ impl Run {
             clip: false,
             audio: Some(self.settings.audio.unwrap_or(false)),
             volume: self.settings.volume,
+            mute_when_hidden: self.settings.mute_when_hidden,
             headless: false,
             clicks: Vec::new(),
             pointer,

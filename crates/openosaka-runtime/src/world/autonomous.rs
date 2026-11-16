@@ -115,6 +115,9 @@ pub struct Autonomous<'s> {
     /// Where the ending track is decoded from when the ending starts; `Some` exactly with `audio`.
     #[cfg(feature = "audio")]
     pub(super) audio_content: Option<&'s openosaka_content::ContentStore>,
+    /// `audio.mute_when_hidden`: the pass thread mutes the engine while the game is hidden (see [`Self::set_hidden`]).
+    #[cfg(feature = "audio")]
+    pub(super) mute_when_hidden: bool,
     /// The ending's `LoadMusic` has happened and its `UnloadMusic` has not: a sound switched on now still needs the
     /// track.
     #[cfg(feature = "audio")]
@@ -172,6 +175,21 @@ impl Autonomous<'_> {
     pub(super) fn audible(&self) -> bool {
         false
     }
+
+    /// Tells the world whether anybody sees the game (the pass thread asks before every pass). A hidden game with
+    /// `audio.mute_when_hidden` is silenced: voices stop and the cues that come due meanwhile are not played later, so
+    /// the sound after a show is that of a muted-then-unmuted game. The simulation produces its audio events the same
+    /// way either way; only the engine that plays them differs.
+    #[cfg(feature = "audio")]
+    pub(super) fn set_hidden(&self, hidden: bool) {
+        if let (true, Some(audio)) = (self.mute_when_hidden, &self.audio) {
+            audio.set_muted(hidden);
+        }
+    }
+
+    /// Without the `audio` feature there is nothing to mute.
+    #[cfg(not(feature = "audio"))]
+    pub(super) fn set_hidden(&self, _hidden: bool) {}
 
     /// Lets the audio engine pause its output stream once nothing has played for a while; called after every pass.
     #[cfg(feature = "audio")]

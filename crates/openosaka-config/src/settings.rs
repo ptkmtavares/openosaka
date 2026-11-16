@@ -2,9 +2,9 @@
 //! of the file, the parser, and the warning for the old flat format.
 
 use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS, DEFAULT_REPORT_KEY,
-    DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S, MAX_VOLUME,
-    SPEED_SCALE,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS, DEFAULT_MUTE_WHEN_HIDDEN,
+    DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS,
+    DEFAULT_WALLPAPER_IDLE_PAUSE_S, MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
 use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, VisualOptions};
@@ -82,6 +82,8 @@ pub struct Settings {
     pub audio: Option<bool>,
     /// Master volume percent, 0..=100.
     pub volume: u8,
+    /// `audio.mute_when_hidden`: the game is silent while its window is hidden or the wallpaper is paused.
+    pub mute_when_hidden: bool,
     /// Frontend selector; openosaka runs windowed and rejects `Wallpaper` (plugin only).
     pub mode: Mode,
     /// Wallpaper output name; `None` = all outputs.
@@ -135,6 +137,7 @@ impl Default for Settings {
             max_fps: DEFAULT_MAX_FPS.into(),
             audio: None,
             volume: MAX_VOLUME,
+            mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN,
             mode: Mode::Window,
             wallpaper_output: None,
             wallpaper_fps: DEFAULT_WALLPAPER_FPS,
@@ -277,7 +280,7 @@ impl Settings {
         let on = |b: bool| if b { "on" } else { "off" };
         let audio = self.audio.map_or("default", on);
         format!(
-            "settings: {}\nrequested: display.backend={} game.pacing={} display.fit={} display.size={} display.fullscreen={} display.vsync={} display.max_fps={} audio.enabled={} audio.volume={} display.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.save_dir={}",
+            "settings: {}\nrequested: display.backend={} game.pacing={} display.fit={} display.size={} display.fullscreen={} display.vsync={} display.max_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} display.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.save_dir={}",
             self.source.as_ref().map_or("defaults".to_owned(), |p| p.display().to_string()),
             format!("{:?}", self.backend).to_lowercase(),
             format!("{:?}", self.pacing).to_lowercase(),
@@ -288,6 +291,7 @@ impl Settings {
             fps,
             audio,
             self.volume,
+            on(self.mute_when_hidden),
             format!("{:?}", self.mode).to_lowercase(),
             self.wallpaper_output.as_deref().unwrap_or("all"),
             self.wallpaper_fps,

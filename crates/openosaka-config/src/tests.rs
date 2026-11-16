@@ -310,6 +310,15 @@ fn max_fps_zero_is_uncapped_and_volume_is_bounded() {
 }
 
 #[test]
+fn a_hidden_game_is_silent_unless_the_file_says_otherwise() {
+    assert!(Settings::default().mute_when_hidden);
+    assert!(parsed("[audio]\nvolume = 7\n").mute_when_hidden);
+    assert!(!parsed("[audio]\nmute_when_hidden = false\n").mute_when_hidden);
+    assert!(refused("[audio]\nmute_when_hidden = 1\n").starts_with("`audio.mute_when_hidden` must be true or false"));
+    assert!(Settings::default().describe().contains("audio.volume=100 audio.mute_when_hidden=on display.mode"));
+}
+
+#[test]
 fn relative_paths_use_file_dir_and_keep_spaces() {
     let s = parsed("[paths]\ncontent = \"my content/pack#1\"\nsave_dir = \"/abs path/state\"\n");
     assert_eq!(s.content, Some(PathBuf::from("/cfg dir/my content/pack#1")));

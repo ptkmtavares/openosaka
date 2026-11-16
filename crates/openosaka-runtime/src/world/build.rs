@@ -103,6 +103,9 @@ pub struct AudioSetup<'s> {
     pub content: &'s ContentStore,
     /// Master volume percent.
     pub volume: u8,
+    /// `audio.mute_when_hidden`: the engine is muted while the pass thread finds the game hidden (see
+    /// [`Autonomous::set_hidden`]).
+    pub mute_when_hidden: bool,
     /// Whether a device is opened now; `false` loads the cues only.
     pub enabled: bool,
 }
@@ -174,6 +177,8 @@ impl<'s> WorldInput<'s> {
             #[cfg(feature = "audio")]
             audio_content: self.audio.map(|audio| audio.content),
             #[cfg(feature = "audio")]
+            mute_when_hidden: self.audio.is_some_and(|audio| audio.mute_when_hidden),
+            #[cfg(feature = "audio")]
             ending_music: false,
             store: self.store,
             journal: self.journal,
@@ -223,6 +228,8 @@ pub struct WorldSpec<'a> {
     pub audio: Option<bool>,
     /// Master volume percent.
     pub volume: u8,
+    /// `audio.mute_when_hidden`: silence the game while it is hidden. The simulation is not affected.
+    pub mute_when_hidden: bool,
     /// Headless runs never open an output device.
     pub headless: bool,
     /// Scripted left clicks `(simulation update, x, y)`; sorted here.
@@ -402,6 +409,7 @@ where
     let audio = (!spec.headless && (audio_enabled || spec.menu)).then_some(AudioSetup {
         content,
         volume: spec.volume,
+        mute_when_hidden: spec.mute_when_hidden,
         enabled: audio_enabled,
     });
     // Seed unset: a fresh random one per launch (printed at start; `--seed` / `seed=` reproduces the run).

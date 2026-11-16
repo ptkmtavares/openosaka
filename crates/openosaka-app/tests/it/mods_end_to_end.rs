@@ -172,6 +172,7 @@ fn spec<'a>(content: &'a ContentStore, pointer: &'a CameraPointer) -> WorldSpec<
         clip: false,
         audio: Some(false),
         volume: 0,
+        mute_when_hidden: true,
         headless: true,
         clicks: Vec::new(),
         pointer,

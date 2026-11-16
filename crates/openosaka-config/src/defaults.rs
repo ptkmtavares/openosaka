@@ -12,6 +12,9 @@ pub const DEFAULT_TOPMOST: bool = false;
 pub const DEFAULT_FIX_POSITION: bool = false;
 /// The shipped default of `audio`.
 pub const DEFAULT_AUDIO: bool = true;
+/// Shipped `audio.mute_when_hidden`: a game nobody sees is silent, so the processor can sleep through it. Not part of
+/// the original (which has no hidden state); a modern setting.
+pub(crate) const DEFAULT_MUTE_WHEN_HIDDEN: bool = true;
 /// The shipped default of `camera_auto`.
 pub const DEFAULT_CAMERA_AUTO: bool = true;
 /// The shipped default of `hirahira`.

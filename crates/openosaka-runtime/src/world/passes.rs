@@ -93,10 +93,14 @@ fn run_passes<'s>(
         let limit = u64::from(shared.publish_span.load(Ordering::Relaxed));
         let span = if limit == 0 { batch } else { batch.min(limit) };
         let mut due = owed(ticks, now);
-        // Nobody sees the game and nothing is heard: sleep out a whole batch instead of waking for every update, and
-        // let the OS treat the thread as background work (`Background`: only while this holds, and given back at once
-        // when it stops).
-        let silent = capture_after.is_none() && !world.audible() && presentation_hidden(shared, clock);
+        // Nobody sees the game: a game with `audio.mute_when_hidden` is silenced first (`set_hidden`), so nothing is heard
+        // either unless the setting is off. Then sleep out a whole batch instead of waking for every update, and let the
+        // OS treat the thread as background work (`Background`: only while this holds, and given back at once when it
+        // stops). The updates that come due while hidden run muted, also after a show that ended the sleep: their cues
+        // are not played late.
+        let hidden = capture_after.is_none() && presentation_hidden(shared, clock);
+        world.set_hidden(hidden);
+        let silent = hidden && !world.audible();
         background.apply(silent);
         if silent {
             let target = hidden_ticks(speed).max(span);

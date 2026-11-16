@@ -69,6 +69,8 @@ pub struct Audio {
     /// The decode of the ending track while it runs (see [`Audio::load_music`]).
     decoding: Option<JoinHandle<Result<Member, AudioError>>>,
     volume: f32,
+    /// Silenced by the frontend (see [`Audio::set_muted`]): no voice plays, and none starts.
+    muted: Cell<bool>,
     paused: Cell<bool>,
     /// The newest voice is a menu cue: the pause request that follows it (menu open) must not silence it.
     last_is_cue: Cell<bool>,
@@ -280,6 +282,7 @@ impl Audio {
             buffers,
             decoding: None,
             volume: percent_to_gain(volume_percent),
+            muted: Cell::new(false),
             paused: Cell::new(false),
             last_is_cue: Cell::new(false),
             output,
@@ -293,10 +296,31 @@ impl Audio {
         self.output.is_some()
     }
 
-    /// Whether anything this engine plays can be heard: a device is open and the master volume is not zero. A frontend
-    /// that stops presenting may then run the simulation in batches, because no sound would move in time.
+    /// Whether anything this engine plays can be heard: a device is open, the master volume is not zero and the
+    /// engine is not muted. A frontend that stops presenting may then run the simulation in batches, because no sound
+    /// would move in time.
     pub fn audible(&self) -> bool {
-        self.output.is_some() && self.volume > 0.0
+        self.output.is_some() && self.volume > 0.0 && !self.muted.get()
+    }
+
+    /// Silences the engine, or lets it play again. Muting stops every voice, refuses new ones (`play_cue` and the
+    /// others return false) and pauses the output stream; unmuting starts nothing: what came due meanwhile is not
+    /// played late, and the stream resumes with the next voice. This is what a game nobody sees gets (see the
+    /// `audio.mute_when_hidden` setting); the device stays open, so sound is back at once.
+    pub fn set_muted(&self, muted: bool) {
+        if self.muted.replace(muted) == muted || !muted {
+            return;
+        }
+        self.voices.borrow_mut().clear();
+        self.idle_since.set(None);
+        if let Some(output) = &self.output {
+            output.pause();
+        }
+    }
+
+    /// Whether the engine is muted (see [`Audio::set_muted`]).
+    pub fn muted(&self) -> bool {
+        self.muted.get()
     }
 
     /// Whether `key` resolves (via [`CUES`] or directly by member name) to a loaded sound buffer.
@@ -471,7 +495,7 @@ impl Audio {
 
     /// The only place a voice starts.
     fn start_voice(&self, name: &str, while_paused: bool) -> bool {
-        let Some(output) = &self.output else { return false };
+        let Some(output) = self.output.as_ref().filter(|_| !self.muted.get()) else { return false };
         let Some(buffer) = self.buffer(name) else { return false };
         output.resume();
         self.idle_since.set(None);
@@ -773,6 +797,26 @@ mod tests {
         let start = Instant::now();
         audio.idle(start + 10 * AUDIO_IDLE_PAUSE);
         assert!(!audio.stream_running());
+    }
+
+    #[test]
+    fn a_muted_engine_stops_its_voices_refuses_new_ones_and_plays_nothing_late_when_unmuted() {
+        let mut audio = virtual_engine();
+        assert!(audio.audible());
+        assert!(audio.play_cue("kettei"));
+        audio.set_muted(true);
+        assert!(audio.muted() && !audio.audible(), "a muted engine is not heard, so a frontend may batch");
+        assert_eq!(audio.playing(), 0, "muting stops what plays");
+        assert!(!audio.stream_running(), "and there is nothing for the stream to do");
+        assert!(!audio.play_cue("kettei") && !audio.play_menu_cue("kettei") && !audio.play_music());
+        assert_eq!(audio.playing(), 0);
+        audio.set_muted(true);
+        audio.set_muted(false);
+        assert!(audio.audible());
+        assert_eq!(audio.playing(), 0, "what came due while it was muted is not played late");
+        assert!(!audio.stream_running(), "the stream waits for the next voice");
+        assert!(audio.play_cue("kettei"), "sound is back at once");
+        assert!(audio.stream_running());
     }
 
     /// The ending track decoded on its own thread is, sample for sample, the track decoded at once: a voice started

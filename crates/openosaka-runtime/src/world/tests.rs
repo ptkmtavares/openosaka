@@ -2,6 +2,8 @@
 //! profile fixtures and the world specs. The children reach those through `use super::*` and name the world's modules as
 //! `super::<module>`, which are imported here.
 
+#[cfg(feature = "audio")]
+mod audio;
 mod background;
 mod carried;
 mod frames;
@@ -97,6 +99,7 @@ fn ending_spec<'a>(
         clip: false,
         audio: Some(false),
         volume: 0,
+        mute_when_hidden: true,
         headless: true,
         clicks: vec![],
         autobuy_ms: None,
@@ -141,6 +144,7 @@ fn real_spec<'a>(
         clip: false,
         audio: Some(false),
         volume: 0,
+        mute_when_hidden: true,
         headless: true,
         clicks: vec![],
         autobuy_ms: None,

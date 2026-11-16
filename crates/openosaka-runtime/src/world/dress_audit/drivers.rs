@@ -36,6 +36,7 @@ pub(super) fn spec<'a>(
         clip: false,
         audio: Some(false),
         volume: 0,
+        mute_when_hidden: true,
         headless: true,
         clicks: vec![],
         autobuy_ms: None,

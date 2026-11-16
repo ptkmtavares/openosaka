@@ -154,6 +154,7 @@ impl<'s> Session<'s> {
             clip: config.clip,
             audio: Some(false),
             volume: 0,
+            mute_when_hidden: true,
             headless: true,
             clicks: Vec::new(),
             autobuy_ms: None,
