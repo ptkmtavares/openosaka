@@ -63,6 +63,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
     })?;
     let shared = Shared::new(false);
     shared.set_speed_milli(run.settings.speed_milli);
+    shared.set_present_interval(run.min_interval());
     let start = Instant::now();
     let (assets, viewport) = (input.assets, input.viewport);
     thread::scope(|scope| -> Result<(), Box<dyn Error>> {

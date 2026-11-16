@@ -136,6 +136,9 @@ pub struct Shared<'s> {
     pub(super) fatal: AtomicBool,
     /// Microseconds on the pass clock of the next presentation: see [`Shared::set_present_due_us`].
     present_due_us: AtomicU64,
+    /// Microseconds between two frames the presenter shows at most (its frame cap): see [`Shared::set_present_interval`].
+    /// `0` = no cap.
+    present_interval_us: AtomicU64,
     /// The pass thread sleeps in [`Shared::idle`] as a hidden-presentation sleep: a presenter that shows again must wake it.
     hidden_waiting: AtomicBool,
     control: Mutex<PauseControl>,
@@ -171,6 +174,7 @@ impl<'s> Shared<'s> {
             publish_span: AtomicU32::new(0),
             fatal: AtomicBool::new(false),
             present_due_us: AtomicU64::new(0),
+            present_interval_us: AtomicU64::new(0),
             hidden_waiting: AtomicBool::new(false),
             control: Mutex::new(PauseControl {
                 desired: initially_paused,
@@ -203,6 +207,19 @@ impl<'s> Shared<'s> {
         if self.hidden_waiting.load(Ordering::SeqCst) {
             self.wake_pass();
         }
+    }
+
+    /// The presenter's frame cap: it shows a frame at most every `interval` (`None` = no cap). A pass thread with
+    /// nothing to play and a cap slower than the update rate wakes once per frame the presenter shows instead of once
+    /// per update (see `CADENCE_MIN_RATIO` in `passes`); the updates in between run in the same pass.
+    pub fn set_present_interval(&self, interval: Option<Duration>) {
+        let us = interval.map_or(0, |interval| u64::try_from(interval.as_micros()).unwrap_or(u64::MAX));
+        self.present_interval_us.store(us, Ordering::Relaxed);
+    }
+
+    /// The value last given to [`Shared::set_present_interval`], in microseconds.
+    pub(super) fn present_interval_us(&self) -> u64 {
+        self.present_interval_us.load(Ordering::Relaxed)
     }
 
     /// The value last given to [`Shared::set_present_due_us`].

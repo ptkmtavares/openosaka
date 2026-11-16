@@ -144,6 +144,7 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
     run.with_world(&pointer, |input| {
         wall.output.canvas = input.viewport;
         let shared = Shared::new(false);
+        shared.set_present_interval(run.min_interval());
         shared.set_speed_milli(run.settings.speed_milli);
         let first_frame = AtomicBool::new(false);
         // The event loop skipped an output because its frame was unchanged: the next published frame wakes it.

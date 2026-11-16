@@ -5,6 +5,7 @@
 #[cfg(feature = "audio")]
 mod audio;
 mod background;
+mod cadence;
 mod carried;
 mod frames;
 mod hidden;

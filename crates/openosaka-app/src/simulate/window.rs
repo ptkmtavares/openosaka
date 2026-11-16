@@ -45,6 +45,10 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
     let startup = splash.is_some();
     let shared = Shared::new(startup);
     shared.set_speed_milli(options.settings.speed_milli);
+    if options.pacing == Pacing::Modern {
+        // A frame cap slower than the update rate lets the pass thread wake once per frame while nothing is heard.
+        shared.set_present_interval(options.max_fps.map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps))));
+    }
     if options.settings.interpolation && options.pacing == Pacing::Modern && options.capture.is_none() {
         // The pass thread publishes a real state at least this often, so every blend spans few updates.
         shared.set_publish_span(MAX_BLEND_TICKS as u32);
