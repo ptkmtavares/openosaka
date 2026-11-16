@@ -182,12 +182,10 @@ pub struct EndingScene {
     /// Update counter of EndRoll and Exit.
     counter: u32,
     roll: RollController,
-    smoke: Vec<Particle>,
+    smoke: [Particle; PARTICLES],
     mask_alpha: f32,
     gates: Gates,
     camera_override: Option<(Vec3, f32)>,
-    /// Audio calls of updates since the owner last took them; not simulation state.
-    pub(crate) audio: Vec<AudioEvent>,
 }
 
 impl EndingScene {
@@ -202,11 +200,10 @@ impl EndingScene {
             timer_ms: 0.0,
             counter: 0,
             roll: RollController { period: roll_period, queued: false, clip: None, last_cursor: None },
-            smoke: vec![Particle::default(); PARTICLES],
+            smoke: [Particle::default(); PARTICLES],
             mask_alpha: 0.0,
             gates: Gates::default(),
             camera_override: None,
-            audio: Vec::new(),
         }
     }
 
@@ -253,14 +250,15 @@ impl EndingScene {
     }
 
     /// One scene update (`0041d150`) with the engine dt in ms. Draws from `rng` only in Init and
-    /// FadeOut (smoke), in the same order as the original.
-    pub fn update(&mut self, dt_ms: f32, rng: &mut Rng) -> SceneStep {
+    /// FadeOut (smoke), in the same order as the original. The audio calls the update makes are appended to `audio`, in
+    /// call order.
+    pub fn update(&mut self, dt_ms: f32, rng: &mut Rng, audio: &mut Vec<AudioEvent>) -> SceneStep {
         self.dt_ms = dt_ms;
         self.frozen = false;
-        if self.run_fsm(rng) {
+        if self.run_fsm(rng, audio) {
             if self.frozen { SceneStep::Frozen } else { SceneStep::Running }
         } else {
-            self.finish();
+            self.finish(audio);
             SceneStep::Finished
         }
     }
@@ -268,15 +266,15 @@ impl EndingScene {
     /// FSM update (`0041dd80`): transitions and state updates until a state keeps running. A state
     /// that returns false is replaced in the same call; the result is whether the requested state
     /// is still live.
-    fn run_fsm(&mut self, rng: &mut Rng) -> bool {
+    fn run_fsm(&mut self, rng: &mut Rng, audio: &mut Vec<AudioEvent>) -> bool {
         loop {
             if self.current != self.requested {
                 if let Some(phase) = phase_at(self.current) {
-                    self.exit(phase);
+                    self.exit(phase, audio);
                 }
                 self.current = self.requested;
                 if let Some(phase) = phase_at(self.current) {
-                    self.enter(phase);
+                    self.enter(phase, audio);
                 }
             }
             let Some(phase) = phase_at(self.requested) else { break };
@@ -288,9 +286,9 @@ impl EndingScene {
     }
 
     /// Finish (`0040e320`): exits the current state and clears both indices.
-    fn finish(&mut self) {
+    fn finish(&mut self, audio: &mut Vec<AudioEvent>) {
         if let Some(phase) = phase_at(self.current) {
-            self.exit(phase);
+            self.exit(phase, audio);
         }
         self.current = -1;
         self.requested = -1;
@@ -300,12 +298,12 @@ impl EndingScene {
         self.requested += 1;
     }
 
-    fn enter(&mut self, phase: Phase) {
+    fn enter(&mut self, phase: Phase, audio: &mut Vec<AudioEvent>) {
         match phase {
             Phase::Entrypoint => {}
             Phase::Init => {
                 self.camera_override = Some((CAMERA_OVERRIDE, CAMERA_DISTANCE));
-                self.audio.push(AudioEvent::LoadMusic);
+                audio.push(AudioEvent::LoadMusic);
                 for particle in &mut self.smoke {
                     particle.age = SPAWN_AGE;
                 }
@@ -313,7 +311,7 @@ impl EndingScene {
             }
             Phase::FadeOut => {
                 self.gates.root = true;
-                self.audio.push(AudioEvent::PlayMusic);
+                audio.push(AudioEvent::PlayMusic);
                 self.gates.mask = true;
                 self.mask_alpha = 0.0;
                 self.timer_ms = 0.0;
@@ -332,13 +330,13 @@ impl EndingScene {
         }
     }
 
-    fn exit(&mut self, phase: Phase) {
+    fn exit(&mut self, phase: Phase, audio: &mut Vec<AudioEvent>) {
         match phase {
             Phase::Entrypoint | Phase::Init => {}
             Phase::FadeOut => self.mask_alpha = 1.0,
             Phase::EndRoll => {
                 self.gates.credits = false;
-                self.audio.push(AudioEvent::UnloadMusic);
+                audio.push(AudioEvent::UnloadMusic);
                 self.roll.clear();
             }
             Phase::FadeIn => self.gates.root = false,

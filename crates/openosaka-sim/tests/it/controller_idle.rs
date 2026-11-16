@@ -33,5 +33,5 @@ fn insertion_rejects_unregistered_names_but_queues_blend() {
     assert!(!controller.push(&Command { name: "monkey", params: Params::words(&["10000t"]) }, &objects));
     assert!(controller.queue_is_empty());
     assert!(controller.push(&Command { name: "blend", params: Params::words(&["0", "30"]) }, &objects));
-    assert_eq!(controller.queue_names(), ["blend"]);
+    assert_eq!(controller.queue_names().collect::<Vec<_>>(), ["blend"]);
 }

@@ -177,7 +177,7 @@ fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
 
 /// Immutable balance and item states captured at a source save request: the canonical receiver states in
 /// registry order, plus the preserved unknown (mod) item records in key-byte order.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct SavedProgress {
     /// Money balance.
     pub balance: u32,
@@ -225,21 +225,22 @@ impl Items<'_> {
     }
 
     pub(crate) fn known_saved_items(&self) -> Vec<SavedItem<'static>> {
-        crate::items::RECEIVERS
-            .iter()
-            .zip(&self.candidates)
-            .map(|(&(key, class, _), candidate)| {
-                let v20 = if class == crate::items::Class::E550c { candidate.v20 } else { candidate.v18 };
-                let status = if !v20 {
-                    0
-                } else if candidate.v18 {
-                    1
-                } else {
-                    2
-                };
-                SavedItem { key: ItemKey::Ansi(key.as_bytes()), status }
-            })
-            .collect()
+        self.known_saved_records().collect()
+    }
+
+    /// The writer state of every known receiver in registry order: what [`Self::known_saved_items`] collects.
+    fn known_saved_records(&self) -> impl Iterator<Item = SavedItem<'static>> + '_ {
+        crate::items::RECEIVERS.iter().zip(&self.candidates).map(|(&(key, class, _), candidate)| {
+            let v20 = if class == crate::items::Class::E550c { candidate.v20 } else { candidate.v18 };
+            let status = if !v20 {
+                0
+            } else if candidate.v18 {
+                1
+            } else {
+                2
+            };
+            SavedItem { key: ItemKey::Ansi(key.as_bytes()), status }
+        })
     }
 
     /// Supplier activation `P(k)`: receiver virtual `+18` (byte `+28`); absent keys are false.
@@ -387,6 +388,9 @@ pub struct Simulation<'a> {
     save_writer_calls: u64,
     /// Progression captured at the latest source save request, awaiting the frontend's writer.
     pending_save: Option<SavedProgress>,
+    /// Storage for the next capture while no request is pending, sized for every receiver when the world starts: the
+    /// first shop close fills it, and a request nobody took is refilled in place.
+    save_spare: SavedProgress,
     /// `endRoll` clip period read from the ENDROLL member once at startup.
     ending_roll_period: f32,
     /// Ending scene while it runs (`engine+0x230`); built by the actor update that consumed `ending`.
@@ -439,6 +443,11 @@ impl<'a> Simulation<'a> {
         let mut brain = Brain::new();
         brain.actor_60 = progress.balance;
         let items = crate::items::from_save(progress.items);
+        let save_spare = SavedProgress {
+            balance: 0,
+            items: Vec::with_capacity(crate::items::RECEIVERS.len()),
+            unknown: Vec::with_capacity(items.unknown_saved.len()),
+        };
         let sound = SoundGraph::new(&registry.construction_pose);
         let mut simulation = Self {
             rng,
@@ -455,6 +464,7 @@ impl<'a> Simulation<'a> {
             shop,
             save_writer_calls: 0,
             pending_save: None,
+            save_spare,
             ending_roll_period,
             ending: None,
             clothing,
@@ -462,7 +472,7 @@ impl<'a> Simulation<'a> {
             hirahira: start.hirahira,
             updates: 0,
             last_dt: 0.0,
-            audio: Vec::new(),
+            audio: Vec::with_capacity(crate::audio_event::AUDIO_EVENTS_HINT),
             sound,
             scripted_only: false,
         };
@@ -518,14 +528,7 @@ impl<'a> Simulation<'a> {
         self.last_dt = dt;
         // `00459bf0` is class 0 while the camera override is set (decided before this update's scene update).
         let input = if self.camera_override().is_some() { ShopInput { click: None, ..input } } else { input };
-        let scene_step = match self.ending.as_mut() {
-            Some(scene) => {
-                let step = scene.update(dt, &mut self.rng);
-                self.audio.append(&mut scene.audio);
-                Some(step)
-            }
-            None => None,
-        };
+        let scene_step = self.ending.as_mut().map(|scene| scene.update(dt, &mut self.rng, &mut self.audio));
         match scene_step {
             Some(SceneStep::Frozen) => {
                 self.updates += 1;
@@ -542,7 +545,7 @@ impl<'a> Simulation<'a> {
         self.audio.append(&mut self.shop.audio);
         if was_open && !shop_al {
             self.save_writer_calls += 1;
-            self.pending_save = self.saved_progress();
+            self.request_save();
         }
         let actor_dt = if shop_al { 0.0 } else { dt };
         if !shop_al && self.brain.byte_14d {
@@ -757,6 +760,24 @@ impl<'a> Simulation<'a> {
     /// (`0045a30b..0045a310`); a newer request replaces an untaken older one.
     pub fn take_save_request(&mut self) -> Option<SavedProgress> {
         self.pending_save.take()
+    }
+    /// Captures the progression for the frontend's writer at a shop close, in the storage of the request it replaces (or
+    /// the spare), so that a close allocates nothing while nobody takes the requests. A suppressed save (`context_flag`)
+    /// leaves no request.
+    fn request_save(&mut self) {
+        let previous = self.pending_save.take();
+        if self.context_flag {
+            if let Some(previous) = previous {
+                self.save_spare = previous;
+            }
+            return;
+        }
+        let mut snapshot = previous.unwrap_or_else(|| std::mem::take(&mut self.save_spare));
+        snapshot.balance = self.brain.actor_60;
+        snapshot.items.clear();
+        snapshot.items.extend(self.items.known_saved_records());
+        snapshot.unknown.clone_from(&self.items.unknown_saved);
+        self.pending_save = Some(snapshot);
     }
     /// Current progression for the graceful-shutdown save; `None` while `context_flag` suppresses saves.
     pub fn saved_progress(&self) -> Option<SavedProgress> {

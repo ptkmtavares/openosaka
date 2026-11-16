@@ -12,7 +12,7 @@
 //!   session.step(n)            advance n ticks of the game clock
 //!   session.state()            -> WorldState, a typed snapshot of everything a command can change
 //!   session.command(cmd)       -> Result<(), CommandError>; takes effect at the next tick
-//!   session.drain_events()     -> Vec<Event>, everything that happened since the last drain, in order
+//!   session.drain_events()     -> the events since the last drain, in order, as an iterator over the log
 //!   actions(), items()         -> the names a command accepts
 //! ```
 //!
@@ -92,15 +92,28 @@ pub use state::{Event, EventKind, GameClock, Offer, OfferPhase, Options, Reach, 
 /// retires the interrupted action at the next update and starts the forced one at the one after.
 const FORCED_CUT_UPDATES: u8 = 3;
 
+/// Events the log holds before it grows. A debugger drains it after each step or every few, which leaves a handful; a
+/// session nobody drains grows it without bound (one event per action start, shop transition, money change and cue).
+const EVENT_LOG_HINT: usize = 1024;
+
+/// Audio events one update records before the recorder grows: the room `openosaka_sim` gives its own buffer of the same
+/// calls (the shop's two cues, the ending's three music calls, the cues of the sound graph).
+const AUDIO_HINT: usize = 16;
+
 /// The last observed values the derived events compare against.
 struct Watch {
     action: Option<usize>,
     shop_open: bool,
     shop_state: i32,
-    offer: Option<(String, u32)>,
+    offer: Option<(&'static str, u32)>,
     ending: bool,
     money: u32,
     owned: Vec<bool>,
+}
+
+/// The registry's own `'static` spelling of the receiver `key`: events carry it without copying.
+fn receiver_key(key: &str) -> Option<&'static str> {
+    RECEIVERS.iter().map(|&(name, ..)| name).find(|&name| name == key)
 }
 
 /// One running world; see the module docs.
@@ -156,14 +169,14 @@ impl<'s> Session<'s> {
             let assets = input.assets;
             let mut world = input.build()?;
             world.set_prepare_presentation(false);
-            world.recorded_audio = Some(Vec::new());
+            world.recorded_audio = Some(Vec::with_capacity(AUDIO_HINT));
             let watch = Watch::new(&world);
             let mut session = Session {
                 world,
                 assets,
                 watch,
                 seed: config.seed,
-                events: Vec::new(),
+                events: Vec::with_capacity(EVENT_LOG_HINT),
                 speed: 1.0,
                 carry: 0.0,
                 paused: false,
@@ -431,7 +444,7 @@ impl<'s> Session<'s> {
             autonomous: !sim.scripted_only(),
             money: sim.balance(),
             action: sim.controller().current().map(|index| sim.objects().name(index).to_owned()),
-            queue: sim.controller().queue_names().into_iter().map(str::to_owned).collect(),
+            queue: sim.controller().queue_names().map(str::to_owned).collect(),
             clothing: sim.clothing(),
             position: [sim.actor().instance[0], sim.actor().instance[1], sim.actor().instance[2]],
             heading: sim.actor().instance[HEADING],
@@ -466,9 +479,10 @@ impl<'s> Session<'s> {
         }
     }
 
-    /// Takes the events recorded since the last call.
-    pub fn drain_events(&mut self) -> Vec<Event> {
-        std::mem::take(&mut self.events)
+    /// Takes the events recorded since the last call, in order. The log keeps its storage: the events are dropped from it
+    /// as they are read, or when the iterator is dropped unread.
+    pub fn drain_events(&mut self) -> std::vec::Drain<'_, Event> {
+        self.events.drain(..)
     }
 
     /// Records the audio events of the update and the transitions since the previous one.
@@ -489,8 +503,8 @@ impl<'s> Session<'s> {
         }
         let shop = sim.shop();
         if shop.open && !watch.shop_open {
-            let candidate = shop.candidate.map(|candidate| (candidate.key.to_owned(), candidate.price));
-            if let Some((item, price)) = candidate.clone() {
+            let candidate = shop.candidate.and_then(|candidate| Some((receiver_key(candidate.key)?, candidate.price)));
+            if let Some((item, price)) = candidate {
                 push(EventKind::ShopOpened { item, price });
             }
             watch.offer = candidate;
@@ -498,7 +512,7 @@ impl<'s> Session<'s> {
         if shop.open
             && shop.state == 1
             && (!watch.shop_open || watch.shop_state == 0)
-            && let Some((item, price)) = watch.offer.clone()
+            && let Some((item, price)) = watch.offer
         {
             push(EventKind::Purchased { item, price });
         }
@@ -512,10 +526,9 @@ impl<'s> Session<'s> {
             push(EventKind::MoneyChanged { from: watch.money, to: money });
             watch.money = money;
         }
-        for (owned, candidate) in watch.owned.iter_mut().zip(&sim.items().candidates) {
+        for ((owned, candidate), &(key, ..)) in watch.owned.iter_mut().zip(&sim.items().candidates).zip(&RECEIVERS) {
             if *owned != candidate.v18 {
                 *owned = candidate.v18;
-                let key = candidate.key.to_owned();
                 push(if *owned { EventKind::ItemGained(key) } else { EventKind::ItemLost(key) });
             }
         }
@@ -534,7 +547,10 @@ impl Watch {
             action: world.sim.controller().current(),
             shop_open: shop.open,
             shop_state: if shop.open { shop.state } else { 0 },
-            offer: shop.candidate.filter(|_| shop.open).map(|candidate| (candidate.key.to_owned(), candidate.price)),
+            offer: shop
+                .candidate
+                .filter(|_| shop.open)
+                .and_then(|candidate| Some((receiver_key(candidate.key)?, candidate.price))),
             ending: world.sim.ending().is_some(),
             money: world.sim.balance(),
             owned: world.sim.items().candidates.iter().map(|candidate| candidate.v18).collect(),

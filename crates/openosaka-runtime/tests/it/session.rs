@@ -60,7 +60,7 @@ fn observe(content: &ContentStore, config: &SessionConfig, passes: u32) -> Vec<(
         let mut observed = Vec::new();
         for _ in 0..passes / 200 {
             session.step(200)?;
-            observed.push((session.state(), session.drain_events()));
+            observed.push((session.state(), session.drain_events().collect()));
         }
         Ok(observed)
     })
@@ -76,7 +76,7 @@ fn the_same_seed_gives_the_same_states_and_events() {
             let mut observed: Vec<(WorldState, Vec<Event>)> = Vec::new();
             for _ in 0..8 {
                 session.step(250)?;
-                observed.push((session.state(), session.drain_events()));
+                observed.push((session.state(), session.drain_events().collect()));
             }
             Ok(observed)
         })
@@ -132,7 +132,7 @@ fn buying_an_offer_spends_the_money_and_owns_the_item() {
         let bought = session.state();
         assert!(bought.items.contains(&offer.item.as_str()), "{offer:?} is owned after the click");
         assert_eq!(bought.money, offered.money - offer.price);
-        assert!(session.drain_events().iter().any(|event| matches!(&event.kind,
+        assert!(session.drain_events().any(|event| matches!(&event.kind,
             EventKind::Purchased { item, price } if *item == offer.item && *price == offer.price)));
         assert_eq!(session.command(Command::BuyOffer), Err(CommandError::OfferNotWaiting(OfferPhase::Paying)));
         Ok(())
@@ -159,7 +159,7 @@ fn the_ending_is_reachable_by_buying_it_and_hands_back() {
             started.ending
         );
         step_until(session, 200_000, |state| state.ending.is_none())?;
-        let kinds: Vec<EventKind> = session.drain_events().into_iter().map(|event| event.kind).collect();
+        let kinds: Vec<EventKind> = session.drain_events().map(|event| event.kind).collect();
         let position = |wanted: &EventKind| kinds.iter().position(|kind| kind == wanted);
         assert!(position(&EventKind::EndingStarted) < position(&EventKind::EndingFinished), "{kinds:?}");
         assert!(position(&EventKind::EndingFinished).is_some());
@@ -198,7 +198,7 @@ fn an_ending_offer_nobody_buys_never_owns_or_starts_the_ending() {
         session.step(3_000)?;
         let waited = session.state();
         assert!(!waited.items.contains(&"ending") && waited.ending.is_none(), "{waited:?}");
-        let kinds: Vec<EventKind> = session.drain_events().into_iter().map(|event| event.kind).collect();
+        let kinds: Vec<EventKind> = session.drain_events().map(|event| event.kind).collect();
         assert!(
             !kinds.iter().any(|kind| matches!(kind, EventKind::Purchased { .. } | EventKind::EndingStarted)),
             "{kinds:?}"

@@ -245,7 +245,7 @@ impl<'a> Shop<'a> {
             dial_positions: [0.0; 8],
             updates: 0,
             spin: 0.0,
-            audio: Vec::new(),
+            audio: Vec::with_capacity(crate::audio_event::AUDIO_EVENTS_HINT),
         }
     }
 

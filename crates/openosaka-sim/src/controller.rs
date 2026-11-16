@@ -267,8 +267,8 @@ impl Controller {
         self.queue.len()
     }
     /// Names of queued commands, in order.
-    pub fn queue_names(&self) -> Vec<&str> {
-        self.queue.iter().map(|node| node.name).collect()
+    pub fn queue_names(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.queue.iter().map(|node| node.name)
     }
     /// Index of the running action.
     pub fn current(&self) -> Option<usize> {

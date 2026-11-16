@@ -314,10 +314,10 @@ fn handle(
                 return Err(Failure::Refused(format!("passes {passes} is above the limit of {MAX_PASSES} per call")));
             }
             session.step(passes)?;
-            let events = session.drain_events();
+            let events: Vec<Value> = session.drain_events().map(|event| view::event(&event)).collect();
             ok(json!({
                 "state": view::state(&session.state()),
-                "events": events.iter().map(view::event).collect::<Vec<_>>(),
+                "events": events,
             }))
         }
         Request::State => {
@@ -325,7 +325,7 @@ fn handle(
             state["physics"] = view::physics(&session.physics());
             ok(state)
         }
-        Request::Drain => ok(Value::Array(session.drain_events().iter().map(view::event).collect())),
+        Request::Drain => ok(Value::Array(session.drain_events().map(|event| view::event(&event)).collect())),
         Request::Commands(build) => {
             let commands = build(&session.state());
             let total = commands.len();

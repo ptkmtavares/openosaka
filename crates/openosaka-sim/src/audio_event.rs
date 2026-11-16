@@ -13,3 +13,7 @@ pub enum AudioEvent {
     /// Ending EndRoll.exit: StopAll then release (`00458120`).
     UnloadMusic,
 }
+
+/// Events a buffer of them holds before it grows. An update raises a few at most (the shop's jingle and register, the
+/// ending's music, the cues of the sound graph), and the frontend empties the buffer after each one.
+pub(crate) const AUDIO_EVENTS_HINT: usize = 16;

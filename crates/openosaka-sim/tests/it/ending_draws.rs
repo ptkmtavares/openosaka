@@ -265,7 +265,7 @@ fn credit_draws_match_the_live_receipt_at_the_sampled_cursors() {
     for update in [1866u64, 1870, 2062, 5714, 9566] {
         let first_callback_update = update - 3;
         while simulated_update < first_callback_update {
-            endroll.update(INTERVAL_MS, &mut rng);
+            endroll.update(INTERVAL_MS, &mut rng, &mut Vec::new());
             simulated_update += 1;
         }
         let captured = frame(update);
@@ -286,7 +286,7 @@ fn credit_draws_match_the_live_receipt_at_the_sampled_cursors() {
         scene.advance_pass(16.666666, PROJECTION).unwrap();
         let mut prepared = scene.prepare().unwrap();
         while simulated_update < update {
-            endroll.update(INTERVAL_MS, &mut rng);
+            endroll.update(INTERVAL_MS, &mut rng, &mut Vec::new());
             simulated_update += 1;
         }
         scene
@@ -425,7 +425,7 @@ fn endroll_start_draw_presence_matches_the_live_receipt() {
     let mut prepared = None;
 
     for update in 1..=1870u64 {
-        ending.update(INTERVAL_MS, &mut rng);
+        ending.update(INTERVAL_MS, &mut rng, &mut Vec::new());
         let gates = ending.gates();
         rendered
             .set_ending(Some(EndingOverlay {
@@ -609,7 +609,7 @@ fn retained_credits_follow_a_new_canvas_like_a_fresh_one() {
     let mut simulated = 0;
     for first_callback in [1863u64, 1867] {
         while simulated < first_callback {
-            endroll.update(INTERVAL_MS, &mut rng);
+            endroll.update(INTERVAL_MS, &mut rng, &mut Vec::new());
             simulated += 1;
         }
         scene.set_ending(Some(overlay(&endroll, (640, 480)))).unwrap();

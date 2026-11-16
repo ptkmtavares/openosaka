@@ -84,10 +84,9 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
             chiyo_mimi: None,
             action_origins: &origins,
         };
-        let before = controller.queue_names().len();
+        let before = controller.queue_len();
         brain.prepare(&world, &mut controller, &objects, &mut rng).unwrap();
-        let queued = controller.queue_names();
-        inserted.extend(queued[before..].iter().map(|name| (update, name.to_string())));
+        inserted.extend(controller.queue_names().skip(before).map(|name| (update, name.to_string())));
         controller.update(dt, &mut objects, &mut actor, &mut predicate).unwrap();
         let Some(index) = controller.current() else { continue };
         assert!(

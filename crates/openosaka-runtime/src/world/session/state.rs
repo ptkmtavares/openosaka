@@ -169,23 +169,23 @@ pub enum EventKind {
     /// The TV shop opened an offer.
     ShopOpened {
         /// Receiver key of the offered item.
-        item: String,
+        item: &'static str,
         /// The offer's price.
         price: u32,
     },
     /// The open offer was bought (a click inside it).
     Purchased {
         /// Receiver key of the bought item.
-        item: String,
+        item: &'static str,
         /// The price paid.
         price: u32,
     },
     /// The TV shop closed.
     ShopClosed,
     /// The receiver became owned (a purchase, a callback or [`super::Command::GrantItem`]).
-    ItemGained(String),
+    ItemGained(&'static str),
     /// The receiver stopped being owned.
-    ItemLost(String),
+    ItemLost(&'static str),
     /// The balance changed.
     MoneyChanged {
         /// Balance before the update.

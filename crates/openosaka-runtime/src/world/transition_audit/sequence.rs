@@ -190,7 +190,7 @@ pub(in crate::world) fn drive_script(
             script.key,
             controller.state(),
             clip_name(controller.current()),
-            controller.queue_names()
+            controller.queue_names().collect::<Vec<_>>()
         ),
     })
 }

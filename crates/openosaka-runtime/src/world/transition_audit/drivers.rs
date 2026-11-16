@@ -159,7 +159,7 @@ pub(in crate::world) fn drive(
         since_start += 1;
         advance(world)?;
         let c = world.sim.controller();
-        let now = (c.state(), c.blending(), clip_name(c.current()), c.queue_names().join(","));
+        let now = (c.state(), c.blending(), clip_name(c.current()), c.queue_names().collect::<Vec<_>>().join(","));
         if history.last() != Some(&now) {
             history.push(now);
         }
@@ -199,7 +199,7 @@ pub(in crate::world) fn drive(
             clip_name(c.current()),
             c.pending(),
             c.blending(),
-            c.queue_names(),
+            c.queue_names().collect::<Vec<_>>(),
             ENTRIES[visits[pushed - 1].entry].action
         ),
     })

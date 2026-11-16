@@ -32,7 +32,7 @@ fn step_until(
 }
 
 fn kinds(session: &mut Session<'_>) -> Vec<EventKind> {
-    session.drain_events().into_iter().map(|event| event.kind).collect()
+    session.drain_events().map(|event| event.kind).collect()
 }
 
 #[test]
@@ -167,11 +167,11 @@ fn granting_and_revoking_an_item_is_visible_and_evented() {
         session.command(Command::GrantItem("greenCap".into())).expect("grant");
         session.step(1)?;
         assert!(session.state().items.contains(&"greenCap"));
-        assert!(kinds(session).contains(&EventKind::ItemGained("greenCap".into())));
+        assert!(kinds(session).contains(&EventKind::ItemGained("greenCap")));
         session.command(Command::RevokeItem("greenCap".into())).expect("revoke");
         session.step(1)?;
         assert!(!session.state().items.contains(&"greenCap"));
-        assert!(kinds(session).contains(&EventKind::ItemLost("greenCap".into())));
+        assert!(kinds(session).contains(&EventKind::ItemLost("greenCap")));
         Ok(())
     });
 }
@@ -185,7 +185,7 @@ fn a_forced_offer_opens_buys_and_expires_through_the_shop() {
         session.step(2)?;
         let offered = session.state().offer.expect("the forced offer is open");
         assert_eq!((offered.item.as_str(), offered.phase, offered.ending), ("greenCap", OfferPhase::Waiting, false));
-        assert!(kinds(session).contains(&EventKind::ShopOpened { item: "greenCap".into(), price: offered.price }));
+        assert!(kinds(session).contains(&EventKind::ShopOpened { item: "greenCap", price: offered.price }));
 
         session.command(Command::ExpireOffer).expect("expire");
         step_until(session, 600, |state| state.offer.is_none())?;
@@ -246,7 +246,7 @@ fn the_same_debug_commands_give_the_same_states() {
                 .expect("clip");
             session.command(Command::SetMoney(7)).expect("money");
             session.step(200)?;
-            Ok((session.state(), session.drain_events()))
+            Ok((session.state(), session.drain_events().collect::<Vec<_>>()))
         })
     };
     assert_eq!(run(), run());
