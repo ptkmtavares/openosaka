@@ -8,7 +8,7 @@
 mod common;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows, test))]
 mod pause;
 #[cfg(any(target_os = "linux", test))]
 mod sysfs;

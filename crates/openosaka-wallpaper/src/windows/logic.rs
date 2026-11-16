@@ -1,8 +1,10 @@
 //! Platform-neutral decisions of the Windows wallpaper frontend: desktop layout choice, monitor
-//! selection, rectangle math, pause policy and retry schedule. No Win32 calls, so the unit tests
-//! also run on Linux. Whether the real shell behaves as these functions assume is UNKNOWN until
-//! a native Windows run.
+//! selection, rectangle math, what the shell and power notices mean for the shared pause policy, and the retry
+//! schedule. No Win32 calls, so the unit tests also run on Linux. Whether the real shell behaves as these functions
+//! assume is UNKNOWN until a native Windows run.
 use std::time::Duration;
+
+use crate::pause::Conditions;
 
 /// A native window handle value.
 pub(super) type Hwnd = isize;
@@ -129,6 +131,8 @@ pub(super) enum Notice {
     DisplayChange,
     SessionLock(bool),
     DisplayOff(bool),
+    /// `GUID_ACDC_POWER_SOURCE`: the computer runs on battery (DC).
+    OnBattery(bool),
     BatterySaver(bool),
     EnergySaver(bool),
 }
@@ -145,41 +149,34 @@ pub(super) fn session_lock(wparam: usize) -> Option<bool> {
     }
 }
 
-/// Why presentation is paused. The simulation never pauses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PauseReason {
-    SessionLocked,
-    DisplayOff,
-    /// `SHQueryUserNotificationState`: 1 not present, 2 busy (full-screen app), 3 D3D full screen, 4 presentation mode.
-    Shell(i32),
-    BatterySaver,
-    EnergySaver,
-}
+/// `SHQueryUserNotificationState` 1, `QUNS_NOT_PRESENT`: a screen saver is displayed, the session is locked or a
+/// fast-user-switching session is not active.
+const SHELL_NOT_PRESENT: i32 = 1;
 
+/// What the shell and the power notices report. `conditions` maps them onto what the pause policy (`crate::pause`)
+/// decides over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct PauseInputs {
+    /// `SHQueryUserNotificationState`: 1 not present, 2 busy (full-screen app), 3 D3D full screen, 4 presentation mode.
     pub shell: Option<i32>,
     pub locked: bool,
     pub display_off: bool,
+    pub idle: bool,
+    pub on_battery: bool,
     pub battery_saver: bool,
     pub energy_saver: bool,
 }
 
 impl PauseInputs {
-    pub(super) fn reason(&self) -> Option<PauseReason> {
-        if self.locked {
-            return Some(PauseReason::SessionLocked);
+    pub(super) fn conditions(&self) -> Conditions {
+        Conditions {
+            locked: self.locked || self.shell == Some(SHELL_NOT_PRESENT),
+            display_off: self.display_off,
+            idle: self.idle,
+            fullscreen: matches!(self.shell, Some(2..=4)),
+            on_battery: self.on_battery,
+            power_saver: self.battery_saver || self.energy_saver,
         }
-        if self.display_off {
-            return Some(PauseReason::DisplayOff);
-        }
-        if let Some(state @ 1..=4) = self.shell {
-            return Some(PauseReason::Shell(state));
-        }
-        if self.battery_saver {
-            return Some(PauseReason::BatterySaver);
-        }
-        self.energy_saver.then_some(PauseReason::EnergySaver)
     }
 
     /// Applies a notice; returns whether it was a pause input.
@@ -187,12 +184,19 @@ impl PauseInputs {
         match notice {
             Notice::SessionLock(on) => self.locked = on,
             Notice::DisplayOff(on) => self.display_off = on,
+            Notice::OnBattery(on) => self.on_battery = on,
             Notice::BatterySaver(on) => self.battery_saver = on,
             Notice::EnergySaver(on) => self.energy_saver = on,
             Notice::ExplorerRestarted | Notice::DisplayChange => return false,
         }
         true
     }
+}
+
+/// How long ago the last input was, from two 32-bit millisecond tick counts (`GetTickCount` and the `dwTime` of
+/// `GetLastInputInfo`). They wrap after about 49.7 days; the wrapping difference stays right across it.
+pub(super) fn idle_for(now_ms: u32, last_input_ms: u32) -> Duration {
+    Duration::from_millis(u64::from(now_ms.wrapping_sub(last_input_ms)))
 }
 
 /// Delay before attach attempt `attempt` (0-based) after a failure; `None` = give up.
@@ -206,6 +210,7 @@ pub(super) fn retry_delay(attempt: u32) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pause::{PauseReason, Policy};
 
     fn monitor(name: &str, x: i32, y: i32, w: u32, h: u32) -> Monitor {
         Monitor { name: name.to_owned(), rect: Rect::at(x, y, w, h) }
@@ -251,29 +256,59 @@ mod tests {
     }
 
     #[test]
-    fn pause_reasons_follow_shell_state_session_and_power() {
+    fn shell_states_and_notices_map_onto_the_pause_conditions() {
+        let all = Policy { fullscreen: true, on_battery: true, power_saver: true };
+        let none = Policy { fullscreen: false, on_battery: false, power_saver: false };
         let mut inputs = PauseInputs::default();
-        assert_eq!(inputs.reason(), None);
+        assert_eq!(all.reason(&inputs.conditions()), None);
         for state in [5, 6, 7] {
             inputs.shell = Some(state);
-            assert_eq!(inputs.reason(), None, "state {state}");
+            assert_eq!(all.reason(&inputs.conditions()), None, "state {state}");
         }
-        for state in 1..=4 {
+        // State 1 is a screen saver or a lock: always a pause. States 2 to 4 are a full-screen application.
+        inputs.shell = Some(1);
+        assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::SessionLocked));
+        assert_eq!(none.reason(&inputs.conditions()), Some(PauseReason::SessionLocked));
+        for state in 2..=4 {
             inputs.shell = Some(state);
-            assert_eq!(inputs.reason(), Some(PauseReason::Shell(state)));
+            assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::Fullscreen), "state {state}");
+            assert_eq!(none.reason(&inputs.conditions()), None, "state {state}");
         }
         inputs.shell = None;
-        assert!(inputs.apply(Notice::EnergySaver(true)));
-        assert_eq!(inputs.reason(), Some(PauseReason::EnergySaver));
-        assert!(inputs.apply(Notice::SessionLock(true)));
-        assert_eq!(inputs.reason(), Some(PauseReason::SessionLocked));
-        inputs.apply(Notice::SessionLock(false));
+        for (on, off, reason) in [
+            (Notice::OnBattery(true), Notice::OnBattery(false), PauseReason::OnBattery),
+            (Notice::BatterySaver(true), Notice::BatterySaver(false), PauseReason::PowerSaver),
+            (Notice::EnergySaver(true), Notice::EnergySaver(false), PauseReason::PowerSaver),
+        ] {
+            assert!(inputs.apply(on));
+            assert_eq!(all.reason(&inputs.conditions()), Some(reason), "{on:?}");
+            assert_eq!(none.reason(&inputs.conditions()), None, "{on:?}");
+            assert!(inputs.apply(off));
+            assert_eq!(all.reason(&inputs.conditions()), None, "{off:?}");
+        }
+        // Battery saver and energy saver are two inputs of one condition: it holds while either does.
+        inputs.apply(Notice::BatterySaver(true));
+        inputs.apply(Notice::EnergySaver(true));
+        inputs.apply(Notice::BatterySaver(false));
+        assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::PowerSaver));
         inputs.apply(Notice::EnergySaver(false));
-        assert_eq!(inputs.reason(), None);
+        assert_eq!(all.reason(&inputs.conditions()), None);
+        assert!(inputs.apply(Notice::SessionLock(true)));
+        assert_eq!(none.reason(&inputs.conditions()), Some(PauseReason::SessionLocked));
+        assert!(inputs.apply(Notice::DisplayOff(true)) && inputs.apply(Notice::SessionLock(false)));
+        assert_eq!(none.reason(&inputs.conditions()), Some(PauseReason::DisplayOff));
         assert!(!inputs.apply(Notice::ExplorerRestarted));
         assert_eq!(session_lock(7), Some(true));
         assert_eq!(session_lock(8), Some(false));
         assert_eq!(session_lock(1), None);
+    }
+
+    #[test]
+    fn idleness_is_the_wrapping_difference_of_two_tick_counts() {
+        assert_eq!(idle_for(10_000, 4_000), Duration::from_secs(6));
+        assert_eq!(idle_for(4_000, 4_000), Duration::ZERO);
+        // The tick count wrapped between the last input and now: 1 s before the wrap, 2 s after it.
+        assert_eq!(idle_for(2_000, u32::MAX - 999), Duration::from_millis(3_000));
     }
 
     #[test]

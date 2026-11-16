@@ -15,9 +15,10 @@ use std::{
         OnceLock,
         atomic::{AtomicU32, Ordering},
     },
+    time::Duration,
 };
 
-use super::logic::{Hwnd, Layout, Notice, Probe, Rect};
+use super::logic::{Hwnd, Layout, Notice, Probe, Rect, idle_for};
 
 #[repr(C)]
 #[derive(Default)]
@@ -43,6 +44,13 @@ struct PowerBroadcastSetting {
     power_setting: GUID,
     data_length: u32,
     data: [u8; 1],
+}
+
+/// `LASTINPUTINFO`: `time` is the `GetTickCount` value of the last input of this session.
+#[repr(C)]
+struct LASTINPUTINFO {
+    size: u32,
+    time: u32,
 }
 
 #[repr(C)]
@@ -110,11 +118,13 @@ unsafe extern "system" {
     fn RegisterWindowMessageW(name: *const u16) -> u32;
     fn RegisterPowerSettingNotification(recipient: isize, guid: *const GUID, flags: u32) -> isize;
     fn UnregisterPowerSettingNotification(handle: isize) -> i32;
+    fn GetLastInputInfo(info: *mut LASTINPUTINFO) -> i32;
 }
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> isize;
+    fn GetTickCount() -> u32;
 }
 
 #[link(name = "shell32")]
@@ -166,6 +176,15 @@ const GUID_POWER_SAVING_STATUS: GUID =
 /// Value as printed by Microsoft's (prerelease-marked) power setting GUID page; UNKNOWN on real Windows.
 const GUID_ENERGY_SAVER_STATUS: GUID =
     GUID { data1: 0x550E_8400, data2: 0xE29B, data3: 0x41D4, data4: [0xA7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00] };
+/// `GUID_ACDC_POWER_SOURCE`: 0 mains (AC), 1 battery (DC), 2 a short-term supply (a UPS).
+const GUID_ACDC_POWER_SOURCE: GUID =
+    GUID { data1: 0x5D3E_9A59, data2: 0xE9D5, data3: 0x4B00, data4: [0xA6, 0xBD, 0xFF, 0x34, 0xFF, 0x51, 0x65, 0x48] };
+/// The `GUID_ACDC_POWER_SOURCE` value for a computer running on battery.
+const POWER_SOURCE_DC: u32 = 1;
+
+/// The power settings the helper window is told about: the display, the battery and energy savers, the power source.
+const POWER_SETTINGS: [GUID; 4] =
+    [GUID_SESSION_DISPLAY_STATUS, GUID_POWER_SAVING_STATUS, GUID_ENERGY_SAVER_STATUS, GUID_ACDC_POWER_SOURCE];
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -305,6 +324,15 @@ pub(super) fn shell_notification_state() -> Option<i32> {
     (unsafe { SHQueryUserNotificationState(&mut state) } >= 0).then_some(state)
 }
 
+/// How long ago the last input of this session was, or `None` if the call fails.
+pub(super) fn last_input_age() -> Option<Duration> {
+    let mut info = LASTINPUTINFO { size: size_of::<LASTINPUTINFO>() as u32, time: 0 };
+    // SAFETY: `info` is a valid, initialised `LASTINPUTINFO` whose `size` field is set, as the call requires.
+    let ok = unsafe { GetLastInputInfo(&mut info) } != 0;
+    // SAFETY: `GetTickCount` has no preconditions.
+    ok.then(|| idle_for(unsafe { GetTickCount() }, info.time))
+}
+
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static SINK: OnceLock<Box<dyn Fn(Notice) + Send + Sync>> = OnceLock::new();
 
@@ -329,6 +357,8 @@ unsafe fn power_notice(lparam: isize) -> Option<Notice> {
         Some(Notice::BatterySaver(value != 0))
     } else if guid == GUID_ENERGY_SAVER_STATUS {
         Some(Notice::EnergySaver(value != 0))
+    } else if guid == GUID_ACDC_POWER_SOURCE {
+        Some(Notice::OnBattery(value == POWER_SOURCE_DC))
     } else {
         None
     }
@@ -391,16 +421,17 @@ impl Helper {
                 return Err("CreateWindowExW failed for the notification helper".to_owned());
             }
             let session = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) != 0;
-            let power = [&GUID_SESSION_DISPLAY_STATUS, &GUID_POWER_SAVING_STATUS, &GUID_ENERGY_SAVER_STATUS]
-                .into_iter()
+            let power = POWER_SETTINGS
+                .iter()
                 .map(|guid| RegisterPowerSettingNotification(hwnd, guid, DEVICE_NOTIFY_WINDOW_HANDLE))
                 .collect::<Vec<_>>();
             (hwnd, power, session)
         };
         eprintln!(
-            "helper window ready (session notifications {}; power notifications registered {}/3)",
+            "helper window ready (session notifications {}; power notifications registered {}/{})",
             if session { "on" } else { "FAILED" },
-            power.iter().filter(|handle| **handle != 0).count()
+            power.iter().filter(|handle| **handle != 0).count(),
+            POWER_SETTINGS.len()
         );
         Ok(Self { hwnd, power: power.into_iter().filter(|handle| *handle != 0).collect(), session })
     }

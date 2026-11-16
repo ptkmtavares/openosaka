@@ -34,6 +34,7 @@ use super::{
     },
 };
 use crate::common::{Pacer, Run, Stats};
+use crate::pause::{PauseReason, Policy};
 
 /// Placement corrections per output before the window is left where the shell put it.
 const MAX_PLACEMENT_CORRECTIONS: u8 = 4;
@@ -101,6 +102,10 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
             redraw_due: None,
             dirty: false,
             pause: PauseInputs::default(),
+            policy: Policy::from_settings(&run.settings),
+            idle_after: (run.settings.wallpaper_idle_pause > 0)
+                .then(|| Duration::from_secs(u64::from(run.settings.wallpaper_idle_pause))),
+            warm: false,
             paused_logged: None,
             poll_due: Instant::now(),
             layout: None,
@@ -150,7 +155,13 @@ struct App<'a, 's> {
     /// A redraw of `frame` is needed even without a new frame (resize, resume).
     dirty: bool,
     pause: PauseInputs,
-    paused_logged: Option<super::logic::PauseReason>,
+    /// Which conditions the settings let pause the wallpaper.
+    policy: Policy,
+    /// `wallpaper.idle_pause_s` as a duration; `None` never reports idleness.
+    idle_after: Option<Duration>,
+    /// A frame was presented since the windows were attached: a pause may begin, and it leaves that frame on screen.
+    warm: bool,
+    paused_logged: Option<PauseReason>,
     poll_due: Instant,
     layout: Option<Layout>,
     layout_logged: Option<Layout>,
@@ -184,6 +195,7 @@ impl App<'_, '_> {
             .into_iter()
             .map(|monitor| Output { monitor, presenter: None, context: 0, window: None, hwnd: 0, replaced: 0 })
             .collect();
+        self.warm = false;
         self.dirty = true;
     }
 
@@ -250,11 +262,20 @@ impl App<'_, '_> {
     }
 
     fn drop_windows(&mut self) {
+        self.release_gpu();
         for output in &mut self.outputs {
-            output.presenter = None;
             output.window = None;
         }
-        // A new shell session gets a fresh device, as each output's renderer did before contexts were shared.
+        self.warm = false;
+    }
+
+    /// Drops every presenter and the GPU context, keeping the windows. The window keeps the last presented frame
+    /// (UNKNOWN on a native Windows run); the first present after the pause builds a context and presenters again.
+    /// A new shell session gets a fresh device, as each output's renderer did before contexts were shared.
+    fn release_gpu(&mut self) {
+        for output in &mut self.outputs {
+            output.presenter = None;
+        }
         self.pool.clear();
     }
 
@@ -282,27 +303,41 @@ impl App<'_, '_> {
     fn poll_state(&mut self, now: Instant) {
         self.poll_due = now + POLL_INTERVAL;
         self.pause.shell = ffi::shell_notification_state();
+        self.pause.idle = self.idle_after.is_some_and(|after| ffi::last_input_age().is_some_and(|age| age >= after));
         self.rescan |= self.started && self.outputs.is_empty();
-        let reason = self.pause.reason();
-        if reason != self.paused_logged {
-            match reason {
-                Some(reason) => {
-                    eprintln!("presentation paused: {reason:?} (simulation keeps running)");
-                    self.shared.set_present_due_us(u64::MAX);
-                }
-                None => {
-                    eprintln!("presentation resumed");
-                    self.shared.set_present_due_us(0);
-                    self.dirty = true;
-                }
-            }
-            self.paused_logged = reason;
+    }
+
+    /// Why presentation is paused. Nothing pauses before the first frame is on screen.
+    fn paused(&self) -> Option<PauseReason> {
+        self.policy.reason(&self.pause.conditions()).filter(|_| self.warm)
+    }
+
+    /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it.
+    fn apply_pause(&mut self) {
+        let reason = self.paused();
+        if reason == self.paused_logged {
+            return;
         }
+        match reason {
+            Some(reason) => {
+                if reason.releases_gpu() {
+                    self.release_gpu();
+                }
+                eprintln!("presentation paused: {reason} (simulation keeps running)");
+                self.shared.set_present_due_us(u64::MAX);
+            }
+            None => {
+                eprintln!("presentation resumed");
+                self.shared.set_present_due_us(0);
+                self.dirty = true;
+            }
+        }
+        self.paused_logged = reason;
     }
 
     /// Requests a present of the newest frame, at most one per grid step of the `wallpaper.fps` cap.
     fn request_present(&mut self, event_loop: &ActiveEventLoop) {
-        if self.pause.reason().is_some() || self.redraw_due.is_some() {
+        if self.paused().is_some() || self.redraw_due.is_some() {
             return;
         }
         match self.pacer.wait_until(Instant::now()) {
@@ -380,6 +415,7 @@ impl App<'_, '_> {
         }
         self.dirty = false;
         if presented {
+            self.warm = true;
             self.pacer.presented(Instant::now());
             self.shared.presented.fetch_add(1, Ordering::Relaxed);
             self.stats.present();
@@ -435,14 +471,15 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         if now >= self.poll_due {
             self.poll_state(now);
         }
+        self.apply_pause();
         if self.redraw_due.is_some_and(|at| at <= now) {
             self.redraw_due = None;
-            if self.pause.reason().is_none() {
+            if self.paused().is_none() {
                 self.present(event_loop);
             }
         } else if self.dirty
             && self.redraw_due.is_none()
-            && self.pause.reason().is_none()
+            && self.paused().is_none()
             && self.outputs.iter().any(|o| o.window.is_some())
         {
             self.request_present(event_loop);
@@ -452,7 +489,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         }
         // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there.
         if let Some(due) = self.pacer.due().filter(|due| *due > now)
-            && self.pause.reason().is_none()
+            && self.paused().is_none()
         {
             self.shared.set_present_due_us(due.saturating_duration_since(self.start).as_micros() as u64);
         }
@@ -512,6 +549,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 // The parent (Explorer) went away and took the child with it; recreate on retry/TaskbarCreated.
                 output.presenter = None;
                 output.window = None;
+                self.warm = false;
                 self.attach_retry.get_or_insert((Instant::now() + Duration::from_millis(500), 0));
             }
             _ => {}
