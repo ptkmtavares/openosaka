@@ -7,6 +7,7 @@
 //! (`modern_passes`) steps the simulation at its own rate and publishes into the 1-slot mailbox;
 //! this thread only presents. It presents on `wl_surface.frame` callbacks, at most `wallpaper_fps`
 //! times per second, and otherwise blocks in `poll(2)` on the Wayland socket plus a wake socket.
+mod cover;
 mod handlers;
 mod idle;
 mod surface;
@@ -223,6 +224,8 @@ fn event_loop(
     let mut frame: Option<Frame<'_>> = None;
     loop {
         queue.dispatch_pending(wall)?;
+        // The answers just dispatched say whether a window covers an output; a change pauses or resumes at once.
+        wall.update_cover(Instant::now());
         if polls_power && Instant::now() >= power_due {
             wall.poll_power();
             power_due = Instant::now() + POWER_POLL;
@@ -245,8 +248,9 @@ fn event_loop(
             Some(frame) => wall.service(&qh, assets, frame)?,
             None => None,
         };
-        // The first frame of every output makes a pause possible (`Wall::warm`).
-        wall.update_pause();
+        // The first frame of every output makes a pause possible (`Wall::warm`); a request that has gone unanswered long
+        // enough says its output is covered.
+        let cover_due = wall.update_cover(Instant::now());
         wall.hand_over(shared);
         shared.presented.store(wall.stats.presents(), Ordering::Relaxed);
         awaiting.store(wall.awaiting_frame, Ordering::Relaxed);
@@ -265,6 +269,9 @@ fn event_loop(
         let Some(guard) = queue.prepare_read() else { continue };
         let now = Instant::now();
         let mut timeout = deadline.map_or(STATS_EVERY, |at| at.saturating_duration_since(now).min(STATS_EVERY));
+        if let Some(at) = cover_due {
+            timeout = timeout.min(at.saturating_duration_since(now));
+        }
         if polls_power {
             timeout = timeout.min(power_due.saturating_duration_since(now));
         }

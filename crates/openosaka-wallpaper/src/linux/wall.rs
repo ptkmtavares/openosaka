@@ -1,5 +1,6 @@
 //! Per-output state and the present scheduler.
 
+use super::cover::Cover;
 use super::*;
 use crate::pause::{Conditions, PauseReason, Policy};
 use crate::sysfs::Sysfs;
@@ -49,8 +50,9 @@ pub(super) struct Out {
     pub(super) configured: bool,
     /// A frame callback arrived (or nothing was drawn yet): the next present may happen.
     pub(super) ready: bool,
-    /// A `wl_surface.frame` callback is outstanding; never request a second one before it fires.
-    pub(super) frame_pending: bool,
+    /// The wait for this output's frame callback and what its length says about whether the surface is shown. Never
+    /// request a second callback before the outstanding one fires.
+    pub(super) cover: Cover,
     pub(super) retry_at: Option<Instant>,
     /// Physical size the presenter and the surface scale currently use.
     pub(super) applied: (u32, u32),
@@ -176,6 +178,28 @@ impl Wall {
             shared.set_present_due_us(us);
         }
     }
+
+    /// Judges from the frame callbacks whether a window covers each output, and applies it: when every output that has
+    /// shown a frame is covered the `fullscreen` condition holds (`wallpaper.pause_on_fullscreen` lets it pause the
+    /// wallpaper). Returns when to look again.
+    pub(super) fn update_cover(&mut self, now: Instant) -> Option<Instant> {
+        let next = self.outs.iter_mut().filter_map(|out| out.cover.tick(now)).min();
+        let mut shown = self.outs.iter().filter(|out| out.configured && out.drawn_once).peekable();
+        self.conditions.fullscreen = shown.peek().is_some() && shown.all(|out| out.cover.covered());
+        self.update_pause();
+        next
+    }
+
+    /// While the outputs are covered: asks each for a frame callback with an empty commit, which draws nothing and
+    /// takes no swapchain image, and presents nothing until the compositor answers one promptly (`Cover::answered`).
+    fn probe(&mut self, qh: &QueueHandle<Self>, now: Instant) {
+        for out in self.outs.iter_mut().filter(|out| out.configured && !out.cover.pending()) {
+            let surface = out.layer.wl_surface();
+            surface.frame(qh, surface.clone());
+            out.layer.commit();
+            out.cover.requested(now);
+        }
+    }
 }
 
 impl Wall {
@@ -236,7 +260,7 @@ impl Wall {
             int_scale,
             configured: false,
             ready: true,
-            frame_pending: false,
+            cover: Cover::new(),
             retry_at: None,
             applied: (0, 0),
             pacer: Pacer::new(self.interval),
@@ -259,8 +283,13 @@ impl Wall {
         let now = Instant::now();
         let mut deadline: Option<Instant> = None;
         self.awaiting_frame = false;
-        if self.paused.is_some() {
-            return Ok(None);
+        match self.paused {
+            Some(PauseReason::Fullscreen) => {
+                self.probe(qh, now);
+                return Ok(None);
+            }
+            Some(_) => return Ok(None),
+            None => {}
         }
         let key = (frame.scene.producer_id, frame.scene.revision);
         for out in &mut self.outs {
@@ -336,9 +365,9 @@ impl Wall {
             let Some(presenter) = &mut out.presenter else { continue };
             // The callback is requested before the draw's commit, so it fires for this frame.
             let wl_surface = out.layer.wl_surface();
-            if !out.frame_pending {
+            if !out.cover.pending() {
                 wl_surface.frame(qh, wl_surface.clone());
-                out.frame_pending = true;
+                out.cover.requested(now);
             }
             let context = self.pool.context_mut(out.context);
             let mut drawn = context

@@ -687,7 +687,7 @@ static KEYS: &[Key] = &[
     bool_key!(
         "wallpaper.pause_on_fullscreen",
         "true",
-        "Stop drawing while another application runs full screen or presents (Windows: full-screen application, Direct3D full screen or presentation mode). Linux has no such signal and needs none from a compositor that stops its frame callbacks behind a window that covers the output: the wallpaper then idles by itself, whatever this says. The simulation keeps running. false keeps drawing under it on Windows.",
+        "Stop drawing while another application runs full screen or presents (Windows: full-screen application, Direct3D full screen or presentation mode) or, on Linux, while a window covers the output (the compositor stops answering the wallpaper's frame requests promptly; the wallpaper then only asks with empty commits and draws again within a frame of the window going away). The simulation keeps running. false keeps drawing under it.",
         |s| s.wallpaper_pause_on_fullscreen
     ),
     // [controls]

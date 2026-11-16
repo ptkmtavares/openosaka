@@ -329,9 +329,10 @@ Rules of the target:
   (`wallpaper.idle_pause_s`) have no switch of their own. Linux: idleness from `ext-idle-notify-v1` (which also covers a
   locked session: a client cannot observe another client's lock), the battery from `/sys/class/power_supply` and the
   power-saving mode from `/sys/firmware/acpi/platform_profile` (`sysfs.rs`; `--sysfs-root DIR` points both at a fixture
-  tree; read every `POWER_POLL`, 10 s, and only for the conditions whose setting is on), a covered output through the
-  compositor's own frame callbacks (`hidden-batching`'s
-  stale presenter). Windows: shell and power notices plus `GetLastInputInfo` every `POLL_INTERVAL` (`windows/logic.rs`
+  tree; read every `POWER_POLL`, 10 s, and only for the conditions whose setting is on), a covered output through
+  the compositor's frame callbacks (`linux/cover.rs`: an answer that takes 0.4 s or more says the surface is not shown;
+  the wallpaper then pauses, asks again with empty commits that draw nothing, and draws when an answer is prompt).
+  Windows: shell and power notices plus `GetLastInputInfo` every `POLL_INTERVAL` (`windows/logic.rs`
   maps them onto `Conditions`). A pause is only ever applied after every output has presented one frame (`Wall::warm`,
   `App::warm`), so a wallpaper that starts on battery shows its first frame and pauses on it. A pause that lasts (idleness,
   battery, the power-saving mode) also drops the `GpuContext` and the presenters and rebuilds them on the next present

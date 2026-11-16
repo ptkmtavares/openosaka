@@ -28,7 +28,7 @@ impl CompositorHandler for Wall {
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
         if let Some(out) = self.out_for(surface) {
             out.ready = true;
-            out.frame_pending = false;
+            out.cover.answered(Instant::now());
         }
     }
 
@@ -99,7 +99,7 @@ impl LayerShellHandler for Wall {
             out.configured = true;
             out.shown = None;
             out.ready = true;
-            out.frame_pending = false;
+            out.cover.cancel();
         }
     }
 }

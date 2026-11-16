@@ -7,7 +7,7 @@
 //! | session locked | covered by `Idle`: a client cannot observe another client's lock | `WTS_SESSION_LOCK`, shell state 1 | always |
 //! | display off | not observed (a compositor that stops the frame callbacks of an output that is off idles it) | `GUID_SESSION_DISPLAY_STATUS` | always |
 //! | idle | `ext-idle-notify-v1` | `GetLastInputInfo` | `wallpaper.idle_pause_s` (0 = never) |
-//! | full-screen application | not observed (a compositor that stops the frame callbacks behind a covering window idles it) | shell states 2 to 4 | `wallpaper.pause_on_fullscreen` |
+//! | full-screen application | frame callbacks the compositor stops answering (`linux/cover.rs`: a covering window) | shell states 2 to 4 | `wallpaper.pause_on_fullscreen` |
 //! | on battery | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.pause_on_battery` |
 //! | power saver | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.pause_on_power_saver` |
 
@@ -32,7 +32,7 @@ impl fmt::Display for PauseReason {
             Self::SessionLocked => "the session is locked",
             Self::DisplayOff => "the display is off",
             Self::Idle => "the user is idle",
-            Self::Fullscreen => "another application runs full screen",
+            Self::Fullscreen => "another window covers the output or runs full screen",
             Self::OnBattery => "the computer runs on battery",
             Self::PowerSaver => "the power-saving mode is on",
         })

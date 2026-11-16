@@ -38,7 +38,7 @@ program can be found.
 | `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing and frees its GPU memory. `0` never pauses. |
 | `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
-| `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows; see below). |
+| `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
 
 The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume` and `audio.mute_when_hidden`, and it uses the same
 progress as the window. With sound on, the wallpaper is silent while it is paused (`audio.mute_when_hidden`, on by default).
@@ -55,9 +55,9 @@ Both systems pause under the same conditions:
 | No input for `wallpaper.idle_pause_s` seconds | The compositor reports it (`ext-idle-notify-v1`). | The last input time, checked every 2 seconds. | `wallpaper.idle_pause_s = 0` |
 | On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The power source. | `wallpaper.pause_on_battery = false` |
 | Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
-| A full-screen application | Not observed; see below. | Full-screen application, Direct3D full screen or presentation mode. | `wallpaper.pause_on_fullscreen = false` (Windows) |
+| A full-screen application, or a window that covers the output | The compositor stops answering the wallpaper's frame requests (see below). | Full-screen application, Direct3D full screen or presentation mode. | `wallpaper.pause_on_fullscreen = false` |
 | The session is locked | Through idleness: a program cannot see another program's lock, and a locked desktop is idle. | The session lock. | always on |
-| The display is off | Not observed; a compositor sends no frames to an output that is off, and the wallpaper then idles by itself (see below). | The display state. | always on |
+| The display is off | Not observed; a compositor that sends no frames to an output that is off lets the wallpaper pause as for a covered output (see below). | The display state. | always on |
 
 A wallpaper that starts while one of these holds draws its first frame and then pauses. It resumes when the condition ends:
 at once for input, otherwise at the next check (every 2 seconds on Windows, every 10 on Linux).
@@ -71,11 +71,13 @@ shows on the desktop's bus (`power-saver`) is not read, because that needs a D-B
 
 ## A covered output (Linux)
 
-A Wayland program is not told that another window covers its output. A compositor that stops sending a background surface
-its frame callbacks while a window covers it (a full-screen one, or any window that fills the output) makes the wallpaper
-notice: its frames stop arriving, so it behaves as a hidden wallpaper (the simulation runs in one batch a second, the
-event loop sleeps) until they come back. That is cheaper than drawing and costs no setting. It is the compositor's choice:
-one that keeps sending frames to a covered wallpaper gets a wallpaper that keeps drawing under the window.
+A Wayland program is not told that another window covers its output. A compositor that shows a wallpaper answers its frame
+requests within a refresh; one that does not (a full-screen window, or any window that fills the output, covers it) answers
+about once a second or not at all. The wallpaper notices an answer that takes 0.4 seconds or more and pauses as for the other
+conditions. While paused it keeps asking, with an empty commit that draws nothing, and draws again as soon as the
+compositor answers promptly: within a frame of the window going away. A compositor that never answers a covered surface
+gets one draw every 5 seconds. `wallpaper.pause_on_fullscreen = false` keeps drawing under the window (the compositor
+still answers once a second, so that costs about a dozen times the wakeups).
 
 ## While it is paused
 
