@@ -306,4 +306,20 @@ mod tests {
         assert!((wait_us(10, 60, 5.0 * TICK_US, 1.0) - 65.0 * TICK_US).abs() < 1e-3);
         assert_eq!(wait_us(0, 1, 1e9, 1.0), 0.0, "overdue");
     }
+
+    #[test]
+    fn a_presenter_is_hidden_when_it_says_so_or_falls_silent_past_its_due_time() {
+        let shared = Shared::new(false);
+        // The pass clock began 10 s ago.
+        let clock = Instant::now().checked_sub(Duration::from_secs(10)).unwrap();
+        let hidden = |due_us| {
+            shared.set_present_due_us(due_us);
+            presentation_hidden(&shared, clock)
+        };
+        assert!(!hidden(0), "a due time of 0 presents every pass");
+        assert!(hidden(u64::MAX), "the presenter said nothing is shown");
+        assert!(!hidden(10_100_000), "due in the future");
+        assert!(!hidden(9_900_000), "100 ms late is a hiccup, not hidden");
+        assert!(hidden(9_000_000), "a second past its due time and silent");
+    }
 }
