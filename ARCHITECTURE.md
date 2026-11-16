@@ -204,11 +204,14 @@ sequenceDiagram
   is not audible, so a hidden window with sound on batches and takes the `Hidden` background level like a silent one. The
   simulation raises its audio events the same way either way (`world/tests/audio.rs`). `false` keeps today's behavior.
 - Idle output stream (`openosaka-audio` `output.rs`). The engine builds its own cpal stream over a rodio mixer (rodio's
-  device sink keeps the stream private) with the configuration rodio's sink used, so that it can pause it: after every pass
-  the world calls `Audio::idle`, which pauses the stream once nothing has played for `AUDIO_IDLE_PAUSE` (3 s) and the next
-  voice, or the game's resume with paused voices, starts it again. A backend that refuses to pause keeps running and is not
-  asked again. A paused stream removes the mixer's wakeups of about 120 a second; the audio client's own threads still wake
-  a few dozen times a second.
+  device sink keeps the stream private) with the configuration rodio's sink used, so that it can pause and close it: after
+  every pass the world calls `Audio::idle`, which pauses the stream once nothing has played for `AUDIO_IDLE_PAUSE` (3 s) and
+  drops it, closing the device, after `AUDIO_IDLE_CLOSE` (30 s); the next voice, or the game's resume with paused voices,
+  starts the stream or opens the device again (`Output::resume`, the search `Audio::open` does; a voice paused with the game
+  keeps the device open). A backend that refuses to pause keeps running and is not asked again (it still closes). A device
+  that cannot be opened again is one `warning:` line and the engine is silent, as one that never had a device. A paused
+  stream removes the mixer's wakeups of about 120 a second; a closed device also removes the audio client's two threads,
+  which keep waking about 19 times a second each as long as the stream exists.
 - Frame cadence (`Frames::plan` in `world/passes.rs`). A presenter that shows fewer frames than there are updates (a cap of
   48 or less: `Shared::set_present_interval`, set from `wallpaper.fps` and `display.max_fps`) while nothing is audible gets
   one pass thread wake per frame instead of one per update: the wallpaper's pass thread sleeps to the update boundary where

@@ -1,12 +1,15 @@
-//! The output of an [`Audio`](crate::Audio) engine: a cpal stream that drains a rodio mixer, and that can be paused.
+//! The output of an [`Audio`](crate::Audio) engine: a cpal stream that drains a rodio mixer, that can be paused and
+//! that can be closed.
 //!
 //! It is built here and not by rodio's `MixerDeviceSink`, whose stream is private: an engine with sound on and nothing
 //! playing would otherwise keep its stream running, and the audio stack wakes about 120 times a second to play silence
-//! (measured with `openosaka debug power --threads`). A paused stream costs nothing; it is resumed by the next voice.
+//! (measured with `openosaka debug power --threads`). A paused stream costs nothing of its own and is resumed by the
+//! next voice, but the audio client's two threads keep waking about 19 times a second each as long as the stream
+//! exists, so after a long silence the stream is dropped altogether and the next voice opens the device again.
 //! The configuration follows what the sink did: the device's default configuration with a buffer of about 50 ms, then
 //! every other configuration it supports.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::num::NonZero;
 
 use rodio::cpal::{
@@ -40,17 +43,8 @@ impl Transport for Stream {
     }
 }
 
-/// Whether the stream's callback runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
-    Running,
-    Paused,
-    /// The backend refused to pause: it stays running, and is not asked again.
-    Unpausable,
-}
-
-/// The transport of [`Output::virtual_device`]: it answers every call and does nothing.
-struct Virtual;
+/// The transport of [`Live::virtual_device`]: it answers every call and does nothing.
+pub(crate) struct Virtual;
 
 impl Transport for Virtual {
     fn play(&self) -> Result<(), String> {
@@ -67,22 +61,19 @@ const VIRTUAL_CHANNELS: ChannelCount = ChannelCount::MIN.saturating_add(1);
 /// Sample rate of a virtual output (the rate the game's cues are mixed for on most devices).
 const VIRTUAL_RATE: SampleRate = SampleRate::MIN.saturating_add(47_999);
 
-/// An open output device: the mixer that voices join, and the stream that plays it.
-pub(crate) struct Output {
+/// An opened device: the mixer that voices join, and the stream that plays it. Dropping it closes the device.
+pub(crate) struct Live {
     mixer: Mixer,
     stream: Box<dyn Transport>,
-    state: Cell<State>,
-    /// A failed resume was already printed: a voice that cannot be heard says so once.
-    resume_failed: Cell<bool>,
 }
 
-impl Output {
-    /// An output over an already running `stream` that drains `mixer`.
+impl Live {
+    /// A device over an already running `stream` that drains `mixer`.
     pub(crate) fn new(mixer: Mixer, stream: Box<dyn Transport>) -> Self {
-        Self { mixer, stream, state: Cell::new(State::Running), resume_failed: Cell::new(false) }
+        Self { mixer, stream }
     }
 
-    /// An output over no device: it runs and pauses like one, but nothing drains its mixer.
+    /// A device that is nowhere: it runs and pauses like one, but nothing drains its mixer.
     pub(crate) fn virtual_device() -> Self {
         let (mixer, _source) = mixer(VIRTUAL_CHANNELS, VIRTUAL_RATE);
         Self::new(mixer, Box::new(Virtual))
@@ -95,13 +86,13 @@ impl Output {
         let rate = default.sample_rate();
         let buffer = BufferSize::Fixed(nearest_power_of_two(rate / BUFFER_FRAMES_DIVISOR));
         let error = match Self::with_config(device, &default, buffer) {
-            Ok(output) => return Ok(output),
+            Ok(live) => return Ok(live),
             Err(error) => error,
         };
         if let Ok(configs) = supported_output_configs(device) {
             for config in configs {
-                if let Ok(output) = Self::with_config(device, &config, BufferSize::Default) {
-                    return Ok(output);
+                if let Ok(live) = Self::with_config(device, &config, BufferSize::Default) {
+                    return Ok(live);
                 }
             }
         }
@@ -124,30 +115,103 @@ impl Output {
         StreamTrait::play(&stream)?;
         Ok(Self::new(mixer, Box::new(stream)))
     }
+}
 
-    /// The mixer voices join.
-    pub(crate) fn mixer(&self) -> &Mixer {
-        &self.mixer
+/// How a closed output opens its device again, with the reason when it cannot.
+pub(crate) type Reopen = Box<dyn Fn() -> Result<Live, String>>;
+
+/// Where an output's device is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum State {
+    /// The stream's callback runs.
+    Running,
+    /// The stream is paused; the device stays open.
+    Paused,
+    /// The backend refused to pause: it stays running, and is not asked again.
+    Unpausable,
+    /// The stream is dropped, so the audio client's threads are gone; the next voice opens the device again.
+    Closed,
+    /// The device could not be opened again: the output is silent, as one that was never opened.
+    Failed,
+}
+
+/// An output device: the mixer that voices join, and the stream that plays it while it is open.
+pub(crate) struct Output {
+    /// `None` exactly while the state is `Closed` or `Failed`.
+    live: RefCell<Option<Live>>,
+    reopen: Reopen,
+    state: Cell<State>,
+    /// A failed resume was already printed: a voice that cannot be heard says so once.
+    resume_failed: Cell<bool>,
+}
+
+impl Output {
+    /// An output over an already running `live` device; `reopen` opens it again after a [`Output::close`].
+    pub(crate) fn new(live: Live, reopen: Reopen) -> Self {
+        Self {
+            live: RefCell::new(Some(live)),
+            reopen,
+            state: Cell::new(State::Running),
+            resume_failed: Cell::new(false),
+        }
+    }
+
+    /// An output over no device: it runs, pauses and closes like one, but nothing drains its mixer.
+    pub(crate) fn virtual_device() -> Self {
+        Self::new(Live::virtual_device(), Box::new(|| Ok(Live::virtual_device())))
+    }
+
+    /// The mixer voices join; `None` while the device is closed or lost.
+    pub(crate) fn mixer(&self) -> Option<Mixer> {
+        self.live.borrow().as_ref().map(|live| live.mixer.clone())
+    }
+
+    /// Where the device is.
+    pub(crate) fn state(&self) -> State {
+        self.state.get()
     }
 
     /// Whether the stream's callback runs.
     pub(crate) fn running(&self) -> bool {
-        self.state.get() != State::Paused
+        matches!(self.state.get(), State::Running | State::Unpausable)
     }
 
-    /// Resumes a paused stream. A failure is printed once: the voices that follow cannot be heard, and the next call
-    /// tries again.
-    pub(crate) fn resume(&self) {
-        if self.state.get() != State::Paused {
-            return;
-        }
-        match self.stream.play() {
-            Ok(()) => self.state.set(State::Running),
-            Err(error) => {
-                if !self.resume_failed.replace(true) {
-                    eprintln!("audio: the output stream could not be resumed: {error}");
+    /// Makes the device ready for a voice: a paused stream resumes and a closed device opens again. Returns whether
+    /// there is a mixer to join afterwards: false once the device could not be opened again, which is printed once
+    /// and keeps the output silent (like one that was never opened) until the engine opens a new one. A failed resume
+    /// of a paused stream is printed once, and the next call tries again.
+    pub(crate) fn resume(&self) -> bool {
+        match self.state.get() {
+            State::Running | State::Unpausable => true,
+            State::Failed => false,
+            State::Paused => {
+                let live = self.live.borrow();
+                let Some(live) = live.as_ref() else { return false };
+                match live.stream.play() {
+                    Ok(()) => self.state.set(State::Running),
+                    Err(error) => {
+                        if !self.resume_failed.replace(true) {
+                            eprintln!("audio: the output stream could not be resumed: {error}");
+                        }
+                    }
                 }
+                true
             }
+            State::Closed => match (self.reopen)() {
+                Ok(live) => {
+                    *self.live.borrow_mut() = Some(live);
+                    self.resume_failed.set(false);
+                    self.state.set(State::Running);
+                    true
+                }
+                Err(error) => {
+                    eprintln!(
+                        "warning: audio: the output device could not be opened again, the game stays silent: {error}"
+                    );
+                    self.state.set(State::Failed);
+                    false
+                }
+            },
         }
     }
 
@@ -156,13 +220,25 @@ impl Output {
         if self.state.get() != State::Running {
             return;
         }
-        match self.stream.pause() {
+        let live = self.live.borrow();
+        let Some(live) = live.as_ref() else { return };
+        match live.stream.pause() {
             Ok(()) => self.state.set(State::Paused),
             Err(error) => {
                 eprintln!("audio: the output stream cannot be paused, it keeps running: {error}");
                 self.state.set(State::Unpausable);
             }
         }
+    }
+
+    /// Drops the stream, running or paused: the device is closed until the next [`Output::resume`]. Voices that still
+    /// play on it end with it, so the caller closes only an output with none.
+    pub(crate) fn close(&self) {
+        if matches!(self.state.get(), State::Closed | State::Failed) {
+            return;
+        }
+        drop(self.live.borrow_mut().take());
+        self.state.set(State::Closed);
     }
 }
 
@@ -219,9 +295,11 @@ mod tests {
 
     use super::*;
 
-    /// A transport that records the calls it gets and refuses what it is told to.
+    type Calls = Rc<RefCell<Vec<&'static str>>>;
+
+    /// A transport that records the calls it gets (and its drop, the close) and refuses what it is told to.
     struct Fake {
-        calls: Rc<RefCell<Vec<&'static str>>>,
+        calls: Calls,
         refuse_pause: bool,
         play_failures: Cell<u32>,
     }
@@ -242,30 +320,46 @@ mod tests {
         }
     }
 
-    fn output(refuse_pause: bool, play_failures: u32) -> (Output, Rc<RefCell<Vec<&'static str>>>) {
-        let calls = Rc::new(RefCell::new(Vec::new()));
-        let fake = Fake { calls: Rc::clone(&calls), refuse_pause, play_failures: Cell::new(play_failures) };
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            self.calls.borrow_mut().push("close");
+        }
+    }
+
+    fn fake_live(calls: &Calls, refuse_pause: bool, play_failures: u32) -> Live {
+        let fake = Fake { calls: Rc::clone(calls), refuse_pause, play_failures: Cell::new(play_failures) };
         let (mixer, _source) = mixer(VIRTUAL_CHANNELS, VIRTUAL_RATE);
-        (Output::new(mixer, Box::new(fake)), calls)
+        Live::new(mixer, Box::new(fake))
+    }
+
+    /// An output whose device is the fake; it opens again as the fake, or not at all when `reopen_fails`.
+    fn output(refuse_pause: bool, play_failures: u32, reopen_fails: bool) -> (Output, Calls) {
+        let calls: Calls = Rc::new(RefCell::new(Vec::new()));
+        let again = Rc::clone(&calls);
+        let reopen: Reopen = Box::new(move || {
+            again.borrow_mut().push("open");
+            if reopen_fails { Err("no device".to_owned()) } else { Ok(fake_live(&again, false, 0)) }
+        });
+        (Output::new(fake_live(&calls, refuse_pause, play_failures), reopen), calls)
     }
 
     #[test]
     fn a_paused_stream_is_resumed_by_the_next_voice_and_not_before() {
-        let (output, calls) = output(false, 0);
+        let (output, calls) = output(false, 0, false);
         assert!(output.running());
-        output.resume();
+        assert!(output.resume());
         output.pause();
         output.pause();
         assert!(!output.running());
-        output.resume();
-        output.resume();
+        assert!(output.resume());
+        assert!(output.resume());
         assert!(output.running());
         assert_eq!(*calls.borrow(), ["pause", "play"], "a call only where the state changes");
     }
 
     #[test]
     fn a_backend_that_refuses_to_pause_keeps_the_stream_running_and_is_not_asked_again() {
-        let (output, calls) = output(true, 0);
+        let (output, calls) = output(true, 0, false);
         output.pause();
         output.pause();
         assert!(output.running(), "the voices that follow must play");
@@ -274,12 +368,48 @@ mod tests {
 
     #[test]
     fn a_resume_that_fails_is_tried_again_by_the_next_voice() {
-        let (output, calls) = output(false, 1);
+        let (output, calls) = output(false, 1, false);
         output.pause();
-        output.resume();
-        assert!(!output.running(), "the stream did not start");
-        output.resume();
+        assert!(output.resume(), "the voice still joins the mixer");
+        assert_eq!(output.state(), State::Paused, "the stream did not start");
+        assert!(output.resume());
         assert!(output.running());
         assert_eq!(*calls.borrow(), ["pause", "play", "play"]);
+    }
+
+    #[test]
+    fn a_closed_output_opens_its_device_again_for_the_next_voice_and_not_before() {
+        let (output, calls) = output(false, 0, false);
+        output.pause();
+        output.close();
+        output.close();
+        assert_eq!(output.state(), State::Closed);
+        assert!(!output.running());
+        assert!(output.mixer().is_none(), "no voice can join a closed device");
+        assert_eq!(*calls.borrow(), ["pause", "close"], "the stream is dropped once");
+        assert!(output.resume());
+        assert!(output.running() && output.mixer().is_some());
+        assert_eq!(*calls.borrow(), ["pause", "close", "open"]);
+    }
+
+    #[test]
+    fn a_running_stream_can_be_closed_without_pausing_it_first() {
+        let (output, calls) = output(true, 0, false);
+        output.pause();
+        output.close();
+        assert_eq!(*calls.borrow(), ["pause", "close"], "a backend that cannot pause can still be closed");
+    }
+
+    #[test]
+    fn a_device_that_cannot_be_opened_again_leaves_the_output_silent_and_is_not_asked_again() {
+        let (output, calls) = output(false, 0, true);
+        output.close();
+        assert!(!output.resume(), "there is nothing to play on");
+        assert_eq!(output.state(), State::Failed);
+        assert!(!output.resume());
+        output.close();
+        output.pause();
+        assert!(output.mixer().is_none() && !output.running());
+        assert_eq!(*calls.borrow(), ["close", "open"], "one attempt");
     }
 }

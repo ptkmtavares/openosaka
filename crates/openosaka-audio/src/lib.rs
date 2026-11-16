@@ -22,7 +22,7 @@ use std::cell::{Cell, RefCell};
 pub use content::{MusicSource, load_content_members, load_music_member};
 use openosaka_content::{AudioError, CUES, MUSIC_MEMBER, Member, cue_member};
 
-use output::Output;
+use output::{Live, Output, State};
 use rodio::{ChannelCount, Player, SampleRate, Source};
 use std::num::NonZero;
 use std::sync::Arc;
@@ -40,6 +40,15 @@ const MUSIC_WAIT_REPORT: Duration = Duration::from_millis(50);
 /// costs a stream round trip (measured, see `knowledge/rearchitecture/audio-idle.md`), so a few seconds keep a burst
 /// of cues from pausing between them; our choice, not a source value.
 const AUDIO_IDLE_PAUSE: Duration = Duration::from_secs(3);
+
+/// How long the engine plays nothing before it closes its output device. The audio client keeps two threads that wake
+/// about 19 times a second each as long as the stream exists, paused or not (0.1 % of a core and 38 of the 119 wakeups
+/// a second of a hidden window, measured with `openosaka debug power --threads`), while opening the device again for
+/// the next voice costs about 17 ms to the first sound on a PulseAudio-compatible server (40 trials, see
+/// `knowledge/rearchitecture/audio-idle.md`). Gaps between a player's cues are seconds, and a game left alone for half
+/// a minute is not about to make a sound, so that one late first sound buys the threads' silence for as long as the
+/// game stays quiet; our choice, not a source value.
+const AUDIO_IDLE_CLOSE: Duration = Duration::from_secs(30);
 
 /// What a new voice does to voices already playing. The source behavior is an
 /// UNRESOLVED question: LIKELY primary-segment replacement (DirectMusic docs,
@@ -74,19 +83,19 @@ pub struct Audio {
     paused: Cell<bool>,
     /// The newest voice is a menu cue: the pause request that follows it (menu open) must not silence it.
     last_is_cue: Cell<bool>,
-    /// `Some` exactly while enabled; dropping it ends all playback.
+    /// `Some` while a device was opened (and not lost); dropping it ends all playback.
     output: Option<Output>,
     /// When the engine last found nothing playing, while it still finds nothing: the stream pauses
-    /// [`AUDIO_IDLE_PAUSE`] after it. `None` while a voice plays.
+    /// [`AUDIO_IDLE_PAUSE`] after it and the device closes [`AUDIO_IDLE_CLOSE`] after it. `None` while a voice plays.
     idle_since: Cell<Option<Instant>>,
     /// Dropping a `Player` stops its sound.
     voices: RefCell<Vec<Player>>,
 }
 
-/// Opens the first working output: each audio system in cpal's order (Linux: PulseAudio, then ALSA), its
+/// Opens the first working output device: each audio system in cpal's order (Linux: PulseAudio, then ALSA), its
 /// default device first and then the others. Every failed attempt is given to `note` (a line without line ending) so
-/// a silent machine can be diagnosed. Returns the sink and its `system / device` name.
-fn find_output(note: &mut impl FnMut(String)) -> Result<(Output, String), AudioError> {
+/// a silent machine can be diagnosed. Returns the device and its `system / device` name.
+fn find_live(note: &mut impl FnMut(String)) -> Result<(Live, String), AudioError> {
     use rodio::cpal::traits::{DeviceTrait, HostTrait};
     for &id in rodio::cpal::ALL_HOSTS {
         let system = id.name();
@@ -110,8 +119,8 @@ fn find_output(note: &mut impl FnMut(String)) -> Result<(Output, String), AudioE
             tried = true;
             let name =
                 device.description().map(|desc| desc.name().to_owned()).unwrap_or_else(|_| "unnamed device".to_owned());
-            match Output::open(&device) {
-                Ok(output) => return Ok((output, format!("{system} / {name}"))),
+            match Live::open(&device) {
+                Ok(live) => return Ok((live, format!("{system} / {name}"))),
                 Err(error) => note(format!("audio: {system} / {name} failed: {error}")),
             }
         }
@@ -120,6 +129,22 @@ fn find_output(note: &mut impl FnMut(String)) -> Result<(Output, String), AudioE
         }
     }
     Err(AudioError::Device)
+}
+
+/// [`find_live`] as an output that opens the same way again after it was closed.
+fn find_output(note: &mut impl FnMut(String)) -> Result<(Output, String), AudioError> {
+    let (live, name) = find_live(note)?;
+    Ok((Output::new(live, Box::new(reopen_device)), name))
+}
+
+/// Opens the device again for an output that closed it: the search of [`Audio::open`], quietly. The reason is the
+/// attempts that failed.
+fn reopen_device() -> Result<Live, String> {
+    let mut attempts = Vec::new();
+    find_live(&mut |line| attempts.push(line)).map(|(live, _)| live).map_err(|_| {
+        let reasons: Vec<&str> = attempts.iter().map(|line| line.strip_prefix("audio: ").unwrap_or(line)).collect();
+        reasons.join("; ")
+    })
 }
 
 /// [`find_output`] for playback: every failed attempt and the device that works are printed to stderr.
@@ -291,28 +316,37 @@ impl Audio {
         }
     }
 
-    /// Whether an output device is open, so cues can play.
+    /// The output while it can still play: not one that could not be opened again.
+    fn device(&self) -> Option<&Output> {
+        self.output.as_ref().filter(|output| output.state() != State::Failed)
+    }
+
+    /// Whether an output device is open (or closed for lack of sound, to open again), so cues can play.
     pub fn enabled(&self) -> bool {
-        self.output.is_some()
+        self.device().is_some()
     }
 
     /// Whether anything this engine plays can be heard: a device is open, the master volume is not zero and the
     /// engine is not muted. A frontend that stops presenting may then run the simulation in batches, because no sound
     /// would move in time.
     pub fn audible(&self) -> bool {
-        self.output.is_some() && self.volume > 0.0 && !self.muted.get()
+        self.device().is_some() && self.volume > 0.0 && !self.muted.get()
     }
 
     /// Silences the engine, or lets it play again. Muting stops every voice, refuses new ones (`play_cue` and the
     /// others return false) and pauses the output stream; unmuting starts nothing: what came due meanwhile is not
     /// played late, and the stream resumes with the next voice. This is what a game nobody sees gets (see the
-    /// `audio.mute_when_hidden` setting); the device stays open, so sound is back at once.
+    /// `audio.mute_when_hidden` setting); the device stays open for a while (a long silence closes it, as it closes
+    /// the device of an engine that plays nothing), so sound is back at once.
     pub fn set_muted(&self, muted: bool) {
         if self.muted.replace(muted) == muted || !muted {
             return;
         }
-        self.voices.borrow_mut().clear();
-        self.idle_since.set(None);
+        let mut voices = self.voices.borrow_mut();
+        if !voices.is_empty() {
+            self.idle_since.set(None);
+        }
+        voices.clear();
         if let Some(output) = &self.output {
             output.pause();
         }
@@ -419,42 +453,49 @@ impl Audio {
             }
         }
         if !paused && !voices.is_empty() {
-            self.resume_output();
+            self.idle_since.set(None);
+            if let Some(output) = &self.output {
+                output.resume();
+            }
         }
     }
 
-    /// Pauses the output stream once nothing has played for a few seconds (`AUDIO_IDLE_PAUSE`); the next voice resumes
-    /// it. `now` is the caller's clock: a frontend calls this after every pass. A voice that is paused with the game is
-    /// not playing.
+    /// Lets the output wind down once nothing has played for a while: the stream pauses after
+    /// [`AUDIO_IDLE_PAUSE`] and the device closes after [`AUDIO_IDLE_CLOSE`] (the next voice resumes or opens it
+    /// again). `now` is the caller's clock; a frontend calls this after every pass. A voice that is paused with the
+    /// game is not playing, but keeps the device open.
     pub fn idle(&self, now: Instant) {
-        let Some(output) = self.output.as_ref().filter(|output| output.running()) else { return };
-        if self.voices.borrow().iter().any(|voice| !voice.empty() && !voice.is_paused()) {
+        let Some(output) = self.device().filter(|output| output.state() != State::Closed) else { return };
+        let mut voices = self.voices.borrow_mut();
+        if voices.iter().any(|voice| !voice.empty() && !voice.is_paused()) {
             self.idle_since.set(None);
             return;
         }
         let since = self.idle_since.get().unwrap_or(now);
         self.idle_since.set(Some(since));
-        if now.saturating_duration_since(since) >= AUDIO_IDLE_PAUSE {
+        let quiet = now.saturating_duration_since(since);
+        if quiet >= AUDIO_IDLE_PAUSE {
             output.pause();
+        }
+        if quiet >= AUDIO_IDLE_CLOSE && voices.iter().all(Player::empty) {
+            voices.clear();
+            output.close();
         }
     }
 
-    /// Whether the output stream runs (false while it is paused for lack of sound).
+    /// Whether the output stream runs (false while it is paused or closed for lack of sound).
     pub fn stream_running(&self) -> bool {
-        self.output.as_ref().is_some_and(Output::running)
+        self.device().is_some_and(Output::running)
+    }
+
+    /// Whether the output device is closed for lack of sound: the next voice opens it again.
+    pub fn stream_closed(&self) -> bool {
+        self.device().is_some_and(|output| output.state() == State::Closed)
     }
 
     /// Voices still playing: started and not yet ended or stopped.
     pub fn playing(&self) -> usize {
         self.voices.borrow().iter().filter(|voice| !voice.empty()).count()
-    }
-
-    /// Resumes the output stream if [`Audio::idle`] paused it.
-    fn resume_output(&self) {
-        self.idle_since.set(None);
-        if let Some(output) = &self.output {
-            output.resume();
-        }
     }
 
     /// Source `StopAll`.
@@ -465,7 +506,7 @@ impl Audio {
     /// Source `SetEnabled`: disabling stops everything and releases the device; enabling
     /// opens it (error leaves the engine disabled).
     pub fn set_enabled(&mut self, enabled: bool) -> Result<(), AudioError> {
-        match (enabled, self.output.is_some()) {
+        match (enabled, self.enabled()) {
             (true, false) => {
                 self.output = Some(open_device()?);
                 self.idle_since.set(None);
@@ -495,13 +536,16 @@ impl Audio {
 
     /// The only place a voice starts.
     fn start_voice(&self, name: &str, while_paused: bool) -> bool {
-        let Some(output) = self.output.as_ref().filter(|_| !self.muted.get()) else { return false };
+        let Some(output) = self.device().filter(|_| !self.muted.get()) else { return false };
         let Some(buffer) = self.buffer(name) else { return false };
-        output.resume();
+        if !output.resume() {
+            return false;
+        }
+        let Some(mixer) = output.mixer() else { return false };
         self.idle_since.set(None);
         let mut voices = self.voices.borrow_mut();
         make_room(self.policy, &mut *voices, Player::empty);
-        let sink = Player::connect_new(output.mixer());
+        let sink = Player::connect_new(&mixer);
         sink.set_volume(self.volume);
         if self.paused.get() && !while_paused {
             sink.pause();
@@ -512,6 +556,9 @@ impl Audio {
         true
     }
 }
+
+#[cfg(test)]
+mod engine_tests;
 
 #[cfg(test)]
 mod tests {
@@ -743,80 +790,6 @@ mod tests {
         let address = samples.as_ptr();
         let (_, pcm) = prepare(music(samples)).unwrap();
         assert_eq!(pcm.data.as_ptr(), address);
-    }
-
-    fn virtual_engine() -> Audio {
-        Audio::open_virtual(100, VoicePolicy::Parallel, members()).unwrap()
-    }
-
-    #[test]
-    fn a_quiet_engine_pauses_its_stream_after_the_idle_time_and_the_next_voice_resumes_it() {
-        let audio = virtual_engine();
-        let start = Instant::now();
-        audio.idle(start);
-        audio.idle(start + AUDIO_IDLE_PAUSE - Duration::from_millis(1));
-        assert!(audio.stream_running(), "not yet: a burst of cues would pause between them");
-        audio.idle(start + AUDIO_IDLE_PAUSE);
-        assert!(!audio.stream_running());
-        assert!(audio.play_cue("kettei"), "a paused stream still takes a voice");
-        assert!(audio.stream_running(), "the voice resumed it");
-        assert_eq!(audio.playing(), 1);
-    }
-
-    #[test]
-    fn a_voice_that_plays_keeps_the_stream_running_and_its_end_starts_the_idle_time() {
-        let audio = virtual_engine();
-        let start = Instant::now();
-        assert!(audio.play_cue("kettei"));
-        audio.idle(start);
-        audio.idle(start + 10 * AUDIO_IDLE_PAUSE);
-        assert!(audio.stream_running());
-        audio.stop_all();
-        audio.idle(start + 10 * AUDIO_IDLE_PAUSE);
-        assert!(audio.stream_running(), "the idle time counts from when the voice ended");
-        audio.idle(start + 11 * AUDIO_IDLE_PAUSE);
-        assert!(!audio.stream_running());
-    }
-
-    #[test]
-    fn a_voice_paused_with_the_game_does_not_keep_the_stream_running_and_resuming_the_game_restarts_it() {
-        let audio = virtual_engine();
-        let start = Instant::now();
-        assert!(audio.play_cue("kettei"));
-        audio.set_paused(true);
-        audio.idle(start);
-        audio.idle(start + AUDIO_IDLE_PAUSE);
-        assert!(!audio.stream_running());
-        audio.set_paused(false);
-        assert!(audio.stream_running(), "the paused voice plays on, so the stream must run");
-    }
-
-    #[test]
-    fn an_engine_without_a_device_has_no_stream_to_pause() {
-        let audio = Audio::open(false, 100, VoicePolicy::Parallel, members()).unwrap();
-        let start = Instant::now();
-        audio.idle(start + 10 * AUDIO_IDLE_PAUSE);
-        assert!(!audio.stream_running());
-    }
-
-    #[test]
-    fn a_muted_engine_stops_its_voices_refuses_new_ones_and_plays_nothing_late_when_unmuted() {
-        let mut audio = virtual_engine();
-        assert!(audio.audible());
-        assert!(audio.play_cue("kettei"));
-        audio.set_muted(true);
-        assert!(audio.muted() && !audio.audible(), "a muted engine is not heard, so a frontend may batch");
-        assert_eq!(audio.playing(), 0, "muting stops what plays");
-        assert!(!audio.stream_running(), "and there is nothing for the stream to do");
-        assert!(!audio.play_cue("kettei") && !audio.play_menu_cue("kettei") && !audio.play_music());
-        assert_eq!(audio.playing(), 0);
-        audio.set_muted(true);
-        audio.set_muted(false);
-        assert!(audio.audible());
-        assert_eq!(audio.playing(), 0, "what came due while it was muted is not played late");
-        assert!(!audio.stream_running(), "the stream waits for the next voice");
-        assert!(audio.play_cue("kettei"), "sound is back at once");
-        assert!(audio.stream_running());
     }
 
     /// The ending track decoded on its own thread is, sample for sample, the track decoded at once: a voice started
