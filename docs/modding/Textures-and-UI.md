@@ -54,6 +54,15 @@ Mods always carry their mipmaps for `textures/`. Whether the game uses them is t
 The setting only takes effect at startup. Change it with `openosaka config set display.mipmaps true`, or for one run
 with `--set display.mipmaps=true`. It is a visual option and does not change gameplay.
 
+## Compression on the graphics card
+
+The setting `display.texture_compression` (`auto` by default, `openosaka config explain display.texture_compression`) lets
+the game keep textures compressed on the graphics card. Only a UASTC texture whose width and height are both multiples
+of 4 qualifies: it is uploaded as BC7 (a quarter of the memory, and visually the same), on a card that supports BC7 and
+never on a software renderer. A texture stored lossless (any pixel with alpha, or a very noisy image) or with another
+size is uploaded as plain pixels, so give your textures sides that are multiples of 4 to get the saving. `off` uploads
+plain pixels everywhere. The setting only takes effect at startup.
+
 ## Using a new texture on a material
 
 A texture that the base content does not have is added as a new resource. Point a material at it with a material patch:

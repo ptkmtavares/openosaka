@@ -144,7 +144,10 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
             initial_size: PhysicalSize::from(options.size.unwrap_or(viewport)),
             fullscreen: options.fullscreen,
             fit: options.fit,
-            sampling: TextureSampling { mipmaps: options.settings.mipmaps },
+            sampling: TextureSampling {
+                mipmaps: options.settings.mipmaps,
+                compression: options.settings.texture_compression,
+            },
             render: RenderOptions { scale_milli: options.settings.render_scale_milli, share_scene: false },
             vsync: options.vsync,
             pacer,

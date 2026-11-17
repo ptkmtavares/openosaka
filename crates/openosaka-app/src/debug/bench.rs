@@ -249,8 +249,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                         .transpose()?;
                     let mut presenter = blend.then(|| blend::Blend::new(session.assets()));
                     let size = session.canvas_size();
-                    let make_renderer =
-                        || render::Renderer::new(size, setup.backend, setup.mipmaps, setup.render_scale_milli);
+                    let make_renderer = || render::Renderer::new(size, &setup);
                     let mut renderer = match measured.memory.as_mut().filter(|_| render && first_repeat) {
                         Some(phases) => Some(memory::load_renderer(phases, session, &make_renderer)?),
                         None => render.then(&make_renderer).transpose()?,
@@ -342,6 +341,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "power": power.as_ref().map(Report::value),
         "memory": phases.as_ref().map(memory::Phases::value),
         "scene_memory": phases.as_ref().map(|_| scene.clone()),
+        "gpu_textures": phases.as_ref().map(memory::Phases::textures_value),
         "physics": physics,
     });
     if args.json {

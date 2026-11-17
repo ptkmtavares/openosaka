@@ -116,7 +116,7 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
             canvas: (0, 0),
             fit: run.settings.fit,
             backend: run.settings.backend,
-            sampling: TextureSampling { mipmaps: run.settings.mipmaps },
+            sampling: TextureSampling { mipmaps: run.settings.mipmaps, compression: run.settings.texture_compression },
             present: PresentModeRequest::Vsync,
             render: RenderOptions {
                 scale_milli: run.settings.render_scale_milli,

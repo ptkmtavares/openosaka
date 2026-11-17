@@ -14,12 +14,11 @@ pub(super) use on::{Renderer, available};
 mod on {
     use std::hint::black_box;
 
-    use openosaka_config::Backend;
     use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, TextureSampling};
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
-    use crate::debug::power::Adapter;
+    use crate::debug::{engine::Setup, power::Adapter};
 
     /// Whether `--render` runs: this build has the renderer, so what was asked for.
     pub(in crate::debug::bench) fn available(requested: bool) -> bool {
@@ -35,19 +34,13 @@ mod on {
     }
 
     impl Renderer {
-        /// The renderer for a canvas of `size` on `backend`, with the sampling the settings ask for and the 3D view drawn
-        /// at `render_scale_milli` thousandths of the canvas.
-        pub(in crate::debug::bench) fn new(
-            size: (u32, u32),
-            backend: Backend,
-            mipmaps: bool,
-            render_scale_milli: u32,
-        ) -> Result<Self, SessionError> {
-            let (context, mut presenter) =
-                GpuContext::headless(size, backend, GpuProfile::Interactive, TextureSampling { mipmaps })
-                    .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
+        /// The renderer for a canvas of `size` with the backend, sampling and render scale the settings ask for.
+        pub(in crate::debug::bench) fn new(size: (u32, u32), setup: &Setup) -> Result<Self, SessionError> {
+            let sampling = TextureSampling { mipmaps: setup.mipmaps, compression: setup.texture_compression };
+            let (context, mut presenter) = GpuContext::headless(size, setup.backend, GpuProfile::Interactive, sampling)
+                .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
             presenter
-                .set_render_options(RenderOptions { scale_milli: render_scale_milli, share_scene: false })
+                .set_render_options(RenderOptions { scale_milli: setup.render_scale_milli, share_scene: false })
                 .map_err(|error| SessionError::new(format!("sizing the offscreen scene target: {error}")))?;
             Ok(Self { presenter, context, warm: false })
         }
@@ -65,6 +58,11 @@ mod on {
         /// What the context's GPU allocator holds, `(allocated, reserved)`; `None` on a backend that does not report it.
         pub(in crate::debug::bench) fn gpu_bytes(&self) -> Option<(u64, u64)> {
             self.context.memory().map(|memory| (memory.allocated_bytes, memory.reserved_bytes))
+        }
+
+        /// The scene's textures on the GPU, `(textures, of them BC7, bytes)`; `None` before the first draw.
+        pub(in crate::debug::bench) fn scene_textures(&self) -> Option<(usize, usize, u64)> {
+            self.context.scene_textures().map(|textures| (textures.textures, textures.compressed, textures.bytes))
         }
 
         /// Draws `scene` with `overlay` over it.
@@ -99,11 +97,10 @@ mod on {
 
 #[cfg(not(feature = "window"))]
 mod off {
-    use openosaka_config::Backend;
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
-    use crate::debug::power::Adapter;
+    use crate::debug::{engine::Setup, power::Adapter};
 
     /// Whether `--render` runs: never, and a request for it is warned about (`compiled_out`).
     pub(in crate::debug::bench) fn available(requested: bool) -> bool {
@@ -117,7 +114,7 @@ mod off {
     pub(in crate::debug::bench) enum Renderer {}
 
     impl Renderer {
-        pub(in crate::debug::bench) fn new(_: (u32, u32), _: Backend, _: bool, _: u32) -> Result<Self, SessionError> {
+        pub(in crate::debug::bench) fn new(_: (u32, u32), _: &Setup) -> Result<Self, SessionError> {
             Err(SessionError::new("this build has no `window` feature"))
         }
 
@@ -130,6 +127,10 @@ mod off {
         }
 
         pub(in crate::debug::bench) fn gpu_bytes(&self) -> Option<(u64, u64)> {
+            match *self {}
+        }
+
+        pub(in crate::debug::bench) fn scene_textures(&self) -> Option<(usize, usize, u64)> {
             match *self {}
         }
 

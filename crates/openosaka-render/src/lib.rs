@@ -45,7 +45,9 @@ pub(crate) const RGBA_BYTES: usize = 4;
 /// Alpha byte of an opaque RGBA8 pixel.
 pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
-pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile};
+use openosaka_config::TextureCompression;
+
+pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures};
 pub use layout::{canvas_region, present_rect, scene_extent, scene_layout};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
 pub use presenter::{Presenter, RenderOptions};
@@ -54,17 +56,20 @@ pub use splash::Splash;
 /// `raw-window-handle` dependency of their own and can never mismatch the renderer's version.
 pub use wgpu::rwh;
 
-/// How scene textures are uploaded and sampled (`mipmaps` setting).
+/// How scene textures are uploaded and sampled (`mipmaps` and `texture_compression` settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextureSampling {
     /// Scene textures upload the content's whole mip chain and are sampled trilinearly; UI and mask textures stay
     /// level 0. `false`: every texture is level 0 only, the original's one-level footprint.
     pub mipmaps: bool,
+    /// Whether textures stored as UASTC may be uploaded as BC7 (on a device that supports it and is not a software
+    /// rasterizer) instead of the RGBA8 they decode to.
+    pub compression: TextureCompression,
 }
 
 impl TextureSampling {
-    /// The original's sampling: level 0 only.
-    pub const LEVEL_ZERO: Self = Self { mipmaps: false };
+    /// The original's sampling: level 0 only, and the pixels the content decodes to.
+    pub const LEVEL_ZERO: Self = Self { mipmaps: false, compression: TextureCompression::Off };
 }
 
 /// What one `GpuContext::draw` call did: what reached the GPU, and why a frame was skipped.

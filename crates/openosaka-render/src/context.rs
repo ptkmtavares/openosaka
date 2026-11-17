@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use openosaka_config::{Backend, Fit};
+use openosaka_config::{Backend, Fit, TextureCompression};
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
@@ -69,6 +69,26 @@ pub struct GpuMemory {
     pub allocated_bytes: u64,
     /// Bytes the allocator holds from the driver, whether handed out or not.
     pub reserved_bytes: u64,
+}
+
+/// What the scene's textures occupy on the GPU, as the primary scene uploaded them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SceneTextures {
+    /// Textures uploaded.
+    pub textures: usize,
+    /// How many of them are BC7 (the rest are RGBA8).
+    pub compressed: usize,
+    /// Bytes of texel data of every level uploaded.
+    pub bytes: u64,
+}
+
+/// Whether the device is asked for BC texture compression: the setting allows it, the adapter supports it, and the
+/// adapter is not a software rasterizer, whose textures are system memory either way and which the plan keeps on the
+/// pixels the content decodes to.
+fn wants_bc(compression: TextureCompression, kind: AdapterKind, supported: wgpu::Features) -> bool {
+    compression == TextureCompression::Auto
+        && kind != AdapterKind::Software
+        && supported.contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
 }
 
 /// Uncaptured wgpu device errors, shared with every presenter of the device.
@@ -296,11 +316,12 @@ impl GpuContext {
             })?;
 
         let adapter_info = adapter.get_info();
+        let bc = wants_bc(sampling.compression, AdapterKind::from(adapter_info.device_type), adapter.features());
         // This renderer uses no storage/compute features; keep the shared fallback baseline at GLES 3.0,
-        // but take the texture-dimension (surface size) limits from the adapter.
+        // but take the texture-dimension (surface size) limits from the adapter. BC7 textures are the one feature asked for.
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("osaka shared renderer"),
-            required_features: wgpu::Features::empty(),
+            required_features: if bc { wgpu::Features::TEXTURE_COMPRESSION_BC } else { wgpu::Features::empty() },
             required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
@@ -382,6 +403,11 @@ impl GpuContext {
     pub fn memory(&self) -> Option<GpuMemory> {
         let report = self.device.generate_allocator_report()?;
         Some(GpuMemory { allocated_bytes: report.total_allocated_bytes, reserved_bytes: report.total_reserved_bytes })
+    }
+
+    /// What the primary scene's textures occupy on the GPU; `None` before the first draw built them.
+    pub fn scene_textures(&self) -> Option<SceneTextures> {
+        self.primary.as_ref().map(|(_, resources)| resources.texture_stats())
     }
 
     pub(crate) fn take_uncaptured_error(&self) -> Option<String> {

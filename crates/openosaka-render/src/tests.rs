@@ -15,7 +15,10 @@ use openosaka_scene::{
 use crate::{
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, MAX_LIGHTS, write_draw_block, write_frame_constants},
     context::block_on,
-    resources::{draw_buffers, prepare_generated_geometry, texture_level_count, upload_texture},
+    resources::{
+        SceneResources, draw_buffers, prepare_generated_geometry, texture_level_count, upload_bc7_texture,
+        upload_texture,
+    },
 };
 
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
@@ -314,6 +317,103 @@ fn upload_texture_writes_the_whole_chain_only_when_mipmaps_are_enabled() {
         upload_texture(&device, &queue, &limits, "wrong-off", &wrong, false).is_ok(),
         "off never reads further levels"
     );
+}
+
+/// The blocks of `level` of a BC7 `texture` read back, `blocks` of them across and down, tightly packed.
+fn bc7_level_readback(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    level: u32,
+    blocks: (u32, u32),
+) -> Vec<u8> {
+    const BLOCK_BYTES: u32 = 16;
+    const BLOCK_SIDE: u32 = 4;
+    let row = (blocks.0 * BLOCK_BYTES).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("bc7 level readback"),
+        size: u64::from(row * blocks.1),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: level,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(blocks.1) },
+        },
+        wgpu::Extent3d { width: blocks.0 * BLOCK_SIDE, height: blocks.1 * BLOCK_SIDE, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = readback.slice(..);
+    let (tx, rx) = mpsc::sync_channel(1);
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        tx.send(result).unwrap();
+    });
+    device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+    rx.recv().unwrap().unwrap();
+    let mapped = slice.get_mapped_range().unwrap();
+    let packed =
+        mapped.chunks(row as usize).flat_map(|line| &line[..(blocks.0 * BLOCK_BYTES) as usize]).copied().collect();
+    drop(mapped);
+    readback.unmap();
+    packed
+}
+
+/// A BC7 chain is written as the blocks that cover each level: the 4x4, 2x2 and 1x1 ends of an 8x8 chain are one block
+/// each, and a texture that is not a whole number of blocks is refused.
+#[test]
+#[ignore = "needs a Vulkan adapter that supports BC texture compression"]
+fn upload_bc7_texture_writes_the_blocks_that_cover_each_level() {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::VULKAN;
+    let instance = wgpu::Instance::new(descriptor);
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        compatible_surface: None,
+        power_preference: wgpu::PowerPreference::LowPower,
+        force_fallback_adapter: false,
+        apply_limit_buckets: false,
+    }))
+    .expect("a hardware Vulkan adapter");
+    assert!(adapter.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC), "the adapter has no BC support");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: wgpu::Features::TEXTURE_COMPRESSION_BC,
+        ..Default::default()
+    }))
+    .unwrap();
+    let limits = device.limits();
+    let blocks =
+        |first: u8, count: usize| -> Vec<u8> { (0..count * 16).map(|i| first.wrapping_add(i as u8)).collect() };
+    let texture = openosaka_content::Bc7Texture {
+        width: 8,
+        height: 8,
+        mips: vec![blocks(1, 4), blocks(50, 1), blocks(100, 1), blocks(150, 1)],
+    };
+    let on = upload_bc7_texture(&device, &queue, &limits, "chain", &texture, true).unwrap();
+    assert_eq!(on.texture().mip_level_count(), 4);
+    assert_eq!(on.texture().format(), wgpu::TextureFormat::Bc7RgbaUnorm);
+    for (level, across, written) in
+        [(0, 2, &texture.mips[0]), (1, 1, &texture.mips[1]), (2, 1, &texture.mips[2]), (3, 1, &texture.mips[3])]
+    {
+        let read =
+            bc7_level_readback(&device, &queue, on.texture(), level, (across, written.len() as u32 / 16 / across));
+        assert_eq!(&read, written, "level {level}");
+    }
+    let off = upload_bc7_texture(&device, &queue, &limits, "level0", &texture, false).unwrap();
+    assert_eq!(off.texture().mip_level_count(), 1);
+
+    let odd = openosaka_content::Bc7Texture { width: 6, height: 4, mips: vec![blocks(0, 2)] };
+    let error = upload_bc7_texture(&device, &queue, &limits, "odd", &odd, false).err().expect("6 is not a block side");
+    assert!(error.to_string().contains("whole number of blocks"), "{error}");
+    let short = openosaka_content::Bc7Texture { width: 8, height: 8, mips: vec![blocks(0, 4), blocks(0, 2)] };
+    let error = upload_bc7_texture(&device, &queue, &limits, "short", &short, true).err().expect("level 1 size");
+    assert!(error.to_string().contains("level 1"), "{error}");
 }
 
 /// Shop/ending/menu images and the white mask image stay level 0 whatever `mipmaps` says; scene textures do not.
@@ -743,6 +843,40 @@ fn a_rebuilt_context_uploads_the_same_texture_pixels() {
             let extent = (named.image.width, named.image.height);
             let after = level_readback(&second_context.device, &second_context.queue, texture.texture(), 0, extent);
             assert!(&after == before, "{}: the rebuilt texture differs", named.name);
+        }
+    });
+}
+
+/// With compression on, a hardware adapter that supports BC gets the UASTC textures as BC7 and the rest as RGBA8, in a
+/// fraction of the bytes; with it off every texture is RGBA8, the pixels the content decodes to.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT) and a hardware Vulkan adapter that supports BC texture compression"]
+fn compression_auto_uploads_the_uastc_textures_as_bc7_and_off_uploads_rgba8() {
+    with_prepared_scene(false, |assets, scene| {
+        let stats = |compression, mipmaps| {
+            let sampling = crate::TextureSampling { mipmaps, compression };
+            let (context, _presenter) = crate::GpuContext::headless(
+                (640, 480),
+                openosaka_config::Backend::Vulkan,
+                crate::GpuProfile::Interactive,
+                sampling,
+            )
+            .unwrap();
+            assert_ne!(context.adapter_kind(), crate::AdapterKind::Software, "this test needs a hardware adapter");
+            SceneResources::new(&context.device, &context.queue, context.depth_format, assets, scene, sampling)
+                .unwrap()
+                .texture_stats()
+        };
+        for mipmaps in [false, true] {
+            let off = stats(openosaka_config::TextureCompression::Off, mipmaps);
+            let auto = stats(openosaka_config::TextureCompression::Auto, mipmaps);
+            eprintln!("mipmaps {mipmaps}: off {off:?}, auto {auto:?}");
+            assert_eq!((off.textures, off.compressed), (assets.textures.len(), 0), "off is RGBA8 everywhere");
+            assert_eq!(auto.textures, off.textures);
+            let candidates = assets.textures.iter().filter(|texture| texture.image.can_transcode_bc7()).count();
+            assert!(candidates > 0, "the scene has UASTC textures to compress: {candidates}");
+            assert_eq!(auto.compressed, candidates, "every UASTC texture of whole blocks is BC7, no other one");
+            assert!(auto.bytes < off.bytes, "BC7 is smaller: {} against {}", auto.bytes, off.bytes);
         }
     });
 }

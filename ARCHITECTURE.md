@@ -383,6 +383,15 @@ Rules of the target:
   game runs fails the next GPU rebuild. The importer therefore decodes every
   texture it writes (`import_game`), and `mod add|build` decodes every mod texture, so a content directory built by
   this tree is already checked before any run.
+- **BC7 for the textures stored as UASTC (`display.texture_compression`, default `auto`).** UASTC blocks are rewritten as BC7
+  blocks without going through pixels (`TextureImage::transcode_bc7`, `Bc7Texture`), so the GPU holds about half of the
+  texture bytes and the CPU decodes no RGBA for them. `GpuContext` asks the device for `TEXTURE_COMPRESSION_BC` only when the
+  setting allows it, the adapter has it and the adapter is not a software rasterizer (`AdapterKind::Software`: its textures are
+  system memory either way); `SceneResources` then uploads a texture as `Bc7RgbaUnorm` when it is UASTC and both sides are
+  multiples of 4, and as `Rgba8Unorm` (the pixels the content decodes to) otherwise: lossless textures, odd sizes, a device
+  without the feature. The overlay's resources (the window's menu) and the splash always use RGBA8. `off` and a software
+  adapter give the RGBA8 frames of the build before BC7, byte for byte; `auto` on a supporting adapter differs by at most
+  7 of 255 on a colour channel (51 dB PSNR or better on the plain room, the shop and the ending).
 
 ## Where to change X
 

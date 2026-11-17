@@ -42,12 +42,14 @@ struct Phase {
 pub(super) struct Phases {
     last: Instant,
     rows: Vec<Phase>,
+    /// The scene's textures on the GPU, `(textures, of them BC7, bytes)`, once a renderer drew them.
+    textures: Option<(usize, usize, u64)>,
 }
 
 impl Phases {
     /// Starts the clock and takes the first reading, `process start`.
     pub(super) fn new() -> Self {
-        let mut phases = Self { last: Instant::now(), rows: Vec::new() };
+        let mut phases = Self { last: Instant::now(), rows: Vec::new(), textures: None };
         phases.mark("process start", None);
         phases
     }
@@ -112,7 +114,23 @@ impl Phases {
                 gpu,
             ));
         }
+        if let Some((textures, compressed, bytes)) = self.textures {
+            lines.push(format!(
+                "gpu textures: {textures} uploaded, {compressed} of them BC7, {:.2} MiB of texel data",
+                bytes as f64 / MIB
+            ));
+        }
         lines
+    }
+
+    /// The scene's textures on the GPU as JSON; `Null` without a renderer.
+    pub(super) fn textures_value(&self) -> Value {
+        match self.textures {
+            Some((textures, compressed, bytes)) => {
+                json!({ "textures": textures, "bc7": compressed, "bytes": bytes })
+            }
+            None => Value::Null,
+        }
     }
 }
 
@@ -196,6 +214,7 @@ pub(super) fn load_renderer(
         renderer.draw(session.assets(), &shown.scene, None)?;
         renderer.settle()?;
         phases.mark("scene uploaded", renderer.gpu_bytes());
+        phases.textures = renderer.scene_textures();
     }
     phases.mark("gpu context released", None);
     let mut renderer = make()?;

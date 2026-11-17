@@ -11,7 +11,7 @@ use std::{
     sync::mpsc::{Receiver, Sender},
 };
 
-use openosaka_config::{Backend, Persistence, Settings, VisualOptions};
+use openosaka_config::{Backend, Persistence, Settings, TextureCompression, VisualOptions};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
     BuildInfo,
@@ -37,6 +37,10 @@ pub(super) const WORKER_STACK_BYTES: usize = 16 << 20;
 const DAY_SECONDS: f32 = 86_400.0;
 
 /// What the world thread was started with.
+#[cfg_attr(
+    not(feature = "window"),
+    expect(dead_code, reason = "the renderer settings are read by the offscreen renderer, which needs `window`")
+)]
 pub(super) struct Setup {
     /// The imported content, or why there is none (reported when a world starts, not before).
     pub content: Result<PathBuf, String>,
@@ -44,6 +48,7 @@ pub(super) struct Setup {
     pub visual: VisualOptions,
     pub backend: Backend,
     pub mipmaps: bool,
+    pub texture_compression: TextureCompression,
     /// `display.render_scale` in thousandths, for `frame_capture`.
     pub render_scale_milli: u32,
     pub config_file: Option<PathBuf>,
@@ -62,6 +67,7 @@ impl Setup {
             visual: settings.visual,
             backend: settings.backend,
             mipmaps: settings.mipmaps,
+            texture_compression: settings.texture_compression,
             render_scale_milli: settings.render_scale_milli,
             config_file,
             settings: settings_map(settings),
@@ -404,6 +410,7 @@ mod capture {
         gpu: Option<Gpu>,
         backend: openosaka_config::Backend,
         mipmaps: bool,
+        texture_compression: openosaka_config::TextureCompression,
         render_scale_milli: u32,
     }
 
@@ -413,6 +420,7 @@ mod capture {
                 gpu: None,
                 backend: setup.backend,
                 mipmaps: setup.mipmaps,
+                texture_compression: setup.texture_compression,
                 render_scale_milli: setup.render_scale_milli,
             }
         }
@@ -428,7 +436,7 @@ mod capture {
                         size,
                         self.backend,
                         GpuProfile::Interactive,
-                        TextureSampling { mipmaps: self.mipmaps },
+                        TextureSampling { mipmaps: self.mipmaps, compression: self.texture_compression },
                     )
                     .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
                     presenter

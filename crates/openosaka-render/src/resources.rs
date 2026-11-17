@@ -4,7 +4,7 @@ use openosaka_scene::scene::{PreparedDraw, PreparedScene, SceneAssets, VertexSou
 use wgpu::util::DeviceExt;
 
 use crate::{
-    RenderError, TextureSampling,
+    RGBA_BYTES, RenderError, SceneTextures, TextureCompression, TextureSampling,
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     pipelines::{create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout, vertex_stride},
@@ -16,6 +16,10 @@ static NEXT_RESOURCES_ID: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct GpuTexture {
     _texture: wgpu::Texture,
     pub(crate) view: wgpu::TextureView,
+    /// Texel bytes of the levels uploaded.
+    bytes: u64,
+    /// Uploaded as BC7 (else RGBA8).
+    compressed: bool,
 }
 
 #[cfg(test)]
@@ -156,17 +160,29 @@ impl SceneResources {
             anisotropy_clamp: 1,
             border_color: None,
         });
+        // The device has the feature only when the context asked for it ([`crate::context::wants_bc`]); a scene sampled
+        // with compression off never uses it.
+        let bc7 = sampling.compression == TextureCompression::Auto
+            && device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let mut textures = Vec::with_capacity(assets.textures.len());
         let mut staged = 0usize;
         for texture in &assets.textures {
             let mipmaps = sampling.mipmaps && !texture.ui;
-            // The renderer owns the pixels: decoded here, written to the GPU and dropped, so a simulation that never
-            // draws holds none and a rebuilt context decodes again from the scene's encoded image.
+            // The renderer owns the pixels: decoded (or transcoded to BC7) here, written to the GPU and dropped, so a
+            // simulation that never draws holds none and a rebuilt context reads the scene's texture file again.
             let levels = openosaka_content::TextureLevels::for_mipmaps(mipmaps);
-            let pixels =
-                texture.image.decode(levels).map_err(|error| RenderError(format!("{}: {error}", texture.name)))?;
-            textures.push(upload_texture(device, queue, &limits, &texture.name, &pixels, mipmaps)?);
-            staged += uploaded_bytes(&pixels, mipmaps);
+            let failed = |error: openosaka_content::ContentError| RenderError(format!("{}: {error}", texture.name));
+            let (uploaded, written) = if bc7 && texture.image.can_transcode_bc7() {
+                let blocks = texture.image.transcode_bc7(levels).map_err(failed)?;
+                let uploaded = upload_bc7_texture(device, queue, &limits, &texture.name, &blocks, mipmaps)?;
+                (uploaded, uploaded_bytes(&blocks.mips, mipmaps))
+            } else {
+                let pixels = texture.image.decode(levels).map_err(failed)?;
+                let uploaded = upload_texture(device, queue, &limits, &texture.name, &pixels, mipmaps)?;
+                (uploaded, uploaded_bytes(&pixels.mips, mipmaps))
+            };
+            textures.push(uploaded);
+            staged += written;
             if staged >= UPLOAD_BATCH_BYTES {
                 flush_uploads(device, queue)?;
                 staged = 0;
@@ -209,6 +225,15 @@ impl SceneResources {
             uploaded_cloth_revision: None,
             validated_revision: Some((scene.producer_id, scene.revision)),
         })
+    }
+
+    /// What the scene's textures occupy on the GPU.
+    pub(crate) fn texture_stats(&self) -> SceneTextures {
+        SceneTextures {
+            textures: self.textures.len(),
+            compressed: self.textures.iter().filter(|texture| texture.compressed).count(),
+            bytes: self.textures.iter().map(|texture| texture.bytes).sum(),
+        }
     }
 
     /// Uploads geometry of draws not seen before (gate changes) and validates them, once per scene revision.
@@ -308,10 +333,10 @@ pub(crate) fn texture_level_count(mips_available: usize, enabled: bool) -> u32 {
     if enabled { u32::try_from(mips_available).unwrap_or(u32::MAX).max(1) } else { 1 }
 }
 
-/// Texel bytes `upload_texture` writes for `texture` with the same `mipmaps` flag.
-fn uploaded_bytes(texture: &openosaka_content::DecodedTexture, mipmaps: bool) -> usize {
-    let levels = texture_level_count(texture.mips.len(), mipmaps) as usize;
-    texture.mips.iter().take(levels).map(Vec::len).sum()
+/// Texel bytes the upload of `levels` (as many as `texture_level_count` keeps) writes.
+fn uploaded_bytes(levels: &[Vec<u8>], mipmaps: bool) -> usize {
+    let kept = texture_level_count(levels.len(), mipmaps) as usize;
+    levels.iter().take(kept).map(Vec::len).sum()
 }
 
 /// Texture bytes written between two flushes of the queue during the first upload. wgpu copies each `write_texture`
@@ -329,6 +354,35 @@ fn flush_uploads(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), Rende
         .map_err(|error| RenderError::context("waiting for texture uploads", error))
 }
 
+/// A texel format the scene uploads textures in: its wgpu format and how a level is cut into blocks (a block is one texel
+/// of RGBA8, a 4x4 tile of 16 bytes for BC7).
+#[derive(Debug, Clone, Copy)]
+struct TexelFormat {
+    format: wgpu::TextureFormat,
+    /// Texels along one side of a block.
+    block_side: u32,
+    /// Bytes of one block.
+    block_bytes: u32,
+}
+
+impl TexelFormat {
+    /// Linear RGBA8, the pixels the content decodes to.
+    const RGBA8: Self = Self { format: wgpu::TextureFormat::Rgba8Unorm, block_side: 1, block_bytes: RGBA_BYTES as u32 };
+    /// BC7, linear like the RGBA8 it replaces: blocks of 4x4 texels in 16 bytes, which is what UASTC transcodes to
+    /// (`openosaka_content::Bc7Texture`).
+    const BC7: Self = Self { format: wgpu::TextureFormat::Bc7RgbaUnorm, block_side: 4, block_bytes: 16 };
+
+    /// Blocks along a side of `texels` texels (a partial block at the edge is a whole one).
+    fn blocks(self, texels: u32) -> u32 {
+        texels.div_ceil(self.block_side)
+    }
+
+    /// Bytes of a level of `width` x `height` texels.
+    fn level_bytes(self, width: u32, height: u32) -> u64 {
+        u64::from(self.blocks(width)) * u64::from(self.blocks(height)) * u64::from(self.block_bytes)
+    }
+}
+
 /// Uploads one RGBA8 texture: level 0 only, or with `mipmaps` the content's whole chain
 /// ([`texture_level_count`], level `i` is `max(1, w >> i) x max(1, h >> i)`).
 pub(crate) fn upload_texture(
@@ -339,43 +393,101 @@ pub(crate) fn upload_texture(
     texture: &openosaka_content::DecodedTexture,
     mipmaps: bool,
 ) -> Result<GpuTexture, RenderError> {
-    let (width, height) = (texture.width, texture.height);
+    upload_levels(
+        device,
+        queue,
+        limits,
+        name,
+        TexelFormat::RGBA8,
+        (texture.width, texture.height),
+        &texture.mips,
+        mipmaps,
+    )
+}
+
+/// [`upload_texture`] for a texture transcoded to BC7; the device must have been created with
+/// `TEXTURE_COMPRESSION_BC`.
+pub(crate) fn upload_bc7_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    limits: &wgpu::Limits,
+    name: &str,
+    texture: &openosaka_content::Bc7Texture,
+    mipmaps: bool,
+) -> Result<GpuTexture, RenderError> {
+    upload_levels(
+        device,
+        queue,
+        limits,
+        name,
+        TexelFormat::BC7,
+        (texture.width, texture.height),
+        &texture.mips,
+        mipmaps,
+    )
+}
+
+/// Creates a texture of `format` and writes `levels` into it, level 0 only or (`mipmaps`) every level the content has.
+/// A level of a compressed format is written as the blocks that cover it: a 2x2 or 1x1 level is one block, and its copy
+/// extent is the block's, which wgpu requires of a compressed copy.
+#[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
+fn upload_levels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    limits: &wgpu::Limits,
+    name: &str,
+    format: TexelFormat,
+    (width, height): (u32, u32),
+    levels: &[Vec<u8>],
+    mipmaps: bool,
+) -> Result<GpuTexture, RenderError> {
     if width == 0 || height == 0 || width > limits.max_texture_dimension_2d || height > limits.max_texture_dimension_2d
     {
-        return Err(RenderError(format!("{name}: invalid or unsupported RGBA8 texture extent {width}x{height}")));
+        return Err(RenderError(format!(
+            "{name}: invalid or unsupported {:?} texture extent {width}x{height}",
+            format.format
+        )));
     }
-    if texture.mips.is_empty() {
+    if !width.is_multiple_of(format.block_side) || !height.is_multiple_of(format.block_side) {
+        return Err(RenderError(format!(
+            "{name}: {:?} needs a whole number of blocks, not {width}x{height}",
+            format.format
+        )));
+    }
+    if levels.is_empty() {
         return Err(RenderError(format!("{name}: texture has no level 0")));
     }
-    let levels = texture_level_count(texture.mips.len(), mipmaps);
-    if levels > width.max(height).ilog2() + 1 {
-        return Err(RenderError(format!("{name}: {levels} levels exceed the mip chain of {width}x{height}")));
+    let count = texture_level_count(levels.len(), mipmaps);
+    if count > width.max(height).ilog2() + 1 {
+        return Err(RenderError(format!("{name}: {count} levels exceed the mip chain of {width}x{height}")));
     }
     let level_extent = |level: u32| ((width >> level).max(1), (height >> level).max(1));
-    for (level, rgba) in (0..levels).zip(&texture.mips) {
+    for (level, data) in (0..count).zip(levels) {
         let (level_width, level_height) = level_extent(level);
-        let expected = u64::from(level_width) * u64::from(level_height) * crate::RGBA_BYTES as u64;
-        if usize::try_from(expected).ok() != Some(rgba.len()) {
+        let expected = format.level_bytes(level_width, level_height);
+        if usize::try_from(expected).ok() != Some(data.len()) {
             return Err(RenderError(format!(
                 "{name}: level {level} has {} bytes, expected {expected} for {level_width}x{level_height}",
-                rgba.len()
+                data.len()
             )));
         }
     }
     let image = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(name),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: levels,
+        mip_level_count: count,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format: format.format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | if cfg!(test) { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() },
         view_formats: &[],
     });
-    for (level, rgba) in (0..levels).zip(&texture.mips) {
+    let mut bytes = 0u64;
+    for (level, data) in (0..count).zip(levels) {
         let (level_width, level_height) = level_extent(level);
+        let (blocks_x, blocks_y) = (format.blocks(level_width), format.blocks(level_height));
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &image,
@@ -383,17 +495,22 @@ pub(crate) fn upload_texture(
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            rgba,
+            data,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(level_width * 4),
-                rows_per_image: Some(level_height),
+                bytes_per_row: Some(blocks_x * format.block_bytes),
+                rows_per_image: Some(blocks_y),
             },
-            wgpu::Extent3d { width: level_width, height: level_height, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: blocks_x * format.block_side,
+                height: blocks_y * format.block_side,
+                depth_or_array_layers: 1,
+            },
         );
+        bytes += data.len() as u64;
     }
     let view = image.create_view(&wgpu::TextureViewDescriptor::default());
-    Ok(GpuTexture { _texture: image, view })
+    Ok(GpuTexture { _texture: image, view, bytes, compressed: format.block_side > 1 })
 }
 
 /// One existing generated slot serves the balloon and ending mask. Equal counts do not imply equal
