@@ -100,10 +100,13 @@ pub enum Fullscreen {
 /// Renderer backend preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
-    /// Best available backend.
+    /// Best available backend: Vulkan, then OpenGL; on Windows Vulkan, Direct3D 12, OpenGL, then Direct3D 12's
+    /// software adapter (WARP).
     Auto,
     /// Vulkan.
     Vulkan,
+    /// Direct3D 12, with WARP as its software adapter. Windows only; elsewhere it is an unavailable backend.
+    Dx12,
     /// OpenGL.
     OpenGl,
 }
@@ -115,6 +118,7 @@ impl std::str::FromStr for Backend {
         match value {
             "auto" => Ok(Self::Auto),
             "vulkan" => Ok(Self::Vulkan),
+            "dx12" => Ok(Self::Dx12),
             "opengl" => Ok(Self::OpenGl),
             _ => Err(()),
         }

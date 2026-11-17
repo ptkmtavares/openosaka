@@ -507,6 +507,7 @@ fn backend_preference_name(backend: &Backend) -> &'static str {
     match backend {
         Backend::Auto => "auto",
         Backend::Vulkan => "vulkan",
+        Backend::Dx12 => "dx12",
         Backend::OpenGl => "opengl",
     }
 }

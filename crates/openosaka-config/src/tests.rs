@@ -263,7 +263,7 @@ fn errors_name_the_key() {
     assert_eq!(refused("[display]\nvsync = \"on\"\n"), "`display.vsync` must be true or false (found \"on\")");
     assert_eq!(
         refused("[display]\nbackend = \"metal\"\n"),
-        "`display.backend` must be \"auto\", \"vulkan\" or \"opengl\" (found \"metal\")"
+        "`display.backend` must be \"auto\", \"vulkan\", \"dx12\" or \"opengl\" (found \"metal\")"
     );
     assert_eq!(refused("[audio]\nvolume = 101\n"), "`audio.volume` must be an integer 0..=100 (found 101)");
     assert_eq!(

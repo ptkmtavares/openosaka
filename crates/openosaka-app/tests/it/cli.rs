@@ -126,7 +126,7 @@ fn config_path_and_explain_work_without_a_file() -> TestResult {
     let path = scratch.run(&["config", "path"])?;
     assert_eq!(Path::new(stdout(&path).trim()), scratch.settings());
     let one = scratch.run(&["config", "explain", "display.backend"])?;
-    assert!(stdout(&one).contains("values:  \"auto\" | \"vulkan\" | \"opengl\""), "{}", stdout(&one));
+    assert!(stdout(&one).contains("values:  \"auto\" | \"vulkan\" | \"dx12\" | \"opengl\""), "{}", stdout(&one));
     let all = scratch.run(&["config", "explain"])?;
     assert!(stdout(&all).contains("[modern]") && stdout(&all).contains("controls.report_key"), "{}", stdout(&all));
     assert!(!scratch.settings().exists());

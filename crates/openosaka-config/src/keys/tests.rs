@@ -90,7 +90,9 @@ fn the_generated_default_file_parses_to_the_default_settings_and_documents_every
     for key in keys() {
         assert!(text.contains(&commented_default(key)), "{} missing from the default file", key.name);
     }
-    assert!(text.contains("\n[display]\n") && text.contains("# Values: \"auto\" | \"vulkan\" | \"opengl\"\n"));
+    assert!(
+        text.contains("\n[display]\n") && text.contains("# Values: \"auto\" | \"vulkan\" | \"dx12\" | \"opengl\"\n")
+    );
     assert!(text.lines().all(|line| line.len() <= WRAP_COLUMNS + 20 || line.starts_with("# Values")), "{text}");
 }
 
@@ -122,7 +124,7 @@ fn parse_cli_takes_the_plain_text_of_every_kind() {
     );
     assert_eq!(
         value("display.backend", "metal").unwrap_err().to_string(),
-        "`display.backend` must be \"auto\", \"vulkan\" or \"opengl\" (found \"metal\")"
+        "`display.backend` must be \"auto\", \"vulkan\", \"dx12\" or \"opengl\" (found \"metal\")"
     );
     for (name, text) in [
         ("audio.volume", "-1"),

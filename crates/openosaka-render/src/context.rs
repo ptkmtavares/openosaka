@@ -128,6 +128,68 @@ pub struct GpuContext {
     pub(crate) belt: wgpu::util::StagingBelt,
 }
 
+/// How a software rasterizer (a CPU adapter: lavapipe, llvmpipe, WARP) takes part in one [`Step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Software {
+    /// The adapter the backend ranks first for the power preference: a software one only when it has no other.
+    Allowed,
+    /// A hardware adapter only: a software adapter fails the step, so a later backend gets its turn.
+    Excluded,
+    /// The software adapter only.
+    Only,
+}
+
+/// One way to ask for an adapter: the wgpu backends the instance enables and the software policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Step {
+    backends: wgpu::Backends,
+    software: Software,
+    /// What error messages call the step.
+    label: &'static str,
+}
+
+impl Step {
+    /// Whether `adapter` is one this step accepts.
+    fn admits(self, adapter: &wgpu::Adapter) -> Result<(), String> {
+        if self.software == Software::Excluded && adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            return Err("only a software adapter exists".into());
+        }
+        Ok(())
+    }
+}
+
+const VULKAN: Step = Step { backends: wgpu::Backends::VULKAN, software: Software::Allowed, label: "Vulkan" };
+const GL: Step = Step { backends: wgpu::Backends::GL, software: Software::Allowed, label: "OpenGL" };
+const DX12: Step = Step { backends: wgpu::Backends::DX12, software: Software::Allowed, label: "Direct3D 12" };
+/// DXGI lists WARP (Windows' software adapter) like any other adapter, ranked last; the automatic order skips it
+/// here so OpenGL gets its turn before the software one ([`WARP`]).
+const DX12_HARDWARE: Step = Step { software: Software::Excluded, ..DX12 };
+const WARP: Step =
+    Step { backends: wgpu::Backends::DX12, software: Software::Only, label: "Direct3D 12 software (WARP)" };
+
+/// The steps a preference expands to, in the order they are tried. The automatic order on Windows is Vulkan, Direct3D
+/// 12 on a hardware adapter, OpenGL, then WARP: Vulkan is the backend validated most, Direct3D 12 covers machines
+/// without a Vulkan driver, WARP machines without any GPU driver. `windows` says which operating system's order.
+fn plan(selection: Backend, windows: bool) -> &'static [Step] {
+    match (selection, windows) {
+        (Backend::Auto, true) => &[VULKAN, DX12_HARDWARE, GL, WARP],
+        (Backend::Auto, false) => &[VULKAN, GL],
+        (Backend::Vulkan, _) => &[VULKAN],
+        (Backend::Dx12, _) => &[DX12],
+        (Backend::OpenGl, _) => &[GL],
+    }
+}
+
+/// The instance options of one step, without a display handle. Direct3D 12 compiles its shaders with FXC, the compiler
+/// of the system's `d3dcompiler_47.dll`: wgpu's automatic choice would also load a `dxcompiler.dll` found on the
+/// search path (any version), and DXC needs `dxcompiler.dll` and `dxil.dll` shipped beside the executable.
+fn instance_descriptor(backends: wgpu::Backends) -> wgpu::InstanceDescriptor {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = backends;
+    descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
+    descriptor
+}
+
 enum AttemptError {
     AdapterUnavailable(String),
     Fatal(RenderError),
@@ -180,41 +242,39 @@ impl GpuContext {
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
-        let (backend, backends) = match selection {
-            Backend::Auto | Backend::Vulkan => (wgpu::Backend::Vulkan, wgpu::Backends::VULKAN),
-            Backend::OpenGl => (wgpu::Backend::Gl, wgpu::Backends::GL),
-        };
-        let attempt = match Self::try_backend(&window, display.clone(), backends, transparent, profile, sampling) {
-            Ok(attempt) => attempt,
-            Err(AttemptError::Fatal(error)) => return Err(error),
-            Err(AttemptError::AdapterUnavailable(vulkan_error)) if selection == Backend::Auto => {
-                match Self::try_backend(&window, display, wgpu::Backends::GL, transparent, profile, sampling) {
-                    Ok(attempt) => attempt,
-                    Err(AttemptError::AdapterUnavailable(gl_error)) => {
-                        return Err(RenderError(format!(
-                            "no presentation-capable Vulkan adapter ({vulkan_error}); no presentation-capable OpenGL adapter ({gl_error})"
-                        )));
-                    }
-                    Err(AttemptError::Fatal(error)) => {
-                        return Err(RenderError(format!(
-                            "Vulkan presentation unavailable ({vulkan_error}); OpenGL initialization failed: {error}"
-                        )));
-                    }
+        let mut failures = Vec::new();
+        let mut found = None;
+        for step in plan(selection, cfg!(windows)) {
+            match Self::try_step(&window, display.clone(), *step, transparent, profile, sampling) {
+                Ok(attempt) => {
+                    found = Some(attempt);
+                    break;
+                }
+                Err(AttemptError::AdapterUnavailable(error)) => {
+                    failures.push(format!("no presentation-capable {} adapter ({error})", step.label));
+                }
+                Err(AttemptError::Fatal(error)) if failures.is_empty() => return Err(error),
+                Err(AttemptError::Fatal(error)) => {
+                    return Err(RenderError(format!(
+                        "{}; {} initialization failed: {error}",
+                        failures.join("; "),
+                        step.label
+                    )));
                 }
             }
-            Err(AttemptError::AdapterUnavailable(error)) => {
-                return Err(RenderError(format!("no presentation-capable {backend:?} adapter: {error}")));
-            }
+        }
+        let Some(attempt) = found else {
+            return Err(RenderError(failures.join("; ")));
         };
         let mut presenter = Presenter::new(&attempt.context, attempt.surface, attempt.setup, canvas, fit);
         presenter.resize(surface.0, surface.1)?;
         Ok((attempt.context, presenter))
     }
 
-    fn try_backend<W, D>(
+    fn try_step<W, D>(
         window: &Arc<W>,
         display: D,
-        backends: wgpu::Backends,
+        step: Step,
         transparent: bool,
         profile: GpuProfile,
         sampling: TextureSampling,
@@ -223,10 +283,9 @@ impl GpuContext {
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
+        let backends = step.backends;
         let display_check = display.clone();
-        let mut instance_descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
-        instance_descriptor.backends = backends;
-        let instance = wgpu::Instance::new(instance_descriptor);
+        let instance = wgpu::Instance::new(instance_descriptor(backends).with_display_handle(Box::new(display)));
         let surface = match instance.create_surface(Arc::clone(window)) {
             Ok(surface) => surface,
             Err(error) => {
@@ -247,10 +306,11 @@ impl GpuContext {
         let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference,
             compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
+            force_fallback_adapter: step.software == Software::Only,
             apply_limit_buckets: false,
         }))
         .map_err(|error| AttemptError::AdapterUnavailable(error.to_string()))?;
+        step.admits(&adapter).map_err(AttemptError::AdapterUnavailable)?;
 
         if !adapter.is_surface_supported(&surface) {
             return Err(AttemptError::AdapterUnavailable(
@@ -262,33 +322,39 @@ impl GpuContext {
         Ok(Attempt { context, surface, setup })
     }
 
-    /// A context with no window or surface, for rendering to memory (`Presenter::offscreen`): the first
-    /// of Vulkan then OpenGL (or the one `selection` names) whose adapter exists, falling back to a software
-    /// adapter when no hardware one does. `size` is the canvas and the image size.
+    /// A context with no window or surface, for rendering to memory (`Presenter::offscreen`): the first step of
+    /// [`plan`] whose adapter exists, falling back to a software adapter when no hardware one does. `size` is the
+    /// canvas and the image size.
     pub fn headless(
         size: (u32, u32),
         selection: Backend,
         profile: GpuProfile,
         sampling: TextureSampling,
     ) -> Result<(Self, Presenter), RenderError> {
-        let all = match selection {
-            Backend::Auto => vec![wgpu::Backends::VULKAN, wgpu::Backends::GL],
-            Backend::Vulkan => vec![wgpu::Backends::VULKAN],
-            Backend::OpenGl => vec![wgpu::Backends::GL],
-        };
         let mut failures = Vec::new();
-        for backends in all {
-            let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-            descriptor.backends = backends;
-            let instance = wgpu::Instance::new(descriptor);
-            let adapter = [false, true].into_iter().find_map(|software| {
+        for step in plan(selection, cfg!(windows)) {
+            let instance = wgpu::Instance::new(instance_descriptor(step.backends));
+            let passes: &[bool] = match step.software {
+                Software::Allowed => &[false, true],
+                Software::Excluded => &[false],
+                Software::Only => &[true],
+            };
+            let adapter = passes.iter().find_map(|&software| {
                 block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                     power_preference: profile.power_preference(),
                     compatible_surface: None,
                     force_fallback_adapter: software,
                     apply_limit_buckets: false,
                 }))
-                .map_err(|error| failures.push(format!("{backends:?}: {error}")))
+                .map_err(|error| error.to_string())
+                .and_then(|adapter| step.admits(&adapter).map(|()| adapter))
+                .map_err(|error| {
+                    // The hardware and software passes of one step often fail with the same words.
+                    let failure = format!("{}: {error}", step.label);
+                    if !failures.contains(&failure) {
+                        failures.push(failure);
+                    }
+                })
                 .ok()
             });
             if let Some(adapter) = adapter {
@@ -404,7 +470,7 @@ impl GpuContext {
         self.adapter_kind
     }
 
-    /// What the device's allocator holds now; `None` on a backend that does not report it (only Vulkan does).
+    /// What the device's allocator holds now; `None` on a backend that does not report it (Vulkan and Direct3D 12 do).
     pub fn memory(&self) -> Option<GpuMemory> {
         let report = self.device.generate_allocator_report()?;
         Some(GpuMemory { allocated_bytes: report.total_allocated_bytes, reserved_bytes: report.total_reserved_bytes })
@@ -540,4 +606,33 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    fn labels(selection: Backend, windows: bool) -> Vec<&'static str> {
+        plan(selection, windows).iter().map(|step| step.label).collect()
+    }
+
+    /// The maintainer's order (2026-11-17): hardware Direct3D 12 before OpenGL, WARP after it, only on Windows.
+    #[test]
+    fn the_automatic_order_puts_direct3d_12_between_vulkan_and_opengl_on_windows_only() {
+        assert_eq!(labels(Backend::Auto, true), ["Vulkan", "Direct3D 12", "OpenGL", "Direct3D 12 software (WARP)"]);
+        assert_eq!(labels(Backend::Auto, false), ["Vulkan", "OpenGL"]);
+        let software: Vec<_> = plan(Backend::Auto, true).iter().map(|step| step.software).collect();
+        assert_eq!(software, [Software::Allowed, Software::Excluded, Software::Allowed, Software::Only]);
+    }
+
+    /// A named backend is one step and, for Direct3D 12, takes WARP when no hardware adapter exists.
+    #[test]
+    fn a_named_backend_is_one_step() {
+        for windows in [false, true] {
+            assert_eq!(labels(Backend::Vulkan, windows), ["Vulkan"]);
+            assert_eq!(labels(Backend::OpenGl, windows), ["OpenGL"]);
+            assert_eq!(plan(Backend::Dx12, windows), [DX12]);
+            assert_eq!(DX12.software, Software::Allowed);
+        }
+    }
 }

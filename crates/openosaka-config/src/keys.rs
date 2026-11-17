@@ -476,12 +476,13 @@ static KEYS: &[Key] = &[
     // [display]
     enum_key!(
         "display.backend",
-        "\"auto\" | \"vulkan\" | \"opengl\"",
+        "\"auto\" | \"vulkan\" | \"dx12\" | \"opengl\"",
         "\"auto\"",
-        "Renderer backend preference.",
+        "Renderer backend preference. dx12 is Direct3D 12 (Windows only; its software adapter, WARP, serves machines without a GPU driver). auto tries Vulkan then OpenGL; on Windows Vulkan, dx12, OpenGL, then dx12's software adapter.",
         |s| s.backend,
         "auto" => Backend::Auto,
         "vulkan" => Backend::Vulkan,
+        "dx12" => Backend::Dx12,
         "opengl" => Backend::OpenGl,
     ),
     enum_key!(
