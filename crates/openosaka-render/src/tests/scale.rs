@@ -1,6 +1,8 @@
 //! `display.render_scale` and `wallpaper.share_scene`: what a presenter shows when its scene target is not as large as its
 //! content rectangle.
 
+use std::time::Instant;
+
 use openosaka_scene::scene::{MENU_MODELS, MenuScene, MenuView, PreparedScene, SceneAssets, menu_source_scale};
 
 use super::{
@@ -8,7 +10,7 @@ use super::{
     outputs::{digest, headless},
     with_prepared_scene,
 };
-use crate::{GpuContext, Presenter, RenderOptions};
+use crate::{GpuContext, Presenter, RenderOptions, pipelines::PresentKind, stage::present_pass};
 
 const FULL: RenderOptions = RenderOptions { scale_milli: 1000, share_scene: false };
 
@@ -278,5 +280,114 @@ fn outputs_of_the_same_shape_share_the_larger_scene_when_they_ask_to() {
             context.draw_shared(&mut small, assets, scene, None).unwrap().source_draw_count,
         ];
         assert!(drawn.iter().all(|&count| count > 0), "other shapes and sizes draw their own: {drawn:?}");
+    });
+}
+
+/// What a surface's present pass is for a presenter that has none: the scene target of a presenter at its full size copied
+/// into `target` the way the present pass copies it to a surface. A scaled or shared presenter's own stretch into its stage
+/// is that pass already, so only the others get this one and the bench compares what a surface would pay.
+fn copy_pass(context: &mut GpuContext, presenter: &Presenter, target: &wgpu::TextureView) {
+    let targets = presenter.targets.as_ref().unwrap();
+    if targets.resampled() {
+        return;
+    }
+    let copy = context.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, PresentKind::Copy);
+    let mut encoder = context.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    present_pass(&mut encoder, target, &copy, &targets.present_group, targets.rect());
+    context.queue.submit([encoder.finish()]);
+}
+
+fn scratch(context: &GpuContext, size: (u32, u32)) -> wgpu::TextureView {
+    let texture = context.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("bench stand-in for a surface"),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Time per frame, in microseconds, of 60 frames repeated in 25 batches (and one more, the warm-up), the GPU drained at the
+/// end of each: the fastest batch and the median.
+fn batches(device: &wgpu::Device, mut frame: impl FnMut()) -> (f64, f64) {
+    const BATCHES: usize = 25;
+    const FRAMES: u32 = 60;
+    let mut times = Vec::with_capacity(BATCHES);
+    for batch in 0..=BATCHES {
+        let start = Instant::now();
+        for _ in 0..FRAMES {
+            frame();
+        }
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        if batch > 0 {
+            times.push(start.elapsed().as_secs_f64() * 1e6 / f64::from(FRAMES));
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    (times[0], times[BATCHES / 2])
+}
+
+/// The cost of a play frame (73 submeshes, a fresh revision each frame) to one output at several render scales, with what
+/// a surface adds: the native frame's copy pass, which a scaled frame's stretch replaces. Run with `cargo nextest run -p
+/// openosaka-render --release --profile tier2 --run-ignored all --no-capture render_scale_draw_cost`.
+#[test]
+#[ignore = "bench: needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
+fn render_scale_draw_cost_is_reported() {
+    with_prepared_scene(false, |assets, scene| {
+        scene.draws.make_mut().truncate(73);
+        for size in [(1440, 1080), (1280, 720)] {
+            for scale in [1000, 750, 500, 250] {
+                let (mut context, mut presenter) = headless(size);
+                presenter.set_render_options(scaled(scale)).unwrap();
+                let target = scratch(&context, size);
+                let device = context.device.clone();
+                let (min, median) = batches(&device, || {
+                    scene.revision += 1;
+                    context.draw(&mut presenter, assets, scene, None).unwrap();
+                    copy_pass(&mut context, &presenter, &target);
+                });
+                eprintln!("SCALEBENCH {size:?} scale {scale}: min {min:.1} us/frame, median {median:.1}");
+            }
+        }
+    });
+}
+
+/// The cost of a play frame to two outputs of one shape and two sizes, each drawing its own scene or sharing the larger
+/// (`share_scene`), with what a surface adds (see [`render_scale_draw_cost_is_reported`]).
+#[test]
+#[ignore = "bench: needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
+fn share_scene_draw_cost_is_reported() {
+    with_prepared_scene(false, |assets, scene| {
+        scene.draws.make_mut().truncate(73);
+        for (small_size, large_size) in [((1440, 1080), (1920, 1440)), ((1024, 768), (1600, 1200))] {
+            for shared in [false, true] {
+                let options = RenderOptions { scale_milli: 1000, share_scene: shared };
+                let (mut context, mut small) = headless(small_size);
+                small.set_render_options(options).unwrap();
+                let mut large = Presenter::offscreen(&context, large_size).unwrap();
+                large.set_render_options(options).unwrap();
+                let (small_target, large_target) = (scratch(&context, small_size), scratch(&context, large_size));
+                let device = context.device.clone();
+                let mut frame = || {
+                    scene.revision += 1;
+                    for (presenter, target) in [(&mut large, &large_target), (&mut small, &small_target)] {
+                        if shared {
+                            context.draw_shared(presenter, assets, scene, None).unwrap();
+                        } else {
+                            context.draw(presenter, assets, scene, None).unwrap();
+                        }
+                        copy_pass(&mut context, presenter, target);
+                    }
+                };
+                let (min, median) = batches(&device, &mut frame);
+                eprintln!(
+                    "SHAREBENCH {small_size:?} and {large_size:?} shared={shared}: min {min:.1} us/frame, median {median:.1}"
+                );
+            }
+        }
     });
 }
