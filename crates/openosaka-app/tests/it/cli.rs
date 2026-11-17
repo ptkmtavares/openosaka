@@ -13,17 +13,25 @@ type TestResult = Result<(), Box<dyn Error>>;
 #[cfg(feature = "debug")]
 const FIRST_BLEND_ALLOCS: u64 = 40;
 
-/// The most allocations the median frame of `debug bench --render` may make: all of them are wgpu's own (encoder, pass
-/// and tracker bookkeeping, the staging belt's copies and re-map, the submit), 49 measured. A draw of ours that
-/// allocated would add one per draw, about sixty, and cross this.
+/// Allocations above the largest median measured that the render guards allow. Our choice: wgpu's own bookkeeping makes a
+/// few more or fewer calls per backend and per wgpu release (49 on Vulkan against 57 on GL for the same frame), so the
+/// margin has to clear that spread, and a draw of ours that allocated would add one per draw (about fifty in a room
+/// frame), so it must stay far below that.
 #[cfg(feature = "debug")]
 #[cfg(feature = "window")]
-const RENDER_ALLOCS: u64 = 100;
+const RENDER_ALLOCS_MARGIN: u64 = 10;
 
-/// [`RENDER_ALLOCS`] with the menu panel drawn over the room (68 measured).
+/// The most allocations the median frame of `debug bench --render` may make: all of them are wgpu's own (encoder, pass
+/// and tracker bookkeeping, the staging belt's copies and re-map, the submit); 49 measured on Vulkan, 57 on GL through a
+/// software rasterizer (the larger one, so the guard holds on either), plus [`RENDER_ALLOCS_MARGIN`].
 #[cfg(feature = "debug")]
 #[cfg(feature = "window")]
-const RENDER_MENU_ALLOCS: u64 = 130;
+const RENDER_ALLOCS: u64 = 57 + RENDER_ALLOCS_MARGIN;
+
+/// [`RENDER_ALLOCS`] with the menu panel drawn over the room: 76 measured on Vulkan, 85 on GL, plus the margin.
+#[cfg(feature = "debug")]
+#[cfg(feature = "window")]
+const RENDER_MENU_ALLOCS: u64 = 85 + RENDER_ALLOCS_MARGIN;
 
 /// The entry of `key` in `config show --json`.
 fn shown(output: &Output, key: &str) -> Result<Value, Box<dyn Error>> {
