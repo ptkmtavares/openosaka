@@ -9,7 +9,8 @@ failure. `openosaka doctor --json` gives the same for tools. It exits with statu
 | What you see | What it means and what to do |
 |---|---|
 | `content not found at ...; run: openosaka import ...` and exit status 2 | The original game has not been imported yet. Run `openosaka import --game /path/to/original/game` (see [Installing](Installing.md)). |
-| No window, or a graphics error | Check the `gpu` line of `doctor`. Force a backend with `openosaka config set display.backend vulkan` or `opengl`. |
+| No window, or a graphics error | Check the `gpu` line of `doctor`. Force a backend with `openosaka config set display.backend vulkan`, `dx12` (Windows) or `opengl`. |
+| Windows, the `gpu` line says `Dx12 on Microsoft Basic Render Driver` | There is no graphics driver, so Windows' software renderer (WARP) draws the game on the CPU: it runs, but slowly. Install the driver of your graphics card (or the virtual machine's guest tools). |
 | No sound | Check the `audio` line of `doctor`, and that `audio.enabled` is `true` and `audio.volume` is above 0. On Linux sound uses PulseAudio or ALSA, whichever opens first. |
 | A setting is refused with the name of a key | The settings file has an unknown key or a value of the wrong type. `openosaka config explain KEY` shows what it accepts. |
 | The save is damaged or missing | Start once with `openosaka play --recover-backup` to restore the backup save. |

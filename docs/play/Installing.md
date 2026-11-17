@@ -6,11 +6,13 @@ game**. This repository contains no original game files, so you need that copy b
 ## What you need
 
 - **The original game folder**, for the one-time import. The importer only reads it and never modifies it.
-- **A GPU and driver with Vulkan or OpenGL.** OpenOsaka picks the backend by itself; see
+- **A GPU and driver with Vulkan, Direct3D 12 (Windows) or OpenGL.** OpenOsaka picks the backend by itself; see
   [Settings](Settings.md) to force one.
 - **Linux:** the ALSA library at run time (`libasound2` on Debian and Ubuntu). Sound goes through
   PulseAudio or ALSA, whichever opens first, so PipeWire works through its PulseAudio layer.
-- **Windows:** nothing beyond the graphics driver.
+- **Windows:** nothing beyond the graphics driver. Without one (a virtual machine, or the *Microsoft Basic Display
+  Adapter*) the game draws on the CPU through Windows' own software renderer, WARP: it works, but slowly. Nothing extra
+  to install.
 
 ## Get the program
 

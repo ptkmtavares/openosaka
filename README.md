@@ -9,7 +9,7 @@
 <br>
 
 ![Rust 1.100](https://img.shields.io/badge/Rust-1.100-B81D24?style=flat-square&logo=rust&logoColor=white&labelColor=211C1A)
-![wgpu, Vulkan and OpenGL](https://img.shields.io/badge/renderer-wgpu%20%C2%B7%20Vulkan%20%2F%20OpenGL-5276C2?style=flat-square&labelColor=211C1A)
+![wgpu, Vulkan, Direct3D 12 and OpenGL](https://img.shields.io/badge/renderer-wgpu%20%C2%B7%20Vulkan%20%2F%20D3D12%20%2F%20OpenGL-5276C2?style=flat-square&labelColor=211C1A)
 ![Wayland and Windows wallpaper](https://img.shields.io/badge/wallpaper-Wayland%20%2B%20Windows-4E7D5B?style=flat-square&labelColor=211C1A)
 ![Your own copy required](https://img.shields.io/badge/original%20game-bring%20your%20own%20copy-D99B00?style=flat-square&labelColor=211C1A)
 
@@ -43,7 +43,7 @@ Rendered by OpenOsaka from imported content.
 - Rust: `rust-toolchain.toml` pins the exact compiler, and `rustup` installs it on the first `cargo` run. Only that release (the latest stable, equal to `rust-version` in `Cargo.toml`) is supported.
 - Linux: `libasound2-dev`, `pkg-config` (ALSA development files for the audio feature) and `cmake` (builds the bundled libopus).
 - Windows: `cmake` (builds the bundled libopus).
-- A Vulkan or OpenGL capable GPU and driver. Select the backend with `--set display.backend=auto|vulkan|opengl` (or `openosaka config set display.backend vulkan`).
+- A Vulkan, Direct3D 12 (Windows) or OpenGL capable GPU and driver; on Windows without a graphics driver the game falls back to the software renderer WARP. Select the backend with `--set display.backend=auto|vulkan|dx12|opengl` (or `openosaka config set display.backend vulkan`).
 - Your own copy of the original game, for the one-time import.
 
 ## Quick start

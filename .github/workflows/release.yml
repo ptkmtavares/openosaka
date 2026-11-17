@@ -135,7 +135,7 @@ jobs:
           (`openosaka import --game /path/to/original/game`); see the README.
 
           - Linux x86_64: needs `libasound2` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
-          - Windows x86_64: needs a Vulkan or OpenGL driver.
+          - Windows x86_64: needs a Vulkan, Direct3D 12 or OpenGL driver; without one the game runs on Windows' software renderer (WARP), slowly.
           - Verify a download with `sha256sum -c <archive>.sha256`, and its origin with `gh attestation verify <archive> --repo ptkmtavares/openosaka`.
           EOF
           flags=()

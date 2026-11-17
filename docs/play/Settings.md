@@ -69,7 +69,7 @@ The precedence is: defaults, then the file, then `--set`, then `--content`. `ope
 
 | Key | Default | Meaning |
 |---|---|---|
-| `display.backend` | `auto` | `auto`, `vulkan` or `opengl`. |
+| `display.backend` | `auto` | `auto`, `vulkan`, `dx12` or `opengl`. `auto` tries Vulkan then OpenGL; on Windows Vulkan, `dx12`, OpenGL, then Windows' software renderer (WARP, through `dx12`). `dx12` is Windows only and also takes WARP when there is no GPU driver. |
 | `display.resolution` | `big` | Canvas of the original: `small` 640x480, `medium` 800x600, `big` 1280x1024. |
 | `display.fit` | `expand` | How the canvas fills a window of another aspect: `bars` or `expand`. |
 | `display.width`, `display.height` | `800`, `600` | Initial window size in physical pixels. Set both or neither. |

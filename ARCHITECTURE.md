@@ -343,7 +343,11 @@ Rules of the target:
 - **The importer is isolated.** It is the only code that knows the original formats (`openosaka_import::original`) and the legacy save. Keeping it out of
   the runtime crates means the game never converts data at run time, and a change to the importer cannot change what
   the game reads.
-- **wgpu, Vulkan first, GL fallback.** `Backend::Auto` tries Vulkan, then GL (`openosaka-render/src/context.rs`).
+- **wgpu, Vulkan first, GL fallback, Direct3D 12 on Windows.** `Backend::Auto` tries Vulkan, then GL; on Windows Vulkan,
+  Direct3D 12 on a hardware adapter, GL, then Direct3D 12's software adapter (WARP), the order `plan` in
+  `openosaka-render/src/context.rs` holds. Direct3D 12 compiles its shaders with FXC (the system's `d3dcompiler_47.dll`),
+  so nothing is shipped beside the executable; DXC would need `dxcompiler.dll` and `dxil.dll`, or the `static-dxc`
+  feature and its own crate.
 - **Wallpaper prepares near presentation.** A wallpaper is mostly idle. Scene preparation runs only near the next
   presentation time, so the pass thread keeps the simulation going at low cost (while nothing is shown and nothing is
   audible, in one batch a second).
