@@ -1,15 +1,36 @@
-use wgpu::util::DeviceExt;
+use std::sync::Arc;
 
 use crate::{
     PresentModeRequest, RenderError,
     context::{ErrorSink, block_on, with_error_scopes},
     group::{Group, GroupKey, Groups, lock},
-    layout::scene_layout,
+    layout::{scene_extent, scene_layout},
+    pipelines::create_present_group,
+    stage::Stage,
 };
-use openosaka_config::Fit;
+use openosaka_config::{Fit, RENDER_SCALE_UNIT};
 
 #[cfg(test)]
 use crate::constants::UniformSlots;
+
+/// How the presenter draws the scene, beyond the surface it presents to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderOptions {
+    /// `display.render_scale` in thousandths ([`RENDER_SCALE_UNIT`] = 1.0): the 3D view is drawn into a target this
+    /// fraction of the content rectangle's size, which the present pass stretches over the rectangle with linear
+    /// filtering. The 2D interface stays at the full size. [`RENDER_SCALE_UNIT`] draws exactly what the rectangle holds.
+    pub scale_milli: u32,
+    /// `wallpaper.share_scene`: a presenter whose scene would have the same shape as that of a larger presenter of the
+    /// same context, and at most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`])
+    /// instead of drawing its own, stretched down with linear filtering.
+    pub share_scene: bool,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self { scale_milli: RENDER_SCALE_UNIT, share_scene: false }
+    }
+}
 
 /// Surface configuration chosen from the adapter's capabilities when a surface is first created.
 pub(crate) struct SurfaceSetup {
@@ -38,6 +59,18 @@ pub struct Presenter {
     pub(crate) targets: Option<RenderTargets>,
     /// The scene targets of the presenter's context: the group of a new content rectangle is found or made here.
     groups: Groups,
+    /// `display.render_scale` in thousandths: the scene target's extent is this fraction of the content rectangle's.
+    render_scale_milli: u32,
+    /// `wallpaper.share_scene`: this presenter takes the scene of a larger output of the same shape, when there is one.
+    share_scene: bool,
+    /// How many groups the context had made when this presenter last looked for a group to share.
+    seen_groups: u64,
+    /// Stretches a scene target of another size over the content rectangle.
+    present_sampler: wgpu::Sampler,
+    /// The full-size stage, made by the first frame that needs it (see [`crate::stage`]); lives as long as `targets`.
+    pub(crate) stage: Option<Stage>,
+    /// The stage holds the frame this presenter last presented, interface included.
+    pub(crate) stage_shown: bool,
     /// The group's `generation` when this presenter's last frame was drawn or found drawn; the frame is
     /// readable only while the group still has it.
     pub(crate) shown_generation: u64,
@@ -70,6 +103,12 @@ impl Presenter {
             depth_format: context.depth_format,
             targets: None,
             groups: context.groups.clone(),
+            render_scale_milli: RENDER_SCALE_UNIT,
+            share_scene: false,
+            seen_groups: 0,
+            present_sampler: context.present_sampler.clone(),
+            stage: None,
+            stage_shown: false,
             shown_generation: 0,
             has_readable_frame: false,
             offscreen: false,
@@ -104,6 +143,12 @@ impl Presenter {
             depth_format: context.depth_format,
             targets: None,
             groups: context.groups.clone(),
+            render_scale_milli: RENDER_SCALE_UNIT,
+            share_scene: false,
+            seen_groups: 0,
+            present_sampler: context.present_sampler.clone(),
+            stage: None,
+            stage_shown: false,
             shown_generation: 0,
             has_readable_frame: false,
             offscreen: true,
@@ -126,6 +171,18 @@ impl Presenter {
     pub fn release_surface(&mut self) {
         self.has_readable_frame = false;
         drop(self.surface.take());
+    }
+
+    /// Changes how large the 3D view is drawn and whether outputs of other sizes share a scene (see [`RenderOptions`]):
+    /// the scene target follows. The next [`crate::GpuContext::draw`] draws at the new size.
+    pub fn set_render_options(&mut self, options: RenderOptions) -> Result<(), RenderError> {
+        let scale = options.scale_milli.clamp(1, RENDER_SCALE_UNIT);
+        if scale != self.render_scale_milli || options.share_scene != self.share_scene {
+            self.render_scale_milli = scale;
+            self.share_scene = options.share_scene;
+            self.has_readable_frame = false;
+        }
+        self.resize_targets()
     }
 
     /// Sets the surface and render targets to `width` by `height`.
@@ -216,20 +273,56 @@ impl Presenter {
         self.errors.lock().ok()?.take()
     }
 
+    /// The scene target (and the stage) for the current surface, canvas and options: the group of the extent the view is
+    /// drawn at is found or made, and a presenter that shares scenes takes the largest live group that serves it.
     fn resize_targets(&mut self) -> Result<(), RenderError> {
         let Some((rect, x_scale)) = self.layout() else {
-            self.targets = None; // zero extent (minimized): free the GPU targets until the next nonzero size
+            // Zero extent (minimized): free the GPU targets until the next nonzero size.
+            self.targets = None;
+            self.stage = None;
+            self.stage_shown = false;
             return Ok(());
         };
-        let key = GroupKey::new(rect.2, rect.3, x_scale);
-        if self.targets.as_ref().is_some_and(|targets| targets.rect() == rect && targets.key == key) {
+        let (width, height) = scene_extent((rect.2, rect.3), self.render_scale_milli);
+        let want = GroupKey::new(width, height, x_scale, self.render_scale_milli < RENDER_SCALE_UNIT);
+        let held = self.targets.as_ref().filter(|targets| targets.rect() == rect && targets.want == want);
+        if held.is_some() && (!self.share_scene || self.seen_groups == self.groups.made()) {
             return Ok(());
         }
+        let held = held.map(|targets| Arc::clone(&targets.group));
         let target = with_error_scopes(&self.device, "resizing renderer targets", || {
-            let group = self.groups.acquire(&self.device, self.depth_format, key)?;
-            create_targets(&self.device, &self.present_layout, group, key, rect)
+            let (group, key) = self.groups.acquire(&self.device, self.depth_format, want, self.share_scene)?;
+            if held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
+                return Ok(None);
+            }
+            create_targets(&self.device, &self.present_layout, &self.present_sampler, group, key, want, rect).map(Some)
         })?;
-        self.targets = Some(target);
+        self.seen_groups = self.groups.made();
+        if let Some(target) = target {
+            self.targets = Some(target);
+            self.stage = None;
+            self.stage_shown = false;
+            self.has_readable_frame = false;
+        }
+        Ok(())
+    }
+
+    /// Looks again for a larger scene to share when a group was made since this presenter looked (it shares scenes).
+    pub(crate) fn refresh_groups(&mut self) -> Result<(), RenderError> {
+        if self.share_scene && self.seen_groups != self.groups.made() { self.resize_targets() } else { Ok(()) }
+    }
+
+    /// Makes the stage of the current targets, with its depth target when `depth` (the interface has draws of its own).
+    pub(crate) fn ensure_stage(&mut self, depth: bool) -> Result<(), RenderError> {
+        let targets = self.targets.as_ref().ok_or_else(|| RenderError("a stage needs a scene target".into()))?;
+        if self.stage.is_none() {
+            let source = lock(&targets.group)?.color_view.clone();
+            self.stage =
+                Some(Stage::new(&self.device, &self.present_layout, &self.present_sampler, &source, targets.rect())?);
+        }
+        if depth && let Some(stage) = self.stage.as_mut() {
+            stage.ensure_depth(&self.device, self.depth_format, (targets.width, targets.height));
+        }
         Ok(())
     }
 
@@ -243,12 +336,17 @@ impl Presenter {
 }
 
 /// What a presenter needs of the scene target its content rectangle falls in: the group that owns the target, and the
-/// present pass's bind group, which samples the group's colour target and knows where the rectangle lies in the surface.
+/// present pass's bind group, which samples the group's colour target and knows where the content rectangle lies in the
+/// surface.
 pub(crate) struct RenderTargets {
     pub(crate) group: Group,
+    /// What the group was made for. Its extent is the scene target's, which is the content rectangle's for a presenter at
+    /// full scale and its own size.
     pub(crate) key: GroupKey,
+    /// What this presenter asked for; `key` is that, or a larger group it shares ([`GroupKey::serves`]).
+    pub(crate) want: GroupKey,
     pub(crate) present_group: wgpu::BindGroup,
-    /// Content rectangle within the surface; `width`/`height` are the scene-target extent.
+    /// Content rectangle within the surface.
     pub(crate) x: u32,
     pub(crate) y: u32,
     pub(crate) width: u32,
@@ -259,36 +357,25 @@ impl RenderTargets {
     pub(crate) fn rect(&self) -> (u32, u32, u32, u32) {
         (self.x, self.y, self.width, self.height)
     }
+
+    /// Whether the scene target is not the size of the content rectangle: the present pass stretches it.
+    pub(crate) fn resampled(&self) -> bool {
+        (self.key.width, self.key.height) != (self.width, self.height)
+    }
 }
 
 /// `rect` is the content rectangle `(x, y, width, height)` inside the surface; `group` is the one of its extent.
 fn create_targets(
     device: &wgpu::Device,
     present_layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
     group: Group,
     key: GroupKey,
+    want: GroupKey,
     rect: (u32, u32, u32, u32),
 ) -> Result<RenderTargets, RenderError> {
     let (x, y, width, height) = rect;
-    // The present shader subtracts this surface-space origin from the fragment position (vec4<i32>).
-    let mut origin_bytes = [0u8; crate::pipelines::ORIGIN_BYTES];
-    origin_bytes[..4].copy_from_slice(&(x as i32).to_ne_bytes());
-    origin_bytes[4..8].copy_from_slice(&(y as i32).to_ne_bytes());
-    let content_origin = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("presentation content-rectangle origin"),
-        contents: &origin_bytes,
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("same source image presented to the native surface"),
-        layout: present_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&lock(&group)?.color_view),
-            },
-            wgpu::BindGroupEntry { binding: 1, resource: content_origin.as_entire_binding() },
-        ],
-    });
-    Ok(RenderTargets { group, key, present_group, x, y, width, height })
+    let present_group =
+        create_present_group(device, present_layout, sampler, &lock(&group)?.color_view, (x, y), (width, height));
+    Ok(RenderTargets { group, key, want, present_group, x, y, width, height })
 }

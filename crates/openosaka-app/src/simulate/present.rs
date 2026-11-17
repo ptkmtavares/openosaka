@@ -4,7 +4,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_render::{GpuContext, GpuProfile, PresentModeRequest, canvas_region, scene_layout};
+use openosaka_config::RENDER_SCALE_UNIT;
+use openosaka_render::{GpuContext, GpuProfile, PresentModeRequest, canvas_region, scene_extent, scene_layout};
 use openosaka_runtime::MAX_BLEND_TICKS;
 use winit::event_loop::ActiveEventLoop;
 
@@ -129,6 +130,7 @@ impl App<'_, '_> {
                 self.sampling,
             )
             .map_err(|error| format!("initializing renderer: {error}"))?;
+            presenter.set_render_options(self.render).map_err(|error| format!("sizing the scene target: {error}"))?;
             // Frame-callback throttling is how a hidden window is noticed (see `presentation_paused`). The request
             // goes out with the commit itself, never before a draw that may commit nothing: winit then withholds
             // every redraw until a callback that no commit asked for. The coupled pacing keeps presenting at the
@@ -157,6 +159,15 @@ impl App<'_, '_> {
                 self.viewport.0,
                 self.viewport.1
             );
+            if self.render.scale_milli < RENDER_SCALE_UNIT
+                && let Some((rect, _)) = scene_layout(self.viewport, surface, self.fit)
+            {
+                let (width, height) = scene_extent((rect.2, rect.3), self.render.scale_milli);
+                println!(
+                    "render scale {:.3}: scene target {width}x{height}, the 2D interface at the full size",
+                    f64::from(self.render.scale_milli) / f64::from(RENDER_SCALE_UNIT)
+                );
+            }
             if let Some(journal) = &self.journal {
                 journal.record(
                     frame.updates,

@@ -8,13 +8,16 @@
 //! - `context`: [`GpuContext`], backend/adapter/device creation, [`GpuProfile`];
 //! - `pool`: [`GpuPool`], the contexts of a wallpaper run shared by its outputs;
 //! - `presenter`: [`Presenter`], surface configuration, resize, the present pass's source;
-//! - `group`: the scene target, constants and drawn frame of the presenters that share a content rectangle;
+//! - `group`: the scene target, constants and drawn frame of the presenters that share a scene (the same extent, or with
+//!   `share_scene` a larger one of the same shape);
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents (Vulkan);
 //! - `validate`: draw validation against the source contract;
 //! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
+//! - `stage`: the full-size image of a presenter whose scene target is smaller than its rectangle, where the 2D interface
+//!   is drawn at the full size (`display.render_scale`);
 //! - `splash`: the startup splash window.
 //!
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.
@@ -31,6 +34,7 @@ mod presenter;
 mod readback;
 mod resources;
 mod splash;
+mod stage;
 mod validate;
 
 #[cfg(test)]
@@ -42,9 +46,9 @@ pub(crate) const RGBA_BYTES: usize = 4;
 pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
 pub use context::{AdapterKind, GpuContext, GpuProfile};
-pub use layout::{canvas_region, present_rect, scene_layout};
+pub use layout::{canvas_region, present_rect, scene_extent, scene_layout};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
-pub use presenter::Presenter;
+pub use presenter::{Presenter, RenderOptions};
 pub use splash::Splash;
 /// The raw-window-handle version wgpu speaks: frontends implement or read window handles through it, so they need no
 /// `raw-window-handle` dependency of their own and can never mismatch the renderer's version.
@@ -84,9 +88,11 @@ pub struct PresentedFrame {
     pub skipped_outdated: bool,
     /// The surface texture was usable but suboptimal; the surface is reconfigured after this frame.
     pub suboptimal: bool,
-    /// Source draws encoded for this frame, including overlay draws.
+    /// Source draws encoded for this frame, including overlay draws and the 2D interface's at the full size.
     pub source_draw_count: usize,
-    /// The single fullscreen textureLoad presentation pass, separate from source draws.
+    /// Fullscreen presentation passes, separate from source draws: one, that copies or stretches the scene target (the
+    /// image's own pass for a presenter with no surface), and a second when a frame's 2D interface was drawn into the
+    /// presenter's stage and the stage is copied to the surface.
     pub presentation_draw_count: u8,
 }
 

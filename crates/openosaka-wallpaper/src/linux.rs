@@ -26,7 +26,7 @@ use std::{
 };
 
 use openosaka_render::{
-    GpuPool, OutputSettings, PresentModeRequest, Presenter, TextureSampling, canvas_region, scene_layout,
+    GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
 };
 use openosaka_runtime::background::{Background, Level, relax_event_loop};
 use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, end_passes, modern_passes};
@@ -118,6 +118,10 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
             backend: run.settings.backend,
             sampling: TextureSampling { mipmaps: run.settings.mipmaps },
             present: PresentModeRequest::Vsync,
+            render: RenderOptions {
+                scale_milli: run.settings.render_scale_milli,
+                share_scene: run.settings.wallpaper_share_scene,
+            },
         },
         stats: Stats::new(),
         failure: None,

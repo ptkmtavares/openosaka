@@ -12,7 +12,7 @@ use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 use crate::{
     RenderError, TextureSampling,
     group::Groups,
-    pipelines::{create_present_pipeline, present_bind_layout},
+    pipelines::{PresentKind, create_present_pipeline, create_present_sampler, present_bind_layout},
     presenter::{Presenter, SurfaceSetup},
     resources::SceneResources,
 };
@@ -78,8 +78,10 @@ pub struct GpuContext {
     pub(crate) depth_format: wgpu::TextureFormat,
     pub(crate) errors: ErrorSink,
     pub(crate) present_layout: wgpu::BindGroupLayout,
-    /// Presentation pipelines per surface format, created on first use.
-    present_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Stretches a scene target of another size over the content rectangle ([`PresentKind::Resample`]).
+    pub(crate) present_sampler: wgpu::Sampler,
+    /// Presentation pipelines per surface format and kind, created on first use.
+    present_pipelines: Vec<(wgpu::TextureFormat, PresentKind, wgpu::RenderPipeline)>,
     /// Address of the `SceneAssets` the primary resources were built from.
     pub(crate) primary: Option<(usize, SceneResources)>,
     /// Overlay resources, rebuilt when the overlay's `producer_id` changes.
@@ -305,6 +307,7 @@ impl GpuContext {
             }
         }));
         let present_layout = present_bind_layout(&device);
+        let present_sampler = create_present_sampler(&device);
         Ok(Self {
             instance,
             adapter,
@@ -315,6 +318,7 @@ impl GpuContext {
             depth_format,
             errors,
             present_layout,
+            present_sampler,
             present_pipelines: Vec::new(),
             primary: None,
             overlay: None,
@@ -369,13 +373,15 @@ impl GpuContext {
         self.errors.lock().ok()?.take()
     }
 
-    /// The presentation pipeline for `format`, created on first use.
-    pub(crate) fn present_pipeline(&mut self, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        if let Some((_, pipeline)) = self.present_pipelines.iter().find(|(known, _)| *known == format) {
+    /// The presentation pipeline of `kind` for `format`, created on first use.
+    pub(crate) fn present_pipeline(&mut self, format: wgpu::TextureFormat, kind: PresentKind) -> wgpu::RenderPipeline {
+        if let Some((_, _, pipeline)) =
+            self.present_pipelines.iter().find(|(known, known_kind, _)| *known == format && *known_kind == kind)
+        {
             return pipeline.clone();
         }
-        let pipeline = create_present_pipeline(&self.device, format, &self.present_layout);
-        self.present_pipelines.push((format, pipeline.clone()));
+        let pipeline = create_present_pipeline(&self.device, format, &self.present_layout, kind);
+        self.present_pipelines.push((format, kind, pipeline.clone()));
         pipeline
     }
 }

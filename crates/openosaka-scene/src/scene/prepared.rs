@@ -318,6 +318,15 @@ fn retarget_aspect(projection: &Mat4, aspect: f32) -> Mat4 {
 }
 
 impl PreparedScene<'_, '_> {
+    /// The index of the first draw of the 2D interface the scene carries (the TV shop's overlay or the ending's credit
+    /// indicator), or `None` when no such overlay is up. The interface is the tail of [`PreparedScene::draws`]: every draw
+    /// from this index on is drawn after the whole 3D view, which is what lets a renderer draw the view at a smaller size
+    /// and the interface at the full one. The ending's fade mask and credits backdrop are sorted among the view's draws
+    /// and are not part of it.
+    pub fn interface_start(&self) -> Option<usize> {
+        self.ui.as_ref().map(|ui| ui.draw_start)
+    }
+
     /// Re-lays out a frame already shown for a new canvas, from its own retained state only: no later camera, pose,
     /// time or simulation state enters. The main camera keeps its captured FOV (`P[5]`) and view; perspective draws
     /// (the scene, the smoke with its own captured FOV, skins) take the new `P[0]`: skins take `P` exactly and dynamic

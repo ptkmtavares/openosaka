@@ -1,5 +1,7 @@
 use std::num::NonZeroU64;
 
+use wgpu::util::DeviceExt;
+
 use openosaka_content::{VertexLayout, vertex_layout};
 use openosaka_scene::scene::{PreparedDraw, ShaderFamily};
 
@@ -60,10 +62,12 @@ pub(crate) fn frame_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
     })
 }
 
-/// Bytes of the content-rectangle origin uniform: one `vec4<i32>` (`content_origin` in the present shader).
-pub(crate) const ORIGIN_BYTES: usize = std::mem::size_of::<[i32; 4]>();
+/// Bytes of the content-rectangle uniform: one `vec4<i32>` (`content` in the present shader): the rectangle's origin in
+/// the target the pass draws to, then its size.
+pub(crate) const RECT_BYTES: usize = std::mem::size_of::<[i32; 4]>();
 
-/// Bind layout of the presentation pass: the scene target and the content-rectangle origin.
+/// Bind layout of the presentation pass: the scene target, the content rectangle and the sampler that stretches the target
+/// over it ([`PresentKind::Resample`]).
 pub(crate) fn present_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("source-image presentation binding"),
@@ -72,7 +76,7 @@ pub(crate) fn present_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayou
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
@@ -84,10 +88,63 @@ pub(crate) fn present_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayou
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: NonZeroU64::new(ORIGIN_BYTES as u64),
+                    min_binding_size: NonZeroU64::new(RECT_BYTES as u64),
                 },
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
+/// The sampler of the presentation pass: linear, clamped to the edge so that the rectangle's border pixels never read
+/// past the target.
+pub(crate) fn create_present_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("source-image presentation linear clamp sampler"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        address_mode_w: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+        ..Default::default()
+    })
+}
+
+/// A bind group for the presentation pass: `source` is the image it draws, `origin` where the rectangle it draws to starts
+/// in the target it draws into, and `size` how large that rectangle is.
+pub(crate) fn create_present_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    source: &wgpu::TextureView,
+    origin: (u32, u32),
+    size: (u32, u32),
+) -> wgpu::BindGroup {
+    // The shader reads the rectangle as a `vec4<i32>`; no extent reaches a signed word's limit (the surface is a texture).
+    let words = [origin.0, origin.1, size.0, size.1].map(|value| i32::try_from(value).unwrap_or(i32::MAX));
+    let mut bytes = [0u8; RECT_BYTES];
+    for (slot, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        slot.copy_from_slice(&word.to_ne_bytes());
+    }
+    let rectangle = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("presentation content rectangle"),
+        contents: &bytes,
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("source image presented to the target"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(source) },
+            wgpu::BindGroupEntry { binding: 1, resource: rectangle.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
         ],
     })
 }
@@ -279,10 +336,37 @@ pub(crate) fn create_scene_pipelines(
     pipelines
 }
 
+/// How the presentation pass reads its source target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PresentKind {
+    /// The source is as large as the content rectangle: each pixel is copied as it is (`textureLoad`, no filtering).
+    Copy,
+    /// The source has another size (`display.render_scale`, a scene shared by outputs of other sizes): it is stretched over
+    /// the rectangle with linear filtering.
+    Resample,
+}
+
+impl PresentKind {
+    fn entry_point(self) -> &'static str {
+        match self {
+            Self::Copy => "fs_present",
+            Self::Resample => "fs_resample",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Copy => "fullscreen copy to actual native UNORM surface",
+            Self::Resample => "fullscreen linear resample to actual native UNORM surface",
+        }
+    }
+}
+
 pub(crate) fn create_present_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     present_layout: &wgpu::BindGroupLayout,
+    kind: PresentKind,
 ) -> wgpu::RenderPipeline {
     let present_layout_ref = [Some(present_layout)];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -298,7 +382,7 @@ pub(crate) fn create_present_pipeline(
     let layout = &layout;
     let targets = [Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("fullscreen copy to actual native UNORM surface"),
+        label: Some(kind.label()),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
@@ -319,7 +403,7 @@ pub(crate) fn create_present_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_present"),
+            entry_point: Some(kind.entry_point()),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &targets,
         }),

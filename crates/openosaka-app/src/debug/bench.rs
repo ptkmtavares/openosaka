@@ -224,7 +224,14 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                         .transpose()?;
                     let mut presenter = blend.then(|| blend::Blend::new(session.assets()));
                     let mut renderer = render
-                        .then(|| render::Renderer::new(session.canvas_size(), setup.backend, setup.mipmaps))
+                        .then(|| {
+                            render::Renderer::new(
+                                session.canvas_size(),
+                                setup.backend,
+                                setup.mipmaps,
+                                setup.render_scale_milli,
+                            )
+                        })
                         .transpose()?;
                     if let Some(renderer) = renderer.as_ref() {
                         measured.adapter = Some(renderer.adapter());

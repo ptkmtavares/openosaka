@@ -5,25 +5,49 @@
 //! group of its content rectangle (`Groups::acquire` finds or makes it) and its own present pass samples the group's
 //! colour target, so outputs that show the same frame draw it once ([`crate::GpuContext::draw_shared`]).
 
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{
+    Arc, Mutex, MutexGuard, Weak,
+    atomic::{AtomicU64, Ordering},
+};
 
 use crate::{RGBA_BYTES, RenderError, constants::UniformSlots};
 
 /// A group, shared by the presenters whose content rectangle it fits.
 pub(crate) type Group = Arc<Mutex<SceneGroup>>;
 
-/// What a group's constants and target are made for: the extent of the scene target and the clip-x factor the scene is
-/// projected with (see [`crate::scene_layout`]). Equal keys draw equal images for the same frame.
+/// What a group's constants and target are made for: the extent of the scene target, the clip-x factor the scene is
+/// projected with (see [`crate::scene_layout`]) and whether the 2D interface is left out of it. Equal keys draw equal
+/// images for the same frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GroupKey {
     pub(crate) width: u32,
     pub(crate) height: u32,
     x_scale: u32,
+    /// The target holds the 3D view only: the 2D interface is drawn at the full size on top of it, by each presenter
+    /// (`display.render_scale` below 1). The view's extent is then the scaled one.
+    pub(crate) world_only: bool,
 }
 
 impl GroupKey {
-    pub(crate) fn new(width: u32, height: u32, x_scale: f32) -> Self {
-        Self { width, height, x_scale: x_scale.to_bits() }
+    pub(crate) fn new(width: u32, height: u32, x_scale: f32, world_only: bool) -> Self {
+        Self { width, height, x_scale: x_scale.to_bits(), world_only }
+    }
+
+    /// Whether a group made for `self` can show what a presenter that wants `want` would draw: the same projection and
+    /// the same picture, at the same size or a larger one (the presenter's present pass stretches it, so a scene is never
+    /// enlarged beyond what was drawn), up to twice the size, which a linear filter shrinks without skipping pixels. The
+    /// two extents have the same shape up to the rounding of a pixel in each direction.
+    pub(crate) fn serves(self, want: Self) -> bool {
+        let (width, height) = (u64::from(self.width), u64::from(self.height));
+        let (want_width, want_height) = (u64::from(want.width), u64::from(want.height));
+        let shape_gap = (width * want_height).abs_diff(want_width * height);
+        self.x_scale == want.x_scale
+            && self.world_only == want.world_only
+            && width >= want_width
+            && height >= want_height
+            && width <= 2 * want_width
+            && height <= 2 * want_height
+            && shape_gap <= width + height
     }
 }
 
@@ -61,22 +85,7 @@ impl SceneGroup {
                 limits.max_texture_dimension_2d
             )));
         }
-        let row_bytes = width
-            .checked_mul(RGBA_BYTES as u32)
-            .ok_or_else(|| RenderError("RGBA target row size overflows u32".into()))?;
-        let padded_bytes_per_row = row_bytes
-            .checked_add(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1)
-            .map(|value| value / wgpu::COPY_BYTES_PER_ROW_ALIGNMENT * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            .ok_or_else(|| RenderError("padded RGBA target row size overflows u32".into()))?;
-        let readback_size = u64::from(padded_bytes_per_row)
-            .checked_mul(u64::from(height))
-            .ok_or_else(|| RenderError("RGBA target readback size overflows".into()))?;
-        if readback_size > limits.max_buffer_size {
-            return Err(RenderError(format!(
-                "readback buffer size {readback_size} exceeds device limit {}",
-                limits.max_buffer_size
-            )));
-        }
+        let (padded_bytes_per_row, readback_size) = readback_layout(&limits, width, height)?;
         let color = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("owned source RGBA8 UNORM render target"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -117,6 +126,27 @@ impl SceneGroup {
     }
 }
 
+/// The bytes per row of a readback of a `width` by `height` RGBA8 target (rows padded to the copy alignment) and the size
+/// of the buffer that holds it.
+pub(crate) fn readback_layout(limits: &wgpu::Limits, width: u32, height: u32) -> Result<(u32, u64), RenderError> {
+    let row_bytes =
+        width.checked_mul(RGBA_BYTES as u32).ok_or_else(|| RenderError("RGBA target row size overflows u32".into()))?;
+    let padded_bytes_per_row = row_bytes
+        .checked_add(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1)
+        .map(|value| value / wgpu::COPY_BYTES_PER_ROW_ALIGNMENT * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+        .ok_or_else(|| RenderError("padded RGBA target row size overflows u32".into()))?;
+    let readback_size = u64::from(padded_bytes_per_row)
+        .checked_mul(u64::from(height))
+        .ok_or_else(|| RenderError("RGBA target readback size overflows".into()))?;
+    if readback_size > limits.max_buffer_size {
+        return Err(RenderError(format!(
+            "readback buffer size {readback_size} exceeds device limit {}",
+            limits.max_buffer_size
+        )));
+    }
+    Ok((padded_bytes_per_row, readback_size))
+}
+
 /// Locks `group`; a poisoned lock means a draw panicked while it held the group, so its target cannot be trusted.
 pub(crate) fn lock(group: &Group) -> Result<MutexGuard<'_, SceneGroup>, RenderError> {
     group.lock().map_err(|_| RenderError("a scene target was left inconsistent by a failed draw".into()))
@@ -124,26 +154,76 @@ pub(crate) fn lock(group: &Group) -> Result<MutexGuard<'_, SceneGroup>, RenderEr
 
 /// The live groups of one context, by key. A group lives as long as a presenter holds it: the registry only finds it.
 #[derive(Clone, Default)]
-pub(crate) struct Groups(Arc<Mutex<Vec<Registered>>>);
+pub(crate) struct Groups(Arc<Registry>);
+
+#[derive(Default)]
+struct Registry {
+    live: Mutex<Vec<Registered>>,
+    /// Groups made so far. A presenter that shares scenes looks for a larger group when this has moved since it looked.
+    made: AtomicU64,
+}
 
 /// A group's key and a way to find it while some presenter holds it.
 type Registered = (GroupKey, Weak<Mutex<SceneGroup>>);
 
 impl Groups {
-    /// The live group of `key`, or a new one.
+    /// The group a presenter that wants `want` holds, with the key it was made for: the live group of exactly `want`, or, with
+    /// `share`, the largest live group that serves it ([`GroupKey::serves`]); else a new group of `want`.
     pub(crate) fn acquire(
         &self,
         device: &wgpu::Device,
         depth_format: wgpu::TextureFormat,
-        key: GroupKey,
-    ) -> Result<Group, RenderError> {
-        let mut all = self.0.lock().map_err(|_| RenderError("the scene group registry lock is poisoned".into()))?;
+        want: GroupKey,
+        share: bool,
+    ) -> Result<(Group, GroupKey), RenderError> {
+        let mut all =
+            self.0.live.lock().map_err(|_| RenderError("the scene group registry lock is poisoned".into()))?;
         all.retain(|(_, group)| group.strong_count() > 0);
-        if let Some(group) = all.iter().filter(|(known, _)| *known == key).find_map(|(_, group)| group.upgrade()) {
-            return Ok(group);
+        let found = all
+            .iter()
+            .filter(|(known, _)| if share { known.serves(want) } else { *known == want })
+            .filter_map(|(known, group)| group.upgrade().map(|group| (*known, group)))
+            .max_by_key(|(known, _)| known.width);
+        if let Some((known, group)) = found {
+            return Ok((group, known));
         }
-        let group = Arc::new(Mutex::new(SceneGroup::create(device, depth_format, key)?));
-        all.push((key, Arc::downgrade(&group)));
-        Ok(group)
+        let group = Arc::new(Mutex::new(SceneGroup::create(device, depth_format, want)?));
+        all.push((want, Arc::downgrade(&group)));
+        self.0.made.fetch_add(1, Ordering::Relaxed);
+        Ok((group, want))
+    }
+
+    /// How many groups were made so far: moves when a larger group may have appeared.
+    pub(crate) fn made(&self) -> u64 {
+        self.0.made.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GroupKey;
+
+    fn key(width: u32, height: u32) -> GroupKey {
+        GroupKey::new(width, height, 0.703_125, false)
+    }
+
+    #[test]
+    fn a_group_serves_the_same_size_and_smaller_outputs_of_the_same_shape() {
+        assert!(key(1920, 1080).serves(key(1920, 1080)));
+        assert!(key(2560, 1440).serves(key(1920, 1080)), "a larger scene is shown smaller");
+        assert!(key(1920, 1080).serves(key(1280, 720)));
+        assert!(key(1920, 1080).serves(key(960, 540)), "up to twice the size");
+        assert!(!key(1920, 1080).serves(key(959, 539)), "bilinear filtering holds up to a halving");
+        assert!(!key(1920, 1080).serves(key(2560, 1440)), "a smaller scene is never stretched");
+    }
+
+    #[test]
+    fn a_group_serves_only_the_shape_and_the_projection_it_was_drawn_for() {
+        assert!(!key(1920, 1080).serves(key(1921, 1080)), "a larger want is never served");
+        assert!(key(1921, 1081).serves(key(1920, 1080)), "a pixel of rounding is the same shape");
+        assert!(!key(1920, 1080).serves(key(1600, 1200)), "16:9 is not 4:3");
+        assert!(!key(1920, 1200).serves(key(1920, 1080)), "16:10 is not 16:9");
+        assert!(!key(1920, 1080).serves(GroupKey::new(1920, 1080, 0.75, false)), "another clip-x factor");
+        assert!(!key(1920, 1080).serves(GroupKey::new(1920, 1080, 0.703_125, true)), "view only is another picture");
     }
 }

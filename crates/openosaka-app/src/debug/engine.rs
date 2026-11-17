@@ -44,6 +44,8 @@ pub(super) struct Setup {
     pub visual: VisualOptions,
     pub backend: Backend,
     pub mipmaps: bool,
+    /// `display.render_scale` in thousandths, for `frame_capture`.
+    pub render_scale_milli: u32,
     pub config_file: Option<PathBuf>,
     /// Every registry key with its effective value (what `config_get` reports as `settings`).
     pub settings: BTreeMap<String, String>,
@@ -60,6 +62,7 @@ impl Setup {
             visual: settings.visual,
             backend: settings.backend,
             mipmaps: settings.mipmaps,
+            render_scale_milli: settings.render_scale_milli,
             config_file,
             settings: settings_map(settings),
             build: crate::build_info(),
@@ -385,7 +388,7 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
 /// Offscreen frame rendering, which needs the window feature's renderer.
 #[cfg(feature = "window")]
 mod capture {
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, TextureSampling};
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, TextureSampling};
     use openosaka_runtime::session::Session;
 
     use super::Setup;
@@ -401,11 +404,17 @@ mod capture {
         gpu: Option<Gpu>,
         backend: openosaka_config::Backend,
         mipmaps: bool,
+        render_scale_milli: u32,
     }
 
     impl Capture {
         pub(super) fn new(setup: &Setup) -> Self {
-            Self { gpu: None, backend: setup.backend, mipmaps: setup.mipmaps }
+            Self {
+                gpu: None,
+                backend: setup.backend,
+                mipmaps: setup.mipmaps,
+                render_scale_milli: setup.render_scale_milli,
+            }
         }
 
         /// The current state as a PNG at the canvas size; nothing advances.
@@ -415,13 +424,16 @@ mod capture {
             let gpu = match &mut self.gpu {
                 Some(gpu) => gpu,
                 slot => {
-                    let (context, presenter) = GpuContext::headless(
+                    let (context, mut presenter) = GpuContext::headless(
                         size,
                         self.backend,
                         GpuProfile::Interactive,
                         TextureSampling { mipmaps: self.mipmaps },
                     )
                     .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
+                    presenter
+                        .set_render_options(RenderOptions { scale_milli: self.render_scale_milli, share_scene: false })
+                        .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
                     slot.insert(Gpu { presenter, context, size })
                 }
             };

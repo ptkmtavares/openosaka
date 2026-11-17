@@ -15,7 +15,7 @@ mod on {
     use std::hint::black_box;
 
     use openosaka_config::Backend;
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, TextureSampling};
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, TextureSampling};
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
@@ -35,15 +35,20 @@ mod on {
     }
 
     impl Renderer {
-        /// The renderer for a canvas of `size` on `backend`, with the sampling the settings ask for.
+        /// The renderer for a canvas of `size` on `backend`, with the sampling the settings ask for and the 3D view drawn
+        /// at `render_scale_milli` thousandths of the canvas.
         pub(in crate::debug::bench) fn new(
             size: (u32, u32),
             backend: Backend,
             mipmaps: bool,
+            render_scale_milli: u32,
         ) -> Result<Self, SessionError> {
-            let (context, presenter) =
+            let (context, mut presenter) =
                 GpuContext::headless(size, backend, GpuProfile::Interactive, TextureSampling { mipmaps })
                     .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
+            presenter
+                .set_render_options(RenderOptions { scale_milli: render_scale_milli, share_scene: false })
+                .map_err(|error| SessionError::new(format!("sizing the offscreen scene target: {error}")))?;
             Ok(Self { presenter, context, warm: false })
         }
 
@@ -107,7 +112,7 @@ mod off {
     pub(in crate::debug::bench) enum Renderer {}
 
     impl Renderer {
-        pub(in crate::debug::bench) fn new(_: (u32, u32), _: Backend, _: bool) -> Result<Self, SessionError> {
+        pub(in crate::debug::bench) fn new(_: (u32, u32), _: Backend, _: bool, _: u32) -> Result<Self, SessionError> {
             Err(SessionError::new("this build has no `window` feature"))
         }
 

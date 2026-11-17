@@ -7,7 +7,7 @@ use std::{
 };
 
 use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Settings};
-use openosaka_render::{GpuContext, Presenter, TextureSampling};
+use openosaka_render::{GpuContext, Presenter, RenderOptions, TextureSampling};
 use openosaka_runtime::MAX_BLEND_TICKS;
 use openosaka_runtime::background::{Background, Level};
 use openosaka_runtime::power::Power;
@@ -145,6 +145,7 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
             fullscreen: options.fullscreen,
             fit: options.fit,
             sampling: TextureSampling { mipmaps: options.settings.mipmaps },
+            render: RenderOptions { scale_milli: options.settings.render_scale_milli, share_scene: false },
             vsync: options.vsync,
             pacer,
             battery,
@@ -206,6 +207,8 @@ pub(super) struct App<'w, 's> {
     pub(super) fit: Fit,
     /// `mipmaps` setting, fixed at startup.
     pub(super) sampling: TextureSampling,
+    /// `display.render_scale`, fixed at startup (the window shares no scene).
+    pub(super) render: RenderOptions,
     /// [`Pacing::Original`]: the coupled pass runs on the event loop.
     pub(super) world: Option<&'w mut Autonomous<'s>>,
     /// [`Pacing::Original`]: a pass waits for the previous pass's frame.

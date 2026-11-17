@@ -1,4 +1,4 @@
-use openosaka_config::Fit;
+use openosaka_config::{Fit, RENDER_SCALE_UNIT};
 
 /// Largest rectangle `(x, y, width, height)` centered in `surface` with the aspect of `canvas`, rounding
 /// the fitted extent down. `None` when any input extent is zero or the fitted extent rounds to zero.
@@ -30,6 +30,20 @@ pub fn scene_layout(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option
 
 fn widens(canvas: (u32, u32), surface: (u32, u32)) -> bool {
     u64::from(surface.0) * u64::from(canvas.1) > u64::from(surface.1) * u64::from(canvas.0)
+}
+
+/// The extent of the scene target for a content rectangle of `rect` (width, height) drawn at `scale_milli` thousandths
+/// of it: each side rounded to the nearest pixel, at least one, never more than the rectangle. [`RENDER_SCALE_UNIT`] is
+/// the rectangle itself, so the default setting draws exactly what the rectangle holds.
+pub fn scene_extent(rect: (u32, u32), scale_milli: u32) -> (u32, u32) {
+    let side = |length: u32| {
+        let scaled = (u64::from(length) * u64::from(scale_milli.min(RENDER_SCALE_UNIT))
+            + u64::from(RENDER_SCALE_UNIT) / 2)
+            / u64::from(RENDER_SCALE_UNIT);
+        // At most `length`, which is a u32.
+        (scaled as u32).max(1)
+    };
+    (side(rect.0), side(rect.1))
 }
 
 /// The canvas region `(x, y, width, height)` in surface pixels where overlays are laid out and clicks map:
@@ -121,5 +135,20 @@ mod tests {
             );
         }
         assert_eq!(scene_layout((640, 480), (0, 100), Fit::Expand), None);
+    }
+
+    #[test]
+    fn the_scene_extent_rounds_each_side_and_never_leaves_a_pixel() {
+        use super::{RENDER_SCALE_UNIT, scene_extent};
+        for rect in [(1920, 1080), (1, 1), (7, 3), (u32::MAX, u32::MAX)] {
+            assert_eq!(scene_extent(rect, RENDER_SCALE_UNIT), rect, "full scale is the rectangle");
+        }
+        assert_eq!(scene_extent((1920, 1080), 500), (960, 540));
+        assert_eq!(scene_extent((1920, 1080), 750), (1440, 810));
+        assert_eq!(scene_extent((1281, 1025), 500), (641, 513), "halves round up");
+        assert_eq!(scene_extent((1280, 1024), 333), (426, 341), "to the nearest pixel");
+        assert_eq!(scene_extent((3, 2), 250), (1, 1), "at least one pixel");
+        assert_eq!(scene_extent((1, 1), 1), (1, 1));
+        assert_eq!(scene_extent((1920, 1080), 5000), (1920, 1080), "never larger than the rectangle");
     }
 }

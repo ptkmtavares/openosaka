@@ -1,4 +1,4 @@
-use std::num::NonZeroU64;
+use std::{num::NonZeroU64, ops::Range};
 
 use openosaka_scene::scene::{PreparedDraw, PreparedScene};
 
@@ -195,13 +195,14 @@ impl UniformSlots {
         })
     }
 
-    /// Keeps the retained draw commands of this presenter in step with `scene` (see [`RetainedDraws`]).
+    /// Keeps the retained draw commands of this group in step with the draws `range` of `scene` (see [`RetainedDraws`]).
     pub(crate) fn retain_draws(
         &mut self,
         device: &wgpu::Device,
         depth_format: wgpu::TextureFormat,
         scene: &PreparedScene<'_, '_>,
         resources: &SceneResources,
+        range: Range<usize>,
     ) -> Result<(), RenderError> {
         self.retained.sync(
             device,
@@ -209,6 +210,7 @@ impl UniformSlots {
             scene,
             resources,
             DrawBindings { frame_group: &self.frame_group, groups: &self.groups, windows: &self.palette_windows },
+            range,
         )
     }
 

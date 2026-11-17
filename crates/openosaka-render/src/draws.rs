@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use openosaka_scene::scene::{PreparedDraw, PreparedScene};
 use wgpu::util::RenderEncoder;
 
@@ -6,6 +8,11 @@ use crate::{
     pipelines::pipeline_index,
     resources::{SceneResources, draw_buffers},
 };
+
+/// The error of a range of draws that reaches past the `len` the scene (or its palette windows) has.
+fn outside(range: &Range<usize>, len: usize) -> RenderError {
+    RenderError(format!("draws {}..{} are outside the {len} the scene has", range.start, range.end))
+}
 
 /// The bind groups a scene's draws are encoded against, and the palette window of each draw.
 #[derive(Clone, Copy)]
@@ -18,18 +25,22 @@ pub(crate) struct DrawBindings<'a> {
     pub(crate) windows: &'a [u32],
 }
 
-/// Encodes the draws of `scene` against `resources` into `encoder`: a render pass, or the render bundle that retains
-/// the same commands ([`RetainedDraws`]). The one place that turns a prepared draw into GPU commands.
+/// Encodes the draws `range` of `scene` against `resources` into `encoder`: a render pass, or the render bundle that
+/// retains the same commands ([`RetainedDraws`]). The one place that turns a prepared draw into GPU commands. The
+/// constants of draw `i` are the slot `i` of the scene's constant buffer, whichever range is drawn.
 pub(crate) fn encode_draws<'a>(
     encoder: &mut impl RenderEncoder<'a>,
     scene: &PreparedScene<'_, '_>,
     resources: &'a SceneResources,
     bindings: DrawBindings<'a>,
+    range: Range<usize>,
 ) -> Result<(), RenderError> {
     let DrawBindings { frame_group, groups, windows } = bindings;
+    let first = range.start;
+    let draws = scene.draws.get(range.clone()).ok_or_else(|| outside(&range, scene.draws.len()))?;
     // The palette window is bound with the first draw and again whenever it moves.
     let mut bound_window = None;
-    for (index, draw) in scene.draws.iter().enumerate() {
+    for (index, draw) in draws.iter().enumerate().map(|(offset, draw)| (first + offset, draw)) {
         let geometry = draw_buffers(&resources.generated, &resources.geometry_buffers, draw)
             .ok_or_else(|| RenderError(format!("draw {index} geometry was not validated before encoding")))?;
         let window = *windows.get(index).ok_or_else(|| RenderError(format!("draw {index} has no palette window")))?;
@@ -106,8 +117,8 @@ impl RetainedDraws {
         self.bundle = None;
     }
 
-    /// Brings the record up to date with `scene`: the bundle is kept while the shapes repeat, recorded when they
-    /// repeat for the first time, and dropped when they change.
+    /// Brings the record up to date with the draws `range` of `scene`: the bundle is kept while the shapes repeat, recorded
+    /// when they repeat for the first time, and dropped when they change (a range of another length changes them).
     pub(crate) fn sync(
         &mut self,
         device: &wgpu::Device,
@@ -115,20 +126,22 @@ impl RetainedDraws {
         scene: &PreparedScene<'_, '_>,
         resources: &SceneResources,
         bindings: DrawBindings<'_>,
+        range: Range<usize>,
     ) -> Result<(), RenderError> {
-        let windows = bindings.windows;
+        let draws = scene.draws.get(range.clone()).ok_or_else(|| outside(&range, scene.draws.len()))?;
+        let windows = bindings.windows.get(range.clone()).ok_or_else(|| outside(&range, bindings.windows.len()))?;
         let generated = resources.generated.as_ref().map(|geometry| &geometry.vertex);
-        let repeated = self.shapes.len() == scene.draws.len()
+        let repeated = self.shapes.len() == draws.len()
             && self.generated.as_ref() == generated
             && self
                 .shapes
                 .iter()
-                .zip(&scene.draws)
+                .zip(draws)
                 .zip(windows)
                 .all(|((shape, draw), &window)| *shape == DrawShape::of(draw, window));
         if !repeated {
             self.shapes.clear();
-            self.shapes.extend(scene.draws.iter().zip(windows).map(|(draw, &window)| DrawShape::of(draw, window)));
+            self.shapes.extend(draws.iter().zip(windows).map(|(draw, &window)| DrawShape::of(draw, window)));
             self.generated = generated.cloned();
             self.bundle = None;
         } else if self.bundle.is_none() {
@@ -144,7 +157,7 @@ impl RetainedDraws {
                 sample_count: 1,
                 multiview: None,
             });
-            encode_draws(&mut encoder, scene, resources, bindings)?;
+            encode_draws(&mut encoder, scene, resources, bindings, range)?;
             self.bundle =
                 Some(encoder.finish(&wgpu::RenderBundleDescriptor { label: Some("retained primary scene draws") }));
         }

@@ -4,7 +4,8 @@ use openosaka_config::{Backend, Fit};
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    EffectivePresentMode, GpuContext, GpuProfile, PresentModeRequest, Presenter, RenderError, TextureSampling,
+    EffectivePresentMode, GpuContext, GpuProfile, PresentModeRequest, Presenter, RenderError, RenderOptions,
+    TextureSampling,
 };
 
 /// What every output of one wallpaper run has in common.
@@ -20,6 +21,8 @@ pub struct OutputSettings {
     pub sampling: TextureSampling,
     /// The present mode every new presenter asks for.
     pub present: PresentModeRequest,
+    /// How large the 3D view is drawn and whether outputs of other sizes share a scene; every new presenter takes it.
+    pub render: RenderOptions,
 }
 
 /// The [`GpuContext`]s of a wallpaper run (one per adapter that can present to the outputs), shared by every output.
@@ -55,6 +58,8 @@ pub enum PoolError {
     },
     /// No context could present to the target and creating one failed.
     Create(RenderError),
+    /// The scene target could not follow the render options.
+    RenderOptions(RenderError),
     /// The surface rejected the requested present mode.
     PresentMode(RenderError),
 }
@@ -64,6 +69,7 @@ impl fmt::Display for PoolError {
         match self {
             Self::Attach { index, source } => write!(f, "attaching to GPU context {index}: {source}"),
             Self::Create(source) => write!(f, "initializing renderer: {source}"),
+            Self::RenderOptions(source) => write!(f, "sizing the scene target: {source}"),
             Self::PresentMode(source) => write!(f, "setting present mode: {source}"),
         }
     }
@@ -72,7 +78,10 @@ impl fmt::Display for PoolError {
 impl std::error::Error for PoolError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Attach { source, .. } | Self::Create(source) | Self::PresentMode(source) => Some(source),
+            Self::Attach { source, .. }
+            | Self::Create(source)
+            | Self::RenderOptions(source)
+            | Self::PresentMode(source) => Some(source),
         }
     }
 }
@@ -126,6 +135,7 @@ impl GpuPool {
                 (self.contexts.len() - 1, presenter, false)
             }
         };
+        presenter.set_render_options(settings.render).map_err(PoolError::RenderOptions)?;
         let present_mode = presenter.set_present_mode(settings.present).map_err(PoolError::PresentMode)?;
         Ok(PooledOutput { presenter, context, shared, present_mode })
     }

@@ -3,6 +3,8 @@
 use super::cover::Cover;
 use super::*;
 use crate::pause::{Conditions, PauseReason, Policy};
+use openosaka_config::RENDER_SCALE_UNIT;
+use openosaka_render::scene_extent;
 use openosaka_runtime::power::Power;
 
 /// Fractional-scale units per logical pixel: the `wp_fractional_scale` numerator is over 120.
@@ -385,6 +387,21 @@ impl Wall {
                     if pooled.shared { "shared" } else { "new" },
                     pooled.context
                 );
+                if (self.output.render.scale_milli < RENDER_SCALE_UNIT || self.output.render.share_scene)
+                    && let Some((rect, _)) = scene_layout(self.output.canvas, physical, self.output.fit)
+                {
+                    let (width, height) = scene_extent((rect.2, rect.3), self.output.render.scale_milli);
+                    println!(
+                        "output {}: render scale {:.3}, scene target {width}x{height}{}",
+                        out.name,
+                        f64::from(self.output.render.scale_milli) / f64::from(RENDER_SCALE_UNIT),
+                        if self.output.render.share_scene {
+                            ", shares a larger output's scene when it has the shape"
+                        } else {
+                            ""
+                        },
+                    );
+                }
                 out.presenter = Some(pooled.presenter);
                 out.context = pooled.context;
             } else if physical != out.applied
