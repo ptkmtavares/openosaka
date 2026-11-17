@@ -80,6 +80,7 @@ The precedence is: defaults, then the file, then `--set`, then `--content`. `ope
 | `display.ui_scale` | `proportional` | `proportional` lays the 2D interface out in a logical 480-high viewport; `original` uses canvas pixels. |
 | `display.mipmaps` | `false` | Smoother textures at a distance; `false` is the original's sampling. |
 | `display.camera` | `auto` | The automatic or the `manual` camera. |
+| `display.render_scale` | `1.0` | The 3D view is drawn at this fraction of its size (0.25 to 1.0) and stretched over the window or output with linear filtering. Smaller means less GPU or processor work and a softer picture; the 2D interface (the TV shop, the credits, the menu) stays sharp. Clicks are unchanged. Applies to the window and the wallpaper, read at startup. `1.0` is the original picture, pixel for pixel. |
 | `display.mode` | `window` | `window`, or `wallpaper` (see [Wallpaper](Wallpaper.md)). |
 
 ### `[window]`
@@ -120,6 +121,7 @@ These improve on the original and change only how the game is presented, not the
 | `wallpaper.pause_on_battery` | `true` | Stop drawing and free the GPU memory while the computer runs on battery. Linux reads `/sys/class/power_supply`, Windows the power source. |
 | `wallpaper.pause_on_power_saver` | `true` | Stop drawing and free the GPU memory while the system's power-saving mode is on: the ACPI platform profile `low-power` on Linux, battery saver or energy saver on Windows. |
 | `wallpaper.pause_on_fullscreen` | `true` | Stop drawing while another application runs full screen (Windows) or a window covers the output (Linux, seen as frame requests the compositor stops answering). |
+| `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes (at most twice apart), such as two 16:9 screens, draw one scene at the largest size and the smaller outputs show it shrunk, instead of drawing one each. It saves a whole scene per frame and softens the smaller output a little. Read at startup. See [Wallpaper](Wallpaper.md#several-outputs). |
 
 ### `[controls]`
 

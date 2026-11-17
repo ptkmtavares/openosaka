@@ -39,12 +39,32 @@ program can be found.
 | `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
+| `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes draw one scene at the largest size (see [Lighter drawing](#lighter-drawing)). |
 
 The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden` and
 `display.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
 paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns the profile, so a second one exits as busy: start it with `--persistence off` or another
 `--save-dir`. A handled SIGINT or SIGTERM saves before exiting.
+
+## Lighter drawing
+
+Two keys make the wallpaper cheaper to draw, for a weak GPU or a software renderer; both change only how the picture is
+presented, never the game:
+
+- `display.render_scale` (default `1.0`, down to `0.25`) draws the 3D view at that fraction of the output's size and
+  stretches it with linear filtering, so the work per frame falls with the number of pixels and the picture gets softer.
+  The 2D interface of the TV shop and of the ending stays sharp; the ending's fade and credits backdrop are part of the
+  stretched view.
+- `wallpaper.share_scene` (default `false`) is for several outputs. Outputs of exactly the same size always share one drawn
+  scene. With this key outputs of the same shape and different sizes, such as two 16:9 screens, do too: the largest output
+  draws the scene and each smaller one shows it shrunk (at most twice apart; a smaller output keeps the picture a little
+  softer than its own would be, and its 2D interface is shrunk with it unless `display.render_scale` is below `1.0`).
+
+### Several outputs
+
+Without `wallpaper.share_scene` each output of a different size draws its own scene, as before. The first line the
+wallpaper prints for each output says the size of its scene when either key is set. Both keys are read at startup.
 
 ## When it pauses
 

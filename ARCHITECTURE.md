@@ -248,6 +248,21 @@ sequenceDiagram
   groups. The wallpaper's outputs show the same frame at the same revision, so the images are those each output drew for
   itself (`outputs_of_one_context_draw_the_images_they_draw_alone`); `draw` never reuses a frame, and a presenter's readback
   fails once another member drew another frame into the target.
+- Render scale and shared scenes (`openosaka-render` `frame.rs`, `stage.rs`, `RenderOptions`; keys `display.render_scale` and
+  `wallpaper.share_scene`, read at startup). The scene target of a group is `scene_extent` of the content rectangle: the
+  rectangle itself at scale 1.0, else `round(scale x rectangle)`. At 1.0 nothing changes: the present pass is the exact
+  `textureLoad` copy and `draw_shared`'s frames are those of the commit before the option. Below 1.0 the group is
+  `world_only`: it draws the scene's draws up to `PreparedScene::interface_start` (the 3D view) and the present pass
+  (`fs_resample`) stretches it over the rectangle with linear filtering. The 2D interface (the shop's and the ending's tail of
+  draws, and the window's menu overlay) is not drawn small: a frame that has one goes into the presenter's own full-size
+  `Stage` (resampled view, then the interface at the stage's size with its own constants, then a copy to the surface), a frame
+  without one is stretched straight to the surface; an offscreen presenter always uses the stage. The ending's fade mask and
+  credits backdrop are sorted among the view's draws and stay in the small target. Readback is what the player sees (the stage,
+  made on demand, which is why `GpuContext::readback_rgba` takes `&mut self`), so `debug capture` and `debug bench --render` follow the key; clicks, `canvas_region` and picking read the
+  rectangle and the surface and do not depend on it. `wallpaper.share_scene` lets presenters whose scenes have the same
+  projection and shape (within a pixel) and at most twice the size join the largest group, whatever its size: one scene per
+  frame, resampled by each smaller output's present pass (a presenter looks for a larger group when the context has made one
+  since it last looked). Both are presentation only: the simulation, the clicks and the saved state are unchanged.
 
 ## Session driver and MCP
 
