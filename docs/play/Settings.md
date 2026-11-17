@@ -76,6 +76,7 @@ The precedence is: defaults, then the file, then `--set`, then `--content`. `ope
 | `display.fullscreen` | `windowed` | `windowed` or `borderless`. |
 | `display.vsync` | `true` | Wait for the vertical blank before presenting. |
 | `display.max_fps` | `60` | Frame cap; `0` is uncapped. |
+| `display.battery_fps` | `30` | Frame cap while the computer runs on battery or in the system's power-saving mode, never above `display.max_fps`; `0` is no cap. Modern pacing only. The wallpaper applies it when its pause for that condition is turned off. See [Playing](Playing.md#on-battery). |
 | `display.ui_scale` | `proportional` | `proportional` lays the 2D interface out in a logical 480-high viewport; `original` uses canvas pixels. |
 | `display.mipmaps` | `false` | Smoother textures at a distance; `false` is the original's sampling. |
 | `display.camera` | `auto` | The automatic or the `manual` camera. |

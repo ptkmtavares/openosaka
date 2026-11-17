@@ -73,6 +73,21 @@ activates, and `Escape` backs out of a question first, then closes the panel.
 - `original` ties the game to the frame rate, one update per presented frame, as the original did. The speed key has no
   effect.
 
+## On battery
+
+While the computer runs on battery, or in the system's power-saving mode, the window presents at most `display.battery_fps`
+frames per second (30 by default; never above `display.max_fps`; `0` turns this off). The game itself keeps running at its
+usual rate and `modern.interpolation` keeps the motion smooth, so what you give up is how often a frame is drawn, which is
+the part that costs a battery most. On mains the cap is lifted. `original` pacing is never capped this way: its frame rate
+is the game speed. A capture run (`openosaka play --capture`) is never capped either.
+
+| System | How it is detected |
+|---|---|
+| Linux | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`); or the platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`). A desktop is never on battery. Read at the start and every 10 seconds. |
+| Windows | The system power status: the mains are offline, or battery saver or energy saver is on. Read at the start and every 10 seconds. |
+
+A change of power source takes effect at the next check, within 10 seconds.
+
 ## Saving your progress
 
 Progress is saved automatically in the profile folder, and only one running session owns the profile at a time. Useful

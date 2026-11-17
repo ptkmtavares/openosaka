@@ -223,7 +223,7 @@ sequenceDiagram
   command, the stop or a speed change wakes it first, so a paused game's stream pauses and its device closes without a
   wakeup in between. A menu cue still plays: it opens the device again (the sound of the menu waits for that open).
 - Frame cadence (`Frames::plan` in `world/passes.rs`). A presenter that shows fewer frames than there are updates (a cap of
-  48 or less: `Shared::set_present_interval`, set from `wallpaper.fps` and `display.max_fps`) while nothing is audible gets
+  48 or less: `Shared::set_present_interval`, set from `wallpaper.fps` and `display.max_fps`, lowered to `display.battery_fps` while power is saved) while nothing is audible gets
   one pass thread wake per frame instead of one per update: the wallpaper's pass thread sleeps to the update boundary where
   per-update pacing builds the next frame (estimated from the due time it just served, as the presenter re-arms it after
   presenting) and runs the updates owed in one pass; the window, which takes the newest frame whenever it is ready, passes
@@ -337,6 +337,16 @@ Rules of the target:
   `App::warm`), so a wallpaper that starts on battery shows its first frame and pauses on it. A pause that lasts (idleness,
   battery, the power-saving mode) also drops the `GpuContext` and the presenters and rebuilds them on the next present
   (`PauseReason::releases_gpu`), so such a wallpaper holds no GPU memory; the others keep the context.
+- **One frame cap on battery for both frontends.** `display.battery_fps` (default 30, 0 = none) lowers the presentation cap
+  while the computer runs on battery or in the power-saving mode; `openosaka_runtime::power::frame_cap` is the one rule (the
+  user's cap, lowered to the battery cap, never raised). The power state is read through `openosaka_runtime::power`, which both
+  frontends already depend on and where the OS hooks live (`background`), so the platform-free crates stay clean and the crate
+  graph is unchanged: Linux reads sysfs (a fixture tree through the hidden `--sysfs-root`), Windows `GetSystemPowerStatus`.
+  The window (`simulate/battery.rs`) reads it at the start and every `power::POLL` (10 s, folded into the event loop's control
+  flow) and follows it only with modern pacing and no capture: original pacing makes the frame rate the game speed, so a cap
+  would change the gameplay. The wallpaper (`FrameCap` in `common.rs`) applies it to its per-output `Pacer`s and the pass
+  thread's frame cap together (Linux: on the same power poll as the pause; Windows: on the power notices); a wallpaper whose
+  pause for the condition is on is paused then, so the cap shows only with the pause turned off. The simulation keeps its rate.
 - **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag,
   encoded bytes); `openosaka-render` decodes the levels it samples when it uploads, and again when a context is rebuilt.
   A simulation that never draws (headless, MCP without a capture) decodes no pixels. The consequence: a KTX2 texture

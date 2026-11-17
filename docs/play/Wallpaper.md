@@ -40,8 +40,9 @@ program can be found.
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
 
-The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume` and `audio.mute_when_hidden`, and it uses the same
-progress as the window. With sound on, the wallpaper is silent while it is paused (`audio.mute_when_hidden`, on by default).
+The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden` and
+`display.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
+paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns the profile, so a second one exits as busy: start it with `--persistence off` or another
 `--save-dir`. A handled SIGINT or SIGTERM saves before exiting.
 
@@ -68,6 +69,14 @@ second (the last frame stays on screen meanwhile).
 
 On Linux the power-saving mode is only seen where the kernel exposes an ACPI platform profile. The profile a power daemon
 shows on the desktop's bus (`power-saver`) is not read, because that needs a D-Bus connection the wallpaper does not have.
+
+## Slower on battery
+
+With `wallpaper.pause_on_battery` or `wallpaper.pause_on_power_saver` turned off, a wallpaper that keeps drawing on battery
+or in the power-saving mode presents at most `display.battery_fps` frames per second (30 by default, never above
+`wallpaper.fps`; `0` keeps `wallpaper.fps`). The game keeps its rate and the animation stays smooth. On mains it goes back to
+`wallpaper.fps`: at the next check on Linux (every 10 seconds), at once on Windows. While the pause for a condition is on, the
+wallpaper does not draw at all in it, so the lower rate is only seen with the pause turned off.
 
 ## A covered output (Linux)
 
