@@ -1,0 +1,569 @@
+//! The command line of `openosaka debug`: the developer commands, kept apart from the commands the people who play the
+//! game use. They are part of the one command tree (`super::Cli`) and reachable as `crate::cli::*`.
+use std::{ffi::OsString, path::PathBuf};
+
+use clap::{Args, Subcommand, ValueEnum};
+
+/// The text of `openosaka debug mcp --help`.
+const MCP_ABOUT: &str = "Run the MCP debug server over stdio (JSON-RPC on stdin/stdout; diagnostics go to stderr).\n\n\
+Register it in an MCP client as a stdio server with command `openosaka` and args [\"debug\", \"mcp\", \"--content\", \"/path/to/content\"], for example\n\n\
+    {\"mcpServers\": {\"openosaka\": {\"command\": \"/path/to/openosaka\", \"args\": [\"debug\", \"mcp\", \"--content\", \"/path/to/content\"]}}}\n\n\
+Tools: world_start (seed), world_step, world_state, events_drain, force_action, play_animation, walk_to, set_autonomy, \
+set_actor, set_time, set_simulation, item_grant, item_revoke, shop_offer, shop_expire, shop_buy, shop_click, \
+trigger_ending, config_get, config_set, list_actions, list_animations, list_items, frame_capture (PNG; needs the window \
+feature), world_stop. Call world_start first; time advances only in world_step.\n\n\
+--content: the imported content directory (openosaka import); default paths.content of the settings file. It is read when \
+world_start runs, so the server starts without it. --config FILE: the settings file (created with defaults when missing). \
+The settings give the mods directory, the visual options a world starts with, the GPU backend and mipmaps for frame_capture.";
+
+/// `openosaka debug`.
+#[derive(Subcommand, Debug)]
+pub(crate) enum DebugCommand {
+    /// Run the MCP debug server over stdio, for an AI agent or MCP client to drive a world
+    #[command(long_about = MCP_ABOUT)]
+    Mcp,
+    /// Replay the original reference captures through the GPU renderer
+    Reference(ReferenceArgs),
+    /// List the debug tools with their parameters
+    Tools(ToolsArgs),
+    /// Run a scenario file (one tool call per line)
+    Run(RunArgs),
+    /// Rebuild a recorded session (a session folder or a report zip) and replay it
+    Replay(ReplayArgs),
+    /// Write the state of a seeded run, update by update, as JSON lines
+    Trace(TraceArgs),
+    /// Capture frames of a seeded run at given updates, with optional setting variants
+    Capture(CaptureArgs),
+    /// Compare two files or two folders of captures and traces
+    Compare(CompareArgs),
+    /// Measure the speed of the simulation
+    Bench(BenchArgs),
+    /// Measure the energy, wakeups and memory of a running or spawned window or wallpaper
+    Power(PowerArgs),
+    /// Run the transition and dress audits
+    #[command(subcommand)]
+    Audit(AuditCommand),
+    /// Panic on purpose to test the crash report
+    CrashTest,
+}
+
+/// `openosaka debug reference`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct ReferenceArgs {
+    /// The reference sample: queue-v34 (640x480 marker then reference), queue-v34-reference-800 (800x600 native
+    /// viewport exercise) or queue-v35-reference (same-case original 800x600 reference candidate; parity pending);
+    /// the source fixtures are read from the directory named by $OPENOSAKA_RUNTIME
+    #[arg(long, value_name = "SAMPLE")]
+    pub sample: String,
+    /// The directory that receives the captures; it must not exist yet
+    #[arg(long, value_name = "DIR")]
+    pub capture_dir: PathBuf,
+}
+
+/// `openosaka debug tools`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct ToolsArgs {
+    /// Print JSON with the parameter schemas
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `openosaka debug run`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct RunArgs {
+    /// The scenario: JSON lines `{"tool": NAME, "args": {..}, "save": PATH, "repeat": N}`
+    pub scenario: PathBuf,
+    /// Directory for the results and saved files (default `openosaka-run-<unix time>`)
+    #[arg(long, value_name = "DIR")]
+    pub out: Option<PathBuf>,
+    /// Go on after a failed call
+    #[arg(long)]
+    pub keep_going: bool,
+}
+
+/// `openosaka debug replay`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct ReplayArgs {
+    /// A recorded session folder or a report zip
+    pub bundle: PathBuf,
+    /// Replay up to this update (default: the end of the recording)
+    #[arg(long, value_name = "U")]
+    pub until: Option<u64>,
+    /// Capture a frame at every bug mark the player made
+    #[arg(long)]
+    pub capture_marks: bool,
+    /// Capture a frame at these updates (comma separated)
+    #[arg(long, value_name = "U,...", value_delimiter = ',')]
+    pub capture_at: Vec<u64>,
+    /// Write the state every K updates to trace.jsonl
+    #[arg(long, value_name = "K", value_parser = clap::value_parser!(u64).range(1..))]
+    pub trace_every: Option<u64>,
+    /// Directory for the results (default `openosaka-replay-<id>`)
+    #[arg(long, value_name = "DIR")]
+    pub out: Option<PathBuf>,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// The canvas size of a debug world.
+#[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Canvas {
+    /// 640x480
+    Small,
+    /// 800x600
+    #[default]
+    Medium,
+    /// 1280x1024
+    Big,
+}
+
+/// Options shared by the debug commands that start a world of their own.
+#[derive(Args, Clone, Debug, Default)]
+pub(crate) struct WorldOptions {
+    /// A `config_set` option applied right after the world starts, e.g. `--option secondary_physics=true`; repeatable
+    #[arg(long = "option", value_name = "KEY=VALUE", value_parser = parse_key_value)]
+    pub options: Vec<(String, String)>,
+    /// The canvas size of the world
+    #[arg(long, value_enum, default_value_t)]
+    pub canvas: Canvas,
+}
+
+/// `KEY=VALUE`, split at the first `=`.
+fn parse_key_value(text: &str) -> Result<(String, String), String> {
+    let (key, value) = text.split_once('=').ok_or_else(|| format!("`{text}` is not KEY=VALUE"))?;
+    if key.is_empty() {
+        return Err(format!("`{text}` has no key"));
+    }
+    Ok((key.to_owned(), value.to_owned()))
+}
+
+/// What `debug trace` adds to each line besides the state.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TraceWith {
+    /// The physics summary
+    Physics,
+    /// The events since the previous line
+    Events,
+}
+
+/// `openosaka debug trace`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct TraceArgs {
+    /// Seed of the world
+    #[arg(long, value_name = "N")]
+    pub seed: u32,
+    /// Trace up to this update
+    #[arg(long, value_name = "U")]
+    pub updates: u64,
+    /// First update to write
+    #[arg(long, value_name = "U0", default_value_t = 0)]
+    pub from: u64,
+    /// Write a line every K updates
+    #[arg(long, value_name = "K", default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
+    pub every: u64,
+    /// Add to each line: `physics`, `events` (comma separated)
+    #[arg(long = "with", value_name = "WHAT", value_delimiter = ',', value_enum)]
+    pub with: Vec<TraceWith>,
+    /// Output file (default `trace-<seed>.jsonl`)
+    #[arg(long, value_name = "FILE")]
+    pub out: Option<PathBuf>,
+    /// A scenario file to run inside the world before tracing
+    #[arg(long, value_name = "FILE")]
+    pub scenario: Option<PathBuf>,
+    #[command(flatten)]
+    pub world: WorldOptions,
+}
+
+/// A named set of `config_set` options for `debug capture`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Variant {
+    /// The folder and sheet row name.
+    pub name: String,
+    /// The options applied for this variant.
+    pub options: Vec<(String, String)>,
+}
+
+/// `NAME:KEY=VALUE[,KEY=VALUE...]`; the options may be empty (`NAME` or `NAME:`).
+fn parse_variant(text: &str) -> Result<Variant, String> {
+    let (name, rest) = text.split_once(':').unwrap_or((text, ""));
+    if name.is_empty() || name.contains(['/', '\\']) {
+        return Err(format!("`{text}` needs a plain NAME before the colon"));
+    }
+    let options = rest.split(',').filter(|part| !part.is_empty()).map(parse_key_value).collect::<Result<_, _>>()?;
+    Ok(Variant { name: name.to_owned(), options })
+}
+
+/// A crop rectangle in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Crop {
+    /// Left edge.
+    pub x: u32,
+    /// Top edge.
+    pub y: u32,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+}
+
+/// `X,Y,W,H`.
+fn parse_crop(text: &str) -> Result<Crop, String> {
+    let numbers: Vec<u32> = text
+        .split(',')
+        .map(|part| part.trim().parse().map_err(|_| format!("`{part}` is not a number")))
+        .collect::<Result<_, _>>()?;
+    match numbers.as_slice() {
+        &[x, y, width, height] if width > 0 && height > 0 => Ok(Crop { x, y, width, height }),
+        _ => Err("expected X,Y,W,H with a width and height above 0".to_owned()),
+    }
+}
+
+/// `openosaka debug capture`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct CaptureArgs {
+    /// Seed of the world
+    #[arg(long, value_name = "N")]
+    pub seed: u32,
+    /// Updates to capture at (comma separated)
+    #[arg(long, value_name = "U1,U2,...", value_delimiter = ',', required = true)]
+    pub at: Vec<u64>,
+    /// A variant `NAME:KEY=VALUE[,KEY=VALUE...]` of `config_set` options, captured in its own folder; repeatable
+    #[arg(long, value_name = "NAME:KEY=VALUE,...", value_parser = parse_variant)]
+    pub variant: Vec<Variant>,
+    /// Crop every frame to X,Y,W,H
+    #[arg(long, value_name = "X,Y,W,H", value_parser = parse_crop)]
+    pub crop: Option<Crop>,
+    /// Also write a contact sheet: a row per variant, a column per update
+    #[arg(long)]
+    pub sheet: bool,
+    /// Output directory
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// A scenario file to run inside each world before capturing
+    #[arg(long, value_name = "FILE")]
+    pub scenario: Option<PathBuf>,
+    #[command(flatten)]
+    pub world: WorldOptions,
+}
+
+/// `openosaka debug compare`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct CompareArgs {
+    /// First file or folder
+    pub a: PathBuf,
+    /// Second file or folder
+    pub b: PathBuf,
+    /// A pixel differs only when a color channel differs by more than this (0 to 255)
+    #[arg(long, value_name = "T", default_value_t = 0)]
+    pub tolerance: u8,
+    /// Directory for difference images
+    #[arg(long, value_name = "DIR")]
+    pub out: Option<PathBuf>,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// An overlay `debug bench` keeps open while it times frames.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Overlay {
+    /// The TV shop, opened on an item with `--offer` and opened again when it closes
+    Shop,
+    /// The ending scene, started again when it ends (the actor's own choices are off, so no TV shop opens meanwhile)
+    Ending,
+    /// The in-game menu, prepared for a view that changes at every update
+    Menu,
+}
+
+/// `openosaka debug bench`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct BenchArgs {
+    /// Seed of the world
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    pub seed: u32,
+    /// Updates to time per repeat
+    #[arg(long, value_name = "N", default_value_t = 30000)]
+    pub updates: u64,
+    /// Updates to run before timing
+    #[arg(long, value_name = "N", default_value_t = 600)]
+    pub warmup: u64,
+    /// How many times to measure
+    #[arg(long, value_name = "N", default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..))]
+    pub repeat: u32,
+    /// Also time the rendering of a frame
+    #[arg(long)]
+    pub frame: bool,
+    /// Keep an overlay open while timing the frames (implies --frame): a frame is timed only while it is up
+    #[arg(long, value_enum, value_name = "OVERLAY")]
+    pub overlay: Option<Overlay>,
+    /// The receiver `--overlay shop` offers, as `list_items` names it (default bodyBlade, an item with a skinned part)
+    #[arg(long, value_name = "KEY", requires = "overlay")]
+    pub offer: Option<String>,
+    /// Also time what the window's presenter does with each frame: plan the blend from the previous frame and write the
+    /// state half way between (implies --frame)
+    #[arg(long)]
+    pub blend: bool,
+    /// Also draw each frame as the window does, on an offscreen GPU renderer, and time and count the draw call alone: the
+    /// blended scene (and with `--overlay menu` the panel) goes through `GpuContext::draw` (implies --blend)
+    #[arg(long)]
+    pub render: bool,
+    /// Do not count allocations (they are counted per update, and per frame with --frame, unless this is given)
+    #[arg(long)]
+    pub no_allocations: bool,
+    /// Also measure the whole run: CPU package energy, GPU power, CPU time, wakeups and memory (see `debug power`). Allocation
+    /// counting is process-wide and the sampler allocates, so this turns it off
+    #[arg(long)]
+    pub power: bool,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+    #[command(flatten)]
+    pub world: WorldOptions,
+}
+
+/// The shortest and longest `debug power --interval`, in seconds. A sample reads `/proc` and sysfs and drains
+/// `nvidia-smi`'s output, so a tenth of a second is already more disturbance than information; an hour is a sample
+/// per run.
+const INTERVAL_RANGE: std::ops::RangeInclusive<f64> = 0.1..=3600.0;
+
+/// A sampling interval in seconds.
+fn parse_interval(text: &str) -> Result<f64, String> {
+    let seconds: f64 = text.parse().map_err(|_| format!("`{text}` is not a number of seconds"))?;
+    if INTERVAL_RANGE.contains(&seconds) {
+        Ok(seconds)
+    } else {
+        Err(format!("the interval must be from {} to {} seconds", INTERVAL_RANGE.start(), INTERVAL_RANGE.end()))
+    }
+}
+
+/// The text of `openosaka debug power --help`.
+const POWER_ABOUT: &str = "Measure a running or spawned process (the window or the wallpaper) for N seconds: CPU package energy (RAPL), GPU power, \
+the process's CPU time, wakeups (context switches per second) and memory (RSS), averaged over the run; --threads adds the same per thread.\n\n\
+    openosaka debug power --pid 1234 --seconds 60\n\
+    openosaka debug power --spawn --seconds 60 --settle 5 --baseline 30 --json -- openosaka-wallpaper --content DIR --persistence off\n\n\
+The package and GPU figures are system-wide: they include everything else running. --baseline measures the idle system first \
+(with --pid the process is already running, so use --spawn for a clean baseline). A source that cannot be read is reported as \
+unavailable and never fails the run. Spawn the program itself, not a wrapper script: only that process is measured and stopped.\n\n\
+Which hardware gives which numbers:\n\
+  cpu package W   Intel and AMD CPUs through RAPL (Linux, /sys/class/powercap); the counters are root-only on most distributions: \
+the report says how to grant read access\n\
+  gpu W           AMD cards (hwmon power1_average / power1_input), Intel discrete cards (hwmon energy1_input), NVIDIA (nvidia-smi, \
+when it is installed); read in that order, and every one that answers is listed\n\
+  integrated GPU  an Intel iGPU or an AMD APU draws inside the cpu package W (RAPL package, with its uncore and psys zones where the \
+machine has them): the GPU row says n/a, with the adapter the renderer picks (shown when the build has the window feature)\n\
+  software GPU    llvmpipe, lavapipe: n/a, the cost is in the CPU figures\n\
+  cpu %, wakeups, RSS   Linux (/proc). On Windows and macOS every source is reported unavailable and the run still succeeds.";
+
+/// `openosaka debug power`.
+#[derive(Args, Clone, Debug)]
+#[command(long_about = POWER_ABOUT)]
+pub(crate) struct PowerArgs {
+    /// Measure the running process with this id
+    #[arg(long, value_name = "PID", conflicts_with = "spawn", required_unless_present = "spawn")]
+    pub pid: Option<u32>,
+    /// Start the command given after `--` and measure it; it is stopped when the measurement ends
+    #[arg(long, requires = "command")]
+    pub spawn: bool,
+    /// The command to spawn and its arguments
+    #[arg(last = true, value_name = "COMMAND", conflicts_with = "pid")]
+    pub command: Vec<OsString>,
+    /// Seconds to measure
+    #[arg(long, value_name = "N", default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
+    pub seconds: u64,
+    /// Seconds between samples
+    #[arg(long, value_name = "S", default_value_t = 1.0, value_parser = parse_interval)]
+    pub interval: f64,
+    /// Seconds to measure the idle system first (before the process starts with --spawn)
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub baseline: u64,
+    /// Seconds to wait after spawning before the measurement starts (the content loads and the first frames draw)
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub settle: u64,
+    /// Also list the wakeups and CPU time of every thread of the process (which of its threads wake it)
+    #[arg(long)]
+    pub threads: bool,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `openosaka debug audit`.
+#[derive(Subcommand, Debug)]
+pub(crate) enum AuditCommand {
+    /// The animation transition audit: discontinuities of the presented pose at every animation boundary
+    Transitions(Box<TransitionsArgs>),
+    /// The dress audit: what the eye sees of the dress on the presented pose, measured against the body
+    Dress(Box<DressArgs>),
+}
+
+/// A `0`/`1` (or `on`/`off`, `true`/`false`) switch value, as the audit knobs always took them.
+fn parse_switch(text: &str) -> Result<bool, String> {
+    match text {
+        "1" | "on" | "true" => Ok(true),
+        "0" | "off" | "false" => Ok(false),
+        other => Err(format!("`{other}` is not 0, 1, on or off")),
+    }
+}
+
+/// The knobs of the forced and natural-sequence groups that both audits read.
+#[derive(Args, Clone, Debug, Default)]
+pub(crate) struct AuditGroupArgs {
+    /// Milliseconds each forced clip plays before the next is queued; 0 lets each clip play to its end (default 600)
+    #[arg(long, value_name = "MS", help_heading = "Forced and sequence groups")]
+    pub play_ms: Option<f32>,
+    /// Frames of the blend marker between two forced clips (default 30)
+    #[arg(long, value_name = "FRAMES", help_heading = "Forced and sequence groups")]
+    pub blend: Option<f32>,
+    /// Frames after a transition that are judged (default 30)
+    #[arg(long, value_name = "FRAMES", help_heading = "Forced and sequence groups")]
+    pub window: Option<usize>,
+    /// Script keys of the natural-sequence group, comma separated (default: all)
+    #[arg(long, value_name = "KEYS", help_heading = "Forced and sequence groups")]
+    pub scripts: Option<String>,
+}
+
+/// `openosaka debug audit transitions`. The values in brackets are the defaults.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct TransitionsArgs {
+    /// Directory that receives `transition-audit.json` and `transition-audit.md`
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// Smooth-transition modes to run, a comma list of on and off; run both, the off run supplies the references [off,on]
+    #[arg(long, value_name = "LIST", help_heading = "Corpus")]
+    pub modes: Option<String>,
+    /// Natural seeds stepped [20]
+    #[arg(long, value_name = "N", help_heading = "Corpus")]
+    pub seeds: Option<u32>,
+    /// Updates stepped per natural seed [36000]
+    #[arg(long, value_name = "N", help_heading = "Corpus")]
+    pub updates: Option<u64>,
+    /// Run the forced matrix of every ordered pair of clips, 0 or 1 [1]
+    #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
+    pub forced: Option<bool>,
+    /// Keep one in this many forced pairs [1]
+    #[arg(long, value_name = "K", help_heading = "Corpus")]
+    pub forced_stride: Option<usize>,
+    /// Run the natural-sequence group, 0 or 1 [1]
+    #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
+    pub sequence: Option<bool>,
+    #[command(flatten)]
+    pub group: AuditGroupArgs,
+    /// A transition fails above this many times the p99.9 of ordinary motion [1.5]
+    #[arg(long, value_name = "X", help_heading = "Verdict")]
+    pub threshold: Option<f32>,
+    /// A presentation popping at most this share of the source pop counts as reduced [0.5]
+    #[arg(long, value_name = "X", help_heading = "Verdict")]
+    pub reduction: Option<f32>,
+    /// Instance step per frame, in units, above which a transition is a teleport [8]
+    #[arg(long, value_name = "UNITS", help_heading = "Verdict")]
+    pub teleport: Option<f32>,
+    /// Floors of rot_step,pos_step,rot_acc,pos_acc (radians, units; default 0.04,1.5,0.04,1.5)
+    #[arg(long, value_name = "LIST", help_heading = "Verdict")]
+    pub floors: Option<String>,
+    /// Garment reach above which a transition is a stretched garment [80]
+    #[arg(long, value_name = "UNITS", help_heading = "Verdict")]
+    pub cloth_limit: Option<f32>,
+    /// Modes that must have no failed gate, a comma list of on and off, or none [on]
+    #[arg(long, value_name = "LIST", help_heading = "Verdict")]
+    pub enforce: Option<String>,
+    /// Put the full per-pair table in the JSON, 0 or 1 [1]
+    #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Verdict")]
+    pub table: Option<bool>,
+    /// Worker threads (default: the cores, at most 8)
+    #[arg(long, value_name = "N")]
+    pub threads: Option<usize>,
+    /// Judge every frame on the plain series (the pre-scope verdict)
+    #[arg(long, help_heading = "Diagnosis")]
+    pub legacy: bool,
+    /// Use the earlier position rules, to compare numbers across the tightening
+    #[arg(long, help_heading = "Diagnosis")]
+    pub loose: bool,
+    /// Print the per-frame metrics of pairs: from,to[:bone][;from,to[:bone]...]
+    #[arg(long, value_name = "PAIRS", help_heading = "Diagnosis")]
+    pub dump: Option<String>,
+    /// With --dump: only the cluster that starts at this frame
+    #[arg(long, value_name = "N", help_heading = "Diagnosis")]
+    pub dump_frame: Option<usize>,
+    /// With --dump: the bone index to dump when the pair names none (default: the largest position acceleration)
+    #[arg(long, value_name = "INDEX", help_heading = "Diagnosis")]
+    pub dump_bone: Option<usize>,
+    /// Print the reference behind the worst ratio of pairs: from,to[;from,to...]
+    #[arg(long, value_name = "PAIRS", help_heading = "Diagnosis")]
+    pub explain: Option<String>,
+    /// Print the index, name and parent of every bone
+    #[arg(long, help_heading = "Diagnosis")]
+    pub list_bones: bool,
+    /// Replay the forced cycles up to the pair from,to alone; with three or more clips, that sequence alone
+    #[arg(long, value_name = "CLIPS", help_heading = "Diagnosis")]
+    pub pair: Option<String>,
+}
+
+/// `openosaka debug audit dress`. The values in brackets are the defaults.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct DressArgs {
+    /// Directory that receives `dress-audit.json` and `dress-audit.md` (or the file of --spots, --pairs or --facts)
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// Natural seeds stepped [12]
+    #[arg(long, value_name = "N", help_heading = "Corpus")]
+    pub seeds: Option<u32>,
+    /// Updates stepped per natural seed [36000]
+    #[arg(long, value_name = "N", help_heading = "Corpus")]
+    pub updates: Option<u32>,
+    /// Sample every this many updates [4]
+    #[arg(long, value_name = "N", help_heading = "Corpus")]
+    pub every: Option<u32>,
+    /// Run the natural-sequence group, 0 or 1 [1]
+    #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
+    pub sequence: Option<bool>,
+    /// Run the forced pairs of the blend class, 0 or 1 [0]
+    #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
+    pub forced: Option<bool>,
+    /// Keep one in this many forced pairs [8]
+    #[arg(long, value_name = "K", help_heading = "Corpus")]
+    pub forced_stride: Option<usize>,
+    /// Dress modes to run, a comma list of modern, modern-nosmooth and original [modern,modern-nosmooth,original]
+    #[arg(long, value_name = "LIST", help_heading = "Corpus")]
+    pub modes: Option<String>,
+    #[command(flatten)]
+    pub group: AuditGroupArgs,
+    /// Worker threads (default: the cores, at most 8)
+    #[arg(long, value_name = "N")]
+    pub threads: Option<usize>,
+    /// Rows of the worst-instant tables [30]
+    #[arg(long, value_name = "N")]
+    pub list: Option<usize>,
+    /// Write only the facts of the dress and the body (`dress-facts.md`), no audit
+    #[arg(long, help_heading = "Pictures and comparison")]
+    pub facts: bool,
+    /// Write `dress-spots.json` instead of the audit: seed:update[,seed:update...], the screen box of the dress at each instant
+    #[arg(long, value_name = "LIST", help_heading = "Pictures and comparison")]
+    pub spots: Option<String>,
+    /// Canvas of --spots and --pairs: small, medium or big [big]
+    #[arg(long, value_name = "SIZE", help_heading = "Pictures and comparison")]
+    pub canvas: Option<String>,
+    /// Write `dress-pairs.json` instead of the audit: from>to[,from>to...], each forced pair replayed for 220 ticks
+    #[arg(long, value_name = "LIST", help_heading = "Pictures and comparison")]
+    pub pairs: Option<String>,
+    /// Also write the natural samples as NAME.<mode>.tsv files, for comparing two audits
+    #[arg(long, value_name = "NAME", help_heading = "Pictures and comparison")]
+    pub dump: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variants_crops_and_key_values_parse() {
+        assert_eq!(
+            parse_variant("on:a=1,b=2").unwrap(),
+            Variant { name: "on".into(), options: vec![("a".into(), "1".into()), ("b".into(), "2".into())] }
+        );
+        assert!(parse_variant("plain").unwrap().options.is_empty());
+        assert!(parse_variant(":a=1").is_err() && parse_variant("x:a").is_err());
+        assert_eq!(parse_crop("1,2,3,4").unwrap(), Crop { x: 1, y: 2, width: 3, height: 4 });
+        assert!(parse_crop("1,2,3").is_err() && parse_crop("1,2,0,4").is_err());
+    }
+}
