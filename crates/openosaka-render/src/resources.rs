@@ -8,6 +8,7 @@ use crate::{
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     pipelines::{create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout, vertex_stride},
+    transcode::{Prepared, for_each_ordered, prepare_texture},
     uploads::Uploads,
     validate::validate_draw,
 };
@@ -167,28 +168,33 @@ impl SceneResources {
             && device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let mut textures = Vec::with_capacity(assets.textures.len());
         let mut staged = 0usize;
-        for texture in &assets.textures {
-            let mipmaps = sampling.mipmaps && !texture.ui;
-            // The renderer owns the pixels: decoded (or transcoded to BC7) here, written to the GPU and dropped, so a
-            // simulation that never draws holds none and a rebuilt context reads the scene's texture file again.
-            let levels = openosaka_content::TextureLevels::for_mipmaps(mipmaps);
-            let failed = |error: openosaka_content::ContentError| RenderError(format!("{}: {error}", texture.name));
-            let (uploaded, written) = if bc7 && texture.image.can_transcode_bc7() {
-                let blocks = texture.image.transcode_bc7(levels).map_err(failed)?;
-                let uploaded = upload_bc7_texture(device, queue, &limits, &texture.name, &blocks, mipmaps)?;
-                (uploaded, uploaded_bytes(&blocks.mips, mipmaps))
-            } else {
-                let pixels = texture.image.decode(levels).map_err(failed)?;
-                let uploaded = upload_texture(device, queue, &limits, &texture.name, &pixels, mipmaps)?;
-                (uploaded, uploaded_bytes(&pixels.mips, mipmaps))
-            };
-            textures.push(uploaded);
-            staged += written;
-            if staged >= UPLOAD_BATCH_BYTES {
-                flush_uploads(device, queue)?;
-                staged = 0;
-            }
-        }
+        // The renderer owns the pixels: decoded (or transcoded to BC7) on worker threads, written to the GPU here in
+        // catalogue order and dropped, so a simulation that never draws holds none and a rebuilt context reads the
+        // scene's texture files again.
+        for_each_ordered(
+            &assets.textures,
+            |texture| prepare_texture(texture, bc7, sampling.mipmaps),
+            |index, prepared| {
+                let (name, mipmaps) = (&assets.textures[index].name, sampling.mipmaps && !assets.textures[index].ui);
+                let (uploaded, written) = match prepared? {
+                    Prepared::Bc7(blocks) => (
+                        upload_bc7_texture(device, queue, &limits, name, &blocks, mipmaps)?,
+                        uploaded_bytes(&blocks.mips, mipmaps),
+                    ),
+                    Prepared::Rgba(pixels) => (
+                        upload_texture(device, queue, &limits, name, &pixels, mipmaps)?,
+                        uploaded_bytes(&pixels.mips, mipmaps),
+                    ),
+                };
+                textures.push(uploaded);
+                staged += written;
+                if staged >= UPLOAD_BATCH_BYTES {
+                    flush_uploads(device, queue)?;
+                    staged = 0;
+                }
+                Ok::<(), RenderError>(())
+            },
+        )?;
 
         let mut geometry_buffers: Vec<Vec<Option<GeometryBuffers>>> = assets
             .assets

@@ -36,6 +36,7 @@ mod readback;
 mod resources;
 mod splash;
 mod stage;
+mod transcode;
 mod uploads;
 mod validate;
 

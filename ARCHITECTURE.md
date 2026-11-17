@@ -378,6 +378,8 @@ Rules of the target:
 - **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag and the
   path of its file in the content store; the encoded bytes are read to check the texture and then dropped);
   `openosaka-render` reads the file and decodes the levels it samples when it uploads, and again when a context is rebuilt.
+  The decodes run on a few scoped worker threads (`render/src/transcode.rs`, at most four, a bounded lookahead); the upload
+  stays on the calling thread in catalogue order, so the result and the first reported failure are those of a sequential load.
   A simulation that never draws (headless, MCP without a capture) decodes no pixels. The consequence: a KTX2 texture
   that does not decode fails at the first draw, not at `SceneAssets::resolve`, and a texture file that goes away while the
   game runs fails the next GPU rebuild. The importer therefore decodes every
