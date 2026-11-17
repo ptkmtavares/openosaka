@@ -361,7 +361,10 @@ Rules of the target:
   maps them onto `Conditions`). A pause is only ever applied after every output has presented one frame (`Wall::warm`,
   `App::warm`), so a wallpaper that starts on battery shows its first frame and pauses on it. A pause that lasts (idleness,
   battery, the power-saving mode) also drops the `GpuContext` and the presenters and rebuilds them on the next present
-  (`PauseReason::releases_gpu`), so such a wallpaper holds no GPU memory; the others keep the context.
+  (`PauseReason::releases_gpu`), so such a wallpaper holds no GPU memory; the others keep the context. A software adapter
+  (`GpuPool::has_software_adapter`: any context whose `adapter_kind` is `Software`) never releases: its textures are process
+  memory the allocator keeps (a release returned about 3 MiB of 190 MiB after the first), so it would only add a CPU rebuild
+  per resume. The window has no release and is not affected.
 - **One frame cap on battery for both frontends.** `display.battery_fps` (default 30, 0 = none) lowers the presentation cap
   while the computer runs on battery or in the power-saving mode; `openosaka_runtime::power::frame_cap` is the one rule (the
   user's cap, lowered to the battery cap, never raised). The power state is read through `openosaka_runtime::power`, which both

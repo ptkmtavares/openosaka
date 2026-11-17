@@ -150,6 +150,13 @@ impl GpuPool {
         &mut self.contexts[index]
     }
 
+    /// Whether any context runs on a software adapter ([`crate::AdapterKind::Software`]). The wallpaper keeps such a
+    /// pool through its pauses: freeing a software rasterizer's memory returns almost nothing (see
+    /// `PauseReason::releases_gpu` in the wallpaper).
+    pub fn has_software_adapter(&self) -> bool {
+        self.contexts.iter().any(|context| context.adapter_kind() == crate::AdapterKind::Software)
+    }
+
     /// Drops every context. Every presenter made by the pool must be gone first.
     pub fn clear(&mut self) {
         self.contexts.clear();

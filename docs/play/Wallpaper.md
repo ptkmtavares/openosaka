@@ -35,7 +35,7 @@ program can be found.
 |---|---|---|
 | `wallpaper.output` | `all` | `all` outputs, or one output by name. |
 | `wallpaper.fps` | `60` | Frame cap. `0` follows the display rate. |
-| `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing and frees its GPU memory. `0` never pauses. |
+| `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing and frees its GPU memory (a software renderer keeps it). `0` never pauses. |
 | `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
@@ -85,7 +85,9 @@ at once for input, otherwise at the next check (every 2 seconds on Windows, ever
 
 Idleness, battery and the power-saving mode also free the GPU memory, since they last; the other pauses keep it, so the
 wallpaper is back on the next frame. Resuming from a pause that freed it rebuilds the GPU state, which takes a fraction of a
-second (the last frame stays on screen meanwhile).
+second (the last frame stays on screen meanwhile). A software renderer (the CPU drawing the picture where there is no
+graphics driver) keeps its GPU state through every pause: its memory is ordinary process memory that freeing hardly
+gives back, so freeing it would only add a rebuild on the CPU at each resume.
 
 On Linux the power-saving mode is only seen where the kernel exposes an ACPI platform profile. The profile a power daemon
 shows on the desktop's bus (`power-saver`) is not read, because that needs a D-Bus connection the wallpaper does not have.

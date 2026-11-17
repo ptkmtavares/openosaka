@@ -126,7 +126,7 @@ Then set `display.mode = "wallpaper"` in the settings file and run `openosaka`. 
 `wallpaper.pause_on_fullscreen`) are documented in the generated settings file. You can also run `openosaka-wallpaper`
 directly. After `wallpaper.idle_pause_s` seconds without input the wallpaper stops drawing, releases its GPU memory
 (the last frame stays on screen) and keeps the simulation running; the next input rebuilds the GPU state (a fraction of
-a second). On battery and in the system's power-saving mode it does the same, and under a full-screen or covering window
+a second). A software renderer keeps its GPU state instead, since freeing it returns almost nothing. On battery and in the system's power-saving mode it does the same, and under a full-screen or covering window
 it stops drawing (each has a setting to turn it off). With the battery or power-saving pause turned off it draws at
 `display.battery_fps` (30 by default) instead of `wallpaper.fps`; the window is capped the same way on battery.
 

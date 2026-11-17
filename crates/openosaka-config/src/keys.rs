@@ -716,7 +716,7 @@ static KEYS: &[Key] = &[
         u32::MAX as u64,
         "integer seconds, 0 = never",
         "300",
-        "Seconds of user idleness before the wallpaper stops drawing and releases its GPU resources (rebuilt on the next input); the simulation keeps running. 0 never pauses. Wayland reports the idleness through the compositor; Windows reads the last input time every 2 seconds.",
+        "Seconds of user idleness before the wallpaper stops drawing and releases its GPU resources (rebuilt on the next input; a software renderer keeps them); the simulation keeps running. 0 never pauses. Wayland reports the idleness through the compositor; Windows reads the last input time every 2 seconds.",
         u32,
         |s| s.wallpaper_idle_pause
     ),

@@ -44,9 +44,12 @@ impl PauseReason {
     /// present after the pause builds them again). The pauses that last (idleness, battery, the power-saving mode) do:
     /// the context holds its GPU memory the whole time and rebuilding it costs a fraction of a second once. The ones
     /// that come and go with what the user does (a full-screen application, a covering window, a lock, a display that
-    /// turns off) keep it, so the wallpaper is back on the next frame.
-    pub(crate) fn releases_gpu(self) -> bool {
-        matches!(self, Self::Idle | Self::OnBattery | Self::PowerSaver)
+    /// turns off) keep it, so the wallpaper is back on the next frame. A software adapter (`software`: llvmpipe,
+    /// lavapipe) never releases: its "GPU" memory is process memory that the allocator does not give back (measured:
+    /// after the first release about 3 MiB of 190 MiB), so the release saves nothing and every resume pays a rebuild
+    /// on the CPU.
+    pub(crate) fn releases_gpu(self, software: bool) -> bool {
+        !software && matches!(self, Self::Idle | Self::OnBattery | Self::PowerSaver)
     }
 }
 
@@ -135,6 +138,24 @@ mod tests {
             assert_eq!(ALL.reason(&conditions), Some(reason), "{reason:?} with every switch on");
             let expected = (!switchable).then_some(reason);
             assert_eq!(NONE.reason(&conditions), expected, "{reason:?} with every switch off");
+        }
+    }
+
+    /// The release table: the pauses that last drop the GPU on a hardware adapter, none does on a software one, and
+    /// the pauses that come and go never do.
+    #[test]
+    fn a_pause_releases_the_gpu_only_on_a_hardware_adapter_and_only_when_it_lasts() {
+        let table = [
+            (PauseReason::SessionLocked, false),
+            (PauseReason::DisplayOff, false),
+            (PauseReason::Idle, true),
+            (PauseReason::Fullscreen, false),
+            (PauseReason::OnBattery, true),
+            (PauseReason::PowerSaver, true),
+        ];
+        for (reason, lasts) in table {
+            assert_eq!(reason.releases_gpu(false), lasts, "{reason:?} on a hardware adapter");
+            assert!(!reason.releases_gpu(true), "{reason:?} on a software adapter keeps the context");
         }
     }
 

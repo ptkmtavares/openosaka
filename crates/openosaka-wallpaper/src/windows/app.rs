@@ -323,7 +323,8 @@ impl App<'_, '_> {
         self.policy.reason(&self.pause.conditions()).filter(|_| self.warm)
     }
 
-    /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it.
+    /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it (not
+    /// on a software adapter).
     fn apply_pause(&mut self) {
         let reason = self.paused();
         if reason == self.paused_logged {
@@ -331,7 +332,7 @@ impl App<'_, '_> {
         }
         match reason {
             Some(reason) => {
-                if reason.releases_gpu() {
+                if reason.releases_gpu(self.pool.has_software_adapter()) {
                     self.release_gpu();
                 }
                 eprintln!("presentation paused: {reason} (simulation keeps running)");

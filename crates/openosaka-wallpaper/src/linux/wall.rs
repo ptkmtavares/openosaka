@@ -143,7 +143,7 @@ impl Wall {
 
     /// Applies what the conditions ask for. A change is logged and handed to the pass thread (`pending_due`), which
     /// batches its updates while presentation is paused and builds frames again at the resume; a pause that
-    /// `releases_gpu` also drops the presenters and the context.
+    /// `releases_gpu` (not on a software adapter) also drops the presenters and the context.
     pub(super) fn update_pause(&mut self) {
         let reason = self.policy.reason(&self.conditions).filter(|_| self.warm());
         if reason == self.paused {
@@ -152,7 +152,7 @@ impl Wall {
         self.paused = reason;
         match reason {
             Some(reason) => {
-                if reason.releases_gpu() {
+                if reason.releases_gpu(self.pool.has_software_adapter()) {
                     self.release_gpu();
                 }
                 self.pending_due = Some(u64::MAX);
