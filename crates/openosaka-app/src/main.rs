@@ -318,7 +318,7 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings) -> Result<PathBuf, 
 }
 
 fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
-    let PlayArgs { seed, world_seconds, persistence: persistence_args, developer } = args;
+    let PlayArgs { seed, world_seconds, persistence: persistence_args, developer, sysfs_root } = args;
     let (capture, clicks) = match (developer.capture(), developer.clicks()) {
         (Ok(capture), Ok(clicks)) => (capture, clicks),
         (Err(message), _) | (_, Err(message)) => cli::usage_error(message),
@@ -341,7 +341,12 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
                 return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with display.mode = \"wallpaper\"".into());
             }
             content_dir(settings_args, &mut settings)?;
-            return run_wallpaper_plugin(&wallpaper_args(settings_args, seed, &persistence_args));
+            return run_wallpaper_plugin(&wallpaper_args(
+                settings_args,
+                seed,
+                &persistence_args,
+                sysfs_root.as_deref(),
+            ));
         }
         #[cfg(not(feature = "wallpaper"))]
         compiled_out("wallpaper", "display.mode = \"wallpaper\" (running as an ordinary window instead)");
@@ -374,6 +379,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
         fullscreen: settings.fullscreen,
         vsync: settings.vsync,
         max_fps: settings.max_fps,
+        sysfs_root,
         audio: settings.audio,
         volume: settings.volume,
         persistence,
@@ -413,6 +419,7 @@ fn wallpaper_args(
     settings: &SettingsArgs,
     seed: Option<u32>,
     persistence: &openosaka_config::cli::PersistenceArgs,
+    sysfs_root: Option<&std::path::Path>,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
     if let Some(config) = &settings.config {
@@ -436,6 +443,13 @@ fn wallpaper_args(
     if persistence.recover_backup {
         args.push("--recover-backup".into());
     }
+    // The Windows wallpaper reads its power state from the power notices and has no such option.
+    #[cfg(target_os = "linux")]
+    if let Some(root) = sysfs_root {
+        args.extend(["--sysfs-root".into(), root.into()]);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = sysfs_root;
     args
 }
 

@@ -326,6 +326,18 @@ fn max_fps_zero_is_uncapped_and_volume_is_bounded() {
 }
 
 #[test]
+fn battery_fps_defaults_to_30_and_zero_is_no_cap() {
+    assert_eq!(Settings::default().battery_fps, 30);
+    assert_eq!(parsed("[display]\nvsync = true\n").battery_fps, 30);
+    assert_eq!(parsed("[display]\nbattery_fps = 15\n").battery_fps, 15);
+    assert_eq!(parsed("[display]\nbattery_fps = 0\n").battery_fps, 0);
+    assert!(refused("[display]\nbattery_fps = -1\n").starts_with("`display.battery_fps` must be an integer"));
+    assert!(parse("[display]\nbattery_fps = \"x\"\n", base()).is_err());
+    assert!(parse("[display]\nbattery_fps = 30\nbattery_fps = 15\n", base()).is_err());
+    assert!(Settings::default().describe().contains("display.max_fps=60 display.battery_fps=30 audio.enabled"));
+}
+
+#[test]
 fn a_hidden_game_is_silent_unless_the_file_says_otherwise() {
     assert!(Settings::default().mute_when_hidden);
     assert!(parsed("[audio]\nvolume = 7\n").mute_when_hidden);

@@ -10,6 +10,7 @@ use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Settings};
 use openosaka_render::{GpuContext, Presenter, TextureSampling};
 use openosaka_runtime::MAX_BLEND_TICKS;
 use openosaka_runtime::background::{Background, Level};
+use openosaka_runtime::power::Power;
 use openosaka_runtime::{
     Autonomous, CameraPointer, ClipMask, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, WorldInput, end_passes,
     modern_passes, report, snapshot,
@@ -30,6 +31,7 @@ use crate::menu::{Controls, Menu};
 
 use super::*;
 use super::{
+    battery::{BatteryCap, follows, interval},
     hud::Hud,
     splash::{StartupSplash, load_splash},
 };
@@ -45,9 +47,15 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
     let startup = splash.is_some();
     let shared = Shared::new(startup);
     shared.set_speed_milli(options.settings.speed_milli);
+    // The cap in force: `display.max_fps`, lowered while the computer runs on battery (`display.battery_fps`).
+    let battery = follows(options.pacing, options.capture.is_some(), settings.battery_fps).then(|| {
+        let power = options.sysfs_root.clone().map_or_else(Power::system, Power::at);
+        BatteryCap::new(power, options.max_fps, settings.battery_fps, Instant::now())
+    });
+    let min_interval = interval(battery.as_ref().map_or(options.max_fps, BatteryCap::cap));
     if options.pacing == Pacing::Modern {
         // A frame cap slower than the update rate lets the pass thread wake once per frame while nothing is heard.
-        shared.set_present_interval(options.max_fps.map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps))));
+        shared.set_present_interval(min_interval);
     }
     if options.settings.interpolation && options.pacing == Pacing::Modern && options.capture.is_none() {
         // The pass thread publishes a real state at least this often, so every blend spans few updates.
@@ -136,7 +144,8 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
             fit: options.fit,
             sampling: TextureSampling { mipmaps: options.settings.mipmaps },
             vsync: options.vsync,
-            min_interval: options.max_fps.map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps))),
+            min_interval,
+            battery,
             last_present: None,
             redraw_due: None,
             redraw_requested_at: None,
@@ -238,6 +247,9 @@ pub(super) struct App<'w, 's> {
     pub(super) vsync: bool,
     /// Minimum time between presents (`max_fps`); modern pacing only.
     pub(super) min_interval: Option<Duration>,
+    /// `display.battery_fps`: reads the power state and lowers `min_interval` while power is saved; `None` when the run
+    /// does not follow it (the setting is 0, original pacing, a capture).
+    pub(super) battery: Option<BatteryCap>,
     pub(super) last_present: Option<Instant>,
     /// A capped redraw request waiting for its deadline.
     pub(super) redraw_due: Option<Instant>,
@@ -291,28 +303,32 @@ impl App<'_, '_> {
         self.failure.get_or_insert(message);
         event_loop.exit();
     }
-}
 
-impl ApplicationHandler<Wake> for App<'_, '_> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() || self.splash.as_ref().is_some_and(|splash| splash.window.is_some()) {
-            return;
+    /// Reads the power state when its time has come and applies the frame cap it asks for, to the redraw schedule and
+    /// to the pass thread (whose cadence follows the cap).
+    fn follow_power(&mut self) {
+        let Some(cap) = self.battery.as_mut().and_then(|battery| battery.poll(Instant::now())) else { return };
+        self.min_interval = interval(cap);
+        self.shared.set_present_interval(self.min_interval);
+        match cap {
+            Some(fps) => println!("frame cap: {fps} fps"),
+            None => println!("frame cap: none"),
         }
-        // Loading already spent the whole startup time: the window would only flash.
-        if self.splash.as_ref().is_some_and(|splash| splash.until.is_some_and(|until| Instant::now() < until)) {
-            match self.open_splash(event_loop) {
-                Ok(()) => return,
-                Err(error) => {
-                    eprintln!("openosaka: startup_hud: the startup image is not shown ({error}); starting without it")
-                }
-            }
+    }
+
+    /// Wakes the loop for the next power read, so a change of the power source is seen without another event.
+    fn wake_for_power(&self, event_loop: &ActiveEventLoop) {
+        let Some(due) = self.battery.as_ref().map(BatteryCap::due) else { return };
+        match event_loop.control_flow() {
+            ControlFlow::Wait => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
+            ControlFlow::WaitUntil(at) if due < at => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
+            ControlFlow::WaitUntil(_) | ControlFlow::Poll => {}
         }
-        self.finish_startup(event_loop);
     }
 
     /// Original pacing: one engine pass per presented frame on the event loop, then the frame is requested (capped
     /// by `max_fps`). Modern pacing passes run on their own thread; this loop only presents.
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+    fn pace(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(until) = self.splash.as_ref().and_then(|splash| splash.until) {
             if Instant::now() < until {
                 return event_loop.set_control_flow(ControlFlow::WaitUntil(until));
@@ -362,6 +378,31 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
         self.request_present();
         // `request_present` wakes the loop for the redraw; nothing else is due.
         event_loop.set_control_flow(self.redraw_due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+impl ApplicationHandler<Wake> for App<'_, '_> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() || self.splash.as_ref().is_some_and(|splash| splash.window.is_some()) {
+            return;
+        }
+        // Loading already spent the whole startup time: the window would only flash.
+        if self.splash.as_ref().is_some_and(|splash| splash.until.is_some_and(|until| Instant::now() < until)) {
+            match self.open_splash(event_loop) {
+                Ok(()) => return,
+                Err(error) => {
+                    eprintln!("openosaka: startup_hud: the startup image is not shown ({error}); starting without it")
+                }
+            }
+        }
+        self.finish_startup(event_loop);
+    }
+
+    /// Reads the power state when it is due, paces the presentation (`App::pace`), and wakes for the next read.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.follow_power();
+        self.pace(event_loop);
+        self.wake_for_power(event_loop);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Wake) {

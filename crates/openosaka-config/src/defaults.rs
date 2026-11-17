@@ -39,6 +39,11 @@ pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 5000;
 pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 3000;
 /// Shipped `display.fps`.
 pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
+/// Shipped `display.battery_fps`: while the computer runs on battery or in the power-saving mode the game presents at
+/// most this many frames per second, half the shipped `display.max_fps`. The simulation keeps its own rate and the
+/// modern interpolation keeps the motion smooth, so what changes is how often a frame is drawn: the cost a battery
+/// pays most for. A modern setting, not part of the original.
+pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
 /// Shipped `wallpaper.wallpaper_fps`.
 pub(crate) const DEFAULT_WALLPAPER_FPS: u32 = 60;
 /// Shipped `wallpaper.idle_pause_s`, in seconds.

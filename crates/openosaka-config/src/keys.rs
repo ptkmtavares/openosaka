@@ -537,6 +537,16 @@ static KEYS: &[Key] = &[
             Ok(())
         },
     ),
+    uint_key!(
+        "display.battery_fps",
+        0,
+        u32::MAX as u64,
+        "integer, 0 = no cap",
+        "30",
+        "Frame cap while the computer runs on battery or in the system's power-saving mode: the window presents at most this many frames per second, never more than display.max_fps; 0 is no cap. The wallpaper applies it only when its pause for the condition is turned off (wallpaper.pause_on_battery or wallpaper.pause_on_power_saver false), at most wallpaper.fps. Linux reads /sys/class/power_supply and the ACPI platform profile, Windows the system power status, every 10 seconds; on mains the cap is lifted at the next check. The simulation keeps its rate and modern.interpolation keeps the motion smooth. Modern pacing only: original pacing ties the game speed to the frame rate and is never capped this way.",
+        u32,
+        |s| s.battery_fps
+    ),
     enum_key!(
         "display.ui_scale",
         "\"proportional\" | \"original\"",

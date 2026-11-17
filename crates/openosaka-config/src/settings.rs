@@ -2,8 +2,8 @@
 //! of the file, the parser, and the warning for the old flat format.
 
 use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS, DEFAULT_MUTE_WHEN_HIDDEN,
-    DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BATTERY_FPS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS,
+    DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS,
     DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
@@ -77,6 +77,8 @@ pub struct Settings {
     pub vsync: bool,
     /// `None` = uncapped presentation.
     pub max_fps: Option<u32>,
+    /// `display.battery_fps`: the frame cap while the computer runs on battery or in the power-saving mode; `0` = none.
+    pub battery_fps: u32,
     /// Explicit modern override; `None` = [`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO) (on, the shipped original
     /// `SoundMode` 1).
     pub audio: Option<bool>,
@@ -141,6 +143,7 @@ impl Default for Settings {
             autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
             vsync: true,
             max_fps: DEFAULT_MAX_FPS.into(),
+            battery_fps: DEFAULT_BATTERY_FPS,
             audio: None,
             volume: MAX_VOLUME,
             mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN,
@@ -289,7 +292,7 @@ impl Settings {
         let on = |b: bool| if b { "on" } else { "off" };
         let audio = self.audio.map_or("default", on);
         format!(
-            "settings: {}\nrequested: display.backend={} game.pacing={} display.fit={} display.size={} display.fullscreen={} display.vsync={} display.max_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} display.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.save_dir={}",
+            "settings: {}\nrequested: display.backend={} game.pacing={} display.fit={} display.size={} display.fullscreen={} display.vsync={} display.max_fps={} display.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} display.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.save_dir={}",
             self.source.as_ref().map_or("defaults".to_owned(), |p| p.display().to_string()),
             format!("{:?}", self.backend).to_lowercase(),
             format!("{:?}", self.pacing).to_lowercase(),
@@ -298,6 +301,7 @@ impl Settings {
             format!("{:?}", self.fullscreen).to_lowercase(),
             on(self.vsync),
             fps,
+            self.battery_fps,
             audio,
             self.volume,
             on(self.mute_when_hidden),

@@ -6,6 +6,8 @@
 //! (modern: acknowledged by `Wake::PauseApplied`; original/coupled: locally), draws over the last game frame and
 //! applies each control to its real owner. The wallpaper has none of this.
 #[cfg(feature = "window")]
+mod battery;
+#[cfg(feature = "window")]
 mod hud;
 #[cfg(feature = "window")]
 mod input;
@@ -72,6 +74,9 @@ pub(crate) struct Options {
     pub vsync: bool,
     /// Presentation cap in frames per second; `None` is uncapped. With original pacing it is the game speed.
     pub max_fps: Option<u32>,
+    /// Where the power state is read from for `display.battery_fps`; `None` is the system's own. A fixture directory
+    /// for the tests and `openosaka debug power`, never the user's `/sys`.
+    pub sysfs_root: Option<PathBuf>,
     /// Explicit modern audio override; `None` = `openosaka_config::DEFAULT_AUDIO` (on, the shipped `SoundMode` 1).
     pub audio: Option<bool>,
     /// Master volume percent (modern control, not a proved original curve).

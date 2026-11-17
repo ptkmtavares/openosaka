@@ -92,6 +92,10 @@ pub(crate) struct PlayArgs {
     pub persistence: PersistenceArgs,
     #[command(flatten)]
     pub developer: DeveloperArgs,
+    /// Read the power state (battery, platform profile) from this directory instead of `/`: a fixture tree for the
+    /// tests and for `openosaka debug power`, never the user's `/sys`
+    #[arg(long, value_name = "DIR", hide = true)]
+    pub sysfs_root: Option<PathBuf>,
 }
 
 /// A time of day in seconds: finite and within one day.
