@@ -103,8 +103,8 @@ pub struct NamedTexture {
     /// Logical texture name (the catalog name, not the file name).
     pub name: String,
     /// The encoded image: the scene keeps its size and its alpha flag (a texel with alpha below 255: the source TGA
-    /// is 32 bpp, every 24 bpp TGA decodes opaque; the D3D alpha format of `00468340`); the renderer decodes the
-    /// pixels it uploads.
+    /// is 32 bpp, every 24 bpp TGA decodes opaque; the D3D alpha format of `00468340`) and where its file is; the renderer
+    /// reads the file and decodes the pixels it uploads.
     pub image: TextureImage,
     /// Shop, ending, menu and mask image (UI textures and `WHITETEX`): the renderer always samples it at level 0,
     /// whatever the `mipmaps` setting.

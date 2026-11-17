@@ -335,8 +335,8 @@ impl ContentStore {
         self.cursors.get(&logical.to_ascii_lowercase()).copied()
     }
 
-    /// Reads a resource's bytes after checking its logical path and file extension.
-    pub fn read_bytes(&self, logical: &str, expected_ext: &str) -> Result<Vec<u8>> {
+    /// Where a resource's file is, after checking its logical path and file extension.
+    fn resource_path(&self, logical: &str, expected_ext: &str) -> Result<PathBuf> {
         if !is_safe_relative(logical) {
             return Err(ContentError::Contract(format!("unsafe logical resource path {logical:?}")));
         }
@@ -357,7 +357,12 @@ impl ContentStore {
                 format!("{entry_logical}.{expected_ext}")
             )));
         }
-        Ok(std::fs::read(self.roots[entry.layer].join(&entry.file))?)
+        Ok(self.roots[entry.layer].join(&entry.file))
+    }
+
+    /// Reads a resource's bytes after checking its logical path and file extension.
+    pub fn read_bytes(&self, logical: &str, expected_ext: &str) -> Result<Vec<u8>> {
+        Ok(std::fs::read(self.resource_path(logical, expected_ext)?)?)
     }
 
     /// Logical names starting with `prefix` (ASCII case-insensitive), in canonical-spelling order.
@@ -378,13 +383,13 @@ impl ContentStore {
         crate::texture::decode_ktx2_rgba(&bytes)
     }
 
-    /// Loads `textures/<name>` as an encoded [`TextureImage`](crate::TextureImage): dimensions and the alpha flag are known up front; the
-    /// pixels are decoded on demand.
+    /// Loads `textures/<name>` as a [`TextureImage`](crate::TextureImage): dimensions and the alpha flag are known up front;
+    /// the pixels are decoded on demand, from the file, which the image remembers instead of holding its bytes.
     pub fn load_texture_image(&self, name: &str) -> Result<crate::TextureImage> {
         let short = name.strip_prefix("textures/").unwrap_or(name);
-        let logical = format!("textures/{short}");
-        let bytes = self.read_bytes(&logical, "ktx2")?;
-        crate::TextureImage::from_ktx2(bytes)
+        // Absolute, so a working directory that changes while the game runs cannot break a later decode.
+        let path = std::path::absolute(self.resource_path(&format!("textures/{short}"), "ktx2")?)?;
+        Ok(crate::TextureImage::from_ktx2(std::fs::read(&path)?)?.stored_at(path))
     }
 
     /// Decodes the splash screen image.

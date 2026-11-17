@@ -118,10 +118,11 @@ impl Phases {
 
 /// What a scene holds in CPU memory and would hold on the GPU, counted from its assets.
 pub(super) fn scene(assets: &SceneAssets) -> Value {
-    let (mut encoded, mut level0, mut chain, mut ui) = (0u64, 0u64, 0u64, 0usize);
+    let (mut encoded, mut held, mut level0, mut chain, mut ui) = (0u64, 0u64, 0u64, 0u64, 0usize);
     for texture in &assets.textures {
         let image = &texture.image;
-        encoded += image.bytes().len() as u64;
+        encoded += image.encoded_len();
+        held += image.held_len();
         let (mut width, mut height) = (u64::from(image.width), u64::from(image.height));
         level0 += width * height * RGBA8_BYTES;
         loop {
@@ -145,6 +146,7 @@ pub(super) fn scene(assets: &SceneAssets) -> Value {
         "textures": assets.textures.len(),
         "ui_textures": ui,
         "encoded_ktx2_bytes": encoded,
+        "held_ktx2_bytes": held,
         "rgba8_level0_bytes": level0,
         "rgba8_chain_bytes": chain,
         "models": assets.assets.len(),
@@ -159,11 +161,12 @@ pub(super) fn scene_lines(scene: &Value) -> Vec<String> {
     let mib = |key: &str| scene[key].as_u64().unwrap_or(0) as f64 / MIB;
     vec![
         format!(
-            "scene: {} textures ({} of them interface): {:.2} MiB of KTX2 kept on the CPU, {:.2} MiB as RGBA8 at level 0 \
-             ({:.2} MiB with every mip level)",
+            "scene: {} textures ({} of them interface): {:.2} MiB of KTX2 on disk, {:.2} MiB of it held in memory; \
+             {:.2} MiB as RGBA8 at level 0 ({:.2} MiB with every mip level)",
             scene["textures"],
             scene["ui_textures"],
             mib("encoded_ktx2_bytes"),
+            mib("held_ktx2_bytes"),
             mib("rgba8_level0_bytes"),
             mib("rgba8_chain_bytes"),
         ),

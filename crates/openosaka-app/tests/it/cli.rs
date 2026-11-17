@@ -468,6 +468,7 @@ fn debug_bench_memory_reports_each_phase_of_loading_and_what_the_scene_holds() -
     assert!(heap(2) > heap(1), "building the world adds heap: {measured}");
     let scene = &measured["scene_memory"];
     assert!(scene["textures"].as_u64() > Some(0) && scene["encoded_ktx2_bytes"].as_u64() > Some(0), "{scene}");
+    assert_eq!(scene["held_ktx2_bytes"], 0, "the encoded textures stay on disk: {scene}");
     assert!(scene["rgba8_chain_bytes"].as_u64() > scene["rgba8_level0_bytes"].as_u64(), "{scene}");
     #[cfg(feature = "window")]
     {

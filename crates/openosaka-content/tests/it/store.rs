@@ -100,6 +100,8 @@ fn texture_images_report_alpha_up_front_and_decode_level_zero_exactly() {
         let (full, image) = (store.load_texture(name).expect(name), store.load_texture_image(name).expect(name));
         let one = image.decode(TextureLevels::Base).expect(name);
         assert_eq!((image.width, image.height), (full.width, full.height), "{name}");
+        assert_eq!(image.held_len(), 0, "{name}: the store leaves the container on disk");
+        assert!(image.encoded_len() > 0, "{name}");
         assert_eq!(one.mips.len(), 1, "{name}: Base keeps level 0 only");
         assert_eq!(one.base_rgba(), full.base_rgba(), "{name}: level 0 is the same image");
         assert_eq!(image.decode(TextureLevels::Chain).expect(name), full, "{name}: the chain decodes alike");

@@ -375,10 +375,12 @@ Rules of the target:
   keeps up. The wallpaper (`FrameCap` in `common.rs`) applies the cap to its per-output `Pacer`s and the pass thread's frame
   cap together (Linux: on the same power poll as the pause; Windows: on the power notices); a wallpaper whose pause for the
   condition is on is paused then, so the cap shows only with the pause turned off. The simulation keeps its rate.
-- **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag,
-  encoded bytes); `openosaka-render` decodes the levels it samples when it uploads, and again when a context is rebuilt.
+- **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag and the
+  path of its file in the content store; the encoded bytes are read to check the texture and then dropped);
+  `openosaka-render` reads the file and decodes the levels it samples when it uploads, and again when a context is rebuilt.
   A simulation that never draws (headless, MCP without a capture) decodes no pixels. The consequence: a KTX2 texture
-  that does not decode fails at the first draw, not at `SceneAssets::resolve`. The importer therefore decodes every
+  that does not decode fails at the first draw, not at `SceneAssets::resolve`, and a texture file that goes away while the
+  game runs fails the next GPU rebuild. The importer therefore decodes every
   texture it writes (`import_game`), and `mod add|build` decodes every mod texture, so a content directory built by
   this tree is already checked before any run.
 

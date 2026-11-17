@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use crate::{ContentError, Result};
 
 /// How much of a texture's mip chain a decode keeps.
@@ -36,9 +38,20 @@ impl DecodedTexture {
     }
 }
 
-/// A loaded 2D KTX2 texture image held as its source bytes: width, height, and whether any texel has an alpha below
-/// 255 are known up front, while pixel decoding happens on demand ([`decode`](Self::decode)) and is owned by the
-/// renderer; a simulation or headless pass never decodes.
+/// Where the container bytes of a [`TextureImage`] are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Source {
+    /// Held by the image.
+    Memory(Vec<u8>),
+    /// A file that holds them, read again by every decode ([`TextureImage::stored_at`]).
+    File(PathBuf),
+}
+
+/// A loaded 2D KTX2 texture image: width, height, and whether any texel has an alpha below 255 are known up front, while
+/// pixel decoding happens on demand ([`decode`](Self::decode)) and is owned by the renderer; a simulation or headless pass
+/// never decodes. The container is held in memory or, once [`stored_at`](Self::stored_at) says where its file is, left on
+/// disk: a renderer that decodes the texture once per GPU context then reads the file each time instead of the scene
+/// keeping every encoded texture for its whole life.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextureImage {
     /// Width of the base level in texels.
@@ -47,8 +60,9 @@ pub struct TextureImage {
     pub height: u32,
     /// The source image carries at least one texel with alpha < 255 (D3D alpha format of `00468340`).
     pub alpha: bool,
-    /// Raw KTX2 container bytes.
-    bytes: Vec<u8>,
+    /// Size of the container in bytes, held or not.
+    encoded_len: u64,
+    source: Source,
 }
 
 impl TextureImage {
@@ -84,17 +98,37 @@ impl TextureImage {
                 return Err(ContentError::Format(format!("unsupported ktx2 format {fmt:?} (color model {model:?})")));
             }
         };
-        Ok(Self { width, height, alpha, bytes })
+        Ok(Self { width, height, alpha, encoded_len: bytes.len() as u64, source: Source::Memory(bytes) })
+    }
+
+    /// Forgets the in-memory container: from now on [`decode`](Self::decode) reads `path`, which must hold the same bytes
+    /// (the file this image was read from). Reading it again can fail where holding the bytes could not: the file may have
+    /// gone away.
+    #[must_use]
+    pub fn stored_at(mut self, path: PathBuf) -> Self {
+        self.source = Source::File(path);
+        self
     }
 
     /// Decodes the levels `levels` asks for.
     pub fn decode(&self, levels: TextureLevels) -> Result<DecodedTexture> {
-        decode_ktx2_rgba_levels(&self.bytes, levels)
+        match &self.source {
+            Source::Memory(bytes) => decode_ktx2_rgba_levels(bytes, levels),
+            Source::File(path) => decode_ktx2_rgba_levels(&std::fs::read(path)?, levels),
+        }
     }
 
-    /// The raw KTX2 container bytes.
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+    /// Size of the KTX2 container in bytes, whether the image holds it or not.
+    pub fn encoded_len(&self) -> u64 {
+        self.encoded_len
+    }
+
+    /// Bytes of the container the image holds in memory: all of them until [`stored_at`](Self::stored_at), none after.
+    pub fn held_len(&self) -> u64 {
+        match &self.source {
+            Source::Memory(_) => self.encoded_len,
+            Source::File(_) => 0,
+        }
     }
 }
 
@@ -396,5 +430,29 @@ mod tests {
         let error =
             decode_ktx2_r8_level0(&ktx2(R8, (8000, 8000), 1, ZSTD, &[0; 8], 64_000_000), Some(640)).unwrap_err();
         assert!(matches!(error, ContentError::Contract(_)), "{error}");
+    }
+
+    #[test]
+    fn an_image_stored_at_its_file_holds_no_bytes_and_decodes_from_the_file() {
+        let level0: Vec<u8> = (1..=16).collect();
+        let bytes = ktx2_chain((2, 2), &[(&level0, 16)]);
+        let held = TextureImage::from_ktx2(bytes.clone()).unwrap();
+        assert_eq!((held.encoded_len(), held.held_len()), (bytes.len() as u64, bytes.len() as u64));
+
+        let scratch = openosaka_testkit::Scratch::new("texture-stored-at");
+        let path = scratch.join("t.ktx2");
+        std::fs::write(&path, &bytes).unwrap();
+        let stored = held.clone().stored_at(path.clone());
+        assert_eq!((stored.encoded_len(), stored.held_len()), (bytes.len() as u64, 0));
+        assert_eq!((stored.width, stored.height, stored.alpha), (held.width, held.height, held.alpha));
+        for levels in [TextureLevels::Base, TextureLevels::Chain] {
+            assert_eq!(stored.decode(levels).unwrap(), held.decode(levels).unwrap());
+        }
+
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            matches!(stored.decode(TextureLevels::Base), Err(ContentError::Io(_))),
+            "a file that went away is an I/O error"
+        );
     }
 }
