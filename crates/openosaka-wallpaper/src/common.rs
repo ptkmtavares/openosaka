@@ -16,7 +16,9 @@ use openosaka_config::{
     default_path, old_format_warning,
 };
 use openosaka_content::ContentStore;
-use openosaka_runtime::{CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, with_world};
+use openosaka_runtime::{
+    CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, power::frame_cap, with_world,
+};
 
 /// The `--version` text, built once at startup (clap keeps `&'static str`).
 static LONG_VERSION: LazyLock<String> = LazyLock::new(|| openosaka_runtime::build_info(&[]).long_version());
@@ -32,7 +34,7 @@ fn print_line(line: std::fmt::Arguments<'_>) {
 #[command(
     name = "openosaka-wallpaper",
     about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
-    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused), display.fit = \"bars\"|\"expand\" (expand fills an output wider than the canvas, e.g. 16:9: the 3D view widens at the same vertical FOV, camera and overlays keep the original canvas, centred).\n\
+    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), display.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above wallpaper.fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused), display.fit = \"bars\"|\"expand\" (expand fills an output wider than the canvas, e.g. 16:9: the 3D view widens at the same vertical FOV, camera and overlays keep the original canvas, centred).\n\
 Audio is off in wallpaper mode unless settings.toml says audio.enabled = true.\n\
 Progress persists in the shared native profile by default (settings game.persistence and paths.save_dir); one session owns it, so a second exits busy: use --persistence off or another --save-dir. A handled SIGINT/SIGTERM saves before exiting."
 )]
@@ -169,6 +171,33 @@ pub(crate) fn min_interval(fps: u32) -> Option<Duration> {
     (fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(fps)))
 }
 
+/// The wallpaper's frame cap: `wallpaper.fps` (0 = the display rate), lowered to `display.battery_fps` while power is
+/// being saved (on battery or in the power-saving mode). A wallpaper whose pause for that condition is on does not
+/// draw then, so the lowered rate is only ever seen with the pause turned off.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FrameCap {
+    user: Option<u32>,
+    battery: u32,
+}
+
+impl FrameCap {
+    pub(crate) fn from_settings(settings: &Settings) -> Self {
+        Self { user: (settings.wallpaper_fps != 0).then_some(settings.wallpaper_fps), battery: settings.battery_fps }
+    }
+
+    /// Whether the cap ever differs from `wallpaper.fps`, which is when the power state has to be read (Linux polls it;
+    /// Windows is told by the power notices).
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn adapts(self) -> bool {
+        self.battery != 0
+    }
+
+    /// The time between two presents while `saving` power or not; `None` presents at the display rate.
+    pub(crate) fn interval(self, saving: bool) -> Option<Duration> {
+        min_interval(frame_cap(self.user, self.battery, saving).unwrap_or(0))
+    }
+}
+
 /// Whether `name` is selected by `wallpaper_output` (`None` = all).
 #[cfg(target_os = "linux")]
 pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
@@ -196,6 +225,20 @@ impl Pacer {
     pub(crate) fn wait_until(&self, now: Instant) -> Option<Instant> {
         let due = self.due?;
         (now + SLACK < due).then(|| due - SLACK)
+    }
+
+    /// Changes the cap. Lifting it forgets the grid: it is the rate of the cap that was left.
+    pub(crate) fn set_interval(&mut self, interval: Option<Duration>) {
+        self.interval = interval;
+        if interval.is_none() {
+            self.due = None;
+        }
+    }
+
+    /// The cap in force, as the time between two presents.
+    #[cfg(any(windows, test))]
+    pub(crate) fn interval(&self) -> Option<Duration> {
+        self.interval
     }
 
     /// The nominal time of the next present (`None` before the first, or without a cap).
@@ -306,6 +349,37 @@ mod tests {
         pacer.presented(late);
         assert!(pacer.wait_until(late + Duration::from_millis(5)).is_some());
         assert_eq!(Pacer::new(None).wait_until(t), None);
+    }
+
+    #[test]
+    fn the_wallpaper_cap_is_wallpaper_fps_lowered_to_the_battery_cap_only_while_saving() {
+        let cap = |fps: u32, battery: u32| {
+            FrameCap::from_settings(&Settings { wallpaper_fps: fps, battery_fps: battery, ..Settings::default() })
+        };
+        let fps = |interval: Option<Duration>| interval.map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
+        let shipped = cap(60, 30);
+        assert!(shipped.adapts());
+        assert_eq!((fps(shipped.interval(false)), fps(shipped.interval(true))), (Some(60), Some(30)));
+        assert_eq!(fps(cap(0, 30).interval(false)), None, "the display rate on mains");
+        assert_eq!(fps(cap(0, 30).interval(true)), Some(30), "capped on battery");
+        assert_eq!(fps(cap(24, 30).interval(true)), Some(24), "a lower wallpaper.fps stays");
+        let off = cap(60, 0);
+        assert!(!off.adapts());
+        assert_eq!(fps(off.interval(true)), Some(60), "battery_fps 0 never lowers it");
+    }
+
+    #[test]
+    fn a_pacer_follows_a_cap_that_changes_and_forgets_the_grid_when_it_is_lifted() {
+        let t = Instant::now();
+        let mut pacer = Pacer::new(min_interval(60));
+        pacer.presented(t);
+        pacer.set_interval(min_interval(30));
+        assert_eq!(pacer.interval(), min_interval(30));
+        pacer.presented(t + Duration::from_micros(16_700));
+        assert!(pacer.wait_until(t + Duration::from_micros(30_000)).is_some(), "30 fps from here on");
+        pacer.set_interval(None);
+        assert_eq!((pacer.interval(), pacer.due()), (None, None), "lifted: nothing is due");
+        assert_eq!(pacer.wait_until(t + Duration::from_micros(30_000)), None, "present now");
     }
 
     #[test]

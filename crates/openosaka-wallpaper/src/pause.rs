@@ -61,6 +61,14 @@ pub(crate) struct Conditions {
     pub power_saver: bool,
 }
 
+impl Conditions {
+    /// Whether power is being saved: on battery or in the power-saving mode. The frame cap of `display.battery_fps`
+    /// follows it.
+    pub(crate) fn saving_power(&self) -> bool {
+        self.on_battery || self.power_saver
+    }
+}
+
 /// The conditions the settings let pause the wallpaper. A locked session, a display that is off and idleness have no
 /// switch here: the first two are always on and idleness is `wallpaper.idle_pause_s`, which decides whether the frontend
 /// ever reports it.
@@ -164,5 +172,25 @@ mod tests {
         assert_eq!(Policy::from_settings(&settings), Policy { on_battery: false, power_saver: false, ..ALL });
         settings.wallpaper_pause_on_fullscreen = false;
         assert_eq!(Policy::from_settings(&settings), NONE);
+    }
+
+    /// Power conditions either pause the wallpaper (their pause is on) or, with it turned off, lower its frame rate to
+    /// `display.battery_fps`; they never leave it drawing at the full rate, and mains never lowers it.
+    #[test]
+    fn a_power_condition_pauses_or_caps_the_wallpaper_and_mains_does_neither() {
+        let cap = crate::common::FrameCap::from_settings(&Settings::default());
+        let fps = |saving: bool| cap.interval(saving).map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
+        let mains = Conditions::default();
+        assert_eq!((ALL.reason(&mains), fps(mains.saving_power())), (None, Some(60)));
+        for (condition, switch) in [
+            (only(|c| c.on_battery = true), Policy { on_battery: false, ..ALL }),
+            (only(|c| c.power_saver = true), Policy { power_saver: false, ..ALL }),
+        ] {
+            assert!(condition.saving_power());
+            assert!(ALL.reason(&condition).is_some(), "with its pause on it is paused, whatever the cap");
+            assert_eq!(switch.reason(&condition), None, "with its pause off it draws");
+            assert_eq!(fps(condition.saving_power()), Some(30), "and at the battery cap");
+        }
+        assert!(!only(|c| c.fullscreen = true).saving_power() && !only(|c| c.idle = true).saving_power());
     }
 }

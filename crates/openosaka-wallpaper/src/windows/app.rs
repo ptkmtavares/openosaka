@@ -33,7 +33,7 @@ use super::{
         Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, retry_delay, select_monitors,
     },
 };
-use crate::common::{Pacer, Run, Stats};
+use crate::common::{FrameCap, Pacer, Run, Stats};
 use crate::pause::{PauseReason, Policy};
 
 /// Placement corrections per output before the window is left where the shell put it.
@@ -99,6 +99,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
             pool: GpuPool::new(),
             wanted: run.settings.wallpaper_output.clone(),
             pacer: Pacer::new(run.min_interval()),
+            cap: FrameCap::from_settings(&run.settings),
             redraw_due: None,
             dirty: false,
             pause: PauseInputs::default(),
@@ -151,6 +152,8 @@ struct App<'a, 's> {
     output: OutputSettings,
     wanted: Option<String>,
     pacer: Pacer,
+    /// The frame cap: `wallpaper.fps`, lowered to `display.battery_fps` while power is saved (`apply_cap`).
+    cap: FrameCap,
     redraw_due: Option<Instant>,
     /// A redraw of `frame` is needed even without a new frame (resize, resume).
     dirty: bool,
@@ -335,6 +338,25 @@ impl App<'_, '_> {
         self.paused_logged = reason;
     }
 
+    /// Applies the frame cap the power notices ask for: `wallpaper.fps` on mains, lowered to `display.battery_fps` on
+    /// battery or in the power-saving mode (a wallpaper whose pause for the condition is on is paused then). The pass
+    /// thread learns the new cap; lifting it asks for a frame at every pass again.
+    fn apply_cap(&mut self) {
+        let interval = self.cap.interval(self.pause.conditions().saving_power());
+        if interval == self.pacer.interval() {
+            return;
+        }
+        self.pacer.set_interval(interval);
+        self.shared.set_present_interval(interval);
+        if interval.is_none() && self.paused().is_none() {
+            self.shared.set_present_due_us(0);
+        }
+        match interval {
+            Some(interval) => eprintln!("frame cap: {:.0} fps", 1.0 / interval.as_secs_f64()),
+            None => eprintln!("frame cap: the display rate"),
+        }
+    }
+
     /// Requests a present of the newest frame, at most one per grid step of the `wallpaper.fps` cap.
     fn request_present(&mut self, event_loop: &ActiveEventLoop) {
         if self.paused().is_some() || self.redraw_due.is_some() {
@@ -472,6 +494,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             self.poll_state(now);
         }
         self.apply_pause();
+        self.apply_cap();
         if self.redraw_due.is_some_and(|at| at <= now) {
             self.redraw_due = None;
             if self.paused().is_none() {

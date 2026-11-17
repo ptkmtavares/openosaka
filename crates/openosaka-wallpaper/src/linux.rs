@@ -59,7 +59,7 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::common::{Pacer, Run, Stats, output_selected};
+use crate::common::{FrameCap, Pacer, Run, Stats, output_selected};
 use crate::pause::{Conditions, Policy};
 use openosaka_runtime::power::Power;
 use surface::{Display, Surface};
@@ -71,7 +71,8 @@ use wall::Wall;
 const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
 
 /// How often the power state is read from sysfs. The wake the loop has anyway for its statistics line: a paused
-/// wallpaper wakes no more often than it did before the power conditions, and unplugging pauses it within one period.
+/// wallpaper wakes no more often than it did before the power conditions, and unplugging pauses it (or lowers its
+/// frame rate) within one period.
 const POWER_POLL: Duration = STATS_EVERY;
 
 pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
@@ -109,6 +110,8 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         pool: GpuPool::new(),
         filter: run.settings.wallpaper_output.clone().filter(|name| name != "all"),
         interval: run.min_interval(),
+        cap: FrameCap::from_settings(&run.settings),
+        pending_interval: None,
         output: OutputSettings {
             canvas: (0, 0),
             fit: run.settings.fit,
@@ -218,7 +221,7 @@ fn event_loop(
     assets: &SceneAssets,
 ) -> Result<(), Box<dyn Error>> {
     let Link { failure, awaiting, start } = link;
-    let polls_power = wall.policy.on_battery || wall.policy.power_saver;
+    let polls_power = wall.policy.on_battery || wall.policy.power_saver || wall.cap.adapts();
     let mut power_due = Instant::now();
     let qh = queue.handle();
     let mut frame: Option<Frame<'_>> = None;

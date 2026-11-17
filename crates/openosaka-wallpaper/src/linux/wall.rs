@@ -81,7 +81,12 @@ pub(super) struct Wall {
     /// Declared after `outs`: every presenter drops before the context whose device it uses.
     pub(super) pool: GpuPool,
     pub(super) filter: Option<String>,
+    /// The frame cap in force: `wallpaper.fps`, lowered to `display.battery_fps` while power is saved (`apply_cap`).
     pub(super) interval: Option<Duration>,
+    /// What the cap is made of; read again at every power poll.
+    pub(super) cap: FrameCap,
+    /// A cap that changed, to hand to the pass thread (`hand_over`).
+    pub(super) pending_interval: Option<Option<Duration>>,
     /// What every output shares; `canvas` is set once the world is loaded.
     pub(super) output: OutputSettings,
     pub(super) stats: Stats,
@@ -161,19 +166,47 @@ impl Wall {
         }
     }
 
-    /// Reads the power state the policy cares about from sysfs and applies it.
+    /// Reads the power state the policy and the frame cap care about from sysfs and applies it.
     pub(super) fn poll_power(&mut self) {
-        if self.policy.on_battery {
+        if self.policy.on_battery || self.cap.adapts() {
             self.conditions.on_battery = self.power.on_battery();
         }
-        if self.policy.power_saver {
+        if self.policy.power_saver || self.cap.adapts() {
             self.conditions.power_saver = self.power.power_saver();
         }
         self.update_pause();
+        self.apply_cap();
     }
 
-    /// Tells the pass thread about a change of the pause (`pending_due`), so it batches or builds frames at once.
+    /// Applies the frame cap the power conditions ask for: `wallpaper.fps` on mains, lowered to `display.battery_fps` on
+    /// battery or in the power-saving mode. A wallpaper whose pause for the condition is on is paused then and never
+    /// draws at the lowered rate. The pacers change at once, the pass thread learns it in `hand_over`; lifting the cap
+    /// asks the pass thread for a frame at every pass again.
+    fn apply_cap(&mut self) {
+        let interval = self.cap.interval(self.conditions.saving_power());
+        if interval == self.interval {
+            return;
+        }
+        self.interval = interval;
+        for out in &mut self.outs {
+            out.pacer.set_interval(interval);
+        }
+        self.pending_interval = Some(interval);
+        if interval.is_none() && self.paused.is_none() {
+            self.pending_due = Some(0);
+        }
+        match interval {
+            Some(interval) => println!("frame cap: {:.0} fps", 1.0 / interval.as_secs_f64()),
+            None => println!("frame cap: the display rate"),
+        }
+    }
+
+    /// Tells the pass thread about a change of the pause (`pending_due`) and of the frame cap, so it batches, builds
+    /// frames or changes its cadence at once.
     pub(super) fn hand_over(&mut self, shared: &Shared<'_>) {
+        if let Some(interval) = self.pending_interval.take() {
+            shared.set_present_interval(interval);
+        }
         if let Some(us) = self.pending_due.take() {
             shared.set_present_due_us(us);
         }
