@@ -61,7 +61,7 @@ use smithay_client_toolkit::{
 
 use crate::common::{Pacer, Run, Stats, output_selected};
 use crate::pause::{Conditions, Policy};
-use crate::sysfs::Sysfs;
+use openosaka_runtime::power::Power;
 use surface::{Display, Surface};
 use wayland_backend::client::WaylandError;
 
@@ -121,7 +121,7 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         conditions: Conditions::default(),
         policy: Policy::from_settings(&run.settings),
         paused: None,
-        sysfs: run.sysfs_root.clone().map_or_else(Sysfs::system, Sysfs::at),
+        power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
         pending_due: None,
         awaiting_frame: false,
     };

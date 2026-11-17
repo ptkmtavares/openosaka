@@ -3,6 +3,7 @@
 //!
 //! - [`background`]: telling the OS when the game is background work (a hidden window, the wallpaper): Linux timer
 //!   slack and nice value, Windows EcoQoS, one narrow [`background::Background`] per thread.
+//! - [`power`]: what the system says about power (on battery, power saver) and the frame cap that follows from it.
 //! - [`persistence`]: profile store (session lock, last-good image, import/recover).
 //! - [`journal`]: the session journal (inputs and state digests of a play session, the crash hook).
 //! - `world`: the autonomous world, re-exported below. Its modules:
@@ -23,6 +24,7 @@ pub mod background;
 mod build_info;
 pub mod journal;
 pub mod persistence;
+pub mod power;
 mod world;
 
 /// The transition and dress audits as library entry points (`openosaka debug audit`): option structs, entry functions and

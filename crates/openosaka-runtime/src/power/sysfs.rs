@@ -1,6 +1,6 @@
-//! Power state read from sysfs, for the Linux wallpaper's pause policy. No daemon and no D-Bus: two directories the
-//! kernel fills in. The root is `/` for a real run; the tests and `debug power` point it at a fixture directory so the
-//! user's `/sys` is never involved.
+//! Power state read from sysfs. No daemon and no D-Bus: two directories the kernel fills in. The root is `/` for a real
+//! run; the tests and the frontends' hidden `--sysfs-root` option point it at a fixture directory so the user's `/sys`
+//! is never involved.
 
 use std::{
     fs,
@@ -19,26 +19,20 @@ const LOW_POWER: &str = "low-power";
 
 /// A sysfs tree: the real one or a fixture.
 #[derive(Clone, Debug)]
-pub(crate) struct Sysfs {
+pub(super) struct Sysfs {
     root: PathBuf,
 }
 
 impl Sysfs {
-    /// The system's own sysfs.
-    #[cfg(target_os = "linux")]
-    pub(crate) fn system() -> Self {
-        Self::at("/")
-    }
-
     /// A tree rooted at `root` (a fixture directory holding `sys/class/power_supply` and `sys/firmware/acpi`).
-    pub(crate) fn at(root: impl Into<PathBuf>) -> Self {
+    pub(super) fn at(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
 
     /// Whether the computer runs on battery: a battery of the computer exists and no external supply is online. A
     /// desktop has no battery and is never on battery. A battery whose `scope` is `Device` belongs to a peripheral (a
     /// wireless mouse or headset registers one) and does not count, and neither does one that is `present` 0.
-    pub(crate) fn on_battery(&self) -> bool {
+    pub(super) fn on_battery(&self) -> bool {
         let Ok(supplies) = fs::read_dir(self.root.join(POWER_SUPPLY)) else { return false };
         let (mut battery, mut external) = (false, false);
         for supply in supplies.flatten() {
@@ -55,7 +49,7 @@ impl Sysfs {
     }
 
     /// Whether the platform profile is `low-power`. A machine without a profile is never in it.
-    pub(crate) fn power_saver(&self) -> bool {
+    pub(super) fn power_saver(&self) -> bool {
         fs::read_to_string(self.root.join(PLATFORM_PROFILE)).is_ok_and(|profile| profile.trim() == LOW_POWER)
     }
 }

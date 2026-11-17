@@ -3,7 +3,7 @@
 use super::cover::Cover;
 use super::*;
 use crate::pause::{Conditions, PauseReason, Policy};
-use crate::sysfs::Sysfs;
+use openosaka_runtime::power::Power;
 
 /// Fractional-scale units per logical pixel: the `wp_fractional_scale` numerator is over 120.
 const SCALE_UNITS: u32 = 120;
@@ -94,7 +94,7 @@ pub(super) struct Wall {
     /// Why nothing is drawn; `None` while drawing.
     pub(super) paused: Option<PauseReason>,
     /// Where the power state is read from: the system's, or a fixture directory for tests.
-    pub(super) sysfs: Sysfs,
+    pub(super) power: Power,
     /// Presentation due time to hand to the pass thread (set by `update_pause`, applied by `event_loop`).
     pub(super) pending_due: Option<u64>,
     /// `service` skipped an output whose frame was already shown: wake the loop when a new one is published.
@@ -164,10 +164,10 @@ impl Wall {
     /// Reads the power state the policy cares about from sysfs and applies it.
     pub(super) fn poll_power(&mut self) {
         if self.policy.on_battery {
-            self.conditions.on_battery = self.sysfs.on_battery();
+            self.conditions.on_battery = self.power.on_battery();
         }
         if self.policy.power_saver {
-            self.conditions.power_saver = self.sysfs.power_saver();
+            self.conditions.power_saver = self.power.power_saver();
         }
         self.update_pause();
     }
