@@ -1,11 +1,12 @@
 use std::sync::mpsc;
 
-use crate::{RenderError, context::GpuContext, presenter::Presenter};
+use crate::{RenderError, context::GpuContext, group::lock, presenter::Presenter};
 
 impl GpuContext {
     /// Returns the last presented image as RGBA8 at exactly the surface extent (`PresentedFrame::width` ×
-    /// `height`): the content rectangle from the owned scene target, centered, on opaque black bars. The staging
-    /// buffer is created by the first readback at a target size.
+    /// `height`): the content rectangle from the scene target of the presenter's group, centered, on opaque black bars.
+    /// A presenter of a shared group can no longer read its frame once another presenter drew another one into the
+    /// group's target. The staging buffer is created by the first readback at a target size.
     pub fn readback_rgba(&self, presenter: &mut Presenter) -> Result<Vec<u8>, RenderError> {
         if !presenter.has_readable_frame {
             return Err(RenderError("no successful source image is available for readback".into()));
@@ -14,17 +15,22 @@ impl GpuContext {
         let surface_height = presenter.height;
         let targets = presenter
             .targets
-            .as_mut()
+            .as_ref()
             .filter(|targets| targets.width != 0 && targets.height != 0)
             .ok_or_else(|| RenderError("source image readback is unavailable at zero extent".into()))?;
+        let mut group = lock(&targets.group)?;
+        let group = &mut *group;
+        if group.generation != presenter.shown_generation {
+            return Err(RenderError("the scene target was drawn again for another output after this frame".into()));
+        }
         let row_bytes = targets
             .width
             .checked_mul(crate::RGBA_BYTES as u32)
             .ok_or_else(|| RenderError("RGBA readback row size overflows u32".into()))?;
-        let required = u64::from(targets.padded_bytes_per_row)
+        let required = u64::from(group.padded_bytes_per_row)
             .checked_mul(u64::from(targets.height))
             .ok_or_else(|| RenderError("RGBA readback buffer size overflows".into()))?;
-        if required > targets.readback_size {
+        if required > group.readback_size {
             return Err(RenderError("preallocated RGBA readback buffer is too small".into()));
         }
         // The result is the whole presented surface: black bars around the content rectangle.
@@ -41,9 +47,9 @@ impl GpuContext {
         if (targets.width, targets.height) != (surface_width, surface_height) {
             rgba.as_chunks_mut::<{ crate::RGBA_BYTES }>().0.iter_mut().for_each(|pixel| pixel[3] = crate::OPAQUE_ALPHA);
         }
-        let readback_size = targets.readback_size;
+        let readback_size = group.readback_size;
         let device = &self.device;
-        let readback = &*targets.readback.get_or_insert_with(|| {
+        let readback = &*group.readback.get_or_insert_with(|| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("reusable explicit RGBA readback buffer"),
                 size: readback_size,
@@ -56,7 +62,7 @@ impl GpuContext {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("explicit source-image readback") });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &targets.color,
+                texture: &group.color,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -65,7 +71,7 @@ impl GpuContext {
                 buffer: readback,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(targets.padded_bytes_per_row),
+                    bytes_per_row: Some(group.padded_bytes_per_row),
                     rows_per_image: Some(targets.height),
                 },
             },
@@ -88,7 +94,7 @@ impl GpuContext {
             .get_mapped_range()
             .map_err(|error| RenderError::context("reading the mapped RGBA readback", error))?;
         for row in 0..targets.height as usize {
-            let source_start = row * targets.padded_bytes_per_row as usize;
+            let source_start = row * group.padded_bytes_per_row as usize;
             let output_start = (targets.y as usize + row) * surface_row_bytes + targets.x as usize * crate::RGBA_BYTES;
             rgba[output_start..output_start + row_bytes as usize]
                 .copy_from_slice(&mapped[source_start..source_start + row_bytes as usize]);

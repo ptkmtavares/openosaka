@@ -5,11 +5,12 @@ use crate::{
     constants::{SceneExtent, UniformSlots},
     context::GpuContext,
     draws::encode_draws,
+    group::{FrameKey, lock},
     presenter::Presenter,
     resources::SceneResources,
 };
 
-/// The constant buffers of `presenter` for `resources`, created on first use and after the resources were rebuilt.
+/// The constant buffers of a group for `resources`, created on first use and after the resources were rebuilt.
 fn uniforms_for<'a>(
     slot: &'a mut Option<UniformSlots>,
     device: &wgpu::Device,
@@ -24,13 +25,42 @@ fn uniforms_for<'a>(
 impl GpuContext {
     /// Draws `scene` to `presenter`. The first draw builds the shared scene resources from `assets`/`scene`; geometry of
     /// draws not seen before (gate changes) is uploaded later from `assets`, which must stay the same assets for the
-    /// context's lifetime.
+    /// context's lifetime. The scene is always drawn into the presenter's scene target, which the presenters of the
+    /// same context and content rectangle share: it replaces the frame the others last drew.
     pub fn draw(
         &mut self,
         presenter: &mut Presenter,
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
         overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+    ) -> Result<PresentedFrame, RenderError> {
+        self.draw_frame(presenter, assets, scene, overlay, false)
+    }
+
+    /// [`GpuContext::draw`] for presenters that show the same frames, as the outputs of a wallpaper do. Presenters of this
+    /// context whose content rectangles have the same extent and clip-x factor share one scene target; a frame already
+    /// in it, told by the producer and revision of `scene` (and of the overlay), is not drawn again: this presenter only
+    /// presents it. The scene is drawn once per frame for the group, by the first member that presents; a member that
+    /// cannot present (occluded, outdated) draws nothing. `scene.revision` must name the scene's content, as it does
+    /// for every scene a producer prepares; a caller that changes a scene under one revision uses [`GpuContext::draw`].
+    /// [`PresentedFrame::source_draw_count`] is `0` when the target already held the frame.
+    pub fn draw_shared(
+        &mut self,
+        presenter: &mut Presenter,
+        assets: &SceneAssets,
+        scene: &PreparedScene<'_, '_>,
+        overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+    ) -> Result<PresentedFrame, RenderError> {
+        self.draw_frame(presenter, assets, scene, overlay, true)
+    }
+
+    fn draw_frame(
+        &mut self,
+        presenter: &mut Presenter,
+        assets: &SceneAssets,
+        scene: &PreparedScene<'_, '_>,
+        overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+        share: bool,
     ) -> Result<PresentedFrame, RenderError> {
         let width = presenter.width;
         let height = presenter.height;
@@ -92,108 +122,123 @@ impl GpuContext {
         let suboptimal = acquired.as_ref().is_some_and(|(_, suboptimal)| *suboptimal);
 
         let extent = SceneExtent { width: scene_width, height: scene_height, x_scale };
-        {
-            let (_, primary) =
-                self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
-            primary.prepare_frame(&self.device, &self.queue, assets, scene)?;
-            let slots = uniforms_for(&mut presenter.uniforms, &self.device, primary)?;
-            slots.prepare(&self.device, &self.queue, primary, scene, extent)?;
-            if self.retain_draws {
-                slots.retain_draws(&self.device, self.depth_format, scene, primary)?;
-            }
-            primary.upload_cloth(&self.queue, scene)?;
-        }
-        if let Some((assets, overlay_scene)) = overlay {
-            if self.overlay.as_ref().is_none_or(|(producer, _)| *producer != overlay_scene.producer_id) {
-                let resources = SceneResources::new(
-                    &self.device,
-                    &self.queue,
-                    self.depth_format,
-                    assets,
-                    overlay_scene,
-                    TextureSampling::LEVEL_ZERO,
-                )?;
-                self.overlay = Some((overlay_scene.producer_id, resources));
-            }
-            if let Some((_, resources)) = self.overlay.as_mut() {
-                resources.prepare_frame(&self.device, &self.queue, assets, overlay_scene)?;
-                uniforms_for(&mut presenter.overlay_uniforms, &self.device, resources)?.prepare(
-                    &self.device,
-                    &self.queue,
-                    resources,
-                    overlay_scene,
-                    extent,
-                )?;
-                resources.upload_cloth(&self.queue, overlay_scene)?;
-            }
-        }
-        if let Some(error) = self.take_uncaptured_error() {
-            return Err(RenderError::context("wgpu reported an uncaptured device error", error));
-        }
         let targets = presenter
             .targets
             .as_ref()
             .filter(|targets| targets.rect() == rect)
             .ok_or_else(|| RenderError("nonzero surface extent has no matching source render target".into()))?;
+        let mut group = lock(&targets.group)?;
+        let group = &mut *group;
+        let frame: FrameKey =
+            ((scene.producer_id, scene.revision), overlay.map(|(_, scene)| (scene.producer_id, scene.revision)));
+        let reuse = share && group.drawn == Some(frame);
+        if !reuse {
+            // The scene pass below rewrites the target: until it is submitted the frame the target held is no longer
+            // what it holds.
+            group.drawn = None;
+            {
+                let (_, primary) =
+                    self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
+                primary.prepare_frame(&self.device, &self.queue, assets, scene)?;
+                let slots = uniforms_for(&mut group.uniforms, &self.device, primary)?;
+                slots.prepare(&self.device, &self.queue, primary, scene, extent)?;
+                if self.retain_draws {
+                    slots.retain_draws(&self.device, self.depth_format, scene, primary)?;
+                }
+                primary.upload_cloth(&self.queue, scene)?;
+            }
+            if let Some((assets, overlay_scene)) = overlay {
+                if self.overlay.as_ref().is_none_or(|(producer, _)| *producer != overlay_scene.producer_id) {
+                    let resources = SceneResources::new(
+                        &self.device,
+                        &self.queue,
+                        self.depth_format,
+                        assets,
+                        overlay_scene,
+                        TextureSampling::LEVEL_ZERO,
+                    )?;
+                    self.overlay = Some((overlay_scene.producer_id, resources));
+                }
+                if let Some((_, resources)) = self.overlay.as_mut() {
+                    resources.prepare_frame(&self.device, &self.queue, assets, overlay_scene)?;
+                    uniforms_for(&mut group.overlay_uniforms, &self.device, resources)?.prepare(
+                        &self.device,
+                        &self.queue,
+                        resources,
+                        overlay_scene,
+                        extent,
+                    )?;
+                    resources.upload_cloth(&self.queue, overlay_scene)?;
+                }
+            }
+        }
+        if let Some(error) = self.take_uncaptured_error() {
+            return Err(RenderError::context("wgpu reported an uncaptured device error", error));
+        }
         presenter.has_readable_frame = false;
-        let primary =
-            &self.primary.as_ref().ok_or_else(|| RenderError("primary resources missing before encoding".into()))?.1;
-        let primary_uniforms =
-            presenter.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
         let surface_view =
             acquired.as_ref().map(|(texture, _)| texture.texture.create_view(&wgpu::TextureViewDescriptor::default()));
         // Nothing of the frame's own is labelled: wgpu copies a label into a `String` of its own for the encoder and for
         // each pass, every frame. A validation error names what failed and is caught after the submit.
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let encoded: Result<(), RenderError>;
-        {
-            let color_attachments = [Some(wgpu::RenderPassColorAttachment {
-                view: &targets.color_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: f64::from(scene.clear_rgba[0]),
-                        g: f64::from(scene.clear_rgba[1]),
-                        b: f64::from(scene.clear_rgba[2]),
-                        a: f64::from(scene.clear_rgba[3]),
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })];
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &color_attachments,
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &targets.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(scene.clear_depth),
+        if !reuse {
+            let primary = &self
+                .primary
+                .as_ref()
+                .ok_or_else(|| RenderError("primary resources missing before encoding".into()))?
+                .1;
+            let primary_uniforms =
+                group.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
+            let encoded: Result<(), RenderError>;
+            {
+                let color_attachments = [Some(wgpu::RenderPassColorAttachment {
+                    view: &group.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: f64::from(scene.clear_rgba[0]),
+                            g: f64::from(scene.clear_rgba[1]),
+                            b: f64::from(scene.clear_rgba[2]),
+                            a: f64::from(scene.clear_rgba[3]),
+                        }),
                         store: wgpu::StoreOp::Store,
+                    },
+                })];
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &color_attachments,
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &group.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(scene.clear_depth),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
                     }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            let overlay_draws = overlay.and_then(|(_, scene)| {
-                self.overlay
-                    .as_ref()
-                    .zip(presenter.overlay_uniforms.as_ref())
-                    .map(|((_, resources), uniforms)| (scene, resources, uniforms))
-            });
-            encoded = (|| {
-                match primary_uniforms.retained_bundle().filter(|_| self.retain_draws) {
-                    Some(bundle) => pass.execute_bundles([bundle]),
-                    None => encode_draws(&mut pass, scene, primary, primary_uniforms.bindings())?,
-                }
-                if let Some((scene, resources, uniforms)) = overlay_draws {
-                    encode_draws(&mut pass, scene, resources, uniforms.bindings())?;
-                }
-                Ok(())
-            })();
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let overlay_draws = overlay.and_then(|(_, scene)| {
+                    self.overlay
+                        .as_ref()
+                        .zip(group.overlay_uniforms.as_ref())
+                        .map(|((_, resources), uniforms)| (scene, resources, uniforms))
+                });
+                encoded = (|| {
+                    match primary_uniforms.retained_bundle().filter(|_| self.retain_draws) {
+                        Some(bundle) => pass.execute_bundles([bundle]),
+                        None => encode_draws(&mut pass, scene, primary, primary_uniforms.bindings())?,
+                    }
+                    if let Some((scene, resources, uniforms)) = overlay_draws {
+                        encode_draws(&mut pass, scene, resources, uniforms.bindings())?;
+                    }
+                    Ok(())
+                })();
+            }
+            encoded?;
         }
-        encoded?;
         if let Some(surface_view) = &surface_view {
             let color_attachments = [Some(wgpu::RenderPassColorAttachment {
                 view: surface_view,
@@ -223,6 +268,9 @@ impl GpuContext {
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([encoder.finish()]);
+        if !reuse {
+            group.generation += 1;
+        }
         if let Some(error) = self.take_uncaptured_error() {
             return Err(RenderError::context("submitting source render/presentation passes", error));
         }
@@ -238,21 +286,25 @@ impl GpuContext {
         if let Some(error) = self.take_uncaptured_error() {
             return Err(RenderError::context("wgpu reported an uncaptured device error", error));
         }
-        if let Some(uniforms) = presenter.uniforms.as_mut() {
-            uniforms.uploaded_revision = Some((scene.producer_id, scene.revision, scene_width, scene_height));
-        }
-        if let Some((_, primary)) = self.primary.as_mut() {
-            primary.mark_cloth_uploaded(scene);
-        }
-        if let Some((_, overlay_scene)) = overlay {
-            if let Some(uniforms) = presenter.overlay_uniforms.as_mut() {
-                uniforms.uploaded_revision =
-                    Some((overlay_scene.producer_id, overlay_scene.revision, scene_width, scene_height));
+        if !reuse {
+            group.drawn = share.then_some(frame);
+            if let Some(uniforms) = group.uniforms.as_mut() {
+                uniforms.uploaded_revision = Some((scene.producer_id, scene.revision, scene_width, scene_height));
             }
-            if let Some((_, resources)) = self.overlay.as_mut() {
-                resources.mark_cloth_uploaded(overlay_scene);
+            if let Some((_, primary)) = self.primary.as_mut() {
+                primary.mark_cloth_uploaded(scene);
+            }
+            if let Some((_, overlay_scene)) = overlay {
+                if let Some(uniforms) = group.overlay_uniforms.as_mut() {
+                    uniforms.uploaded_revision =
+                        Some((overlay_scene.producer_id, overlay_scene.revision, scene_width, scene_height));
+                }
+                if let Some((_, resources)) = self.overlay.as_mut() {
+                    resources.mark_cloth_uploaded(overlay_scene);
+                }
             }
         }
+        presenter.shown_generation = group.generation;
         presenter.has_readable_frame = true;
         Ok(PresentedFrame {
             submitted: true,
@@ -264,7 +316,11 @@ impl GpuContext {
             skipped_timeout: false,
             skipped_outdated: false,
             suboptimal,
-            source_draw_count: scene.draws.len() + overlay.map_or(0, |(_, scene)| scene.draws.len()),
+            source_draw_count: if reuse {
+                0
+            } else {
+                scene.draws.len() + overlay.map_or(0, |(_, scene)| scene.draws.len())
+            },
             presentation_draw_count: 1,
         })
     }

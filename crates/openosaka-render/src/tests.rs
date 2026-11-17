@@ -484,7 +484,7 @@ fn retained_draw_commands_draw_the_pixels_of_the_direct_loop() {
             for present in 0..4 {
                 scene.revision += 1;
                 context.draw(&mut presenter, assets, scene, None).unwrap();
-                let recorded = presenter.uniforms.as_ref().unwrap().retained_bundle().is_some();
+                let recorded = presenter.with_uniforms(|slots| slots.retained_bundle().is_some()).unwrap();
                 assert_eq!(recorded, present >= 1, "{kept} draws, present {present}");
                 let image = context.readback_rgba(&mut presenter).unwrap();
                 assert!(image == direct, "{kept} draws, present {present}: the retained commands drew other pixels");
@@ -563,8 +563,8 @@ fn a_palette_over_one_window_draws_the_pixels_of_a_palette_in_one() {
         context.retain_draws = false;
         context.draw(&mut presenter, assets, scene, None).unwrap();
         let one_window = context.readback_rgba(&mut presenter).unwrap();
-        let slots = presenter.uniforms.as_ref().unwrap();
-        assert!(slots.bindings().windows.iter().all(|&window| window == 0), "the real scene fits one window");
+        let windows = presenter.with_uniforms(|slots| slots.bindings().windows.to_vec()).unwrap();
+        assert!(windows.iter().all(|&window| window == 0), "the real scene fits one window");
 
         // Entries: the real palette, 400 filler entries no draw reads, the real palette again. Every second skinned
         // draw reads the copy, which lies beyond the first window.
@@ -587,8 +587,8 @@ fn a_palette_over_one_window_draws_the_pixels_of_a_palette_in_one() {
             for present in 0..3 {
                 scene.revision += 1;
                 context.draw(&mut presenter, assets, scene, None).unwrap();
-                let slots = presenter.uniforms.as_ref().unwrap();
-                let windows: std::collections::BTreeSet<_> = slots.bindings().windows.iter().copied().collect();
+                let windows: std::collections::BTreeSet<_> =
+                    presenter.with_uniforms(|slots| slots.bindings().windows.to_vec()).unwrap().into_iter().collect();
                 assert!(windows.len() >= 2, "the draws use several windows: {windows:?}");
                 let image = context.readback_rgba(&mut presenter).unwrap();
                 assert!(
@@ -619,7 +619,7 @@ fn a_recreated_generated_buffer_is_not_drawn_from_a_stale_bundle() {
             scene.revision += 1;
             context.draw(&mut presenter, assets, scene, None).unwrap();
         }
-        assert!(presenter.uniforms.as_ref().unwrap().retained_bundle().is_some(), "the bundle is recorded");
+        assert!(presenter.with_uniforms(|slots| slots.retained_bundle().is_some()).unwrap(), "the bundle is recorded");
         let before = context.readback_rgba(&mut presenter).unwrap();
 
         let balloon = scene.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
@@ -629,7 +629,7 @@ fn a_recreated_generated_buffer_is_not_drawn_from_a_stale_bundle() {
         scene.revision += 1;
         context.draw(&mut presenter, assets, scene, None).unwrap();
         assert!(
-            presenter.uniforms.as_ref().unwrap().retained_bundle().is_none(),
+            presenter.with_uniforms(|slots| slots.retained_bundle().is_none()).unwrap(),
             "the bundle of the old buffer is dropped, not replayed"
         );
         let recreated = context.readback_rgba(&mut presenter).unwrap();

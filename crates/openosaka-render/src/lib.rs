@@ -2,17 +2,19 @@
 //!
 //! One [`GpuContext`] owns the wgpu instance, adapter and device and uploads the scene (textures, geometry,
 //! pipelines) once; each presentation target is a [`Presenter`] drawn through it, so several wallpaper outputs
-//! share one GPU copy. Modules:
+//! share one GPU copy, and presenters of one context with the same content rectangle share one scene target
+//! ([`GpuContext::draw_shared`] draws a frame into it once). Modules:
 //! - `layout`: content rectangle, scene layout and canvas region of a surface (pure, tested);
 //! - `context`: [`GpuContext`], backend/adapter/device creation, [`GpuProfile`];
 //! - `pool`: [`GpuPool`], the contexts of a wallpaper run shared by its outputs;
-//! - `presenter`: [`Presenter`], surface configuration, resize, scene target;
+//! - `presenter`: [`Presenter`], surface configuration, resize, the present pass's source;
+//! - `group`: the scene target, constants and drawn frame of the presenters that share a content rectangle;
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
-//! - `constants`: `UniformSlots` and the per-draw constant block;
+//! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents (Vulkan);
 //! - `validate`: draw validation against the source contract;
-//! - `frame`: `GpuContext::draw`; `readback`: `GpuContext::readback_rgba`;
+//! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
 //! - `splash`: the startup splash window.
 //!
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.
@@ -21,6 +23,7 @@ mod constants;
 mod context;
 mod draws;
 mod frame;
+mod group;
 mod layout;
 mod pipelines;
 mod pool;

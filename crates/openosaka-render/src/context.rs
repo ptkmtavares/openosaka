@@ -11,6 +11,7 @@ use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
     RenderError, TextureSampling,
+    group::Groups,
     pipelines::{create_present_pipeline, present_bind_layout},
     presenter::{Presenter, SurfaceSetup},
     resources::SceneResources,
@@ -83,6 +84,8 @@ pub struct GpuContext {
     pub(crate) primary: Option<(usize, SceneResources)>,
     /// Overlay resources, rebuilt when the overlay's `producer_id` changes.
     pub(crate) overlay: Option<(u64, SceneResources)>,
+    /// The scene targets presenters of this context share, by content rectangle (see [`crate::group`]).
+    pub(crate) groups: Groups,
     /// Whether scene textures upload their mip chains (`mipmaps` setting).
     pub(crate) sampling: TextureSampling,
     /// Whether the primary scene's draw commands are kept as a render bundle between presents (see
@@ -315,6 +318,7 @@ impl GpuContext {
             present_pipelines: Vec::new(),
             primary: None,
             overlay: None,
+            groups: Groups::default(),
             sampling,
             retain_draws: adapter_info.backend == wgpu::Backend::Vulkan,
             adapter_kind: AdapterKind::from(adapter_info.device_type),

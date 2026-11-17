@@ -2,11 +2,14 @@ use wgpu::util::DeviceExt;
 
 use crate::{
     PresentModeRequest, RenderError,
-    constants::UniformSlots,
     context::{ErrorSink, block_on, with_error_scopes},
+    group::{Group, GroupKey, Groups, lock},
     layout::scene_layout,
 };
 use openosaka_config::Fit;
+
+#[cfg(test)]
+use crate::constants::UniformSlots;
 
 /// Surface configuration chosen from the adapter's capabilities when a surface is first created.
 pub(crate) struct SurfaceSetup {
@@ -15,8 +18,9 @@ pub(crate) struct SurfaceSetup {
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
 }
 
-/// One presentation surface of a [`crate::GpuContext`]: its swapchain configuration, size, scene target and the
-/// per-surface constant buffers. Drop it before the window it presents to and before its context.
+/// One presentation surface of a [`crate::GpuContext`]: its swapchain configuration, size and the scene target of its
+/// content rectangle, which presenters of the same context and rectangle share. Drop it before the window it presents to
+/// and before its context.
 pub struct Presenter {
     surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
@@ -30,10 +34,13 @@ pub struct Presenter {
     errors: ErrorSink,
     present_layout: wgpu::BindGroupLayout,
     depth_format: wgpu::TextureFormat,
+    /// The scene target of the presenter's content rectangle; `None` at zero extent.
     pub(crate) targets: Option<RenderTargets>,
-    /// Constants for the primary resources, rebuilt when those are.
-    pub(crate) uniforms: Option<UniformSlots>,
-    pub(crate) overlay_uniforms: Option<UniformSlots>,
+    /// The scene targets of the presenter's context: the group of a new content rectangle is found or made here.
+    groups: Groups,
+    /// The group's `generation` when this presenter's last frame was drawn or found drawn; the frame is
+    /// readable only while the group still has it.
+    pub(crate) shown_generation: u64,
     pub(crate) has_readable_frame: bool,
     /// No surface exists or is wanted ([`Presenter::offscreen`]): draws skip acquisition and presentation.
     pub(crate) offscreen: bool,
@@ -62,8 +69,8 @@ impl Presenter {
             present_layout: context.present_layout.clone(),
             depth_format: context.depth_format,
             targets: None,
-            uniforms: None,
-            overlay_uniforms: None,
+            groups: context.groups.clone(),
+            shown_generation: 0,
             has_readable_frame: false,
             offscreen: false,
             pre_present: None,
@@ -96,8 +103,8 @@ impl Presenter {
             present_layout: context.present_layout.clone(),
             depth_format: context.depth_format,
             targets: None,
-            uniforms: None,
-            overlay_uniforms: None,
+            groups: context.groups.clone(),
+            shown_generation: 0,
             has_readable_frame: false,
             offscreen: true,
             pre_present: None,
@@ -210,31 +217,37 @@ impl Presenter {
     }
 
     fn resize_targets(&mut self) -> Result<(), RenderError> {
-        let Some((rect, _)) = self.layout() else {
+        let Some((rect, x_scale)) = self.layout() else {
             self.targets = None; // zero extent (minimized): free the GPU targets until the next nonzero size
             return Ok(());
         };
-        if self.targets.as_ref().is_some_and(|targets| targets.rect() == rect) {
+        let key = GroupKey::new(rect.2, rect.3, x_scale);
+        if self.targets.as_ref().is_some_and(|targets| targets.rect() == rect && targets.key == key) {
             return Ok(());
         }
         let target = with_error_scopes(&self.device, "resizing renderer targets", || {
-            create_targets(&self.device, self.depth_format, &self.present_layout, rect)
+            let group = self.groups.acquire(&self.device, self.depth_format, key)?;
+            create_targets(&self.device, &self.present_layout, group, key, rect)
         })?;
         self.targets = Some(target);
         Ok(())
     }
+
+    /// Reads the constants of this presenter's group; tests look at what the group retained.
+    #[cfg(test)]
+    pub(crate) fn with_uniforms<R>(&self, read: impl FnOnce(&UniformSlots) -> R) -> Option<R> {
+        let targets = self.targets.as_ref()?;
+        let group = crate::group::lock(&targets.group).ok()?;
+        group.uniforms.as_ref().map(read)
+    }
 }
 
+/// What a presenter needs of the scene target its content rectangle falls in: the group that owns the target, and the
+/// present pass's bind group, which samples the group's colour target and knows where the rectangle lies in the surface.
 pub(crate) struct RenderTargets {
-    pub(crate) color: wgpu::Texture,
-    pub(crate) color_view: wgpu::TextureView,
-    _depth: wgpu::Texture,
-    pub(crate) depth_view: wgpu::TextureView,
+    pub(crate) group: Group,
+    pub(crate) key: GroupKey,
     pub(crate) present_group: wgpu::BindGroup,
-    /// Created by the first readback at this size; dropped with the targets.
-    pub(crate) readback: Option<wgpu::Buffer>,
-    pub(crate) readback_size: u64,
-    pub(crate) padded_bytes_per_row: u32,
     /// Content rectangle within the surface; `width`/`height` are the scene-target extent.
     pub(crate) x: u32,
     pub(crate) y: u32,
@@ -248,61 +261,15 @@ impl RenderTargets {
     }
 }
 
-/// `rect` is the content rectangle `(x, y, width, height)` inside the surface; the scene targets have its extent.
+/// `rect` is the content rectangle `(x, y, width, height)` inside the surface; `group` is the one of its extent.
 fn create_targets(
     device: &wgpu::Device,
-    depth_format: wgpu::TextureFormat,
     present_layout: &wgpu::BindGroupLayout,
+    group: Group,
+    key: GroupKey,
     rect: (u32, u32, u32, u32),
 ) -> Result<RenderTargets, RenderError> {
     let (x, y, width, height) = rect;
-    let limits = device.limits();
-    if width > limits.max_texture_dimension_2d || height > limits.max_texture_dimension_2d {
-        return Err(RenderError(format!(
-            "requested source extent {width}x{height} exceeds device texture limit {}",
-            limits.max_texture_dimension_2d
-        )));
-    }
-    let row_bytes = width
-        .checked_mul(crate::RGBA_BYTES as u32)
-        .ok_or_else(|| RenderError("RGBA target row size overflows u32".into()))?;
-    let padded_bytes_per_row = row_bytes
-        .checked_add(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1)
-        .map(|value| value / wgpu::COPY_BYTES_PER_ROW_ALIGNMENT * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-        .ok_or_else(|| RenderError("padded RGBA target row size overflows u32".into()))?;
-    let readback_size = u64::from(padded_bytes_per_row)
-        .checked_mul(u64::from(height))
-        .ok_or_else(|| RenderError("RGBA target readback size overflows".into()))?;
-    if readback_size > limits.max_buffer_size {
-        return Err(RenderError(format!(
-            "readback buffer size {readback_size} exceeds device limit {}",
-            limits.max_buffer_size
-        )));
-    }
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("owned source RGBA8 UNORM render target"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-    let depth = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("shared at-least-24-bit source depth target"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: depth_format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
     // The present shader subtracts this surface-space origin from the fragment position (vec4<i32>).
     let mut origin_bytes = [0u8; crate::pipelines::ORIGIN_BYTES];
     origin_bytes[..4].copy_from_slice(&(x as i32).to_ne_bytes());
@@ -316,22 +283,12 @@ fn create_targets(
         label: Some("same source image presented to the native surface"),
         layout: present_layout,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color_view) },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&lock(&group)?.color_view),
+            },
             wgpu::BindGroupEntry { binding: 1, resource: content_origin.as_entire_binding() },
         ],
     });
-    Ok(RenderTargets {
-        color,
-        color_view,
-        _depth: depth,
-        depth_view,
-        present_group,
-        readback: None,
-        readback_size,
-        padded_bytes_per_row,
-        x,
-        y,
-        width,
-        height,
-    })
+    Ok(RenderTargets { group, key, present_group, x, y, width, height })
 }
