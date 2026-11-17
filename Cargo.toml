@@ -49,7 +49,9 @@ smithay-client-toolkit = { version = "=0.19.2", default-features = false }
 # Real libwayland proxies: wgpu/Vulkan needs the wl_display and wl_surface C pointers.
 wayland-backend = { version = "=0.3.17", features = ["client_system"] }
 toml = "1"
-wgpu = { version = "=30.0.2", default-features = false, features = ["gles", "parking_lot", "std", "vulkan", "wgsl"] }
+# Vulkan and OpenGL everywhere; `dx12` is the Windows backend for machines without a Vulkan driver (WARP is its software
+# adapter). Its crates are Windows-only dependencies, so no other target builds them.
+wgpu = { version = "=30.0.2", default-features = false, features = ["dx12", "gles", "parking_lot", "std", "vulkan", "wgsl"] }
 winit = "=0.30.13"
 zstd = "0.14"
 # Mod archives (openosaka-import): reading and, in tests, writing `.zip`; deflate + stored entries are all a mod needs. The
