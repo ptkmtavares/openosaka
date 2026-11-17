@@ -323,7 +323,7 @@ impl GpuContext {
     }
 
     /// A context with no window or surface, for rendering to memory (`Presenter::offscreen`): the first step of
-    /// [`plan`] whose adapter exists, falling back to a software adapter when no hardware one does. `size` is the
+    /// `plan` whose adapter exists, falling back to a software adapter when no hardware one does. `size` is the
     /// canvas and the image size.
     pub fn headless(
         size: (u32, u32),
