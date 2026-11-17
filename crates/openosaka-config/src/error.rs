@@ -20,6 +20,13 @@ pub enum Expectation {
     },
     /// A number > 0.
     Number,
+    /// A number within the inclusive limits, in thousandths (resolution 0.001).
+    Scale {
+        /// Lowest accepted value, in thousandths.
+        min_milli: u32,
+        /// Highest accepted value, in thousandths.
+        max_milli: u32,
+    },
     /// A non-empty array of numbers > 0.
     NumberList,
     /// One of the listed strings.
@@ -36,6 +43,9 @@ impl fmt::Display for Expectation {
             Self::Bool => f.write_str("true or false"),
             Self::UInt { min, max } => write!(f, "an integer {min}..={max}"),
             Self::Number => f.write_str("a number > 0"),
+            Self::Scale { min_milli, max_milli } => {
+                write!(f, "a number {}..={}", f64::from(*min_milli) / 1000.0, f64::from(*max_milli) / 1000.0)
+            }
             Self::NumberList => f.write_str("a non-empty array of numbers > 0"),
             Self::OneOf(values) => {
                 let quoted: Vec<String> = values.iter().map(|value| format!("\"{value}\"")).collect();

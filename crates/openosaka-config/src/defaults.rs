@@ -39,6 +39,15 @@ pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 5000;
 pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 3000;
 /// Shipped `display.fps`.
 pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
+/// Thousandths in a scale of `1.0`: `display.render_scale` is stored in them, as the game speed is.
+pub const RENDER_SCALE_UNIT: u32 = 1000;
+/// Lowest `display.render_scale`, in thousandths: a quarter of the size in each direction, the 3D view at one sixteenth
+/// of the pixels. Below that the upscaled image is too coarse to be a picture of the room, and a typo such as `0.025`
+/// is refused instead of drawing a few dozen pixels.
+pub(crate) const MIN_RENDER_SCALE_MILLI: u32 = 250;
+/// Shipped `wallpaper.share_scene`: every output draws the scene at its own size, as it always has. A modern setting,
+/// not part of the original.
+pub(crate) const DEFAULT_SHARE_SCENE: bool = false;
 /// Shipped `display.battery_fps`: while the computer runs on battery or in the power-saving mode the game presents at
 /// most this many frames per second, half the shipped `display.max_fps`. The simulation keeps its own rate and the
 /// modern interpolation keeps the motion smooth, so what changes is how often a frame is drawn: the cost a battery

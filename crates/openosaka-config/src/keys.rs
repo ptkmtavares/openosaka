@@ -8,7 +8,10 @@ use std::path::Path;
 
 use toml::Value;
 
-use crate::defaults::{MAX_FUNCTION_KEY, MAX_VOLUME, RESOLUTION_BIG, RESOLUTION_MEDIUM, RESOLUTION_SMALL, SPEED_SCALE};
+use crate::defaults::{
+    MAX_FUNCTION_KEY, MAX_VOLUME, MIN_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT, RESOLUTION_BIG, RESOLUTION_MEDIUM,
+    RESOLUTION_SMALL, SPEED_SCALE,
+};
 use crate::error::{Expectation, SettingsError};
 use crate::{Backend, Fit, Fullscreen, Mode, Pacing, Settings, UiScale};
 
@@ -22,6 +25,8 @@ const WRAP_COLUMNS: usize = 100;
 enum Kind {
     /// `true` or `false`.
     Bool,
+    /// A number within the inclusive limits, in thousandths (resolution 0.001).
+    Scale { min_milli: u32, max_milli: u32 },
     /// An integer within the inclusive limits.
     UInt { min: u64, max: u64 },
     /// A number > 0 (a speed multiplier, resolution 0.001).
@@ -113,6 +118,7 @@ impl Key {
             },
             Kind::UInt { .. } => text.parse::<i64>().ok().map(Value::Integer),
             Kind::Float => text.parse::<f64>().ok().map(Value::Float),
+            Kind::Scale { .. } => text.parse::<f64>().ok().map(Value::Float),
             Kind::FloatList => parse_list(text),
             Kind::Enum(_) | Kind::Path | Kind::Text | Kind::KeyName => None,
         };
@@ -143,6 +149,17 @@ impl Kind {
                     Ok(())
                 } else {
                     fail(Expectation::Number)
+                }
+            }
+            Kind::Scale { min_milli, max_milli } => {
+                if as_float(value)
+                    .ok()
+                    .and_then(speed_milli)
+                    .is_some_and(|milli| (min_milli..=max_milli).contains(&milli))
+                {
+                    Ok(())
+                } else {
+                    fail(Expectation::Scale { min_milli, max_milli })
                 }
             }
             Kind::FloatList => match value.as_array() {
@@ -562,6 +579,18 @@ static KEYS: &[Key] = &[
         "Sample the textures' mip chains (trilinear, minification without shimmer); false is the original's level-0-only sampling, byte for byte. UI and mask textures always stay level 0. Startup-only.",
         |s| s.mipmaps
     ),
+    entry(
+        "display.render_scale",
+        Kind::Scale { min_milli: MIN_RENDER_SCALE_MILLI, max_milli: RENDER_SCALE_UNIT },
+        "number 0.25..=1",
+        "1.0",
+        "How large the 3D view is drawn, as a fraction of the size it is shown at: 1 draws every pixel, the shipped frames byte for byte; a smaller value draws fewer pixels and the presentation stretches them to the window with linear filtering (a softer picture for much less GPU or CPU work; 0.5 is a quarter of the pixels). The 2D interface (shop, credits, menu) is drawn at the full size, so it stays sharp; the ending's fade and its credits backdrop are part of the 3D view. Window and wallpaper. The canvas, the clicks and the simulation do not change. Startup-only.",
+        |s| Some(milli_value(s.render_scale_milli)),
+        |s, value, _| {
+            s.render_scale_milli = milli_of(value)?;
+            Ok(())
+        },
+    ),
     enum_key!(
         "display.camera",
         "\"auto\" | \"manual\"",
@@ -700,6 +729,12 @@ static KEYS: &[Key] = &[
         "Stop drawing while another application runs full screen or presents (Windows: full-screen application, Direct3D full screen or presentation mode) or, on Linux, while a window covers the output (the compositor stops answering the wallpaper's frame requests promptly; the wallpaper then only asks with empty commits and draws again within a frame of the window going away). The simulation keeps running. false keeps drawing under it.",
         |s| s.wallpaper_pause_on_fullscreen
     ),
+    bool_key!(
+        "wallpaper.share_scene",
+        "false",
+        "Draw the scene once for outputs of the same shape and different sizes: it is drawn at the largest of them (if that is at most twice the size of the others) and the smaller outputs show it resampled with linear filtering, a filtered downscale instead of native rendering. It saves one drawn scene per frame for each such output. false draws every size itself, as it always has; outputs of exactly the same size share one scene either way. Startup-only.",
+        |s| s.wallpaper_share_scene
+    ),
     // [controls]
     entry(
         "controls.speed_key",
@@ -821,168 +856,4 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::defaults::{DEFAULT_JOURNAL_KEEP, DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY};
-
-    use super::*;
-
-    fn base() -> &'static Path {
-        Path::new("/cfg dir")
-    }
-
-    #[test]
-    fn names_are_unique_grouped_by_section_and_documented() {
-        let mut seen = std::collections::HashSet::new();
-        let mut closed: Vec<&str> = Vec::new();
-        let mut open = "";
-        for key in keys() {
-            assert!(seen.insert(key.name), "{} is listed twice", key.name);
-            assert!(key.name.contains('.') && !key.doc.is_empty() && !key.values.is_empty(), "{}", key.name);
-            assert!(!key.doc.contains(" = "), "{}: a doc line could look like a setting", key.name);
-            if key.section() != open {
-                assert!(!closed.contains(&key.section()), "{} is split across sections", key.name);
-                closed.push(open);
-                open = key.section();
-            }
-        }
-        assert_eq!(
-            sections(),
-            ["paths", "game", "display", "window", "audio", "modern", "wallpaper", "controls", "debug"]
-        );
-    }
-
-    /// Every default is a valid value of its key, every enum value round-trips through the field, and the human
-    /// `values` text names every enum choice.
-    #[test]
-    fn defaults_enum_values_and_getters_are_consistent() {
-        for key in keys() {
-            if !key.default.is_empty() {
-                let parsed: toml::Table =
-                    format!("v = {}", key.default).parse().unwrap_or_else(|e| panic!("{}: {e}", key.name));
-                key.check(&parsed["v"]).unwrap_or_else(|e| panic!("default of {}: {e}", key.name));
-            }
-            if let Kind::Enum(values) = key.kind {
-                for value in values {
-                    assert!(key.values.contains(&format!("\"{value}\"")), "{} does not list {value}", key.name);
-                    let mut settings = Settings::default();
-                    let parsed = key.parse_cli(value).unwrap();
-                    key.apply(&mut settings, &parsed, base()).unwrap();
-                    assert_eq!(key.get(&settings), Some(Value::String((*value).to_owned())), "{}", key.name);
-                }
-            }
-        }
-    }
-
-    /// The documented defaults, set explicitly, equal [`Settings::default`] except where a default stays `None`
-    /// (resolved at use): the same values the `Option` fields take when the file states them.
-    #[test]
-    fn every_documented_default_set_explicitly_matches_the_default_settings() {
-        let mut text = String::new();
-        let mut section = "";
-        for key in keys().iter().filter(|key| !key.default.is_empty()) {
-            if key.section() != section {
-                section = key.section();
-                text.push_str(&format!("[{section}]\n"));
-            }
-            text.push_str(&format!("{} = {}\n", key.short_name(), key.default));
-        }
-        let explicit = crate::parse(&text, base()).unwrap();
-        let expected = Settings {
-            content: Some(base().join("content")),
-            mods: Some(base().join("mods")),
-            size: Some((800, 600)),
-            resolution: Some(RESOLUTION_BIG),
-            camera_auto: Some(true),
-            hirahira: Some(true),
-            fix_position: Some(false),
-            topmost: Some(false),
-            audio: Some(true),
-            persistence: Some(true),
-            ..Settings::default()
-        };
-        assert_eq!(explicit, expected);
-        for key in keys().iter().filter(|key| !key.default.is_empty() && !matches!(key.kind, Kind::Path)) {
-            let documented: toml::Table = format!("v = {}", key.default).parse().unwrap();
-            assert_eq!(key.get(&explicit).as_ref(), documented.get("v"), "{}", key.name);
-        }
-        assert_eq!(DEFAULT_SPEED_KEY, "F9");
-        assert_eq!(DEFAULT_REPORT_KEY, "F12");
-        assert_eq!(Settings::default().journal_keep, DEFAULT_JOURNAL_KEEP);
-    }
-
-    #[test]
-    fn the_generated_default_file_parses_to_the_default_settings_and_documents_every_key() {
-        let text = default_settings_text();
-        assert_eq!(crate::parse(&text, base()).unwrap(), Settings::default());
-        for key in keys() {
-            assert!(text.contains(&commented_default(key)), "{} missing from the default file", key.name);
-        }
-        assert!(text.contains("\n[display]\n") && text.contains("# Values: \"auto\" | \"vulkan\" | \"opengl\"\n"));
-        assert!(text.lines().all(|line| line.len() <= WRAP_COLUMNS + 20 || line.starts_with("# Values")), "{text}");
-    }
-
-    #[test]
-    fn parse_cli_takes_the_plain_text_of_every_kind() {
-        let value = |name: &str, text: &str| key(name).unwrap().parse_cli(text);
-        assert_eq!(value("display.vsync", "on").unwrap(), Value::Boolean(true));
-        assert_eq!(value("display.vsync", "false").unwrap(), Value::Boolean(false));
-        assert_eq!(value("audio.volume", "40").unwrap(), Value::Integer(40));
-        assert_eq!(value("game.speed", "2").unwrap(), Value::Float(2.0));
-        assert_eq!(value("display.backend", "vulkan").unwrap(), Value::String("vulkan".into()));
-        assert_eq!(value("paths.content", "my content/pack#1").unwrap(), Value::String("my content/pack#1".into()));
-        assert_eq!(
-            value("game.speed_presets", "0.5, 3,10000").unwrap(),
-            Value::Array(vec![Value::Float(0.5), Value::Float(3.0), Value::Float(10000.0)])
-        );
-        assert_eq!(
-            value("game.speed_presets", "[1, 2.5]").unwrap(),
-            Value::Array(vec![Value::Float(1.0), Value::Float(2.5)])
-        );
-        assert_eq!(value("controls.speed_key", "q").unwrap(), Value::String("q".into()));
-        assert_eq!(
-            value("display.vsync", "maybe").unwrap_err().to_string(),
-            "`display.vsync` must be true or false (found \"maybe\")"
-        );
-        assert_eq!(
-            value("audio.volume", "101").unwrap_err().to_string(),
-            "`audio.volume` must be an integer 0..=100 (found 101)"
-        );
-        assert_eq!(
-            value("display.backend", "metal").unwrap_err().to_string(),
-            "`display.backend` must be \"auto\", \"vulkan\" or \"opengl\" (found \"metal\")"
-        );
-        for (name, text) in [
-            ("audio.volume", "-1"),
-            ("audio.volume", "x"),
-            ("game.speed", "0"),
-            ("game.speed", "-1"),
-            ("game.speed", "inf"),
-            ("game.speed", "0.0001"),
-            ("game.speed_presets", "1,,2"),
-            ("game.speed_presets", ""),
-            ("controls.speed_key", "F13"),
-            ("controls.speed_key", "F0"),
-            ("controls.speed_key", "F+1"),
-            ("controls.speed_key", "ab"),
-            ("game.seed", "4294967296"),
-            ("game.seed", "-1"),
-            ("paths.content", ""),
-            ("wallpaper.output", ""),
-        ] {
-            assert!(value(name, text).is_err(), "{name}={text}");
-        }
-    }
-
-    #[test]
-    fn unknown_keys_list_their_section() {
-        assert_eq!(
-            unknown_key("display.x").to_string(),
-            format!("unknown key `display.x`; keys of [display]: {}", section_keys("display").join(", "))
-        );
-        assert!(unknown_key("nope").to_string().contains("sections: paths, game"));
-        assert!(unknown_key("nope.key").to_string().contains("sections: paths, game"));
-        assert!(section_keys("display").contains(&"backend"));
-        assert_eq!(key("display.backend").map(Key::short_name), Some("backend"));
-        assert!(key("display.nope").is_none());
-    }
-}
+mod tests;

@@ -3,8 +3,9 @@
 
 use crate::defaults::{
     DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BATTERY_FPS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS,
-    DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS,
-    DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
+    DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY, DEFAULT_SHARE_SCENE, DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS,
+    DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, RENDER_SCALE_UNIT,
+    SPEED_SCALE,
 };
 use crate::error::SettingsError;
 use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, VisualOptions};
@@ -61,10 +62,15 @@ pub struct Settings {
     pub mipmaps: bool,
     /// Window or borderless placement.
     pub fullscreen: Fullscreen,
+    /// `display.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
+    /// (`RENDER_SCALE_UNIT` = every pixel).
+    pub render_scale_milli: u32,
     /// `game.speed` in thousandths (modern pacing only).
     pub speed_milli: u32,
     /// `game.speed_presets` in thousandths.
     pub speed_presets: Vec<u32>,
+    /// `wallpaper.share_scene`: outputs of the same shape and different sizes draw one scene, at the largest.
+    pub wallpaper_share_scene: bool,
     /// Canonical key name (`F9`, `Q`, `5`); `None` = no keybind.
     pub speed_key: Option<String>,
     /// Present interpolated states between game updates (window, modern pacing).
@@ -131,7 +137,9 @@ impl Default for Settings {
             hirahira: None,
             fix_position: None,
             topmost: None,
+            render_scale_milli: RENDER_SCALE_UNIT,
             initialize: false,
+            wallpaper_share_scene: DEFAULT_SHARE_SCENE,
             window_clip: false,
             mipmaps: false,
             fullscreen: Fullscreen::Windowed,

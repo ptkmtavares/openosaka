@@ -34,7 +34,7 @@ mod write;
 pub mod cli;
 pub use defaults::{
     DEFAULT_AUDIO, DEFAULT_CAMERA_AUTO, DEFAULT_FIX_POSITION, DEFAULT_HIRAHIRA, DEFAULT_TOPMOST, DEFAULT_WINDOW_CONFIG,
-    LOGICAL_VIEWPORT_HEIGHT, window_mode_pairs,
+    LOGICAL_VIEWPORT_HEIGHT, RENDER_SCALE_UNIT, window_mode_pairs,
 };
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;

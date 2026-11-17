@@ -338,6 +338,39 @@ fn battery_fps_defaults_to_30_and_zero_is_no_cap() {
 }
 
 #[test]
+fn render_scale_defaults_to_one_and_refuses_what_is_out_of_range() {
+    assert_eq!(Settings::default().render_scale_milli, 1000);
+    assert_eq!(parsed("[display]\nvsync = true\n").render_scale_milli, 1000);
+    assert_eq!(parsed("[display]\nrender_scale = 0.5\n").render_scale_milli, 500);
+    assert_eq!(parsed("[display]\nrender_scale = 0.75\n").render_scale_milli, 750);
+    assert_eq!(parsed("[display]\nrender_scale = 1\n").render_scale_milli, 1000, "an integer is a number");
+    assert_eq!(parsed("[display]\nrender_scale = 0.25\n").render_scale_milli, 250);
+    assert_eq!(parsed("[display]\nrender_scale = 0.3333\n").render_scale_milli, 333, "thousandths");
+    assert_eq!(
+        refused("[display]\nrender_scale = 0.2\n"),
+        "`display.render_scale` must be a number 0.25..=1 (found 0.2)"
+    );
+    assert!(refused("[display]\nrender_scale = 1.5\n").starts_with("`display.render_scale` must be a number"));
+    assert!(refused("[display]\nrender_scale = 0\n").starts_with("`display.render_scale` must be a number"));
+    assert!(refused("[display]\nrender_scale = -0.5\n").starts_with("`display.render_scale` must be a number"));
+    assert!(refused("[display]\nrender_scale = \"half\"\n").starts_with("`display.render_scale` must be a number"));
+    assert!(parse("[display]\nrender_scale = 0.5\nrender_scale = 0.75\n", base()).is_err());
+
+    let key = crate::keys::key("display.render_scale").unwrap();
+    assert_eq!(key.parse_cli("0.5").unwrap().as_float(), Some(0.5));
+    assert!(key.parse_cli("big").is_err() && key.parse_cli("2").is_err());
+    assert_eq!(key.default_value().unwrap().as_float(), Some(1.0));
+}
+
+#[test]
+fn wallpaper_share_scene_is_off_unless_the_file_says_otherwise() {
+    assert!(!Settings::default().wallpaper_share_scene);
+    assert!(!parsed("[wallpaper]\nfps = 30\n").wallpaper_share_scene);
+    assert!(parsed("[wallpaper]\nshare_scene = true\n").wallpaper_share_scene);
+    assert!(refused("[wallpaper]\nshare_scene = 1\n").starts_with("`wallpaper.share_scene` must be true or false"));
+}
+
+#[test]
 fn a_hidden_game_is_silent_unless_the_file_says_otherwise() {
     assert!(Settings::default().mute_when_hidden);
     assert!(parsed("[audio]\nvolume = 7\n").mute_when_hidden);
