@@ -77,7 +77,7 @@ OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RU
   cargo nextest run --workspace --release --offline --profile tier2 --run-ignored all   # tier 2; one crate: -p <crate> [<filter>]
 ```
 
-Tests run in release locally (the simulation is too slow in debug). CI runs tier 1 in debug with `CARGO_BUILD_WARNINGS=deny`; the `ci-windows` profile is the Windows job's tier 1. `bash .github/scripts/features.sh` runs the feature-off checks locally.
+Tests run in release locally (the simulation is too slow in debug). CI runs tier 1 in debug with `CARGO_BUILD_WARNINGS=deny`, on Linux and on Windows; the hosted runners have no GPU, so the one GPU tier-1 test runs on lavapipe (Vulkan) and on WARP (Direct3D 12). `bash .github/scripts/features.sh` runs the feature-off checks locally.
 
 ## Work and delivery
 

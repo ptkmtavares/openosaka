@@ -5,12 +5,6 @@ nextest-version = "0.9.152"
 [profile.default]
 fail-fast = false
 
-# Tier 1 on the hosted Windows runner (extended.yml). It has no Vulkan adapter, so the one test that needs a GPU runs
-# on Linux (lavapipe) only.
-[profile.ci-windows]
-inherits = "default"
-default-filter = "not test(upload_texture_writes_the_whole_chain_only_when_mipmaps_are_enabled)"
-
 # Tier 2: reads imported content and local fixtures, so it needs OPENOSAKA_CONTENT, OPENOSAKA_ORIGINAL,
 # OPENOSAKA_RUNTIME and OPENOSAKA_REVERSE in the environment, and runs in release:
 #   cargo nextest run --workspace --release --locked --profile tier2 --run-ignored all

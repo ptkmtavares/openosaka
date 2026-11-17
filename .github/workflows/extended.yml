@@ -42,7 +42,7 @@ jobs:
           tool: cargo-nextest@0.9.152
       - name: Clippy (workspace, all targets)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The `ci-windows` profile (.config/nextest.toml) leaves out the one tier-1 test that needs a Vulkan adapter, which
-      # a hosted Windows runner lacks; it runs on Linux (lavapipe).
+      # The hosted runner has no GPU: the one GPU tier-1 test (`upload_texture_...`, openosaka-render) runs on WARP,
+      # Windows' software Direct3D 12 adapter, through the renderer's own backend selection. Linux runs it on lavapipe.
       - name: Tests (workspace, tier 1)
-        run: cargo nextest run --workspace --locked --profile ci-windows
+        run: cargo nextest run --workspace --locked
