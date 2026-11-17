@@ -39,6 +39,6 @@ pub use model::{
 };
 pub use sound::{AudioError, DecodedSound, Member};
 pub use store::ContentStore;
-pub use texture::{DecodedTexture, TextureImage, TextureLevels};
+pub use texture::{Bc7Texture, DecodedTexture, TextureImage, TextureLevels};
 pub use ui::{ClipMask, CursorImage};
 pub use vertex::{VertexLayout, vertex_layout};

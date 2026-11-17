@@ -198,6 +198,35 @@ fn opaque_png_becomes_uastc_ktx2_with_mips() {
 }
 
 #[test]
+fn a_uastc_mod_texture_transcodes_to_bc7_blocks_when_its_sides_are_whole_blocks() {
+    use openosaka_content::{TextureImage, TextureLevels};
+    let scratch = Scratch::new("bc7");
+    let blocks = |side: u32| u64::from(side.div_ceil(4));
+    let rgb = Img::from_fn(64, 48, png::ColorType::Rgb, |x, y| [(x * 4) as u8, (y * 5) as u8, 140]);
+    let image = TextureImage::from_ktx2(texture(&scratch, "textures/photo", "photo.png", &rgb.png()).expect("convert"))
+        .expect("the runtime loader reads it");
+    assert!(image.can_transcode_bc7());
+    let chain = image.transcode_bc7(TextureLevels::Chain).expect("the chain transcodes");
+    assert_eq!((chain.width, chain.height, chain.mips.len()), (64, 48, 7));
+    for (level, mip) in chain.mips.iter().enumerate() {
+        let (w, h) = ((64u32 >> level).max(1), (48u32 >> level).max(1));
+        assert_eq!(mip.len() as u64, blocks(w) * blocks(h) * 16, "level {level} is {w}x{h} texels in 16-byte blocks");
+    }
+    let base = image.transcode_bc7(TextureLevels::Base).expect("level 0 transcodes");
+    assert_eq!(base.mips, &chain.mips[..1], "level 0 is the same blocks with or without the rest of the chain");
+
+    // A side that is not a multiple of 4 stays RGBA8, and so does a lossless texture.
+    let odd = Img::from_fn(37, 21, png::ColorType::Rgb, |x, y| [(x * 6) as u8, (y * 11) as u8, 90]).png();
+    let odd = TextureImage::from_ktx2(texture(&scratch, "textures/odd", "odd.png", &odd).expect("convert odd"))
+        .expect("loader");
+    assert!(!odd.can_transcode_bc7() && odd.transcode_bc7(TextureLevels::Base).is_err());
+    let alpha = gradient(32, 24, true).png();
+    let alpha = TextureImage::from_ktx2(texture(&scratch, "textures/skin", "skin.png", &alpha).expect("convert"))
+        .expect("loader");
+    assert!(!alpha.can_transcode_bc7());
+}
+
+#[test]
 fn ui_images_keep_exact_pixels_in_one_level_and_clip_masks_are_single_channel() {
     let scratch = Scratch::new("ui");
     let image = gradient(30, 20, true);

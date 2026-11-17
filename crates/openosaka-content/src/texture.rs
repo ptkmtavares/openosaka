@@ -38,6 +38,23 @@ impl DecodedTexture {
     }
 }
 
+/// Side of a BC7 block in texels (a block is a 4x4 tile, like UASTC's).
+const BC7_BLOCK_SIDE: u32 = 4;
+/// Bytes of a BC7 block, and of the UASTC block it is made from (both are 128 bits).
+const BC7_BLOCK_BYTES: u64 = 16;
+
+/// A texture transcoded from UASTC to BC7 blocks, linear top-left, with the mip levels its transcode kept (`mips[0]` is
+/// the base level). A level of `w` x `h` texels is `ceil(w / 4)` x `ceil(h / 4)` blocks of 16 bytes, row after row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bc7Texture {
+    /// Width of the base level in texels (a multiple of 4).
+    pub width: u32,
+    /// Height of the base level in texels (a multiple of 4).
+    pub height: u32,
+    /// Mip levels as BC7 blocks, base level first.
+    pub mips: Vec<Vec<u8>>,
+}
+
 /// Where the container bytes of a [`TextureImage`] are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
@@ -60,6 +77,8 @@ pub struct TextureImage {
     pub height: u32,
     /// The source image carries at least one texel with alpha < 255 (D3D alpha format of `00468340`).
     pub alpha: bool,
+    /// The container holds UASTC blocks (not raw RGBA8).
+    uastc: bool,
     /// Size of the container in bytes, held or not.
     encoded_len: u64,
     source: Source,
@@ -73,6 +92,7 @@ impl TextureImage {
         let header = reader.header();
         let (width, height) = validate_2d_header(&header)?;
         validate_level_count(reader.levels().len(), width, height)?;
+        let uastc = matches!((header.format, reader.color_model()), (None, Some(ktx2::ColorModel::UASTC)));
         let alpha = match (header.format, reader.color_model()) {
             (Some(ktx2::Format::R8G8B8A8_UNORM), _) => {
                 let decoded = decode_ktx2_rgba_levels(&bytes, TextureLevels::Base)?;
@@ -98,7 +118,7 @@ impl TextureImage {
                 return Err(ContentError::Format(format!("unsupported ktx2 format {fmt:?} (color model {model:?})")));
             }
         };
-        Ok(Self { width, height, alpha, encoded_len: bytes.len() as u64, source: Source::Memory(bytes) })
+        Ok(Self { width, height, alpha, uastc, encoded_len: bytes.len() as u64, source: Source::Memory(bytes) })
     }
 
     /// Forgets the in-memory container: from now on [`decode`](Self::decode) reads `path`, which must hold the same bytes
@@ -115,6 +135,30 @@ impl TextureImage {
         match &self.source {
             Source::Memory(bytes) => decode_ktx2_rgba_levels(bytes, levels),
             Source::File(path) => decode_ktx2_rgba_levels(&std::fs::read(path)?, levels),
+        }
+    }
+
+    /// Whether [`transcode_bc7`](Self::transcode_bc7) can serve this image: its container holds UASTC blocks, which
+    /// transcode to BC7 almost without loss (an RGBA8 container is lossless and stays so), and its sides are whole numbers
+    /// of blocks, which a BC7 texture must be.
+    pub fn can_transcode_bc7(&self) -> bool {
+        self.uastc && self.width.is_multiple_of(BC7_BLOCK_SIDE) && self.height.is_multiple_of(BC7_BLOCK_SIDE)
+    }
+
+    /// Transcodes the levels `levels` asks for to BC7, without decoding them to RGBA8. Fails for an image
+    /// [`can_transcode_bc7`](Self::can_transcode_bc7) refuses.
+    pub fn transcode_bc7(&self, levels: TextureLevels) -> Result<Bc7Texture> {
+        if !self.can_transcode_bc7() {
+            return Err(ContentError::Format(format!(
+                "a {}x{} texture{} cannot be transcoded to BC7",
+                self.width,
+                self.height,
+                if self.uastc { "" } else { " that is not UASTC" }
+            )));
+        }
+        match &self.source {
+            Source::Memory(bytes) => transcode_ktx2_bc7(bytes, levels),
+            Source::File(path) => transcode_ktx2_bc7(&std::fs::read(path)?, levels),
         }
     }
 
@@ -289,6 +333,56 @@ pub fn decode_ktx2_rgba_levels(bytes: &[u8], levels: TextureLevels) -> Result<De
     Ok(DecodedTexture { width, height, mips })
 }
 
+/// Transcodes a UASTC KTX2 texture straight to BC7 blocks, the levels `levels` keeps only. A UASTC block is a BC7 block
+/// waiting to be rewritten, so nothing is decoded to pixels. The sides must be multiples of the block side (a BC7
+/// texture is a whole number of blocks); a level smaller than a block (the 2x2 and 1x1 ends of a chain) is one block.
+fn transcode_ktx2_bc7(bytes: &[u8], levels: TextureLevels) -> Result<Bc7Texture> {
+    let reader = ktx2::Reader::new(bytes).map_err(|e| ContentError::Format(format!("ktx2 parse: {e:?}")))?;
+    let header = reader.header();
+    let (width, height) = validate_2d_header(&header)?;
+    if !width.is_multiple_of(BC7_BLOCK_SIDE) || !height.is_multiple_of(BC7_BLOCK_SIDE) {
+        return Err(ContentError::Format(format!("a {width}x{height} texture is not a whole number of BC7 blocks")));
+    }
+    if (header.format, reader.color_model()) != (None, Some(ktx2::ColorModel::UASTC)) {
+        return Err(ContentError::Format(format!(
+            "ktx2 format {:?} (color model {:?}) is not UASTC",
+            header.format,
+            reader.color_model()
+        )));
+    }
+    let available = reader.levels();
+    validate_level_count(available.len(), width, height)?;
+    let kept = match levels {
+        TextureLevels::Chain => available.len(),
+        TextureLevels::Base => 1,
+    };
+    let mut mips = Vec::with_capacity(kept);
+    let mut budget = 0u64;
+    for (i, level) in available.take(kept).enumerate() {
+        let (lw, lh) = (level_side(width, i), level_side(height, i));
+        let (bx, by) = (lw.div_ceil(BC7_BLOCK_SIDE), lh.div_ceil(BC7_BLOCK_SIDE));
+        let block_bytes = u64::from(bx) * u64::from(by) * BC7_BLOCK_BYTES;
+        // The compressed level and the blocks made of it (the same size, UASTC and BC7 blocks are both 16 bytes).
+        charge(&mut budget, 2 * block_bytes)?;
+        let raw = decompress_level(header.supercompression_scheme, level, block_bytes)?;
+        let mut blocks = vec![0u8; raw.len()];
+        basisu::dispatch::transcode_uastc(
+            &raw,
+            false,
+            bx,
+            by,
+            lw,
+            lh,
+            basisu::TargetFormat::Bc7Rgba.as_i32(),
+            basisu::DecodeFlags::NONE.bits(),
+            &mut blocks,
+        )
+        .ok_or_else(|| ContentError::Format(format!("ktx2 UASTC to BC7 transcode failed at mip {i}")))?;
+        mips.push(blocks);
+    }
+    Ok(Bc7Texture { width, height, mips })
+}
+
 /// Level 0 of an `R8_UNORM` KTX2. With `expected_size`, the header must be `expected_size` squared before anything is
 /// decoded.
 pub fn decode_ktx2_r8_level0(bytes: &[u8], expected_size: Option<u32>) -> Result<(u32, u32, Vec<u8>)> {
@@ -454,5 +548,20 @@ mod tests {
             matches!(stored.decode(TextureLevels::Base), Err(ContentError::Io(_))),
             "a file that went away is an I/O error"
         );
+    }
+
+    #[test]
+    fn only_a_uastc_texture_of_whole_blocks_transcodes_to_bc7() {
+        // A lossless RGBA8 container stays RGBA8, whatever its size.
+        let rgba = ktx2_chain((4, 4), &[(&[0; 64], 64)]);
+        let image = TextureImage::from_ktx2(rgba.clone()).unwrap();
+        assert!(!image.can_transcode_bc7());
+        assert!(matches!(image.transcode_bc7(TextureLevels::Base), Err(ContentError::Format(_))));
+        let error = transcode_ktx2_bc7(&rgba, TextureLevels::Base).unwrap_err();
+        assert!(error.to_string().contains("not UASTC"), "{error}");
+        // A side that is not a whole number of blocks cannot be a BC7 texture.
+        let odd = ktx2_chain((6, 4), &[(&[0; 96], 96)]);
+        let error = transcode_ktx2_bc7(&odd, TextureLevels::Base).unwrap_err();
+        assert!(error.to_string().contains("whole number of BC7 blocks"), "{error}");
     }
 }
