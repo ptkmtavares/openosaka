@@ -404,11 +404,11 @@ impl Wall {
             }
             let context = self.pool.context_mut(out.context);
             let mut drawn = context
-                .draw(presenter, assets, &frame.scene, None)
+                .draw_shared(presenter, assets, &frame.scene, None)
                 .map_err(|error| format!("{}: drawing frame: {error}", out.name))?;
             if drawn.skipped_outdated {
                 drawn = context
-                    .draw(presenter, assets, &frame.scene, None)
+                    .draw_shared(presenter, assets, &frame.scene, None)
                     .map_err(|error| format!("{}: drawing frame: {error}", out.name))?;
             }
             if drawn.presented {

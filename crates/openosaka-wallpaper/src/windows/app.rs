@@ -424,11 +424,11 @@ impl App<'_, '_> {
             let Some(presenter) = output.presenter.as_mut() else { continue };
             let context = self.pool.context_mut(output.context);
             let mut drawn = context
-                .draw(presenter, self.assets, &frame.scene, None)
+                .draw_shared(presenter, self.assets, &frame.scene, None)
                 .map_err(|error| format!("drawing frame: {error}"))?;
             if drawn.skipped_outdated {
                 drawn = context
-                    .draw(presenter, self.assets, &frame.scene, None)
+                    .draw_shared(presenter, self.assets, &frame.scene, None)
                     .map_err(|error| format!("drawing frame: {error}"))?;
             }
             if drawn.submitted && !drawn.presented && !(drawn.skipped_occluded || drawn.skipped_timeout) {
