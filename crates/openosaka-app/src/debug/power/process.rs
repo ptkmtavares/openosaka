@@ -50,6 +50,34 @@ pub(super) fn parse_status(text: &str) -> Status {
     }
 }
 
+/// The resident memory of a process split by what backs it, from `status`: anonymous pages (the heap, stacks and
+/// driver allocations), file-backed pages (the executable and the libraries it mapped) and shared memory. A field the
+/// kernel does not report (the split needs Linux 4.5) is `0`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Resident {
+    /// `VmRSS`.
+    pub(crate) total_kib: u64,
+    /// `RssAnon`.
+    pub(crate) anon_kib: u64,
+    /// `RssFile`.
+    pub(crate) file_kib: u64,
+    /// `RssShmem`.
+    pub(crate) shmem_kib: u64,
+    /// `VmHWM`, the peak of `total_kib`.
+    pub(crate) peak_kib: u64,
+}
+
+/// The resident memory in a `status` text; `None` when it has no `VmRSS` line.
+pub(super) fn parse_resident(text: &str) -> Option<Resident> {
+    Some(Resident {
+        total_kib: field(text, "VmRSS")?,
+        anon_kib: field(text, "RssAnon").unwrap_or(0),
+        file_kib: field(text, "RssFile").unwrap_or(0),
+        shmem_kib: field(text, "RssShmem").unwrap_or(0),
+        peak_kib: field(text, "VmHWM").unwrap_or(0),
+    })
+}
+
 /// `utime + stime` of a `/proc/<pid>/stat` line. The command name (field 2) sits in parentheses and may hold spaces and
 /// parentheses, so the fields count from the last `)`: `state` is field 3, `utime` 14 and `stime` 15.
 pub(super) fn parse_stat_ticks(text: &str) -> Option<u64> {
@@ -120,6 +148,17 @@ mod tests {
             Status { voluntary: Some(120), nonvoluntary: Some(7), rss_kib: Some(102_400), peak_kib: Some(204_800) }
         );
         assert_eq!(parse_status("Name:\tkthreadd\n"), Status::default());
+    }
+
+    #[test]
+    fn resident_memory_is_split_by_what_backs_it() {
+        let status = "VmHWM:\t 300 kB\nVmRSS:\t 200 kB\nRssAnon:\t 120 kB\nRssFile:\t 70 kB\nRssShmem:\t 10 kB\n";
+        assert_eq!(
+            parse_resident(status),
+            Some(Resident { total_kib: 200, anon_kib: 120, file_kib: 70, shmem_kib: 10, peak_kib: 300 })
+        );
+        assert_eq!(parse_resident("Name:\tkthreadd\n"), None);
+        assert_eq!(parse_resident("VmRSS:\t 5 kB\n").map(|resident| resident.anon_kib), Some(0));
     }
 
     #[test]

@@ -315,6 +315,11 @@ pub(crate) struct BenchArgs {
     /// counting is process-wide and the sampler allocates, so this turns it off
     #[arg(long)]
     pub power: bool,
+    /// Also report where memory goes, phase by phase: the heap the run adds, the resident set split by what backs it, what the
+    /// scene holds and, with --render, the GPU allocator and the time to drop the offscreen renderer and build it again (what
+    /// the wallpaper does when it frees its GPU memory). Counts the heap from the start of the run
+    #[arg(long)]
+    pub memory: bool,
     /// Print JSON
     #[arg(long)]
     pub json: bool,

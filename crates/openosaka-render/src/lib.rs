@@ -45,7 +45,7 @@ pub(crate) const RGBA_BYTES: usize = 4;
 /// Alpha byte of an opaque RGBA8 pixel.
 pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
-pub use context::{AdapterKind, GpuContext, GpuProfile};
+pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile};
 pub use layout::{canvas_region, present_rect, scene_extent, scene_layout};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
 pub use presenter::{Presenter, RenderOptions};

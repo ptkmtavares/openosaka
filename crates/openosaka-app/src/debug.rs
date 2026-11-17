@@ -10,7 +10,8 @@
 //!   that feeds a recording back into a world.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` is the world the first two
 //!   (and nothing else) start and drive: `world_start`, the options, the scenario, steps and frames.
-//! - `allocation`: the binary's counting global allocator, which `bench` reads to report allocations per update and frame.
+//! - `allocation`: the binary's counting global allocator, which `bench` reads to report allocations per update and frame and
+//!   (`--memory`) the heap each phase of loading adds.
 //! - `audit`: `debug audit transitions|dress`, the two audits of `openosaka-runtime` as commands.
 //! - `power`: `debug power` and `debug bench --power`: CPU package energy (RAPL), GPU power, and the CPU time, wakeups and
 //!   memory of a process, with every unreadable source reported as unavailable.
@@ -47,6 +48,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
   before and after a change: run `debug capture` or `debug trace` on both builds, then openosaka debug compare A B
   performance (time and allocations per update): openosaka debug bench --updates 30000 --json
   energy, wakeups and memory of the headless run (--render adds the adapter): openosaka debug bench --power --json
+  where the memory goes, phase by phase, and the time of a GPU rebuild: openosaka debug bench --render --memory --updates 100
   energy, wakeups and memory of the window or the wallpaper: openosaka debug power --pid PID --seconds 60 --json, or
     openosaka debug power --spawn --seconds 60 --settle 5 --baseline 30 --json -- openosaka-wallpaper --content DIR --persistence off
     (what each machine gives: cpu package W from RAPL on Intel and AMD CPUs, needs read access to

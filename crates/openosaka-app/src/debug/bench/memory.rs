@@ -1,0 +1,203 @@
+//! `debug bench --memory`: where the memory of a loaded game goes, phase by phase.
+//!
+//! A [`Phases`] takes a reading at each step of loading: the heap the run has added ([`allocation::live_bytes`]), the
+//! resident set of the process split by what backs it ([`Resident`]), what the GPU allocator holds (with `--render`, on
+//! a backend that reports it) and the time since the previous reading. With `--render` the offscreen renderer is dropped
+//! and built again once, which is what the wallpaper does when it frees its GPU memory and resumes: that is the load
+//! time of a context rebuild. [`scene`] adds what the scene holds, counted from its assets: the encoded images, the
+//! pixels a texture decodes to and the CPU copy of the geometry.
+
+use std::time::Instant;
+
+use openosaka_runtime::session::{Session, SessionError};
+use openosaka_scene::scene::SceneAssets;
+use serde_json::{Value, json};
+
+use super::render::Renderer;
+use crate::debug::{
+    allocation,
+    power::{Resident, resident_memory},
+};
+
+/// Bytes in a mebibyte.
+const MIB: f64 = 1024.0 * 1024.0;
+/// Bytes per texel of the RGBA8 format textures decode to.
+const RGBA8_BYTES: u64 = 4;
+
+/// What the GPU allocator held at a phase: `(allocated, reserved)` bytes.
+pub(super) type GpuBytes = (u64, u64);
+
+/// One reading.
+struct Phase {
+    name: &'static str,
+    /// Seconds since the previous reading, or since [`Phases::restart`].
+    seconds: f64,
+    /// The heap the run has added; negative when it freed more than it allocated since counting began.
+    heap_bytes: i64,
+    resident: Option<Resident>,
+    gpu: Option<GpuBytes>,
+}
+
+/// The readings of one run, in order.
+pub(super) struct Phases {
+    last: Instant,
+    rows: Vec<Phase>,
+}
+
+impl Phases {
+    /// Starts the clock and takes the first reading, `process start`.
+    pub(super) fn new() -> Self {
+        let mut phases = Self { last: Instant::now(), rows: Vec::new() };
+        phases.mark("process start", None);
+        phases
+    }
+
+    /// Starts the clock of the next reading now: what ran since the previous one is left out of it.
+    pub(super) fn restart(&mut self) {
+        self.last = Instant::now();
+    }
+
+    /// Takes a reading named `name`; `gpu` is what the GPU allocator holds when a renderer exists.
+    pub(super) fn mark(&mut self, name: &'static str, gpu: Option<GpuBytes>) {
+        let now = Instant::now();
+        let seconds = now.duration_since(self.last).as_secs_f64();
+        self.rows.push(Phase { name, seconds, heap_bytes: allocation::live_bytes(), resident: resident_memory(), gpu });
+        self.last = Instant::now();
+    }
+
+    /// The readings as JSON.
+    pub(super) fn value(&self) -> Value {
+        Value::Array(
+            self.rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "phase": row.name,
+                        "seconds": row.seconds,
+                        "heap_bytes": row.heap_bytes,
+                        "rss_kib": row.resident.map(|resident| resident.total_kib),
+                        "rss_anon_kib": row.resident.map(|resident| resident.anon_kib),
+                        "rss_file_kib": row.resident.map(|resident| resident.file_kib),
+                        "rss_shmem_kib": row.resident.map(|resident| resident.shmem_kib),
+                        "gpu_allocated_bytes": row.gpu.map(|gpu| gpu.0),
+                        "gpu_reserved_bytes": row.gpu.map(|gpu| gpu.1),
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// The readings as the table `debug bench --memory` prints.
+    pub(super) fn lines(&self) -> Vec<String> {
+        let kib =
+            |value: Option<u64>| value.map_or_else(|| "n/a".to_owned(), |kib| format!("{:.1}", kib as f64 / 1024.0));
+        let mut lines = vec![format!(
+            "{:<26} {:>9} {:>10} {:>8} {:>8} {:>8} {:>8} {:>17}",
+            "phase", "time (ms)", "heap MiB", "RSS MiB", "anon", "file", "shmem", "GPU MiB (of held)"
+        )];
+        for row in &self.rows {
+            let gpu = row.gpu.map_or_else(
+                || "n/a".to_owned(),
+                |(used, held)| format!("{:.1} ({:.1})", used as f64 / MIB, held as f64 / MIB),
+            );
+            lines.push(format!(
+                "{:<26} {:>9.1} {:>10.1} {:>8} {:>8} {:>8} {:>8} {:>17}",
+                row.name,
+                row.seconds * 1000.0,
+                row.heap_bytes as f64 / MIB,
+                kib(row.resident.map(|resident| resident.total_kib)),
+                kib(row.resident.map(|resident| resident.anon_kib)),
+                kib(row.resident.map(|resident| resident.file_kib)),
+                kib(row.resident.map(|resident| resident.shmem_kib)),
+                gpu,
+            ));
+        }
+        lines
+    }
+}
+
+/// What a scene holds in CPU memory and would hold on the GPU, counted from its assets.
+pub(super) fn scene(assets: &SceneAssets) -> Value {
+    let (mut encoded, mut level0, mut chain, mut ui) = (0u64, 0u64, 0u64, 0usize);
+    for texture in &assets.textures {
+        let image = &texture.image;
+        encoded += image.bytes().len() as u64;
+        let (mut width, mut height) = (u64::from(image.width), u64::from(image.height));
+        level0 += width * height * RGBA8_BYTES;
+        loop {
+            chain += width * height * RGBA8_BYTES;
+            if width == 1 && height == 1 {
+                break;
+            }
+            (width, height) = ((width / 2).max(1), (height / 2).max(1));
+        }
+        ui += usize::from(texture.ui);
+    }
+    let (mut vertex, mut index, mut geometries) = (0u64, 0u64, 0usize);
+    for asset in &assets.assets {
+        for geometry in &asset.model.geometries {
+            vertex += geometry.vertex_bytes.len() as u64;
+            index += geometry.index_bytes.len() as u64;
+            geometries += 1;
+        }
+    }
+    json!({
+        "textures": assets.textures.len(),
+        "ui_textures": ui,
+        "encoded_ktx2_bytes": encoded,
+        "rgba8_level0_bytes": level0,
+        "rgba8_chain_bytes": chain,
+        "models": assets.assets.len(),
+        "geometries": geometries,
+        "cpu_vertex_bytes": vertex,
+        "cpu_index_bytes": index,
+    })
+}
+
+/// The few lines that say what [`scene`] counted.
+pub(super) fn scene_lines(scene: &Value) -> Vec<String> {
+    let mib = |key: &str| scene[key].as_u64().unwrap_or(0) as f64 / MIB;
+    vec![
+        format!(
+            "scene: {} textures ({} of them interface): {:.2} MiB of KTX2 kept on the CPU, {:.2} MiB as RGBA8 at level 0 \
+             ({:.2} MiB with every mip level)",
+            scene["textures"],
+            scene["ui_textures"],
+            mib("encoded_ktx2_bytes"),
+            mib("rgba8_level0_bytes"),
+            mib("rgba8_chain_bytes"),
+        ),
+        format!(
+            "scene: {} models, {} geometries: {:.2} MiB of vertices and {:.2} MiB of indices kept on the CPU",
+            scene["models"],
+            scene["geometries"],
+            mib("cpu_vertex_bytes"),
+            mib("cpu_index_bytes"),
+        ),
+    ]
+}
+
+/// Builds the offscreen renderer with a reading after each step, drops it and builds it again: the first load of the GPU
+/// resources and the rebuild after they were freed. Both draw the world's current frame and wait for the GPU; the
+/// renderer returned is the rebuilt one, warm.
+pub(super) fn load_renderer(
+    phases: &mut Phases,
+    session: &mut Session<'_>,
+    make: &dyn Fn() -> Result<Renderer, SessionError>,
+) -> Result<Renderer, SessionError> {
+    phases.restart();
+    let shown = session.frame()?;
+    {
+        let mut renderer = make()?;
+        phases.mark("gpu context created", renderer.gpu_bytes());
+        renderer.draw(session.assets(), &shown.scene, None)?;
+        renderer.settle()?;
+        phases.mark("scene uploaded", renderer.gpu_bytes());
+    }
+    phases.mark("gpu context released", None);
+    let mut renderer = make()?;
+    renderer.draw(session.assets(), &shown.scene, None)?;
+    renderer.settle()?;
+    phases.mark("gpu context rebuilt", renderer.gpu_bytes());
+    Ok(renderer)
+}

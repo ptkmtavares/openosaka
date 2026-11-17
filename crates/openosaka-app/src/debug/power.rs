@@ -38,6 +38,7 @@ mod rapl;
 mod threads;
 
 use gpu::{DeviceFigure, Gpu};
+pub(crate) use process::Resident;
 use process::{Snapshot, USER_HZ};
 use rapl::{ZoneEnergy, Zones};
 use threads::{ThreadFigure, Threads};
@@ -532,6 +533,11 @@ impl Report {
 /// The peak resident set of this process in KiB (`VmHWM`); `None` where there is no `/proc/self/status`.
 pub(crate) fn peak_rss_kib() -> Option<u64> {
     process::parse_status(&fs::read_to_string("/proc/self/status").ok()?).peak_kib
+}
+
+/// The resident memory of this process now, split by what backs it; `None` where there is no `/proc/self/status`.
+pub(crate) fn resident_memory() -> Option<Resident> {
+    process::parse_resident(&fs::read_to_string("/proc/self/status").ok()?)
 }
 
 /// A [`Run`] sampled by a thread of its own: started before the work it measures, [`stop`](Self::stop)ped after it.

@@ -9,7 +9,8 @@
 //! `--no-allocations`), the peak resident memory of the process (Linux; `null` elsewhere), the physics summary at the
 //! end and the build. `--overlay` keeps the shop, the ending or the menu open and times only the frames drawn with it up
 //! (see [`overlay`]); `--blend` also times what the window's presenter does with each frame (see [`blend`]); `--render`
-//! also draws each of them on an offscreen GPU renderer and times and counts that draw (see [`render`]).
+//! also draws each of them on an offscreen GPU renderer and times and counts that draw (see [`render`]); `--memory`
+//! reports the memory each phase of loading adds (see [`memory`]).
 use std::{
     error::Error,
     hint::black_box,
@@ -34,6 +35,7 @@ use super::{
 use crate::cli::{BenchArgs, Overlay};
 
 mod blend;
+mod memory;
 mod overlay;
 mod render;
 
@@ -137,6 +139,10 @@ struct Measured {
     physics: Value,
     /// The adapter of the offscreen renderer (`--render`).
     adapter: Option<Adapter>,
+    /// The memory readings of the first repeat (`--memory`).
+    memory: Option<memory::Phases>,
+    /// What the scene holds ([`memory::scene`]), `Null` without `--memory`.
+    scene: Value,
 }
 
 /// The value at `fraction` (0 to 1) of the ascending `sorted`; `None` when it is empty.
@@ -169,8 +175,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
     if args.offer.is_some() && args.overlay != Some(Overlay::Shop) {
         return Err("--offer needs --overlay shop".into());
     }
-    let (seed, updates, repeat, overlay, count) =
-        (args.seed, args.updates, args.repeat, args.overlay, !args.no_allocations && !args.power);
+    let (seed, updates, repeat, overlay, count, memory) =
+        (args.seed, args.updates, args.repeat, args.overlay, !args.no_allocations && !args.power, args.memory);
     let render = render::available(args.render);
     let blend = args.blend || render;
     let frame = args.frame || overlay.is_some() || blend;
@@ -183,9 +189,15 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         .name("openosaka-bench".into())
         .stack_size(WORKER_STACK_BYTES)
         .spawn(move || -> Result<Measured, String> {
+            // The heap is a net figure since counting began, so `--memory` counts from before the content opens.
+            let _counting = memory.then(allocation::enable);
+            let mut phases = memory.then(memory::Phases::new);
             let content = setup.content.as_ref().map_err(Clone::clone)?;
             let store = ContentStore::open_with_mods(content, &setup.mods)
                 .map_err(|error| format!("content at {}: {error}", content.display()))?;
+            if let Some(phases) = phases.as_mut() {
+                phases.mark("content index opened", None);
+            }
             let mut config = SessionConfig::new(seed);
             config.visual = setup.visual;
             config.canvas = canvas;
@@ -194,7 +206,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 .transpose()
                 .map_err(|error| format!("the menu assets: {error}"))?;
             // Counting starts once the content is open; only the snapshots around each update and frame read it.
-            let _counting = count.then(allocation::enable);
+            let _counting = _counting.or_else(|| count.then(allocation::enable));
             let mut measured = Measured {
                 step: Meter::new(count),
                 frame: Meter::new(count),
@@ -202,19 +214,32 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 render: Meter::new(count),
                 physics: Value::Null,
                 adapter: None,
+                memory: phases,
+                scene: Value::Null,
             };
-            for _ in 0..repeat {
+            for repeat_index in 0..repeat {
+                let first_repeat = repeat_index == 0;
                 let first = (measured.step.timings.all.len(), measured.frame.timings.all.len());
                 let first_blend = measured.blend.timings.all.len();
                 let first_render = measured.render.timings.all.len();
                 Session::with(&store, &config, |session| {
+                    if first_repeat && let Some(phases) = measured.memory.as_mut() {
+                        phases.mark("world built", None);
+                        measured.scene = memory::scene(session.assets());
+                    }
                     let commands = serde_json::from_value::<ConfigSet>(options.clone())
                         .map_err(|error| SessionError::new(error.to_string()))?
                         .commands();
                     for command in commands {
                         session.command(command).map_err(|error| SessionError::new(error.to_string()))?;
                     }
+                    if first_repeat && let Some(phases) = measured.memory.as_mut() {
+                        phases.restart();
+                    }
                     session.step(warmup)?;
+                    if first_repeat && let Some(phases) = measured.memory.as_mut() {
+                        phases.mark("warmed up", None);
+                    }
                     // The bench reads the event log the way a debugger does: after each step, so that it never grows.
                     drop(session.drain_events());
                     let mut held = overlay
@@ -223,16 +248,13 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                         })
                         .transpose()?;
                     let mut presenter = blend.then(|| blend::Blend::new(session.assets()));
-                    let mut renderer = render
-                        .then(|| {
-                            render::Renderer::new(
-                                session.canvas_size(),
-                                setup.backend,
-                                setup.mipmaps,
-                                setup.render_scale_milli,
-                            )
-                        })
-                        .transpose()?;
+                    let size = session.canvas_size();
+                    let make_renderer =
+                        || render::Renderer::new(size, setup.backend, setup.mipmaps, setup.render_scale_milli);
+                    let mut renderer = match measured.memory.as_mut().filter(|_| render && first_repeat) {
+                        Some(phases) => Some(memory::load_renderer(phases, session, &make_renderer)?),
+                        None => render.then(&make_renderer).transpose()?,
+                    };
                     if let Some(renderer) = renderer.as_ref() {
                         measured.adapter = Some(renderer.adapter());
                     }
@@ -287,7 +309,13 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         render: mut render_meter,
         physics,
         adapter,
+        memory: phases,
+        scene,
     } = measured;
+    let memory_lines: Vec<String> = phases
+        .as_ref()
+        .map(|phases| phases.lines().into_iter().chain(memory::scene_lines(&scene)).collect())
+        .unwrap_or_default();
     // Without `--render` no GPU is used: the adapter is unknown and the report says what a missing GPU figure can mean.
     let power = monitor.map(Monitor::stop).map(|report| report.with_adapter(adapter));
     let report = json!({
@@ -312,18 +340,20 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "render_allocs": render_meter.allocs.as_mut().filter(|_| render).map(Counted::summary),
         "peak_rss_kib": peak_rss_kib(),
         "power": power.as_ref().map(Report::value),
+        "memory": phases.as_ref().map(memory::Phases::value),
+        "scene_memory": phases.as_ref().map(|_| scene.clone()),
         "physics": physics,
     });
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        print_summary(&report, power.as_ref());
+        print_summary(&report, power.as_ref(), &memory_lines);
     }
     Ok(())
 }
 
 /// The few lines `debug bench` prints without `--json`.
-fn print_summary(report: &Value, power: Option<&Report>) {
+fn print_summary(report: &Value, power: Option<&Report>, memory: &[String]) {
     let line = |label: &str, timings: &Value| {
         println!(
             "{label}: min {:.1} us, median {:.1} us, p99 {:.1} us, max {:.1} us per update ({} timed)",
@@ -381,6 +411,12 @@ fn print_summary(report: &Value, power: Option<&Report>) {
     match report["peak_rss_kib"].as_u64() {
         Some(kib) => println!("peak memory: {} MiB", kib / 1024),
         None => println!("peak memory: not available on this system"),
+    }
+    if !memory.is_empty() {
+        println!("memory by phase of loading (heap: net bytes the run added; RSS: resident set, by what backs it):");
+        for line in memory {
+            println!("  {line}");
+        }
     }
     if let Some(power) = power {
         println!("power over the whole run, from before the content opens to the end:");

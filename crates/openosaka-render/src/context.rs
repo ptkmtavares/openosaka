@@ -62,6 +62,15 @@ impl From<wgpu::DeviceType> for AdapterKind {
     }
 }
 
+/// What a device's memory allocator holds: the textures, buffers and staging memory of the scene and the surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuMemory {
+    /// Bytes handed out to resources.
+    pub allocated_bytes: u64,
+    /// Bytes the allocator holds from the driver, whether handed out or not.
+    pub reserved_bytes: u64,
+}
+
 /// Uncaptured wgpu device errors, shared with every presenter of the device.
 pub(crate) type ErrorSink = Arc<Mutex<Option<String>>>;
 
@@ -367,6 +376,12 @@ impl GpuContext {
     /// What kind of adapter the device runs on, as the driver reports it.
     pub fn adapter_kind(&self) -> AdapterKind {
         self.adapter_kind
+    }
+
+    /// What the device's allocator holds now; `None` on a backend that does not report it (only Vulkan does).
+    pub fn memory(&self) -> Option<GpuMemory> {
+        let report = self.device.generate_allocator_report()?;
+        Some(GpuMemory { allocated_bytes: report.total_allocated_bytes, reserved_bytes: report.total_reserved_bytes })
     }
 
     pub(crate) fn take_uncaptured_error(&self) -> Option<String> {

@@ -62,6 +62,11 @@ mod on {
             Adapter::of(&self.context)
         }
 
+        /// What the context's GPU allocator holds, `(allocated, reserved)`; `None` on a backend that does not report it.
+        pub(in crate::debug::bench) fn gpu_bytes(&self) -> Option<(u64, u64)> {
+            self.context.memory().map(|memory| (memory.allocated_bytes, memory.reserved_bytes))
+        }
+
         /// Draws `scene` with `overlay` over it.
         pub(in crate::debug::bench) fn draw(
             &mut self,
@@ -121,6 +126,10 @@ mod off {
         }
 
         pub(in crate::debug::bench) fn adapter(&self) -> Adapter {
+            match *self {}
+        }
+
+        pub(in crate::debug::bench) fn gpu_bytes(&self) -> Option<(u64, u64)> {
             match *self {}
         }
 

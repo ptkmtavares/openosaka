@@ -435,6 +435,57 @@ fn debug_bench_power_adds_the_whole_run_measurements_and_the_renderers_adapter()
 #[cfg(feature = "debug")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn debug_bench_memory_reports_each_phase_of_loading_and_what_the_scene_holds() -> TestResult {
+    let content = openosaka_testkit::content();
+    let content = content.to_string_lossy();
+    let scratch = Scratch::new("debug-bench-memory")?;
+    let bench = |extra: &[&str]| -> Result<Value, Box<dyn Error>> {
+        let mut args = vec![
+            "--content",
+            &content,
+            "debug",
+            "bench",
+            "--updates",
+            "20",
+            "--warmup",
+            "20",
+            "--repeat",
+            "1",
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        let output = scratch.run(&args)?;
+        assert!(output.status.success(), "{}", stderr(&output));
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let plain = bench(&[])?;
+    assert!(plain["memory"].is_null() && plain["scene_memory"].is_null(), "{plain}");
+    let measured = bench(&["--memory"])?;
+    let phases: Vec<&str> =
+        measured["memory"].as_array().ok_or("no phases")?.iter().filter_map(|row| row["phase"].as_str()).collect();
+    assert_eq!(phases, ["process start", "content index opened", "world built", "warmed up"], "{measured}");
+    let heap = |phase: usize| measured["memory"][phase]["heap_bytes"].as_i64().unwrap_or(i64::MIN);
+    assert!(heap(2) > heap(1), "building the world adds heap: {measured}");
+    let scene = &measured["scene_memory"];
+    assert!(scene["textures"].as_u64() > Some(0) && scene["encoded_ktx2_bytes"].as_u64() > Some(0), "{scene}");
+    assert!(scene["rgba8_chain_bytes"].as_u64() > scene["rgba8_level0_bytes"].as_u64(), "{scene}");
+    #[cfg(feature = "window")]
+    {
+        let drawn = bench(&["--memory", "--render"])?;
+        let phases: Vec<&str> =
+            drawn["memory"].as_array().ok_or("no phases")?.iter().filter_map(|row| row["phase"].as_str()).collect();
+        assert_eq!(
+            &phases[4..],
+            ["gpu context created", "scene uploaded", "gpu context released", "gpu context rebuilt"],
+            "{drawn}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult {
     let content = openosaka_testkit::content();
     let content = content.to_string_lossy();
