@@ -20,7 +20,7 @@ type Output = ((u32, u32), (u32, u32));
 const OUTPUTS: [Output; 4] =
     [((640, 480), (640, 480)), ((640, 480), (640, 480)), ((800, 480), (640, 480)), ((1024, 768), (1024, 768))];
 
-fn headless(size: (u32, u32)) -> (GpuContext, Presenter) {
+pub(super) fn headless(size: (u32, u32)) -> (GpuContext, Presenter) {
     GpuContext::headless(size, Backend::Auto, GpuProfile::Interactive, TextureSampling::LEVEL_ZERO).unwrap()
 }
 
@@ -40,7 +40,7 @@ fn alone(output: Output, assets: &SceneAssets, scene: &PreparedScene<'_, '_>) ->
 }
 
 /// A stable digest of an image, to compare runs of two builds.
-fn digest(image: &[u8]) -> u64 {
+pub(super) fn digest(image: &[u8]) -> u64 {
     let mut hasher = DefaultHasher::new();
     image.hash(&mut hasher);
     hasher.finish()

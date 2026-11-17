@@ -1,4 +1,5 @@
 mod outputs;
+mod scale;
 
 use std::sync::{LazyLock, mpsc};
 
