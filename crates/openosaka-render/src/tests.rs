@@ -1,3 +1,5 @@
+mod outputs;
+
 use std::sync::{LazyLock, mpsc};
 
 use openosaka_content::ContentStore;
