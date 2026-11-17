@@ -10,6 +10,7 @@ use crate::{
     presenter::Presenter,
     resources::SceneResources,
     stage::present_pass,
+    uploads::Uploads,
 };
 
 /// The constant buffers of a group for `resources`, created on first use and after the resources were rebuilt.
@@ -176,6 +177,11 @@ impl GpuContext {
             .ok_or_else(|| RenderError("nonzero surface extent has no matching source render target".into()))?;
         let mut group = lock(&targets.group)?;
         let group = &mut *group;
+        // The frame's uploads are copy commands at the start of this encoder. Nothing of the frame's own is labelled: wgpu
+        // copies a label into a `String` of its own for the encoder and for each pass, every frame. A validation error
+        // names what failed and is caught after the submit.
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let mut uploads = Uploads::new(&mut self.belt, &mut encoder);
         let frame: FrameKey =
             ((scene.producer_id, scene.revision), group_overlay.map(|(_, scene)| (scene.producer_id, scene.revision)));
         let reuse = share && group.drawn == Some(frame);
@@ -188,11 +194,11 @@ impl GpuContext {
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
                 primary.prepare_frame(&self.device, &self.queue, assets, scene)?;
                 let slots = uniforms_for(&mut group.uniforms, &self.device, primary)?;
-                slots.prepare(&self.device, &self.queue, primary, scene, extent)?;
+                slots.prepare(&self.device, &mut uploads, primary, scene, extent)?;
                 if self.retain_draws {
                     slots.retain_draws(&self.device, self.depth_format, scene, primary, 0..world_end)?;
                 }
-                primary.upload_cloth(&self.queue, scene)?;
+                primary.upload_cloth(&mut uploads, scene)?;
             }
             if let Some((assets, overlay_scene)) = group_overlay {
                 let resources = overlay_resources(
@@ -205,12 +211,12 @@ impl GpuContext {
                 )?;
                 uniforms_for(&mut group.overlay_uniforms, &self.device, resources)?.prepare(
                     &self.device,
-                    &self.queue,
+                    &mut uploads,
                     resources,
                     overlay_scene,
                     extent,
                 )?;
-                resources.upload_cloth(&self.queue, overlay_scene)?;
+                resources.upload_cloth(&mut uploads, overlay_scene)?;
             }
         }
         if has_interface {
@@ -226,7 +232,7 @@ impl GpuContext {
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
                 uniforms_for(&mut stage.primary_ui, &self.device, primary)?.prepare(
                     &self.device,
-                    &self.queue,
+                    &mut uploads,
                     primary,
                     scene,
                     stage_extent,
@@ -243,12 +249,12 @@ impl GpuContext {
                 )?;
                 uniforms_for(&mut stage.overlay_ui, &self.device, resources)?.prepare(
                     &self.device,
-                    &self.queue,
+                    &mut uploads,
                     resources,
                     overlay_scene,
                     stage_extent,
                 )?;
-                resources.upload_cloth(&self.queue, overlay_scene)?;
+                resources.upload_cloth(&mut uploads, overlay_scene)?;
             }
         }
         if let Some(error) = self.take_uncaptured_error() {
@@ -257,9 +263,6 @@ impl GpuContext {
         presenter.has_readable_frame = false;
         let surface_view =
             acquired.as_ref().map(|(texture, _)| texture.texture.create_view(&wgpu::TextureViewDescriptor::default()));
-        // Nothing of the frame's own is labelled: wgpu copies a label into a `String` of its own for the encoder and for
-        // each pass, every frame. A validation error names what failed and is caught after the submit.
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         if !reuse {
             let primary = &self
                 .primary
@@ -386,7 +389,9 @@ impl GpuContext {
         } else if let Some(surface_view) = &surface_view {
             present_pass(&mut encoder, surface_view, &surface_pipeline, &targets.present_group, rect);
         }
+        self.belt.finish();
         self.queue.submit([encoder.finish()]);
+        self.belt.recall();
         if !reuse {
             group.generation += 1;
         }

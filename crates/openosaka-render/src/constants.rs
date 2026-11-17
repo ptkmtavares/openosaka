@@ -7,6 +7,7 @@ use crate::{
     context::with_error_scopes,
     draws::{DrawBindings, RetainedDraws},
     resources::SceneResources,
+    uploads::Uploads,
 };
 
 /// Bytes in one constant row: a `vec4<f32>`.
@@ -223,7 +224,7 @@ impl UniformSlots {
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        uploads: &mut Uploads<'_>,
         resources: &SceneResources,
         scene: &PreparedScene<'_, '_>,
         extent: SceneExtent,
@@ -233,9 +234,9 @@ impl UniformSlots {
         }
         if self.write_uniforms(resources, scene, extent)? {
             let draws = scene.draws.len() * resources.uniform_stride as usize;
-            queue.write_buffer(&self.draw_buffer, 0, &self.draw_scratch[..draws]);
+            uploads.write(&self.draw_buffer, &self.draw_scratch[..draws])?;
             let palette = scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY * ROW_BYTES;
-            queue.write_buffer(&self.frame_buffer, 0, &self.frame_scratch[..self.palette_offset + palette]);
+            uploads.write(&self.frame_buffer, &self.frame_scratch[..self.palette_offset + palette])?;
         }
         Ok(())
     }

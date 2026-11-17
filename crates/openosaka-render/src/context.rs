@@ -123,6 +123,9 @@ pub struct GpuContext {
     /// [`crate::draws::RetainedDraws`]): Vulkan only, where replaying a bundle is cheaper than re-encoding; the GL
     /// backend replays a bundle command by command and keeps encoding each present.
     pub(crate) retain_draws: bool,
+    /// The chunks of staging memory the frame's constants and cloth vertices are written through (see
+    /// [`crate::uploads::Uploads`]).
+    pub(crate) belt: wgpu::util::StagingBelt,
 }
 
 enum AttemptError {
@@ -338,6 +341,7 @@ impl GpuContext {
         }));
         let present_layout = present_bind_layout(&device);
         let present_sampler = create_present_sampler(&device);
+        let belt = wgpu::util::StagingBelt::new(device.clone(), BELT_CHUNK_BYTES);
         Ok(Self {
             instance,
             adapter,
@@ -355,6 +359,7 @@ impl GpuContext {
             groups: Groups::default(),
             sampling,
             retain_draws: adapter_info.backend == wgpu::Backend::Vulkan,
+            belt,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
         })
     }
@@ -426,6 +431,12 @@ impl GpuContext {
         pipeline
     }
 }
+
+/// Bytes of one chunk of the staging belt. A frame writes the draw blocks (256 bytes a draw), the frame constants and the
+/// palette window (about 17 KiB) and the cloth vertices, which a chunk holds several times over for the room; a write
+/// larger than a chunk gets a chunk of its own, which the belt then keeps. Each frame closes its chunks (see
+/// [`crate::uploads::Uploads`]), so a few are alive at once whatever their size.
+const BELT_CHUNK_BYTES: u64 = 256 * 1024;
 
 /// Frames the swapchain may queue. One keeps input-to-screen latency low; our choice, not a platform requirement.
 const FRAME_LATENCY: u32 = 1;

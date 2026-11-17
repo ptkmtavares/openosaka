@@ -13,6 +13,7 @@
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
+//! - `uploads`: the buffer writes of a frame, through a staging belt;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents (Vulkan);
 //! - `validate`: draw validation against the source contract;
 //! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
@@ -35,6 +36,7 @@ mod readback;
 mod resources;
 mod splash;
 mod stage;
+mod uploads;
 mod validate;
 
 #[cfg(test)]

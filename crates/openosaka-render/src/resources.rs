@@ -8,6 +8,7 @@ use crate::{
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     pipelines::{create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout, vertex_stride},
+    uploads::Uploads,
     validate::validate_draw,
 };
 
@@ -264,7 +265,11 @@ impl SceneResources {
     }
 
     /// Uploads the solver output of every dynamic cloth draw unless `scene`'s revision is already on the GPU.
-    pub(crate) fn upload_cloth(&self, queue: &wgpu::Queue, scene: &PreparedScene<'_, '_>) -> Result<bool, RenderError> {
+    pub(crate) fn upload_cloth(
+        &self,
+        uploads: &mut Uploads<'_>,
+        scene: &PreparedScene<'_, '_>,
+    ) -> Result<bool, RenderError> {
         let scene_revision = (scene.producer_id, scene.revision);
         if self.uploaded_cloth_revision == Some(scene_revision) {
             return Ok(false);
@@ -298,7 +303,7 @@ impl SceneResources {
                     output.len()
                 )));
             }
-            queue.write_buffer(&geometry.vertex, 0, output);
+            uploads.write(&geometry.vertex, output)?;
             uploaded = true;
         }
         Ok(uploaded)

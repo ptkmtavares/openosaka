@@ -14,13 +14,13 @@ type TestResult = Result<(), Box<dyn Error>>;
 const FIRST_BLEND_ALLOCS: u64 = 40;
 
 /// The most allocations the median frame of `debug bench --render` may make: all of them are wgpu's own (encoder, pass
-/// and tracker bookkeeping, the staging buffers of `write_buffer`, the submit), 57 measured. A draw of ours that
+/// and tracker bookkeeping, the staging belt's copies and re-map, the submit), 49 measured. A draw of ours that
 /// allocated would add one per draw, about sixty, and cross this.
 #[cfg(feature = "debug")]
 #[cfg(feature = "window")]
 const RENDER_ALLOCS: u64 = 100;
 
-/// [`RENDER_ALLOCS`] with the menu panel drawn over the room (84 measured).
+/// [`RENDER_ALLOCS`] with the menu panel drawn over the room (68 measured).
 #[cfg(feature = "debug")]
 #[cfg(feature = "window")]
 const RENDER_MENU_ALLOCS: u64 = 130;
