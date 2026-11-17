@@ -132,7 +132,9 @@ mod tests {
         let scratch = Scratch::new("sysfs-peripheral");
         let tree = Tree(&scratch);
         tree.supply("AC", &[("type", "Mains\n"), ("online", "0\n")]);
-        tree.supply("hid-aa:bb-battery", &[("type", "Battery\n"), ("scope", "Device\n"), ("status", "Discharging\n")]);
+        // Real HID batteries are named after the device address (`hid-<addr>-battery`, colons included); the fixture
+        // drops the colons, which are not valid in a Windows path, since only the files inside are read.
+        tree.supply("hid-aabb-battery", &[("type", "Battery\n"), ("scope", "Device\n"), ("status", "Discharging\n")]);
         assert!(!tree.sysfs().on_battery(), "a wireless mouse battery");
         tree.supply("BAT0", &[("type", "Battery\n"), ("present", "0\n")]);
         assert!(!tree.sysfs().on_battery(), "a battery bay that is empty");
