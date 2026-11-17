@@ -164,6 +164,19 @@ fn mipmaps_rejects_garbage() {
     assert!(parse("[display]\nmipmaps = true\nmipmaps = false\n", base()).is_err());
 }
 
+#[test]
+fn texture_compression_defaults_to_auto_and_takes_auto_or_off() {
+    assert_eq!(Settings::default().texture_compression, TextureCompression::Auto);
+    assert_eq!(parsed("").texture_compression, TextureCompression::Auto);
+    assert_eq!(parsed("[display]\ntexture_compression = \"auto\"\n").texture_compression, TextureCompression::Auto);
+    assert_eq!(parsed("[display]\ntexture_compression = \"off\"\n").texture_compression, TextureCompression::Off);
+    assert_eq!(
+        refused("[display]\ntexture_compression = \"bc7\"\n"),
+        "`display.texture_compression` must be \"auto\" or \"off\" (found \"bc7\")"
+    );
+    assert!(parse("[display]\ntexture_compression = true\n", base()).is_err());
+}
+
 /// The proportional UI viewport is 480 high at the canvas aspect, so every `WindowConfig` canvas of the same
 /// height scales the UI by the same physical factor; `original` and the source fixtures keep the canvas.
 #[test]

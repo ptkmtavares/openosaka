@@ -8,7 +8,7 @@ use crate::defaults::{
     SPEED_SCALE,
 };
 use crate::error::SettingsError;
-use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, VisualOptions};
+use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, TextureCompression, VisualOptions};
 use crate::paths::default_path;
 use crate::{keys, write};
 use std::collections::BTreeSet;
@@ -60,6 +60,8 @@ pub struct Settings {
     /// `mipmaps=on|off`: scene textures upload and sample their whole mip chain (`off`: level 0 only, the original's
     /// one-level footprint).
     pub mipmaps: bool,
+    /// `display.texture_compression`: whether scene textures may be kept compressed on the GPU (BC7).
+    pub texture_compression: TextureCompression,
     /// Window or borderless placement.
     pub fullscreen: Fullscreen,
     /// `display.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
@@ -142,6 +144,7 @@ impl Default for Settings {
             wallpaper_share_scene: DEFAULT_SHARE_SCENE,
             window_clip: false,
             mipmaps: false,
+            texture_compression: TextureCompression::Auto,
             fullscreen: Fullscreen::Windowed,
             speed_milli: SPEED_SCALE,
             speed_presets: vec![500, 1000, 2000, 4000, 10000],

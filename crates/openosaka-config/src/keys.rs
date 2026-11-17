@@ -13,7 +13,7 @@ use crate::defaults::{
     RESOLUTION_SMALL, SPEED_SCALE,
 };
 use crate::error::{Expectation, SettingsError};
-use crate::{Backend, Fit, Fullscreen, Mode, Pacing, Settings, UiScale};
+use crate::{Backend, Fit, Fullscreen, Mode, Pacing, Settings, TextureCompression, UiScale};
 
 /// Highest `debug.journal_keep`.
 const MAX_JOURNAL_KEEP: u64 = 1000;
@@ -578,6 +578,15 @@ static KEYS: &[Key] = &[
         "false",
         "Sample the textures' mip chains (trilinear, minification without shimmer); false is the original's level-0-only sampling, byte for byte. UI and mask textures always stay level 0. Startup-only.",
         |s| s.mipmaps
+    ),
+    enum_key!(
+        "display.texture_compression",
+        "\"auto\" | \"off\"",
+        "\"auto\"",
+        "Whether scene textures are kept compressed on the GPU. auto uploads the textures the game stores as UASTC (about half of the texture memory) as BC7, a quarter of the size of RGBA8, on an adapter that supports BC7; a software renderer never does, and the textures that are stored lossless stay RGBA8. The frames then differ from the shipped pixels by at most 7 of 255 on a colour channel (PSNR above 51 dB). off uploads RGBA8 everywhere: the shipped pixels, byte for byte. Window and wallpaper, startup-only.",
+        |s| s.texture_compression,
+        "auto" => TextureCompression::Auto,
+        "off" => TextureCompression::Off,
     ),
     entry(
         "display.render_scale",

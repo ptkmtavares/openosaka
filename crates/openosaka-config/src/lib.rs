@@ -38,7 +38,7 @@ pub use defaults::{
 };
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
-pub use options::{Backend, Fit, Fullscreen, Mode, Pacing, UiScale, VisualOptions};
+pub use options::{Backend, Fit, Fullscreen, Mode, Pacing, TextureCompression, UiScale, VisualOptions};
 pub use paths::{Persistence, PersistenceCli, default_path, default_state_dir};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};

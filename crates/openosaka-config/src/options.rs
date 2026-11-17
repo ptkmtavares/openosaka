@@ -121,6 +121,15 @@ impl std::str::FromStr for Backend {
     }
 }
 
+/// Whether the renderer may keep scene textures compressed on the GPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureCompression {
+    /// BC7 for the textures that can be, on an adapter that supports it and is not a software rasterizer; RGBA8 otherwise.
+    Auto,
+    /// RGBA8 everywhere, the pixels the content decodes to.
+    Off,
+}
+
 /// How the canvas fills a surface of another aspect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fit {
