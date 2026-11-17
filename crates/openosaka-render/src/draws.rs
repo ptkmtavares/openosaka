@@ -90,8 +90,9 @@ impl DrawShape {
 
 /// The draw commands of the primary scene for one presenter, kept as a render bundle while consecutive presents draw
 /// the same shapes (every present between two published frames, and most published frames: a frame changes numbers,
-/// not what is drawn). It saves re-encoding every draw at each present; on a backend that replays a bundle command
-/// by command (GL) it saves nothing, so only the Vulkan device uses it ([`crate::GpuContext`]).
+/// not what is drawn). It saves re-encoding every draw at each present, on every backend: on GL, where wgpu replays the
+/// bundle's commands one by one, a frame of the room still makes 19 fewer wgpu allocations (76 to 57) and takes
+/// about 2 % less time on a software rasterizer, because the draws are validated once, when the bundle is recorded.
 ///
 /// It lives in the presenter's [`UniformSlots`], whose bind groups the commands name: a rebuilt `SceneResources`
 /// (a new `id`) drops both together. The first present of a new shape list is encoded directly; the bundle is

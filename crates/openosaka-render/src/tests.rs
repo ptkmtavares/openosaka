@@ -560,7 +560,7 @@ fn draw_cost_is_reported() {
     }
 }
 
-/// The render bundle that retains the primary scene's draws (Vulkan) draws the pixels of the direct loop: for the whole
+/// The render bundle that retains the primary scene's draws draws the pixels of the direct loop: for the whole
 /// draw list and for a shorter one, and it is recorded on the second present of a shape list, kept after, and dropped
 /// when the shapes change.
 #[test]
@@ -574,7 +574,7 @@ fn retained_draw_commands_draw_the_pixels_of_the_direct_loop() {
             crate::TextureSampling::LEVEL_ZERO,
         )
         .unwrap();
-        assert!(context.retain_draws, "a Vulkan context retains the draws of the primary scene");
+        assert!(context.retain_draws, "a context retains the draws of the primary scene");
         let all = scene.draws.len();
         for kept in [all, all - 1] {
             scene.draws.make_mut().truncate(kept);

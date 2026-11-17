@@ -120,8 +120,8 @@ pub struct GpuContext {
     /// Whether scene textures upload their mip chains (`mipmaps` setting).
     pub(crate) sampling: TextureSampling,
     /// Whether the primary scene's draw commands are kept as a render bundle between presents (see
-    /// [`crate::draws::RetainedDraws`]): Vulkan only, where replaying a bundle is cheaper than re-encoding; the GL
-    /// backend replays a bundle command by command and keeps encoding each present.
+    /// [`crate::draws::RetainedDraws`]). Always on: the tests turn it off to compare a bundle's pixels with the direct
+    /// encoding's.
     pub(crate) retain_draws: bool,
     /// The chunks of staging memory the frame's constants and cloth vertices are written through (see
     /// [`crate::uploads::Uploads`]).
@@ -358,7 +358,7 @@ impl GpuContext {
             overlay: None,
             groups: Groups::default(),
             sampling,
-            retain_draws: adapter_info.backend == wgpu::Backend::Vulkan,
+            retain_draws: true,
             belt,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
         })
