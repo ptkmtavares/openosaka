@@ -58,20 +58,20 @@ impl App<'_, '_> {
         }
     }
 
-    /// Requests a present of the newest frame, at most once per `min_interval` when capped.
+    /// Requests a present of the newest frame, on the nominal grid of the frame cap when capped.
     pub(super) fn request_present(&mut self) {
         if !self.visible() {
             return;
         }
-        let Some(interval) = self.min_interval else { return self.request_redraw() };
+        if self.pacer.interval().is_none() {
+            return self.request_redraw();
+        }
         if self.redraw_due.is_some() {
             return;
         }
-        let due = self.last_present.map_or_else(Instant::now, |last| last + interval);
-        if due <= Instant::now() {
-            self.request_redraw();
-        } else {
-            self.redraw_due = Some(due);
+        match self.pacer.wait_until(Instant::now()) {
+            None => self.request_redraw(),
+            Some(due) => self.redraw_due = Some(due),
         }
     }
 
@@ -220,7 +220,7 @@ impl App<'_, '_> {
         if !drawn.presented {
             return Ok(());
         }
-        self.last_present = Some(Instant::now());
+        self.pacer.presented(Instant::now());
         let presented = self.shared.presented.fetch_add(1, Ordering::Relaxed) + 1;
         // A capture of the startup panel waits until its numbers are known so the image holds the real panel.
         let panel_pending = self.hud.as_ref().is_some_and(|hud| hud.menu.visible && !hud.menu.shows());

@@ -17,7 +17,7 @@ use openosaka_config::{
 };
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
-    CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, power::frame_cap, with_world,
+    CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, pacer::interval, power::frame_cap, with_world,
 };
 
 /// The `--version` text, built once at startup (clap keeps `&'static str`).
@@ -81,7 +81,7 @@ pub(crate) struct Run {
 impl Run {
     /// Minimum time between presents; `None` presents at the display rate.
     pub(crate) fn min_interval(&self) -> Option<Duration> {
-        min_interval(self.settings.wallpaper_fps)
+        interval(self.settings.wallpaper_fps)
     }
 
     /// Loads the content like `openosaka play` and calls `run` with the world input. The
@@ -167,10 +167,6 @@ pub(crate) fn check_mode(settings: &Settings) -> Result<(), io::Error> {
     Ok(())
 }
 
-pub(crate) fn min_interval(fps: u32) -> Option<Duration> {
-    (fps != 0).then(|| Duration::from_secs_f64(1.0 / f64::from(fps)))
-}
-
 /// The wallpaper's frame cap: `wallpaper.fps` (0 = the display rate), lowered to `display.battery_fps` while power is
 /// being saved (on battery or in the power-saving mode). A wallpaper whose pause for that condition is on does not
 /// draw then, so the lowered rate is only ever seen with the pause turned off.
@@ -194,7 +190,7 @@ impl FrameCap {
 
     /// The time between two presents while `saving` power or not; `None` presents at the display rate.
     pub(crate) fn interval(self, saving: bool) -> Option<Duration> {
-        min_interval(frame_cap(self.user, self.battery, saving).unwrap_or(0))
+        interval(frame_cap(self.user, self.battery, saving).unwrap_or(0))
     }
 }
 
@@ -202,55 +198,6 @@ impl FrameCap {
 #[cfg(target_os = "linux")]
 pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
     filter.is_none_or(|wanted| wanted == name)
-}
-
-/// Early-arrival tolerance: a callback this close before the deadline presents now, so jitter
-/// does not push a 30 FPS cap on a 60 Hz output to 20 FPS.
-const SLACK: Duration = Duration::from_millis(2);
-
-/// Presentation cap on a nominal time grid (`due` advances by the interval, not by the actual
-/// present time, so frame-callback or timer jitter does not accumulate). Both frontends use it: the Linux one per
-/// output, the Windows one for all its windows together.
-pub(crate) struct Pacer {
-    interval: Option<Duration>,
-    due: Option<Instant>,
-}
-
-impl Pacer {
-    pub(crate) fn new(interval: Option<Duration>) -> Self {
-        Self { interval, due: None }
-    }
-
-    /// `None`: present now. `Some(t)`: not before `t` (use as the wait deadline).
-    pub(crate) fn wait_until(&self, now: Instant) -> Option<Instant> {
-        let due = self.due?;
-        (now + SLACK < due).then(|| due - SLACK)
-    }
-
-    /// Changes the cap. Lifting it forgets the grid: it is the rate of the cap that was left.
-    pub(crate) fn set_interval(&mut self, interval: Option<Duration>) {
-        self.interval = interval;
-        if interval.is_none() {
-            self.due = None;
-        }
-    }
-
-    /// The cap in force, as the time between two presents.
-    #[cfg(any(windows, test))]
-    pub(crate) fn interval(&self) -> Option<Duration> {
-        self.interval
-    }
-
-    /// The nominal time of the next present (`None` before the first, or without a cap).
-    pub(crate) fn due(&self) -> Option<Instant> {
-        self.due
-    }
-
-    pub(crate) fn presented(&mut self, now: Instant) {
-        let Some(interval) = self.interval else { return };
-        let next = self.due.map_or(now + interval, |due| due + interval);
-        self.due = Some(if next + interval <= now { now + interval } else { next });
-    }
 }
 
 /// Interval between `Stats` lines.
@@ -330,28 +277,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn interval_cap() {
-        assert_eq!(min_interval(0), None);
-        assert_eq!(min_interval(30), Some(Duration::from_secs_f64(1.0 / 30.0)));
-        let mut pacer = Pacer::new(min_interval(30));
-        let t = Instant::now();
-        assert_eq!(pacer.wait_until(t), None);
-        pacer.presented(t);
-        // Callbacks at 60 Hz: the 2nd (16.7 ms) is skipped, the 3rd (33.2 ms, jittered early) presents.
-        assert!(pacer.wait_until(t + Duration::from_micros(16_700)).is_some());
-        assert_eq!(pacer.wait_until(t + Duration::from_micros(33_200)), None);
-        pacer.presented(t + Duration::from_micros(33_200));
-        // The grid stays nominal: next due is t + 66.7 ms, not 33.2 + 33.3.
-        assert_eq!(pacer.wait_until(t + Duration::from_micros(66_700)), None);
-        assert!(pacer.wait_until(t + Duration::from_micros(50_000)).is_some());
-        // Far behind: resumes from now, no catch-up burst.
-        let late = t + Duration::from_secs(5);
-        pacer.presented(late);
-        assert!(pacer.wait_until(late + Duration::from_millis(5)).is_some());
-        assert_eq!(Pacer::new(None).wait_until(t), None);
-    }
-
-    #[test]
     fn the_wallpaper_cap_is_wallpaper_fps_lowered_to_the_battery_cap_only_while_saving() {
         let cap = |fps: u32, battery: u32| {
             FrameCap::from_settings(&Settings { wallpaper_fps: fps, battery_fps: battery, ..Settings::default() })
@@ -366,20 +291,6 @@ mod tests {
         let off = cap(60, 0);
         assert!(!off.adapts());
         assert_eq!(fps(off.interval(true)), Some(60), "battery_fps 0 never lowers it");
-    }
-
-    #[test]
-    fn a_pacer_follows_a_cap_that_changes_and_forgets_the_grid_when_it_is_lifted() {
-        let t = Instant::now();
-        let mut pacer = Pacer::new(min_interval(60));
-        pacer.presented(t);
-        pacer.set_interval(min_interval(30));
-        assert_eq!(pacer.interval(), min_interval(30));
-        pacer.presented(t + Duration::from_micros(16_700));
-        assert!(pacer.wait_until(t + Duration::from_micros(30_000)).is_some(), "30 fps from here on");
-        pacer.set_interval(None);
-        assert_eq!((pacer.interval(), pacer.due()), (None, None), "lifted: nothing is due");
-        assert_eq!(pacer.wait_until(t + Duration::from_micros(30_000)), None, "present now");
     }
 
     #[test]

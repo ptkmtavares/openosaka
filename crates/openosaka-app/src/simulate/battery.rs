@@ -2,15 +2,10 @@
 //! is `display.max_fps` lowered to the battery cap while the computer runs on battery or in the power-saving mode.
 //! Original pacing and capture runs never follow it: the first ties the game speed to the frame rate, the second must
 //! produce the frame the simulation asks for.
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use openosaka_config::Pacing;
 use openosaka_runtime::power::{POLL, Power, frame_cap};
-
-/// The time between two frames at a cap of `fps` frames per second (`None` = no cap).
-pub(super) fn interval(fps: Option<u32>) -> Option<Duration> {
-    fps.map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps)))
-}
 
 /// Whether a run follows the battery cap: the setting is on, the game paces itself (modern) and no frame is being
 /// captured.

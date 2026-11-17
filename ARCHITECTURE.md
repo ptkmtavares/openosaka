@@ -306,8 +306,8 @@ Rules of the target:
 - No source file is over 1000 lines.
 - The window shell stays per frontend. The app's window and the Windows wallpaper repeat about 30 lines of winit
   scaffolding (event loop, window attributes, handle extraction); a crate for them would cost more than it saves.
-  What the wallpaper frontends do share lives where it belongs: the GPU pool in `openosaka-render` (`GpuPool`) and
-  the pacer in `openosaka-wallpaper` (`common::Pacer`).
+  What the frontends share lives where it belongs: the GPU pool in `openosaka-render` (`GpuPool`) and the frame cap's
+  schedule in `openosaka-runtime` (`pacer::Pacer`, the window's and the wallpaper's).
 
 ## Decision rationale
 
@@ -344,9 +344,12 @@ Rules of the target:
   graph is unchanged: Linux reads sysfs (a fixture tree through the hidden `--sysfs-root`), Windows `GetSystemPowerStatus`.
   The window (`simulate/battery.rs`) reads it at the start and every `power::POLL` (10 s, folded into the event loop's control
   flow) and follows it only with modern pacing and no capture: original pacing makes the frame rate the game speed, so a cap
-  would change the gameplay. The wallpaper (`FrameCap` in `common.rs`) applies it to its per-output `Pacer`s and the pass
-  thread's frame cap together (Linux: on the same power poll as the pause; Windows: on the power notices); a wallpaper whose
-  pause for the condition is on is paused then, so the cap shows only with the pause turned off. The simulation keeps its rate.
+  would change the gameplay. Every cap (`display.max_fps` and this one in the window, `wallpaper.fps` and this one in the
+  wallpaper) is scheduled by the one `openosaka_runtime::pacer::Pacer`, a nominal time grid that advances by the interval and
+  not from the end of the previous present, so a renderer that takes a while to draw still presents at the cap's rate while it
+  keeps up. The wallpaper (`FrameCap` in `common.rs`) applies the cap to its per-output `Pacer`s and the pass thread's frame
+  cap together (Linux: on the same power poll as the pause; Windows: on the power notices); a wallpaper whose pause for the
+  condition is on is paused then, so the cap shows only with the pause turned off. The simulation keeps its rate.
 - **The renderer owns texture pixels.** `SceneAssets` keeps each texture as a KTX2 `TextureImage` (size, alpha flag,
   encoded bytes); `openosaka-render` decodes the levels it samples when it uploads, and again when a context is rebuilt.
   A simulation that never draws (headless, MCP without a capture) decodes no pixels. The consequence: a KTX2 texture
@@ -364,7 +367,7 @@ Rules of the target:
 - **What the actor shows at a pose boundary:** `crates/openosaka-runtime/src/world/transition.rs` (`Transition::present`, `Step`; `KoshiBasis`, `KoshiShift`, `PoseBoundary`), with the node math in `world/visual.rs` (and its children `visual/{quat,hermite,frames}.rs`). `Autonomous::pass` only calls it. A real teleport (a door or teleporter action, `openosaka_sim::registry::Entry::teleports`) that relocates the body (the instance steps more than `RELOCATION_MIN`, or koshi pops out of the room) is a cut for every bone, prop and the instance (presented = authoritative at that update); every other boundary, the bed and the chair included, blends. `present` returns the presented instance and a `BodyEvent` (`openosaka_scene::secondary`): `Glide` while the layer carries the body from where it was to the authoritative pose (smoothing on, the update is no reset of the layer, and the presented instance or a presented bone differs from the authoritative one), `Authoritative` when the presented pose is the authoritative one bit for bit. The scene hands it to its cloth updates through `AuthoritativePose::body`; the dress decides its reset and its carry from the presented pose and this event alone (`DynamicCloth::update_with`), the scene keeps no second, authoritative pose. `transition_audit/` (tier 2, `--ignored`) measures it (pose, garment reach, body deviation) over natural play, the action builders' own queues (`natural-sequence`) and the forced pair matrix; the first two are gated strictly, the forced matrix only for `introduced` and `defect` rows (module docs).
 - **MCP tool:** `crates/openosaka-app/src/mcp/server.rs` (the `#[tool]` method), `params.rs` (its parameters), `worker.rs` (the `Request` variant and `handle`), `view.rs` (the JSON shape).
 - **Scene draw or shader family:** `ShaderFamily` in `crates/openosaka-scene/src/scene/prepared.rs`; shaders in `crates/openosaka-render/src/shaders/scene.wgsl`; pipelines in `crates/openosaka-render/src/pipelines.rs`; per-draw constants in `crates/openosaka-render/src/constants.rs`.
-- **Wallpaper scheduling:** pass side in `crates/openosaka-runtime/src/world/passes.rs` and `world/shared.rs`; the pause policy in `crates/openosaka-wallpaper/src/pause.rs` and the power state in `crates/openosaka-runtime/src/power.rs`; Linux presenter in `crates/openosaka-wallpaper/src/linux.rs` and `linux/{wall,idle}.rs`; the pacer (`Pacer`, the nominal frame grid of the `wallpaper.fps` cap, used by both frontends) in `crates/openosaka-wallpaper/src/common.rs`; Windows in `crates/openosaka-wallpaper/src/windows/app.rs`.
+- **Wallpaper scheduling:** pass side in `crates/openosaka-runtime/src/world/passes.rs` and `world/shared.rs`; the pause policy in `crates/openosaka-wallpaper/src/pause.rs` and the power state in `crates/openosaka-runtime/src/power.rs`; Linux presenter in `crates/openosaka-wallpaper/src/linux.rs` and `linux/{wall,idle}.rs`; the pacer (`Pacer`, the nominal frame grid of a frame cap, shared by the window and both wallpaper frontends) in `crates/openosaka-runtime/src/pacer.rs`; Windows in `crates/openosaka-wallpaper/src/windows/app.rs`.
 
 ## Testing
 

@@ -26,12 +26,14 @@ use winit::{
     window::{Fullscreen as WinitFullscreen, Window, WindowId},
 };
 
+use openosaka_runtime::pacer::{Pacer, interval};
+
 use crate::cursor::{Cursors, Region, Shape};
 use crate::menu::{Controls, Menu};
 
 use super::*;
 use super::{
-    battery::{BatteryCap, follows, interval},
+    battery::{BatteryCap, follows},
     hud::Hud,
     splash::{StartupSplash, load_splash},
 };
@@ -52,10 +54,10 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
         let power = options.sysfs_root.clone().map_or_else(Power::system, Power::at);
         BatteryCap::new(power, options.max_fps, settings.battery_fps, Instant::now())
     });
-    let min_interval = interval(battery.as_ref().map_or(options.max_fps, BatteryCap::cap));
+    let pacer = Pacer::new(interval(battery.as_ref().map_or(options.max_fps, BatteryCap::cap).unwrap_or(0)));
     if options.pacing == Pacing::Modern {
         // A frame cap slower than the update rate lets the pass thread wake once per frame while nothing is heard.
-        shared.set_present_interval(min_interval);
+        shared.set_present_interval(pacer.interval());
     }
     if options.settings.interpolation && options.pacing == Pacing::Modern && options.capture.is_none() {
         // The pass thread publishes a real state at least this often, so every blend spans few updates.
@@ -144,9 +146,8 @@ pub(super) fn windowed<'s>(input: WorldInput<'s>, options: &Options, began: Inst
             fit: options.fit,
             sampling: TextureSampling { mipmaps: options.settings.mipmaps },
             vsync: options.vsync,
-            min_interval,
+            pacer,
             battery,
-            last_present: None,
             redraw_due: None,
             redraw_requested_at: None,
             occluded: false,
@@ -245,12 +246,11 @@ pub(super) struct App<'w, 's> {
     pub(super) initial_size: PhysicalSize<u32>,
     pub(super) fullscreen: Fullscreen,
     pub(super) vsync: bool,
-    /// Minimum time between presents (`max_fps`); modern pacing only.
-    pub(super) min_interval: Option<Duration>,
-    /// `display.battery_fps`: reads the power state and lowers `min_interval` while power is saved; `None` when the run
+    /// The frame cap's schedule (`display.max_fps`, lowered while power is saved); modern pacing only.
+    pub(super) pacer: Pacer,
+    /// `display.battery_fps`: reads the power state and lowers the cap while power is saved; `None` when the run
     /// does not follow it (the setting is 0, original pacing, a capture).
     pub(super) battery: Option<BatteryCap>,
-    pub(super) last_present: Option<Instant>,
     /// A capped redraw request waiting for its deadline.
     pub(super) redraw_due: Option<Instant>,
     /// When the redraw now outstanding was requested; cleared when it arrives. A compositor that throttles a
@@ -308,8 +308,8 @@ impl App<'_, '_> {
     /// to the pass thread (whose cadence follows the cap).
     fn follow_power(&mut self) {
         let Some(cap) = self.battery.as_mut().and_then(|battery| battery.poll(Instant::now())) else { return };
-        self.min_interval = interval(cap);
-        self.shared.set_present_interval(self.min_interval);
+        self.pacer.set_interval(interval(cap.unwrap_or(0)));
+        self.shared.set_present_interval(self.pacer.interval());
         match cap {
             Some(fps) => println!("frame cap: {fps} fps"),
             None => println!("frame cap: none"),

@@ -1,8 +1,8 @@
 //! Optional wallpaper frontend: `openosaka-app` stays free of it.
 //!
-//! Modules: `common` (CLI, `Pacer`), `pause` (the pause policy both frontends share), `linux` (Wayland layer shell:
-//! `wall`, `handlers`, `idle`, `surface`, `sys`), `windows` (`app`, `ffi`, `logic`); the power state is read through
-//! `openosaka_runtime::power`.
+//! Modules: `common` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy both frontends share), `linux` (Wayland layer
+//! shell: `wall`, `handlers`, `idle`, `surface`, `sys`), `windows` (`app`, `ffi`, `logic`); the power state is read through
+//! `openosaka_runtime::power` and the frame cap is scheduled by `openosaka_runtime::pacer::Pacer`.
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
 //! and to the GPU only through `openosaka-render`.
 #![expect(clippy::print_stdout, reason = "the wallpaper binary prints its --help and status to stdout")]

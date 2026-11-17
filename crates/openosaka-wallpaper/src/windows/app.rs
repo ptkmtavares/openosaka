@@ -1,6 +1,6 @@
 //! Event loop of the Windows wallpaper frontend: pass thread + one-slot mailbox exactly as
-//! `openosaka play`, presentation capped by `wallpaper.fps` on the nominal frame grid of `common::Pacer` (the Linux
-//! frontend's pacing) with `ControlFlow::WaitUntil` (no busy loop), paused (never the simulation) by
+//! `openosaka play`, presentation capped by `wallpaper.fps` on the nominal frame grid of the runtime's `Pacer` (the
+//! Linux frontend's and the window's pacing) with `ControlFlow::WaitUntil` (no busy loop), paused (never the simulation) by
 //! shell/session/power state. NOT native-verified.
 use std::{
     error::Error,
@@ -15,6 +15,7 @@ use openosaka_render::{
 use openosaka_runtime::background::{Background, Level};
 use openosaka_runtime::{
     CameraPointer, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, WorldInput, end_passes, modern_passes,
+    pacer::Pacer,
 };
 use openosaka_scene::scene::SceneAssets;
 use winit::{
@@ -33,7 +34,7 @@ use super::{
         Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, retry_delay, select_monitors,
     },
 };
-use crate::common::{FrameCap, Pacer, Run, Stats};
+use crate::common::{FrameCap, Run, Stats};
 use crate::pause::{PauseReason, Policy};
 
 /// Placement corrections per output before the window is left where the shell put it.

@@ -59,9 +59,9 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::common::{FrameCap, Pacer, Run, Stats, output_selected};
+use crate::common::{FrameCap, Run, Stats, output_selected};
 use crate::pause::{Conditions, Policy};
-use openosaka_runtime::power::Power;
+use openosaka_runtime::{pacer::Pacer, power::Power};
 use surface::{Display, Surface};
 use wayland_backend::client::WaylandError;
 
