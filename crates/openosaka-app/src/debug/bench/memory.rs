@@ -28,6 +28,7 @@ const RGBA8_BYTES: u64 = 4;
 pub(super) type GpuBytes = (u64, u64);
 
 /// One reading.
+#[derive(Debug, Clone, Copy)]
 struct Phase {
     name: &'static str,
     /// Seconds since the previous reading, or since [`Phases::restart`].
@@ -44,12 +45,14 @@ pub(super) struct Phases {
     rows: Vec<Phase>,
     /// The scene's textures on the GPU, `(textures, of them BC7, bytes)`, once a renderer drew them.
     textures: Option<(usize, usize, u64)>,
+    /// The renderer dropped and built again, `(the reading after the drop, the reading after the rebuild)` of each time.
+    cycles: Vec<(Phase, Phase)>,
 }
 
 impl Phases {
     /// Starts the clock and takes the first reading, `process start`.
     pub(super) fn new() -> Self {
-        let mut phases = Self { last: Instant::now(), rows: Vec::new(), textures: None };
+        let mut phases = Self { last: Instant::now(), rows: Vec::new(), textures: None, cycles: Vec::new() };
         phases.mark("process start", None);
         phases
     }
@@ -61,10 +64,16 @@ impl Phases {
 
     /// Takes a reading named `name`; `gpu` is what the GPU allocator holds when a renderer exists.
     pub(super) fn mark(&mut self, name: &'static str, gpu: Option<GpuBytes>) {
-        let now = Instant::now();
-        let seconds = now.duration_since(self.last).as_secs_f64();
-        self.rows.push(Phase { name, seconds, heap_bytes: allocation::live_bytes(), resident: resident_memory(), gpu });
+        let phase = self.take(name, gpu);
+        self.rows.push(phase);
+    }
+
+    /// A reading named `name`, which restarts the clock but is not one of the table's rows.
+    fn take(&mut self, name: &'static str, gpu: Option<GpuBytes>) -> Phase {
+        let seconds = self.last.elapsed().as_secs_f64();
+        let phase = Phase { name, seconds, heap_bytes: allocation::live_bytes(), resident: resident_memory(), gpu };
         self.last = Instant::now();
+        phase
     }
 
     /// The readings as JSON.
@@ -120,7 +129,78 @@ impl Phases {
                 bytes as f64 / MIB
             ));
         }
+        if self.cycles.len() > 1 {
+            lines.push(format!(
+                "the renderer dropped and built again {} times (RSS MiB after the drop and after the rebuild):",
+                self.cycles.len()
+            ));
+            lines.push(format!(
+                "{:>6} {:>9} {:>9} {:>9} {:>10} {:>10} {:>17}",
+                "cycle", "dropped", "rebuilt", "anon", "rebuild ms", "heap MiB", "GPU MiB (of held)"
+            ));
+            for (index, (dropped, rebuilt)) in self.cycles.iter().enumerate() {
+                let gpu = rebuilt.gpu.map_or_else(
+                    || "n/a".to_owned(),
+                    |(used, held)| format!("{:.1} ({:.1})", used as f64 / MIB, held as f64 / MIB),
+                );
+                lines.push(format!(
+                    "{:>6} {:>9} {:>9} {:>9} {:>10.1} {:>10.1} {:>17}",
+                    index + 1,
+                    kib(dropped.resident.map(|resident| resident.total_kib)),
+                    kib(rebuilt.resident.map(|resident| resident.total_kib)),
+                    kib(rebuilt.resident.map(|resident| resident.anon_kib)),
+                    rebuilt.seconds * 1000.0,
+                    rebuilt.heap_bytes as f64 / MIB,
+                    gpu,
+                ));
+            }
+            if let Some(slope) = self.rss_growth_kib_per_cycle() {
+                lines.push(format!("RSS after the rebuild grows {slope:.1} KiB per cycle (least squares, cycle 2 on)"));
+            }
+        }
         lines
+    }
+
+    /// The slope of the resident set after each rebuild, in KiB per cycle, from the second cycle on (the first one
+    /// still warms the allocator's pools); `None` with fewer than three cycles or no `/proc`.
+    fn rss_growth_kib_per_cycle(&self) -> Option<f64> {
+        let points: Vec<(f64, f64)> = self
+            .cycles
+            .iter()
+            .enumerate()
+            .skip(1)
+            .map(|(index, (_, rebuilt))| rebuilt.resident.map(|resident| (index as f64, resident.total_kib as f64)))
+            .collect::<Option<_>>()?;
+        if points.len() < 3 {
+            return None;
+        }
+        let count = points.len() as f64;
+        let (mean_x, mean_y) =
+            points.iter().fold((0.0, 0.0), |(x, y), point| (x + point.0 / count, y + point.1 / count));
+        let covariance: f64 = points.iter().map(|point| (point.0 - mean_x) * (point.1 - mean_y)).sum();
+        let variance: f64 = points.iter().map(|point| (point.0 - mean_x).powi(2)).sum();
+        Some(covariance / variance)
+    }
+
+    /// The release cycles as JSON; `Null` when the renderer was dropped once or never.
+    pub(super) fn cycles_value(&self) -> Value {
+        if self.cycles.len() < 2 {
+            return Value::Null;
+        }
+        json!({
+            "rss_growth_kib_per_cycle": self.rss_growth_kib_per_cycle(),
+            "cycles": self.cycles.iter().enumerate().map(|(index, (dropped, rebuilt))| json!({
+                "cycle": index + 1,
+                "dropped_rss_kib": dropped.resident.map(|resident| resident.total_kib),
+                "rebuilt_rss_kib": rebuilt.resident.map(|resident| resident.total_kib),
+                "rebuilt_rss_anon_kib": rebuilt.resident.map(|resident| resident.anon_kib),
+                "drop_seconds": dropped.seconds,
+                "rebuild_seconds": rebuilt.seconds,
+                "heap_bytes": rebuilt.heap_bytes,
+                "gpu_allocated_bytes": rebuilt.gpu.map(|gpu| gpu.0),
+                "gpu_reserved_bytes": rebuilt.gpu.map(|gpu| gpu.1),
+            })).collect::<Vec<_>>(),
+        })
     }
 
     /// The scene's textures on the GPU as JSON; `Null` without a renderer.
@@ -200,26 +280,38 @@ pub(super) fn scene_lines(scene: &Value) -> Vec<String> {
 
 /// Builds the offscreen renderer with a reading after each step, drops it and builds it again: the first load of the GPU
 /// resources and the rebuild after they were freed. Both draw the world's current frame and wait for the GPU; the
-/// renderer returned is the rebuilt one, warm.
+/// renderer returned is the rebuilt one, warm. With `cycles` above one the drop and the rebuild are repeated that many
+/// times in all, one reading each, to see whether the resident set keeps growing (what a wallpaper that releases its GPU
+/// on every pause would do).
 pub(super) fn load_renderer(
     phases: &mut Phases,
     session: &mut Session<'_>,
     make: &dyn Fn() -> Result<Renderer, SessionError>,
+    cycles: u32,
 ) -> Result<Renderer, SessionError> {
     phases.restart();
     let shown = session.frame()?;
-    {
-        let mut renderer = make()?;
-        phases.mark("gpu context created", renderer.gpu_bytes());
-        renderer.draw(session.assets(), &shown.scene, None)?;
-        renderer.settle()?;
-        phases.mark("scene uploaded", renderer.gpu_bytes());
-        phases.textures = renderer.scene_textures();
-    }
-    phases.mark("gpu context released", None);
     let mut renderer = make()?;
+    phases.mark("gpu context created", renderer.gpu_bytes());
     renderer.draw(session.assets(), &shown.scene, None)?;
     renderer.settle()?;
-    phases.mark("gpu context rebuilt", renderer.gpu_bytes());
+    phases.mark("scene uploaded", renderer.gpu_bytes());
+    phases.textures = renderer.scene_textures();
+    for cycle in 1..=cycles.max(1) {
+        release(renderer);
+        let dropped = phases.take("gpu context released", None);
+        renderer = make()?;
+        renderer.draw(session.assets(), &shown.scene, None)?;
+        renderer.settle()?;
+        let rebuilt = phases.take("gpu context rebuilt", renderer.gpu_bytes());
+        if cycle == 1 {
+            phases.rows.extend([dropped, rebuilt]);
+        }
+        phases.cycles.push((dropped, rebuilt));
+    }
     Ok(renderer)
 }
+
+/// Frees `renderer`, its GPU context with it, before the caller builds the next one (`drop` is a Clippy error in the
+/// build without the window, where a renderer has no destructor).
+fn release(_renderer: Renderer) {}

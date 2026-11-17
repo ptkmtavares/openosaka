@@ -185,6 +185,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
 
     let monitor = args.power.then(Monitor::this_process).transpose()?;
     let shop_offer = offer.clone();
+    let release_cycles = args.release_cycles;
     let measured = thread::Builder::new()
         .name("openosaka-bench".into())
         .stack_size(WORKER_STACK_BYTES)
@@ -251,7 +252,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                     let size = session.canvas_size();
                     let make_renderer = || render::Renderer::new(size, &setup);
                     let mut renderer = match measured.memory.as_mut().filter(|_| render && first_repeat) {
-                        Some(phases) => Some(memory::load_renderer(phases, session, &make_renderer)?),
+                        Some(phases) => Some(memory::load_renderer(phases, session, &make_renderer, release_cycles)?),
                         None => render.then(&make_renderer).transpose()?,
                     };
                     if let Some(renderer) = renderer.as_ref() {
@@ -342,6 +343,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "memory": phases.as_ref().map(memory::Phases::value),
         "scene_memory": phases.as_ref().map(|_| scene.clone()),
         "gpu_textures": phases.as_ref().map(memory::Phases::textures_value),
+        "release_cycles": phases.as_ref().map(memory::Phases::cycles_value),
         "physics": physics,
     });
     if args.json {

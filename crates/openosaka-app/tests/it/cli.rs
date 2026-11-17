@@ -480,6 +480,23 @@ fn debug_bench_memory_reports_each_phase_of_loading_and_what_the_scene_holds() -
             ["gpu context created", "scene uploaded", "gpu context released", "gpu context rebuilt"],
             "{drawn}"
         );
+        assert!(drawn["release_cycles"].is_null(), "one drop and rebuild is the table's own rows: {drawn}");
+        let cycled = bench(&["--memory", "--render", "--release-cycles", "4"])?;
+        let cycles = cycled["release_cycles"]["cycles"].as_array().ok_or("no cycles")?;
+        assert_eq!(cycles.len(), 4, "{cycled}");
+        assert!(
+            cycles
+                .iter()
+                .all(|cycle| cycle["rebuilt_rss_kib"].as_u64() > Some(0)
+                    && cycle["rebuild_seconds"].as_f64() > Some(0.0)),
+            "{cycled}"
+        );
+        assert!(
+            cycled["release_cycles"]["rss_growth_kib_per_cycle"].is_number(),
+            "three cycles from the second on give a slope: {cycled}"
+        );
+        let alone = scratch.run(&["--content", &content, "debug", "bench", "--release-cycles", "3"])?;
+        assert!(!alone.status.success(), "--release-cycles needs --memory and --render");
     }
     Ok(())
 }

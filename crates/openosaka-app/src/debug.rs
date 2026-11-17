@@ -49,6 +49,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
   performance (time and allocations per update): openosaka debug bench --updates 30000 --json
   energy, wakeups and memory of the headless run (--render adds the adapter): openosaka debug bench --power --json
   where the memory goes, phase by phase, and the time of a GPU rebuild: openosaka debug bench --render --memory --updates 100
+  whether releasing the GPU again and again (the wallpaper's idle and battery pauses) makes the process grow: openosaka debug bench --render --memory --release-cycles 30 --updates 20
   energy, wakeups and memory of the window or the wallpaper: openosaka debug power --pid PID --seconds 60 --json, or
     openosaka debug power --spawn --seconds 60 --settle 5 --baseline 30 --json -- openosaka-wallpaper --content DIR --persistence off
     (what each machine gives: cpu package W from RAPL on Intel and AMD CPUs, needs read access to

@@ -320,6 +320,10 @@ pub(crate) struct BenchArgs {
     /// the wallpaper does when it frees its GPU memory). Counts the heap from the start of the run
     #[arg(long)]
     pub memory: bool,
+    /// With --memory and --render: drop the offscreen renderer and build it again this many times in all, and report the
+    /// resident set after each, to see whether releasing the GPU repeatedly makes the process grow
+    #[arg(long, value_name = "N", default_value_t = 1, requires_all = ["memory", "render"], value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    pub release_cycles: u32,
     /// Print JSON
     #[arg(long)]
     pub json: bool,
