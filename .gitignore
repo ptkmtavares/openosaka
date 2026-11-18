@@ -13,6 +13,7 @@
 !/book.toml
 !/AGENTS.md
 !/ARCHITECTURE.md
+!/CONTRIBUTING.md
 !/Cargo.toml
 !/deny.toml
 !/Cargo.lock
@@ -30,5 +31,7 @@
 !/assets/brand/banner-light.png
 !/assets/brand/features-dark.png
 !/assets/brand/features-light.png
-!/assets/brand/screenshots-dark.png
-!/assets/brand/screenshots-light.png
+!/assets/brand/screenshot-home-dark.png
+!/assets/brand/screenshot-home-light.png
+!/assets/brand/screenshot-story-dark.png
+!/assets/brand/screenshot-story-light.png

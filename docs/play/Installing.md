@@ -66,6 +66,9 @@ terminal the game exits with status 2 and prints the import command instead.
 
 `openosaka config path` prints the settings file, and `openosaka doctor` prints the profile folder on your system.
 
+`openosaka --help` lists the commands, and `openosaka completions bash|zsh|fish|powershell|elvish` prints a shell
+completion script.
+
 ## Check the installation
 
 ```sh
