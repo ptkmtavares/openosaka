@@ -37,7 +37,8 @@ allow = [
 confidence-threshold = 0.9
 
 [licenses.private]
-# The workspace crates are `publish = false` and carry no license field.
+# The workspace crates are `publish = false` and carry the project's own license (GPL-3.0-or-later, LICENSE); the
+# allow list above is for dependencies only.
 ignore = true
 
 [bans]

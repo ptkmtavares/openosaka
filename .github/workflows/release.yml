@@ -85,7 +85,7 @@ jobs:
         run: |
           name="openosaka-${GITHUB_REF_NAME}-${TARGET}"
           mkdir -p "dist/$name"
-          cp "target/release/openosaka$EXE" "target/release/openosaka-wallpaper$EXE" README.md "dist/$name/"
+          cp "target/release/openosaka$EXE" "target/release/openosaka-wallpaper$EXE" README.md LICENSE "dist/$name/"
           cd dist
           if [ "$OS" = Windows ]; then
             7z a -tzip "$name.zip" "$name" >/dev/null
@@ -137,6 +137,7 @@ jobs:
           - Linux x86_64: needs `libasound2` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
           - Windows x86_64: needs a Vulkan, Direct3D 12 or OpenGL driver; without one the game runs on Windows' software renderer (WARP), slowly.
           - Verify a download with `sha256sum -c <archive>.sha256`, and its origin with `gh attestation verify <archive> --repo ptkmtavares/openosaka`.
+          - OpenOsaka is free software under the GNU GPL, version 3 or later (`LICENSE` in each archive); the source of this release is the source code archive of its tag.
           EOF
           flags=()
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi

@@ -9,6 +9,7 @@
 !/assets/
 !/.gitignore
 !/.gitattributes
+!/LICENSE
 !/book.toml
 !/AGENTS.md
 !/ARCHITECTURE.md

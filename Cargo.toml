@@ -6,6 +6,7 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
+license = "GPL-3.0-or-later"
 # Nothing is published to crates.io: the workspace ships binaries.
 publish = false
 
