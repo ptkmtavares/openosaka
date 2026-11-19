@@ -316,6 +316,11 @@ fn gather_in_place<T, K>(items: &mut [T], order: &mut [(K, usize)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::CameraInput;
+    use crate::scene::assets::AUTONOMOUS_MODELS;
+    use crate::scene::autonomous::templates::PrepareCache;
+    use crate::scene::setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup};
+    use crate::secondary::BodyEvent;
 
     /// The words of a draw: every value the pass hands to the renderer, so that a template kept too long shows.
     fn describe(draw: &PreparedDraw<'_, '_>) -> String {

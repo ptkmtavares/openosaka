@@ -2,6 +2,10 @@
 //! the qualified `queue-v34`/`queue-v35` captures.
 
 use super::*;
+use crate::scene::queue::source_material_owner;
+use crate::scene::reference::inputs::parse_float_array;
+use crate::scene::reference::state::parse_camera_rows;
+use crate::scene::setup::{source_camera_config, source_camera_initial};
 
 const PROFILES: [&str; 2] = ["queue-v34", "queue-v35"];
 /// Uninitialised `+0x40` of the skinned material clones (Wine debug-heap fill); not a derivable value.

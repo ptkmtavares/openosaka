@@ -93,6 +93,7 @@ unimplemented = "deny"
 undocumented_unsafe_blocks = "deny"
 print_stdout = "deny"
 mod_module_files = "deny"
+wildcard_imports = "deny"
 
 [workspace.lints.cargo]
 unused_dependencies = "deny"

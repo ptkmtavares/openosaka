@@ -1,4 +1,8 @@
 use super::*;
+use crate::camera::CameraInput;
+use crate::scene::assets::AUTONOMOUS_MODELS;
+use crate::scene::prepared::UiLayout;
+use crate::scene::setup::{CameraProjection, PoseWrite, SceneSetup};
 
 fn words<const N: usize>(text: &str) -> [u32; N] {
     let mut parts = text.split(',');
