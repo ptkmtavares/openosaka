@@ -23,27 +23,15 @@ const FIDELITY_VARIABLES: &[&str] = &["OPENOSAKA_RUNTIME", "OPENOSAKA_REVERSE"];
 
 /// Files whose tests were not yet in one of the two places when the rule was added.
 const TEST_LAYOUT_DEBT: &[&str] = &[
-    "crates/openosaka-app/src/simulate.rs",
-    "crates/openosaka-app/src/simulate/tests.rs",
     "crates/openosaka-audio/src/lib.rs",
     "crates/openosaka-audio/tests/content.rs",
-    "crates/openosaka-config/src/keys.rs",
-    "crates/openosaka-config/src/keys/tests.rs",
-    "crates/openosaka-config/src/lib.rs",
-    "crates/openosaka-config/src/tests.rs",
-    "crates/openosaka-content/src/physics.rs",
-    "crates/openosaka-content/src/physics/tests.rs",
     "crates/openosaka-render/src/context.rs",
     "crates/openosaka-render/src/lib.rs",
     "crates/openosaka-render/src/tests.rs",
     "crates/openosaka-render/src/tests/outputs.rs",
     "crates/openosaka-render/src/tests/scale.rs",
-    "crates/openosaka-runtime/src/persistence.rs",
-    "crates/openosaka-runtime/src/persistence/tests.rs",
     "crates/openosaka-runtime/src/world.rs",
     "crates/openosaka-runtime/src/world/build.rs",
-    "crates/openosaka-runtime/src/world/dress_audit.rs",
-    "crates/openosaka-runtime/src/world/dress_audit/tests.rs",
     "crates/openosaka-runtime/src/world/tests.rs",
     "crates/openosaka-runtime/src/world/tests/audio.rs",
     "crates/openosaka-runtime/src/world/tests/background.rs",
@@ -57,22 +45,10 @@ const TEST_LAYOUT_DEBT: &[&str] = &[
     "crates/openosaka-runtime/src/world/tests/secondary.rs",
     "crates/openosaka-runtime/src/world/tests/shop.rs",
     "crates/openosaka-runtime/src/world/tests/transitions.rs",
-    "crates/openosaka-runtime/src/world/transition_audit.rs",
-    "crates/openosaka-runtime/src/world/transition_audit/tests.rs",
-    "crates/openosaka-scene/src/camera.rs",
-    "crates/openosaka-scene/src/camera/tests.rs",
     "crates/openosaka-scene/src/lib.rs",
     "crates/openosaka-scene/src/scene.rs",
-    "crates/openosaka-scene/src/scene/colliders.rs",
-    "crates/openosaka-scene/src/scene/colliders/tests.rs",
     "crates/openosaka-scene/src/scene/tests.rs",
-    "crates/openosaka-scene/src/scene/tv_overlay.rs",
-    "crates/openosaka-scene/src/scene/tv_overlay/tests.rs",
     "crates/openosaka-scene/src/secondary.rs",
-    "crates/openosaka-scene/src/secondary/cloth.rs",
-    "crates/openosaka-scene/src/secondary/cloth/modern.rs",
-    "crates/openosaka-scene/src/secondary/cloth/modern/tests.rs",
-    "crates/openosaka-scene/src/secondary/cloth/tests.rs",
     "crates/openosaka-sim/src/shop.rs",
 ];
 
@@ -81,15 +57,10 @@ const DEPTH_DEBT: &[&str] = &[
     "crates/openosaka-scene/src/scene/reference/replay/callbacks.rs",
     "crates/openosaka-scene/src/scene/reference/replay/calls.rs",
     "crates/openosaka-scene/src/scene/reference/replay/prepared.rs",
-    "crates/openosaka-scene/src/secondary/cloth/modern/tests.rs",
 ];
 
 /// Directories holding a single file that fits in its parent when the rule was added.
-const LONE_CHILD_DEBT: &[&str] = &[
-    "crates/openosaka-app/src/cli",
-    "crates/openosaka-scene/src/secondary/cloth/modern",
-    "crates/openosaka-sim/src/actor",
-];
+const LONE_CHILD_DEBT: &[&str] = &["crates/openosaka-app/src/cli", "crates/openosaka-sim/src/actor"];
 
 /// Files whose `#[ignore]` reasons or suites did not follow the tier-2 rules when the rule was added.
 const IGNORE_DEBT: &[&str] = &[
@@ -157,7 +128,7 @@ const IGNORE_DEBT: &[&str] = &[
     "crates/openosaka-runtime/tests/it/session_debug.rs",
     "crates/openosaka-runtime/tests/it/visual_physics.rs",
     "crates/openosaka-scene/src/scene/setup_derivation.rs",
-    "crates/openosaka-scene/src/scene/tv_overlay/tests.rs",
+    "crates/openosaka-scene/src/scene/tv_overlay.rs",
     "crates/openosaka-scene/tests/it/autonomous_scene.rs",
     "crates/openosaka-scene/tests/it/camera_manual.rs",
     "crates/openosaka-scene/tests/it/camera_oracle.rs",
