@@ -40,7 +40,7 @@ pub fn change_cloth(items: &Items<'_>, hirahira: bool, params: &Params, rng: &mu
 
 /// Normalization literal `[4e44a4]` (`38000100`) applied to each `rand()` (`004ac43b`) draw.
 fn normalized(draw: u16) -> f32 {
-    f32::from(draw) * f32::from_bits(0x3800_0100)
+    f32::from(draw) * crate::original::RNG_SCALE
 }
 
 /// `0044ca50`: every receiver with `vt+04` and `vt+18` true, in map order, gets `vt+28` (unwear).
@@ -68,7 +68,7 @@ fn unwear_active(items: &mut Items<'_>) {
 pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     unwear_active(items);
     if params.first().and_then(Token::as_text) != Some("select") {
-        if normalized(rng.next_u15()) < f32::from_bits(0x3dcc_cccd) && items.active("chiyoMimi") {
+        if normalized(rng.next_u15()) < 0.1 && items.active("chiyoMimi") {
             items.set_worn("chiyoMimi", true);
         }
         return;
@@ -103,7 +103,7 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
         disabled.iter().for_each(|&bucket| enabled[bucket] = false);
     }
     for (bucket, &count) in counts[..4].iter().enumerate() {
-        let chance = count as f32 / total * f32::from_bits(0x3fc0_0000);
+        let chance = count as f32 / total * 1.5;
         if enabled[bucket] && count != 0 && normalized(rng.next_u15()) < chance {
             let pick = usize::from(rng.next_u15()) % count;
             let member = items

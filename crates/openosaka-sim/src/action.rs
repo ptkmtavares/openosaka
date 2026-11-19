@@ -16,8 +16,6 @@ pub use params::{MAX_PARAMS, Params, ParamsError, Token};
 /// `0x447e54`) push before the action name. The clip setter (`004031f0`) compares it with `last` and starts on the
 /// final frame. It is not `continue` (`0x50532c`), which only the walk paths push.
 const LAST: &str = "last";
-/// Stored binary32 reciprocal `0x38000100` used to normalize 15-bit RNG draws.
-const RNG_SCALE: u32 = 0x3800_0100;
 /// X scale for a 15-bit draw when the kotatsu is inactive: binary32 0x3c7a01f4, about 0.0153.
 const COORDINATE_X_SCALE: u32 = 0x3c7a_01f4;
 /// X scale for a 15-bit draw while the kotatsu is active: binary32 0x3bc80190, about 0.0061 (narrower span).
@@ -86,7 +84,7 @@ pub struct Actor<'a> {
 }
 
 fn normalized(draw: u16) -> f32 {
-    f32::from(draw) * f32::from_bits(RNG_SCALE)
+    f32::from(draw) * crate::original::RNG_SCALE
 }
 
 /// Original weighted index for one RNG draw: `trunc(draw*total*scale)`, inclusive scan,
@@ -100,7 +98,7 @@ fn weighted_index_by(len: usize, draw: u16, weight_at: impl Fn(usize) -> i32) ->
     let total = (0..len).fold(0i32, |sum, index| sum.wrapping_add(weight_at(index)));
     // FILD/FIMUL rounds the exact product once to 24 bits; FMULS rounds again.
     let product = (f64::from(draw) * f64::from(total)) as f32;
-    let mut residual = (product * f32::from_bits(RNG_SCALE)).trunc() as i32;
+    let mut residual = (product * crate::original::RNG_SCALE).trunc() as i32;
     for index in 0..len {
         let weight = weight_at(index);
         if residual <= weight {

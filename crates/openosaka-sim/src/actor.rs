@@ -17,10 +17,6 @@ use openosaka_core::math::Mat4;
 mod actions;
 pub use actions::{ClipAction, WaitAction, WalkAction, WrapperAction};
 
-/// Angle literals `40490fd8` (π) and `40c90fd8` (2π) used by the angular blend helper.
-const PI: u32 = 0x4049_0fd8;
-const TAU: u32 = 0x40c9_0fd8;
-
 /// One OSAKA group's controls resolved against the model04 HGM transform table.
 pub struct GroupTracks<'a> {
     channels: Vec<TrackChannel<'a>>,
@@ -529,13 +525,13 @@ fn apply_type14(value: &mut Option<f32>, sample: f32, additive: bool, weight: f3
 
 /// Angular helper: fold into `(center-π, center+π]` with the original literals.
 fn fold_angle(mut sample: f32, center: f32) -> f32 {
-    let upper = center + f32::from_bits(PI);
-    let lower = center - f32::from_bits(PI);
+    let upper = center + crate::original::PI;
+    let lower = center - crate::original::PI;
     while sample > upper {
-        sample -= f32::from_bits(TAU);
+        sample -= crate::original::TAU;
     }
     while sample <= lower {
-        sample += f32::from_bits(TAU);
+        sample += crate::original::TAU;
     }
     sample
 }

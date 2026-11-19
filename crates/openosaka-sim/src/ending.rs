@@ -16,10 +16,8 @@ use openosaka_core::math::Vec3;
 /// The end-roll clip group (source `animation/ending/endRoll.hga`, member `ENDROLL`).
 const ENDROLL_GROUP: &str = "endRoll";
 
-/// `00505300`: callback dt to clip units, the factor the actor controller uses too.
-const ANIMATION_SCALE: f32 = f32::from_bits(0x3d75_c28f);
 /// EndRoll `animParam` constructor literal (`0x3f8ed917`, 1.116).
-const ROLL_SPEED: f32 = f32::from_bits(0x3f8e_d917);
+const ROLL_SPEED: f32 = 1.116;
 /// Init constructor defaults `cameraDist` (1000) and `counterConst` (21000).
 const CAMERA_DISTANCE: f32 = 1000.0;
 const INIT_DURATION_MS: f32 = 21_000.0;
@@ -48,23 +46,23 @@ const LIFETIME: f32 = 10.0;
 /// `[4e436c]`: centre of the offset and velocity draws.
 const HALF: f32 = 0.5;
 /// `[4e5be8]` = 2^-10 (segment fraction, offset and velocity scale).
-const UNIT_1024: f32 = f32::from_bits(0x3a80_0000);
+const UNIT_1024: f32 = 0.0009765625;
 /// `[4e5be4]` = 2^-11 (second offset component).
-const UNIT_2048: f32 = f32::from_bits(0x3a00_0000);
+const UNIT_2048: f32 = 0.00048828125;
 /// `[4e5be0]` = 0.1 (velocity and alpha scale).
-const TENTH: f32 = f32::from_bits(0x3dcc_cccd);
+const TENTH: f32 = 0.1;
 /// `[4e5a28]` = 10.0 (offset scale; alpha reference is `LIFETIME`).
 const OFFSET_SCALE: f32 = 10.0;
 /// `[4e5bd8]` (age rate scale).
-const AGE_RATE_SCALE: f32 = f32::from_bits(0x3cb6_06b8);
+const AGE_RATE_SCALE: f32 = 0.02222;
 /// `[4e5bdc]` = -1/102.4 (start age scale).
-const START_AGE_SCALE: f32 = f32::from_bits(0xbc20_0000);
+const START_AGE_SCALE: f32 = -0.009765625;
 /// `[4e5bd4]` = 2^-9 (rotation rate scale); the offset is `[4e3610]` = 1.0.
-const ROTATION_RATE_SCALE: f32 = f32::from_bits(0x3b00_0000);
+const ROTATION_RATE_SCALE: f32 = 0.001953125;
 /// `[4e5bec]` = pi/180.
-const DEG_TO_RAD: f32 = f32::from_bits(0x3c8e_fa33);
+const DEG_TO_RAD: f32 = 0.017453289;
 /// `0x38d1b717`: puff size while a particle has not started.
-const HIDDEN_SIZE: f32 = f32::from_bits(0x38d1_b717);
+const HIDDEN_SIZE: f32 = 0.0001;
 
 /// Phases in FSM index order (state vtables `004e5324`..`004e53b8`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,7 +151,7 @@ impl RollController {
             self.queued = false;
         }
         if let Some(clip) = self.clip.as_mut() {
-            let alive = clip.advance(scaled_dt * ANIMATION_SCALE);
+            let alive = clip.advance(scaled_dt * crate::original::ANIMATION_DELTA_SCALE);
             self.last_cursor = Some(clip.cursor());
             if !alive {
                 self.clip = None;

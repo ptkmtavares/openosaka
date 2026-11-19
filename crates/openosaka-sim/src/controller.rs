@@ -7,9 +7,6 @@ use crate::registry::RegistryError;
 use openosaka_content::{ClipGroup, ContentStore};
 use std::collections::VecDeque;
 
-/// Original callback-dt to animation-dt factor (`00505300`).
-const ANIMATION_SCALE: u32 = 0x3d75_c28f;
-
 /// Period of one clip group: `f32(last.start + last.duration)` shared by its tracks (the HGA group period; the
 /// importer copies the source segments unchanged). Returns `None` if the clip has no tracks or its tracks disagree.
 pub fn group_period(clip: &ClipGroup) -> Option<f32> {
@@ -108,7 +105,7 @@ impl Clip {
                     let value = first.number();
                     self.multiplier = value;
                     if first.is_ticks() {
-                        self.multiplier = (f32::from_bits(ANIMATION_SCALE) / self.frames as f32) * value;
+                        self.multiplier = (crate::original::ANIMATION_DELTA_SCALE / self.frames as f32) * value;
                     }
                 }
             }
@@ -373,7 +370,7 @@ impl Controller {
         actor: &mut ActorState<'_>,
         predicate: &mut dyn FnMut(&ActorState<'_>, &str, &Command) -> Predicate,
     ) -> Result<(), ControllerError> {
-        let dt_animation = dt * f32::from_bits(ANIMATION_SCALE);
+        let dt_animation = dt * crate::original::ANIMATION_DELTA_SCALE;
         if self.state == 0 {
             if !self.pending_valid {
                 self.pending = self.consume(objects, actor, predicate)?;

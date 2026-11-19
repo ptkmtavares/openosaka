@@ -157,10 +157,10 @@ pub(crate) mod ending {
     use openosaka_scene::scene::{CameraProjection, ShopClips};
 
     pub(crate) const PROJECTION: CameraProjection = CameraProjection {
-        fov_factor: f32::from_bits(0x3989_421d),
-        aspect: f32::from_bits(0x3faa_aaab),
-        near: f32::from_bits(0x42c8_0000),
-        far: f32::from_bits(0x461c_4000),
+        fov_factor: openosaka_scene::scene::FOV_FACTOR,
+        aspect: 4.0 / 3.0,
+        near: openosaka_scene::scene::NEAR_PLANE,
+        far: openosaka_scene::scene::FAR_PLANE,
     };
 
     pub(crate) fn ending_source() -> &'static ContentStore {

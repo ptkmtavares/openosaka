@@ -36,10 +36,6 @@ pub fn contribution(position: Vec3, yaw: f32, root_t: Vec3, root_ry: f32) -> (Ve
     (transform_position([0.0; 3], &matrix), forward_yaw(&matrix))
 }
 
-/// Original angle literals `004e3628` (π) and `004e3624` (2π); not ideal encodings.
-const PI: u32 = 0x4049_0fd8;
-const TAU: u32 = 0x40c9_0fd8;
-
 /// Sums instance-root motion across nested `begin`/`commit` levels.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct RootAccumulator {
@@ -68,13 +64,13 @@ impl RootAccumulator {
         }
         if self.weight > 0.0 {
             let average = self.yaw / self.weight;
-            let upper = average + f32::from_bits(PI);
+            let upper = average + crate::original::PI;
             while yaw > upper {
-                yaw -= f32::from_bits(TAU);
+                yaw -= crate::original::TAU;
             }
-            let lower = average - f32::from_bits(PI);
+            let lower = average - crate::original::PI;
             while !(yaw > lower) {
-                yaw += f32::from_bits(TAU);
+                yaw += crate::original::TAU;
             }
         }
         self.yaw = weight * yaw + self.yaw;

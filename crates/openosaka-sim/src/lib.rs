@@ -20,6 +20,7 @@ mod clothing;
 pub mod controller;
 pub mod ending;
 pub mod items;
+pub mod original;
 pub mod predicate;
 pub mod registry;
 pub mod root;
@@ -36,11 +37,9 @@ pub use clothing::{AppearanceNodeGate, AppearanceState, AppearanceTexture, choos
 /// Original callback-ms to animation units, using literal word `3d75c28f`.
 /// This conversion does not select a scheduler rate.
 pub fn animation_delta(dt_ms: f32) -> f32 {
-    dt_ms * ANIMATION_DELTA_SCALE
+    dt_ms * crate::original::ANIMATION_DELTA_SCALE
 }
 
-/// Seconds in the 24-hour day clock; the day clock wraps at this value.
-const DAY_SECONDS: f32 = 86400.0;
 /// Multiplier of the original linear congruential generator (214013).
 const LCG_MULTIPLIER: u32 = 0x343fd;
 /// Increment of the original linear congruential generator (2531011).
@@ -48,19 +47,17 @@ const LCG_INCREMENT: u32 = 0x269ec3;
 /// Number of leading simulation callbacks whose incoming interval is replaced.
 const STARTUP_CALLBACKS: u8 = 10;
 /// Replacement interval for those callbacks: binary32 0x418547ae, about 16.66 ms.
-const STARTUP_INTERVAL_MS: f32 = f32::from_bits(0x4185_47ae);
+const STARTUP_INTERVAL_MS: f32 = 16.66;
 /// Milliseconds-to-seconds scale for the day clock: binary32 0x3a83126f, about 1.0e-3.
-const DAY_CLOCK_MS_SCALE: f32 = f32::from_bits(0x3a83_126f);
-/// Scale from callback `dt` to animation time: binary32 0x3d75c28f, about 0.06.
-const ANIMATION_DELTA_SCALE: f32 = f32::from_bits(0x3d75_c28f);
+const DAY_CLOCK_MS_SCALE: f32 = 0.001;
 
 /// Day-clock arithmetic for sampled original `007f` (24-bit, nearest) timing.
 /// Verified against copied-source wrap cases and natural callback intervals.
 /// Wider x87 precision, pause policy and scheduling are not supplied by this API.
 pub fn advance_day_seconds_pc24(seconds: f32, ratio: f32, dt_ms: f32) -> f32 {
     let increment = (dt_ms * ratio) * DAY_CLOCK_MS_SCALE;
-    let remainder = (seconds + increment) % DAY_SECONDS;
-    if remainder < 0.0 { remainder + DAY_SECONDS } else { remainder }
+    let remainder = (seconds + increment) % crate::original::DAY_SECONDS;
+    if remainder < 0.0 { remainder + crate::original::DAY_SECONDS } else { remainder }
 }
 
 /// Owned original LCG state; seeding is an explicit simulation input, not host TLS.

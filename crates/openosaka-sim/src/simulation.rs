@@ -26,9 +26,6 @@ const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
 /// spare.
 const COMMANDS_HINT: usize = 64;
 
-/// Seconds in a game day: the world clock's `seconds` counts 0..86400 (`WorldClock` hour/minute breakdown).
-const DAY_SECONDS: f32 = 86_400.0;
-
 /// Actor-owned decision state read and written by root preparation.
 #[derive(Debug, Clone, Default)]
 pub struct Brain {
@@ -694,7 +691,7 @@ impl<'a> Simulation<'a> {
     }
     /// Seconds of the game day (wrapped into one day); the lighting follows at once.
     pub fn set_world_seconds(&mut self, seconds: f32) {
-        self.clock.seconds = seconds.rem_euclid(DAY_SECONDS);
+        self.clock.seconds = seconds.rem_euclid(crate::original::DAY_SECONDS);
         self.lighting = self.clock.lighting();
     }
     /// Game seconds per real second (the clock's ratio, constructor default 120).

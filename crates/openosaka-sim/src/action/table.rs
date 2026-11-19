@@ -3,17 +3,17 @@
 use super::{Arm, Blend, Cond, LAST, NonZeroU16, Params, Step, Target};
 
 /// `FCOMPS 0.1` literal (binary32 `0x3dcccccd`): the `box03` branch, the third `furo` test, the first `kotatsu` arm.
-const P10: f32 = f32::from_bits(0x3dcc_cccd);
+const P10: f32 = 0.1;
 /// `FCOMPS 0.4` literal (binary32 `0x3ecccccd`): the first `roll` arm.
-const P40: f32 = f32::from_bits(0x3ecc_cccd);
+const P40: f32 = 0.4;
 /// `FCOMPS 0.5` literal (binary32 `0x3f000000`).
-const P50: f32 = f32::from_bits(0x3f00_0000);
+const P50: f32 = 0.5;
 /// `FCOMPS 0.7` literal (binary32 `0x3f333333`).
-const P70: f32 = f32::from_bits(0x3f33_3333);
+const P70: f32 = 0.7;
 /// `FCOMPS 0.8` literal (binary32 `0x3f4ccccd`).
-const P80: f32 = f32::from_bits(0x3f4c_cccd);
+const P80: f32 = 0.8;
 /// `FCOMPS 0.9` literal (binary32 `0x3f666666`): the `segway` body choice.
-const P90: f32 = f32::from_bits(0x3f66_6666);
+const P90: f32 = 0.9;
 /// Probability below which the dance branch uses the monkey pose (original branch comment: FCOMPS 0.2).
 const DANCE_MONKEY_CHANCE: f32 = 0.2;
 /// Draw at or above which the body-blade branch adds an extra `bodyBlade00` cue.

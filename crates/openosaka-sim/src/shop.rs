@@ -11,22 +11,21 @@ const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
 const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
 /// Sale-board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
 const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
-const ANIMATION_SCALE: f32 = f32::from_bits(0x3d75_c28f);
 const COUNTDOWN_RATE: f32 = 14.2497;
 const CLOSE_AFTER_MS: f32 = 2000.0;
 /// `0.2625f` (`4e5638`, bytes `66 66 86 3e`): the TV root skew factor of `004259c1`.
-const TV_SKEW: f32 = f32::from_bits(0x3e86_6666);
+const TV_SKEW: f32 = 0.2625;
 /// Spin global `0x51d554` gains `0.01` per shop update (`4e4374`).
 const SPIN_STEP: f32 = 0.01;
 /// `00424590` extracts successive wheel quotients (`4e4368` = 0.1f).
-const DIAL_TENTH: f32 = f32::from_bits(0x3d_cc_cc_cd);
+const DIAL_TENTH: f32 = 0.1;
 /// `004244f0` constants: threshold 0 (`4e3620`), 0.03 (`4e5618`), 3.5 (`4e5614`),
 /// pi (`4e5610`), 0.05 (`4e560c`) and 0.3 (`4e5608`).
-const DIAL_EASE_RATE: f32 = f32::from_bits(0x3c_f5_c8_d9);
-const DIAL_EASE_LIMIT: f32 = f32::from_bits(0x40_60_00_00);
-const DIAL_EASE_BASE: f32 = f32::from_bits(0x3e_99_99_9a);
-const DIAL_EASE_CURVE_RATE: f32 = f32::from_bits(0x3d_4c_cc_cd);
-const DIAL_PI: f32 = f32::from_bits(0x40_49_0f_da);
+const DIAL_EASE_RATE: f32 = 0.030002998;
+const DIAL_EASE_LIMIT: f32 = 3.5;
+const DIAL_EASE_BASE: f32 = 0.3;
+const DIAL_EASE_CURVE_RATE: f32 = 0.05;
+const DIAL_PI: f32 = 3.1415925;
 /// Root units per client pixel: the original stores one 100-unit step per pixel.
 const PIXEL_TO_UNIT: f32 = 100.0;
 /// Half of the 640x480 reference client viewport (320x240); the TV open root is placed around it.
@@ -50,8 +49,7 @@ const DIAL_WHEEL_PERIOD: f32 = 10.0;
 /// Local TRS of the TV element chain stored at the TV clip object's construction (`00403040` copies
 /// `00402c10` into object `+18`): identity rotation and `TVwaku`'s HGM local translation
 /// `(-16000, 11919.09375, 10000)` (live words `c67a0000 463a3c60 461c4000` at `+0x48..+0x50`).
-const TV_CHAIN_TRANSLATION: [f32; 3] =
-    [f32::from_bits(0xc67a_0000), f32::from_bits(0x463a_3c60), f32::from_bits(0x461c_4000)];
+const TV_CHAIN_TRANSLATION: [f32; 3] = [-16000.0, 11919.094, 10000.0];
 const TV_CHAIN: [[f32; 9]; 1] =
     [[TV_CHAIN_TRANSLATION[0], TV_CHAIN_TRANSLATION[1], TV_CHAIN_TRANSLATION[2], 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
 
@@ -300,8 +298,8 @@ impl<'a> Shop<'a> {
             self.initialized = true;
             self.audio.push(AudioEvent::Cue("tvJingle"));
         }
-        let clip_finished = !self.clip.advance(dt.trunc() * ANIMATION_SCALE);
-        self.animate.advance(dt.trunc() * ANIMATION_SCALE);
+        let clip_finished = !self.clip.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
+        self.animate.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
         if self.state == 0 && clip_finished {
             self.state = -1;
         }

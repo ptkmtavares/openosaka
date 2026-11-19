@@ -5,11 +5,9 @@
 use crate::Rng;
 use crate::action::weighted_index;
 
-const RNG_SCALE: u32 = 0x3800_0100;
-
 /// `0045bbc0` first output: `trunc(seconds * f32(1/3600))`.
 pub fn hour_of_day(seconds: f32) -> i32 {
-    (seconds * f32::from_bits(0x3991_a2b4)).trunc() as i32
+    (seconds * 0.00027777778).trunc() as i32
 }
 
 /// Actor floats `+50`, `+54`, `+58`.
@@ -37,7 +35,7 @@ impl Needs {
                 + match hour {
                     8..=9 => 1.0,
                     10..=20 => 3.0,
-                    _ => f32::from_bits(0x3e4c_cccd),
+                    _ => 0.2,
                 },
         );
         self.f50 = clamp(
@@ -46,7 +44,7 @@ impl Needs {
                     20..=21 => 3.0,
                     22..=23 | 0..=4 => 5.0,
                     5..=11 => -3.0,
-                    _ => f32::from_bits(0x3f19_999a),
+                    _ => 0.6,
                 },
         );
         if (20..24).contains(&hour) {
@@ -97,9 +95,9 @@ impl History {
         }
         match count {
             c if c <= 0 => 1.0,
-            1 => f32::from_bits(0x3dcc_cccd),
-            2 => f32::from_bits(0x3d4c_cccd),
-            _ => f32::from_bits(0x3ca3_d70a),
+            1 => 0.1,
+            2 => 0.05,
+            _ => 0.02,
         }
     }
 }
@@ -235,7 +233,7 @@ pub fn first_supplier(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> &'static st
         return "";
     }
     if inputs.queue_len == 1 {
-        let guard = f32::from(rng.next_u15()) * f32::from_bits(RNG_SCALE);
+        let guard = f32::from(rng.next_u15()) * crate::original::RNG_SCALE;
         if !(guard >= 0.8) {
             return "";
         }
@@ -328,7 +326,7 @@ pub fn first_supplier(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> &'static st
     add("conga", needs.f54 < 50.0 && hour >= 15, 20.0);
     add("senpuki", needs.f50 > 30.0 && hour >= 17, 20.0);
     if active("kotatsu") && active("reizouko") {
-        let split = f32::from(rng.next_u15()) * f32::from_bits(RNG_SCALE);
+        let split = f32::from(rng.next_u15()) * crate::original::RNG_SCALE;
         let (key, hour_ok) = if split < 0.5 { ("milk", hour < 15) } else { ("iceCream", hour >= 12) };
         if active(key) && needs.f54 < 50.0 && hour_ok {
             records.push(key, repeated(history, key, 20.0));

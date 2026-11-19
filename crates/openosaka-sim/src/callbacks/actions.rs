@@ -72,7 +72,7 @@ impl Action for FadeAction {
     /// with no zero guard, as in the original FDIV. Returns whether the fade is still running.
     #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
     fn update(&mut self, dt: f32, _additive: bool, _weight: f32, actor: &mut ActorState<'_>) -> bool {
-        let mut elapsed = self.elapsed + dt / f32::from_bits(0x3d75_c28f);
+        let mut elapsed = self.elapsed + dt / crate::original::ANIMATION_DELTA_SCALE;
         let duration = self.duration as f32;
         let running = if elapsed < 0.0 {
             elapsed = 0.0;

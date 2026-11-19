@@ -204,7 +204,7 @@ impl Action for WaitAction {
     /// Update `00404260`: `+58 += dt / 0.06f` (`[505300]`); negative resets to 0 and ends,
     /// below the limit keeps running, otherwise clamps to the limit and ends.
     fn update(&mut self, dt: f32, _additive: bool, _weight: f32, _actor: &mut ActorState<'_>) -> bool {
-        let elapsed = self.elapsed + dt / f32::from_bits(0x3d75_c28f);
+        let elapsed = self.elapsed + dt / crate::original::ANIMATION_DELTA_SCALE;
         let limit = self.limit as f32;
         if elapsed < 0.0 {
             self.elapsed = 0.0;

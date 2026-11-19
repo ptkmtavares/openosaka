@@ -2,7 +2,7 @@
 //! Timing constants were measured against a live run of the original.
 
 /// Interval table `4e6148[0]` (selector `engine+dc` = 0 at `00465240`): 16.666666f.
-pub const INTERVAL_MS: f32 = f32::from_bits(0x4185_5555);
+pub const INTERVAL_MS: f32 = 16.666666;
 
 /// Most update callbacks one pass may run; the original engine drops any remaining backlog after the fourth.
 const MAX_CALLBACKS_PER_RUN: u32 = 4;
