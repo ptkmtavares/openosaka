@@ -318,10 +318,10 @@ mod tests {
             .advance_pass(
                 16.666666,
                 CameraProjection {
-                    fov_factor: f32::from_bits(0x3989_421d),
-                    aspect: f32::from_bits(0x3faa_aaab),
-                    near: 100.0,
-                    far: 10000.0,
+                    fov_factor: openosaka_scene::scene::FOV_FACTOR,
+                    aspect: 4.0 / 3.0,
+                    near: openosaka_scene::scene::NEAR_PLANE,
+                    far: openosaka_scene::scene::FAR_PLANE,
                 },
             )
             .unwrap();
@@ -632,10 +632,10 @@ mod tests {
             .advance_pass(
                 16.666666,
                 CameraProjection {
-                    fov_factor: f32::from_bits(0x3989_421d),
-                    aspect: f32::from_bits(0x3faa_aaab),
-                    near: 100.0,
-                    far: 10000.0,
+                    fov_factor: openosaka_scene::scene::FOV_FACTOR,
+                    aspect: 4.0 / 3.0,
+                    near: openosaka_scene::scene::NEAR_PLANE,
+                    far: openosaka_scene::scene::FAR_PLANE,
                 },
             )
             .unwrap();
