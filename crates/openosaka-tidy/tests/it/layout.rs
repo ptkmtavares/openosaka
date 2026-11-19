@@ -23,8 +23,6 @@ const FIDELITY_VARIABLES: &[&str] = &["OPENOSAKA_RUNTIME", "OPENOSAKA_REVERSE"];
 
 /// Files whose tests were not yet in one of the two places when the rule was added.
 const TEST_LAYOUT_DEBT: &[&str] = &[
-    "crates/openosaka-audio/src/lib.rs",
-    "crates/openosaka-audio/tests/content.rs",
     "crates/openosaka-render/src/context.rs",
     "crates/openosaka-render/src/lib.rs",
     "crates/openosaka-render/src/tests.rs",
@@ -81,7 +79,6 @@ const IGNORE_DEBT: &[&str] = &[
     "crates/openosaka-app/tests/it/sim_original/shopping.rs",
     "crates/openosaka-app/tests/it/sim_original/simulation.rs",
     "crates/openosaka-app/tests/it/sim_original/sound_cues.rs",
-    "crates/openosaka-audio/tests/content.rs",
     "crates/openosaka-content/tests/it/patch.rs",
     "crates/openosaka-content/tests/it/store.rs",
     "crates/openosaka-import/tests/it/anim.rs",

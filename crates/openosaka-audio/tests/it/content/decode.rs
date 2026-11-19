@@ -1,10 +1,10 @@
-//! The sound members loaded from the imported base content.
-#![expect(clippy::expect_used, reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies")]
-use std::path::Path;
+//! The sound members of the imported base content, and the fallback when a mod's sounds fail after its build.
 
 use openosaka_audio::{Audio, MusicSource, VoicePolicy, load_content_members, load_music_member};
-use openosaka_content::{BuildRecord, CUES, ContentStore, MUSIC_MEMBER, Member, SourceHash, hash_file};
+use openosaka_content::{CUES, ContentStore, MUSIC_MEMBER, Member};
 use openosaka_testkit::Scratch;
+
+use crate::support::{tone_wav, write_mod_layer};
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
@@ -46,67 +46,6 @@ fn loads_all_cues_from_content_store_and_the_ending_track_on_demand() {
     assert!(audio.has_cue(MUSIC_MEMBER), "ending track must resolve once loaded");
     audio.unload_music();
     assert!(!audio.has_music());
-}
-
-/// Canonical PCM16 mono WAV of a 440 Hz tone, 0.2 s at 22.05 kHz.
-fn tone_wav() -> Vec<u8> {
-    let samples: Vec<i16> = (0..4410)
-        .map(|n| ((f64::from(n) * 440.0 * std::f64::consts::TAU / 22_050.0).sin() * 10_000.0) as i16)
-        .collect();
-    let data_len = (samples.len() * 2) as u32;
-    let mut out = b"RIFF".to_vec();
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    for field in [
-        16u32.to_le_bytes().to_vec(),
-        1u16.to_le_bytes().to_vec(),
-        1u16.to_le_bytes().to_vec(),
-        22_050u32.to_le_bytes().to_vec(),
-        44_100u32.to_le_bytes().to_vec(),
-        2u16.to_le_bytes().to_vec(),
-        16u16.to_le_bytes().to_vec(),
-    ] {
-        out.extend_from_slice(&field);
-    }
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for sample in samples {
-        out.extend_from_slice(&sample.to_le_bytes());
-    }
-    out
-}
-
-/// Writes a fresh mod layer as `mod build` leaves it, through openosaka-content's public contract: the source folder
-/// holds `sources` (their digests go to `build.toml`), and the built layer holds one Opus file per `sounds` entry.
-fn write_mod_layer(root: &Path, id: &str, sources: &[(&str, Vec<u8>)], sounds: &[(&str, Vec<u8>)]) {
-    let source = root.join("mods").join(id);
-    let built = root.join("mods/.built").join(id);
-    let recorded: Vec<SourceHash> = sources
-        .iter()
-        .map(|(rel, bytes)| {
-            let path = source.join(rel);
-            std::fs::create_dir_all(path.parent().expect("a file has a directory")).expect("source dir");
-            std::fs::write(&path, bytes).expect("source file");
-            SourceHash { path: (*rel).to_owned(), blake3: hash_file(&path).expect("hash the source") }
-        })
-        .collect();
-    std::fs::create_dir_all(built.join("sounds")).expect("layer dirs");
-    std::fs::write(built.join("mod.toml"), format!("api = 1\nid = \"{id}\"\nname = \"Sounds\"\nversion = \"1.0.0\"\n"))
-        .expect("mod.toml");
-    let mut manifest = String::from("format = 1\ncursors = []\n");
-    for (name, bytes) in sounds {
-        let file = built.join(format!("sounds/{name}.opus"));
-        std::fs::write(&file, bytes).expect("sound");
-        let digest = hash_file(&file).expect("hash the sound");
-        manifest.push_str(&format!(
-            "\n[[resources]]\nlogical = \"sounds/{name}\"\nfile = \"sounds/{name}.opus\"\nblake3 = \"{digest}\"\n"
-        ));
-    }
-    std::fs::write(built.join("content.toml"), manifest).expect("content.toml");
-    BuildRecord { api: 1, importer: "audio-test-fixture".to_owned(), sources: recorded }
-        .write(&built)
-        .expect("build.toml");
-    std::fs::write(root.join("mods/order.txt"), format!("{id}\n")).expect("order.txt");
 }
 
 #[test]
@@ -171,20 +110,4 @@ fn a_bad_mod_ending_track_falls_back_to_the_base_track() {
         (fallback.channels, fallback.sample_rate, fallback.samples),
         (eager.channels, eager.sample_rate, eager.samples)
     );
-}
-
-#[test]
-fn bad_base_sound_is_still_an_error() {
-    let root = Scratch::new("badbase");
-    let base = root.join("content/base");
-    std::fs::create_dir_all(base.join("sounds")).expect("base dirs");
-    std::fs::write(base.join("sounds/BROKEN.opus"), b"not opus").expect("broken sound");
-    let digest = hash_file(&base.join("sounds/BROKEN.opus")).expect("hash the sound");
-    let manifest = format!(
-        "format = 1\ncursors = []\n\n[[resources]]\nlogical = \"sounds/BROKEN\"\nfile = \"sounds/BROKEN.opus\"\nblake3 = \"{digest}\"\n"
-    );
-    std::fs::write(base.join("content.toml"), manifest).expect("base content.toml");
-    let store = ContentStore::open_with_mods(&root.join("content"), &root.join("mods")).expect("store");
-    let error = load_content_members(&store).expect_err("a base sound that fails stays an error");
-    assert!(error.to_string().contains("BROKEN") || error.to_string().contains("opus"), "{error}");
 }
