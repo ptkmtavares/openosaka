@@ -1,9 +1,15 @@
-use crate::common::base_content;
 use openosaka_content::{BuildRecord, ContentStore, SourceHash, hash_file};
 use openosaka_testkit::Scratch;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+/// The imported content directory (tier 2): `OPENOSAKA_CONTENT`, read once.
+pub(crate) fn base_content() -> &'static Path {
+    static CONTENT: LazyLock<PathBuf> = LazyLock::new(openosaka_testkit::content);
+    &CONTENT
+}
 
 pub(crate) const ZERO: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 

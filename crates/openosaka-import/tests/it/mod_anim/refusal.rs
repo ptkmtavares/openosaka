@@ -1,44 +1,46 @@
 //! What the converter refuses: unsupported interpolation, sparse accessors, empty or zero-length clips, malformed
 //! channels and files, and work that grows past its bounds.
-use super::{Curves, Doc, chan, convert, convert_with, doc, euler_quat, rot, trans};
 use crate::hostile::{check, cuts, damaged, damages, edge32, edit_cases, edited, peak_bytes, within_ceiling};
-use crate::modpack::error;
+use crate::support::mod_anim::{Curves, Doc, chan, convert, convert_with, doc, euler_quat, rot, trans};
+use crate::support::modpack::error;
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_import::modpack::convert_animation;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+/// The converter refuses `doc` with a message naming `needle`.
+fn check_refused(case: &str, doc: &Doc, needle: &str) {
+    let message = error(convert_with(doc, &|_| None));
+    assert!(message.contains(needle), "{case}: {needle:?} is not named in {message}");
+}
+
 #[test]
-fn cubicspline_rejected() {
-    let times = [0.0f32, 1.0];
-    let mut cubic = trans("n", &times, &[[0.0; 3], [1.0; 3]]);
+fn unsupported_and_empty_animations_are_refused() {
+    let line = [[0.0; 3], [1.0; 3]];
+    let mut cubic = trans("n", &[0.0, 1.0], &line);
     cubic.interpolation = "CUBICSPLINE";
-    let message = error(convert_with(&doc(&[cubic]), &|_| None));
-    assert!(message.contains("CUBICSPLINE"), "{message}");
-}
-
-#[test]
-fn sparse_accessor_rejected() {
-    let mut d = doc(&[trans("n", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]])]);
-    d.json["accessors"][1]["sparse"] =
+    let mut sparse = doc(&[trans("n", &[0.0, 1.0], &line)]);
+    sparse.json["accessors"][1]["sparse"] =
         json!({ "count": 1, "indices": { "bufferView": 0, "componentType": 5123 }, "values": { "bufferView": 0 } });
-    let message = error(convert_with(&d, &|_| None));
-    assert!(message.contains("sparse"), "{message}");
-}
-
-#[test]
-fn zero_duration_rejected() {
-    let one = doc(&[trans("n", &[0.0], &[[1.0; 3]])]);
-    let message = error(convert_with(&one, &|_| None));
-    assert!(message.contains("duration is zero"), "{message}");
-    let all_zero = doc(&[trans("a", &[0.0], &[[1.0; 3]]), chan("b", "scale", &[0.0], &[1.0; 3])]);
-    assert!(error(convert_with(&all_zero, &|_| None)).contains("duration is zero"));
-    // No channels at all and no animation at all.
-    let mut empty = doc(&[trans("n", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]])]);
-    empty.json["animations"][0]["channels"] = json!([]);
-    assert!(error(convert_with(&empty, &|_| None)).contains("channels"));
-    empty.json.as_object_mut().unwrap().remove("animations");
-    assert!(error(convert_with(&empty, &|_| None)).contains("animations"));
+    let mut no_channels = doc(&[trans("n", &[0.0, 1.0], &line)]);
+    no_channels.json["animations"][0]["channels"] = json!([]);
+    let mut no_animations = doc(&[trans("n", &[0.0, 1.0], &line)]);
+    no_animations.json.as_object_mut().unwrap().remove("animations");
+    let cases = [
+        ("cubic spline", doc(&[cubic]), "CUBICSPLINE"),
+        ("sparse accessor", sparse, "sparse"),
+        ("one key", doc(&[trans("n", &[0.0], &[[1.0; 3]])]), "duration is zero"),
+        (
+            "every channel one key",
+            doc(&[trans("a", &[0.0], &[[1.0; 3]]), chan("b", "scale", &[0.0], &[1.0; 3])]),
+            "duration is zero",
+        ),
+        ("no channels", no_channels, "channels"),
+        ("no animations", no_animations, "animations"),
+    ];
+    for (case, doc, needle) in &cases {
+        check_refused(case, doc, needle);
+    }
 }
 
 #[test]

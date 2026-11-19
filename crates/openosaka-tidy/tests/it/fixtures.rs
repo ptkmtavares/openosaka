@@ -8,14 +8,9 @@ use crate::support::{fail_on, relative, root, rust_files};
 const FIXTURE_VARIABLES: &[&str] =
     &["OPENOSAKA_CONTENT", "OPENOSAKA_ORIGINAL", "OPENOSAKA_RUNTIME", "OPENOSAKA_REVERSE"];
 
-/// The only files that read one of [`FIXTURE_VARIABLES`] themselves: the testkit, a debug tool of the app that
-/// documents the variable in its own help text, and the test that exports the example mods to
-/// `$OPENOSAKA_RUNTIME` when it is set and to the temp directory when it is not.
-const FIXTURE_READERS: &[&str] = &[
-    "crates/openosaka-app/src/debug/reference/sample.rs",
-    "crates/openosaka-app/tests/it/mods_end_to_end/examples.rs",
-    "crates/openosaka-testkit/src/fixtures.rs",
-];
+/// The testkit and the app debug command that documents a fixture variable in its help.
+const FIXTURE_READERS: &[&str] =
+    &["crates/openosaka-app/src/debug/reference/sample.rs", "crates/openosaka-testkit/src/fixtures.rs"];
 
 #[test]
 fn fixture_variables_are_read_through_the_testkit() {

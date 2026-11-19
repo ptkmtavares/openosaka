@@ -1,6 +1,6 @@
 //! What a converted clip says: rotation accuracy against the glTF slerp, Euler continuity, units and composition
 //! order, translation and scale at and between the keys, the period, STEP holds and the tracks the file has.
-use super::{
+use crate::support::mod_anim::{
     Curves, Doc, Rng, angle_deg, chan, convert, convert_with, doc, euler_quat, quat_matrix, rot, runtime_rotation,
     trans, worst_rotation_error,
 };

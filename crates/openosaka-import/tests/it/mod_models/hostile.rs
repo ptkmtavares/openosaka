@@ -1,10 +1,11 @@
 //! Hostile input: malformed, truncated, oversized or over-budget model files are refused with a message and never panic.
-use super::{
-    Gl, Prim, blender_skirt, convert_glb, convert_json, convert_model, decoded, error, pack, png, prop, skinned_quad,
-    skirt_json, write_files,
-};
 use crate::hostile::{check, cuts, damaged, damages, edit_cases, edited, peak_bytes, within_ceiling};
-use crate::modpack::Scratch;
+use crate::support::mod_models::{
+    Gl, Prim, blender_skirt, convert_glb, convert_json, decoded, pack, png, prop, skinned_quad, skirt_json,
+};
+use crate::support::modpack::Scratch;
+use crate::support::modpack::{error, write_files};
+use openosaka_import::modpack::convert_model;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;

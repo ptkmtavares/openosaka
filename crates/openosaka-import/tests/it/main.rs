@@ -1,5 +1,5 @@
 //! Integration tests of the importer: models, animations, sounds, textures, mod packs, the game reader and the
-//! original-format parsers.
+//! original-format parsers. Tests that need the original game live in `original/`.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -7,11 +7,7 @@
     reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
 )]
 mod anim;
-mod common;
-mod content_anim;
 mod content_model;
-mod content_sound;
-mod content_texture;
 mod game;
 #[cfg(feature = "mods")]
 mod hostile;
@@ -23,11 +19,9 @@ mod mod_anim;
 mod mod_inputs;
 #[cfg(feature = "mods")]
 mod mod_models;
-mod model;
 #[cfg(feature = "mods")]
 mod modpack;
 mod original;
 mod sound;
-mod sound_pack;
+mod support;
 mod texture;
-mod ui;

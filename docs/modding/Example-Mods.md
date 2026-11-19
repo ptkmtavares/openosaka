@@ -21,26 +21,26 @@ patch in a later layer sees the materials that an earlier mesh patch brought.
 
 ## Generate them
 
-From a checkout of the repository, with the imported content in `<content>`:
+From a checkout of the repository, set `OPENOSAKA_CONTENT` to your imported content and
+`OPENOSAKA_EXAMPLES_OUT` to a **new directory** inside an existing parent:
 
 ```sh
-OPENOSAKA_CONTENT=<content> cargo test -p openosaka-app --offline --test it -- --include-ignored mods_end_to_end::export_the_example_mods
+export OPENOSAKA_CONTENT=/path/to/imported/content
+export OPENOSAKA_EXAMPLES_OUT=/path/to/new/examples
+cargo test -p openosaka-app --offline --test it \
+  content::mods::examples::the_valid_example_mods_install_together_and_the_invalid_ones_are_refused -- --ignored
 ```
 
-(`--offline` only avoids network access when the dependencies are already downloaded.) The test writes the five mod
-folders and the zip to `$OPENOSAKA_RUNTIME/mods/examples/` when the environment variable `OPENOSAKA_RUNTIME` is set,
-and otherwise to `openosaka-example-mods` in the temporary directory of your system (`/tmp/openosaka-example-mods` on
-Linux unless `TMPDIR` says otherwise). It first **deletes and rewrites** those folders. The test source,
-`crates/openosaka-app/tests/it/mods_end_to_end.rs`, also shows how each example is built.
+The test writes five mod folders and `invalid-zip-slip.zip`. It refuses to overwrite an existing directory. Without
+`OPENOSAKA_EXAMPLES_OUT` it writes only to temporary test storage. The test source is
+`crates/openosaka-app/tests/it/content/mods/examples.rs`.
 
 Then install one:
 
 ```sh
-openosaka mod add $OPENOSAKA_RUNTIME/mods/examples/material-tweak
+openosaka mod add "$OPENOSAKA_EXAMPLES_OUT/material-tweak"
 openosaka mod list
 ```
-
-or, without `OPENOSAKA_RUNTIME`, `openosaka mod add /tmp/openosaka-example-mods/material-tweak`.
 
 ## `material-tweak`
 

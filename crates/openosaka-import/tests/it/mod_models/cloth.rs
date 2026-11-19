@@ -1,6 +1,7 @@
 //! Cloth: `extras.openosaka.cloth` and the garment `physics` profile as Blender writes them (a String holding JSON),
 //! checked against the vertices and run through the solver.
-use super::{Gl, Prim, blender_skirt, convert_glb, error, ok, skinned_quad, skinned_with, skirt_json};
+use crate::support::mod_models::{Gl, Prim, blender_skirt, convert_glb, ok, skinned_quad, skinned_with, skirt_json};
+use crate::support::modpack::error;
 use openosaka_content::ModelAsset;
 use openosaka_content::model::ShaderKind;
 use serde_json::{Value, json};

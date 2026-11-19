@@ -1,4 +1,10 @@
 //! What the tests of the `openosaka` binary share: an isolated environment to run it in.
+#[cfg(feature = "debug")]
+pub(crate) mod mcp;
+pub(crate) mod play;
+pub(crate) mod sim;
+pub(crate) mod sound;
+
 use std::{
     io,
     ops::Deref,
@@ -82,4 +88,11 @@ pub(crate) fn stdout(output: &Output) -> String {
 
 pub(crate) fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Whether a source of a `debug power` report has a figure or says why it has none (never fails, never omitted).
+#[cfg(feature = "debug")]
+pub(crate) fn answered(source: &serde_json::Value) -> bool {
+    ["watts", "cpu_percent"].iter().any(|figure| source[figure].is_number())
+        || ["unavailable", "not_applicable"].iter().any(|reason| source[reason].is_string())
 }

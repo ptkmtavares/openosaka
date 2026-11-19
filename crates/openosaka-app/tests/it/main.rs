@@ -1,11 +1,19 @@
-//! Integration tests of the `openosaka` binary and of the simulation driven by the original game's save, in one test
-//! binary. The command-line modules run the installed binary in an isolated environment (`support`); `sim_original`
-//! is tier 2 and reads the original game's save (`OPENOSAKA_ORIGINAL`). Each module carries its own feature gates.
+//! Integration tests of the `openosaka` binary and of the simulation driven the way the app drives it, in one test binary.
+//! The flat modules are tier 1: the command-line ones run the installed binary in an isolated environment (`support`).
+//! `content` is tier 2 on the imported content (`OPENOSAKA_CONTENT`); `fidelity` compares with the original's captured
+//! behavior. Each module carries its own feature gates.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
+)]
 mod cli;
 mod compiled_out;
-mod ending_click;
+mod content;
+mod fidelity;
 mod mcp;
-mod mods_end_to_end;
+mod native_save;
+mod play;
 mod replay;
-mod sim_original;
 mod support;

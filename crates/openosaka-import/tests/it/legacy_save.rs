@@ -1,64 +1,11 @@
-use std::fs::File;
-
+use crate::support::legacy_save::legacy;
 use openosaka_content::native_save::parse_native_save;
 use openosaka_content::save::ItemKey;
 use openosaka_import::ImportError;
 use openosaka_import::legacy_save::{MAX_BYTES, read_bounded, to_native_image, to_native_image_with_dropped};
 use openosaka_import::original::save::parse_save;
-use openosaka_testkit::{Scratch, original};
-
-/// The original game's `tsu_han.dat` (read only).
-fn fixture() -> Vec<u8> {
-    std::fs::read(original().join("tsu_han.dat")).expect("legacy save fixture")
-}
-
-/// Legacy bytes with one record per entry: `(unicode, key bytes, key units, status)`.
-fn legacy(records: &[(bool, &[u8], u8, u32)]) -> Vec<u8> {
-    let mut bytes = 0x10000u32.to_le_bytes().to_vec();
-    for word in [0x44d6_fb8du32, 0x419a_c724, 0x4234_74b1, 0x4202_e474] {
-        bytes.extend_from_slice(&word.to_le_bytes());
-    }
-    bytes.extend_from_slice(&7940u32.to_le_bytes());
-    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    for &(unicode, key, units, status) in records {
-        if unicode {
-            bytes.extend_from_slice(&[0xff, 0xfe, 0xff]);
-        }
-        bytes.push(units);
-        bytes.extend_from_slice(key);
-        bytes.extend_from_slice(&status.to_le_bytes());
-    }
-    bytes
-}
-
-#[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn legacy_save_roundtrip_matches_native_fixture() {
-    let dat = fixture();
-    let image = to_native_image(&dat).unwrap();
-    assert_eq!(&image[..8], b"OPENOSV\0");
-    assert_eq!(u32::from_le_bytes(image[8..12].try_into().unwrap()), 1, "schema v1");
-    let native = parse_native_save(&image).unwrap();
-    let legacy = parse_save(&dat).unwrap();
-    let (old, new) = (legacy.progress(), native.progress());
-    assert_eq!((new.camera_words, new.balance), (old.camera_words, old.balance));
-    // Every legacy record keeps its key and status; the converter only adds the receivers the file lacks.
-    let name = |key: &ItemKey<'_>| match key {
-        ItemKey::Ansi(bytes) => String::from_utf8_lossy(bytes.split(|&b| b == 0).next().unwrap()).into_owned(),
-        ItemKey::Utf16Le(_) => unreachable!("the fixture has ANSI keys only"),
-    };
-    let mut expected: Vec<(String, u32)> = old.items.iter().map(|item| (name(&item.key), item.status)).collect();
-    expected.sort();
-    let mut actual: Vec<(String, u32)> = new.items.iter().map(|item| (name(&item.key), item.status)).collect();
-    actual.sort();
-    for entry in &expected {
-        assert!(actual.contains(entry), "legacy record {entry:?} lost or changed");
-    }
-    assert!(actual.len() >= expected.len());
-    // Deterministic, and the dropped count of the qualified save is zero.
-    assert_eq!(to_native_image(&dat).unwrap(), image);
-    assert_eq!(to_native_image_with_dropped(&dat).unwrap().1, 0);
-}
+use openosaka_testkit::Scratch;
+use std::fs::File;
 
 #[test]
 fn legacy_save_rejects_oversize_and_utf16_keys() {

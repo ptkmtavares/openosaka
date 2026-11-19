@@ -276,9 +276,9 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use openosaka_testkit::Scratch;
-
     use super::*;
+
+    use openosaka_testkit::Scratch;
 
     #[test]
     fn save_dir_flag_overrides_settings_value() {
@@ -304,10 +304,17 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
     fn a_legacy_save_without_game_seeds_an_empty_profile_and_never_changes_it() {
-        let legacy = openosaka_testkit::original().join("tsu_han.dat");
         let dir = Scratch::new("import-profile-only");
+        let legacy = dir.join("legacy.dat");
+        let mut bytes = 0x10000u32.to_le_bytes().to_vec();
+        for word in [0x44d6_fb8du32, 0x419a_c724, 0x4234_74b1, 0x4202_e474, 7940, 1] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.push(7);
+        bytes.extend_from_slice(b"houchou");
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        std::fs::write(&legacy, bytes).unwrap();
         let (config, profile) = (dir.join("settings.toml"), dir.join("profile"));
         let run_import = || {
             run(

@@ -764,9 +764,9 @@ pub(crate) fn run(settings: &SettingsArgs, args: PowerArgs) -> Result<(), Box<dy
 #[cfg(test)]
 #[cfg(unix)]
 mod tests {
-    use openosaka_testkit::Scratch;
-
     use super::*;
+
+    use openosaka_testkit::Scratch;
 
     const SECOND: Duration = Duration::from_secs(1);
 
@@ -967,11 +967,26 @@ mod tests {
         let machine = Machine::new(&scratch);
         machine.set([0, 5_000_000], [0, 0, 0, 1000, 1000]);
         let t0 = Instant::now();
-        let report = Run::start(&machine.roots, None, SECOND, t0).finish(t0 + SECOND);
+        let mut report = Run::start(&machine.roots, None, SECOND, t0).finish(t0 + SECOND);
         assert!(report.value()["gpu"]["note"].is_null(), "no adapter, no note");
-        let software = report.with_adapter(adapter("Vulkan on llvmpipe", AdapterKind::Software));
-        assert!(software.value()["gpu"]["note"].as_str().unwrap().contains("rendering is in the CPU figures"));
-        assert!(software.lines().iter().any(|line| line.starts_with("gpu note: the adapter is software")));
-        assert!(software.value()["gpu"]["watts"].as_f64().is_some(), "the measured figure stays");
+        for (name, kind, expected) in [
+            ("Vulkan on llvmpipe", AdapterKind::Software, Some("rendering is in the CPU figures")),
+            ("Vulkan on Intel Graphics", AdapterKind::Integrated, Some("inside the cpu package figure")),
+            ("Unknown adapter", AdapterKind::Other, None),
+        ] {
+            report = report.with_adapter(adapter(name, kind));
+            let value = report.value();
+            let note = value["gpu"]["note"].as_str();
+            if let Some(expected) = expected {
+                let note = note.unwrap();
+                assert!(note.contains(expected), "{name}: {note}");
+                assert!(report.lines().iter().any(|line| line == &format!("gpu note: {note}")), "{name}");
+            } else {
+                assert!(note.is_none(), "{name}: {value}");
+            }
+            assert!(report.value()["gpu"]["watts"].as_f64().is_some(), "{name}: the measured figure stays");
+            // Recover the report for the next adapter.
+            report = report.with_adapter(None);
+        }
     }
 }

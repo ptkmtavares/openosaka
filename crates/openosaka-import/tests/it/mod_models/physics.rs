@@ -3,12 +3,13 @@
 //! property named `openosaka` that is a String holding JSON (the UI cannot author a nested object), booleans that come
 //! back as Int 1/0, vertices split at UV seams, quads as triangles, and no primitive extras. A real Blender export
 //! stays UNVERIFIED.
-use super::{
-    Gl, Prim, blender_skirt, convert_files, convert_glb, convert_model, decoded, error, ok, pack, prop, skinned,
-    skinned_quad, skirt_json, write_files,
+use crate::support::mod_models::{
+    Gl, Prim, blender_skirt, convert_files, convert_glb, decoded, ok, pack, prop, skinned, skinned_quad, skirt_json,
 };
-use crate::modpack::Scratch;
+use crate::support::modpack::Scratch;
+use crate::support::modpack::{error, write_files};
 use openosaka_content::model::decode_glb_model;
+use openosaka_import::modpack::convert_model;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 

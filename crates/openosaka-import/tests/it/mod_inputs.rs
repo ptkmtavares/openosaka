@@ -1,83 +1,12 @@
 //! Mod texture and sound inputs: `modpack::convert_texture` / `convert_sound` and their wiring in `mod build`.
 //! Images are generated here with the `png` encoder and WAV by hand.
-use crate::common::base_content;
 use crate::hostile::{CEILING, check, cuts, damaged, damages, peak_bytes, within_ceiling};
-use crate::modpack::{Scratch, base_bytes, error, mod_toml, stored, write_mod};
-use openosaka_content::BuildRecord;
+use crate::support::mod_inputs::{Img, gradient, ktx2_format, sine, sound, texture, wav, wav_declaring};
+use crate::support::modpack::{Scratch, error};
 use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::texture::decode_ktx2_rgba;
-use openosaka_import::modpack::{self, ModState};
 use proptest::prelude::*;
 use proptest::sample::select;
-use std::path::PathBuf;
-
-/// `bytes` written as `scratch/<name>`.
-fn file(scratch: &Scratch, name: &str, bytes: &[u8]) -> PathBuf {
-    let path = scratch.root.join("files").join(name);
-    std::fs::create_dir_all(path.parent().expect("parent")).expect("create dirs");
-    std::fs::write(&path, bytes).expect("write file");
-    path
-}
-
-fn texture(scratch: &Scratch, logical: &str, name: &str, bytes: &[u8]) -> openosaka_import::Result<Vec<u8>> {
-    modpack::convert_texture(logical, &file(scratch, name, bytes))
-}
-
-fn sound(scratch: &Scratch, logical: &str, name: &str, bytes: &[u8]) -> openosaka_import::Result<Vec<u8>> {
-    modpack::convert_sound(logical, &file(scratch, name, bytes))
-}
-
-/// A raw 8-bit test image of one PNG colour type, written out by [`Img::png`].
-struct Img {
-    width: u32,
-    height: u32,
-    color: png::ColorType,
-    data: Vec<u8>,
-}
-
-impl Img {
-    /// The image whose pixel (`x`, `y`) is `pixel(x, y)`: `N` samples, as many as `color` has (the encoder refuses a mismatch).
-    fn from_fn<const N: usize>(
-        width: u32,
-        height: u32,
-        color: png::ColorType,
-        pixel: impl Fn(u32, u32) -> [u8; N],
-    ) -> Self {
-        let pixel = &pixel;
-        let data = (0..height).flat_map(|y| (0..width).flat_map(move |x| pixel(x, y))).collect();
-        Self { width, height, color, data }
-    }
-
-    /// Fully transparent black RGBA.
-    fn blank(width: u32, height: u32) -> Self {
-        Self::from_fn(width, height, png::ColorType::Rgba, |_, _| [0; 4])
-    }
-
-    fn png(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
-        encoder.set_color(self.color);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().expect("PNG header");
-        writer.write_image_data(&self.data).expect("encode PNG");
-        writer.finish().expect("finish PNG");
-        out
-    }
-}
-
-/// Smooth opaque gradient (UASTC reaches its 40 dB floor on it) with an optional alpha ramp.
-fn gradient(width: u32, height: u32, alpha: bool) -> Img {
-    Img::from_fn(width, height, png::ColorType::Rgba, |x, y| {
-        let a = if alpha { (x * 255 / (width - 1)) as u8 } else { 255 };
-        [(x * 255 / (width - 1)) as u8, (y * 255 / (height - 1)) as u8, 128 + ((x + y) % 32) as u8, a]
-    })
-}
-
-/// The KTX2 header's VkFormat (`None` = UASTC) and level count.
-fn ktx2_format(bytes: &[u8]) -> (Option<ktx2::Format>, usize) {
-    let reader = ktx2::Reader::new(bytes).expect("ktx2");
-    (reader.header().format, reader.levels().count())
-}
 
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0u32;
@@ -109,41 +38,6 @@ fn png_declaring(width: u32, height: u32) -> Vec<u8> {
     png
 }
 
-fn sine(rate: u32, channels: u16, seconds: f64) -> Vec<i16> {
-    let frames = (f64::from(rate) * seconds) as usize;
-    (0..frames)
-        .flat_map(|n| {
-            let value = ((n as f64 * 440.0 * std::f64::consts::TAU / f64::from(rate)).sin() * 12_000.0) as i16;
-            std::iter::repeat_n(value, usize::from(channels))
-        })
-        .collect()
-}
-
-/// A canonical PCM16 WAV; `declared_frames` overrides the length the header claims.
-fn wav_declaring(channels: u16, rate: u32, samples: &[i16], declared_frames: Option<usize>) -> Vec<u8> {
-    let data_len = declared_frames.map_or(samples.len() * 2, |frames| frames * usize::from(channels) * 2) as u32;
-    let mut out = b"RIFF".to_vec();
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&channels.to_le_bytes());
-    out.extend_from_slice(&rate.to_le_bytes());
-    out.extend_from_slice(&(rate * u32::from(channels) * 2).to_le_bytes());
-    out.extend_from_slice(&(channels * 2).to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for sample in samples {
-        out.extend_from_slice(&sample.to_le_bytes());
-    }
-    out
-}
-
-fn wav(channels: u16, rate: u32, samples: &[i16]) -> Vec<u8> {
-    wav_declaring(channels, rate, samples, None)
-}
-
 fn decoded(opus: &[u8]) -> openosaka_content::DecodedSound {
     decode_opus_sound("test", opus).expect("the output is Ogg Opus the runtime reads")
 }
@@ -151,6 +45,125 @@ fn decoded(opus: &[u8]) -> openosaka_content::DecodedSound {
 fn rms(samples: &[i16]) -> f64 {
     (samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / samples.len().max(1) as f64).sqrt()
 }
+
+fn sound_bytes(scratch: &Scratch, name: &str, bytes: &[u8]) -> Vec<u8> {
+    sound(scratch, "sounds/x", name, bytes).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn sound_stereo(scratch: &Scratch, interleaved: &[i16]) -> openosaka_content::DecodedSound {
+    decoded(&sound_bytes(scratch, "stereo.wav", &wav(2, 22_050, interleaved)))
+}
+
+/// Valid PNGs of the colour types the reader sees: RGBA, RGB and (the size of the `ui/clip_16` mask) grayscale.
+fn png_seeds() -> Vec<Vec<u8>> {
+    vec![
+        gradient(16, 12, true).png(),
+        Img::from_fn(17, 9, png::ColorType::Rgb, |x, y| [(x * 9) as u8, (y * 20) as u8, 90]).png(),
+        Img::from_fn(16, 16, png::ColorType::Grayscale, |x, y| [(x * 15 + y) as u8]).png(),
+    ]
+}
+
+/// Valid KTX2 files as the converter writes them: lossless RGBA with mips, UASTC with mips, and a single-channel mask.
+fn ktx2_seeds() -> Vec<Vec<u8>> {
+    let scratch = Scratch::new("ktx2-seeds");
+    let build = |logical: &str, png: Vec<u8>| texture(&scratch, logical, "seed.png", &png).expect("a valid seed");
+    let mask = Img::from_fn(16, 16, png::ColorType::Grayscale, |x, y| [(x * 15 + y) as u8]).png();
+    vec![
+        build("textures/x", gradient(16, 12, true).png()),
+        build("textures/x", gradient(16, 16, false).png()),
+        build("ui/clip_16", mask),
+    ]
+}
+
+/// What the texture converter files a hostile image under; `ui/clip_16` is the mask the grayscale seeds fit.
+const TEXTURE_LOGICALS: [&str; 3] = ["textures/x", "ui/x", "ui/clip_16"];
+
+/// Converts `bytes` as `name` (its extension names the format): refused (`None`), or a KTX2 the runtime's loader reads
+/// under the side cap; within the allocation ceiling either way.
+fn refused_or_loadable(
+    scratch: &Scratch,
+    logical: &str,
+    name: &str,
+    bytes: &[u8],
+) -> Result<Option<Vec<u8>>, TestCaseError> {
+    let (result, peak) = peak_bytes(|| texture(scratch, logical, name, bytes));
+    within_ceiling(peak)?;
+    let Ok(ktx2) = result else { return Ok(None) };
+    if logical.starts_with("ui/clip_") {
+        openosaka_content::ui::decode_clip_mask(&ktx2, 16).expect("a mask the runtime loader cannot read");
+    } else {
+        let loaded = decode_ktx2_rgba(&ktx2).expect("a texture the runtime loader cannot read");
+        prop_assert!(loaded.width <= 8192 && loaded.height <= 8192, "{}x{}", loaded.width, loaded.height);
+    }
+    Ok(Some(ktx2))
+}
+
+/// Valid WAVs: mono PCM16, stereo PCM16, and a WAVE_FORMAT_EXTENSIBLE float32.
+fn wav_seeds() -> Vec<Vec<u8>> {
+    let floats: Vec<u8> = (0..120).flat_map(|n| ((n as f32 * 0.3).sin() * 0.5).to_le_bytes()).collect();
+    vec![
+        wav(1, 22_050, &sine(22_050, 1, 0.01)),
+        wav(2, 48_000, &sine(48_000, 2, 0.004)),
+        riff_of(&fmt_extensible(3, 1, 44_100, 32), &floats),
+    ]
+}
+
+/// A RIFF/WAVE file made of `(id, body, declared size)` chunks.
+fn riff(chunks: &[(&[u8; 4], &[u8], u32)]) -> Vec<u8> {
+    let mut out = b"RIFF\0\0\0\0WAVE".to_vec();
+    for (id, body, declared) in chunks {
+        out.extend_from_slice(*id);
+        out.extend_from_slice(&declared.to_le_bytes());
+        out.extend_from_slice(body);
+    }
+    let len = (out.len() - 8) as u32;
+    out[4..8].copy_from_slice(&len.to_le_bytes());
+    out
+}
+
+/// A `fmt ` body: PCM, `channels`, `rate`, byte rate, block align, 16 bits.
+fn fmt_body(rate: u32) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&1u16.to_le_bytes());
+    body.extend_from_slice(&1u16.to_le_bytes());
+    body.extend_from_slice(&rate.to_le_bytes());
+    body.extend_from_slice(&(rate * 2).to_le_bytes());
+    body.extend_from_slice(&2u16.to_le_bytes());
+    body.extend_from_slice(&16u16.to_le_bytes());
+    body
+}
+
+/// A WAV `fmt ` body with every field given.
+fn fmt_raw(tag: u16, channels: u16, rate: u32, bits: u16) -> Vec<u8> {
+    let align = channels * (bits / 8);
+    let mut body = Vec::new();
+    for value in [tag, channels] {
+        body.extend_from_slice(&value.to_le_bytes());
+    }
+    body.extend_from_slice(&rate.to_le_bytes());
+    body.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
+    for value in [align, bits] {
+        body.extend_from_slice(&value.to_le_bytes());
+    }
+    body
+}
+
+/// A WAVE_FORMAT_EXTENSIBLE `fmt ` body wrapping `sub_tag`.
+fn fmt_extensible(sub_tag: u16, channels: u16, rate: u32, bits: u16) -> Vec<u8> {
+    let mut body = fmt_raw(0xFFFE, channels, rate, bits);
+    body.extend_from_slice(&22u16.to_le_bytes()); // cbSize
+    body.extend_from_slice(&bits.to_le_bytes()); // valid bits
+    body.extend_from_slice(&3u32.to_le_bytes()); // channel mask
+    body.extend_from_slice(&sub_tag.to_le_bytes());
+    body.extend_from_slice(&[0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+    body
+}
+
+fn riff_of(fmt: &[u8], data: &[u8]) -> Vec<u8> {
+    riff(&[(b"fmt ", fmt, fmt.len() as u32), (b"data", data, data.len() as u32)])
+}
+
+const ZERO_RATE: &str = "sample rate 0 Hz: use a rate from 1 to 192000 Hz";
 
 #[test]
 fn png_with_alpha_becomes_lossless_ktx2() {
@@ -246,17 +259,6 @@ fn ui_images_keep_exact_pixels_in_one_level_and_clip_masks_are_single_channel() 
 }
 
 #[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn ktx2_inputs_are_validated_and_copied() {
-    let scratch = Scratch::new("ktx2");
-    let white = base_bytes("textures/WHITETEX.ktx2");
-    assert_eq!(texture(&scratch, "textures/WHITETEX", "WHITETEX.ktx2", &white).expect("copy"), white);
-    texture(&scratch, "textures/bad", "bad.ktx2", b"not a ktx2").expect_err("garbage ktx2");
-    // `ui/clip_<n>` must be a mask.
-    texture(&scratch, "ui/clip_640", "clip_640.ktx2", &white).expect_err("an RGBA file is not a mask");
-}
-
-#[test]
 fn a_ktx2_whose_descriptor_the_reader_cannot_open_is_refused() {
     // `ktx2` 0.5 turns each of the four texel block dimensions into `NonZeroU8::new(byte + 1).unwrap()`: a descriptor that
     // writes 255 aborts the process (release builds abort on a panic) while the file is opened. Found by damaging a valid
@@ -345,23 +347,6 @@ fn wav_22050_mono_resampled_to_48k_opus() {
     assert_eq!(same.samples.len(), 12_000);
 }
 
-fn sound_bytes(scratch: &Scratch, name: &str, bytes: &[u8]) -> Vec<u8> {
-    sound(scratch, "sounds/x", name, bytes).unwrap_or_else(|e| panic!("{name}: {e}"))
-}
-
-fn sound_stereo(scratch: &Scratch, interleaved: &[i16]) -> openosaka_content::DecodedSound {
-    decoded(&sound_bytes(scratch, "stereo.wav", &wav(2, 22_050, interleaved)))
-}
-
-#[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn opus_inputs_are_validated_and_copied() {
-    let scratch = Scratch::new("opus");
-    let heli = base_bytes("sounds/HELI2.opus");
-    assert_eq!(sound(&scratch, "sounds/HELI2", "HELI2.opus", &heli).expect("copy"), heli);
-    error(sound(&scratch, "sounds/bad", "bad.opus", b"OggS truncated"));
-}
-
 #[test]
 fn three_channel_wav_rejected() {
     let scratch = Scratch::new("three");
@@ -372,9 +357,9 @@ fn three_channel_wav_rejected() {
 }
 
 #[test]
-fn sound_over_ten_minutes_rejected() {
+fn sound_duration_limit_accepts_a_near_limit_wav_and_refuses_longer_inputs() {
     let scratch = Scratch::new("long");
-    let message = error(sound(&scratch, "sounds/x", "long.wav", &wav(1, 8_000, &sine(8_000, 1, 601.0))));
+    let message = error(sound(&scratch, "sounds/x", "long.wav", &wav(1, 1_000, &sine(1_000, 1, 601.0))));
     assert!(message.contains("601.0 s") && message.contains("10-minute"), "{message}");
     // The header alone is enough: 96 kHz stereo claiming 20 minutes of data that is not there.
     let message = error(sound(
@@ -384,63 +369,8 @@ fn sound_over_ten_minutes_rejected() {
         &wav_declaring(2, 96_000, &sine(96_000, 2, 0.1), Some(96_000 * 1_200)),
     ));
     assert!(message.contains("10-minute"), "{message}");
-    // Ten minutes exactly is accepted by the cap check (the cap is the runtime's `MAX_DECODED_FRAMES`).
-    assert!(wav(1, 8_000, &sine(8_000, 1, 599.0)).len() < 10_000_000);
-    sound(&scratch, "sounds/x", "ok.wav", &wav(1, 8_000, &sine(8_000, 1, 599.0))).expect("599 s is under the cap");
-}
-
-/// Valid PNGs of the colour types the reader sees: RGBA, RGB and (the size of the `ui/clip_16` mask) grayscale.
-fn png_seeds() -> Vec<Vec<u8>> {
-    vec![
-        gradient(16, 12, true).png(),
-        Img::from_fn(17, 9, png::ColorType::Rgb, |x, y| [(x * 9) as u8, (y * 20) as u8, 90]).png(),
-        Img::from_fn(16, 16, png::ColorType::Grayscale, |x, y| [(x * 15 + y) as u8]).png(),
-    ]
-}
-
-/// Valid KTX2 files as the converter writes them: lossless RGBA with mips, UASTC with mips, and a single-channel mask.
-fn ktx2_seeds() -> Vec<Vec<u8>> {
-    let scratch = Scratch::new("ktx2-seeds");
-    let build = |logical: &str, png: Vec<u8>| texture(&scratch, logical, "seed.png", &png).expect("a valid seed");
-    let mask = Img::from_fn(16, 16, png::ColorType::Grayscale, |x, y| [(x * 15 + y) as u8]).png();
-    vec![
-        build("textures/x", gradient(16, 12, true).png()),
-        build("textures/x", gradient(16, 16, false).png()),
-        build("ui/clip_16", mask),
-    ]
-}
-
-/// What the texture converter files a hostile image under; `ui/clip_16` is the mask the grayscale seeds fit.
-const TEXTURE_LOGICALS: [&str; 3] = ["textures/x", "ui/x", "ui/clip_16"];
-
-/// Converts `bytes` as `name` (its extension names the format): refused (`None`), or a KTX2 the runtime's loader reads
-/// under the side cap; within the allocation ceiling either way.
-fn refused_or_loadable(
-    scratch: &Scratch,
-    logical: &str,
-    name: &str,
-    bytes: &[u8],
-) -> Result<Option<Vec<u8>>, TestCaseError> {
-    let (result, peak) = peak_bytes(|| texture(scratch, logical, name, bytes));
-    within_ceiling(peak)?;
-    let Ok(ktx2) = result else { return Ok(None) };
-    if logical.starts_with("ui/clip_") {
-        openosaka_content::ui::decode_clip_mask(&ktx2, 16).expect("a mask the runtime loader cannot read");
-    } else {
-        let loaded = decode_ktx2_rgba(&ktx2).expect("a texture the runtime loader cannot read");
-        prop_assert!(loaded.width <= 8192 && loaded.height <= 8192, "{}x{}", loaded.width, loaded.height);
-    }
-    Ok(Some(ktx2))
-}
-
-/// Valid WAVs: mono PCM16, stereo PCM16, and a WAVE_FORMAT_EXTENSIBLE float32.
-fn wav_seeds() -> Vec<Vec<u8>> {
-    let floats: Vec<u8> = (0..120).flat_map(|n| ((n as f32 * 0.3).sin() * 0.5).to_le_bytes()).collect();
-    vec![
-        wav(1, 22_050, &sine(22_050, 1, 0.01)),
-        wav(2, 48_000, &sine(48_000, 2, 0.004)),
-        riff_of(&fmt_extensible(3, 1, 44_100, 32), &floats),
-    ]
+    let near_limit = wav(1, 8_000, &sine(8_000, 1, 599.0));
+    sound(&scratch, "sounds/x", "near-limit.wav", &near_limit).expect("599 seconds is under the cap");
 }
 
 #[test]
@@ -520,174 +450,6 @@ fn a_damaged_opus_is_refused_or_kept_as_it_is() {
 }
 
 #[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn png_and_ktx2_same_logical_rejected() {
-    let scratch = Scratch::new("same");
-    let image = gradient(16, 16, true);
-    let source = scratch.src("same");
-    write_mod(
-        &source,
-        "same",
-        &[("textures/x.png", &image.png()), ("textures/x.ktx2", &base_bytes("textures/WHITETEX.ktx2"))],
-    );
-    let message = error(scratch.add(&source));
-    assert!(
-        message.contains("textures/x.png") && message.contains("textures/x.ktx2") && message.contains("same resource"),
-        "{message}"
-    );
-    // Another spelling of the same name collides too.
-    let source = scratch.src("same-case");
-    write_mod(
-        &source,
-        "same-case",
-        &[("textures/X.PNG", &image.png()), ("textures/x.ktx2", &base_bytes("textures/WHITETEX.ktx2"))],
-    );
-    let message = error(scratch.add(&source));
-    assert!(message.contains("same resource"), "{message}");
-    assert!(!scratch.mods().join("same").exists() && !scratch.mods().join(".built/same").exists());
-}
-
-#[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
-    let scratch = Scratch::new("build");
-    let alpha = gradient(32, 32, true);
-    let opaque = Img::from_fn(64, 64, png::ColorType::Rgb, |x, y| [(x * 4) as u8, (y * 4) as u8, 100]);
-    let source = scratch.src("inputs");
-    write_mod(
-        &source,
-        "inputs",
-        &[
-            ("textures/Skin_Alpha.png", &alpha.png()),
-            ("textures/photo.png", &opaque.png()),
-            ("textures/sub/deep.png", &alpha.png()),
-            ("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2")),
-            ("ui/overlay.png", &alpha.png()),
-            ("sounds/beep.wav", &wav(1, 22_050, &sine(22_050, 1, 0.3))),
-            ("sounds/tone_stereo.wav", &wav(2, 44_100, &sine(44_100, 2, 0.25))),
-            ("sounds/HELI2.opus", &base_bytes("sounds/HELI2.opus")),
-        ],
-    );
-    let report = scratch.add(&source).expect("add");
-    assert_eq!(
-        report.build.resources,
-        [
-            "sounds/HELI2",
-            "sounds/beep",
-            "sounds/tone_stereo",
-            "textures/Skin_Alpha",
-            "textures/WHITETEX",
-            "textures/photo",
-            "textures/sub/deep",
-            "ui/overlay",
-        ]
-    );
-    let built = scratch.mods().join(".built/inputs");
-    assert!(built.join("textures/Skin_Alpha.ktx2").is_file() && built.join("sounds/beep.opus").is_file());
-    assert!(!built.join("textures/Skin_Alpha.png").exists(), "only the converted file is in the layer");
-
-    let store = scratch.store();
-    assert!(store.warnings().is_empty(), "{:?}", store.warnings());
-    assert_eq!(store.origin("textures/Skin_Alpha"), Some("inputs"));
-    // The modder's spelling is kept; the runtime finds it without regard to case.
-    assert_eq!(store.load_texture("skin_alpha").expect("alpha texture").base_rgba(), alpha.data.as_slice());
-    assert_eq!(store.load_texture("photo").expect("opaque texture").mips.len(), 7);
-    store.load_texture("sub/deep").expect("nested texture");
-    let overlay = store.read_bytes("ui/overlay", "ktx2").expect("ui image");
-    assert_eq!(ktx2_format(&overlay), (Some(ktx2::Format::R8G8B8A8_UNORM), 1));
-    assert_eq!(decode_ktx2_rgba(&overlay).expect("loader").width, 32);
-    for name in ["beep", "tone_stereo"] {
-        let sound = store.load_sound(name).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(sound.sample_rate, 48_000, "{name}");
-    }
-    assert_eq!(store.load_sound("tone_stereo").expect("stereo").channels, 2);
-    assert_eq!(store.origin("sounds/HELI2"), Some("inputs"));
-}
-
-#[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn documentation_at_the_mod_root_is_ignored_but_hashed() {
-    let scratch = Scratch::new("docs");
-    let source = scratch.src("docs");
-    write_mod(
-        &source,
-        "docs",
-        &[
-            ("README", b"x"),
-            ("readme.md", b"x"),
-            ("README.txt", b"x"),
-            ("LICENSE", b"x"),
-            ("LICENSE-MIT.txt", b"x"),
-            ("Credits.TXT", b"x"),
-            ("CREDITS.md", b"x"),
-            ("changelog.md", b"x"),
-            ("notes.txt", b"x"),
-            ("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2")),
-        ],
-    );
-    let report = scratch.add(&source).expect("documentation does not stop the build");
-    assert_eq!(report.build.resources, ["textures/WHITETEX"]);
-    let built = scratch.mods().join(".built/docs");
-    assert!(!built.join("README").exists() && !built.join("readme.md").exists(), "documentation is not copied");
-    let record = BuildRecord::read(&built).expect("build.toml");
-    for name in ["README", "readme.md", "LICENSE", "Credits.TXT", "notes.txt"] {
-        assert!(record.sources.iter().any(|s| s.path == name), "{name} is part of the source hash");
-    }
-    let listed = modpack::list(base_content(), &scratch.mods()).expect("list");
-    assert_eq!(listed.mods[0].resources.len(), 1, "{:?}", listed.mods[0].resources);
-    assert_eq!(listed.mods[0].state, ModState::Ok);
-    // Editing the documentation makes the mod stale: it is source.
-    std::fs::write(scratch.mods().join("docs/README"), b"changed").expect("edit readme");
-    assert!(scratch.store().mods().is_empty());
-    assert!(scratch.store().warnings().iter().any(|w| w.contains("docs")), "{:?}", scratch.store().warnings());
-    modpack::build(base_content(), &scratch.mods(), Some("docs")).expect("rebuild");
-    assert_eq!(scratch.store().mods().len(), 1);
-
-    // Only the mod root is exempt, and only documentation names.
-    for (id, name) in [
-        ("deep", "extras/notes.txt"),
-        ("tex", "textures/readme.txt"),
-        ("data", "data.json"),
-        ("lic", "licence-notes.pdf"),
-    ] {
-        let source = scratch.src(id);
-        write_mod(&source, id, &[(name, b"x"), ("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2"))]);
-        let message = error(scratch.add(&source));
-        assert!(message.contains(name), "{id}: {message}");
-    }
-}
-
-#[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn installed_skips_entries_it_cannot_read_and_only_lowercase_zip_is_an_archive() {
-    let scratch = Scratch::new("installed");
-    let source = scratch.src("good");
-    write_mod(&source, "good", &[("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2"))]);
-    scratch.add(&source).expect("add");
-    // A dangling symbolic link in mods/ makes its metadata fail: a warning, not a failed command.
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(scratch.root.join("nowhere"), scratch.mods().join("dangling")).expect("symlink");
-        let listed = modpack::list(base_content(), &scratch.mods()).expect("list survives the unreadable entry");
-        assert!(listed.warnings.iter().any(|w| w.contains("dangling")), "{:?}", listed.warnings);
-        assert_eq!(listed.mods.len(), 1);
-        let outcome = modpack::build(base_content(), &scratch.mods(), None).expect("build survives it too");
-        assert!(outcome.warnings.iter().any(|w| w.contains("dangling")), "{:?}", outcome.warnings);
-        assert_eq!(outcome.reports.len(), 1);
-        assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
-    }
-    // `.ZIP` is not an archive (the runtime only reads lowercase `.zip`): ignored by build and list, refused by add.
-    let manifest = mod_toml("upper");
-    stored(&scratch.mods().join("upper.ZIP"), &[("mod.toml", manifest.as_bytes())]);
-    let outcome = modpack::build(base_content(), &scratch.mods(), None).expect("build");
-    assert!(outcome.reports.iter().all(|r| r.id != "upper") && outcome.failures.is_empty(), "{outcome:?}");
-    assert!(modpack::list(base_content(), &scratch.mods()).expect("list").mods.iter().all(|m| m.id != "upper"));
-    let loose = scratch.root.join("src/loose.ZIP");
-    stored(&loose, &[("mod.toml", mod_toml("loose").as_bytes())]);
-    assert!(error(scratch.add(&loose)).contains("folder or a .zip file"));
-}
-
-#[test]
 fn sample_rate_above_192k_rejected_from_the_header() {
     let scratch = Scratch::new("rate");
     // A WAV that claims a long duration at a huge rate with nothing behind the header: ten minutes of it would be ~786 M samples.
@@ -704,63 +466,6 @@ fn sample_rate_above_192k_rejected_from_the_header() {
     let message = error(sound(&scratch, "sounds/x", "over.wav", &wav(1, 192_001, &sine(8_000, 1, 0.1))));
     assert_eq!(message, "sample rate 192001 Hz: use a rate from 1 to 192000 Hz");
 }
-
-/// A RIFF/WAVE file made of `(id, body, declared size)` chunks.
-fn riff(chunks: &[(&[u8; 4], &[u8], u32)]) -> Vec<u8> {
-    let mut out = b"RIFF\0\0\0\0WAVE".to_vec();
-    for (id, body, declared) in chunks {
-        out.extend_from_slice(*id);
-        out.extend_from_slice(&declared.to_le_bytes());
-        out.extend_from_slice(body);
-    }
-    let len = (out.len() - 8) as u32;
-    out[4..8].copy_from_slice(&len.to_le_bytes());
-    out
-}
-
-/// A `fmt ` body: PCM, `channels`, `rate`, byte rate, block align, 16 bits.
-fn fmt_body(rate: u32) -> Vec<u8> {
-    let mut body = Vec::new();
-    body.extend_from_slice(&1u16.to_le_bytes());
-    body.extend_from_slice(&1u16.to_le_bytes());
-    body.extend_from_slice(&rate.to_le_bytes());
-    body.extend_from_slice(&(rate * 2).to_le_bytes());
-    body.extend_from_slice(&2u16.to_le_bytes());
-    body.extend_from_slice(&16u16.to_le_bytes());
-    body
-}
-
-/// A WAV `fmt ` body with every field given.
-fn fmt_raw(tag: u16, channels: u16, rate: u32, bits: u16) -> Vec<u8> {
-    let align = channels * (bits / 8);
-    let mut body = Vec::new();
-    for value in [tag, channels] {
-        body.extend_from_slice(&value.to_le_bytes());
-    }
-    body.extend_from_slice(&rate.to_le_bytes());
-    body.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
-    for value in [align, bits] {
-        body.extend_from_slice(&value.to_le_bytes());
-    }
-    body
-}
-
-/// A WAVE_FORMAT_EXTENSIBLE `fmt ` body wrapping `sub_tag`.
-fn fmt_extensible(sub_tag: u16, channels: u16, rate: u32, bits: u16) -> Vec<u8> {
-    let mut body = fmt_raw(0xFFFE, channels, rate, bits);
-    body.extend_from_slice(&22u16.to_le_bytes()); // cbSize
-    body.extend_from_slice(&bits.to_le_bytes()); // valid bits
-    body.extend_from_slice(&3u32.to_le_bytes()); // channel mask
-    body.extend_from_slice(&sub_tag.to_le_bytes());
-    body.extend_from_slice(&[0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
-    body
-}
-
-fn riff_of(fmt: &[u8], data: &[u8]) -> Vec<u8> {
-    riff(&[(b"fmt ", fmt, fmt.len() as u32), (b"data", data, data.len() as u32)])
-}
-
-const ZERO_RATE: &str = "sample rate 0 Hz: use a rate from 1 to 192000 Hz";
 
 #[test]
 fn malformed_riff_is_refused_without_panicking() {

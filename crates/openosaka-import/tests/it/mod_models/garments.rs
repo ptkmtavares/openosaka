@@ -1,52 +1,12 @@
 //! Garments: a skin made of OSAKA's joints binds OSAKA's skeleton instead of bringing its own, and the explicit
 //! `external_bone` flag.
-use super::{Gl, convert_model, decoded, error, skinned_with, write_files};
-use crate::modpack::{Scratch, write_mod};
+use crate::support::mod_models::{Gl, decoded, skinned_with};
+use crate::support::modpack::Scratch;
+use crate::support::modpack::write_files;
 use openosaka_content::ModelAsset;
+use openosaka_import::modpack::convert_model;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-
-#[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
-fn garments_with_external_bones_bind_osaka_and_unknown_bones_are_refused() {
-    let scratch = Scratch::new("model-garment");
-    let osaka = scratch.store().load_model("OSAKA").expect("OSAKA");
-    let bones: Vec<String> =
-        osaka.transforms.iter().filter(|t| t.bind_tail.is_some()).take(2).map(|t| t.name.clone()).collect();
-    assert_eq!(bones.len(), 2);
-    let garment = |names: [&str; 2]| {
-        let mut gl = Gl::new();
-        let material = gl.material("dress");
-        let joints: Vec<usize> = names
-            .iter()
-            .map(|n| gl.node(json!({ "name": n, "extras": { "openosaka": { "external_bone": true } } })))
-            .collect();
-        let skin = gl.skin(&joints);
-        let mesh = skinned_with(&mut gl, "Dress", material, [0, 1]);
-        let node = gl.node(json!({ "name": "Dress", "mesh": mesh, "skin": skin }));
-        gl.roots = [joints, vec![node]].concat();
-        gl.glb()
-    };
-    let source = scratch.src("garment");
-    write_mod(&source, "garment-mod", &[("models/PROP.glb", &garment([&bones[0], &bones[1]]))]);
-    scratch.add(&source).unwrap_or_else(|e| panic!("add: {e}"));
-    let store = scratch.store();
-    let model = store.load_model("PROP").expect("PROP");
-    assert!(model.transforms.iter().all(|t| t.bind_tail.is_none()), "a garment has no skeleton of its own");
-    assert_eq!(model.materials[0].bone_names, bones);
-    let assets = openosaka_scene::scene::SceneAssets::resolve(&store, &["OSAKA", "PROP"])
-        .unwrap_or_else(|e| panic!("SceneAssets: {e}"));
-    let prop = assets.assets.iter().position(|a| a.name == "PROP").expect("PROP asset");
-    assert!(
-        assets.assets[prop].material_bones[0].iter().all(|binding| assets.assets[binding.asset].name == "OSAKA"),
-        "the bones are OSAKA's"
-    );
-
-    let source = scratch.src("bad-garment");
-    write_mod(&source, "bad-garment", &[("models/PROP.glb", &garment([&bones[0], "NoSuchBone"]))]);
-    let message = error(scratch.add(&source));
-    assert!(message.contains("NoSuchBone"), "{message}");
-}
 
 /// A skinned quad over `joints` (each with the `extras.openosaka` it carries, if any), converted as the resource `name`
 /// when OSAKA's skeleton has the joints `Hip` and `Spine`.
@@ -75,38 +35,40 @@ fn has_own_skeleton(model: &ModelAsset) -> bool {
     model.transforms.iter().any(|t| t.bind_tail.is_some())
 }
 
-#[test]
-fn a_skin_of_osaka_joints_is_a_garment_without_the_flag() {
-    let model = convert_skin("DRESS", &[("Hip", None), ("Spine", None)]);
-    assert!(!has_own_skeleton(&model), "a garment has no skeleton of its own");
-    assert_eq!(model.materials[0].bone_names, ["Hip", "Spine"], "its bones are OSAKA's");
-}
+/// A joint's name and the `extras.openosaka` it carries, if any.
+type Joint = (&'static str, Option<Value>);
 
-#[test]
-fn a_skin_with_an_unknown_joint_keeps_its_own_skeleton() {
-    let model = convert_skin("DRESS", &[("Hip", None), ("Ribbon", None)]);
-    assert!(has_own_skeleton(&model));
-}
+/// A case of [`check`]: its label, the resource name, the joints and whether the model keeps its own skeleton.
+type Case = (&'static str, &'static str, Vec<Joint>, bool);
 
-#[test]
-fn models_osaka_with_all_its_joints_stays_a_skeleton() {
-    for name in ["OSAKA", "osaka"] {
-        assert!(has_own_skeleton(&convert_skin(name, &[("Hip", None), ("Spine", None)])), "{name}");
+/// `joints` converted as `name`: whether the model keeps its own skeleton. Without one, its bones are the joints
+/// (OSAKA's).
+fn check(case: &str, name: &str, joints: &[(&str, Option<Value>)], own_skeleton: bool) {
+    let model = convert_skin(name, joints);
+    assert_eq!(has_own_skeleton(&model), own_skeleton, "{case}");
+    if !own_skeleton {
+        let bones: Vec<&str> = joints.iter().map(|(joint, _)| *joint).collect();
+        assert_eq!(model.materials[0].bone_names, bones, "{case}: a garment's bones are OSAKA's");
     }
 }
 
 #[test]
-fn the_explicit_external_bone_flag_still_wins() {
-    // Today's rule, true and Int 1 alike: flagged joints are external even when OSAKA has no joint of that name (the
-    // build then refuses the unknown bone by name; the converter only normalises).
-    for flag in [json!(true), json!(1)] {
-        let osaka = Some(json!({ "external_bone": flag }));
-        let model = convert_skin("DRESS", &[("Hip", osaka.clone()), ("Ribbon", osaka)]);
-        assert!(!has_own_skeleton(&model), "{flag}");
-        assert_eq!(model.materials[0].bone_names, ["Hip", "Ribbon"], "{flag}");
+fn a_skin_binds_osaka_or_brings_its_own_skeleton() {
+    // A flagged joint is external even when OSAKA has no joint of that name (the build then refuses the unknown
+    // bone by name; the converter only normalises). `true` and Int 1 alike; false and 0 are no flag.
+    let flagged = |flag: Value| Some(json!({ "external_bone": flag }));
+    let (hip, spine, ribbon) = (("Hip", None), ("Spine", None), ("Ribbon", None));
+    let cases: [Case; 8] = [
+        ("OSAKA's joints", "DRESS", vec![hip.clone(), spine.clone()], false),
+        ("an unknown joint", "DRESS", vec![hip.clone(), ribbon.clone()], true),
+        ("OSAKA itself", "OSAKA", vec![hip.clone(), spine.clone()], true),
+        ("OSAKA in lower case", "osaka", vec![hip.clone(), spine.clone()], true),
+        ("flag true", "DRESS", vec![("Hip", flagged(json!(true))), ("Ribbon", flagged(json!(true)))], false),
+        ("flag 1", "DRESS", vec![("Hip", flagged(json!(1))), ("Ribbon", flagged(json!(1)))], false),
+        ("flag 0 on OSAKA's joints", "DRESS", vec![("Hip", flagged(json!(0))), spine], false),
+        ("flag 0 beside an unknown joint", "DRESS", vec![("Hip", flagged(json!(0))), ribbon], true),
+    ];
+    for (case, name, joints, own_skeleton) in &cases {
+        check(case, name, joints, *own_skeleton);
     }
-    // A flag that is false (or 0) is no flag: the joints still follow the rule of the whole skin.
-    let off = Some(json!({ "external_bone": 0 }));
-    assert!(!has_own_skeleton(&convert_skin("DRESS", &[("Hip", off.clone()), ("Spine", None)])));
-    assert!(has_own_skeleton(&convert_skin("DRESS", &[("Hip", off), ("Ribbon", None)])));
 }

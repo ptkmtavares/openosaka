@@ -6,7 +6,7 @@
 //! or refused. A case is generated from a fixed seed, so a run is reproducible and a failure prints the damage that
 //! caused it (shrunk to the smallest), ready to become a hand-written regression case. `PROPTEST_CASES` overrides the
 //! number of cases of every property, for a longer local run.
-use crate::modpack::{Scratch, stored, tree_of, write_zip};
+use crate::support::modpack::{Scratch, stored, tree_of, write_zip};
 use openosaka_content::texture::MAX_DECODED_BYTES;
 use openosaka_import::modpack;
 use proptest::prelude::*;
@@ -352,7 +352,7 @@ pub(crate) fn within_ceiling(peak: usize) -> Result<(), TestCaseError> {
 /// A stored zip and a deflated one of a mod: a manifest, a sound and a texture of the same repeated bytes.
 fn zip_seeds(scratch: &Scratch) -> Vec<Vec<u8>> {
     let path = scratch.root.join("seed.zip");
-    let manifest = crate::modpack::mod_toml("hostile");
+    let manifest = crate::support::modpack::mod_toml("hostile");
     let filler = [7u8; 600];
     let entries: [(&str, &[u8]); 3] =
         [("mod.toml", manifest.as_bytes()), ("sounds/beep.wav", &filler), ("textures/wall.png", &filler)];
