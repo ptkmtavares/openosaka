@@ -609,7 +609,7 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
 }
 
 #[cfg(test)]
-mod plan_tests {
+mod tests {
     use super::*;
 
     fn labels(selection: Backend, windows: bool) -> Vec<&'static str> {
