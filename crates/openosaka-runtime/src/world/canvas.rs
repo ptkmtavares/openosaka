@@ -1,12 +1,5 @@
 use openosaka_content::{ClipMask, ContentError, ContentStore};
-use openosaka_scene::scene::CameraProjection;
-
-/// Vertical field-of-view factor of the steady main camera: binary32 `0x3989421d` (caller `0x409e45`, owner field `+2c8`).
-const FOV_FACTOR: f32 = f32::from_bits(0x3989_421d);
-/// Near clip plane of the steady main camera: binary32 `0x42c80000` = 100.
-const NEAR_PLANE: f32 = f32::from_bits(0x42c8_0000);
-/// Far clip plane of the steady main camera: binary32 `0x461c4000` = 10000.
-const FAR_PLANE: f32 = f32::from_bits(0x461c_4000);
+use openosaka_scene::scene::{CameraProjection, FAR_PLANE, FOV_FACTOR, NEAR_PLANE};
 
 /// Steady main-camera projection (caller `0x409e45`, owner fields `+2c8/+28c/+298/+29c`): fov factor,
 /// aspect, near 100, far 10000. CONFIRMED (Runtime, original-aspect run): the
