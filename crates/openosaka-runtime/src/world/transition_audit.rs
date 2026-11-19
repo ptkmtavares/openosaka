@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! openosaka debug audit transitions --out DIR      # flags below; the library entry point is `audit::transition_audit`
-//! cargo test --release -p openosaka-runtime transition_audit -- --ignored --nocapture   # the gate: default options
+//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(=world::transition_audit::tests::transition_audit)'
 //! ```
 //!
 //! Sources: (1) natural: `--seeds` real-world seeds stepped `--updates` updates each;
