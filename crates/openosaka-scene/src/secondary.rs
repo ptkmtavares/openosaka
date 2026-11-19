@@ -27,14 +27,14 @@ pub(crate) use helpers::{HELPER_COUNT, source_colliders};
 pub use prepared::PreparedCloth;
 
 /// The epsilon the source passes to its vector normalization (`math::normalize`).
-const NORMAL_EPSILON: f32 = f32::from_bits(0x2880_0000);
+const NORMAL_EPSILON: f32 = 1.4210855e-14;
 /// Offset basis of the 64-bit FNV-1a hash.
 pub(crate) const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 /// Prime of the 64-bit FNV-1a hash.
 pub(crate) const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// One third as the source rounds it: a cloth or body vertex stores each bone selector as the bone index times 3, so a
 /// selector times this is the bone index.
-pub(crate) const BONE_INDEX_RECIPROCAL: f32 = f32::from_bits(0x3eaa_aaab);
+pub(crate) const BONE_INDEX_RECIPROCAL: f32 = 0.33333334;
 
 #[cfg(test)]
 mod tests {

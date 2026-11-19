@@ -30,12 +30,12 @@ pub(super) fn config() -> CameraConfig {
         minimum_radial_distance: 500.0,
         eye_height_numerator: 650_000.0,
         eye_height_offset: -50.0,
-        fov_factor: f32::from_bits(0x3989_421d),
-        aspect: f32::from_bits(0x3faa_aaab),
-        near: 100.0,
-        far: 10_000.0,
+        fov_factor: openosaka_scene::scene::FOV_FACTOR,
+        aspect: 1.3333334,
+        near: openosaka_scene::scene::NEAR_PLANE,
+        far: openosaka_scene::scene::FAR_PLANE,
         wheel_timeout: 3_000.0,
-        normalization_epsilon: f32::from_bits(0x2880_0000),
+        normalization_epsilon: 1.4210855e-14,
         auto_enabled: true,
     }
 }
@@ -597,5 +597,5 @@ fn wait_band_x_follows_the_canvas_aspect() {
         (wait_band_point(&config(), committed, mean).unwrap(), wait_band_point(&wide, committed, mean).unwrap());
     assert_eq!(narrow[1].to_bits(), wide[1].to_bits());
     let ratio = wide[0] / narrow[0];
-    assert!((ratio - f32::from_bits(0x3faa_aaab) / 1.25).abs() < 1e-4, "{ratio}");
+    assert!((ratio - 1.3333334 / 1.25).abs() < 1e-4, "{ratio}");
 }

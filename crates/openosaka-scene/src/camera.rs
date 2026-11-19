@@ -53,45 +53,45 @@ const TARGET_MIN: Vec3 = [-500.0, -100.0, -200.0];
 const TARGET_MAX: Vec3 = [450.0, 300.0, 350.0];
 
 /// Speed scale `[4e43b8]` (16.666666) applied by `0040abb0`.
-const SPEED_SCALE: f32 = f32::from_bits(0x4185_5555);
+const SPEED_SCALE: f32 = 16.666666;
 
 /// Track state constants. Ctor literals `0040b208`; the three values not written by the ctor (`T+0x3c`,
 /// `T+0x40`) are zero in every oracle Track callback (raw words).
 const TRACK_SCALAR_EPSILON: f32 = 10.0; // T+0x34
-const TRACK_SCALAR_K3: f32 = f32::from_bits(0x3a51_b717); // T+0x38 = 0.0008
+const TRACK_SCALAR_K3: f32 = 0.0008; // T+0x38
 const TRACK_SCALAR_K2: f32 = 0.0; // T+0x3c, oracle raw 0
 const TRACK_SCALAR_A4: f32 = 0.0; // T+0x40, oracle raw 0
 const TRACK_VECTOR_EPSILON: f32 = 65.0; // T+0x44
-const TRACK_VECTOR_K1: f32 = f32::from_bits(0x3b03_126f); // T+0x48 = 0.002
-const TRACK_VECTOR_K2: f32 = f32::from_bits(0x3951_b717); // T+0x4c = 0.0002
+const TRACK_VECTOR_K1: f32 = 0.002; // T+0x48
+const TRACK_VECTOR_K2: f32 = 0.0002; // T+0x4c
 const TRACK_VECTOR_A: f32 = 60.0; // T+0x50
 
 /// Overlook constants: ctor `0040c43c`. `O+0x2c` and `O+0x3c` are 10.0 and `O+0x34`/`O+0x38`/`O+0x48` are 0 in
 /// every oracle Overlook callback.
 const OVERLOOK_SCALAR_EPSILON: f32 = 10.0; // O+0x2c
-const OVERLOOK_SCALAR_K3: f32 = f32::from_bits(0x3a1d_4952); // O+0x30 = 0.0006
+const OVERLOOK_SCALAR_K3: f32 = 0.0006; // O+0x30
 const OVERLOOK_SCALAR_K2: f32 = 0.0; // O+0x34, oracle raw 0
 const OVERLOOK_SCALAR_A4: f32 = 0.0; // O+0x38, oracle raw 0
 const OVERLOOK_VECTOR_EPSILON: f32 = 10.0; // O+0x3c
-const OVERLOOK_VECTOR_K1: f32 = f32::from_bits(0x3a83_126f); // O+0x40 = 0.001
-const OVERLOOK_VECTOR_K2: f32 = f32::from_bits(0x3951_b717); // O+0x44 = 0.0002
+const OVERLOOK_VECTOR_K1: f32 = 0.001; // O+0x40
+const OVERLOOK_VECTOR_K2: f32 = 0.0002; // O+0x44
 const OVERLOOK_VECTOR_A: f32 = 0.0; // O+0x48, oracle raw 0
 
 /// Wait constants: ctor `0040ba51`. Every value below is constant in every oracle Wait callback
 /// (raw state words), including the three that the ctor leaves unwritten.
-const WAIT_BAND_INNER: f32 = f32::from_bits(0x3e4c_cccd); // W+0x38 = 0.2
-const WAIT_BAND_OUTER: f32 = f32::from_bits(0x3ecc_cccd); // W+0x3c = 0.4
+const WAIT_BAND_INNER: f32 = 0.2; // W+0x38
+const WAIT_BAND_OUTER: f32 = 0.4; // W+0x3c
 const WAIT_SCALAR_EPSILON: f32 = 10.0; // W+0x40
-const WAIT_SCALAR_K3: f32 = f32::from_bits(0x3a83_126f); // W+0x44 = 0.001
+const WAIT_SCALAR_K3: f32 = 0.001; // W+0x44
 const WAIT_SCALAR_K2: f32 = 0.0; // W+0x48, oracle raw 0
 const WAIT_SCALAR_A4: f32 = 0.0; // W+0x4c, oracle raw 0
 const WAIT_VECTOR_EPSILON: f32 = 24.0; // W+0x50
-const WAIT_VECTOR_K1: f32 = f32::from_bits(0x3a51_b717); // W+0x54 = 0.0008
-const WAIT_VECTOR_K2: f32 = f32::from_bits(0x3851_b717); // W+0x58 = 5e-5
+const WAIT_VECTOR_K1: f32 = 0.0008; // W+0x54
+const WAIT_VECTOR_K2: f32 = 0.00005; // W+0x58 = 5e-5
 const WAIT_VECTOR_A: f32 = 20.0; // W+0x5c
 
 /// Manual orbit scale `0.004f` (`[4e4430]`, `0040cd0e`, `0040cd3a`): radians per unit of left-drag motion.
-const MANUAL_SCALE: f32 = f32::from_bits(0x3b83_126f);
+const MANUAL_SCALE: f32 = 0.004;
 
 /// `M+0x18` constructor literal `2000.0` (`0040cb10`); the Manual enter overwrites it.
 const MANUAL_RADIUS_CTOR: f32 = 2_000.0;

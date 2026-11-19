@@ -419,8 +419,12 @@ mod tests {
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
         let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-        let projection =
-            CameraProjection { fov_factor: f32::from_bits(0x3989_421d), aspect: 4.0 / 3.0, near: 100.0, far: 10000.0 };
+        let projection = CameraProjection {
+            fov_factor: crate::scene::FOV_FACTOR,
+            aspect: 4.0 / 3.0,
+            near: crate::scene::NEAR_PLANE,
+            far: crate::scene::FAR_PLANE,
+        };
         let osaka = &assets.assets[scene.osaka_asset].model;
         scene
             .initial_frame(

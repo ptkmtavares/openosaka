@@ -79,10 +79,12 @@ pub use reference::{
     replay::prepare_reference,
     state::{REFERENCE_CLIP_GROUPS, SceneState, load_reference_clips},
 };
-pub use setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup, model_source};
+pub use setup::{
+    AuthoritativePose, CameraProjection, FAR_PLANE, FOV_FACTOR, NEAR_PLANE, PoseWrite, SceneSetup, model_source,
+};
 use setup::{
     CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, LIGHT_ROOT_SCALARS,
-    LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QUEUE_FAR, SOURCE_EPSILON, SceneMaterialOwner,
+    LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, SOURCE_EPSILON, SceneMaterialOwner,
     TIME_OF_DAY_GATE_OWNERS, TIME_OF_DAY_MATERIAL_OWNERS, camera_chain, captured_texture_uv, strip_instance_suffix,
 };
 
@@ -131,7 +133,7 @@ mod tests {
         // three callbacks, not thousands of simulation passes.
         let instance = [0.0, 500.0, 0.0, 0.0, 0.0, std::f32::consts::PI, 1.0, 1.0, 1.0];
         let projection =
-            CameraProjection { fov_factor: f32::from_bits(0x3989_421d), aspect: 4.0 / 3.0, near: 100.0, far: 10000.0 };
+            CameraProjection { fov_factor: FOV_FACTOR, aspect: 4.0 / 3.0, near: NEAR_PLANE, far: FAR_PLANE };
         let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         scene
             .initial_frame(
@@ -502,7 +504,7 @@ mod tests {
         }
         let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         let projection =
-            CameraProjection { fov_factor: f32::from_bits(0x3989_421d), aspect: 4.0 / 3.0, near: 100.0, far: 10000.0 };
+            CameraProjection { fov_factor: FOV_FACTOR, aspect: 4.0 / 3.0, near: NEAR_PLANE, far: FAR_PLANE };
         let osaka = &assets.assets[scene.osaka_asset].model;
         scene
             .initial_frame(

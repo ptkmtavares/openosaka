@@ -4,11 +4,11 @@ use openosaka_core::math::{self, Mat4, Vec3};
 
 /// Shared secondary-force words (`00520438..440`), initialized by `00473de0`
 /// and restored only after the engine-pass queue flush (`004715a6`).
-pub const DEFAULT_FORCE: Vec3 = [0.0, f32::from_bits(0xbf51_1111), 0.0];
+pub const DEFAULT_FORCE: Vec3 = [0.0, -0.81666666, 0.0];
 
 /// Scale of the force a leg helper's normalized axis writes into the shared secondary force: X and Z are the axis
 /// components times it, Y is minus it.
-const LEG_FORCE_SCALE: f32 = f32::from_bits(0x3e8b_60b6);
+const LEG_FORCE_SCALE: f32 = 0.27222222;
 
 /// Source-generated HGM globals consumed by the six selected type7 helpers.
 #[derive(Clone, Copy)]
@@ -49,47 +49,52 @@ struct HelperSource {
 
 /// The source helper colliders of the dress (`COLLIDER_HELPERS`): shapes the collider world holds beside the body's capsules.
 pub(crate) const HELPER_COUNT: usize = COLLIDER_HELPERS.len();
+
+/// Orientation of the first Koshi capsule. Source: original `COLLIDER_HELPERS` angle word `3fc90fd8`.
+#[expect(clippy::approx_constant, reason = "the original capsule uses a distinct binary32 word")]
+const KOSHI_CAPSULE_ANGLE: f32 = 1.570796;
+
 const COLLIDER_HELPERS: [HelperSource; 6] = [
     HelperSource {
         parent: HelperParent::LegL1,
-        translation: [f32::from_bits(0xbcc4_9ba6), f32::from_bits(0xbfbf_9db2), f32::from_bits(0xbcbc_6a7f)],
-        angles: [f32::from_bits(0x3d87_81bc), f32::from_bits(0x3d45_05d5), f32::from_bits(0x3d89_8b51)],
-        radius: f32::from_bits(0x3ef8_51ec),
-        length: Some(f32::from_bits(0x4040_0000)),
+        translation: [-0.024, -1.497, -0.023],
+        angles: [0.06616542, 0.048101265, 0.067160256],
+        radius: 0.485,
+        length: Some(3.0),
     },
     HelperSource {
         parent: HelperParent::LegR1,
-        translation: [f32::from_bits(0xbcc4_9ba6), f32::from_bits(0xbfbf_9db2), f32::from_bits(0xbcbc_6a7f)],
-        angles: [f32::from_bits(0x3d87_81bc), f32::from_bits(0x3d45_05d5), f32::from_bits(0x3d89_8b51)],
-        radius: f32::from_bits(0x3ef8_51ec),
-        length: Some(f32::from_bits(0x4040_0000)),
+        translation: [-0.024, -1.497, -0.023],
+        angles: [0.06616542, 0.048101265, 0.067160256],
+        radius: 0.485,
+        length: Some(3.0),
     },
     HelperSource {
         parent: HelperParent::Koshi,
-        translation: [0.0, f32::from_bits(0xbd79_db23), f32::from_bits(0x3dc2_8f5c)],
-        angles: [0.0, 0.0, f32::from_bits(0x3fc9_0fd8)],
-        radius: f32::from_bits(0x3ed1_eb85),
-        length: Some(f32::from_bits(0x3f80_0000)),
+        translation: [0.0, -0.061, 0.095],
+        angles: [0.0, 0.0, KOSHI_CAPSULE_ANGLE],
+        radius: 0.41,
+        length: Some(1.0),
     },
     HelperSource {
         parent: HelperParent::Koshi,
-        translation: [0.0, f32::from_bits(0x3e21_cac1), f32::from_bits(0x3dd2_f1aa)],
+        translation: [0.0, 0.158, 0.103],
         angles: [0.0; 3],
-        radius: f32::from_bits(0x3ee6_6666),
+        radius: 0.45,
         length: None,
     },
     HelperSource {
         parent: HelperParent::Koshi,
-        translation: [f32::from_bits(0x3e56_0419), f32::from_bits(0xbe4d_d2f2), f32::from_bits(0xbb03_126f)],
+        translation: [0.209, -0.201, -0.002],
         angles: [0.0; 3],
-        radius: f32::from_bits(0x3f23_126f),
+        radius: 0.637,
         length: None,
     },
     HelperSource {
         parent: HelperParent::Koshi,
-        translation: [f32::from_bits(0xbe56_0419), f32::from_bits(0xbe4d_d2f2), f32::from_bits(0xbb03_126f)],
+        translation: [-0.209, -0.201, -0.002],
         angles: [0.0; 3],
-        radius: f32::from_bits(0x3f23_126f),
+        radius: 0.637,
         length: None,
     },
 ];
@@ -182,7 +187,7 @@ mod tests {
 
         parents.leg_l1 = helper_parent(0, [3.0, 4.0, 12.0]);
         source_colliders(parents, &mut force, [true; 2]);
-        let k = f32::from_bits(0x3e8b_60b6);
+        let k = 0.27222222;
         for (actual, expected) in force.into_iter().zip([3.0 / 13.0 * k, -k, 12.0 / 13.0 * k]) {
             assert!((actual - expected).abs() < 0.00001, "{actual} != {expected}");
         }

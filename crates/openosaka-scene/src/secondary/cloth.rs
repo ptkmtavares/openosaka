@@ -42,7 +42,7 @@ const FOLLOWED_STEP: f32 = 3.0;
 /// [`FOLLOWED_STEP`] squared.
 const SOURCE_RESET_SQUARED: f32 = FOLLOWED_STEP * FOLLOWED_STEP;
 const TYPE7_SUBSTEPS: u32 = 5;
-const TYPE7_FRAME_MS: f32 = f32::from_bits(0x4185_5555);
+const TYPE7_FRAME_MS: f32 = 16.666666;
 /// Most output buffers a garment keeps besides the current one. A frontend holds a garment's output in the frame being
 /// presented, the mailbox, and the previous frame of each (and a scene's recycled vectors still name an older one), so a
 /// handful rotate; a buffer past the bound is not kept, it frees with the last frame that holds it.
@@ -711,7 +711,7 @@ mod tests {
     // type7 collides before pairs. The pair pushes A into the Koshi sphere 3 only in type6 order.
     #[test]
     fn type6_constraints_precede_collision_and_preserve_source_attributes() {
-        let (cy, cz, radius) = (f32::from_bits(0x3e21_cac1), f32::from_bits(0x3dd2_f1aa), f32::from_bits(0x3ee6_6666));
+        let (cy, cz, radius) = (0.158, 0.103_f32, 0.45);
         // 56-byte rows: pos, normal, weights@24/28, selectors@32/36 (bone*3), two opaque words, UV@48.
         let bytes: Vec<u8> = [
             [0.0, 0.0, cz, 0.6, 0.0, 0.8, 0.0, 1.0, 0.0, 3.0, 7.0, 9.0, 0.25, 0.75],

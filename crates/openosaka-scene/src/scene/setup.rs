@@ -86,13 +86,17 @@ pub struct SceneSetup {
 /// Light-point transform owner (`00452d30`): attached under `renderRootMain`, translation Y literal `0x43960000`
 /// at `0045313d`, no model roots.
 pub(super) const LIGHT_TRANSFORM: &str = "renderPntLightTransRoom";
-pub(super) const LIGHT_ROOT_SCALARS: [f32; 9] = [0.0, f32::from_bits(0x4396_0000), 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+pub(super) const LIGHT_ROOT_SCALARS: [f32; 9] = [0.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
 /// Enqueue policy literals at the scene-context call site `00452d99`/`00452da6` (`00470a20` arguments).
 pub(super) const QUEUE_CONTEXT_SLOT: u32 = 0;
 pub(super) const QUEUE_BUCKET_COUNT: usize = 1024;
-/// Equals the camera far (`.data 0x50d2a0`, bit-equal to the projection far argument).
-pub(super) const QUEUE_FAR: f32 = f32::from_bits(0x461c_4000);
+/// Far plane of the steady main camera, also used for queue depth. Source: `.data 0x50d2a0`; camera caller `00409e45`.
+pub const FAR_PLANE: f32 = 10_000.0;
+/// Near plane of the steady main camera. Source: camera caller `00409e45`, owner field `+298`.
+pub const NEAR_PLANE: f32 = 100.0;
+/// Vertical field-of-view factor of the main camera. Source: camera caller `00409e45`, owner field `+2c8`.
+pub const FOV_FACTOR: f32 = 0.00026179935;
 /// `Clear(0, 0, 3, 0xAARRGGBB, z, 0)` at `0x4664a6`; colour/depth are engine `+0xf8/+0xfc`, stored
 /// as literals at `00465246/50`.
 pub(super) const CLEAR_ARGB: u32 = 0xFF00_00FF;
@@ -189,12 +193,12 @@ pub(super) fn source_camera_config() -> CameraConfig {
         minimum_radial_distance: 500.0,
         eye_height_numerator: 650_000.0,
         eye_height_offset: -50.0,
-        fov_factor: f32::from_bits(0x3989_421d),
+        fov_factor: FOV_FACTOR,
         aspect: 1.0,
         near: 1.0,
         far: 100.0,
         wheel_timeout: 3_000.0,
-        normalization_epsilon: f32::from_bits(0x2880_0000),
+        normalization_epsilon: 1.4210855e-14,
         auto_enabled: true,
     }
 }

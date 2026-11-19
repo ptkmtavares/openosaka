@@ -1,6 +1,6 @@
 use super::{
-    CameraMatrices, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState, QUEUE_BUCKET_COUNT,
-    QUEUE_CONTEXT_SLOT, QUEUE_FAR, QueuePass, ReferenceInputs, SceneAssets, SceneError, SceneMaterialOwner,
+    CameraMatrices, FAR_PLANE, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState,
+    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, ReferenceInputs, SceneAssets, SceneError, SceneMaterialOwner,
     TIME_OF_DAY_MATERIAL_OWNERS, contract, parse_value, strip_instance_suffix,
 };
 
@@ -108,7 +108,7 @@ fn append_scene_node_queues<'source>(
                 source_mesh: &mesh.name,
                 source_transform,
                 context_slot: QUEUE_CONTEXT_SLOT,
-                far: QUEUE_FAR,
+                far: FAR_PLANE,
                 bucket_count: QUEUE_BUCKET_COUNT,
                 submeshes,
                 materials,

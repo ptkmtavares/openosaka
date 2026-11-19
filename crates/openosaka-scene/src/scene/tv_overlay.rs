@@ -141,12 +141,12 @@ const ORTHO_FAR: f32 = 100_000.0;
 const WHEEL_ORIGIN: [f32; 2] = [-14_500.0, -4_000.0];
 const WHEEL_SPACING: f32 = 1_500.0;
 /// `00425f10` multiplies the returned digit position by `4e5648` (`0.6283185f` radians).
-const RADIANS_PER_DIGIT: f32 = f32::from_bits(0x3f20_d97b);
+const RADIANS_PER_DIGIT: f32 = 0.6283185;
 /// `00426090` item transform: `T(-c) * S * Rz(tilt) * Ry(spin) * T(p)`, with
 /// `S = 7000 / w` (`w` the bounds half-extent), `c` the bounds centre and `p = (root.x - 11300, root.y + 14000,
 /// 10000)`. The tilt is the f32 `0x3f060a8b` (pi/6). Verified against greenCap, lightSaber and door rows.
 const ITEM_NUMERATOR: f32 = 7000.0;
-const ITEM_TILT: f32 = f32::from_bits(0x3f06_0a8b);
+const ITEM_TILT: f32 = 0.5235984;
 const ITEM_ORIGIN: [f32; 2] = [-11_300.0, 14_000.0];
 const ITEM_DEPTH: f32 = 10_000.0;
 /// Scene nodes whose draws need an explicit depth or texture choice.
@@ -328,10 +328,10 @@ mod tests {
             .advance_pass(
                 16.666666,
                 CameraProjection {
-                    fov_factor: f32::from_bits(0x3989_421d),
-                    aspect: f32::from_bits(0x3faa_aaab),
-                    near: 100.0,
-                    far: 10000.0,
+                    fov_factor: crate::scene::FOV_FACTOR,
+                    aspect: 1.3333334,
+                    near: crate::scene::NEAR_PLANE,
+                    far: crate::scene::FAR_PLANE,
                 },
             )
             .unwrap();
@@ -400,10 +400,10 @@ mod tests {
             )
             .unwrap();
         let narrow = CameraProjection {
-            fov_factor: f32::from_bits(0x3989_421d),
-            aspect: f32::from_bits(0x3faa_aaab),
-            near: 100.0,
-            far: 10000.0,
+            fov_factor: crate::scene::FOV_FACTOR,
+            aspect: 1.3333334,
+            near: crate::scene::NEAR_PLANE,
+            far: crate::scene::FAR_PLANE,
         };
         let wide = CameraProjection { aspect: 1.25, ..narrow };
         let target = [0.0, 100.0, -100.0];

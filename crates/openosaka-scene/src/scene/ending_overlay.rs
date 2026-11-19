@@ -611,9 +611,9 @@ mod tests {
     /// record of the particles (word tables; see the header of the file).
     const CAPTURE: &str = include_str!("../../tests/data/ending_smoke_world.txt");
     /// `0x3c8efa33`: the degree-to-radian factor of `00457540`.
-    const DEG_TO_RAD: f32 = f32::from_bits(0x3c8e_fa33);
+    const DEG_TO_RAD: f32 = 0.017453289;
     const LIFETIME: f32 = 10.0;
-    const HIDDEN_SIZE: f32 = f32::from_bits(0x38d1_b717);
+    const HIDDEN_SIZE: f32 = 0.0001;
 
     fn rows(tag: &str) -> Vec<Vec<u32>> {
         CAPTURE

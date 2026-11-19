@@ -50,8 +50,12 @@ fn content_scene_loads_every_outfit_and_simulates_its_cloth() {
     let mut actor = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).unwrap();
     let walk = CachedClip::new(&clips[2], &actor, osaka).unwrap();
     let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
-    let projection =
-        CameraProjection { fov_factor: f32::from_bits(0x3989_421d), aspect: 4.0 / 3.0, near: 100.0, far: 10000.0 };
+    let projection = CameraProjection {
+        fov_factor: openosaka_scene::scene::FOV_FACTOR,
+        aspect: 4.0 / 3.0,
+        near: openosaka_scene::scene::NEAR_PLANE,
+        far: openosaka_scene::scene::FAR_PLANE,
+    };
     let initial: Vec<Vec<[f32; 3]>> = scene.cloth_states().map(|(points, _)| points.to_vec()).collect();
     assert_eq!(initial.len(), outfits.len(), "one solver per dynamic outfit material");
     let transforms = assets.assets[osaka].model.transforms.len();
