@@ -430,8 +430,16 @@ mod tests {
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         let mut gpu = Gpu::open(&scratch.join("no-drm"), Some(program.as_os_str()), INTERVAL).unwrap();
-        thread::sleep(Duration::from_millis(300));
-        gpu.sample();
+        // Sample until the reader thread has handed over a reading, polling instead of guessing a delay.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            gpu.sample();
+            if gpu.smi.as_ref().is_some_and(|smi| !smi.devices.is_empty()) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "nvidia-smi printed nothing in 10 s");
+            thread::sleep(Duration::from_millis(10));
+        }
         let figures = gpu.finish(1.0).unwrap();
         assert_eq!(figures.len(), 1, "the board that prints [N/A] gives no reading: {figures:?}");
         assert_eq!((figures[0].name.as_str(), figures[0].mean_watts), ("Fake GPU (nvidia-smi 0)", 25.0));
