@@ -1,11 +1,5 @@
-//! Bit-exact SDK vector and matrix math: row-major `Mat4`, inverse, and the look-at and projection builders.
-#[cfg(not(target_arch = "x86_64"))]
-compile_error!("openosaka-scene math contracts require x86_64 SSE arithmetic");
-use core::arch::x86_64::{
-    __m128, _mm_add_epi32, _mm_add_ps, _mm_and_ps, _mm_andnot_ps, _mm_castps_si128, _mm_castsi128_ps, _mm_loadu_ps,
-    _mm_mul_ps, _mm_or_ps, _mm_setzero_ps, _mm_shuffle_ps, _mm_slli_epi32, _mm_storeu_ps, _mm_sub_epi32, _mm_sub_ps,
-    _mm_unpacklo_ps, _mm_xor_ps,
-};
+//! Portable SDK vector and matrix math with explicit binary32 operation ordering.
+
 /// Three-component `f32` vector.
 pub type Vec3 = [f32; 3];
 /// 4x4 `f32` matrix, row-major: points are row vectors and the translation sits in elements 12..=14.
@@ -97,6 +91,8 @@ pub fn helper_matrix(translation: Vec3, angles: Vec3) -> Mat4 {
     result
 }
 
+/// Preserve the SDK reciprocal estimate that feeds item-position transforms on x86_64.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn rcp_ss(value: f32) -> f32 {
     // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
@@ -106,6 +102,8 @@ fn rcp_ss(value: f32) -> f32 {
     }
 }
 
+/// Preserve the SDK reciprocal-square-root estimate that feeds item-origin normalization on x86_64.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn rsqrt_ss(value: f32) -> f32 {
     // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
@@ -115,48 +113,40 @@ fn rsqrt_ss(value: f32) -> f32 {
     }
 }
 
-// `_mm_shuffle_ps(v, v)` selectors: result lane i takes source lane (imm >> 2i) & 3.
-const ADJACENT_PAIRS: i32 = 0xB1; // [1, 0, 3, 2]
-const HALF_PAIRS: i32 = 0x4E; // [2, 3, 0, 1]
-const ROTATE_LANES: i32 = 0x39; // [1, 2, 3, 0]
-
-fn load(v: [f32; 4]) -> __m128 {
-    // SAFETY: `v` is four readable f32 lanes; the load is unaligned-OK.
-    unsafe { _mm_loadu_ps(v.as_ptr()) }
+#[cfg(not(target_arch = "x86_64"))]
+#[inline]
+fn rcp_ss(value: f32) -> f32 {
+    1.0 / value
 }
 
-fn store(v: __m128) -> [f32; 4] {
-    let mut out = [0.0f32; 4];
-    // SAFETY: `out` has room for four f32 lanes.
-    unsafe { _mm_storeu_ps(out.as_mut_ptr(), v) };
-    out
+#[cfg(not(target_arch = "x86_64"))]
+#[inline]
+fn rsqrt_ss(value: f32) -> f32 {
+    1.0 / value.sqrt()
 }
 
 fn lane_product(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    // SAFETY: `_mm_mul_ps` only needs SSE, which every x86_64 target enables; it touches no memory.
-    store(unsafe { _mm_mul_ps(load(a), load(b)) })
+    std::array::from_fn(|i| a[i] * b[i])
 }
 
 fn lane_add(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    // SAFETY: `_mm_add_ps` only needs SSE, which every x86_64 target enables; it touches no memory.
-    store(unsafe { _mm_add_ps(load(a), load(b)) })
+    std::array::from_fn(|i| a[i] + b[i])
 }
 
 fn lane_subtract(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    // SAFETY: `_mm_sub_ps` only needs SSE, which every x86_64 target enables; it touches no memory.
-    store(unsafe { _mm_sub_ps(load(a), load(b)) })
+    std::array::from_fn(|i| a[i] - b[i])
 }
 
-fn adjacent_pairs(v: [f32; 4]) -> [f32; 4] {
-    let v = load(v);
-    // SAFETY: SSE is the x86_64 baseline.
-    store(unsafe { _mm_shuffle_ps::<ADJACENT_PAIRS>(v, v) })
+fn adjacent_pairs([a, b, c, d]: [f32; 4]) -> [f32; 4] {
+    [b, a, d, c]
 }
 
-fn half_pairs(v: [f32; 4]) -> [f32; 4] {
-    let v = load(v);
-    // SAFETY: SSE is the x86_64 baseline.
-    store(unsafe { _mm_shuffle_ps::<HALF_PAIRS>(v, v) })
+fn half_pairs([a, b, c, d]: [f32; 4]) -> [f32; 4] {
+    [c, d, a, b]
+}
+
+fn rotate_lanes([a, b, c, d]: [f32; 4]) -> [f32; 4] {
+    [b, c, d, a]
 }
 
 /// Inverse of `matrix`, or an error when its determinant is zero.
@@ -368,75 +358,45 @@ pub fn quat_matrix(a: Vec3, b: Vec3, translation: Vec3) -> Mat4 {
     ]
 }
 
-type Lanes = [u32; 4];
-
-fn lanes(bits: Lanes) -> __m128 {
-    // SAFETY: `bits` is four readable, unaligned-OK 32-bit lanes; a plain load keeps every bit pattern.
-    unsafe { _mm_loadu_ps(bits.as_ptr().cast()) }
-}
-
-fn unlanes(value: __m128) -> Lanes {
-    let mut bits = [0u32; 4];
-    // SAFETY: `bits` has room for four 32-bit lanes.
-    unsafe { _mm_storeu_ps(bits.as_mut_ptr().cast(), value) };
-    bits
-}
-
-/// SDK packed sine/cosine `004986a0` (live dispatch `00515284` -> `0048e620`): Cody-Waite
-/// quadrant reduction and lane polynomials with the original PE constant vectors.
-/// Returns `(cos, sin)`. Libm differs on captured walk yaws; do not substitute it.
+/// Returns `(cos, sin)` using Cody-Waite quadrant reduction and the SDK lane polynomials.
+/// NaN outputs do not specify a payload or sign. Source: SDK `004986a0`, dispatch `00515284` → `0048e620`.
 pub fn sdk_sincos(angle: f32) -> (f32, f32) {
-    const C100: Lanes = [0x0, 0x3f80_0000, 0x0, 0x3f80_0000];
-    const C110: Lanes = [0x3f80_0000, 0xbf00_0000, 0x3f80_0000, 0xbf00_0000];
-    const C120: Lanes = [0xbe2a_aaa3, 0x3d2a_aaa5, 0xbe2a_aaa3, 0x3d2a_aaa5];
-    const C130: Lanes = [0x3c08_839d, 0xbab6_061a, 0x3c08_839d, 0xbab6_061a];
-    const C140: Lanes = [0xb94c_a1f0, 0x37cc_f5ce, 0xb94c_a1f0, 0x37cc_f5ce];
-    const C150: Lanes = [2; 4];
-    const C160: Lanes = [1; 4];
-    const C170: Lanes = [0x007f_ffff; 4];
-    const C180: Lanes = [0x4b00_0000; 4];
-    const C190: Lanes = [0x3fc9_0000, 0x39fd_a000, 0x33a2_2000, 0x2c34_611a];
-    const C1A0: Lanes = [0x3f22_f983; 4];
-    const C1B0: Lanes = [0x8000_0000; 4];
-    const C1C0: Lanes = [0x7fff_ffff; 4];
-    // SAFETY: every intrinsic below is SSE/SSE2, the x86_64 baseline (see the `compile_error!` above).
-    let result = unsafe {
-        let bits = _mm_castps_si128;
-        let float = _mm_castsi128_ps;
-        // `(value & C150) << 30` moves the quadrant's low bit pair into the sign/exponent position.
-        let quadrant_bits = |value: __m128| float(_mm_slli_epi32::<30>(bits(_mm_and_ps(value, lanes(C150)))));
+    const C100: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+    const C110: [f32; 4] = [1.0, -0.5, 1.0, -0.5];
+    const C120: [f32; 4] = [-0.16666655, 0.041666646, -0.16666655, 0.041666646];
+    const C130: [f32; 4] = [0.00833216, -0.0013887316, 0.00833216, -0.0013887316];
+    const C140: [f32; 4] = [-0.00019515282, 0.000024433157, -0.00019515282, 0.000024433157];
+    const C180: f32 = 8_388_608.0;
+    const C190: [f32; 4] = [1.5703125, 0.0004837513, 7.5495336e-8, 2.563344e-12];
+    const C1A0: f32 = 0.63661975;
+    const SIGN: u32 = 0x8000_0000;
+    const MANTISSA: u32 = 0x007f_ffff;
 
-        let input = lanes([angle.to_bits(); 4]);
-        let sign = _mm_and_ps(input, lanes(C1B0));
-        let magnitude = _mm_and_ps(input, lanes(C1C0));
-        let biased = _mm_add_ps(_mm_mul_ps(magnitude, lanes(C1A0)), lanes(C180));
-        let quadrant = _mm_sub_ps(biased, lanes(C180));
-        let mut split = _mm_mul_ps(lanes(C190), quadrant);
-        let mut reduced = _mm_sub_ps(magnitude, split);
-        for _ in 0..3 {
-            split = _mm_shuffle_ps::<ROTATE_LANES>(split, split);
-            reduced = _mm_sub_ps(reduced, split);
-        }
-        let square = _mm_mul_ps(reduced, reduced);
-        let integer = _mm_and_ps(biased, lanes(C170));
-        let odd = _mm_and_ps(integer, lanes(C160));
-        let sin_sign = _mm_xor_ps(quadrant_bits(float(_mm_sub_epi32(bits(integer), bits(odd)))), sign);
-        let cos_sign = quadrant_bits(float(_mm_add_epi32(bits(integer), bits(odd))));
-        // `odd` is 0 or 1, so `0 - odd` is the all-ones mask exactly when the quadrant is odd.
-        let swap = float(_mm_sub_epi32(bits(_mm_setzero_ps()), bits(odd)));
-        let mut polynomial = _mm_mul_ps(lanes(C140), square);
-        for constant in [C130, C120] {
-            polynomial = _mm_mul_ps(_mm_add_ps(polynomial, lanes(constant)), square);
-        }
-        // The final step multiplies by unpcklps(reduced, square) instead of square.
-        polynomial = _mm_add_ps(polynomial, lanes(C110));
-        let values = _mm_add_ps(_mm_mul_ps(polynomial, _mm_unpacklo_ps(reduced, square)), lanes(C100));
-        let kept = _mm_and_ps(swap, values);
-        let other = _mm_andnot_ps(swap, values);
-        let selected = _mm_or_ps(kept, _mm_shuffle_ps::<ADJACENT_PAIRS>(other, other));
-        unlanes(_mm_xor_ps(selected, _mm_unpacklo_ps(cos_sign, sin_sign)))
-    };
-    (f32::from_bits(result[0]), f32::from_bits(result[1]))
+    let sign = angle.to_bits() & SIGN;
+    let magnitude = f32::from_bits(angle.to_bits() & !SIGN);
+    let biased = magnitude * C1A0 + C180;
+    let quadrant = biased - C180;
+    let mut split = lane_product(C190, [quadrant; 4]);
+    let mut reduced = lane_subtract([magnitude; 4], split);
+    for _ in 0..3 {
+        split = rotate_lanes(split);
+        reduced = lane_subtract(reduced, split);
+    }
+
+    let square = lane_product(reduced, reduced);
+    let integer = biased.to_bits() & MANTISSA;
+    let odd = integer & 1;
+    let sin_sign = (((integer - odd) & 2) << 30) ^ sign;
+    let cos_sign = ((integer + odd) & 2) << 30;
+    let mut polynomial = lane_product(C140, square);
+    for constant in [C130, C120] {
+        polynomial = lane_product(lane_add(polynomial, constant), square);
+    }
+    polynomial = lane_add(polynomial, C110);
+    let unpacked = [reduced[0], square[0], reduced[1], square[1]];
+    let values = lane_add(lane_product(polynomial, unpacked), C100);
+    let [cos, sin, ..] = if odd == 0 { adjacent_pairs(values) } else { values };
+    (f32::from_bits(cos.to_bits() ^ cos_sign), f32::from_bits(sin.to_bits() ^ sin_sign))
 }
 
 #[cfg(test)]
@@ -447,6 +407,7 @@ mod tests {
         assert!((actual - expected).abs() <= tolerance, "{actual:?} != {expected:?}");
     }
 
+    #[cfg(target_arch = "x86_64")]
     fn rcp_estimate(value: f32) -> f32 {
         // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
         unsafe {
@@ -455,6 +416,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
     fn rsqrt_estimate(value: f32) -> f32 {
         // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
         unsafe {
@@ -463,11 +425,13 @@ mod tests {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
     fn inverse_refined_reciprocal(det: f32) -> f32 {
         let r = rcp_estimate(det);
         (r + r) - det * (r * r)
     }
 
+    #[cfg(target_arch = "x86_64")]
     fn position_refined_reciprocal(w: f32) -> f32 {
         let r = rcp_estimate(w);
         (r + r) - (w * r) * r
@@ -517,6 +481,7 @@ mod tests {
         close(point[2], 0.0, 1.0e-5);
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[test]
     fn inverse_scales_cofactors_with_the_refined_sse_reciprocal() {
         let matrix = [2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 7.0];
@@ -544,6 +509,7 @@ mod tests {
         assert!(error.contains("inverse") && error.contains("singular"), "{error}");
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[test]
     fn normalize_uses_the_refined_sse_rsqrt() {
         let vector = [3.0, 4.0, 0.0];
@@ -559,6 +525,7 @@ mod tests {
         assert_eq!(normalize([0.01, 0.0, 0.0], 0.001), [0.0; 3]);
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[test]
     fn transform_position_uses_homogeneous_refinement_grouping() {
         let mut matrix = identity();
