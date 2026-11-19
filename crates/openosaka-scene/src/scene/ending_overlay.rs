@@ -2,7 +2,12 @@
 //! pass, and the smoke particles in the main pass during Init and FadeOut. The gates, mask alpha, roll cursor and
 //! particles come from the simulation (`openosaka_sim::ending`); the app converts them to [`EndingOverlay`].
 
-use super::*;
+use super::{
+    AutonomousScene, CachedClip, CameraMatrices, ClipGroup, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
+    OverlayCamera, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedScene, QueuePass, SOURCE_EPSILON,
+    SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, VertexSource, contract, depth_bucket, math,
+    shader_rows, tv_overlay,
+};
 use std::sync::LazyLock;
 
 /// Models of the ending scene: `model/model03.bin` members `ENDROLL` and `SMOKE`.

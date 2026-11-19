@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    ContentError, ContentStore, GeometryDef, HashMap, ModelAsset, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
+    PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending_overlay, menu_overlay,
+    tv_overlay,
+};
 
 /// Models the reference (fixture replay) scene loads.
 pub const SELECTED_MODELS: &[&str] =

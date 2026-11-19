@@ -2,7 +2,15 @@
 //! dispatch between them.
 use super::movers::{candidate_speed, mover1, mover3, speed_exceeds_threshold};
 use super::setter::wait_band_point;
-use super::*;
+use super::{
+    COUNT_TIMER_RELOAD, CameraController, CameraFsm, MAX_V1, OVERLOOK_SCALAR_A4, OVERLOOK_SCALAR_EPSILON,
+    OVERLOOK_SCALAR_K2, OVERLOOK_SCALAR_K3, OVERLOOK_TARGET, OVERLOOK_TIMER, OVERLOOK_VECTOR_A,
+    OVERLOOK_VECTOR_EPSILON, OVERLOOK_VECTOR_K1, OVERLOOK_VECTOR_K2, SPEED_TIMER_RELOAD, SceneError, TRACK_SCALAR_A4,
+    TRACK_SCALAR_EPSILON, TRACK_SCALAR_K2, TRACK_SCALAR_K3, TRACK_VECTOR_A, TRACK_VECTOR_EPSILON, TRACK_VECTOR_K1,
+    TRACK_VECTOR_K2, TRACK_WAIT_RESET, WAIT_BAND_INNER, WAIT_BAND_OUTER, WAIT_EXPIRY_RESET, WAIT_SCALAR_A4,
+    WAIT_SCALAR_EPSILON, WAIT_SCALAR_K2, WAIT_SCALAR_K3, WAIT_TARGET, WAIT_VECTOR_A, WAIT_VECTOR_EPSILON,
+    WAIT_VECTOR_K1, WAIT_VECTOR_K2,
+};
 
 impl CameraController {
     /// Auto entry (`0040aa00`): owner outputs take the committed pair, counts reset, Track is requested.

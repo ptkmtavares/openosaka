@@ -13,7 +13,7 @@ use crate::menu::{Action, Layout, Menu, Outcome};
 use crate::shape;
 
 use super::window::App;
-use super::*;
+use super::{QUIT_DELAY, TITLE, can_place_window, ui_click};
 
 /// The optional original panel and everything its controls need besides the menu state.
 pub(super) struct Hud<'s> {

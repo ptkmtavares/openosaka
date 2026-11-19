@@ -1,6 +1,6 @@
 //! What the shop shows for a candidate: the card texture and the clothing sprite the constructor pairs with each registry key, the
 //! item handle clips and the display kind of a key.
-use super::*;
+use super::{CandidateDisplay, SceneError, TextureLoader};
 
 /// The evidenced item-pose clip: LIGHTSABER's captured `ha` scale is 0.154287 at the first hold.
 /// BODYBLADE selects its receiver's secondary skinned group and keeps the source bone rest pose;

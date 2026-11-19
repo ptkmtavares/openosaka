@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    AutonomousCloth, CLOTH_TYPE6, CLOTH_TYPE7, FramePool, GeometryDef, HashMap, IN_FLIGHT, MaterialDef, MeshDef,
+    PreparedCloth, PreparedDraw, PreparedLight, ResolvedSceneQueue, SceneAssets, SceneError, ShaderFamily, SubmeshDef,
+    captured_texture_uv, contract, primitive, shader_family, strip_instance_suffix,
+};
 
 /// Sort key of a draw: context slot, secondary pass, depth bucket, queue position, submesh (the draw order of the source
 /// queues).

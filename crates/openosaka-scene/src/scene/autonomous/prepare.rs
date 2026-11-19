@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    AutonomousScene, CLEAR_ARGB, CLEAR_DEPTH, DrawKey, LIGHT_TRANSFORM, MatrixSpace, PreparedDraw, PreparedLight,
+    PreparedScene, QueuePass, QueuedSceneEntry, RetainedUi, SceneError, TemplateInputs, UiKind, VertexSource,
+    argb_rgba, contract, depth_bucket, math, shader_rows, tv_overlay,
+};
 
 impl<'source> AutonomousScene<'source> {
     /// Builds draw data from the current pass without advancing camera or solver state.
@@ -317,6 +321,7 @@ fn gather_in_place<T, K>(items: &mut [T], order: &mut [(K, usize)]) {
 mod tests {
     use super::*;
     use crate::camera::CameraInput;
+    use crate::scene::SceneAssets;
     use crate::scene::assets::AUTONOMOUS_MODELS;
     use crate::scene::autonomous::templates::PrepareCache;
     use crate::scene::setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup};

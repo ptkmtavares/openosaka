@@ -1,4 +1,4 @@
-use super::*;
+use super::{AutonomousScene, CameraProjection, SceneError, contract};
 
 impl<'source> AutonomousScene<'source> {
     /// Advances camera/provider state and type-7 preparation on callback one.

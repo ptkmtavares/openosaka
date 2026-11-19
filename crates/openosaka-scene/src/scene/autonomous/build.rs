@@ -1,6 +1,13 @@
 //! Construction of the autonomous scene: the constructors, and the resolution of the pose nodes, the queue, the hair,
 //! the garment cloths and the overlays they need.
-use super::*;
+use super::{
+    APPEARANCE_TEXTURES_HINT, AUTONOMOUS_GARMENT_MODELS, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6,
+    CLOTH_TYPE7, CameraController, DynamicCloth, EndingScene, HAIR_NAMES, Hair, HashMap, ITEM_MODELS,
+    LIGHT_ROOT_SCALARS, LIGHT_TRANSFORM, NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering, PoseNodeId, PoseState,
+    PrepareCache, ROOM_INSTANCE, SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, TIME_OF_DAY_GATE_OWNERS,
+    append_actor_scene_queues, append_asset_scene_queues, camera_chain, contract, math, resolve_pose_node,
+    resolve_time_of_day_gate,
+};
 
 impl<'source> AutonomousScene<'source> {
     /// Creates the selected-model scene used by fixture replay tests.

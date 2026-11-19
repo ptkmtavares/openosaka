@@ -1,6 +1,6 @@
 //! Read-only views of the garments for the tools that measure them (the dress audit of `openosaka-runtime`): what a dress is made of,
 //! where it is drawn from, where the body carries it, what it collides with. Nothing here changes the simulation.
-use super::*;
+use super::{AutonomousScene, BodyWitness, SceneError, Vec3};
 
 /// What a garment is made of, fixed at load (its links rest at their derived lengths from the first update on).
 #[derive(Clone, Debug)]

@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    AtomicU64, CLOTH_TYPE6, CLOTH_TYPE7, CameraMatrices, FrameVec, GeometryDef, Mat4, MaterialDef, MeshDef,
+    OverlayCamera, PreparedCloth, PrimitiveMode, Range, SceneError, SubmeshDef, contract, ending_overlay, math,
+    tv_overlay,
+};
 
 /// Vertex-shader constant register of the transform matrix for unskinned families (`c0`).
 const MATRIX_REGISTER_PLAIN: usize = 0;

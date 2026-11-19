@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BOUND_TRANSFORM_TAG, CachedCurve, ClipGroup, NodeKind, PLAIN_TRANSFORM_TAG, PoseNodeId, PoseState, SceneError,
+    contract,
+};
 
 /// Number of translation, rotation and scale scalars of a transform; clip components below it drive them.
 const TRANSFORM_SCALARS: u32 = 9;

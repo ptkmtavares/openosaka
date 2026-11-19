@@ -1,4 +1,4 @@
-use super::*;
+use super::{CallbackKind, Entry, Kind};
 
 /// Construction order: `wait` (`0043ae94`), `fadeColor` (`0043aee3`), `changeAcce`..`ending`
 /// (`0043af2a..0043b08f`), then `stand` (`0043b0f9`).

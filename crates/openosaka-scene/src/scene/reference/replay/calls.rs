@@ -1,6 +1,11 @@
 //! The measured call rows of `inputs.tsv` (pose, getters, hair, cameras, skin palettes, type-7 cloth): each row drives
 //! the pose, hair, camera or cloth solver and is checked against what the row recorded.
-use super::*;
+use super::{
+    CLOTH_TYPE7, CachedTarget, CameraMatrices, ClothFrame, ColliderParents, FACE_SELECTOR_COMPONENT, HAIR_ANCHORS,
+    HAIR_NAMES, HAIR_OVERRIDES, HAIR_SUBSTEPS, Hair, SOURCE_EPSILON, SceneError, SceneState, TEXTURE_TARGET_TYPE,
+    contract, math, parse_f32_word, parse_float_array, parse_value, resolve_pose_node, same_mat4_words, sequence_list,
+    source_name_matches,
+};
 
 impl<'source> SceneState<'source> {
     pub(super) fn process_input(&mut self, row_index: usize) -> Result<(), SceneError> {

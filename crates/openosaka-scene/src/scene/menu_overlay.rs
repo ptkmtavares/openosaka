@@ -18,7 +18,10 @@
 //!   runs in the no-dialog branch of `0042a950`, and the click that opened the dialog was inside its rectangle).
 use super::frame_vec::{FramePool, IN_FLIGHT};
 use super::tv_overlay::push_mesh_draws;
-use super::*;
+use super::{
+    CameraMatrices, Mat4, ModelAsset, NEXT_SCENE_PRODUCER_ID, NodeReference, Ordering, OverlayCamera, PreparedCloth,
+    PreparedDraw, PreparedLight, PreparedScene, SceneAssets, SceneError, contract, math, shader_rows,
+};
 use openosaka_core::text::StackText;
 use std::fmt::Write as _;
 

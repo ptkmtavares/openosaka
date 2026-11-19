@@ -1,7 +1,12 @@
 //! TV shop overlay. The overlay draws the `TSU_HANTV`,
 //! `TVANIMATETEXTURE` and `MONEYDIAL` pose under the TV root, plus the candidate display of
 //! `00426090`, with its own orthographic camera (100 HGM units per client pixel) after the room.
-use super::*;
+use super::{
+    Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, ITEM_MODELS,
+    Mat4, ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
+    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, Vec3, VertexSource, contract,
+    ending_overlay, math, primitive, shader_rows,
+};
 
 mod catalog;
 mod draw;

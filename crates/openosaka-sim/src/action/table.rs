@@ -1,6 +1,6 @@
 //! The action scripts of expansion `00445990` as data: key -> [`Step`]s. [`run`] interprets them; a script lists its
 //! commands, walks and RNG draws in the order the original performs them.
-use super::*;
+use super::{Arm, Blend, Cond, LAST, NonZeroU16, Params, Step, Target};
 
 /// `FCOMPS 0.1` literal (binary32 `0x3dcccccd`): the `box03` branch, the third `furo` test, the first `kotatsu` arm.
 const P10: f32 = f32::from_bits(0x3dcc_cccd);

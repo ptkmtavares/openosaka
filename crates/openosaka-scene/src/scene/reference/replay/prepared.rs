@@ -1,6 +1,11 @@
 //! The prepared scene of a replayed phase: joins the queued draws with their materials, textures, skin palettes and the
 //! phase light, in the source's draw order.
-use super::*;
+use super::{
+    CLEAR_FLAGS, CLOTH_TYPE7, DRAWS_PER_QUEUED_HINT, DynamicCloth, PALETTE_ROWS_PER_QUEUED_HINT, PreparedCloth,
+    PreparedDraw, PreparedScene, QueuePass, SceneAssets, SceneError, SceneState, ShaderFamily, VertexSource, argb_rgba,
+    contract, depth_bucket, math, primitive, same_f32_words, same_vec4_words, shader_family, shader_rows,
+    source_name_matches,
+};
 
 impl<'source> SceneState<'source> {
     pub(super) fn build_prepared_scene(

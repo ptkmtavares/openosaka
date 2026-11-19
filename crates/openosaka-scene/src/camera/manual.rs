@@ -1,6 +1,8 @@
 //! The manual camera: a left drag orbits the target about the eye, a Shift drag or the wheel changes the scalar.
 use super::setter::setter_eye;
-use super::*;
+use super::{
+    CameraController, CameraInput, MANUAL_SCALE, Mat4, SCALAR_MAX, SCALAR_MIN, TARGET_MAX, TARGET_MIN, Vec3, math,
+};
 
 impl CameraController {
     /// Manual enter (`0040cb60`): `M+0x18 = |A.pos - A.ref|` with the target and the eye of the last commit.

@@ -10,8 +10,8 @@ use winit::{
 
 use crate::cursor::Cursors;
 
+use super::TITLE;
 use super::window::{App, create_window};
-use super::*;
 
 /// The original startup window: a borderless, topmost, centred window showing the executable's bitmap with its
 /// green colour key transparent (`00458c10`; the importer stores the key as alpha 0).

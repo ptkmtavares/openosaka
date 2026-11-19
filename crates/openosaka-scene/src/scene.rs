@@ -55,25 +55,37 @@ mod reference;
 mod setup;
 #[cfg(test)]
 mod tests;
-use assets::*;
 pub use assets::{
     AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, Asset, BoneBinding, ITEM_MODELS, NamedTexture, SELECTED_MODELS,
     SceneAssets, TextureResource,
 };
+use assets::{ROOM_INSTANCE, TextureLoader, primitive};
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
 pub use blend_plan::BlendPlan;
 pub use frame_vec::FrameVec;
 use frame_vec::{FramePool, IN_FLIGHT};
-use prepared::*;
+use prepared::{
+    BALLOON_VERTEX_BYTES, DRAWS_PER_QUEUED_HINT, GENERATED_VERTEX_STRIDE, GeneratedModel, NEXT_SCENE_PRODUCER_ID,
+    PALETTE_ROWS_PER_QUEUED_HINT, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST, PRIMITIVE_TRIANGLE_STRIP, RetainedUi,
+    UV_BYTES, UiKind, shader_family, shader_rows,
+};
 pub use prepared::{
     PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
 };
-use queue::*;
-use reference::*;
+use queue::{
+    QueuedSceneEntry, ResolvedSceneQueue, append_actor_scene_queues, append_asset_scene_queues, argb_rgba,
+    depth_bucket, resolve_mesh_asset, resolve_pose_node, resolve_queue_submeshes, resolve_skin_consumer_nodes,
+    resolve_time_of_day_gate, sequence_list, source_name_matches,
+};
+use reference::parse_value;
 pub use reference::{
     inputs::ReferenceInputs,
     replay::prepare_reference,
     state::{REFERENCE_CLIP_GROUPS, SceneState, load_reference_clips},
 };
-use setup::*;
 pub use setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup, model_source};
+use setup::{
+    CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, LIGHT_ROOT_SCALARS,
+    LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QUEUE_FAR, SOURCE_EPSILON, SceneMaterialOwner,
+    TIME_OF_DAY_GATE_OWNERS, TIME_OF_DAY_MATERIAL_OWNERS, camera_chain, captured_texture_uv, strip_instance_suffix,
+};

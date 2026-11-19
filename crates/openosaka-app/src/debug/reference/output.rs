@@ -8,7 +8,7 @@ use openosaka_render::PresentedFrame;
 use openosaka_scene::scene::PreparedScene;
 use winit::dpi::PhysicalSize;
 
-use super::*;
+use super::{RERENDERS_PER_PHASE, Sample};
 
 pub(super) struct CaptureOutput {
     pub(super) directory: PathBuf,

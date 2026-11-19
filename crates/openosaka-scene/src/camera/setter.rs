@@ -1,6 +1,6 @@
 //! The setter and the projection of the camera: the Eye/Target/Up pose and the projection that the committed pair derives,
 //! the provider matrices read from them, and the saved words of the committed pair.
-use super::*;
+use super::{CameraConfig, CameraController, CameraMatrices, CameraPose, Mat4, SceneError, Vec3, contract, math};
 
 impl CameraController {
     /// Apply an explicit pre-controller source setter's scalar and target.

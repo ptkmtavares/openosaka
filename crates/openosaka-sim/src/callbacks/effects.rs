@@ -1,4 +1,4 @@
-use super::*;
+use super::{ActorState, Brain, Items, Params, Rng, Token, accessory_bucket, change_clothing};
 
 /// `japanet` (`0044dda0`): actor byte `+14d` = 1.
 pub fn japanet(brain: &mut Brain) {

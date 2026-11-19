@@ -5,7 +5,12 @@ use super::stage::{
     item_pieces_into, item_world, overlay_light, overlay_projection, overlay_view, pose_locals_into, translation,
     wheel_transform,
 };
-use super::*;
+use super::{
+    ALWAYS_HIDDEN_NODES, ANIMATE_GROUP, AutonomousScene, CLOTH_SHADOW_NODE, CLOTH_SPRITE_NODE, CandidateDisplay,
+    DIAL_WHEELS, ENDING_GROUP, ITEM_NUMERATOR, ITEM_PLATE_NODE, MONEY_BOX_NODE, Mat4, NodeReference, OverlayCamera,
+    PreparedDraw, PreparedLight, SceneError, ShaderFamily, ShopFrame, ShopOverlay, ShopWorkspace, TV_GROUP, UiKind,
+    contract, math, shader_rows,
+};
 
 impl<'source> AutonomousScene<'source> {
     /// Installs the shop presentation for the next pass; `None` hides the overlay (shop closed).

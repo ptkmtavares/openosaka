@@ -1,7 +1,11 @@
 //! The overlay draws: the textures and UV channels of the shop models, one prepared draw per submesh and the generated
 //! speech balloon.
 use super::stage::object_light;
-use super::*;
+use super::{
+    AMBIENT, BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, OVERLAY_SKIN_TYPE, PRIMITIVE_TRIANGLE_STRIP,
+    PreparedDraw, QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, contract, math, primitive,
+    shader_rows,
+};
 use crate::pose::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
 use std::sync::LazyLock;
 

@@ -1,11 +1,12 @@
 //! Per-output state and the present scheduler.
 
 use super::cover::Cover;
-use super::*;
+use super::{
     Anchor, Arc, CompositorState, Display, Duration, Frame, FrameCap, GpuPool, Instant, KeyboardInteractivity, Layer,
     LayerShell, LayerSurface, OutputSettings, OutputState, Pacer, Presenter, QueueHandle, Region, RegistryState,
     SceneAssets, Shared, Stats, Surface, WaylandSurface, WpFractionalScaleManagerV1, WpFractionalScaleV1, WpViewport,
     WpViewporter, canvas_region, output_selected, scene_layout, wl_output, wl_surface,
+};
 use crate::pause::{Conditions, PauseReason, Policy};
 use openosaka_config::RENDER_SCALE_UNIT;
 use openosaka_render::scene_extent;

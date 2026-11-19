@@ -1,6 +1,10 @@
 //! The stage of the overlay: its orthographic camera and light, and the placement of the money dial wheels and of the
 //! candidate item under the TV root.
-use super::*;
+use super::{
+    Asset, DIFFUSE, ITEM_DEPTH, ITEM_ORIGIN, ITEM_TILT, LIGHT_DIRECTION, Mat4, MeshNode, ModelAsset, NodeReference,
+    ORTHO_FAR, ORTHO_NEAR, PoseState, PreparedLight, RADIANS_PER_DIGIT, SceneAssets, SceneError, UNITS_PER_PIXEL,
+    VIEW_DEPTH, WHEEL_ORIGIN, WHEEL_SPACING, math,
+};
 
 pub(in crate::scene) fn mesh_nodes(assets: &SceneAssets, asset: usize) -> Vec<MeshNode<'_>> {
     assets.assets[asset]
