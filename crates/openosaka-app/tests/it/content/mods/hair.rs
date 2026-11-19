@@ -204,8 +204,12 @@ fn scene_run(store: &ContentStore, passes: usize) -> SceneStats {
     let mut actor = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).expect("actor pose");
     let walk = CachedClip::new(&clips[2], &actor, osaka).expect("walk clip");
     let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).expect("wardrobe scene");
-    let projection =
-        CameraProjection { fov_factor: f32::from_bits(0x3989_421d), aspect: 4.0 / 3.0, near: 100.0, far: 10000.0 };
+    let projection = CameraProjection {
+        fov_factor: openosaka_scene::scene::FOV_FACTOR,
+        aspect: 4.0 / 3.0,
+        near: openosaka_scene::scene::NEAR_PLANE,
+        far: openosaka_scene::scene::FAR_PLANE,
+    };
     let transforms = assets.assets[osaka].model.transforms.len();
     let mut stats = SceneStats { guide_motion: [0.0; 7], hair_spread: 0.0, skinned_vertices: 0, hair_vertices: 0 };
     let mut first_guides: Option<[[f32; 3]; 7]> = None;
