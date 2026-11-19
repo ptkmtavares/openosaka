@@ -24,7 +24,7 @@ patch in a later layer sees the materials that an earlier mesh patch brought.
 From a checkout of the repository, with the imported content in `<content>`:
 
 ```sh
-OPENOSAKA_CONTENT=<content> cargo test -p openosaka-app --release --offline --test it -- --include-ignored mods_end_to_end::export_the_example_mods
+OPENOSAKA_CONTENT=<content> cargo test -p openosaka-app --offline --test it -- --include-ignored mods_end_to_end::export_the_example_mods
 ```
 
 (`--offline` only avoids network access when the dependencies are already downloaded.) The test writes the five mod

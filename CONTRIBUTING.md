@@ -41,11 +41,11 @@ Run these before you send a change:
 ```sh
 cargo fmt --all
 cargo clippy --workspace --all-targets --offline -- -D warnings
-cargo nextest run --workspace --release --offline
+cargo nextest run --workspace --offline
 bash .github/scripts/features.sh   # every optional feature compiles off
 ```
 
-Tests run in release locally, since the simulation is too slow in debug. Tests that need imported content or the
+Tests build with the optimised `test` profile of `Cargo.toml`, so never pass `--release`. Tests that need imported content or the
 original game are ignored by default; [AGENTS.md](AGENTS.md#tests) explains the two test tiers and how to run them.
 
 Commits are small, one logical change each, with [Conventional Commits](https://www.conventionalcommits.org/) subjects

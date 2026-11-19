@@ -105,9 +105,12 @@ debug = 1
 debug = false
 opt-level = 2
 
-# The asset-backed tests run thousands of simulation updates; unoptimized they dominate `cargo test`.
+# Every test command, local and CI, uses this profile and never `--release`: release's fat LTO and single codegen unit
+# would apply to every test binary (measured on 12 threads: cold tier-1 build 306 s with `--release` against 152 s here,
+# incremental 145 s against 42 s; opt-level 2 and 3 build slower and run no faster). Dependencies keep `opt-level = 2`.
 [profile.test]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.release]
 opt-level = 3
