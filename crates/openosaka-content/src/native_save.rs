@@ -78,22 +78,21 @@ fn invalid(offset: usize, kind: FaultKind, field: &'static str) -> NativeSaveErr
 
 /// Forward reader over the payload; its errors carry the offset in the whole file (`base` + position).
 struct Cursor<'a> {
-    bytes: &'a [u8],
-    position: usize,
+    reader: openosaka_core::bytes::ByteReader<'a>,
     base: usize,
 }
 
 impl<'a> Cursor<'a> {
     fn new(bytes: &'a [u8], base: usize) -> Self {
-        Self { bytes, position: 0, base }
+        Self { reader: openosaka_core::bytes::ByteReader::new(bytes), base }
     }
 
     fn remaining(&self) -> usize {
-        self.bytes.len() - self.position
+        self.reader.remaining()
     }
 
     fn offset(&self) -> usize {
-        self.base + self.position
+        self.base + self.reader.position()
     }
 
     fn fault(&self, kind: FaultKind, field: &'static str) -> NativeSaveError {
@@ -101,21 +100,15 @@ impl<'a> Cursor<'a> {
     }
 
     fn take(&mut self, count: usize, field: &'static str) -> Result<&'a [u8], NativeSaveError> {
-        if count > self.remaining() {
-            return Err(self.fault(FaultKind::Truncated, field));
-        }
-        let start = self.position;
-        self.position += count;
-        Ok(&self.bytes[start..self.position])
+        self.reader.take(count).ok_or_else(|| self.fault(FaultKind::Truncated, field))
     }
 
     fn u32(&mut self, field: &'static str) -> Result<u32, NativeSaveError> {
-        let b = self.take(4, field)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        self.reader.u32_le().ok_or_else(|| self.fault(FaultKind::Truncated, field))
     }
 
     fn finish(&self) -> Result<(), NativeSaveError> {
-        if self.remaining() == 0 { Ok(()) } else { Err(self.fault(FaultKind::InvalidLength, "unconsumed payload")) }
+        if self.reader.finish() { Ok(()) } else { Err(self.fault(FaultKind::InvalidLength, "unconsumed payload")) }
     }
 }
 

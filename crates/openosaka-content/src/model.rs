@@ -3,7 +3,8 @@
 //! descriptor. A failure in an earlier step is reported before a later one.
 mod asset;
 mod descriptor;
-mod glb;
+/// Shared GLB and glTF binary readers.
+pub mod glb;
 mod materials;
 mod meshes;
 mod scene;

@@ -1,14 +1,32 @@
 //! The GLB container and the bounds-checked reads of its JSON: chunk parsing, accessor elements and fixed-size arrays.
 use crate::{ContentError, Result};
+use openosaka_core::bytes::ByteReader;
 use serde_json::Value;
 
 pub(super) const UNSIGNED_SHORT: u32 = 5123;
-pub(crate) const FLOAT: u32 = 5126;
-/// Bytes before a GLB's first chunk payload: the 12-byte file header plus the 8-byte JSON chunk header (glTF 2.0).
-const GLB_HEADER_LEN: usize = 20;
+/// glTF floating-point accessor component type.
+pub const FLOAT: u32 = 5126;
+/// glTF vertex buffer target.
+pub const ARRAY_BUFFER: u32 = 34962;
+/// glTF index buffer target.
+pub const ELEMENT_ARRAY_BUFFER: u32 = 34963;
+/// Length of the GLB file header.
+pub const GLB_HEADER_LEN: usize = 12;
+/// Length of a GLB chunk header.
+pub const GLB_CHUNK_HEADER_LEN: usize = 8;
 
-pub(crate) fn parse_glb_chunks<'a>(label: &str, bytes: &'a [u8]) -> Result<(Value, &'a [u8])> {
-    if bytes.len() < GLB_HEADER_LEN || &bytes[0..4] != b"glTF" {
+/// Parses the JSON and optional binary chunk of a GLB.
+pub fn parse_glb_chunks<'a>(label: &str, bytes: &'a [u8]) -> Result<(Value, &'a [u8])> {
+    parse_glb_chunks_with_extra_chunks(label, bytes, false)
+}
+
+/// Parses a GLB, optionally ignoring unknown and duplicate chunks after the JSON chunk.
+pub fn parse_glb_chunks_with_extra_chunks<'a>(
+    label: &str,
+    bytes: &'a [u8],
+    allow_extra: bool,
+) -> Result<(Value, &'a [u8])> {
+    if bytes.len() < GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN || &bytes[0..4] != b"glTF" {
         return Err(ContentError::Format(format!("{label}: invalid GLB magic")));
     }
     let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
@@ -26,40 +44,95 @@ pub(crate) fn parse_glb_chunks<'a>(label: &str, bytes: &'a [u8]) -> Result<(Valu
     if &bytes[16..20] != b"JSON" {
         return Err(ContentError::Format(format!("{label}: first GLB chunk is not JSON")));
     }
-    let json_end = GLB_HEADER_LEN
+    let json_end = (GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN)
         .checked_add(json_len)
         .filter(|&end| end <= bytes.len())
         .ok_or_else(|| ContentError::Format(format!("{label}: JSON chunk exceeds GLB bounds")))?;
-    let json: Value = serde_json::from_slice(&bytes[GLB_HEADER_LEN..json_end])
+    let json: Value = serde_json::from_slice(&bytes[GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN..json_end])
         .map_err(|e| ContentError::Format(format!("{label}: invalid GLB JSON: {e}")))?;
 
-    let rest = &bytes[json_end..];
-    let bin = if rest.is_empty() {
-        &[][..]
-    } else {
-        if rest.len() < 8 || &rest[4..8] != b"BIN\0" {
+    let mut rest = &bytes[json_end..];
+    let mut bin = None;
+    while !rest.is_empty() {
+        if rest.len() < GLB_CHUNK_HEADER_LEN {
+            return Err(ContentError::Format(format!("{label}: invalid chunk header")));
+        }
+        let len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+        let end = GLB_CHUNK_HEADER_LEN
+            .checked_add(len)
+            .filter(|&end| end <= rest.len())
+            .ok_or_else(|| ContentError::Format(format!("{label}: chunk exceeds GLB bounds")))?;
+        if &rest[4..8] == b"BIN\0" && bin.is_none() {
+            bin = Some(&rest[GLB_CHUNK_HEADER_LEN..end]);
+        } else if !allow_extra {
             return Err(ContentError::Format(format!("{label}: invalid BIN chunk header")));
         }
-        let bin_len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
-        if 8usize.checked_add(bin_len) != Some(rest.len()) {
-            return Err(ContentError::Format(format!(
-                "{label}: BIN chunk length {bin_len} does not match remaining {} bytes",
-                rest.len() - 8
-            )));
+        rest = &rest[end..];
+        if !allow_extra && !rest.is_empty() {
+            return Err(ContentError::Format(format!("{label}: trailing GLB chunks")));
         }
-        &rest[8..]
-    };
+    }
+    let bin = bin.unwrap_or_default();
     Ok((json, bin))
 }
 
-pub(crate) fn read_accessor_elements<'a>(
+/// Bounds-checked, borrowed elements of a strided glTF accessor.
+pub struct AccessorElements<'a> {
+    data: &'a [u8],
+    start: usize,
+    stride: usize,
+    size: usize,
+    count: usize,
+}
+
+impl<'a> AccessorElements<'a> {
+    /// Number of elements in the accessor.
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    /// Whether the accessor has no elements.
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Returns one element without copying.
+    pub fn get(&self, index: usize) -> Option<&'a [u8]> {
+        if index >= self.count {
+            return None;
+        }
+        let start = self.start + index * self.stride;
+        self.data.get(start..start + self.size)
+    }
+
+    /// Visits elements in accessor order without allocating.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &'a [u8]> + '_ {
+        (0..self.count).map(|index| {
+            let start = self.start + index * self.stride;
+            &self.data[start..start + self.size]
+        })
+    }
+}
+
+impl std::ops::Index<usize> for AccessorElements<'_> {
+    type Output = [u8];
+
+    #[expect(clippy::expect_used, reason = "indexing explicitly requires an in-range index")]
+    fn index(&self, index: usize) -> &Self::Output {
+        self.get(index).expect("accessor index out of bounds")
+    }
+}
+
+/// Reads a borrowed accessor; `packed_scalar` ignores the view stride for scalar model indices.
+pub fn read_accessor_elements<'a>(
     label: &str,
     json: &Value,
     bin: &'a [u8],
     accessor_idx: usize,
     expected_type: &str,
     expected_component: u32,
-) -> Result<Vec<&'a [u8]>> {
+    packed_scalar: bool,
+) -> Result<AccessorElements<'a>> {
     let accessors = json["accessors"]
         .as_array()
         .ok_or_else(|| ContentError::Format(format!("{label}: missing accessors array")))?;
@@ -94,8 +167,9 @@ pub(crate) fn read_accessor_elements<'a>(
         }
     };
     let comp_width = match comp_type {
-        UNSIGNED_SHORT => 2usize,
-        FLOAT => 4,
+        5120 | 5121 => 1usize,
+        5122 | UNSIGNED_SHORT => 2,
+        5125 | FLOAT => 4,
         _ => {
             return Err(ContentError::Format(format!("{label}: unsupported componentType {comp_type}")));
         }
@@ -126,7 +200,11 @@ pub(crate) fn read_accessor_elements<'a>(
             bin.len()
         ))
     })?;
-    let stride = view.get("byteStride").and_then(Value::as_u64).map_or(elem_size, |s| s as usize);
+    let stride = if packed_scalar && kind == "SCALAR" {
+        elem_size
+    } else {
+        view.get("byteStride").and_then(Value::as_u64).map_or(elem_size, |s| s as usize)
+    };
     if stride < elem_size {
         return Err(ContentError::Format(format!(
             "{label}: bufferView {view_idx} byteStride {stride} < element size {elem_size}"
@@ -137,9 +215,9 @@ pub(crate) fn read_accessor_elements<'a>(
         .checked_add(acc_offset)
         .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} offset overflow")))?;
     if count == 0 {
-        return Ok(Vec::new());
+        return Ok(AccessorElements { data: bin, start, stride, size: elem_size, count });
     }
-    let span = (count - 1)
+    (count - 1)
         .checked_mul(stride)
         .and_then(|s| s.checked_add(elem_size))
         .and_then(|s| start.checked_add(s))
@@ -147,13 +225,7 @@ pub(crate) fn read_accessor_elements<'a>(
         .ok_or_else(|| {
             ContentError::Format(format!("{label}: accessor {accessor_idx} span exceeds bufferView {view_idx}"))
         })?;
-    let _ = span;
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        let off = start + i * stride;
-        out.push(&bin[off..off + elem_size]);
-    }
-    Ok(out)
+    Ok(AccessorElements { data: bin, start, stride, size: elem_size, count })
 }
 
 pub(super) fn parse_f32_array<const N: usize>(label: &str, val: &Value) -> Result<[f32; N]> {
@@ -173,10 +245,12 @@ pub(super) fn parse_f32_array<const N: usize>(label: &str, val: &Value) -> Resul
     Ok(out)
 }
 
+#[expect(clippy::expect_used, reason = "element width and component offset are validated by the caller")]
 pub(super) fn f32_le(bytes: &[u8], offset: usize) -> f32 {
-    f32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]])
+    ByteReader::new(&bytes[offset..]).f32_le().expect("validated accessor element")
 }
 
+#[expect(clippy::expect_used, reason = "element width and component offset are validated by the caller")]
 pub(super) fn u16_le(bytes: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+    ByteReader::new(&bytes[offset..]).u16_le().expect("validated accessor element")
 }

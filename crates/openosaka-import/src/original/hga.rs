@@ -87,7 +87,7 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
     let mut control_names = HashSet::new();
     let mut group_names = HashSet::new();
     while source.remaining() != 0 {
-        let offset = source.position;
+        let offset = source.position();
         source.tag = None;
         let tag = source.u32("record tag")?;
         source.tag = Some(tag);
@@ -110,13 +110,13 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
                 let count = reader.count(12, "segment count")?;
                 let length =
                     count.checked_mul(12).ok_or_else(|| reader.error(ErrorKind::InvalidLength, "segment count"))?;
-                let base = reader.base + reader.position;
+                let base = reader.base + reader.position();
                 let segment_bytes = reader.take(length, "segments")?;
                 reader.finish()?;
                 // Validate all scalar words before allocating the decoded segment table.
                 let mut scalars = Reader::new(segment_bytes, base, Some(tag));
                 while scalars.remaining() != 0 {
-                    let scalar_offset = scalars.base + scalars.position;
+                    let scalar_offset = scalars.base + scalars.position();
                     if !scalars.f32("segment scalar")?.is_finite() {
                         return Err(FormatError {
                             offset: scalar_offset,
@@ -135,7 +135,7 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
                     .map_err(|_| reader.error(ErrorKind::InvalidLength, "segment allocation"))?;
                 let mut scalars = Reader::new(segment_bytes, base, Some(tag));
                 for _ in 0..count {
-                    let offset = scalars.base + scalars.position;
+                    let offset = scalars.base + scalars.position();
                     let [duration, delta, base] = scalars.floats::<3>("segment scalars")?;
                     segments.push(HgaSegment { offset, duration, delta, base });
                 }
@@ -154,7 +154,7 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
             }
             9 => {
                 let count = reader.count(4, "control count")?;
-                let names_offset = reader.position;
+                let names_reader = reader;
                 // Minimum-size count bounds alone do not prove every string terminates.
                 for _ in 0..count {
                     reader.string("control name")?;
@@ -167,7 +167,7 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
                 names
                     .try_reserve_exact(count)
                     .map_err(|_| reader.error(ErrorKind::InvalidLength, "control-name allocation"))?;
-                reader.position = names_offset;
+                reader = names_reader;
                 for _ in 0..count {
                     names.push(reader.string("control name")?);
                 }

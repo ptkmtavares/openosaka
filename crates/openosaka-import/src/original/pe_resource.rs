@@ -39,15 +39,16 @@ fn error(offset: usize, kind: ErrorKind, field: &'static str) -> FormatError {
 
 fn le16(bytes: &[u8], at: usize, field: &'static str) -> Result<u32, FormatError> {
     bytes
-        .get(at..at + 2)
-        .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+        .get(at..)
+        .and_then(|tail| openosaka_core::bytes::ByteReader::new(tail).u16_le())
+        .map(u32::from)
         .ok_or_else(|| error(at, ErrorKind::Truncated, field))
 }
 
 fn le32(bytes: &[u8], at: usize, field: &'static str) -> Result<u32, FormatError> {
     bytes
-        .get(at..at + 4)
-        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .get(at..)
+        .and_then(|tail| openosaka_core::bytes::ByteReader::new(tail).u32_le())
         .ok_or_else(|| error(at, ErrorKind::Truncated, field))
 }
 

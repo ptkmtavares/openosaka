@@ -27,6 +27,7 @@ exist only when the named Cargo feature is on; see [Cargo features](#cargo-featu
 graph TD
     core[openosaka-core]
     content[openosaka-content]
+    content --> core
     config[openosaka-config]
     scene[openosaka-scene] --> content
     scene --> core
@@ -74,8 +75,8 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 
 | Crate | Owns | Must not depend on |
 |---|---|---|
-| `openosaka-core` | `math` (bit-exact SDK matrix math and the one vector module), `curve` (cached HGA curve sampling), `fs` (`replace_file`, `replace_dir`: the crash-safe replacement the importer's `order.txt`, `base` and mod-layer swaps use), `text` (`StackText`: formatting into an array, for the paths that must not allocate) | any other `osaka-*` |
-| `openosaka-content` | `ContentStore`: `<content>/base` plus fresh mod layers in `mods/order.txt` order; case-insensitive lookups; the sound `Member`/`AudioError` types; the source cue table `CUES` shared with the importer; `VertexLayout`/`vertex_layout` (the qualified source vertex layouts) and `OSAKA_ROOT_SCALE` (`contract`); `save` (`ItemKey`, `SavedItem`, `ProgressView`: keyed item states and the persisted progression view) and `native_save` (the profile image codec, `OPENOSV` v1) | any other `osaka-*`; original formats, importer; platform, GPU, audio |
+| `openosaka-core` | `bytes` (checked little-endian reads), `math` (SDK matrix and vector math), `curve` (cached HGA curve sampling), `fs` (crash-safe replacement), `text` (`StackText`: formatting without allocation) | any other `osaka-*` |
+| `openosaka-content` | `ContentStore`: `<content>/base` and ordered mod layers; source cues and vertex layouts; native saves; shared GLB container and accessor reading and the KTX2 signature | any `osaka-*` except `openosaka-core`; original formats, importer; platform, GPU, audio |
 | `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing` | any other `osaka-*` |
 | `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`), action parameters (`action/params.rs`: a `Command` is a `Copy` value whose `Params` are at most eight typed tokens in an array, so queueing an action allocates nothing) | import, render, runtime, audio, config; platform |
 | `openosaka-scene` | asset ownership, camera, pose, secondary physics, `PreparedScene` (its draws, palettes, lights and cloths are `FrameVec`s: shared by the frames that hold them, and taken back by the next `prepare` once every frame is gone; the scene reserves those vectors, the row templates, the shop, ending and menu workspaces and the cloth outputs when it is built, so a presented frame allocates nothing, the first ones included), `BlendPlan` (`BlendPlan::for_assets` reserves its storage for the largest frame pair) | import, sim, render, runtime, audio, config; GPU, windowing |
@@ -307,7 +308,7 @@ commit. The sections above describe what exists today; this one is the target th
 
 | Crate | Owns after the migration | Change from today |
 |---|---|---|
-| `openosaka-core` | math (the matrices and the one vector module), `curve`, `fs` (the crash-safe file and directory replacement), `text` (`StackText`, `write!` into an array) | none |
+| `openosaka-core` | checked byte reads, math, cached curves, crash-safe replacement, and stack-backed formatting | none |
 | `openosaka-content` | `ContentStore`, layers, asset types, the vertex layouts, the save types and the native profile codec | none |
 | `openosaka-import` | the importer, with the original-format parsers (`original`) | `modpack` and the catalog split into smaller modules |
 | `openosaka-config` | settings, keys, paths, the shared `cli` arguments; the only reader of user-directory environment variables | none |

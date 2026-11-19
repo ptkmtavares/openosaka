@@ -24,7 +24,7 @@ fn parse_source_hgm(name: &str) -> Hgm<'static> {
 }
 
 fn f32_at(bytes: &[u8], offset: usize) -> f32 {
-    f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    openosaka_core::bytes::ByteReader::new(&bytes[offset..]).f32_le().unwrap()
 }
 
 fn rest_globals_hgm(hgm: &Hgm<'_>) -> Vec<[f32; 16]> {

@@ -1,8 +1,9 @@
-//! Math, HGA curve sampling, atomic file replacement and stack-buffer formatting shared by the other crates.
+//! Binary reads, math, HGA curve sampling, atomic file replacement and stack-buffer formatting.
 //!
 //! Modules: [`math`] (bit-exact SDK matrix math and the vector helpers), [`curve`] (cached HGA curves), [`fs`]
 //! (crash-safe replacement of a file or a directory), [`text`] (`write!` into a fixed buffer, without allocating).
 //! Depends on no other crate; no platform, GPU or scene code.
+pub mod bytes;
 /// Precomputed HGA scalar curves with segment lookup and extrapolation.
 pub mod curve;
 pub mod fs;

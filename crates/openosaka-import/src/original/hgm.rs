@@ -260,7 +260,7 @@ pub fn parse_hgm_with_texture_imports<'a>(bytes: &'a [u8], imported_textures: &[
         consumed: 0,
     };
     while source.remaining() != 0 {
-        let offset = source.position;
+        let offset = source.position();
         source.tag = None;
         let tag = source.u32("chunk tag")?;
         source.tag = Some(tag);
@@ -286,9 +286,9 @@ pub fn parse_hgm_with_texture_imports<'a>(bytes: &'a [u8], imported_textures: &[
                 let count = r.count(8, "submesh count")?;
                 let mut submeshes = Vec::new();
                 for _ in 0..count {
-                    let pair_offset = r.base + r.position;
+                    let pair_offset = r.base + r.position();
                     let material = r.string("submesh material name")?;
-                    let geometry_offset = r.base + r.position;
+                    let geometry_offset = r.base + r.position();
                     let geometry = r.string("submesh geometry name")?;
                     submeshes.push(Submesh {
                         offset: pair_offset,
@@ -334,7 +334,7 @@ pub fn parse_hgm_with_texture_imports<'a>(bytes: &'a [u8], imported_textures: &[
         hgm.record_order.push(record);
     }
     resolve(&mut hgm, imported_textures)?;
-    hgm.consumed = source.position;
+    hgm.consumed = source.position();
     Ok(hgm)
 }
 
@@ -368,10 +368,10 @@ fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
         let stream_count = r.count(8, "index stream count")?;
         let mut streams = Vec::new();
         for _ in 0..stream_count {
-            let stream_offset = r.base + r.position;
+            let stream_offset = r.base + r.position();
             let marker = r.u32("index stream marker")?;
             let index_count = r.count(2, "index count")?;
-            let index_offset = r.base + r.position;
+            let index_offset = r.base + r.position();
             let index_bytes = r.take(index_count * 2, "index bytes")?;
             for (index, bytes) in index_bytes.as_chunks::<2>().0.iter().enumerate() {
                 if u32::from(u16::from_le_bytes([bytes[0], bytes[1]])) >= vertex_count {
@@ -387,12 +387,12 @@ fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
 
 fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> Result<Material<'a>, FormatError> {
     let name = r.string("material name")?;
-    let type_offset = r.base + r.position;
+    let type_offset = r.base + r.position();
     let material_type = r.u32("material type")?;
     if material_type > 7 {
         return Err(at(type_offset, 1, ErrorKind::Unsupported, "material type"));
     }
-    let resource_offset = r.base + r.position;
+    let resource_offset = r.base + r.position();
     let resource = r.string("material resource")?;
     let rgba = r.floats("material RGBA")?;
     // CONFIRMED: type 5 occurs in ROOM and six selected props, each with this extra tuple and no bone list.
@@ -402,7 +402,7 @@ fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
     if matches!(material_type, 2 | 3 | 4 | 6 | 7) {
         let count = r.count(4, "material bone count")?;
         for _ in 0..count {
-            let bone_offset = r.base + r.position;
+            let bone_offset = r.base + r.position();
             let bone = r.string("material bone name")?;
             if bone_names.contains(&bone) {
                 return Err(at(bone_offset, 1, ErrorKind::InvalidReference, "duplicate bone name"));
@@ -412,12 +412,12 @@ fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
         }
     }
     let (dynamic_descriptor, descriptor_offset) = if matches!(material_type, 6 | 7) {
-        let count_offset = r.base + r.position;
+        let count_offset = r.base + r.position();
         let count = r.u32("dynamic descriptor byte count")? as usize;
         if !count.is_multiple_of(4) || count > r.remaining() {
             return Err(at(count_offset, 1, ErrorKind::InvalidLength, "dynamic descriptor byte count"));
         }
-        let descriptor_offset = r.base + r.position;
+        let descriptor_offset = r.base + r.position();
         (Some(r.take(count, "dynamic descriptor")?), Some(descriptor_offset))
     } else {
         (None, None)
@@ -453,9 +453,9 @@ fn parse_node<'a>(
     if depth > MAX_SCENE_DEPTH {
         return Err(r.error(ErrorKind::InvalidLength, "scene depth"));
     }
-    let offset = r.base + r.position;
+    let offset = r.base + r.position();
     let name = r.string("scene node name")?;
-    let attribute_offset = r.base + r.position;
+    let attribute_offset = r.base + r.position();
     let attribute = r.u32("scene node attribute")?;
     if !matches!(attribute, 2 | 4 | 11) {
         return Err(at(attribute_offset, 10, ErrorKind::Unsupported, "scene node attribute"));

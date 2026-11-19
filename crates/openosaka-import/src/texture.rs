@@ -21,8 +21,6 @@ const ZSTD_LEVEL: i32 = 12;
 /// UASTC pack level 3 ("Slow"). `set_uastc_quality_level` ORs into the constructor's default flags (level 2 = 0b10),
 /// so 3 gives effective level 3; 4 would OR to 6 (undefined), hence 3 is the highest usable value.
 const UASTC_QUALITY: u32 = 3;
-/// Bytes of the KTX2 file identifier at the start of the file.
-const KTX2_IDENTIFIER_LEN: usize = 12;
 /// Offset of the first level-index entry: the 48-byte header plus the 32-byte DFD, KVD and SGD index (KTX2 spec).
 const KTX2_LEVEL_INDEX_OFFSET: usize = 80;
 /// Bytes per level-index entry: byte offset, byte length and uncompressed length, three u64 (KTX2 spec).
@@ -177,8 +175,8 @@ fn write_ktx2(
         cursor = (cursor + compressed[i].len()).next_multiple_of(LEVEL_ALIGN);
     }
     let mut out = vec![0u8; cursor];
-    out[..KTX2_IDENTIFIER_LEN]
-        .copy_from_slice(&[0xAB, b'K', b'T', b'X', b' ', b'2', b'0', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]);
+    let identifier = openosaka_content::texture::KTX2_IDENTIFIER;
+    out[..identifier.len()].copy_from_slice(&identifier);
     let header = [
         vk_format,
         type_size,
@@ -193,7 +191,7 @@ fn write_ktx2(
         dfd.len() as u32,
     ];
     for (i, v) in header.iter().enumerate() {
-        let at = KTX2_IDENTIFIER_LEN + U32_BYTES * i;
+        let at = identifier.len() + U32_BYTES * i;
         out[at..at + U32_BYTES].copy_from_slice(&v.to_le_bytes());
     }
     // kvd and sgd: offset/length 0 (bytes 56..80 stay zero).

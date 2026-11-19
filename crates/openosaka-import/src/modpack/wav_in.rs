@@ -11,7 +11,8 @@
 use super::reject;
 use super::sound_in::{Pcm, check_rate, too_long, too_long_error};
 use crate::Result;
-use crate::model::U32_BYTES;
+use crate::wav::{FormatError, chunks};
+use openosaka_core::bytes::ByteReader;
 
 const TAG_PCM: u16 = 1;
 const TAG_FLOAT: u16 = 3;
@@ -20,18 +21,6 @@ const TAG_EXTENSIBLE: u16 = 0xFFFE;
 const GUID_TAIL: [u8; 14] = [0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
 /// RIFF header length: `RIFF`, the size field, and `WAVE`.
 const RIFF_HEADER_LEN: usize = 12;
-/// Chunk header length: a four-byte id followed by a little-endian u32 size.
-const CHUNK_HEADER_LEN: usize = 8;
-/// Offset of a chunk's size field, right after its id.
-const CHUNK_SIZE_AT: usize = 4;
-/// Byte width of the little-endian u16 fields read by `u16_at`.
-const U16_BYTES: usize = 2;
-/// `fmt ` body offsets (WAVEFORMATEX): format tag, channel count, sample rate, block alignment, bits per sample.
-const FMT_TAG_AT: usize = 0;
-const FMT_CHANNELS_AT: usize = 2;
-const FMT_RATE_AT: usize = 4;
-const FMT_BLOCK_ALIGN_AT: usize = 12;
-const FMT_BITS_AT: usize = 14;
 /// Extensible `fmt ` (WAVEFORMATEXTENSIBLE): the 16-byte sub-format GUID starts here, after cbSize, valid bits and channel mask.
 const FMT_SUBFORMAT_AT: usize = 24;
 const GUID_LEN: usize = 16;
@@ -44,14 +33,6 @@ const I16_MAX_SCALE: f32 = 32767.0;
 /// Midpoint of unsigned 8-bit WAV samples (128 is silence), removed before the shift to 16 bits.
 const U8_MIDPOINT: i16 = 128;
 
-fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(bytes.get(at..at.checked_add(U16_BYTES)?)?.try_into().ok()?))
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(U32_BYTES)?)?.try_into().ok()?))
-}
-
 struct Format {
     float: bool,
     channels: u16,
@@ -62,20 +43,26 @@ struct Format {
 impl Format {
     fn parse(body: &[u8]) -> Result<Self> {
         let short = || reject("corrupt WAV: `fmt ` chunk is too short");
-        let mut tag = u16_at(body, FMT_TAG_AT).ok_or_else(short)?;
-        let channels = u16_at(body, FMT_CHANNELS_AT).ok_or_else(short)?;
-        let rate = u32_at(body, FMT_RATE_AT).ok_or_else(short)?;
-        let block_align = u16_at(body, FMT_BLOCK_ALIGN_AT).ok_or_else(short)?;
-        let bits = u16_at(body, FMT_BITS_AT).ok_or_else(short)?;
+        let mut reader = ByteReader::new(body);
+        let mut tag = reader.u16_le().ok_or_else(short)?;
+        let channels = reader.u16_le().ok_or_else(short)?;
+        let rate = reader.u32_le().ok_or_else(short)?;
+        reader.skip(4).ok_or_else(short)?;
+        let block_align = reader.u16_le().ok_or_else(short)?;
+        let bits = reader.u16_le().ok_or_else(short)?;
         if tag == TAG_EXTENSIBLE {
             // cbSize, valid bits, channel mask, then the sub-format GUID whose first two bytes are the real tag.
-            let guid = body
-                .get(FMT_SUBFORMAT_AT..FMT_SUBFORMAT_AT + GUID_LEN)
+            reader
+                .skip(FMT_SUBFORMAT_AT - 16)
                 .ok_or_else(|| reject("corrupt WAV: extensible `fmt ` chunk is too short"))?;
+            let guid =
+                reader.take(GUID_LEN).ok_or_else(|| reject("corrupt WAV: extensible `fmt ` chunk is too short"))?;
             if guid[2..] != GUID_TAIL {
                 return Err(reject("unknown extensible WAV subformat: only PCM and IEEE float are supported"));
             }
-            tag = u16::from_le_bytes([guid[0], guid[1]]);
+            tag = ByteReader::new(guid)
+                .u16_le()
+                .ok_or_else(|| reject("corrupt WAV: extensible `fmt ` chunk is too short"))?;
         }
         if channels == 0 || channels > MAX_CHANNELS {
             return Err(reject(format!("{channels} channels: only mono and stereo are supported")));
@@ -107,28 +94,24 @@ pub(super) fn parse_wav(bytes: &[u8]) -> Result<Pcm> {
         return Err(reject("not a WAV file: `RIFF`/`WAVE` must appear at the start of the file"));
     }
     let (mut format, mut data): (Option<Format>, Option<(&[u8], usize)>) = (None, None);
-    let mut pos = RIFF_HEADER_LEN;
-    while pos < bytes.len() {
-        let id = bytes.get(pos..pos + 4);
-        let size = u32_at(bytes, pos.saturating_add(CHUNK_SIZE_AT));
-        let (Some(id), Some(size)) = (id, size) else {
-            return Err(reject("truncated WAV: chunk header is cut off"));
-        };
-        let body = pos + CHUNK_HEADER_LEN;
-        let end = body.checked_add(size as usize).filter(|&end| end <= bytes.len());
-        let name = String::from_utf8_lossy(id).into_owned();
-        let Some(end) = end else {
-            // A `data` chunk that runs past the end is a truncated file, but its declared size is still checked
-            // against the duration cap below (which needs the `fmt ` chunk, so the error comes after the walk).
-            if id == b"data" && data.is_none() {
-                data = Some((&bytes[body..], size as usize));
-                break;
+    for chunk in chunks(&bytes[RIFF_HEADER_LEN..]) {
+        let (id, chunk) = match chunk {
+            Ok(chunk) => chunk,
+            Err(FormatError::Header) => return Err(reject("truncated WAV: chunk header is cut off")),
+            Err(FormatError::Padding) => break,
+            Err(FormatError::Body { tag, size, available }) => {
+                let size = usize::try_from(size)
+                    .map_err(|_| reject("truncated WAV: chunk size exceeds addressable memory"))?;
+                if tag == b"data" && data.is_none() {
+                    data = Some((available, size));
+                    break;
+                }
+                let name = String::from_utf8_lossy(tag);
+                return Err(reject(format!(
+                    "truncated WAV: `{name}` chunk declares {size} bytes, but the file ends early"
+                )));
             }
-            return Err(reject(format!(
-                "truncated WAV: `{name}` chunk declares {size} bytes, but the file ends early"
-            )));
         };
-        let chunk = &bytes[body..end];
         match id {
             b"fmt " => {
                 if format.is_some() {
@@ -144,8 +127,6 @@ pub(super) fn parse_wav(bytes: &[u8]) -> Result<Pcm> {
             }
             _ => {}
         }
-        // Chunks are padded to an even size; the pad of the last one may be missing.
-        pos = end + (size as usize & 1);
     }
     let format = format.ok_or_else(|| reject("corrupt WAV: missing `fmt ` chunk"))?;
     let (data, declared) = data.ok_or_else(|| reject("corrupt WAV: missing `data` chunk"))?;
@@ -181,4 +162,21 @@ fn to_i16(format: &Format, data: &[u8]) -> Vec<i16> {
             _ => i16::from_le_bytes([sample[2], sample[3]]),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_missing_final_padding_but_rejects_truncated_chunks() {
+        let mut wav =
+            b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x01\0\0\0\x80"
+                .to_vec();
+        assert!(parse_wav(&wav).is_ok());
+        wav.pop();
+        assert!(parse_wav(&wav).is_err());
+        wav.truncate(13);
+        assert!(parse_wav(&wav).is_err());
+    }
 }

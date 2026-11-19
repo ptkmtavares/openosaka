@@ -131,7 +131,7 @@ pub fn decode_glb_anim(group: &str, bytes: &[u8]) -> Result<ClipGroup> {
             .as_u64()
             .and_then(|v| usize::try_from(v).ok())
             .ok_or_else(|| ContentError::Format(format!("{here}: missing segments accessor")))?;
-        let seg_elems = read_accessor_elements(&here, &json, bin, seg_acc, "VEC3", FLOAT)?;
+        let seg_elems = read_accessor_elements(&here, &json, bin, seg_acc, "VEC3", FLOAT, false)?;
         if seg_elems.is_empty() {
             return Err(ContentError::Contract(format!("{here}: curve {curve_name} has no segments")));
         }

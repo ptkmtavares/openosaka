@@ -4,6 +4,8 @@
 //! Modules: `hgm` (models), `hga` (animations), `tga` (textures), `save` (original `tsu_han.dat`), `pe_resource`
 //! (EXE resources), plus the pack container decoder and the clipper mask. The native profile codec lives in
 //! `openosaka-content`; the item types of a save come from there too.
+use openosaka_core::bytes::ByteReader;
+
 mod clipper;
 mod container;
 pub mod hga;
@@ -53,36 +55,33 @@ impl std::fmt::Display for FormatError {
 }
 impl std::error::Error for FormatError {}
 
+#[derive(Clone, Copy)]
 pub(crate) struct Reader<'a> {
-    pub(crate) bytes: &'a [u8],
-    pub(crate) position: usize,
+    cursor: ByteReader<'a>,
     pub(crate) base: usize,
     pub(crate) tag: Option<u32>,
 }
 impl<'a> Reader<'a> {
     pub(crate) fn new(bytes: &'a [u8], base: usize, tag: Option<u32>) -> Self {
-        Self { bytes, position: 0, base, tag }
+        Self { cursor: ByteReader::new(bytes), base, tag }
     }
     pub(crate) fn remaining(&self) -> usize {
-        self.bytes.len() - self.position
+        self.cursor.remaining()
+    }
+    pub(crate) fn position(&self) -> usize {
+        self.cursor.position()
     }
     pub(crate) fn error(&self, kind: ErrorKind, field: &'static str) -> FormatError {
-        FormatError { offset: self.base + self.position, tag: self.tag, kind, field }
+        FormatError { offset: self.base + self.position(), tag: self.tag, kind, field }
     }
     pub(crate) fn take(&mut self, count: usize, field: &'static str) -> Result<&'a [u8], FormatError> {
-        if count > self.remaining() {
-            return Err(self.error(ErrorKind::Truncated, field));
-        }
-        let start = self.position;
-        self.position += count;
-        Ok(&self.bytes[start..self.position])
+        self.cursor.take(count).ok_or_else(|| self.error(ErrorKind::Truncated, field))
     }
     pub(crate) fn u32(&mut self, field: &'static str) -> Result<u32, FormatError> {
-        let b = self.take(4, field)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        self.cursor.u32_le().ok_or_else(|| self.error(ErrorKind::Truncated, field))
     }
     pub(crate) fn f32(&mut self, field: &'static str) -> Result<f32, FormatError> {
-        Ok(f32::from_bits(self.u32(field)?))
+        self.cursor.f32_le().ok_or_else(|| self.error(ErrorKind::Truncated, field))
     }
     pub(crate) fn floats<const N: usize>(&mut self, field: &'static str) -> Result<[f32; N], FormatError> {
         let mut result = [0.0; N];
@@ -92,10 +91,11 @@ impl<'a> Reader<'a> {
         Ok(result)
     }
     pub(crate) fn string(&mut self, field: &'static str) -> Result<&'a str, FormatError> {
-        let start = self.position;
-        let length = self.bytes[start..]
-            .iter()
-            .position(|value| *value == 0)
+        let start = self.position();
+        let mut probe = self.cursor;
+        let length = probe
+            .take(probe.remaining())
+            .and_then(|remaining| remaining.iter().position(|&value| value == 0))
             .ok_or_else(|| self.error(ErrorKind::Truncated, field))?;
         let extent =
             length.checked_add(4).map(|value| value & !3).ok_or_else(|| self.error(ErrorKind::InvalidLength, field))?;
@@ -115,6 +115,6 @@ impl<'a> Reader<'a> {
         Ok(count)
     }
     pub(crate) fn finish(&self) -> Result<(), FormatError> {
-        if self.remaining() == 0 { Ok(()) } else { Err(self.error(ErrorKind::InvalidLength, "unconsumed payload")) }
+        if self.cursor.finish() { Ok(()) } else { Err(self.error(ErrorKind::InvalidLength, "unconsumed payload")) }
     }
 }

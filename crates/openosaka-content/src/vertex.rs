@@ -21,6 +21,13 @@ pub struct VertexLayout {
     pub uv: usize,
 }
 
+// Qualified source geometry keys, shared by the GLB repacker and the layout decoder.
+pub(crate) const STATIC: (u32, usize) = (0x0803, 32);
+pub(crate) const ROOM: (u32, usize) = (0x0813, 48);
+pub(crate) const SKIN2: (u32, usize) = (0x0cc3, 56);
+pub(crate) const SKIN3: (u32, usize) = (0x0dc3, 60);
+pub(crate) const SKIN4: (u32, usize) = (0x0fc3, 64);
+
 /// Layouts the renderer qualifies (`openosaka-scene` `shader_family`): Room, Static, Skin4/3/2. Type6/7 cloth
 /// geometry shares the Skin2 (`0x0cc3`/56) and Skin3 (`0x0dc3`/60) layouts.
 pub const fn vertex_layout(mask: u32, stride: usize) -> Option<VertexLayout> {
@@ -37,10 +44,10 @@ pub const fn vertex_layout(mask: u32, stride: usize) -> Option<VertexLayout> {
         }
     }
     match (mask, stride) {
-        (0x0803, 32) => {
+        STATIC => {
             Some(VertexLayout { stride, position: 0, normal: 12, color: None, weights: None, selectors: None, uv: 24 })
         }
-        (0x0813, 48) => Some(VertexLayout {
+        ROOM => Some(VertexLayout {
             stride,
             position: 0,
             normal: 12,
@@ -49,9 +56,9 @@ pub const fn vertex_layout(mask: u32, stride: usize) -> Option<VertexLayout> {
             selectors: None,
             uv: 40,
         }),
-        (0x0fc3, 64) => Some(skin(stride, 4)),
-        (0x0dc3, 60) => Some(skin(stride, 3)),
-        (0x0cc3, 56) => Some(skin(stride, 2)),
+        SKIN4 => Some(skin(stride, 4)),
+        SKIN3 => Some(skin(stride, 3)),
+        SKIN2 => Some(skin(stride, 2)),
         _ => None,
     }
 }

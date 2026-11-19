@@ -33,11 +33,10 @@ fn texture_name(raw: &str) -> Option<String> {
 
 /// The extension that picks the decoder of an image: `png` or `ktx2` by its content, else by its MIME type.
 fn image_ext(bytes: &[u8], mime: Option<&str>) -> Option<&'static str> {
-    const KTX2: &[u8] = b"\xabKTX 20\xbb\r\n\x1a\n";
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Some("png");
     }
-    if bytes.starts_with(KTX2) {
+    if bytes.starts_with(&openosaka_content::texture::KTX2_IDENTIFIER) {
         return Some("ktx2");
     }
     match mime {

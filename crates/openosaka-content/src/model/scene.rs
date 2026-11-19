@@ -166,7 +166,7 @@ pub(super) fn bind_skin(label: &str, json: &Value, bin: &[u8], graph: &mut Scene
             .as_u64()
             .and_then(|v| usize::try_from(v).ok())
             .ok_or_else(|| ContentError::Format(format!("{label}: skin missing inverseBindMatrices")))?;
-        let ibm_elems = read_accessor_elements(label, json, bin, ibm_acc, "MAT4", FLOAT)?;
+        let ibm_elems = read_accessor_elements(label, json, bin, ibm_acc, "MAT4", FLOAT, false)?;
         if ibm_elems.len() != joints.len() {
             return Err(ContentError::Format(format!(
                 "{label}: inverseBindMatrices count {} != joints count {}",
@@ -175,7 +175,7 @@ pub(super) fn bind_skin(label: &str, json: &Value, bin: &[u8], graph: &mut Scene
             )));
         }
         skin_joint_names.reserve(joints.len());
-        for (joint_val, ibm_bytes) in joints.iter().zip(ibm_elems) {
+        for (joint_val, ibm_bytes) in joints.iter().zip(ibm_elems.iter()) {
             let gl_idx = joint_val
                 .as_u64()
                 .and_then(|v| usize::try_from(v).ok())

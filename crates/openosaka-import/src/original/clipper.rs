@@ -144,11 +144,13 @@ impl std::fmt::Display for ClipperError {
 impl std::error::Error for ClipperError {}
 
 fn le16(bytes: &[u8], at: usize) -> Result<u16, ClipperError> {
-    bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).ok_or(ClipperError::Truncated)
+    let bytes = bytes.get(at..).ok_or(ClipperError::Truncated)?;
+    openosaka_core::bytes::ByteReader::new(bytes).u16_le().ok_or(ClipperError::Truncated)
 }
 
 fn le32(bytes: &[u8], at: usize) -> Result<u32, ClipperError> {
-    bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or(ClipperError::Truncated)
+    let bytes = bytes.get(at..).ok_or(ClipperError::Truncated)?;
+    openosaka_core::bytes::ByteReader::new(bytes).u32_le().ok_or(ClipperError::Truncated)
 }
 
 /// Decodes `pack` (the file as stored) and returns the mask of the `size` bitmap. Strict: every bitmap in the pack

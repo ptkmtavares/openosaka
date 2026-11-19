@@ -62,7 +62,7 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
         .filter(|length| *length <= MAX_RGBA_BYTES)
         .ok_or_else(|| error(12, ErrorKind::InvalidLength, "RGBA output length"))?;
     source.take(usize::from(header[0]), "TGA image ID")?;
-    let payload_start = source.position;
+    let payload_start = source.position();
     // Validate every input/packet/tail boundary before allocating the output.
     if image_type == 2 {
         let input_bytes =
@@ -71,7 +71,7 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
     } else {
         let mut produced = 0;
         while produced < pixels {
-            let packet_offset = source.position;
+            let packet_offset = source.position();
             let packet = source.take(1, "RLE packet header")?[0];
             let count = usize::from(packet & 0x7f) + 1;
             if count > pixels - produced {
@@ -85,7 +85,7 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
             produced += count;
         }
     }
-    let payload_end = source.position;
+    let payload_end = source.position();
     validate_tail(&mut source)?;
     let mut rgba = Vec::new();
     rgba.try_reserve_exact(output_bytes).map_err(|_| error(12, ErrorKind::InvalidLength, "RGBA output allocation"))?;
@@ -141,7 +141,7 @@ fn validate_tail(source: &mut Reader<'_>) -> Result<(), FormatError> {
     if remaining != 26 {
         return Err(source.error(ErrorKind::InvalidLength, "TGA trailing payload"));
     }
-    let offset = source.position;
+    let offset = source.position();
     let footer = source.take(26, "TGA footer")?;
     if &footer[8..] != b"TRUEVISION-XFILE.\0" {
         return Err(error(offset + 8, ErrorKind::InvalidPayload, "TGA footer signature"));

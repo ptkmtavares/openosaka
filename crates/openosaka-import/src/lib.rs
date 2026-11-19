@@ -32,6 +32,7 @@ pub mod source;
 mod texture;
 mod ui;
 mod vertex;
+mod wav;
 mod write;
 pub use anim::group_to_glb;
 pub use game::{ImportOutcome, import_game, is_within, model_names};

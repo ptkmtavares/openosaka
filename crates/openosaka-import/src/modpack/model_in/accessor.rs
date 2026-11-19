@@ -7,8 +7,8 @@ use crate::modpack::reject;
 use serde_json::Value;
 use std::borrow::Cow;
 
-pub(super) const ARRAY_BUFFER: u32 = 34962;
-pub(super) const ELEMENT_ARRAY_BUFFER: u32 = 34963;
+pub(super) use openosaka_content::model::glb::{ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, FLOAT as COMPONENT_FLOAT};
+use openosaka_content::model::glb::{AccessorElements, read_accessor_elements};
 pub(super) const UNSIGNED_SHORT: u32 = 5123;
 pub(super) const TRIANGLES: u64 = 4;
 pub(super) const TRIANGLE_STRIP: u64 = 5;
@@ -17,7 +17,6 @@ pub(super) const COMPONENT_BYTE: u32 = 5120;
 pub(super) const COMPONENT_UNSIGNED_BYTE: u32 = 5121;
 pub(super) const COMPONENT_SHORT: u32 = 5122;
 pub(super) const COMPONENT_UNSIGNED_INT: u32 = 5125;
-pub(super) const COMPONENT_FLOAT: u32 = 5126;
 /// Divisors that map a normalized integer accessor onto its float range: the largest magnitude of each type.
 const UBYTE_NORM: f32 = 255.0;
 const BYTE_NORM: f32 = 127.0;
@@ -26,9 +25,7 @@ const SHORT_NORM: f32 = 32767.0;
 
 /// One accessor, checked against its view and buffer.
 pub(super) struct Raw<'d> {
-    data: &'d [u8],
-    start: usize,
-    stride: usize,
+    elements: AccessorElements<'d>,
     pub(super) count: usize,
     pub(super) component: u32,
     pub(super) ncomp: usize,
@@ -47,8 +44,8 @@ impl Raw<'_> {
 
     /// Component `k` of element `i` as a float (integers: normalized when the accessor says so).
     fn float(&self, i: usize, k: usize) -> Option<f32> {
-        let at = i.checked_mul(self.stride)?.checked_add(self.start)?.checked_add(k.checked_mul(self.width())?)?;
-        let bytes = self.data.get(at..at.checked_add(self.width())?)?;
+        let at = k.checked_mul(self.width())?;
+        let bytes = self.elements.get(i)?.get(at..at.checked_add(self.width())?)?;
         let v = match (self.component, self.normalized) {
             (COMPONENT_FLOAT, _) => return Some(f32::from_le_bytes(bytes.try_into().ok()?)),
             (COMPONENT_UNSIGNED_BYTE, true) => f32::from(bytes[0]) / UBYTE_NORM,
@@ -67,8 +64,8 @@ impl Raw<'_> {
 
     /// Unsigned component `k` of element `i` (`u8`, `u16` or `u32` accessors).
     pub(super) fn uint(&self, i: usize, k: usize) -> Option<u32> {
-        let at = i.checked_mul(self.stride)?.checked_add(self.start)?.checked_add(k.checked_mul(self.width())?)?;
-        let bytes = self.data.get(at..at.checked_add(self.width())?)?;
+        let at = k.checked_mul(self.width())?;
+        let bytes = self.elements.get(i)?.get(at..at.checked_add(self.width())?)?;
         match self.component {
             COMPONENT_UNSIGNED_BYTE => Some(u32::from(bytes[0])),
             UNSIGNED_SHORT => Some(u32::from(u16::from_le_bytes(bytes.try_into().ok()?))),
@@ -131,35 +128,27 @@ impl Doc<'_> {
         let buffer = index(view.get("buffer"))
             .and_then(|b| self.buffers.get(b))
             .ok_or_else(|| reject(format!("{this}: bufferView {view_index} uses a missing buffer")))?;
-        let view_start = view.get("byteOffset").map_or(Some(0), |_| index(view.get("byteOffset")));
-        let view_len = index(view.get("byteLength"));
-        let view_end = view_start
-            .zip(view_len)
-            .and_then(|(start, len)| start.checked_add(len))
-            .filter(|&end| end <= buffer.len())
-            .ok_or_else(|| reject(format!("{this}: bufferView {view_index} extends past the end of the buffer")))?;
-        let raw = Raw { data: buffer, start: 0, stride: 0, count, component, ncomp, normalized };
-        let element = ncomp.checked_mul(raw.width()).ok_or_else(|| reject(format!("{this}: invalid size")))?;
-        let stride = match view.get("byteStride") {
-            // Index accessors are always tightly packed.
-            _ if kind == "SCALAR" => element,
-            None => element,
-            Some(_) => index(view.get("byteStride"))
-                .filter(|&s| (element..=MAX_BYTE_STRIDE).contains(&s))
-                .ok_or_else(|| reject(format!("{this}: invalid byteStride for bufferView {view_index} (must be {element} to {MAX_BYTE_STRIDE})")))?,
+        if view.get("byteOffset").is_some_and(|v| index(Some(v)).is_none())
+            || found.get("byteOffset").is_some_and(|v| index(Some(v)).is_none())
+        {
+            return Err(reject(format!("{this}: invalid byteOffset")));
+        }
+        let width = match component {
+            COMPONENT_BYTE | COMPONENT_UNSIGNED_BYTE => 1,
+            COMPONENT_SHORT | UNSIGNED_SHORT => 2,
+            _ => crate::model::F32_BYTES,
         };
-        let offset = found.get("byteOffset").map_or(Some(0), |_| index(found.get("byteOffset")));
-        let first = view_start
-            .zip(offset)
-            .and_then(|(a, b)| a.checked_add(b))
-            .ok_or_else(|| reject(format!("{this}: invalid byteOffset")))?;
-        (count - 1)
-            .checked_mul(stride)
-            .and_then(|span| span.checked_add(element))
-            .and_then(|span| first.checked_add(span))
-            .filter(|&end| end <= view_end)
-            .ok_or_else(|| reject(format!("{this} extends past bufferView {view_index}")))?;
-        Ok(Raw { start: first, stride, ..raw })
+        let element = ncomp * width;
+        if kind != "SCALAR"
+            && view
+                .get("byteStride")
+                .is_some_and(|v| index(Some(v)).is_none_or(|stride| !(element..=MAX_BYTE_STRIDE).contains(&stride)))
+        {
+            return Err(reject(format!("{this}: invalid byteStride for bufferView {view_index}")));
+        }
+        let elements = read_accessor_elements(here, self.json, buffer, idx, kind, component, true)
+            .map_err(|e| reject(e.to_string()))?;
+        Ok(Raw { elements, count, component, ncomp, normalized })
     }
 
     /// `count * ncomp` finite floats.

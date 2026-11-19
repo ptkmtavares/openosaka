@@ -1926,6 +1926,7 @@ dependencies = [
  "blake3",
  "ktx2",
  "ogg",
+ "openosaka-core",
  "openosaka-testkit",
  "opus",
  "serde",

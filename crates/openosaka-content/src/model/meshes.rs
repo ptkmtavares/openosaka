@@ -1,7 +1,7 @@
 //! The meshes of a GLB: primitives, bone palettes and the repack of the vertex buffers into the runtime layouts.
 use super::asset::{GeometryDef, MaterialDef, MeshDef, PrimitiveMode, ShaderKind, SubmeshDef};
 use super::glb::{FLOAT, UNSIGNED_SHORT, f32_le, read_accessor_elements, u16_le};
-use crate::vertex::vertex_layout;
+use crate::vertex::{ROOM, SKIN2, SKIN3, SKIN4, STATIC, vertex_layout};
 use crate::{ContentError, Result};
 use serde_json::Value;
 
@@ -48,14 +48,14 @@ pub(super) fn read(
                 .as_u64()
                 .and_then(|v| usize::try_from(v).ok())
                 .ok_or_else(|| ContentError::Format(format!("{here}: missing indices accessor")))?;
-            let index_elems = read_accessor_elements(&here, json, bin, indices_acc, "SCALAR", UNSIGNED_SHORT)?;
+            let index_elems = read_accessor_elements(&here, json, bin, indices_acc, "SCALAR", UNSIGNED_SHORT, false)?;
             if index_elems.is_empty() {
                 return Err(ContentError::Contract(format!("{here}: empty index stream")));
             }
             let index_count = u32::try_from(index_elems.len())
                 .map_err(|_| ContentError::Format(format!("{here}: index count overflow")))?;
             let mut index_bytes = Vec::with_capacity(index_elems.len() * 2);
-            for el in &index_elems {
+            for el in index_elems.iter() {
                 index_bytes.extend_from_slice(el);
             }
 
@@ -81,7 +81,7 @@ pub(super) fn read(
                 .and_then(|v| usize::try_from(v).ok())
                 .ok_or_else(|| ContentError::Format(format!("{here}: missing TEXCOORD_0")))?;
 
-            let pos_elems = read_accessor_elements(&here, json, bin, pos_acc, "VEC3", FLOAT)?;
+            let pos_elems = read_accessor_elements(&here, json, bin, pos_acc, "VEC3", FLOAT, false)?;
             let vertex_count = pos_elems.len();
             if vertex_count == 0 {
                 return Err(ContentError::Contract(format!("{here}: empty vertex stream")));
@@ -89,22 +89,22 @@ pub(super) fn read(
             let vertex_count_u32 = u32::try_from(vertex_count)
                 .map_err(|_| ContentError::Format(format!("{here}: vertex count overflow")))?;
 
-            for el in &index_elems {
+            for el in index_elems.iter() {
                 let idx = u16_le(el, 0);
                 if usize::from(idx) >= vertex_count {
                     return Err(ContentError::Contract(format!("{here}: index {idx} >= vertex count {vertex_count}")));
                 }
             }
 
-            let norm_elems = read_accessor_elements(&here, json, bin, norm_acc, "VEC3", FLOAT)?;
-            let uv_elems = read_accessor_elements(&here, json, bin, uv_acc, "VEC2", FLOAT)?;
+            let norm_elems = read_accessor_elements(&here, json, bin, norm_acc, "VEC3", FLOAT, false)?;
+            let uv_elems = read_accessor_elements(&here, json, bin, uv_acc, "VEC2", FLOAT, false)?;
             if norm_elems.len() != vertex_count || uv_elems.len() != vertex_count {
                 return Err(ContentError::Format(format!("{here}: attribute vertex count mismatch")));
             }
 
             let color_elems = match attrs.get("COLOR_0").and_then(Value::as_u64) {
                 Some(acc) => {
-                    let els = read_accessor_elements(&here, json, bin, acc as usize, "VEC4", FLOAT)?;
+                    let els = read_accessor_elements(&here, json, bin, acc as usize, "VEC4", FLOAT, false)?;
                     if els.len() != vertex_count {
                         return Err(ContentError::Format(format!("{here}: COLOR_0 count mismatch")));
                     }
@@ -121,8 +121,9 @@ pub(super) fn read(
                     if skin_joint_names.is_empty() {
                         return Err(ContentError::Contract(format!("{here}: skinned primitive has no skin in model")));
                     }
-                    let j_elems = read_accessor_elements(&here, json, bin, j_acc as usize, "VEC4", UNSIGNED_SHORT)?;
-                    let w_elems = read_accessor_elements(&here, json, bin, w_acc as usize, "VEC4", FLOAT)?;
+                    let j_elems =
+                        read_accessor_elements(&here, json, bin, j_acc as usize, "VEC4", UNSIGNED_SHORT, false)?;
+                    let w_elems = read_accessor_elements(&here, json, bin, w_acc as usize, "VEC4", FLOAT, false)?;
                     if j_elems.len() != vertex_count || w_elems.len() != vertex_count {
                         return Err(ContentError::Format(format!("{here}: JOINTS_0/WEIGHTS_0 count mismatch")));
                     }
@@ -134,10 +135,10 @@ pub(super) fn read(
                     };
                     let lanes =
                         prim["extras"]["openosaka"].get("influences").and_then(Value::as_u64).unwrap_or(default_lanes);
-                    let (mask, stride, lanes_u8) = match lanes {
-                        2 => (0x0cc3u32, 56usize, 2u8),
-                        3 => (0x0dc3u32, 60usize, 3u8),
-                        4 => (0x0fc3u32, 64usize, 4u8),
+                    let ((mask, stride), lanes_u8) = match lanes {
+                        2 => (SKIN2, 2u8),
+                        3 => (SKIN3, 3u8),
+                        4 => (SKIN4, 4u8),
                         other => {
                             return Err(ContentError::Contract(format!("{here}: unsupported influence count {other}")));
                         }
@@ -160,8 +161,8 @@ pub(super) fn read(
                     }
                     for v in 0..vertex_count {
                         for lane in 0..usize::from(lanes_u8) {
-                            let j = usize::from(u16_le(j_elems[v], lane * 2));
-                            let w = f32_le(w_elems[v], lane * 4);
+                            let j = usize::from(u16_le(&j_elems[v], lane * 2));
+                            let w = f32_le(&w_elems[v], lane * 4);
                             if !w.is_finite() {
                                 return Err(ContentError::Contract(format!(
                                     "{here} vertex {v} lane {lane}: non-finite weight"
@@ -220,22 +221,22 @@ pub(super) fn read(
                     for v in 0..vertex_count {
                         let dst = &mut vbytes[v * stride..(v + 1) * stride];
                         for k in 0..3 {
-                            if !f32_le(pos_elems[v], k * 4).is_finite() || !f32_le(norm_elems[v], k * 4).is_finite() {
+                            if !f32_le(&pos_elems[v], k * 4).is_finite() || !f32_le(&norm_elems[v], k * 4).is_finite() {
                                 return Err(ContentError::Contract(format!(
                                     "{here} vertex {v}: non-finite position or normal"
                                 )));
                             }
                         }
-                        dst[layout.position..layout.position + VEC3_F32_BYTES].copy_from_slice(pos_elems[v]);
-                        dst[layout.normal..layout.normal + VEC3_F32_BYTES].copy_from_slice(norm_elems[v]);
+                        dst[layout.position..layout.position + VEC3_F32_BYTES].copy_from_slice(&pos_elems[v]);
+                        dst[layout.normal..layout.normal + VEC3_F32_BYTES].copy_from_slice(&norm_elems[v]);
                         let w_byte_len = usize::from(lanes_u8) * 4;
                         dst[weights_at..weights_at + w_byte_len].copy_from_slice(&w_elems[v][..w_byte_len]);
 
                         // Weighted lanes must map to a palette slot; zero-weight and unused lanes keep the slot of
                         // their joint when it has one (the importer records the source selector so), else address 0.
                         for lane in 0..4 {
-                            let w = if lane < usize::from(lanes_u8) { f32_le(w_elems[v], lane * 4) } else { 0.0 };
-                            let j = usize::from(u16_le(j_elems[v], lane * 2));
+                            let w = if lane < usize::from(lanes_u8) { f32_le(&w_elems[v], lane * 4) } else { 0.0 };
+                            let j = usize::from(u16_le(&j_elems[v], lane * 2));
                             let slot = joint_to_slot.get(j).copied().flatten();
                             let address = match slot {
                                 Some(slot) => (slot * 3) as f32,
@@ -249,7 +250,7 @@ pub(super) fn read(
                             let sel_off = selectors_at + lane * 4;
                             dst[sel_off..sel_off + 4].copy_from_slice(&address.to_le_bytes());
                         }
-                        dst[layout.uv..layout.uv + 8].copy_from_slice(uv_elems[v]);
+                        dst[layout.uv..layout.uv + 8].copy_from_slice(&uv_elems[v]);
                     }
 
                     let mat_idx = if materials[base_mat_idx].bone_names.is_empty()
@@ -277,7 +278,7 @@ pub(super) fn read(
                         )));
                     }
                     if color_elems.is_some() || materials[base_mat_idx].shader == ShaderKind::Room {
-                        let (mask, stride) = (0x0813u32, 48usize);
+                        let (mask, stride) = ROOM;
                         let Some(layout) = vertex_layout(mask, stride) else {
                             return Err(ContentError::Contract(format!("{here}: invalid room layout")));
                         };
@@ -287,30 +288,30 @@ pub(super) fn read(
                         let mut vbytes = vec![0u8; vertex_count * stride];
                         for v in 0..vertex_count {
                             let dst = &mut vbytes[v * stride..(v + 1) * stride];
-                            dst[layout.position..layout.position + VEC3_F32_BYTES].copy_from_slice(pos_elems[v]);
-                            dst[layout.normal..layout.normal + VEC3_F32_BYTES].copy_from_slice(norm_elems[v]);
+                            dst[layout.position..layout.position + VEC3_F32_BYTES].copy_from_slice(&pos_elems[v]);
+                            dst[layout.normal..layout.normal + VEC3_F32_BYTES].copy_from_slice(&norm_elems[v]);
                             if let Some(colors) = &color_elems {
-                                dst[color_at..color_at + 16].copy_from_slice(colors[v]);
+                                dst[color_at..color_at + 16].copy_from_slice(&colors[v]);
                             } else {
                                 for c in 0..4 {
                                     dst[color_at + c * 4..color_at + (c + 1) * 4]
                                         .copy_from_slice(&1.0f32.to_le_bytes());
                                 }
                             }
-                            dst[layout.uv..layout.uv + 8].copy_from_slice(uv_elems[v]);
+                            dst[layout.uv..layout.uv + 8].copy_from_slice(&uv_elems[v]);
                         }
                         (mask, stride as u32, vbytes, base_mat_idx)
                     } else {
-                        let (mask, stride) = (0x0803u32, 32usize);
+                        let (mask, stride) = STATIC;
                         let Some(layout) = vertex_layout(mask, stride) else {
                             return Err(ContentError::Contract(format!("{here}: invalid static layout")));
                         };
                         let mut vbytes = vec![0u8; vertex_count * stride];
                         for v in 0..vertex_count {
                             let dst = &mut vbytes[v * stride..(v + 1) * stride];
-                            dst[layout.position..layout.position + VEC3_F32_BYTES].copy_from_slice(pos_elems[v]);
-                            dst[layout.normal..layout.normal + VEC3_F32_BYTES].copy_from_slice(norm_elems[v]);
-                            dst[layout.uv..layout.uv + 8].copy_from_slice(uv_elems[v]);
+                            dst[layout.position..layout.position + VEC3_F32_BYTES].copy_from_slice(&pos_elems[v]);
+                            dst[layout.normal..layout.normal + VEC3_F32_BYTES].copy_from_slice(&norm_elems[v]);
+                            dst[layout.uv..layout.uv + 8].copy_from_slice(&uv_elems[v]);
                         }
                         (mask, stride as u32, vbytes, base_mat_idx)
                     }

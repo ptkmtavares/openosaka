@@ -13,6 +13,8 @@
 //! The input is a mod's file: nothing in here may panic (the release profile aborts), so every index is a `get`,
 //! every offset a checked sum, and every number is checked finite before it reaches a curve.
 
+use openosaka_content::model::glb::{parse_glb_chunks_with_extra_chunks, read_accessor_elements};
+use openosaka_core::bytes::ByteReader;
 use serde_json::{Value, json};
 
 use super::reject;
@@ -20,7 +22,7 @@ use crate::Result;
 use crate::anim::{
     EXTENSION, PATH_COMPONENTS, PLAIN_NODE_TARGET, QUATERNION_WIDTH, ROTATION_FIRST, TRS_COMPONENTS, angle_deg, slerp,
 };
-use crate::model::{Bin, F32_BYTES, FLOAT, GLB_CHUNK_ALIGN, U32_BYTES, glb, num, rotation};
+use crate::model::{Bin, F32_BYTES, FLOAT, GLB_CHUNK_ALIGN, glb, num, rotation};
 
 /// First scale component in the TRS list (scale covers 6..9).
 const SCALE_FIRST: usize = 6;
@@ -43,14 +45,6 @@ const STEP_JUMP: f32 = 1.0 / 1000.0;
 /// Below this, `cos(beta)` is too small to tell `alpha` from `gamma` (gimbal lock): keep the previous key's split.
 const POLE: f64 = 1e-5;
 const COMPONENTS: [&str; 9] = ["tx", "ty", "tz", "rx", "ry", "rz", "sx", "sy", "sz"];
-/// GLB 2.0 header: the `glTF` magic (4), version (4) and total length (4).
-const GLB_HEADER_LEN: usize = 12;
-/// Offset of the version field in the GLB header.
-const GLB_VERSION_AT: usize = 4;
-/// Offset of the total-length field in the GLB header.
-const GLB_LENGTH_AT: usize = 8;
-/// GLB chunk header: data length (4) then chunk type (4).
-const GLB_CHUNK_HEADER_LEN: usize = 8;
 /// Curve `mode` written on every track: the only mode `openosaka-content` accepts; it rejects any other.
 const CURVE_MODE: u32 = 0;
 /// Most ULP steps when nudging a segment duration so `start + duration` lands on the key time; stops early once it lands.
@@ -124,8 +118,7 @@ pub(super) fn convert_nodes(group: &str, bytes: &[u8], target_type: &dyn Fn(&str
 // ------------------------------------------------------------------------------------------------- reading
 
 pub(super) fn le32(bytes: &[u8], at: usize) -> Option<u32> {
-    let end = at.checked_add(U32_BYTES)?;
-    bytes.get(at..end).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
+    ByteReader::new(bytes.get(at..)?).u32_le()
 }
 
 pub(super) fn index(value: Option<&Value>) -> Option<usize> {
@@ -139,43 +132,12 @@ pub(super) struct Gltf<'a> {
 
 impl<'a> Gltf<'a> {
     pub(super) fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let bad = |why: &str| reject(format!("not a valid GLB: {why}"));
-        if bytes.get(..b"glTF".len()) != Some(b"glTF".as_slice()) {
-            return Err(bad("missing `glTF` signature"));
-        }
-        if le32(bytes, GLB_VERSION_AT) != Some(2) {
-            return Err(bad("only version 2 is supported"));
-        }
-        if le32(bytes, GLB_LENGTH_AT).and_then(|n| usize::try_from(n).ok()) != Some(bytes.len()) {
-            return Err(bad("header length does not match file length"));
-        }
-        let (mut json, mut bin): (Option<&[u8]>, Option<&[u8]>) = (None, None);
-        let mut at = GLB_HEADER_LEN;
-        while at < bytes.len() {
-            let length = le32(bytes, at).and_then(|n| usize::try_from(n).ok()).ok_or_else(|| bad("truncated chunk"))?;
-            let kind = at
-                .checked_add(U32_BYTES)
-                .and_then(|k| bytes.get(k..k.checked_add(U32_BYTES)?))
-                .ok_or_else(|| bad("truncated chunk"))?;
-            let start = at.checked_add(GLB_CHUNK_HEADER_LEN).ok_or_else(|| bad("truncated chunk"))?;
-            let end = start
-                .checked_add(length)
-                .filter(|&end| end <= bytes.len())
-                .ok_or_else(|| bad("a chunk extends past the end of the file"))?;
-            let data = bytes.get(start..end).ok_or_else(|| bad("a chunk extends past the end of the file"))?;
-            match kind {
-                b"JSON" if at == 12 => json = Some(data),
-                b"BIN\0" if bin.is_none() => bin = Some(data),
-                _ => {}
-            }
-            at = end;
-        }
-        let json = json.ok_or_else(|| bad("the first chunk is not JSON"))?;
-        let json: Value = serde_json::from_slice(json).map_err(|e| bad(&format!("invalid JSON ({e})")))?;
+        let (json, bin) = parse_glb_chunks_with_extra_chunks("animation", bytes, true)
+            .map_err(|e| reject(format!("not a valid GLB: {e}")))?;
         if !json.is_object() {
-            return Err(bad("JSON must be an object"));
+            return Err(reject("not a valid GLB: JSON must be an object"));
         }
-        Ok(Self { json, bin: bin.unwrap_or_default() })
+        Ok(Self { json, bin })
     }
 
     pub(super) fn array(&self, key: &str) -> &[Value] {
@@ -213,42 +175,22 @@ impl<'a> Gltf<'a> {
         if view.get("buffer").is_some_and(|b| b.as_u64() != Some(0)) {
             return Err(reject(format!("{here}: only buffer 0 (the BIN chunk) is supported")));
         }
-        let view_start = view
-            .get("byteOffset")
-            .map_or(Some(0), |_| index(view.get("byteOffset")))
-            .ok_or_else(|| reject(format!("{here}: invalid bufferView byteOffset")))?;
-        let view_length =
-            index(view.get("byteLength")).ok_or_else(|| reject(format!("{here}: invalid bufferView byteLength")))?;
-        let view_end = view_start
-            .checked_add(view_length)
-            .filter(|&end| end <= self.bin.len())
-            .ok_or_else(|| reject(format!("{here}: bufferView extends past the BIN chunk")))?;
-        let element = width * F32_BYTES;
-        let stride = match view.get("byteStride") {
-            None => element,
-            Some(_) => index(view.get("byteStride"))
-                .filter(|&s| s >= element)
-                .ok_or_else(|| reject(format!("{here}: invalid byteStride")))?,
-        };
-        let offset = found
-            .get("byteOffset")
-            .map_or(Some(0), |_| index(found.get("byteOffset")))
-            .ok_or_else(|| reject(format!("{here}: invalid byteOffset")))?;
-        let first = view_start.checked_add(offset).ok_or_else(|| reject(format!("{here}: invalid byteOffset")))?;
-        let span = (count - 1)
-            .checked_mul(stride)
-            .and_then(|s| s.checked_add(element))
-            .ok_or_else(|| reject(format!("{here}: invalid size")))?;
-        first
-            .checked_add(span)
-            .filter(|&end| end <= view_end)
-            .ok_or_else(|| reject(format!("{here} extends past the bufferView")))?;
+        if view.get("byteOffset").is_some_and(|v| index(Some(v)).is_none())
+            || found.get("byteOffset").is_some_and(|v| index(Some(v)).is_none())
+        {
+            return Err(reject(format!("{here}: invalid byteOffset")));
+        }
+        if view.get("byteStride").is_some_and(|v| index(Some(v)).is_none_or(|s| s < width * F32_BYTES)) {
+            return Err(reject(format!("{here}: invalid byteStride")));
+        }
 
+        let elements = read_accessor_elements(label, &self.json, self.bin, accessor, kind, FLOAT, false)
+            .map_err(|e| reject(e.to_string()))?;
         let mut values = Vec::with_capacity(count * width);
         for i in 0..count {
-            let at = first + i * stride;
+            let element = elements.get(i).ok_or_else(|| reject(format!("{here} extends past the BIN chunk")))?;
             for k in 0..width {
-                let value = le32(self.bin, at + k * F32_BYTES)
+                let value = le32(element, k * F32_BYTES)
                     .map(f32::from_bits)
                     .ok_or_else(|| reject(format!("{here} extends past the BIN chunk")))?;
                 if !value.is_finite() {

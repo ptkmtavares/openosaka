@@ -2,22 +2,14 @@
 //! `cue ` and `LIST` are skipped (semantics UNKNOWN);
 //! any other chunk is an error.
 use openosaka_content::{AudioError, Member};
+use openosaka_core::bytes::ByteReader;
 
-/// RIFF header length: `RIFF`, the size field, and `WAVE`; the chunk list starts here.
+use crate::wav::{FormatError, chunks};
+
+/// RIFF header length: `RIFF`, the size field, and `WAVE`.
 const RIFF_HEADER_LEN: usize = 12;
-/// Chunk header length: a four-byte id followed by a little-endian u32 size.
-const CHUNK_HEADER_LEN: usize = 8;
-/// Offset of a chunk's size field, right after its id.
-const CHUNK_SIZE_AT: usize = 4;
-/// Length of a PCM `fmt ` body (WAVEFORMATEX without cbSize).
+/// Length of a PCM `fmt ` body.
 const PCM_FMT_LEN: usize = 16;
-/// `fmt ` body offsets: format tag, channels, sample rate, byte rate, block alignment, bits per sample.
-const FMT_TAG_AT: usize = 0;
-const FMT_CHANNELS_AT: usize = 2;
-const FMT_RATE_AT: usize = 4;
-const FMT_BYTE_RATE_AT: usize = 8;
-const FMT_BLOCK_ALIGN_AT: usize = 12;
-const FMT_BITS_AT: usize = 14;
 /// Format tag of uncompressed PCM.
 const TAG_PCM: u16 = 1;
 /// The only bit depth this reader accepts: 16-bit PCM.
@@ -29,37 +21,31 @@ fn bad(name: &str, why: impl std::fmt::Display) -> AudioError {
     AudioError::Wav(format!("{name}: {why}"))
 }
 
-fn u16_at(b: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([b[at], b[at + 1]])
-}
-fn u32_at(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
-}
-
 /// Parses a RIFF/WAVE member, validating its header and chunk sizes.
 pub fn parse_member(name: impl Into<String>, bytes: &[u8]) -> Result<Member, AudioError> {
     let name = name.into();
     if bytes.len() < RIFF_HEADER_LEN || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err(bad(&name, "not a RIFF/WAVE container"));
     }
-    if u32_at(bytes, CHUNK_SIZE_AT) as usize + CHUNK_HEADER_LEN != bytes.len() {
+    let mut header = ByteReader::new(&bytes[4..8]);
+    if header.u32_le().and_then(|size| usize::try_from(size).ok()).and_then(|size| size.checked_add(8))
+        != Some(bytes.len())
+    {
         return Err(bad(&name, "RIFF size does not match member span"));
     }
     let mut format: Option<(u16, u32)> = None;
     let mut data: Option<&[u8]> = None;
-    let mut at = RIFF_HEADER_LEN;
-    while at < bytes.len() {
-        if bytes.len() - at < CHUNK_HEADER_LEN {
-            return Err(bad(&name, "truncated chunk header"));
-        }
-        let id = &bytes[at..at + 4];
-        let size = u32_at(bytes, at + CHUNK_SIZE_AT) as usize;
-        let body = at + CHUNK_HEADER_LEN;
-        let end = body
-            .checked_add(size)
-            .filter(|&end| end <= bytes.len())
-            .ok_or_else(|| bad(&name, "chunk overruns member"))?;
-        let body = &bytes[body..end];
+    for chunk in chunks(&bytes[12..]) {
+        let (id, body) = chunk.map_err(|error| {
+            bad(
+                &name,
+                match error {
+                    FormatError::Header => "truncated chunk header",
+                    FormatError::Body { .. } => "chunk overruns member",
+                    FormatError::Padding => "chunk padding overruns member",
+                },
+            )
+        })?;
         match id {
             b"fmt " => {
                 if format.is_some() {
@@ -68,14 +54,19 @@ pub fn parse_member(name: impl Into<String>, bytes: &[u8]) -> Result<Member, Aud
                 if body.len() != PCM_FMT_LEN {
                     return Err(bad(&name, "fmt chunk is not the 16-byte PCM form"));
                 }
-                let (tag, channels, rate, byte_rate, align, bits) = (
-                    u16_at(body, FMT_TAG_AT),
-                    u16_at(body, FMT_CHANNELS_AT),
-                    u32_at(body, FMT_RATE_AT),
-                    u32_at(body, FMT_BYTE_RATE_AT),
-                    u16_at(body, FMT_BLOCK_ALIGN_AT),
-                    u16_at(body, FMT_BITS_AT),
-                );
+                let mut reader = ByteReader::new(body);
+                let fields = (|| {
+                    Some((
+                        reader.u16_le()?,
+                        reader.u16_le()?,
+                        reader.u32_le()?,
+                        reader.u32_le()?,
+                        reader.u16_le()?,
+                        reader.u16_le()?,
+                    ))
+                })();
+                let (tag, channels, rate, byte_rate, align, bits) =
+                    fields.ok_or_else(|| bad(&name, "fmt chunk is not the 16-byte PCM form"))?;
                 if tag != TAG_PCM || bits != PCM16_BITS {
                     return Err(bad(&name, format!("not PCM16 (tag {tag}, {bits} bits)")));
                 }
@@ -102,10 +93,6 @@ pub fn parse_member(name: impl Into<String>, bytes: &[u8]) -> Result<Member, Aud
             b"cue " | b"LIST" => {}
             other => return Err(bad(&name, format!("unsupported chunk {:?}", String::from_utf8_lossy(other)))),
         }
-        at = end + (size & 1);
-    }
-    if at != bytes.len() {
-        return Err(bad(&name, "chunk padding overruns member"));
     }
     let (channels, sample_rate) = format.ok_or_else(|| bad(&name, "missing fmt chunk"))?;
     let data = data.ok_or_else(|| bad(&name, "missing data chunk"))?;
@@ -189,5 +176,14 @@ mod tests {
         fast[24..28].copy_from_slice(&0x8000_0000u32.to_le_bytes());
         fast[28..32].copy_from_slice(&0u32.to_le_bytes());
         assert!(parse_member("T", &fast).unwrap_err().to_string().contains("inconsistent"));
+    }
+
+    #[test]
+    fn rejects_missing_final_padding() {
+        let mut wav = synthetic_wav(1, 8000, 1, 16, &[], &[0]);
+        wav.extend_from_slice(b"cue \x01\0\0\0x");
+        let size = u32::try_from(wav.len() - 8).unwrap();
+        wav[4..8].copy_from_slice(&size.to_le_bytes());
+        assert!(parse_member("T", &wav).unwrap_err().to_string().contains("padding"));
     }
 }

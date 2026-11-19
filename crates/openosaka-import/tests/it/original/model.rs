@@ -278,7 +278,7 @@ fn skin_layout(geometry: &openosaka_import::original::hgm::Geometry<'_>) -> Vert
 }
 
 fn f32_at(bytes: &[u8], offset: usize) -> f32 {
-    f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    openosaka_core::bytes::ByteReader::new(&bytes[offset..]).f32_le().unwrap()
 }
 
 #[test]

@@ -2,6 +2,9 @@ use std::path::PathBuf;
 
 use crate::{ContentError, Result};
 
+/// Twelve-byte file signature from the Khronos KTX 2.0 specification.
+pub const KTX2_IDENTIFIER: [u8; 12] = *b"\xabKTX 20\xbb\r\n\x1a\n";
+
 /// How much of a texture's mip chain a decode keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TextureLevels {
@@ -421,7 +424,7 @@ mod tests {
         let n = level_count.max(1) as usize;
         let dfd_offset = 80 + n * 24;
         let data_offset = dfd_offset + 4;
-        let mut out = vec![0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+        let mut out = KTX2_IDENTIFIER.to_vec();
         for word in [format, 1, w, h, 0, 0, 1, level_count, scheme, dfd_offset as u32, 4, 0, 0] {
             out.extend_from_slice(&word.to_le_bytes());
         }
@@ -441,7 +444,7 @@ mod tests {
     /// An uncompressed RGBA8 KTX2 whose level `i` holds `levels[i].0` and declares `levels[i].1` uncompressed bytes.
     fn ktx2_chain((w, h): (u32, u32), levels: &[(&[u8], u64)]) -> Vec<u8> {
         let dfd_offset = 80 + levels.len() * 24;
-        let mut out = vec![0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+        let mut out = KTX2_IDENTIFIER.to_vec();
         for word in [RGBA8, 1, w, h, 0, 0, 1, levels.len() as u32, 0, dfd_offset as u32, 4, 0, 0] {
             out.extend_from_slice(&word.to_le_bytes());
         }
