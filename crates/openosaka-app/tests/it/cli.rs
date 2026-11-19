@@ -336,7 +336,14 @@ fn answered(source: &Value) -> bool {
 #[test]
 fn debug_power_measures_a_running_process_and_reports_every_source_without_failing() -> TestResult {
     let scratch = Scratch::new("debug-power")?;
-    let report = power_report(&scratch, &[])?;
+    // Each report measures for whole seconds: run the plain one and the one with a baseline and threads side by side.
+    let (report, extended) = std::thread::scope(|scope| {
+        let extended =
+            scope.spawn(|| power_report(&scratch, &["--baseline", "1", "--threads"]).map_err(|e| e.to_string()));
+        (power_report(&scratch, &[]).map_err(|e| e.to_string()), extended.join())
+    });
+    let report = report?;
+    let extended = extended.map_err(|_| "the extended report panicked")??;
     for source in ["package", "gpu", "process"] {
         assert!(answered(&report[source]), "{source} has neither a figure nor a reason: {report}");
     }
@@ -349,18 +356,16 @@ fn debug_power_measures_a_running_process_and_reports_every_source_without_faili
     }
     assert_eq!(report["target"]["pid"], std::process::id());
 
-    let with_baseline = power_report(&scratch, &["--baseline", "1"])?;
-    assert!(with_baseline["baseline"]["process"].is_null(), "the baseline has no process: {with_baseline}");
-    assert!(answered(&with_baseline["baseline"]["package"]), "{with_baseline}");
+    assert!(extended["baseline"]["process"].is_null(), "the baseline has no process: {extended}");
+    assert!(answered(&extended["baseline"]["package"]), "{extended}");
 
     assert!(report["threads"].is_null(), "per-thread figures are listed only on request: {report}");
-    let threaded = power_report(&scratch, &["--threads"])?;
     if cfg!(target_os = "linux") {
         let pid = u64::from(std::process::id());
-        let threads = threaded["threads"].as_array().ok_or("`threads` is a list")?;
+        let threads = extended["threads"].as_array().ok_or("`threads` is a list")?;
         assert!(
             threads.iter().any(|thread| thread["tid"] == pid && thread["wakeups_per_s"].is_number()),
-            "the main thread of the measured process is listed: {threaded}"
+            "the main thread of the measured process is listed: {extended}"
         );
     }
     Ok(())

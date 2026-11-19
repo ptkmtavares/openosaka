@@ -372,10 +372,10 @@ fn three_channel_wav_rejected() {
 }
 
 #[test]
-fn twenty_minute_sound_rejected() {
+fn sound_over_ten_minutes_rejected() {
     let scratch = Scratch::new("long");
-    let message = error(sound(&scratch, "sounds/x", "long.wav", &wav(1, 8_000, &sine(8_000, 1, 1_200.0))));
-    assert!(message.contains("1200.0 s") && message.contains("10-minute"), "{message}");
+    let message = error(sound(&scratch, "sounds/x", "long.wav", &wav(1, 8_000, &sine(8_000, 1, 601.0))));
+    assert!(message.contains("601.0 s") && message.contains("10-minute"), "{message}");
     // The header alone is enough: 96 kHz stereo claiming 20 minutes of data that is not there.
     let message = error(sound(
         &scratch,
