@@ -37,7 +37,7 @@ pub const HAIR_NAMES: [&str; 16] = [
 ];
 
 /// `osakaRoot` instance scale: `0x418547ae` pushed three times at `0042e5b7/5bc/5c1`; the HGM rest scale is 1.
-pub const OSAKA_ROOT_SCALE: [f32; 3] = [f32::from_bits(0x4185_47ae); 3];
+pub const OSAKA_ROOT_SCALE: [f32; 3] = [16.66; 3];
 
 /// Names OSAKA must define for the scene contract: the actor root, the cloth anchor and the 16 hair
 /// guide nodes.
