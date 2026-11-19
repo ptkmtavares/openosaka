@@ -1,15 +1,29 @@
 # cargo-nextest profiles (https://nexte.st). `cargo nextest run` uses `default`; the others are chosen with `--profile`.
+# Every profile builds with the `test` profile of Cargo.toml; never pass `--release`.
+#   cargo nextest run --workspace --offline                                           # tier 1
+#   cargo nextest run --workspace --offline --profile tier2 --run-ignored all         # tier 2 without fidelity
+#   cargo nextest run --workspace --offline --profile fidelity --run-ignored all      # comparisons with the original
+# Nextest has no config key for `--run-ignored`; the flag stays on the command line.
 nextest-version = "0.9.152"
 
-# Tier 1: synthetic fixtures only, every test, no early stop so one run shows every failure. Local and CI.
+# Tier 1: synthetic fixtures only, every test, no early stop so one run shows every failure. Local and CI. A test past
+# five seconds is reported as SLOW in every run, so outliers are seen and shrunk.
 [profile.default]
 fail-fast = false
+slow-timeout = { period = "5s" }
 
-# Tier 2: reads imported content and local fixtures, so it needs OPENOSAKA_CONTENT, OPENOSAKA_ORIGINAL,
-# OPENOSAKA_RUNTIME and OPENOSAKA_REVERSE in the environment, and runs in release:
-#   cargo nextest run --workspace --release --locked --profile tier2 --run-ignored all
-# Nextest has no config key for `--run-ignored`; the flag stays on the command line. A tier-2 test works on whole
-# content, so the slow-test period is longer and a test that hangs is killed after 30 minutes.
+[profile.default.junit]
+path = "junit.xml"
+
+# Tier 2: reads imported content and the original game (OPENOSAKA_CONTENT, OPENOSAKA_ORIGINAL). A tier-2 test works on
+# whole content, so the slow-test period is longer and a test that hangs is killed after 30 minutes. The comparisons
+# with the original's captured behaviour (`fidelity::` modules) are left to their own profile.
 [profile.tier2]
 inherits = "default"
 slow-timeout = { period = "300s", terminate-after = 6 }
+default-filter = "not test(/^fidelity::/)"
+
+# Fidelity: the tests under `tests/it/fidelity/`, which also read OPENOSAKA_RUNTIME and OPENOSAKA_REVERSE.
+[profile.fidelity]
+inherits = "tier2"
+default-filter = "test(/^fidelity::/)"
