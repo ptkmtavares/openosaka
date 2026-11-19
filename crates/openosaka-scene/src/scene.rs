@@ -26,8 +26,6 @@ pub(crate) mod colliders;
 mod ending_overlay;
 mod menu_overlay;
 mod modern_hair;
-#[cfg(test)]
-mod setup_derivation;
 mod tv_overlay;
 pub use body_skin::BodyMesh;
 use colliders::ColliderWorld;

@@ -1,14 +1,16 @@
+//! The controller when nothing is selected: the deferred action waits for its successor, and an unregistered name is
+//! not queued.
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::{ActorState, ChainPose, ClipAction, GroupTracks};
 use openosaka_sim::controller::{Controller, Objects, Predicate};
 
-use crate::common::{osaka, store};
+use crate::support::synthetic;
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn an_empty_selection_preserves_deferred_action_until_a_successor_runs() {
-    let rest = ChainPose::rest(osaka()).unwrap();
-    let clip = store().load_anim("osakaStand01").unwrap();
+    let (store, model) = (synthetic::world_store(), synthetic::osaka_model());
+    let rest = ChainPose::rest(&model).unwrap();
+    let clip = store.load_anim("osakaStand01").unwrap();
     let tracks = GroupTracks::new(&clip, &rest).unwrap();
     let stored = rest.clone().construct(&tracks);
     let mut objects = Objects::new(vec![("stand", Box::new(ClipAction::new(tracks, stored, false)))]);

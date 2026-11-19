@@ -1,23 +1,6 @@
-use crate::common::{osaka, store};
+//! The root motion of the actor on the arithmetic of the original: the additive contribution of a blend step and the
+//! accumulator that commits it, against captured calls.
 use openosaka_sim::root::{RootAccumulator, contribution};
-use openosaka_sim::walk::sample_chain;
-
-/// Natural blend capture: root track values read by the additive path equal the original HGA
-/// `osakaRoot` samples at the integer clip frame (`trunc(cursor) mod frames`).
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn root_tracks_are_source_samples_at_integer_frame() {
-    let rest = |name: &str| osaka().transforms.iter().find(|t| t.name == name).unwrap().scalars;
-    for (_member, group, frame, t, ry) in [
-        ("OSAKAWALK04", "osakaWalk04", (484 % 60) as f32, [0u32, 0, 0xc06fc84d], 0u32),
-        ("OSAKACHAIRDOWN00", "osakaChairDown00", 0.0, [0xc38ec09e, 0, 0], 0xbfb03fcd),
-    ] {
-        let clip = store().load_anim(group).unwrap();
-        let chain = sample_chain(&clip, rest("osakaRoot"), rest("koshi"), frame).unwrap();
-        assert_eq!([chain[0][0], chain[0][1], chain[0][2]].map(f32::to_bits), t, "{group}");
-        assert_eq!(chain[0][4].to_bits(), ry, "{group}");
-    }
-}
 
 /// Live capture of 13 natural blend steps walk -> chairDown00.
 /// (object +64..+6c, +70, root track t, root track ry) -> 00402e10 position/yaw arguments.

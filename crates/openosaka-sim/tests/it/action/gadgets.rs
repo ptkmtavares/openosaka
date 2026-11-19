@@ -1,17 +1,14 @@
 //! The gadgets of the shop: the punching bag, the body blade, the light saber, the vibrator belt, the body vac, the
 //! domohorn, the teleporter, the fan and the segway.
 use super::{
-    action_group, actor, append, expected_walk_prefix, first_draw_at_or_above, norm, numeric_pair, seed_for_draw_at,
-    seed_for_first_draw, source_action_origins, target_walk_prefix, tokens, walk_group,
+    Case, action_group, actor, append, expected_walk_prefix, first_draw_at_or_above, norm, numeric_pair,
+    seed_for_draw_at, seed_for_first_draw, target_walk_prefix, walk_group,
 };
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ActionOrigin, expand_script};
+use openosaka_sim::action::ActionOrigin;
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn punching_bag_uses_the_half_threshold_and_origin_walks() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn punching_bag<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     let boundary = first_draw_at_or_above(0.5);
     for (draw, upper) in [(boundary - 1, false), (boundary, true)] {
         let seed = seed_for_first_draw(draw);
@@ -30,17 +27,19 @@ fn punching_bag_uses_the_half_threshold_and_origin_walks() {
             append(&mut expected, "punchingBag05", &[]);
         }
 
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("punchingBag", &actor, &mut rng).unwrap()), expected);
-        assert_eq!(rng.state(), expected_rng.state());
+        cases.push(Case {
+            key: "punchingBag",
+            setup: actor(origins),
+            seed,
+            expected,
+            expected_rng: expected_rng.state(),
+        });
     }
+    cases
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn body_blade_walks_through_the_literal_threshold_sequences() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn body_blade<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     let boundary = first_draw_at_or_above(f32::from_bits(0x3e99_999a));
     for (draw, long_variant) in [(boundary - 1, true), (boundary, false)] {
         let seed = seed_for_first_draw(draw);
@@ -68,17 +67,19 @@ fn body_blade_walks_through_the_literal_threshold_sequences() {
         append(&mut expected, "bodyBladeReleaseP00", &[]);
         append(&mut expected, "bodyBladeRelease00", &[]);
 
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("bodyBlade", &actor, &mut rng).unwrap()), expected);
-        assert_eq!(rng.state(), expected_rng.state());
+        cases.push(Case {
+            key: "bodyBlade",
+            setup: actor(origins),
+            seed,
+            expected,
+            expected_rng: expected_rng.state(),
+        });
     }
+    cases
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn light_saber_extra_leg_depends_on_the_literal_half_draw() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn light_saber<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     let boundary = first_draw_at_or_above(0.5);
     for (draw, extra_leg) in [(boundary - 1, true), (boundary, false)] {
         let seed = seed_for_first_draw(draw);
@@ -104,17 +105,19 @@ fn light_saber_extra_leg_depends_on_the_literal_half_draw() {
         append(&mut expected, "lightSaberReleaseP00", &[]);
         append(&mut expected, "lightSaberRelease00", &[]);
 
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("lightSaber", &actor, &mut rng).unwrap()), expected);
-        assert_eq!(rng.state(), expected_rng.state());
+        cases.push(Case {
+            key: "lightSaber",
+            setup: actor(origins),
+            seed,
+            expected,
+            expected_rng: expected_rng.state(),
+        });
     }
+    cases
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn body_vibrator_final_pulse_depends_on_the_literal_half_draw() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn body_vibrator<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     let boundary = first_draw_at_or_above(0.5);
     for (draw, pulse) in [(boundary - 1, true), (boundary, false)] {
         let seed = seed_for_first_draw(draw);
@@ -130,19 +133,18 @@ fn body_vibrator_final_pulse_depends_on_the_literal_half_draw() {
         }
         append(&mut expected, "bodyVibratorOff00", &[]);
 
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("bodyVibrator", &actor, &mut rng).unwrap()), expected);
-        assert_eq!(rng.state(), expected_rng.state());
+        cases.push(Case {
+            key: "bodyVibrator",
+            setup: actor(origins),
+            seed,
+            expected,
+            expected_rng: expected_rng.state(),
+        });
     }
+    cases
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn body_vac_and_domohorn_sequences_consume_no_rng() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
-    let mut rng = Rng::new(42);
-
+fn body_vac_and_domohorn<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let mut vac = action_group(origins, "bodyVacHandle00", true, true);
     append(&mut vac, "bodyVacHandle00", &[]);
     append(&mut vac, "bodyVacHandleL00", &[]);
@@ -157,7 +159,7 @@ fn body_vac_and_domohorn_sequences_consume_no_rng() {
     vac.extend(action_group(origins, "bodyVacReleaseP00", false, true));
     append(&mut vac, "bodyVacReleaseP00", &[]);
     append(&mut vac, "bodyVacRelease00", &[]);
-    assert_eq!(tokens(&expand_script("bodyVac", &actor, &mut rng).unwrap()), vac);
+    let vac_case = Case { key: "bodyVac", setup: actor(origins), seed: 42, expected: vac, expected_rng: 42 };
 
     let mut domohorn = action_group(origins, "domohornHandle00", true, true);
     append(&mut domohorn, "domohornHandle00", &[]);
@@ -169,15 +171,14 @@ fn body_vac_and_domohorn_sequences_consume_no_rng() {
     domohorn.extend(action_group(origins, "domohornReleaseP00", true, true));
     append(&mut domohorn, "domohornReleaseP00", &[]);
     append(&mut domohorn, "domohornRelease00", &[]);
-    assert_eq!(tokens(&expand_script("domohornWinkle", &actor, &mut rng).unwrap()), domohorn);
-    assert_eq!(rng.state(), 42);
+    vec![
+        vac_case,
+        Case { key: "domohornWinkle", setup: actor(origins), seed: 42, expected: domohorn, expected_rng: 42 },
+    ]
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn teleporter_branch_depends_on_the_literal_seven_tenths_draw() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn teleporter<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     let boundary = first_draw_at_or_above(f32::from_bits(0x3f33_3333));
     for (draw, teleporter01) in [(boundary - 1, false), (boundary, true)] {
         let seed = seed_for_first_draw(draw);
@@ -203,17 +204,19 @@ fn teleporter_branch_depends_on_the_literal_seven_tenths_draw() {
         append(&mut expected, "teleporterReleaseP00", &[]);
         append(&mut expected, "teleporterRelease00", &[]);
 
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("teleporter", &actor, &mut rng).unwrap()), expected);
-        assert_eq!(rng.state(), expected_rng.state());
+        cases.push(Case {
+            key: "teleporter",
+            setup: actor(origins),
+            seed,
+            expected,
+            expected_rng: expected_rng.state(),
+        });
     }
+    cases
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn senpuki_optional_pulse_depends_on_the_literal_half_draw() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn senpuki<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     let boundary = first_draw_at_or_above(0.5);
     for (draw, pulse) in [(boundary - 1, true), (boundary, false)] {
         let seed = seed_for_first_draw(draw);
@@ -227,10 +230,9 @@ fn senpuki_optional_pulse_depends_on_the_literal_half_draw() {
         }
         append(&mut expected, "senpukiOff00", &[]);
 
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("senpuki", &actor, &mut rng).unwrap()), expected);
-        assert_eq!(rng.state(), expected_rng.state());
+        cases.push(Case { key: "senpuki", setup: actor(origins), seed, expected, expected_rng: expected_rng.state() });
     }
+    cases
 }
 
 fn segway_expected(origins: &[ActionOrigin<'_>], v: f32, second: Option<f32>) -> Vec<(String, Vec<String>)> {
@@ -286,11 +288,8 @@ fn segway_expected(origins: &[ActionOrigin<'_>], v: f32, second: Option<f32>) ->
     expected
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn segway_first_draw_selects_on01_or_on00_and_second_draw_the_on00_leg() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn segway<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     let boundary_0_9 = first_draw_at_or_above(f32::from_bits(0x3f66_6666));
     let boundary_0_7 = first_draw_at_or_above(f32::from_bits(0x3f33_3333));
     for seed in [
@@ -302,8 +301,29 @@ fn segway_first_draw_selects_on01_or_on00_and_second_draw_the_on00_leg() {
         let mut expected_rng = Rng::new(seed);
         let v = norm(expected_rng.next_u15());
         let second = if v < f32::from_bits(0x3f66_6666) { Some(norm(expected_rng.next_u15())) } else { None };
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("segway", &actor, &mut rng).unwrap()), segway_expected(origins, v, second));
-        assert_eq!(rng.state(), expected_rng.state());
+        cases.push(Case {
+            key: "segway",
+            setup: actor(origins),
+            seed,
+            expected: segway_expected(origins, v, second),
+            expected_rng: expected_rng.state(),
+        });
     }
+    cases
+}
+
+pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    [
+        punching_bag(origins),
+        body_blade(origins),
+        light_saber(origins),
+        body_vibrator(origins),
+        body_vac_and_domohorn(origins),
+        teleporter(origins),
+        senpuki(origins),
+        segway(origins),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }

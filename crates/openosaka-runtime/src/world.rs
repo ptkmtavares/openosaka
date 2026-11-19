@@ -18,8 +18,6 @@ mod presentation;
 mod profile;
 pub mod session;
 mod shared;
-#[cfg(test)]
-mod tests;
 mod transition;
 mod transition_audit;
 mod visual;
@@ -48,4 +46,140 @@ const HEADING: usize = 4;
 #[expect(clippy::expect_used, reason = "a poisoned lock means another thread already panicked; propagate that panic")]
 fn lock<'a, T>(mutex: &'a Mutex<T>, what: &str) -> MutexGuard<'a, T> {
     mutex.lock().expect(what)
+}
+
+#[cfg(test)]
+mod tests {
+    //! What the world's inline test modules share: the imported content (tier 2), synthetic native profiles and the
+    //! world specs built from them. `tests/it/support.rs` keeps its own copy for the tests of the public API.
+
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::LazyLock;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use openosaka_config::{Pacing, Persistence, VisualOptions};
+    use openosaka_content::ContentStore;
+    use openosaka_content::native_save::encode_native_save;
+    use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
+    use openosaka_sim::items::RECEIVERS;
+    use openosaka_testkit::Scratch;
+
+    /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
+    pub(super) fn content() -> &'static ContentStore {
+        static STORE: LazyLock<ContentStore> = LazyLock::new(|| {
+            let dir = openosaka_testkit::content();
+            ContentStore::open(&dir)
+                .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
+        });
+        &STORE
+    }
+
+    /// The committed camera of the original's distributed profile: scalar, then the target.
+    const CAMERA_WORDS: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
+    /// Its balance.
+    const BALANCE: u32 = 7940;
+    /// The receivers the original's distributed profile owns; every other receiver is unowned.
+    const ORIGINAL_OWNED: [&str; 19] = [
+        "alianCap",
+        "antenaCap",
+        "aoringoCap",
+        "chair",
+        "clothDefault",
+        "clothPink",
+        "clothTrainingA",
+        "conga",
+        "domohornWinkle",
+        "door",
+        "iceCream",
+        "kotatsu",
+        "kumaMimi",
+        "milk",
+        "nenekoCap",
+        "nurseCap",
+        "pajamaOrange",
+        "swimNoSholder2",
+        "tv",
+    ];
+
+    /// A native profile image with the receivers `owned` accepts owned, the original profile's camera and balance.
+    fn native_image(owned: impl Fn(&str) -> bool) -> Vec<u8> {
+        let items: Vec<SavedItem<'_>> = RECEIVERS
+            .iter()
+            .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
+            .collect();
+        encode_native_save(&ProgressView { camera_words: CAMERA_WORDS, balance: BALANCE, items: &items })
+            .expect("encode the profile")
+    }
+
+    /// A profile that owns all normal receivers but not the ending.
+    pub(super) fn ending_image() -> Vec<u8> {
+        native_image(|key| key != "ending")
+    }
+
+    /// The progression of the original's distributed save.
+    pub(super) fn original_image() -> Vec<u8> {
+        native_image(|key| ORIGINAL_OWNED.contains(&key))
+    }
+
+    /// A profile under `dir` seeded with the native `image` the way `openosaka import` does it
+    /// ([`install_profile_image`]): the progression the run starts from.
+    pub(super) fn seeded(dir: PathBuf, image: &[u8]) -> Option<Persistence> {
+        install_profile_image(&dir, image).expect("install the profile image");
+        Some(Persistence { dir, recover: false })
+    }
+
+    /// A headless, silent world over the imported content, without audio.
+    fn spec<'a>(
+        pointer: &'a CameraPointer,
+        seed: u32,
+        resolution: u8,
+        visual: VisualOptions,
+        persistence: Option<Persistence>,
+    ) -> WorldSpec<'a> {
+        WorldSpec {
+            content: content(),
+            seed: Some(seed),
+            world_seconds: None,
+            pacing: Pacing::Modern,
+            visual,
+            resolution: Some(resolution),
+            camera_auto: None,
+            hirahira: None,
+            menu: false,
+            initialize: false,
+            clip: false,
+            audio: Some(false),
+            volume: 0,
+            mute_when_hidden: true,
+            headless: true,
+            clicks: vec![],
+            autobuy_ms: None,
+            console: Console::silent(),
+            journal: None,
+            pointer,
+            persistence,
+        }
+    }
+
+    /// The ending run's world: seed 1791478514, window config 0, the original presentation.
+    pub(super) fn ending_spec<'a>(pointer: &'a CameraPointer, persistence: Option<Persistence>) -> WorldSpec<'a> {
+        spec(pointer, 1_791_478_514, 0, VisualOptions::original(), persistence)
+    }
+
+    /// The world of a real run: the original profile's progression in a profile of its own under `scratch` (every
+    /// world gets a new one), window config 1, and the seed that diverged the committed camera from update 241 before
+    /// the camera candidate consumed the authoritative pose. `smooth` turns the transition smoothing on.
+    pub(super) fn real_spec<'a>(scratch: &Scratch, pointer: &'a CameraPointer, smooth: bool) -> WorldSpec<'a> {
+        static WORLDS: AtomicU32 = AtomicU32::new(0);
+        let profile = scratch.join(format!("profile-{}", WORLDS.fetch_add(1, Ordering::Relaxed)));
+        let mut visual = VisualOptions::original();
+        visual.smooth_transitions = smooth;
+        spec(pointer, 1_791_895_437, 1, visual, seeded(profile, &original_image()))
+    }
+
+    /// A command of the simulation's queue.
+    pub(super) fn command(name: &'static str, params: &[&str]) -> openosaka_sim::action::Command {
+        openosaka_sim::action::Command { name, params: openosaka_sim::action::Params::copy_of(params).unwrap() }
+    }
 }

@@ -197,18 +197,6 @@ mod tests {
     use openosaka_sim::items::from_save;
     use std::fs;
 
-    /// The native profile image of the ending capture's `tsu_han.dat`, generated once with
-    /// `openosaka import --save "$OPENOSAKA_RUNTIME/ending-native-20261010-01/assets/tsu_han.dat" --save-dir "$OPENOSAKA_RUNTIME/native-fixtures/ending-profile"`.
-    fn fixture_image() -> Vec<u8> {
-        let path = openosaka_testkit::runtime().join("native-fixtures/ending-profile/save.openosaka");
-        fs::read(&path).unwrap_or_else(|error| {
-            panic!(
-                "{} is missing ({error}): generate it with `openosaka import --save \"$OPENOSAKA_RUNTIME/ending-native-20261010-01/assets/tsu_han.dat\" --save-dir \"$OPENOSAKA_RUNTIME/native-fixtures/ending-profile\"`",
-                path.display()
-            )
-        })
-    }
-
     fn setup() -> SceneSetup {
         SceneSetup::source().with_camera_aspect(4.0 / 3.0)
     }
@@ -338,10 +326,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs local fixtures (OPENOSAKA_RUNTIME)"]
     fn install_profile_image_seeds_only_an_empty_profile() {
         let (tmp, setup) = (Tmp::new("install"), setup());
-        let fixture = fixture_image();
+        let fixture = image(STOCK, 7940);
         install_profile_image(&tmp.dir(), &fixture).unwrap();
         let primary = fs::read(tmp.dir().join("save.openosaka")).unwrap();
         assert_eq!(primary, fixture, "published as given: it is already the image a first normal commit would write");

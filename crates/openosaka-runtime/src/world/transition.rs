@@ -641,3 +641,331 @@ impl Transition {
         self.props[slot].update(scalars, written, event, step.dt)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::tests::{command, real_spec};
+    use crate::world::{CameraPointer, with_world};
+    use openosaka_sim::action::Command;
+    use openosaka_testkit::Scratch;
+    use visual::{VisualEvent, VisualNode};
+
+    /// F5: a handoff (or teleport) step is one-shot; the next boundary must not read its negative as a second
+    /// counter-move.
+    #[test]
+    fn koshi_shift_does_not_remember_a_one_shot_step_as_steady_motion() {
+        let mut shift = KoshiShift::new([0.0; 3], [0.0; 3]);
+        shift.advance(&[-50.0, 0.0, 0.0], &[50.0, 0.0, 0.0], VisualEvent::Boundary);
+        assert_eq!(shift.offset[0], 50.0, "the handoff is followed");
+        shift.advance(&[-50.0, 0.0, 0.0], &[50.0, 0.0, 0.0], VisualEvent::Boundary);
+        assert_eq!(shift.offset[0], 50.0, "a following boundary without motion must not undo it");
+        // Reset (teleport): koshi +100 and the instance -100 in one update, then a still boundary.
+        let mut shift = KoshiShift::new([0.0; 3], [0.0; 3]);
+        shift.advance(&[100.0, 0.0, 0.0], &[-100.0, 0.0, 0.0], VisualEvent::Reset);
+        shift.advance(&[100.0, 0.0, 0.0], &[-100.0, 0.0, 0.0], VisualEvent::Boundary);
+        assert_eq!(shift.offset, [0.0; 3], "the reset step was counted as a handoff by the next boundary");
+    }
+
+    /// The instance stopping while koshi's counter-move stops with it, inside a running blend, is an exchange between
+    /// the two, not a velocity change of the blended channel.
+    #[test]
+    fn koshi_shift_follows_an_exchange_with_the_instance_inside_a_blend() {
+        let mut shift = KoshiShift::new([0.0; 3], [0.0; 3]);
+        for k in 1..=3 {
+            shift.advance(&[-2.25 * k as f32, 0.0, 0.0], &[2.25 * k as f32, 0.0, 0.0], VisualEvent::Continue);
+        }
+        // The start of the counter-move is the first exchange; the steady motion after it adds nothing.
+        assert!((shift.offset[0] - 2.25).abs() < 1e-5, "{:?}", shift.offset);
+        shift.advance(&[-6.75, 0.0, 0.0], &[6.75, 0.0, 0.0], VisualEvent::Continue);
+        assert!(shift.offset[0].abs() < 1e-5, "the stop was read as koshi's own velocity change: {:?}", shift.offset);
+    }
+
+    /// A relocation of room size (the instance steps by hundreds of units, with koshi's pop cancelling it as at a door or
+    /// adding to it as into the bed) is recognised so that every bone is cut; a walk arrival's instance step (3 to 125
+    /// units in natural play) and a koshi pop with the instance in place are not. A smaller relocation (a koshi pop with
+    /// an instance move of 60 units that does not cancel it) is still followed by koshi's channel alone. A koshi pop
+    /// larger than any place in the room, with the instance in place, is the clip putting the body somewhere else (the
+    /// teleporter clip leaves for the sky and `doorIn00` brings it back: 2993 units); a pop inside the room (770 units
+    /// in the forced matrix) stays a blend.
+    #[test]
+    fn a_relocation_is_told_from_a_pose_pop_and_a_handoff() {
+        /// `(case, the instance's step, whether it is a relocation)`.
+        const LEAPS: [(&str, [f32; 3], bool); 4] = [
+            ("into the bed or through a door", [-210.0, 0.0, 313.0], true),
+            ("a pose pop with the instance in place", [0.0; 3], false),
+            ("a walk arrival's handoff", [3.0, 0.0, 0.0], false),
+            ("the largest natural handoff (a TV chair)", [96.0, 0.0, 0.0], false),
+        ];
+        let shift = KoshiShift::new([0.0; 3], [0.0; 3]);
+        for (case, step, leaps) in LEAPS {
+            assert_eq!(shift.instance_leaps(&step), leaps, "{case}");
+        }
+        let mut steady = KoshiShift::new([0.0; 3], [0.0; 3]);
+        steady.advance(&[0.0; 3], &[1.6, 0.0, 0.0], VisualEvent::Continue);
+        steady.advance(&[0.0; 3], &[3.2, 0.0, 0.0], VisualEvent::Continue);
+        assert!(!steady.instance_leaps(&[4.8, 0.0, 0.0]), "a steady walking step is not an instance leap");
+        let mut moved = KoshiShift::new([0.0; 3], [0.0; 3]);
+        moved.advance(&[80.0, 0.0, -20.0], &[0.0, 0.0, 60.0], VisualEvent::Boundary);
+        assert_eq!(moved.offset, [-80.0, 0.0, 20.0]);
+
+        /// `(case, koshi's place before the pop, the pop, whether it leaves the room)`.
+        const POPS: [(&str, [f32; 3], [f32; 3], bool); 2] = [
+            ("the teleporter clip", [2003.0, 2072.0, 69.0], [-210.0, 72.0, 316.0], true),
+            ("a pop inside the room", [0.0; 3], [770.0, 0.0, 0.0], false),
+        ];
+        for (case, position, pop, leaves) in POPS {
+            assert_eq!(KoshiShift::new(position, [0.0; 3]).leaves_the_room(&pop), leaves, "{case}");
+        }
+    }
+
+    /// The gameplay instance translation passes through unblended and is kept out of koshi's blended frame: a stop of
+    /// the instance leaves nothing in the residual (blending in a frame that includes it carried its velocity on for
+    /// ~20 units), while a handoff (instance +D, koshi world -D) stays continuous in the composite.
+    #[test]
+    fn koshi_blend_frame_ignores_instance_stop_and_follows_handoff() {
+        let pose = |x: f32| [x, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        // `include_instance`: the control that blends the composite (koshi + instance) as one channel.
+        let run = |include_instance: bool, handoff: bool| {
+            let mut instance = 0.0_f32;
+            let mut shift = KoshiShift::new([0.0; 3], [0.0; 3]);
+            let mut node = VisualNode::new(pose(0.0));
+            let (mut worst_stop, mut worst_step, mut previous) = (0.0_f32, 0.0_f32, 0.0_f32);
+            for update in 1..=120 {
+                // The instance runs at 5 units/update, stops at update 40 (a boundary), and hands off at update 80.
+                let mut event = VisualEvent::Continue;
+                let mut koshi = 0.0_f32;
+                if update < 40 {
+                    instance += 5.0;
+                }
+                if update == 40 {
+                    event = VisualEvent::Boundary;
+                }
+                if update >= 80 && handoff {
+                    koshi = -50.0;
+                }
+                if update == 80 && handoff {
+                    event = VisualEvent::Boundary;
+                    instance += 50.0;
+                }
+                shift.advance(&[koshi, 0.0, 0.0], &[instance, 0.0, 0.0], event);
+                let channel = if include_instance { koshi + instance } else { koshi + shift.offset[0] };
+                let presented = node.update(&pose(channel), true, event, 16.667).scalars[0];
+                // World position the renderer builds: the blended channel, plus the instance when it is not in it.
+                let composite = if include_instance { presented } else { presented - shift.offset[0] + instance };
+                if (40..70).contains(&update) {
+                    worst_stop = worst_stop.max((composite - instance).abs());
+                }
+                if update >= 80 {
+                    worst_step = worst_step.max((composite - previous).abs());
+                }
+                previous = composite;
+            }
+            (worst_stop, worst_step)
+        };
+        let (glide, _) = run(true, false);
+        assert!(glide > 5.0, "the control (instance in the blended frame) must glide, got {glide}");
+        let (stop, _) = run(false, false);
+        assert!(stop < 0.01, "composite strayed {stop} units from the instance after its stop");
+        let (_, step) = run(false, true);
+        assert!(step < 0.01, "handoff moved the composite by {step} units");
+    }
+
+    /// A repeated clip (`A, A` with or without a blend marker) is a visible source discontinuity: the controller
+    /// retires the first run (current -> none) and `set` restarts the object, so `PoseBoundary` changes at the restart
+    /// and the layer sees a Boundary. Read-only observation of the controller: nothing in the simulation is altered.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
+        use openosaka_sim::{
+            action::Params,
+            registry::{ENTRIES, Kind},
+        };
+        let scratch = Scratch::new("repeated-clip");
+        let entry = ENTRIES.iter().position(|e| matches!(e.kind, Kind::Clip { .. })).expect("a clip entry");
+        for blend in [false, true] {
+            let pointer = CameraPointer::default();
+            with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+                let mut world = input.build()?;
+                world.sim.set_scripted_only(true);
+                let name = ENTRIES[entry].action;
+                let play = Params::words(&["300t"]);
+                assert!(world.sim.push_command(&Command { name, params: play }));
+                if blend {
+                    assert!(world.sim.push_command(&Command { name: "blend", params: Params::words(&["0", "30"]) }));
+                }
+                assert!(world.sim.push_command(&Command { name, params: play }));
+                let (mut starts, mut restart_boundary, mut gap) = (0, false, false);
+                for _ in 0..600 {
+                    let before = PoseBoundary::read(&world.sim);
+                    world.pass(1, false)?;
+                    let c = world.sim.controller();
+                    if c.state() == 0 {
+                        gap = true;
+                    }
+                    if c.state() != 0 && c.current() == Some(entry) && (starts == 0 || gap) {
+                        starts += 1;
+                        if starts == 2 {
+                            restart_boundary = before != PoseBoundary::read(&world.sim);
+                            break;
+                        }
+                        gap = false;
+                    }
+                }
+                assert_eq!(starts, 2, "blend {blend}: the clip must start twice");
+                assert!(restart_boundary, "blend {blend}: the restart of the same clip must change PoseBoundary");
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+
+    /// Plays `commands` (scripted only, real content, smoothing on) and returns, for every update in which the gameplay
+    /// instance moves by more than room size, how many presented bones differ from the authoritative pose (and whether
+    /// the presented instance does): `(update, moved, differing)`; a cut update has `differing == 0`.
+    fn relocation_updates(commands: &[Command], watch: &[&str], updates: u32) -> Vec<(u32, f32, usize)> {
+        let scratch = Scratch::new("relocation");
+        let pointer = CameraPointer::default();
+        with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+            let mut world = input.build()?;
+            world.sim.set_scripted_only(true);
+            for command in commands {
+                assert!(world.sim.push_command(command));
+            }
+            let mut instance = world.sim.actor().instance;
+            let mut current = world.sim.controller().current();
+            let mut found = Vec::new();
+            for update in 0..updates {
+                world.pass(1, false)?;
+                let now = world.sim.actor().instance;
+                let moved = (0..3).map(|axis| (now[axis] - instance[axis]).powi(2)).sum::<f32>().sqrt();
+                instance = now;
+                let started = world.sim.controller().current();
+                let watched = started != current
+                    && started.is_some_and(|index| watch.contains(&openosaka_sim::registry::ENTRIES[index].action));
+                current = started;
+                if moved <= RELOCATION_MIN && !watched {
+                    continue;
+                }
+                let bits = |scalars: &[f32; 9]| scalars.map(f32::to_bits);
+                let differing = world
+                    .transition
+                    .samples()
+                    .iter()
+                    .zip(world.sim.actor().pose.osaka())
+                    .filter(|(sample, transform)| bits(&sample.scalars) != bits(transform.scalars()))
+                    .count();
+                let differing = differing + usize::from(bits(&world.transition.presented_instance()) != bits(&now));
+                found.push((update, moved, differing));
+            }
+            Ok(found)
+        })
+        .unwrap()
+    }
+
+    /// A real teleport, Osaka leaving through the door or coming back in, or the teleporter item (the clips that take
+    /// her away and bring her back), is a cut for every bone, prop and the instance: nothing is glided or lagged across
+    /// it, so at that update the presented pose is the authoritative one.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_door_and_a_teleporter_are_cut_for_every_bone() {
+        let door = [
+            command("stand", &["300t"]),
+            command("doorOut00", &[]),
+            command("roomOut", &["out"]),
+            command("doorIn00", &[]),
+            command("stand", &["300t"]),
+        ];
+        let teleporter = [
+            command("stand", &["300t"]),
+            command("teleporter00", &[]),
+            command("teleporter02", &[]),
+            command("wait", &["300t"]),
+            command("doorIn00", &[]),
+            command("stand", &["300t"]),
+        ];
+        // `doorIn00` after the wait puts koshi 2993 units away with the instance in place: no instance leap.
+        for (name, commands, watch, updates) in
+            [("door", &door[..], &[][..], 900), ("teleporter", &teleporter[..], &["doorIn00"][..], 1500)]
+        {
+            let found = relocation_updates(commands, watch, updates);
+            assert!(!found.is_empty(), "{name}: the sequence must relocate the body, else the test proves nothing");
+            for (update, moved, differing) in &found {
+                assert_eq!(
+                    *differing, 0,
+                    "{name}, update {update}: instance moved {moved}, {differing} presented bones differ"
+                );
+            }
+        }
+    }
+
+    /// Going into the bed relocates the body too, but it is no teleport: the presentation keeps blending it, so at the
+    /// update of the relocation the presented pose is not the authoritative one.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_bed_entry_is_not_cut() {
+        let found = relocation_updates(
+            &[command("stand", &["600t"]), command("sleepIn", &["4000t"]), command("sleep", &["12000t"])],
+            &[],
+            400,
+        );
+        assert!(!found.is_empty(), "the bed entry must relocate the body, else the test proves nothing");
+        for (update, moved, differing) in &found {
+            assert!(
+                *differing > 0,
+                "update {update}: instance moved {moved} into the bed and the presentation was cut"
+            );
+        }
+    }
+
+    /// The body event of [`Transition::present`] is `Glide` exactly while the layer carries the body: smoothing on, no
+    /// reset of the layer, and a presented instance or bone that is not the authoritative one bit for bit. After every
+    /// update of a scripted-only run (real content) `present` is called again with no boundary and no time (a
+    /// continuation), and with a reset: the first must agree with the words it presented, the second must present the
+    /// authoritative pose, `Authoritative`. With smoothing off the event is always `Authoritative`; the run must contain
+    /// updates the layer glided in.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn the_body_event_is_a_glide_exactly_while_the_layer_carries_the_body() {
+        const UPDATES: u32 = 2400;
+        let scratch = Scratch::new("body-event");
+        for smooth in [false, true] {
+            let pointer = CameraPointer::default();
+            let glides = with_world::<_, WorldError>(real_spec(&scratch, &pointer, smooth), |input| {
+                let mut world = input.build()?;
+                let bits = |scalars: &[f32; 9]| scalars.map(f32::to_bits);
+                let mut glides = 0_u32;
+                for _ in 0..UPDATES {
+                    world.pass(1, false)?;
+                    for reset_pose in [false, true] {
+                        let step =
+                            Step { boundary: false, reset_pose, gate_changed: false, teleport: false, dt: 0.0, smooth };
+                        let presented = world.transition.present(world.sim.actor(), &step)?;
+                        let actor = world.sim.actor();
+                        let differing = bits(&presented.instance) != bits(&actor.instance)
+                            || world
+                                .transition
+                                .samples()
+                                .iter()
+                                .zip(actor.pose.osaka())
+                                .any(|(sample, transform)| bits(&sample.scalars) != bits(transform.scalars()));
+                        let expected = if smooth && !reset_pose && differing {
+                            BodyEvent::Glide
+                        } else {
+                            BodyEvent::Authoritative
+                        };
+                        assert_eq!(
+                            presented.body, expected,
+                            "smooth {smooth}, reset {reset_pose}, differing {differing}"
+                        );
+                        assert!(!(reset_pose && differing), "a reset presents the authoritative pose");
+                        glides += u32::from(presented.body == BodyEvent::Glide);
+                    }
+                }
+                Ok(glides)
+            })
+            .unwrap();
+            assert_eq!(glides > 0, smooth, "smooth {smooth}: {glides} glides");
+        }
+    }
+}

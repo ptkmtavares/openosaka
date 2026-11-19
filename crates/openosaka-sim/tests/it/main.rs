@@ -5,31 +5,32 @@
     clippy::panic,
     reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
 )]
+
+macro_rules! static_source {
+    ($model:expr) => {
+        &openosaka_scene::scene::model_source($model)
+    };
+}
 mod action;
 mod action_table;
-mod blend_pose;
+mod balloon;
 mod callbacks;
 mod clothing;
-mod common;
+mod content;
 mod continuation;
 mod contracts;
 mod controller;
 mod controller_idle;
 mod ending;
-mod ending_draws;
+mod fidelity;
 mod persistence;
 mod predicate;
 mod root;
 mod setter;
-mod setup_environment;
-mod setup_lighting;
 mod shopping;
 mod simulation;
 mod supplier;
+mod support;
 mod synthetic_world;
 mod timing;
-mod tv_overlay;
 mod walk;
-mod walk_arrival;
-mod walk_chain;
-mod walk_loop;

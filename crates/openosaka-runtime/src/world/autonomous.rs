@@ -583,3 +583,898 @@ impl<'s> Autonomous<'s> {
         self.scene.reprojection(projection(self.viewport).aspect, ui).map_err(WorldError::from)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::diagnostics::frame_digest;
+    use crate::world::tests::{content, ending_image, ending_spec, real_spec, seeded};
+    use crate::world::{WorldSpec, with_world};
+    use openosaka_sim::scheduler::EnginePass;
+    use openosaka_sim::shop::Shop;
+    use openosaka_testkit::Scratch;
+
+    /// What `audio.mute_when_hidden` does to a world: its engine is silent while the game is hidden, plays again at once
+    /// when it is shown, and the simulation is the one a game with sound makes.
+    #[cfg(feature = "audio")]
+    mod audio {
+        use openosaka_audio::{Audio, VoicePolicy};
+        use openosaka_sim::AudioEvent;
+
+        use super::*;
+
+        /// Updates a run covers: a walk, doors and several actions, enough for the sound graph to raise cues.
+        const UPDATES: u32 = 3000;
+
+        /// An engine over a virtual output with the content's cues: audible like a real one, no device touched.
+        fn engine() -> Audio {
+            let members = openosaka_audio::load_content_members(content()).expect("the content has its sound members");
+            Audio::open_virtual(100, VoicePolicy::ReplacePrimary, members).expect("a virtual engine opens")
+        }
+
+        /// What a run leaves: the simulation's state line, every audio event the simulation raised, and the engine's
+        /// voices playing and stream running (`None` without an engine).
+        type Outcome = (String, Vec<AudioEvent>, Option<(usize, bool)>);
+
+        /// A world on the real content, `UPDATES` updates in passes of one second, shown or hidden the whole time, with
+        /// `audio` (when given) as its engine and `audio.mute_when_hidden` on.
+        fn run(hidden: bool, audio: Option<Audio>) -> Outcome {
+            let scratch = Scratch::new("audio-run");
+            let pointer = CameraPointer::default();
+            with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
+                let mut world = input.build()?;
+                world.audio = audio;
+                world.mute_when_hidden = true;
+                world.recorded_audio = Some(Vec::new());
+                world.set_hidden(hidden);
+                for _ in 0..UPDATES / 60 {
+                    world.pass(60, false)?;
+                }
+                let events = world.recorded_audio.take().unwrap_or_default();
+                Ok((
+                    state_line(&world.sim),
+                    events,
+                    world.audio.as_ref().map(|audio| (audio.playing(), audio.stream_running())),
+                ))
+            })
+            .expect("the run completes")
+        }
+
+        /// Hidden, the engine plays nothing and its stream is paused; shown, it plays the same events. In both the
+        /// simulation reaches the state it reaches with no engine at all and raises the same events: the silence is in
+        /// the engine only.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn a_hidden_game_is_silent_and_its_simulation_is_the_one_a_game_with_sound_makes() {
+            let bare = run(false, None);
+            let heard = run(false, Some(engine()));
+            let muted = run(true, Some(engine()));
+            assert!(!bare.1.is_empty(), "{UPDATES} updates raised no audio event: the run proves nothing");
+            assert_eq!((&heard.0, &heard.1), (&bare.0, &bare.1), "an engine changed the simulation");
+            assert_eq!((&muted.0, &muted.1), (&bare.0, &bare.1), "muting the engine changed the simulation");
+            assert_eq!(heard.2, Some((1, true)), "shown, the last cue plays");
+            assert_eq!(muted.2, Some((0, false)), "hidden, nothing plays and the stream rests");
+        }
+
+        /// A cue that comes due while the game is hidden is lost, and the first one after the show plays at once.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn the_sound_returns_with_the_show_and_what_came_due_hidden_is_not_played_late() {
+            let scratch = Scratch::new("audio-show");
+            let pointer = CameraPointer::default();
+            with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
+                let mut world = input.build()?;
+                world.audio = Some(engine());
+                world.mute_when_hidden = true;
+                let playing = |world: &Autonomous<'_>| world.audio.as_ref().map(Audio::playing);
+
+                world.apply_menu(MenuCommand::Cue("kettei"))?;
+                assert_eq!(playing(&world), Some(1), "shown: a cue plays");
+                world.set_hidden(true);
+                assert_eq!(playing(&world), Some(0), "the hide stops what plays");
+                world.apply_menu(MenuCommand::Cue("kettei"))?;
+                assert_eq!(playing(&world), Some(0), "hidden: a cue that comes due is dropped");
+                world.set_hidden(false);
+                assert_eq!(playing(&world), Some(0), "the show does not play it late");
+                world.apply_menu(MenuCommand::Cue("kettei"))?;
+                assert_eq!(playing(&world), Some(1), "after the show a cue plays at once");
+                Ok(())
+            })
+            .expect("the run completes");
+        }
+
+        /// With the setting off a hidden game keeps its sound: the engine is never muted.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn a_game_that_does_not_mute_when_hidden_keeps_playing() {
+            let scratch = Scratch::new("audio-keep");
+            let pointer = CameraPointer::default();
+            with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
+                let mut world = input.build()?;
+                world.audio = Some(engine());
+                world.mute_when_hidden = false;
+                world.set_hidden(true);
+                assert!(world.audible(), "a hidden game with the setting off is still heard, so it is not batched");
+                world.apply_menu(MenuCommand::Cue("kettei"))?;
+                assert_eq!(world.audio.as_ref().map(Audio::playing), Some(1));
+                Ok(())
+            })
+            .expect("the run completes");
+        }
+
+        /// A paused game blocks the pass thread in the pause wait; the wait ends when the engine wants its turn, so the
+        /// stream pauses after the engine's idle time (3 s) with nothing playing, and the menu's cues still play.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn a_paused_game_lets_its_audio_stream_rest_and_the_menu_still_plays_its_cues() {
+            /// A little over the engine's idle time before a pause, so the stream has been seen resting.
+            const PAUSED_FOR: std::time::Duration = std::time::Duration::from_millis(3600);
+            let scratch = Scratch::new("audio-pause");
+            let pointer = CameraPointer::default();
+            with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
+                let mut world = input.build()?;
+                world.audio = Some(engine());
+                let shared = crate::world::Shared::new(true);
+                let resumed = std::thread::scope(|scope| {
+                    scope.spawn(|| {
+                        std::thread::sleep(PAUSED_FOR);
+                        shared.request_pause(false);
+                    });
+                    shared.apply_pause(&mut world, &|_| true)
+                })?;
+                assert_eq!(resumed, Some(true), "the pause ended by the request, not by a stop");
+                assert_eq!(
+                    world.audio.as_ref().map(Audio::stream_running),
+                    Some(false),
+                    "the stream rested while paused"
+                );
+                world.apply_menu(MenuCommand::Cue("kettei"))?;
+                let engine = world.audio.as_ref().expect("the world has its engine");
+                assert!(engine.stream_running() && engine.playing() == 1, "a menu cue plays on a stream that rested");
+                Ok(())
+            })
+            .expect("the run completes");
+        }
+    }
+
+    /// Carried items: a prop picked up by the actor is presented under its sim parent and queued by the scene
+    /// traversal order.
+    mod carried {
+        use super::*;
+
+        /// Reported run (seed 1791478514, no clicks, expanded fit): the first and only pickup of the first 3600 updates
+        /// is bodyBlade (`bodyBladeHandle01` retire hook u978: `bodyBladeInit` -> `osakaHandlingR`, `bodyBladeRelease00`
+        /// setter u3474 back to `bodyBladeInit`). Every update, the prepared palette entry of the blade's first bone must
+        /// be exactly the forward composition `B * (G * V)` (`PoseState::material_palette` f32 grouping) of the source
+        /// bind, the sim's current local TRS chain from that bone up to `bodyBladeHandling`, the current sim parent
+        /// (`osakaHandlingR` while held, `bodyBladeInit` otherwise) and the presented camera. A prop whose presented
+        /// parent is not the sim parent (the reported bug) differs in these words.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn carried_item_is_presented_under_its_sim_parent_until_release() {
+            use openosaka_core::math::{bind_matrix, local_matrix, multiply};
+            const UPDATES: u64 = 3600;
+            let scratch = Scratch::new("carried-item");
+            let pointer = CameraPointer::default();
+            let spec = ending_spec(&pointer, seeded(scratch.dir(), &ending_image()));
+            with_world::<_, WorldError>(spec, |input| {
+                let assets = input.assets;
+                let mut world = input.build()?;
+                let child = world.sim.actor().pose.index_of("bodyBladeHandling").unwrap();
+                let (mut first_held, mut last_held) = (None, None);
+                for _ in 0..UPDATES {
+                    world.pass(1, false)?;
+                    let updates = world.sim.updates();
+                    let pose = &world.sim.actor().pose;
+                    let parent = pose.parent(child).unwrap();
+                    let parent_name = pose.transforms()[parent].name();
+                    if parent_name == "osakaHandlingR" {
+                        first_held.get_or_insert(updates);
+                        last_held = Some(updates);
+                    }
+                    let scene = world.presentation.as_ref().unwrap();
+                    let draw = scene.draws.iter().find(|d| assets.assets[d.asset_index].name == "BODYBLADE").unwrap();
+                    let bone = assets.assets[draw.asset_index].material_bones[draw.material_index][0];
+                    let source = &assets.assets[bone.asset].model.transforms[bone.transform];
+                    assert_eq!(source.name, "bodyBlade_b0");
+                    // Sim chain from the bone up to the carried node, then the independently resolved parent global.
+                    let mut chain = vec![pose.index_of(&source.name).unwrap()];
+                    while *chain.last().unwrap() != child {
+                        chain.push(pose.parent(*chain.last().unwrap()).unwrap());
+                    }
+                    let mut global = world.scene.node_global(parent_name).unwrap();
+                    for &node in chain.iter().rev() {
+                        global = multiply(&local_matrix(pose.transforms()[node].scalars()), &global);
+                    }
+                    let palette =
+                        multiply(&bind_matrix(&source.bind_tail.unwrap()), &multiply(&global, &scene.camera.view));
+                    let rows = scene.palette_rows[draw.palette_rows.start];
+                    let words: [u32; 12] = std::array::from_fn(|i| rows[i / 4][i % 4].to_bits());
+                    let expected: [u32; 12] = std::array::from_fn(|i| palette[(i % 4) * 4 + i / 4].to_bits());
+                    assert_eq!(
+                        words, expected,
+                        "u{updates}: prepared blade palette is not composed under sim parent {parent_name}"
+                    );
+                    // The blade's mesh transform `bodyBlade` is a sibling of the carried `bodyBladeHandling` (HGM node 17
+                    // under the model root), so `AddChild` does not move its queue entry: it stays behind every OSAKA
+                    // entry.
+                    let blade_first = scene
+                        .draws
+                        .iter()
+                        .filter(|d| assets.assets[d.asset_index].name == "BODYBLADE")
+                        .map(|d| d.queue_sequence)
+                        .min()
+                        .unwrap();
+                    assert!(
+                        scene
+                            .draws
+                            .iter()
+                            .filter(|d| assets.assets[d.asset_index].name == "OSAKA")
+                            .all(|d| d.queue_sequence < blade_first),
+                        "u{updates}: blade queue entries moved"
+                    );
+                }
+                assert!(
+                    matches!((first_held, last_held), (Some(first), Some(last)) if first < last && last < UPDATES),
+                    "the blade is picked up and released within the run: {first_held:?} {last_held:?}"
+                );
+                Ok(())
+            })
+            .unwrap();
+        }
+
+        /// Static pre-order interval `(first, end)` of every scene node of a model, by name.
+        fn pre_order(model: &openosaka_content::ModelAsset) -> std::collections::HashMap<&str, (usize, usize)> {
+            fn visit<'m>(
+                model: &'m openosaka_content::ModelAsset,
+                node: usize,
+                next: &mut usize,
+                out: &mut std::collections::HashMap<&'m str, (usize, usize)>,
+            ) {
+                let first = *next;
+                *next += 1;
+                for &child in &model.nodes[node].children {
+                    visit(model, child, next, out);
+                }
+                out.insert(model.nodes[node].name.as_str(), (first, *next));
+            }
+            let (mut out, mut next) = (std::collections::HashMap::new(), 0);
+            for root in (0..model.nodes.len()).filter(|&node| model.nodes[node].parent.is_none()) {
+                visit(model, root, &mut next, &mut out);
+            }
+            out
+        }
+
+        /// `AddChild` appends (`00462fe0`) and the mesh enqueue is the scene traversal in insertion order (`00470f50`):
+        /// the lightSaber's two mesh nodes sit under the carried `lightSaberHandling` (unlike bodyBlade's), so picking
+        /// it up to `osakaHandlingL` moves their queue entries to the hand's place in OSAKA's traversal (after every
+        /// OSAKA mesh visited before the end of the hand's HGM subtree, before every later one) and the release to
+        /// `lightSaberInit` restores the original queue order exactly.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
+        fn carried_subtree_queue_entries_follow_addchild_order() {
+            let scratch = Scratch::new("addchild-order");
+            let pointer = CameraPointer::default();
+            let spec = ending_spec(&pointer, seeded(scratch.dir(), &ending_image()));
+            with_world::<_, Box<dyn std::error::Error>>(spec, |input| {
+                let assets = input.assets;
+                let mut world = input.build()?;
+                world.pass(1, false)?;
+                let model = |name: &str| &assets.assets.iter().find(|a| a.name == name).unwrap().model;
+                let (osaka, saber) = (pre_order(model("OSAKA")), pre_order(model("LIGHTSABER")));
+                let hand_end = osaka["osakaHandlingL"].1;
+                let (handling_first, handling_end) = saber["lightSaberHandling"];
+                // `(asset, transform, mesh sequence)` of the prepared draws in queue order.
+                let order =
+                    |world: &mut Autonomous<'_>| -> Result<Vec<(String, String, u64)>, Box<dyn std::error::Error>> {
+                        world.capture_presentation(false)?;
+                        let scene = world.presentation.as_ref().unwrap();
+                        Ok(scene
+                            .draws
+                            .iter()
+                            .map(|d| {
+                                (
+                                    assets.assets[d.asset_index].name.to_owned(),
+                                    d.source_transform_name.to_owned(),
+                                    d.queue_sequence,
+                                )
+                            })
+                            .collect())
+                    };
+                let rest = order(&mut world)?;
+                let sequences = |draws: &[(String, String, u64)], asset: &str| {
+                    draws.iter().filter(|d| d.0 == asset).map(|d| d.2).collect::<Vec<_>>()
+                };
+                let under_handling = |name: &str| {
+                    let (first, _) = saber[name];
+                    (handling_first..handling_end).contains(&first)
+                };
+                let moved: Vec<_> = rest.iter().filter(|d| d.0 == "LIGHTSABER" && under_handling(&d.1)).collect();
+                assert_eq!(
+                    moved.len(),
+                    sequences(&rest, "LIGHTSABER").len(),
+                    "both lightSaber mesh nodes sit under the carried subtree"
+                );
+                assert!(
+                    sequences(&rest, "OSAKA").iter().max() < sequences(&rest, "LIGHTSABER").iter().min(),
+                    "rest: items are queued after OSAKA"
+                );
+
+                world.scene.set_prop_parent("lightSaberHandling", "osakaHandlingL")?;
+                let held = order(&mut world)?;
+                let moved_seq: Vec<u64> =
+                    held.iter().filter(|d| d.0 == "LIGHTSABER" && under_handling(&d.1)).map(|d| d.2).collect();
+                let (first, last) = (*moved_seq.iter().min().unwrap(), *moved_seq.iter().max().unwrap());
+                for d in held.iter().filter(|d| d.0 == "OSAKA") {
+                    let after_hand = osaka[d.1.as_str()].0 >= hand_end;
+                    assert!(
+                        if after_hand { d.2 > last } else { d.2 < first },
+                        "held: OSAKA {} (seq {}) vs saber {first}..{last}",
+                        d.1,
+                        d.2
+                    );
+                }
+                assert!(
+                    held.iter().filter(|d| d.0 == "LIGHTSABER" && !under_handling(&d.1)).all(|d| d.2 > last),
+                    "held: the saber's other meshes keep their place behind the moved subtree"
+                );
+                // A second prop appended to the same hand follows the first one (AddChild appends behind existing
+                // children).
+                world.scene.set_prop_parent("otamaHandling", "osakaHandlingL")?;
+                let both = order(&mut world)?;
+                let saber_last = both.iter().filter(|d| d.0 == "LIGHTSABER").map(|d| d.2).max().unwrap();
+                let otama: Vec<u64> = both.iter().filter(|d| d.0 == "OTAMA").map(|d| d.2).collect();
+                assert!(
+                    !otama.is_empty() && otama.iter().all(|&s| s > saber_last),
+                    "otama is queued behind the saber already under the hand"
+                );
+                assert!(
+                    both.iter()
+                        .filter(|d| d.0 == "OSAKA" && osaka[d.1.as_str()].0 >= hand_end)
+                        .all(|d| d.2 > *otama.iter().max().unwrap()),
+                    "both props precede the OSAKA meshes after the hand"
+                );
+                // Same-parent AddChild unlinks and appends again: the saber now follows the otama.
+                world.scene.set_prop_parent("lightSaberHandling", "osakaHandlingL")?;
+                let again = order(&mut world)?;
+                let otama_last = again.iter().filter(|d| d.0 == "OTAMA").map(|d| d.2).max().unwrap();
+                assert!(
+                    again.iter().filter(|d| d.0 == "LIGHTSABER").all(|d| d.2 > otama_last),
+                    "re-attached saber is appended behind the otama"
+                );
+
+                // Releasing the first prop while the second is still held puts it back at its own place, not before the
+                // held one.
+                world.scene.set_prop_parent("lightSaberHandling", "lightSaberInit")?;
+                let strip = |draws: &[(String, String, u64)]| {
+                    draws.iter().filter(|d| d.0 != "OTAMA").map(|d| (d.0.clone(), d.1.clone())).collect::<Vec<_>>()
+                };
+                assert_eq!(strip(&order(&mut world)?), strip(&rest), "saber released while otama is held");
+                world.scene.set_prop_parent("otamaHandling", "otamaInit")?;
+                assert_eq!(order(&mut world)?, rest, "release restores the original queue order");
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+
+    /// Hair-tip flicker: the smoother's Boundary window must not clear the seven hair-anchor override roots. Real
+    /// world through the stand->none->walk boundary near update 1047 (seed 1791895437): every update after the
+    /// first consumes all seven roots with their solver override still installed.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn smooth_transitions_keep_hair_anchor_overrides_through_a_boundary() {
+        let scratch = Scratch::new("hair-anchors");
+        let pointer = CameraPointer::default();
+        with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+            let mut world = input.build()?;
+            let mut boundaries = 0;
+            let mut last = None;
+            for update in 1..=1100_u64 {
+                world.pass(1, false)?;
+                let c = world.sim.controller();
+                let now = (c.current(), c.pending(), c.state(), c.blending());
+                if update > 1 && last != Some(now) {
+                    boundaries += 1;
+                }
+                last = Some(now);
+                if update > 1 {
+                    assert_eq!(
+                        world.scene.hair_override_at_consume(),
+                        [true; 7],
+                        "update {update}: a hair root lost its override"
+                    );
+                }
+            }
+            assert!(boundaries > 0, "the window must contain a natural animation boundary");
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    /// A body that pops is re-seeded under, and a body that the presentation glides is carried through, the 3-unit
+    /// baseline step. Smooth off: loose cloth is re-seeded at the snap ticks (max loose step >= 3, Original). Smooth on:
+    /// the dress is carried (no cloth-only pop): at each authoritative snap tick the loose cloth moves no more than the
+    /// presented pins glide plus 1 unit (tick 5410 is a body relocation too, but not a real teleport: it blends as
+    /// before).
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn smoothed_cloth_is_carried_through_a_baseline_step_not_reseeded() {
+        const SNAPS: [u64; 7] = [749, 1048, 2248, 3176, 3757, 5410, 5968];
+        let scratch = Scratch::new("smoothed-cloth");
+        for smooth in [false, true] {
+            let pointer = CameraPointer::default();
+            let mut spec = real_spec(&scratch, &pointer, smooth);
+            spec.world_seconds = Some(43200.0);
+            let steps = with_world::<_, WorldError>(spec, |input| {
+                let mut world = input.build()?;
+                let states = |world: &crate::world::Autonomous<'_>| -> Vec<([f32; 3], bool)> {
+                    world
+                        .scene
+                        .cloth_states()
+                        .flat_map(|(points, mask)| points.iter().zip(mask).map(|(p, l)| (*p, *l)).collect::<Vec<_>>())
+                        .collect()
+                };
+                let mut before = states(&world);
+                let mut steps = Vec::new();
+                for update in 1..=5968_u64 {
+                    world.pass(1, false)?;
+                    let after = states(&world);
+                    if SNAPS.contains(&update) {
+                        let max_step = |loose: bool| {
+                            before
+                                .iter()
+                                .zip(&after)
+                                .filter(|(a, _)| a.1 == loose)
+                                .map(|(a, b)| {
+                                    ((a.0[0] - b.0[0]).powi(2) + (a.0[1] - b.0[1]).powi(2) + (a.0[2] - b.0[2]).powi(2))
+                                        .sqrt()
+                                })
+                                .fold(0.0_f32, f32::max)
+                        };
+                        steps.push((update, max_step(true), max_step(false)));
+                    }
+                    before = after;
+                }
+                Ok(steps)
+            })
+            .unwrap();
+            for (update, loose, pins) in steps {
+                if !smooth {
+                    if [749, 3757, 5968].contains(&update) {
+                        assert!(loose >= 3.0, "off: loose step at {update} is {loose}");
+                    }
+                } else if [1048, 2248, 3176, 5410].contains(&update) {
+                    assert!(loose <= pins + 1.0, "on: loose step {loose} at {update} exceeds pin glide {pins} + 1");
+                }
+            }
+        }
+    }
+
+    /// The frames of a run that skips presentations, batches passes or smooths transitions: none of it may change what
+    /// the simulation or a later frame is.
+    mod presentation {
+        use super::*;
+
+        /// Passes of one update against passes of any other size (what a hidden batch runs) leave the same world: the sim
+        /// state, the committed camera, the hair and cloth state and the frame the next pass presents. A hidden pass
+        /// skips the frame build of every pass but its last, so this is also what shows after a hidden stretch.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn a_batched_pass_leaves_the_world_per_update_passes_leave() {
+            /// Updates between two comparisons.
+            const SEGMENT: u64 = 600;
+            /// Segments compared: 3000 updates, a walk, doors and several actions.
+            const SEGMENTS: u64 = 5;
+            /// Sizes of the batched passes of one segment (sum to [`SEGMENT`]): single updates, a second, more than a
+            /// second, an odd size and a long one.
+            const BATCHES: [u64; 7] = [1, 59, 60, 61, 7, 240, 172];
+            assert_eq!(BATCHES.iter().sum::<u64>(), SEGMENT);
+
+            let scratch = Scratch::new("batched-pass");
+            let run = |batched: bool| {
+                let pointer = CameraPointer::default();
+                with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+                    let mut world = input.build()?;
+                    let mut observed = Vec::new();
+                    for _ in 0..SEGMENTS {
+                        let sizes: Vec<u64> = if batched { BATCHES.to_vec() } else { vec![1; SEGMENT as usize] };
+                        for (index, size) in sizes.iter().enumerate() {
+                            // As the pass thread does while hidden: no frame, until the pass that ends the segment.
+                            world.set_prepare_presentation(index + 1 == sizes.len());
+                            world.pass(*size as u32, false)?;
+                        }
+                        observed.push((
+                            world.sim.updates(),
+                            state_line(&world.sim),
+                            world.scene.committed_camera_words(),
+                            world.scene.secondary_digest(),
+                            frame_digest(world.presentation.as_ref().unwrap()),
+                        ));
+                    }
+                    Ok(observed)
+                })
+                .unwrap()
+            };
+            let per_update = run(false);
+            assert_eq!(per_update.last().map(|segment| segment.0), Some(SEGMENT * SEGMENTS));
+            assert_eq!(per_update, run(true), "a batched pass changed the world");
+        }
+
+        /// Skipping the frame build of some passes (wallpaper on-demand preparation) must not touch the simulation or
+        /// the frames of the passes that do prepare.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn skipped_presentations_do_not_change_simulation_or_later_frames() {
+            let scratch = Scratch::new("skipped-presentations");
+            let run = |skip: bool| {
+                let pointer = CameraPointer::default();
+                with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+                    let mut world = input.build()?;
+                    let mut digests = Vec::new();
+                    for pass in 0..900_u64 {
+                        world.set_prepare_presentation(!skip || pass % 3 == 0);
+                        world.pass(1, false)?;
+                        if pass % 3 == 0 {
+                            digests.push((pass, frame_digest(world.presentation.as_ref().unwrap())));
+                        }
+                    }
+                    Ok((state_line(&world.sim), digests))
+                })
+                .unwrap()
+            };
+            let (state_a, frames_a) = run(false);
+            let (state_b, frames_b) = run(true);
+            assert_eq!(state_a, state_b);
+            assert_eq!(frames_a, frames_b);
+        }
+
+        /// `smooth_transitions=off` is the Original path: every published bone is the authoritative scalar set, bit for
+        /// bit, the smoother's world-frame state is never touched, and the simulation (sim state line, committed camera)
+        /// is identical to the on-mode run, so the layer cannot change gameplay. A real autonomous chain (walk arrivals,
+        /// door handoffs, actions) at one pass per update; an off/off control is identical too.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn smooth_transitions_off_publishes_the_authoritative_pose_bit_for_bit() {
+            let scratch = Scratch::new("smooth-off");
+            let run = |smooth: bool| {
+                let pointer = CameraPointer::default();
+                with_world::<_, WorldError>(real_spec(&scratch, &pointer, smooth), |input| {
+                    let mut world = input.build()?;
+                    let (mut states, mut compared, mut differing) = (Vec::new(), 0, 0);
+                    for update in 1..=700_u64 {
+                        world.pass(1, update % 100 == 0)?;
+                        if update % 100 == 0 {
+                            states.push(world.presentation_state.clone().unwrap());
+                        }
+                        let pose = world.sim.actor().pose.osaka();
+                        assert_eq!(world.transition.samples().len(), pose.len());
+                        for (sample, transform) in world.transition.samples().iter().zip(pose) {
+                            compared += 1;
+                            differing +=
+                                usize::from(sample.scalars.map(f32::to_bits) != transform.scalars().map(f32::to_bits));
+                        }
+                        if !smooth {
+                            assert!(
+                                world.transition.frames_untouched(),
+                                "off mode touched the smoother's frames at update {update}"
+                            );
+                        }
+                    }
+                    Ok((world.scene.committed_camera_words(), states, compared, differing))
+                })
+                .unwrap()
+            };
+            let off = run(false);
+            assert!(off.2 > 0);
+            assert_eq!(off.3, 0, "off mode published {} bones that differ from the authoritative pose", off.3);
+            let control = run(false);
+            assert_eq!((&off.0, &off.1), (&control.0, &control.1), "off/off control is deterministic");
+            let on = run(true);
+            assert!(
+                on.3 > 0,
+                "the control (on) must actually present something different, else the check proves nothing"
+            );
+            assert_eq!((&off.0, &off.1), (&on.0, &on.1), "the layer changed authoritative camera/sim state");
+        }
+    }
+
+    /// Secondary physics (hair and dress) on the real assets: what it may and may not change, and its independence of
+    /// how the callbacks are grouped into passes.
+    mod secondary {
+        use std::collections::BTreeMap;
+
+        use super::*;
+
+        fn secondary_spec<'a>(scratch: &Scratch, pointer: &'a CameraPointer, secondary: bool) -> WorldSpec<'a> {
+            let mut spec = real_spec(scratch, pointer, true);
+            spec.visual.secondary_physics = secondary;
+            spec
+        }
+
+        /// Secondary physics: the collider world builds from the real scene (every bone and room mesh exists), never
+        /// moves a pin (pin positions are bit-identical to the off run), never touches authoritative state, and loose
+        /// cloth over the floor footprint never ends a tick below it.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn secondary_physics_keeps_pins_exact_and_authoritative_state_untouched() {
+            let scratch = Scratch::new("secondary-pins");
+            let run = |secondary: bool| {
+                let pointer = CameraPointer::default();
+                with_world::<_, WorldError>(secondary_spec(&scratch, &pointer, secondary), |input| {
+                    let mut world = input.build()?;
+                    let mut states = Vec::new();
+                    let mut pins = Vec::new();
+                    let mut lowest = f32::INFINITY;
+                    for update in 1..=700_u64 {
+                        world.pass(1, update % 100 == 0)?;
+                        if update % 100 == 0 {
+                            states.push(world.presentation_state.clone().unwrap());
+                        }
+                        for (points, loose) in world.scene.cloth_states() {
+                            for (point, _) in points.iter().zip(loose).filter(|(_, loose)| !**loose) {
+                                pins.extend(point.map(f32::to_bits));
+                            }
+                            for (point, _) in points.iter().zip(loose).filter(|(_, loose)| **loose) {
+                                if point[0].abs() < 4.0 && point[2].abs() < 4.0 {
+                                    lowest = lowest.min(point[1]);
+                                }
+                            }
+                        }
+                    }
+                    Ok((states, pins, lowest, world.scene.secondary_stats()))
+                })
+                .unwrap()
+            };
+            let (off_states, off_pins, _, off_stats) = run(false);
+            let (on_states, on_pins, on_lowest, on_stats) = run(true);
+            assert_eq!(off_stats, None);
+            assert!(on_stats.is_some(), "secondary physics on must build the world");
+            assert_eq!(on_states, off_states, "secondary physics changed authoritative simulation state");
+            assert!(on_pins == off_pins, "a contact moved a pin");
+            assert!(on_lowest >= -1e-4, "a loose point over the floor footprint ended a tick below it: y {on_lowest}");
+            assert!(on_stats.unwrap().pushed > 0, "the window must exercise a push-out");
+        }
+
+        /// Secondary physics on the real assets: `on` leaves the authoritative state and every cloth pin identical
+        /// (nothing reads the hair or the dress back) and changes the hair and the dress themselves.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn secondary_physics_changes_only_the_hair_and_the_dress() {
+            let scratch = Scratch::new("secondary-changes");
+            let run = |secondary: bool| {
+                let pointer = CameraPointer::default();
+                let mut spec = real_spec(&scratch, &pointer, true);
+                spec.world_seconds = Some(43200.0);
+                spec.visual.secondary_physics = secondary;
+                with_world::<_, WorldError>(spec, |input| {
+                    let mut world = input.build()?;
+                    let (mut trace, mut pins, mut states) = (Vec::new(), Vec::new(), Vec::new());
+                    for update in 1..=1500_u64 {
+                        world.pass(1, update % 100 == 0)?;
+                        trace.push(world.scene.secondary_digest());
+                        if update % 100 == 0 {
+                            states.push(world.presentation_state.clone().unwrap());
+                        }
+                        for (points, loose) in world.scene.cloth_states() {
+                            pins.extend(
+                                points
+                                    .iter()
+                                    .zip(loose)
+                                    .filter(|(_, loose)| !**loose)
+                                    .flat_map(|(point, _)| point.map(f32::to_bits)),
+                            );
+                        }
+                    }
+                    Ok((trace, pins, states, world.scene.secondary_stats()))
+                })
+                .unwrap()
+            };
+            let (off, off_pins, off_states, off_stats) = run(false);
+            let (on, on_pins, on_states, on_stats) = run(true);
+            assert_eq!(off_stats, None, "the original solvers must never count a modern contact");
+            assert!(on_stats.is_some());
+            assert_eq!(on_states, off_states, "the modern physics changed authoritative state");
+            assert!(on_pins == off_pins, "the modern physics moved a cloth pin");
+            assert!(on.iter().zip(&off).any(|(a, b)| a[0] != b[0]), "the modern hair never differed from the original");
+            assert!(
+                on.iter().zip(&off).any(|(a, b)| a[1..] != b[1..]),
+                "the modern dress never differed from the original"
+            );
+        }
+
+        /// What a pass of several callbacks presents: its last callback. The shown cloth bytes equal those of the same
+        /// number of single-callback passes, and stay the solver's own allocation (no copy-on-write).
+        fn shown_after(scratch: &Scratch, secondary: bool, schedule: &[f32]) -> (u32, Vec<Vec<u8>>, bool) {
+            let pointer = CameraPointer::default();
+            with_world::<_, WorldError>(secondary_spec(scratch, &pointer, secondary), |input| {
+                let mut world = input.build()?;
+                let mut callbacks = 0;
+                let mut engine = EnginePass::default();
+                for &elapsed in schedule {
+                    callbacks = world.pass(engine.run(elapsed, INTERVAL_MS), false)?;
+                }
+                let presentation = world.presentation.as_ref().unwrap();
+                assert!(!presentation.cloths.is_empty());
+                let shown: Vec<Vec<u8>> =
+                    presentation.cloths.iter().map(|cloth| cloth.output_vertices().to_vec()).collect();
+                let same_allocation = presentation
+                    .cloths
+                    .iter()
+                    .zip(world.scene.cloth_outputs())
+                    .all(|(shown, solver)| shown.output_vertices().as_ptr() == solver.as_ptr());
+                Ok((callbacks, shown, same_allocation))
+            })
+            .unwrap()
+        }
+
+        /// Callbacks before the last of a pass advance state only, with the original solvers and with the modern ones.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn catch_up_keeps_the_shown_cloth_frame_and_allocation() {
+            let scratch = Scratch::new("secondary-catch-up");
+            for secondary in [false, true] {
+                let (_, canonical, _) = shown_after(&scratch, secondary, &[INTERVAL_MS; 43]);
+                let mut grouped = vec![INTERVAL_MS; 40];
+                grouped.push(55.0);
+                let (callbacks, shown, same_allocation) = shown_after(&scratch, secondary, &grouped);
+                assert!(callbacks > 1, "secondary physics {secondary}: the last pass is a catch-up");
+                assert_eq!(
+                    shown, canonical,
+                    "secondary physics {secondary}: the grouped pass did not present its last callback"
+                );
+                assert!(
+                    same_allocation,
+                    "secondary physics {secondary}: catch-up callbacks reallocated the shown cloth"
+                );
+            }
+        }
+
+        /// Secondary digests (Hair/force, then each cloth) keyed by `sim.updates()` after every pass of `schedule`;
+        /// `secondary` turns on `secondary_physics` (a natural run, world seconds 43200).
+        fn secondary_trace(pacing: Pacing, ticks: u64, schedule: &[f32], secondary: bool) -> BTreeMap<u64, Vec<u64>> {
+            let scratch = Scratch::new("secondary-trace");
+            let pointer = CameraPointer::default();
+            let mut spec = real_spec(&scratch, &pointer, true);
+            spec.pacing = pacing;
+            if secondary {
+                spec.world_seconds = Some(43200.0);
+                spec.visual.secondary_physics = true;
+            }
+            with_world::<_, WorldError>(spec, |input| {
+                let mut world = input.build()?;
+                let mut trace = BTreeMap::new();
+                let mut pass = 0;
+                let mut engine = EnginePass::default();
+                while world.sim.updates() < ticks {
+                    world.pass(engine.run(schedule[pass % schedule.len()], INTERVAL_MS), false)?;
+                    pass += 1;
+                    trace.insert(world.sim.updates(), world.scene.secondary_digest());
+                }
+                Ok(trace)
+            })
+            .unwrap()
+        }
+
+        const GROUPINGS: [&[f32]; 3] = [&[33.4], &[50.1], &[16.0, 17.0, 17.0]];
+
+        /// Modern pacing: Hair, force and every cloth are bit-identical at each logical tick to the exact-interval
+        /// single-callback run, whatever the grouping or millisecond rounding, with the original solvers (the first
+        /// 600 updates) and with the secondary physics on (through the first walk and the hands-up window).
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn modern_secondary_state_is_independent_of_pass_grouping() {
+            for (secondary, ticks) in [(false, 600), (true, 1400)] {
+                let canonical = secondary_trace(Pacing::Modern, ticks + 10, &[INTERVAL_MS], secondary);
+                for schedule in GROUPINGS {
+                    let grouped = secondary_trace(Pacing::Modern, ticks, schedule, secondary);
+                    assert!(
+                        schedule[0] < 20.0 || grouped.len() < canonical.len() * 3 / 4,
+                        "secondary physics {secondary}: {schedule:?} must actually group callbacks"
+                    );
+                    for (updates, digest) in &grouped {
+                        assert_eq!(
+                            digest, &canonical[updates],
+                            "secondary physics {secondary}: {schedule:?} at update {updates}"
+                        );
+                    }
+                }
+            }
+        }
+
+        /// Original pacing keeps today's per-pass contract: exact-interval passes match the canonical run, while a
+        /// catch-up pass (cloth once per pass with the pass's elapsed time, force shared with catch-up Hair) does not.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn original_pacing_keeps_the_per_pass_secondary_contract() {
+            let canonical = secondary_trace(Pacing::Modern, 600, &[INTERVAL_MS], false);
+            assert_eq!(secondary_trace(Pacing::Original, 600, &[INTERVAL_MS], false), canonical);
+            let grouped = secondary_trace(Pacing::Original, 600, &[50.1], false);
+            assert!(grouped.iter().any(|(updates, digest)| digest != &canonical[updates]));
+        }
+    }
+
+    /// The shop overlay the world builds from the shop's state.
+    mod shop {
+        use openosaka_sim::shop::ShopInput;
+
+        use super::*;
+
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn shop_update_conversion_uses_current_presentation() {
+            let mut shop = Shop::new(content()).unwrap();
+            let mut items = openosaka_sim::items::from_save(&[]);
+            let mut balance = 7940;
+            shop.open("greenCap", 5600, false, balance);
+            for _ in 0..8 {
+                assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+            }
+            let view = shop.view();
+            let overlay = shop_overlay(view, &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
+            assert_eq!(overlay.updates, 8);
+            assert_eq!(overlay.tv_query, (overlay.updates - 1) as f32, "the TV clip is at the frame of this update");
+            assert_eq!(overlay.spin, view.spin);
+            assert_eq!(overlay.dial_positions, view.dial_positions);
+        }
+
+        /// Autobuy can only buy while the offer is still waiting for a click (`state == 0`): the default windup must end
+        /// before the TV clip does, or the offer closes unbought.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn default_autobuy_windup_ends_before_the_normal_offer_clip_does() {
+            let mut shop = Shop::new(content()).unwrap();
+            let mut items = openosaka_sim::items::from_save(&[]);
+            let mut balance = 7940;
+            shop.open("greenCap", 5600, false, balance);
+            while shop.view().state == 0 {
+                assert!(shop.update(INTERVAL_MS, ShopInput::default(), &mut balance, &mut items));
+            }
+            let waited = shop.view().updates;
+            let windup = (openosaka_config::Settings::default().autobuy_windup_ms as f32 / INTERVAL_MS).ceil() as u32;
+            assert!(windup < waited, "the default windup of {windup} updates outlasts the offer clip of {waited}");
+        }
+
+        /// Shop open -> live-root chronology at 800x600 (`root-x87` scan800-01, `shop-root-writer-01` brackets): the
+        /// open frame draws with the open writer's root `-4300.0`; the clip setter changes the root word to
+        /// `0xc5865ffe` inside the first shop call, after that call's balloon vertex stores (`00425b2d`), so the first
+        /// update's balloon still reads `-4300.0` while its draw root is live; every later call reads the live root.
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn shop_overlay_roots_follow_the_first_pass_chronology() {
+            let mut shop = Shop::new(content()).unwrap();
+            let mut items = openosaka_sim::items::from_save(&[]);
+            let mut balance = 7940;
+            shop.open("greenCap", 5600, false, balance);
+            let viewport = (800, 600);
+            let bits = |root: [f32; 2]| root.map(f32::to_bits);
+            let open_words = [(-4300.0f32).to_bits(), 2350.0f32.to_bits()];
+            let live_words = [0xc586_5ffe, 2350.0f32.to_bits()];
+            let roots = ShopRoots::new(viewport);
+            let open_frame = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
+            assert_eq!(open_frame.updates, 0);
+            assert_eq!((bits(open_frame.tv_root), bits(open_frame.balloon_root)), (open_words, open_words));
+            assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+            let first = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
+            assert_eq!(first.updates, 1);
+            assert_eq!((bits(first.tv_root), bits(first.balloon_root)), (live_words, open_words));
+            assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+            let second = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
+            assert_eq!((bits(second.tv_root), bits(second.balloon_root)), (live_words, live_words));
+        }
+
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn ending_offer_variant_reaches_the_shop_overlay() {
+            let mut shop = Shop::new(content()).unwrap();
+            let mut items = openosaka_sim::items::from_save(&[]);
+            let mut balance = 7940;
+            shop.open("ending", 0, true, balance);
+            assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+            let overlay = shop_overlay(shop.view(), &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
+            assert!(overlay.ending_offer);
+            assert_eq!(overlay.updates, 1);
+        }
+    }
+}

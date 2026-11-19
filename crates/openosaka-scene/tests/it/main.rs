@@ -5,11 +5,8 @@
     clippy::panic,
     reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
 )]
-mod autonomous_scene;
-mod camera_manual;
-mod camera_oracle;
-mod common;
-mod content_assets;
+mod content;
+mod fidelity;
 mod item_models;
-mod reference_inputs;
 mod sdk_sincos;
+mod support;

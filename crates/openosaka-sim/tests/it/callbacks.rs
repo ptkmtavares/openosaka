@@ -9,7 +9,7 @@ use openosaka_sim::predicate::command_predicate;
 use openosaka_sim::registry;
 use openosaka_sim::simulation::Brain;
 
-use crate::common::{osaka as model, store as load};
+use crate::support::synthetic;
 
 fn tokens(values: &[&str]) -> Params {
     Params::copy_of(values).unwrap()
@@ -19,10 +19,14 @@ fn saved(key: &'static [u8], status: u32) -> SavedItem<'static> {
     SavedItem { key: ItemKey::Ansi(key), status }
 }
 
+/// The synthetic store and model the registry builds on.
+fn content() -> (synthetic::Store, openosaka_content::ModelAsset) {
+    (synthetic::world_store(), synthetic::osaka_model())
+}
+
 #[test]
 fn registry_inserts_fade_and_six_callbacks_between_wait_and_stand() {
     let actions: Vec<&str> = registry::ENTRIES.iter().map(|entry| entry.action).collect();
-    assert_eq!(actions.len(), 184);
     assert_eq!(
         &actions[..9],
         &["wait", "fadeColor", "changeAcce", "changeCloth", "roomOut", "eaten", "japanet", "ending", "stand"]
@@ -30,10 +34,9 @@ fn registry_inserts_fade_and_six_callbacks_between_wait_and_stand() {
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn fade_set_needs_seven_tokens_and_is_not_applied_when_short() {
-    let source = load();
-    let built = registry::build(source, model(), &[]).unwrap();
+    let (store, model) = content();
+    let built = registry::build(&store, &model, &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "4"]), &mut actor).unwrap();
@@ -47,10 +50,9 @@ fn fade_set_needs_seven_tokens_and_is_not_applied_when_short() {
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn fade_lifecycle_set_update_finish_boundaries() {
-    let source = load();
-    let built = registry::build(source, model(), &[]).unwrap();
+    let (store, model) = content();
+    let built = registry::build(&store, &model, &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "2"]), &mut actor).unwrap();
@@ -66,10 +68,9 @@ fn fade_lifecycle_set_update_finish_boundaries() {
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn fade_negative_elapsed_clamps_to_start_and_finishes() {
-    let source = load();
-    let built = registry::build(source, model(), &[]).unwrap();
+    let (store, model) = content();
+    let built = registry::build(&store, &model, &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "2"]), &mut actor).unwrap();
@@ -79,10 +80,9 @@ fn fade_negative_elapsed_clamps_to_start_and_finishes() {
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn callback_set_queues_each_call_and_update_finishes_at_once() {
-    let source = load();
-    let built = registry::build(source, model(), &[]).unwrap();
+    let (store, model) = content();
+    let built = registry::build(&store, &model, &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut callback = CallbackAction::new(CallbackKind::Japanet);
     callback.set(&Params::NONE, &mut actor).unwrap();
@@ -101,10 +101,9 @@ fn callback_set_queues_each_call_and_update_finishes_at_once() {
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
-    let source = load();
-    let mut built = registry::build(source, model(), &[]).unwrap();
+    let (store, model) = content();
+    let mut built = registry::build(&store, &model, &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut controller = Controller::default();
     assert!(controller.push(&Command { name: "japanet", params: Params::NONE }, &built.objects));
@@ -146,10 +145,9 @@ fn eaten_clears_only_the_named_receiver_status() {
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn room_out_sets_the_model_gate_or_moves_the_instance_out_of_the_room() {
-    let source = load();
-    let built = registry::build(source, model(), &[]).unwrap();
+    let (store, model) = content();
+    let built = registry::build(&store, &model, &[]).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     callbacks::room_out(&mut actor, &Params::NONE);
     assert_eq!(

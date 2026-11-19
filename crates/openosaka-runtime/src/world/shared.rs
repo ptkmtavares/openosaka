@@ -455,9 +455,8 @@ pub fn end_passes<E: From<WorldError>>(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
+    use std::time::Instant;
 
     /// A sleep nothing may end by itself within the test.
     const LONG: Duration = Duration::from_secs(30);
@@ -610,5 +609,87 @@ mod tests {
             || {},
         );
         assert!(waited < LATER, "the wait came back at once: {waited:?}");
+    }
+
+    /// A world over the ending run's profile, the pass thread's pause protocol applied to it.
+    fn with_ending_world<R>(
+        name: &str,
+        run: impl FnOnce(&mut crate::world::Autonomous<'_>) -> Result<R, WorldError>,
+    ) -> R {
+        let scratch = openosaka_testkit::Scratch::new(name);
+        let pointer = crate::world::CameraPointer::default();
+        let spec = crate::world::tests::ending_spec(
+            &pointer,
+            crate::world::tests::seeded(scratch.dir(), &crate::world::tests::ending_image()),
+        );
+        crate::world::with_world::<_, WorldError>(spec, |input| run(&mut input.build()?)).unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn cold_frame_and_acknowledged_pause_do_not_advance_the_world() {
+        use crate::world::diagnostics::state_line;
+        with_ending_world("cold-frame", |world| {
+            let before = state_line(&world.sim);
+            let frame = world.initial_frame()?;
+            assert_eq!(frame.updates, 0);
+            assert!(!frame.scene.draws.is_empty());
+            assert_eq!(state_line(&world.sim), before);
+            let shared = Shared::new(true);
+            let seen = std::sync::Mutex::new(Vec::new());
+            let wake = |event| {
+                if let Wake::PauseApplied { request, paused } = event {
+                    seen.lock().unwrap().push((request, paused));
+                    if paused {
+                        shared.request_pause(false);
+                    }
+                }
+                true
+            };
+            assert_eq!(shared.apply_pause(world, &wake)?, Some(true));
+            assert_eq!(*seen.lock().unwrap(), vec![(0, true), (1, false)]);
+            assert_eq!(state_line(&world.sim), before);
+            assert_eq!(world.pass(1, false)?, 1);
+            shared.request_pause(true);
+            let finish = |event| {
+                if matches!(event, Wake::PauseApplied { paused: true, .. }) {
+                    shared.finish(true);
+                }
+                true
+            };
+            assert_eq!(shared.apply_pause(world, &finish)?, Some(false));
+            assert!(shared.fatal.load(Ordering::Acquire));
+            Ok(())
+        });
+    }
+
+    /// A paused pass thread still applies queued menu commands, answers each with its own result (a headless world has
+    /// no audio engine, so Sound fails visibly), publishes the balance and completion, and advances nothing.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn paused_worker_applies_menu_commands_and_reports_values() {
+        use crate::world::diagnostics::state_line;
+        with_ending_world("paused-worker", |world| {
+            let before = state_line(&world.sim);
+            let shared = Shared::new(true);
+            let camera = shared.send_command(MenuCommand::Camera(false)).unwrap();
+            let sound = shared.send_command(MenuCommand::Sound(true)).unwrap();
+            let seen = std::sync::Mutex::new(Vec::new());
+            let wake = |event| {
+                match event {
+                    Wake::CommandApplied { id, error } => seen.lock().unwrap().push((id, error.is_some())),
+                    Wake::PauseApplied { paused: true, .. } => shared.finish(false),
+                    _ => {}
+                }
+                true
+            };
+            assert_eq!(shared.apply_pause(world, &wake)?, Some(false));
+            assert_eq!(*seen.lock().unwrap(), vec![(camera, false), (sound, true)]);
+            let values = shared.menu_values().expect("values are published at the pause boundary");
+            assert_eq!(values.balance, world.sim.balance());
+            assert!((0.0..=100.0).contains(&values.progress), "{}", values.progress);
+            assert_eq!(state_line(&world.sim), before);
+            Ok(())
+        });
     }
 }

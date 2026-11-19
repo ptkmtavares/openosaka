@@ -5,14 +5,14 @@ use openosaka_sim::{predicate, registry};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::common::{model, osaka, store};
+use crate::support::synthetic;
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn all_seven_commands_return_after_actual_prior_action_completion() {
-    let hgm = osaka();
+    let (store, hgm) = (synthetic::world_store(), synthetic::osaka_model());
+    let hgm = &hgm;
     for case in 0..7 {
-        let mut built = registry::build(store(), hgm, &[]).unwrap();
+        let mut built = registry::build(&store, hgm, &[]).unwrap();
         let mut actor = ActorState::cold_start(ChainPose::rest(hgm).unwrap());
         let mut controller = Controller::default();
         let name = if case == 1 {
@@ -114,10 +114,10 @@ impl Action for ObservedWalk<'_> {
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_root() {
-    let hgm = osaka();
-    let clip = store().load_anim("osakaWalk04").unwrap();
+    let (store, hgm) = (synthetic::world_store(), synthetic::osaka_model());
+    let hgm = &hgm;
+    let clip = store.load_anim("osakaWalk04").unwrap();
     let mut pose = ChainPose::rest(hgm).unwrap();
     let tracks = GroupTracks::new(&clip, &pose).unwrap();
     let stored = pose.construct(&tracks);
@@ -164,16 +164,16 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
 }
 
 #[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn finite_diameter_insertions_keep_requested_destination_through_real_controller() {
-    let mut hgm = model("OSAKA");
+    let store = synthetic::world_store();
+    let mut hgm = synthetic::osaka_model();
     // The same controlled in-memory finite poses as the historical native experiment.
     for transform in &mut hgm.transforms {
         if matches!(transform.name.as_str(), "osakaRoot" | "koshi") {
             transform.scalars[..6].fill(0.0);
         }
     }
-    let clip = store().load_anim("osakaWalk04").unwrap();
+    let clip = store.load_anim("osakaWalk04").unwrap();
     // Registry construction uses this captured source rate; the historical one-update
     // experiment's artificial 0.01 rate is not an autonomous route fixture.
     let rate = f32::from_bits(0x3f6f_b0d5);

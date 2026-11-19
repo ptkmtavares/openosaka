@@ -1,0 +1,10 @@
+//! Tests requiring imported content.
+mod presented_frames;
+mod secondary_physics;
+mod session;
+mod session_debug;
+mod visual_physics;
+mod world_frames;
+mod world_lifecycle;
+mod world_pass_thread;
+mod world_resolution;

@@ -1,28 +1,21 @@
-//! Script expansion of the actor's actions (`openosaka_sim::action`): each action key expands to the commands the original
-//! issues and consumes exactly the draws the original does. The fixtures (the action origins sampled from the imported
-//! content, the command tokens, the draw arithmetic) are here; the tests are by concern in the child modules.
+//! Script expansion of the actor's actions: commands and random draws on synthetic action origins.
 mod draws;
 mod gadgets;
 mod home;
 mod kitchen;
 mod sleep;
 
-use crate::common::{osaka, store};
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ActionOrigin, Actor, Command};
-use openosaka_sim::walk::{chain_matrix, sample_chain};
+use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
 use std::sync::LazyLock;
 
-// The input is each action object's own HGA group sampled at frame zero, then its stored-matrix origin.
+// The script tests need action names and distinct origins, not imported animation data.
 fn source_action_origins() -> &'static [ActionOrigin<'static>] {
     static ORIGINS: LazyLock<Vec<ActionOrigin<'static>>> = LazyLock::new(load_action_origins);
     &ORIGINS
 }
 
 fn load_action_origins() -> Vec<ActionOrigin<'static>> {
-    let rest = |name: &str| osaka().transforms.iter().find(|transform| transform.name == name).unwrap().scalars;
-    let root = rest("osakaRoot");
-    let koshi = rest("koshi");
     [
         ("sleepIn", "OSAKASLEEPIN00", "osakaSleepIn00"),
         ("chairDown00", "OSAKACHAIRDOWN00", "osakaChairDown00"),
@@ -59,11 +52,10 @@ fn load_action_origins() -> Vec<ActionOrigin<'static>> {
         ("segwayOffPP02", "OSAKASEGWAYOFFPP02", "osakaSegwayOffPP02"),
     ]
     .into_iter()
-    .map(|(action_name, _member, group)| {
-        let clip = store().load_anim(group).unwrap();
-        let chain = sample_chain(&clip, root, koshi, 0.0).unwrap();
-        let matrix = chain_matrix(chain.iter());
-        ActionOrigin { action_name, stored_origin: openosaka_core::math::transform_position([0.0; 3], &matrix) }
+    .enumerate()
+    .map(|(index, (action_name, _, _))| ActionOrigin {
+        action_name,
+        stored_origin: [index as f32 * 10.0, 0.0, index as f32 * -5.0],
     })
     .collect()
 }
@@ -125,6 +117,41 @@ fn first_draw_at_or_above(threshold: f32) -> u16 {
 
 fn tokens(commands: &[Command]) -> Vec<(String, Vec<String>)> {
     commands.iter().map(|c| (c.name.to_string(), c.params.iter().map(ToString::to_string).collect())).collect()
+}
+
+type ExpectedCommands = Vec<(String, Vec<String>)>;
+
+struct Case<'a> {
+    key: &'static str,
+    setup: Actor<'a>,
+    seed: u32,
+    expected: ExpectedCommands,
+    expected_rng: u32,
+}
+
+fn check(case: &Case<'_>) {
+    let mut rng = Rng::new(case.seed);
+    let commands = expand_script(case.key, &case.setup, &mut rng)
+        .unwrap_or_else(|error| panic!("{} seed {}: {error}", case.key, case.seed));
+    assert_eq!(tokens(&commands), case.expected, "{} seed {} commands", case.key, case.seed);
+    assert_eq!(rng.state(), case.expected_rng, "{} seed {} RNG", case.key, case.seed);
+}
+
+#[test]
+fn action_expansions_follow_their_cases() {
+    let origins = source_action_origins();
+    for case in [
+        draws::cases(origins),
+        gadgets::cases(origins),
+        home::cases(origins),
+        kitchen::cases(origins),
+        sleep::cases(origins),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        check(&case);
+    }
 }
 
 fn walk_group(x: f32, z: f32, pre: bool, post: bool) -> Vec<(String, Vec<String>)> {

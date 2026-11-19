@@ -1,14 +1,11 @@
 //! The kitchen: the cooking body, the refrigerator (ice cream and milk) and the pan.
 use super::{
-    action_group, actor, append, first_draw_at_or_above, norm, seed_for_first_draw, sleep_out_prefix,
-    source_action_origins, tokens, walk_group,
+    Case, action_group, actor, append, first_draw_at_or_above, norm, seed_for_first_draw, sleep_out_prefix, walk_group,
 };
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ActionOrigin, coordinate_target, expand_script};
+use openosaka_sim::action::{ActionOrigin, coordinate_target};
 
-#[test]
-fn houchou_body_walks_to_two_destinations_between_monkey_sleeps() {
-    let actor = actor(&[]);
+fn houchou<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let seed = 1_791_478_514;
     let mut expected_rng = Rng::new(seed);
     let (x1, z1) = coordinate_target(true, &mut expected_rng);
@@ -26,9 +23,7 @@ fn houchou_body_walks_to_two_destinations_between_monkey_sleeps() {
     expected.extend(walk_group(150.0, -400.0, false, false));
     append(&mut expected, "houchouRelease00", &[]);
     expected.extend(walk_group(150.0, -150.0, false, false));
-    let mut rng = Rng::new(seed);
-    assert_eq!(tokens(&expand_script("houchou", &actor, &mut rng).unwrap()), expected);
-    assert_eq!(rng.state(), expected_rng.state());
+    vec![Case { key: "houchou", setup: actor(origins), seed, expected, expected_rng: expected_rng.state() }]
 }
 
 fn reizouko_expected(origins: &[ActionOrigin<'_>], key: &str, v: f32) -> Vec<(String, Vec<String>)> {
@@ -71,32 +66,27 @@ fn reizouko_expected(origins: &[ActionOrigin<'_>], key: &str, v: f32) -> Vec<(St
     expected
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn ice_cream_and_milk_follow_their_literal_draws() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn ice_cream_and_milk<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     for (key, threshold) in [("iceCream", 0.3f32), ("milk", 0.5f32)] {
         let boundary = first_draw_at_or_above(threshold);
         for draw in [boundary - 1, boundary] {
             let seed = seed_for_first_draw(draw);
             let mut expected_rng = Rng::new(seed);
             expected_rng.next_u15();
-            let mut rng = Rng::new(seed);
-            assert_eq!(
-                tokens(&expand_script(key, &actor, &mut rng).unwrap()),
-                reizouko_expected(origins, key, norm(draw))
-            );
-            assert_eq!(rng.state(), expected_rng.state());
+            cases.push(Case {
+                key,
+                setup: actor(origins),
+                seed,
+                expected: reizouko_expected(origins, key, norm(draw)),
+                expected_rng: expected_rng.state(),
+            });
         }
     }
+    cases
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn otama_three_literal_draws_select_its_variants() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn otama<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let seed = 2_856_187_457;
     let mut expected_rng = Rng::new(seed);
     let draws: [u16; 3] = std::array::from_fn(|_| expected_rng.next_u15());
@@ -126,7 +116,9 @@ fn otama_three_literal_draws_select_its_variants() {
     append(&mut expected, "flypanBRelease00", &[]);
     append(&mut expected, "otamaRelease00", &[]);
     expected.extend(walk_group(150.0, -150.0, false, true));
-    let mut rng = Rng::new(seed);
-    assert_eq!(tokens(&expand_script("otama", &actor, &mut rng).unwrap()), expected);
-    assert_eq!(rng.state(), expected_rng.state());
+    vec![Case { key: "otama", setup: actor(origins), seed, expected, expected_rng: expected_rng.state() }]
+}
+
+pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    [houchou(origins), ice_cream_and_milk(origins), otama(origins)].into_iter().flatten().collect()
 }

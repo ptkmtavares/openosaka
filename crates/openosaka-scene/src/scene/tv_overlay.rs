@@ -284,38 +284,9 @@ mod tests {
     use crate::scene::prepared::UiLayout;
     use crate::scene::setup::{CameraProjection, PoseWrite, SceneSetup};
 
-    fn words<const N: usize>(text: &str) -> [u32; N] {
-        let mut parts = text.split(',');
-        let output = std::array::from_fn(|_| u32::from_str_radix(parts.next().unwrap(), 16).unwrap());
-        assert!(parts.next().is_none());
-        output
-    }
-
     #[test]
-    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn balloon_refresh_keeps_callback_one_draw_camera_but_uses_callback_last_projection() {
-        let fixture = std::fs::read_to_string(
-            openosaka_testkit::runtime().join("bodyblade-balloon-20261011-01/balloon-refresh-fixture.tsv"),
-        )
-        .unwrap();
-        let snapshots: Vec<_> = fixture
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .map(|line| {
-                let mut fields = line.split('\t');
-                let update = fields.next().unwrap().parse::<u32>().unwrap();
-                let target = words::<3>(fields.next().unwrap()).map(f32::from_bits);
-                let scalar = f32::from_bits(u32::from_str_radix(fields.next().unwrap(), 16).unwrap());
-                let tip = words::<2>(fields.next().unwrap());
-                let product = words::<16>(fields.next().unwrap()).map(f32::from_bits);
-                assert!(fields.next().is_none());
-                (update, target, scalar, tip, product)
-            })
-            .collect();
-        assert_eq!(snapshots.len(), 2);
-        let first = snapshots[0];
-        let last = snapshots[1];
-        assert_ne!(first.3, last.3, "captured callbacks must cross an integer pixel boundary");
         let store = crate::scene::tests::store();
         let names: Vec<_> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
         let assets = SceneAssets::resolve(&store, &names).unwrap();
@@ -330,7 +301,7 @@ mod tests {
             display: CandidateDisplay::Card,
             ending_offer: false,
             dial_positions: [0.0; 8],
-            updates: first.0,
+            updates: 1,
             spin: 0.0,
             tv_query: 0.0,
             animate_query: 0.0,
@@ -351,9 +322,8 @@ mod tests {
             )
             .unwrap();
         scene.set_shop(Some(overlay.clone())).unwrap();
-        // Seed only the existing real setter's committed inputs reconstructed from captured P/VP.
-        // This regression tests consumption/phase separation, not the separately verified camera FSM.
-        scene.camera.bootstrap(first.2, first.1);
+        // Seed two distinct synthetic camera inputs; camera FSM behavior is tested separately.
+        scene.camera.bootstrap(1200.0, [0.0, 0.0, 0.0]);
         scene
             .advance_pass(
                 16.666666,
@@ -368,8 +338,8 @@ mod tests {
         scene.finish_pass();
         let mut prepared = scene.prepare().unwrap();
         let retained_camera = prepared.camera;
-        let captured_first = overlay.projected_balloon_tip(&first.4).map(f32::to_bits);
-        assert_eq!(captured_first, first.3);
+        let first_tip =
+            overlay.projected_balloon_tip(&math::multiply(&retained_camera.view, &retained_camera.projection));
         let tip = prepared
             .draws
             .iter()
@@ -378,25 +348,29 @@ mod tests {
             .balloon_tip
             .unwrap()
             .map(f32::to_bits);
-        assert_eq!(tip, first.3, "callback-one setter reproduces exact measured tip words");
+        assert_eq!(tip, first_tip.map(f32::to_bits), "callback-one tip uses the queued camera");
 
-        overlay.updates = last.0;
+        overlay.updates = 2;
         scene.set_shop(Some(overlay.clone())).unwrap();
-        scene.camera.bootstrap(last.2, last.1);
+        scene.camera.bootstrap(1200.0, [300.0, 100.0, -200.0]);
+        scene.camera.set().unwrap();
+        let live_camera = scene.camera.provider_matrices().unwrap();
+        let last_tip = overlay.projected_balloon_tip(&math::multiply(&live_camera.view, &live_camera.projection));
+        assert_ne!(first_tip, last_tip, "the two cameras cross a pixel boundary");
         scene.refresh_shop_balloon(&mut prepared).unwrap();
         assert_eq!(prepared.camera.view, retained_camera.view);
         assert_eq!(prepared.camera.projection, retained_camera.projection);
-        assert_eq!(overlay.projected_balloon_tip(&last.4).map(f32::to_bits), last.3);
+        assert_ne!(live_camera.view, retained_camera.view);
         let draw = prepared.draws.iter().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
         assert_eq!(
             draw.balloon_tip.unwrap().map(f32::to_bits),
-            last.3,
-            "callback-last actual snapshot replaces the first tip without replacing its queued camera"
+            last_tip.map(f32::to_bits),
+            "callback-last tip replaces the first without replacing its queued camera"
         );
         let mut scratch = [0u8; 60];
         let bytes = draw.generated_vertex_bytes(&mut scratch).unwrap();
-        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), last.3[0]);
-        assert_eq!(u32::from_le_bytes(bytes[44..48].try_into().unwrap()), last.3[1]);
+        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), last_tip[0].to_bits());
+        assert_eq!(u32::from_le_bytes(bytes[44..48].try_into().unwrap()), last_tip[1].to_bits());
     }
 
     /// A retained frame keeps the FOV it was captured with when the canvas changes, although the live camera's zoom

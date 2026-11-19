@@ -1,6 +1,6 @@
 //! The draw rules of the script expansion: the weighted scan, the target coordinates, the first fallback after a
 //! natural startup and the keys that expand to nothing.
-use super::{actor, tokens};
+use super::{Case, actor};
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ExpansionError, coordinate_target, expand_script, fallback_script, weighted_index};
 
@@ -18,8 +18,8 @@ fn expected(walk: [&str; 2], teijin: &str) -> Vec<(String, Vec<String>)> {
 }
 
 /// Three natural original startups (controller02/04, dense05): seed -> clothing draw -> fallback -> dance queue.
-#[test]
-fn natural_startup_seeds_regenerate_first_fallback_queue() {
+pub(super) fn cases<'a>(origins: &'a [openosaka_sim::action::ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut cases = Vec::new();
     for (seed, walk, teijin) in [
         (1_791_471_286, ["272.063354", "210.846283"], "0.000000"),
         (1_791_475_011, ["224.637604", "131.170074"], "1.000000"),
@@ -27,12 +27,22 @@ fn natural_startup_seeds_regenerate_first_fallback_queue() {
     ] {
         let mut rng = Rng::new(seed);
         rng.next_u15(); // initial clothing draw, see clothing.rs
-        let actor = actor(&[]);
-        let key = fallback_script(&actor, &mut rng);
-        assert_eq!(key, "dance");
-        let commands = expand_script(key, &actor, &mut rng).unwrap();
-        assert_eq!(tokens(&commands), expected(walk, teijin));
+        let setup = actor(origins);
+        let key = fallback_script(&setup, &mut rng);
+        assert_eq!(key, "dance", "startup seed {seed}");
+        let expansion_seed = rng.state();
+        for _ in 0..4 {
+            rng.next_u15();
+        }
+        cases.push(Case {
+            key,
+            setup,
+            seed: expansion_seed,
+            expected: expected(walk, teijin),
+            expected_rng: rng.state(),
+        });
     }
+    cases
 }
 
 #[test]

@@ -92,3 +92,25 @@ pub fn window_size(window_config: i32) -> Result<(u32, u32), CanvasError> {
         other => Err(CanvasError::UnsupportedConfig(other)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The original passes the canvas width over its height as the aspect (4:3 at `WindowConfig` 0 and 1, 1.25 at 2);
+    /// the vertical field of view is the fixed quantity, whatever the window.
+    #[test]
+    fn projection_aspect_is_the_canvas_ratio_per_window_config() {
+        let wide = projection(window_size(0).unwrap());
+        for config in 0..=2 {
+            let (width, height) = window_size(config).unwrap();
+            let steady = projection((width, height));
+            assert_eq!(steady.aspect, width as f32 / height as f32, "WindowConfig {config}");
+            assert_eq!(
+                (steady.fov_factor, steady.near, steady.far),
+                (wide.fov_factor, wide.near, wide.far),
+                "WindowConfig {config}: the field of view and the clip planes do not depend on the window"
+            );
+        }
+    }
+}

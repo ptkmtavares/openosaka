@@ -22,23 +22,7 @@ const TIER2_SUITES: &[&str] = &["content", "original", "gpu", "fidelity"];
 const FIDELITY_VARIABLES: &[&str] = &["OPENOSAKA_RUNTIME", "OPENOSAKA_REVERSE"];
 
 /// Files whose tests were not yet in one of the two places when the rule was added.
-const TEST_LAYOUT_DEBT: &[&str] = &[
-    "crates/openosaka-runtime/src/world.rs",
-    "crates/openosaka-runtime/src/world/tests.rs",
-    "crates/openosaka-runtime/src/world/tests/audio.rs",
-    "crates/openosaka-runtime/src/world/tests/background.rs",
-    "crates/openosaka-runtime/src/world/tests/cadence.rs",
-    "crates/openosaka-runtime/src/world/tests/carried.rs",
-    "crates/openosaka-runtime/src/world/tests/frames.rs",
-    "crates/openosaka-runtime/src/world/tests/hidden.rs",
-    "crates/openosaka-runtime/src/world/tests/lifecycle.rs",
-    "crates/openosaka-runtime/src/world/tests/relocation.rs",
-    "crates/openosaka-runtime/src/world/tests/resolution.rs",
-    "crates/openosaka-runtime/src/world/tests/secondary.rs",
-    "crates/openosaka-runtime/src/world/tests/shop.rs",
-    "crates/openosaka-runtime/src/world/tests/transitions.rs",
-    "crates/openosaka-scene/src/scene.rs",
-];
+const TEST_LAYOUT_DEBT: &[&str] = &[];
 
 /// Files deeper than [`MAX_DEPTH`] when the rule was added.
 const DEPTH_DEBT: &[&str] = &[
@@ -51,56 +35,7 @@ const DEPTH_DEBT: &[&str] = &[
 const LONE_CHILD_DEBT: &[&str] = &["crates/openosaka-app/src/cli", "crates/openosaka-sim/src/actor"];
 
 /// Files whose `#[ignore]` reasons or suites did not follow the tier-2 rules when the rule was added.
-const IGNORE_DEBT: &[&str] = &[
-    "crates/openosaka-runtime/src/world/profile.rs",
-    "crates/openosaka-runtime/src/world/tests/audio.rs",
-    "crates/openosaka-runtime/src/world/tests/background.rs",
-    "crates/openosaka-runtime/src/world/tests/cadence.rs",
-    "crates/openosaka-runtime/src/world/tests/carried.rs",
-    "crates/openosaka-runtime/src/world/tests/frames.rs",
-    "crates/openosaka-runtime/src/world/tests/hidden.rs",
-    "crates/openosaka-runtime/src/world/tests/lifecycle.rs",
-    "crates/openosaka-runtime/src/world/tests/relocation.rs",
-    "crates/openosaka-runtime/src/world/tests/resolution.rs",
-    "crates/openosaka-runtime/src/world/tests/secondary.rs",
-    "crates/openosaka-runtime/src/world/tests/transitions.rs",
-    "crates/openosaka-runtime/tests/it/content_cutover_parity.rs",
-    "crates/openosaka-runtime/tests/it/presented_frames.rs",
-    "crates/openosaka-runtime/tests/it/secondary_physics/contacts.rs",
-    "crates/openosaka-runtime/tests/it/secondary_physics/contract.rs",
-    "crates/openosaka-runtime/tests/it/secondary_physics/fit.rs",
-    "crates/openosaka-runtime/tests/it/secondary_physics/motion.rs",
-    "crates/openosaka-runtime/tests/it/secondary_physics/skin.rs",
-    "crates/openosaka-runtime/tests/it/session.rs",
-    "crates/openosaka-runtime/tests/it/session_debug.rs",
-    "crates/openosaka-runtime/tests/it/visual_physics.rs",
-    "crates/openosaka-scene/src/scene/setup_derivation.rs",
-    "crates/openosaka-scene/src/scene/tv_overlay.rs",
-    "crates/openosaka-scene/tests/it/autonomous_scene.rs",
-    "crates/openosaka-scene/tests/it/camera_manual.rs",
-    "crates/openosaka-scene/tests/it/camera_oracle.rs",
-    "crates/openosaka-scene/tests/it/content_assets.rs",
-    "crates/openosaka-scene/tests/it/item_models.rs",
-    "crates/openosaka-scene/tests/it/reference_inputs.rs",
-    "crates/openosaka-sim/tests/it/action/gadgets.rs",
-    "crates/openosaka-sim/tests/it/action/home.rs",
-    "crates/openosaka-sim/tests/it/action/kitchen.rs",
-    "crates/openosaka-sim/tests/it/action/sleep.rs",
-    "crates/openosaka-sim/tests/it/blend_pose.rs",
-    "crates/openosaka-sim/tests/it/callbacks.rs",
-    "crates/openosaka-sim/tests/it/continuation.rs",
-    "crates/openosaka-sim/tests/it/controller_idle.rs",
-    "crates/openosaka-sim/tests/it/ending_draws.rs",
-    "crates/openosaka-sim/tests/it/root.rs",
-    "crates/openosaka-sim/tests/it/setter.rs",
-    "crates/openosaka-sim/tests/it/setup_environment.rs",
-    "crates/openosaka-sim/tests/it/setup_lighting.rs",
-    "crates/openosaka-sim/tests/it/shopping.rs",
-    "crates/openosaka-sim/tests/it/simulation.rs",
-    "crates/openosaka-sim/tests/it/tv_overlay.rs",
-    "crates/openosaka-sim/tests/it/walk_chain.rs",
-    "crates/openosaka-sim/tests/it/walk_loop.rs",
-];
+const IGNORE_DEBT: &[&str] = &[];
 
 /// The parts of a source path: the crate directory, the target kind (`src`, `tests`) and the path below it.
 fn parts(path: &str) -> (&str, Vec<&str>) {

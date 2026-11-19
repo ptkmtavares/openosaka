@@ -1,53 +1,38 @@
 //! Sleeping: lying down, waking up, sleeping in place, the sleeping moves and the half-asleep walk.
 use super::{
-    action_group, actor, append, first_draw_at_or_above, float_token, numeric_pair, seed_for_first_draw,
-    sleep_out_prefix, source_action_origins, target_walk_prefix, tokens, walk_group,
+    Case, action_group, actor, append, first_draw_at_or_above, float_token, numeric_pair, seed_for_first_draw,
+    sleep_out_prefix, target_walk_prefix, walk_group,
 };
 use openosaka_sim::Rng;
-use openosaka_sim::action::{Actor, coordinate_target, expand_script, fallback_script};
+use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target, fallback_script};
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn sleep_walks_to_sleep_in_then_blends_into_it() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let mut expected = target_walk_prefix("sleepIn", origins);
     append(&mut expected, "blend", &["0.000000", "40.000000"]);
     append(&mut expected, "sleepIn", &[]);
 
-    let mut rng = Rng::new(42);
-    assert_eq!(tokens(&expand_script("sleep", &actor, &mut rng).unwrap()), expected);
-    assert_eq!(rng.state(), 42);
-}
-
-#[test]
-fn resleep_expands_the_source_sleep_out_sequence_without_rng() {
-    let actor = actor(&[]);
-    let mut rng = Rng::new(42);
-    assert_eq!(
-        tokens(&expand_script("resleep", &actor, &mut rng).unwrap()),
-        [
+    let mut cases = vec![Case { key: "sleep", setup: actor(origins), seed: 42, expected, expected_rng: 42 }];
+    cases.push(Case {
+        key: "resleep",
+        setup: actor(origins),
+        seed: 42,
+        expected: vec![
             ("sleepOut01".to_string(), vec![]),
             ("wait".to_string(), vec!["10000t".to_string()]),
             ("sleepOut02".to_string(), vec![]),
             ("sleep".to_string(), vec!["10000t".to_string()]),
-        ]
-    );
-    assert_eq!(rng.state(), 42);
-}
-
-#[test]
-fn wakeup_uses_two_sleep_out_variant_draws() {
-    let actor = actor(&[]);
+        ],
+        expected_rng: 42,
+    });
     let seed = 2_028_533_313;
     let mut expected_rng = Rng::new(seed);
     let first = expected_rng.next_u15() % 5;
     let second = expected_rng.next_u15() % 5;
-
-    let mut rng = Rng::new(seed);
-    assert_eq!(
-        tokens(&expand_script("wakeup", &actor, &mut rng).unwrap()),
-        [
+    cases.push(Case {
+        key: "wakeup",
+        setup: actor(origins),
+        seed,
+        expected: vec![
             ("sleepOut01".to_string(), vec![]),
             ("sleepOut03".to_string(), vec![float_token(f32::from(first))]),
             ("sleepOut05".to_string(), vec![]),
@@ -56,9 +41,17 @@ fn wakeup_uses_two_sleep_out_variant_draws() {
             ("sleepOut08".to_string(), vec![float_token(f32::from(second))]),
             ("sleepOut09".to_string(), vec![]),
             ("sleepOutL09".to_string(), vec![]),
-        ]
-    );
-    assert_eq!(rng.state(), expected_rng.state());
+        ],
+        expected_rng: expected_rng.state(),
+    });
+    cases.push(Case {
+        key: "sleeping",
+        setup: actor(origins),
+        seed: 42,
+        expected: vec![("sleep".to_string(), vec!["20000t".to_string()])],
+        expected_rng: 42,
+    });
+    cases
 }
 
 #[test]
@@ -76,23 +69,9 @@ fn sleeping_fallback_consumes_no_rng() {
     assert_eq!(rng.state(), 42);
 }
 
-#[test]
-fn sleeping_key_is_a_single_sleep_command_without_rng() {
-    let actor = actor(&[]);
-    let mut rng = Rng::new(42);
-    assert_eq!(
-        tokens(&expand_script("sleeping", &actor, &mut rng).unwrap()),
-        [("sleep".to_string(), vec!["20000t".to_string()])]
-    );
-    assert_eq!(rng.state(), 42);
-}
-
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
-fn sleeping_move_variant_order_and_sleep_up_only_below_0_2() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn sleeping_move<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut result = Vec::new();
     let below_0_2 = first_draw_at_or_above(f32::from_bits(0x3e4c_cccd)) - 1;
     let at_0_2 = first_draw_at_or_above(f32::from_bits(0x3e4c_cccd));
     let at_0_6 = first_draw_at_or_above(f32::from_bits(0x3f19_999a));
@@ -138,17 +117,18 @@ fn sleeping_move_variant_order_and_sleep_up_only_below_0_2() {
             .into_iter()
             .map(|(name, params)| (name.to_string(), params.into_iter().map(String::from).collect()))
             .collect();
-        let mut rng = Rng::new(seed);
-        assert_eq!(tokens(&expand_script("sleepingmove", &actor, &mut rng).unwrap()), expected);
-        assert_eq!(rng.state(), expected_rng.state());
+        result.push(Case {
+            key: "sleepingmove",
+            setup: actor(origins),
+            seed,
+            expected,
+            expected_rng: expected_rng.state(),
+        });
     }
+    result
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn osage_chiyo_always_takes_the_on_branch_and_returns_to_origin() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn osage_chiyo<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let origin = origins.iter().find(|entry| entry.action_name == "osageChiyoOff00").unwrap().stored_origin;
     let seed = 1_791_478_514;
     let mut expected_rng = Rng::new(seed);
@@ -166,16 +146,10 @@ fn osage_chiyo_always_takes_the_on_branch_and_returns_to_origin() {
     append(&mut expected, "sleepUp01", &[]);
     append(&mut expected, "sleep02", &[]);
     append(&mut expected, "sleep", &["10000t"]);
-    let mut rng = Rng::new(seed);
-    assert_eq!(tokens(&expand_script("osageChiyo", &actor, &mut rng).unwrap()), expected);
-    assert_eq!(rng.state(), expected_rng.state());
+    vec![Case { key: "osageChiyo", setup: actor(origins), seed, expected, expected_rng: expected_rng.state() }]
 }
 
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn halfsleeping_tail_draws_two_destinations_and_sleeps_in() {
-    let origins = source_action_origins();
-    let actor = actor(origins);
+fn halfsleeping<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let seed = 2_028_533_313;
     let mut expected_rng = Rng::new(seed);
     let (x1, z1) = coordinate_target(true, &mut expected_rng);
@@ -188,7 +162,12 @@ fn halfsleeping_tail_draws_two_destinations_and_sleeps_in() {
     expected.extend(action_group(origins, "sleepInSleep00", false, true));
     append(&mut expected, "sleepInSleep00", &[]);
     append(&mut expected, "sleep", &["10000t"]);
-    let mut rng = Rng::new(seed);
-    assert_eq!(tokens(&expand_script("halfsleeping", &actor, &mut rng).unwrap()), expected);
-    assert_eq!(rng.state(), expected_rng.state());
+    vec![Case { key: "halfsleeping", setup: actor(origins), seed, expected, expected_rng: expected_rng.state() }]
+}
+
+pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    [basic_sleep(origins), sleeping_move(origins), osage_chiyo(origins), halfsleeping(origins)]
+        .into_iter()
+        .flatten()
+        .collect()
 }
