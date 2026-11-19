@@ -515,8 +515,8 @@ mod tests {
     use super::super::tests::update_without_contacts;
     use super::*;
     use crate::scene::colliders::{ColliderWorld, GarmentCost};
-    use crate::secondary::fixtures::{cloth_fixture, far_parents, identity_with_x, vertex, vertex_bytes, words};
     use crate::secondary::helpers::source_colliders;
+    use crate::secondary::tests::{cloth_fixture, far_parents, identity_with_x, vertex, vertex_bytes, words};
 
     /// The skirt of the modern dress is driven by the pinned points' motion; a glide of the presented body (20 units in
     /// one update, of which the loose points are carried along with all but what the cloth follows itself) must not kick

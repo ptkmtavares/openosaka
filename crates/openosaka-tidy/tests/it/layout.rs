@@ -24,7 +24,6 @@ const FIDELITY_VARIABLES: &[&str] = &["OPENOSAKA_RUNTIME", "OPENOSAKA_REVERSE"];
 /// Files whose tests were not yet in one of the two places when the rule was added.
 const TEST_LAYOUT_DEBT: &[&str] = &[
     "crates/openosaka-runtime/src/world.rs",
-    "crates/openosaka-runtime/src/world/build.rs",
     "crates/openosaka-runtime/src/world/tests.rs",
     "crates/openosaka-runtime/src/world/tests/audio.rs",
     "crates/openosaka-runtime/src/world/tests/background.rs",
@@ -38,11 +37,7 @@ const TEST_LAYOUT_DEBT: &[&str] = &[
     "crates/openosaka-runtime/src/world/tests/secondary.rs",
     "crates/openosaka-runtime/src/world/tests/shop.rs",
     "crates/openosaka-runtime/src/world/tests/transitions.rs",
-    "crates/openosaka-scene/src/lib.rs",
     "crates/openosaka-scene/src/scene.rs",
-    "crates/openosaka-scene/src/scene/tests.rs",
-    "crates/openosaka-scene/src/secondary.rs",
-    "crates/openosaka-sim/src/shop.rs",
 ];
 
 /// Files deeper than [`MAX_DEPTH`] when the rule was added.

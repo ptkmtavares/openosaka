@@ -167,7 +167,7 @@ pub(super) fn helper_local(index: usize) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secondary::fixtures::{far_parents, helper_parent};
+    use crate::secondary::tests::{far_parents, helper_parent};
 
     #[test]
     fn leg_force_is_positive_only_full_xyz_and_last_flagged_helper_wins() {

@@ -100,7 +100,7 @@ fn fixture_material_extra_has_unit_w() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn hgm_material_owner_reproduces_the_fixture_snapshots() {
-    let assets = SceneAssets::resolve(&crate::test_content::store(), SELECTED_MODELS).unwrap();
+    let assets = SceneAssets::resolve(&crate::scene::tests::store(), SELECTED_MODELS).unwrap();
     for profile in PROFILES {
         let inputs = fixture(profile);
         let mut compared = 0;

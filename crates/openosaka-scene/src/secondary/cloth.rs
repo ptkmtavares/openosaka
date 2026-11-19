@@ -603,11 +603,11 @@ fn write_vertex_vector(output: &mut [u8], offset: usize, value: Vec3) {
 mod tests {
     use super::*;
     use crate::secondary::DEFAULT_FORCE;
-    use crate::secondary::fixtures::{
+    use crate::secondary::hair::{HAIR_ANCHORS, HAIR_DAMPING};
+    use crate::secondary::tests::{
         cloth_fixture, far_parents, geometry, hair_fixture, helper_parent, identity_with_x, material, vertex,
         vertex_bytes, words,
     };
-    use crate::secondary::hair::{HAIR_ANCHORS, HAIR_DAMPING};
 
     #[test]
     fn cold_cloth_initialization_generates_output_without_advancing_history() {

@@ -527,8 +527,8 @@ fn audio_unavailable(requested: Option<bool>) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod skipped_tests {
-    use super::report_skipped;
+mod tests {
+    use super::*;
 
     #[test]
     fn a_trial_world_reports_nothing_and_the_world_that_runs_reports_once() {
@@ -540,13 +540,8 @@ mod skipped_tests {
         report_skipped(&lines, true, &mut out);
         assert_eq!(String::from_utf8(out).expect("text"), format!("{}\n", lines[0]));
     }
-}
 
-#[cfg(test)]
-#[cfg(not(feature = "audio"))]
-mod tests {
-    use super::audio_unavailable;
-
+    #[cfg(not(feature = "audio"))]
     #[test]
     fn only_an_explicit_audio_on_is_reported_without_the_audio_feature() {
         assert!(audio_unavailable(Some(true)).is_some_and(|line| line.contains("no `audio` feature")));

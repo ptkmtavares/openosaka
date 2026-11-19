@@ -316,7 +316,7 @@ mod tests {
         let first = snapshots[0];
         let last = snapshots[1];
         assert_ne!(first.3, last.3, "captured callbacks must cross an integer pixel boundary");
-        let store = crate::test_content::store();
+        let store = crate::scene::tests::store();
         let names: Vec<_> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
         let assets = SceneAssets::resolve(&store, &names).unwrap();
         let clips = ShopClips::load(&store).unwrap();
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn reprojection_keeps_the_captured_fov_while_the_live_zoom_moves() {
-        let store = crate::test_content::store();
+        let store = crate::scene::tests::store();
         let names: Vec<_> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
         let assets = SceneAssets::resolve(&store, &names).unwrap();
         let clips = ShopClips::load(&store).unwrap();

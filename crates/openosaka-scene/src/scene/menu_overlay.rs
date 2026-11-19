@@ -684,7 +684,7 @@ mod tests {
     use super::*;
 
     fn assets() -> SceneAssets {
-        SceneAssets::resolve(&crate::test_content::store(), MENU_MODELS).unwrap()
+        SceneAssets::resolve(&crate::scene::tests::store(), MENU_MODELS).unwrap()
     }
 
     fn view() -> MenuView {

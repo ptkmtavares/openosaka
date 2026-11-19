@@ -19,13 +19,3 @@ pub use error::SceneError;
 /// Hair and cloth secondary motion.
 pub mod secondary;
 mod secondary_solver;
-
-/// Unit-test fixtures (tier 2): the imported content named by `OPENOSAKA_CONTENT`, read through `openosaka-testkit`.
-#[cfg(test)]
-pub(crate) mod test_content {
-    pub(crate) fn store() -> openosaka_content::ContentStore {
-        let dir = openosaka_testkit::content();
-        openosaka_content::ContentStore::open(&dir)
-            .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
-    }
-}

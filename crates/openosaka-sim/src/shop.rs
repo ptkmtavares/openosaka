@@ -395,8 +395,8 @@ fn dial_values(money: f32) -> [f32; 8] {
 }
 
 #[cfg(test)]
-mod autobuy_tests {
-    use super::Shop;
+mod tests {
+    use super::*;
 
     #[test]
     fn centre_click_hits_for_every_canvas() {

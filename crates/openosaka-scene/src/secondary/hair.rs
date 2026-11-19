@@ -127,7 +127,7 @@ impl Hair {
 mod tests {
     use super::*;
     use crate::secondary::DEFAULT_FORCE;
-    use crate::secondary::fixtures::hair_fixture;
+    use crate::secondary::tests::hair_fixture;
 
     #[test]
     fn hair_constructor_rejects_non_finite_fk_or_hgm_inputs() {

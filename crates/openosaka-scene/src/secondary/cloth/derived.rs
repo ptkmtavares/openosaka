@@ -81,7 +81,7 @@ mod tests {
 
     use super::super::{ClothFrame, DynamicCloth};
     use crate::secondary::DEFAULT_FORCE;
-    use crate::secondary::fixtures::{cloth_fixture, far_parents, identity_with_x, vertex, vertex_bytes};
+    use crate::secondary::tests::{cloth_fixture, far_parents, identity_with_x, vertex, vertex_bytes};
 
     /// A type 7 cloth with no `groups`, drawn as `mode` over `indices`.
     fn derived_fixture(rows: &[[f32; 15]], mode: PrimitiveMode, indices: &[u16]) -> (GeometryDef, MaterialDef) {
