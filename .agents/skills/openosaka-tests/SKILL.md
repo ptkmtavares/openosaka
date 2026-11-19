@@ -6,7 +6,7 @@ description: Use when adding, rewriting or deleting tests.
 # Tests in OpenOsaka
 
 A test earns its place by catching a bug a player, a modder or a save file would notice. Everything else is a pin that
-breaks on harmless refactors and teaches agents to re-pin instead of think.
+breaks on harmless refactors and teaches agents to re-pin instead of think. Code style: `skill://openosaka-code`.
 
 ## Keep
 
@@ -20,30 +20,76 @@ breaks on harmless refactors and teaches agents to re-pin instead of think.
 ## Delete
 
 - Digests, golden frames and frozen outputs of whole subsystems: they fail on every intended change and explain nothing.
+- Frozen floats and counts that restate an implementation detail of this code.
 - Wording of messages beyond the stable prefix a user or script relies on.
 - Wiring (that A calls B), tautologies, tests that restate a constant.
-- Tests of private helpers: test the behavior the helper serves through the public interface.
 - Timing and allocation budgets: they belong to `openosaka debug bench`, not to the suite.
 
 An old test is deleted only after an equivalent behavior test exists. When a refactor breaks a contract test, fix the
 code or update the contract deliberately; when it breaks a pin, delete the pin.
 
-## Tiers
+## Where a test lives
 
-- **Tier 1** runs everywhere, CI included: synthetic fixtures only, no imported content, no original game.
-- **Tier 2** reads an outside directory from an environment variable and carries one
-  `#[ignore = "needs ..."]` naming every variable it reads, e.g.
-  `#[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]`.
-  A missing variable or path fails with a message naming it. Never skip silently, never fall back to a repository
-  path, never hardcode `original/`, `reverse/` or another local-only tree. Only the importer's tests import content.
-- Scratch directories live under the system temp directory. Make them, and read the four tier-2 variables, only through
-  `openosaka-testkit` (`Scratch::new(name)`, `content()`, `original()`, `runtime()`, `reverse()`), a dev-dependency of
-  the crate; a test that spawns a child of its own binary takes `Scratch::exclusive`. Never copy these helpers.
+Exactly one of two places (`tests_live_in_two_places` in tidy):
 
-## Fixtures
+1. **The trailing `mod tests` of the file that defines the private item the test needs.** One per file, last in the
+   file, first line `use super::*;`. Helpers used only by these tests live inside it.
+2. **The crate's `tests/it/` binary** when the `pub` API suffices. `tests/it/main.rs` declares the modules,
+   `tests/it/support.rs` holds what several modules share (add `support/` children past 1000 lines). A new file in
+   `tests/` is a new binary and a new link step: add a module instead. The crate carries one crate-level
+   `#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "...")]` and a `//!` line.
 
-Build the smallest synthetic world that shows the behavior. `crates/openosaka-sim/tests/it/synthetic_world.rs` is the
-model: content assembled in code, no files. Never derive an expectation from a captured future state of the same code.
+Never: `src/**/tests.rs`, a `tests/` directory under `src/`, `#[cfg(test)] mod x;` pointing at a file, a second test
+module in a file, a loose `tests/foo.rs`. If a test can only be written by making a private item `pub`, keep it in
+place 1.
+
+## Tiers and suites
+
+- **Tier 1** runs everywhere, CI included: no `#[ignore]`, data built in code (synthetic stores, synthetic native saves
+  through `openosaka_content::native_save::encode_native_save`), no imported content, no original game.
+- **Tier 2** reads an outside directory from an environment variable and carries one `#[ignore = "needs ..."]` naming
+  every variable it reads, e.g. `#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]`. In `tests/it/` it lives in:
+  - `content/`: imported content (`OPENOSAKA_CONTENT`), optionally a GPU adapter;
+  - `original/`: the original game (`OPENOSAKA_ORIGINAL`), the importer and the app's import tests only;
+  - `gpu/`: a GPU adapter without content;
+  - `fidelity/`: any comparison with the original's captured behavior; the only place that reads `OPENOSAKA_RUNTIME` or
+    `OPENOSAKA_REVERSE`. An inline `mod tests` never reads them.
+- A missing variable or path fails with a message naming it. Never skip silently, never fall back to a repository path,
+  never hardcode `original/`, `reverse/` or another local-only tree.
+- Scratch directories live under the system temp directory. Make them, and read the four variables, only through
+  `openosaka-testkit` (`Scratch::new(name)`, `content()`, `original()`, `runtime()`, `reverse()`); a test that spawns a
+  child of its own binary takes `Scratch::exclusive`. Never copy these helpers.
+
+## Style
+
+One `check` function per behavior, one row per case. Near-duplicate tests (same body, different literal) are one table:
+
+```rust
+fn check(key: &str, setup: Setup, expected: Effect) {
+    let mut world = synthetic::world(setup);
+    world.run_action(key);
+    assert_eq!(world.effect(), expected, "action {key}");
+}
+
+#[test]
+fn actions_change_what_the_player_sees() {
+    const CASES: &[(&str, Setup, Effect)] = &[
+        ("eat", Setup::Hungry, Effect::Fed),
+        ("sleep", Setup::Tired, Effect::Asleep),
+    ];
+    for (key, setup, expected) in CASES {
+        check(key, *setup, *expected);
+    }
+}
+```
+
+- The assertion message names the case, so one failing row says which.
+- Assert what a player, modder or save would notice, not the bits of an intermediate value.
+- No fixed `std::thread::sleep` in tier 1: drive time through the API, or poll the observed condition every 10 ms with a
+  10 s deadline. A tier-1 test that takes over two seconds is shrunk to the smallest input that reaches the asserted state
+  (tick counts, loop bounds, image sizes).
+- Build the smallest synthetic world that shows the behavior; `crates/openosaka-sim/tests/it/synthetic_world.rs` is the
+  model (content assembled in code, no files). Never derive an expectation from a captured future state of the same code.
 
 ## Driving the game
 
@@ -59,28 +105,26 @@ Session::with(&content, &config, |session| {
 })
 ```
 
-Player commands are tested in `crates/openosaka-runtime/tests/it/session.rs`, debug commands in `session_debug.rs`. A
-missing capability is a new `Command` variant, not a test-only back door. Capture, replay, compare and bench go through
-`openosaka debug`, never an ad-hoc script.
+A missing capability is a new `Command` variant, not a test-only back door. Capture, replay, compare and bench go
+through `openosaka debug`, never an ad-hoc script.
 
-## Layout and running
+## Running
 
-- One integration-test binary per crate: `tests/it/main.rs` declares the modules (`mod session;`). A new file in
-  `tests/` is a new binary and a new link step; add a module instead.
-- Integration test crates carry one crate-level `#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic,
-  reason = "...")]` and a `//!` line.
-- Run with nextest; its profiles are in `.config/nextest.toml`: `cargo nextest run -p <crate>` is tier 1 (`default`, also
-  the Windows job's);
-  tier 2 is `--profile tier2 --run-ignored all` with the variables set (the flag has no config key).
-- Tests build with the optimised `test` profile of `Cargo.toml`; never pass `--release` (it would link every test
-  binary with fat LTO).
+Tests build with the optimised `test` profile of `Cargo.toml`; never pass `--release` (it would link every test binary
+with fat LTO). Profiles are in `.config/nextest.toml`:
+
+```sh
+cargo nextest run --workspace --offline                                      # tier 1
+cargo nextest run -p <crate> --offline [<filter>]
+cargo nextest run --workspace --offline --profile tier2 --run-ignored all    # tier 2 (variables set), without fidelity
+cargo nextest run --workspace --offline --profile fidelity --run-ignored all # comparisons with the original
+```
 
 ## Tools
 
 - proptest (an `openosaka-import` dev-dependency, approved for that crate only) generates hostile inputs for the mod
-  format readers: `crates/openosaka-import/tests/it/hostile.rs` holds the generators (a cut, a flipped bit, a length
-  that lies, an edited glTF value), the fixed-seed runner `check` and the allocation ceiling; each reader's test builds a
-  valid file, damages it and asserts "refused or valid, never a panic, never past the ceiling". A failure prints the
-  shrunk damage: turn it into a hand-written regression case. `PROPTEST_CASES=100000` runs a longer local soak. Do not
-  use it elsewhere without maintainer approval.
+  format readers: `crates/openosaka-import/tests/it/hostile.rs` holds the generators and the fixed-seed runner `check`;
+  each reader's test builds a valid file, damages it and asserts "refused or valid, never a panic, never past the
+  ceiling". A failure prints the shrunk damage: turn it into a hand-written regression case. `PROPTEST_CASES=100000`
+  runs a longer local soak. Do not use it elsewhere without maintainer approval.
 - cargo-mutants runs locally on `openosaka-sim` to find untested behavior; it is not a CI gate.
