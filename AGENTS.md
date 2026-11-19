@@ -38,13 +38,18 @@ Hard rules; the bracket names the check that enforces each.
 - Libraries never print to stdout; binaries own stdout, diagnostics go to stderr [clippy `print_stdout`].
 - A module with children is `foo.rs` plus `foo/`, never `mod.rs` [clippy `mod_module_files`].
 - Private by default; `pub` only for the crate's interface [rustc `unreachable_pub`].
-- Files stay at or under 1000 lines [tidy `source_files_stay_small`].
+- Files stay at or under 1000 lines, counted before the trailing test module; the test module has its own 1000 [tidy `source_files_stay_small`]. Modules are at most three deep under `src/` [tidy `modules_are_at_most_three_deep`]. A directory holding one file that fits in its parent file is merged into it [tidy `no_lone_child_directories`]. Split by concept: a module name says what it owns, never `helpers`, `misc` or `part2`.
+- No glob imports except `use super::*;` in `mod tests` [clippy `wildcard_imports`].
 - No platform, GPU or windowing types in `openosaka-core`, `-content`, `-sim`, `-scene` [tidy `INTERNAL` graph]. `wgpu` is the shared renderer: Vulkan first, GL/GLES fallback, WGSL shaders, backend-specific logic at the backend boundary.
 - Deep modules with small interfaces; a seam (trait, generic) only where behavior varies today. Borrow before cloning.
 - A nontrivial domain constant is a named `const` whose `///` says why it exists and cites its evidence; `0`, `1`, `2`, identities, data tables and test literals are exempt.
 - Library errors are typed enums with hand-written `Display` and `Error`; no `String` errors, no new error crates (`openosaka-tidy` checks the `pub` signatures).
 - Write `#[cfg(test)]` and `#[cfg(feature = "...")]` as two attributes; Clippy's test exemptions (`clippy.toml`) do not see `cfg(all(test, ...))`. Integration test crates carry one crate-level `#![expect(..., reason = "...")]` for their helpers and a `//!` line. Clippy pedantic stays off.
 - Window and wallpaper reuse the same simulation and renderer. The wallpaper's update cadence is independent of presentation: it sleeps instead of polling, presents only when useful, throttles when hidden or idle, and reuses GPU resources.
+- A crate's developer tooling (audits, reference replay) lives in its `src/debug.rs` and `src/debug/`, not spread over the modules it reads.
+- Game logic transcribed from the original reads like the game. A state with named values is an `enum`, never an integer with sentinels, and "none" is `Option`. A field is named by the role our code demonstrates, and its `///` ends with `Source: <where in the original>`; with no demonstrated role it keeps the source name and says `Role unknown. Source: ...`. Dispatch on string keys known at build time is an enum resolved once. `skill://openosaka-game-logic`.
+- `f32` constants are decimal literals (the shortest that round-trips), not `f32::from_bits(0x...)`; a value used by several modules is defined once (`openosaka_sim::original` for the original's arithmetic). Evidence is one trailing `Source:` sentence in the item's `///`; history ("used to", "no longer", measurements of past runs) is deleted.
+- `openosaka-core::math` is portable scalar Rust with the bits of the SSE code it replaced; only `rcp_ss` and `rsqrt_ss` keep the instruction on `x86_64`, because their result feeds item origins.
 
 Patterns and modern idioms: `skill://openosaka-code`.
 
@@ -57,11 +62,13 @@ How to evaluate, add or upgrade one: `skill://openosaka-deps`.
 
 ## Tests
 
-- Test behavior through public interfaces with deterministic, self-contained synthetic fixtures; never derive an expectation from a captured future state. **Tier 1** uses synthetic fixtures only and always runs, CI included.
-- **Tier 2** reads an outside directory from an environment variable and carries one `#[ignore = "needs ..."]` naming every variable it reads: `imported content (OPENOSAKA_CONTENT)`, `the original game (OPENOSAKA_ORIGINAL)` (importer tests only), `local fixtures (OPENOSAKA_RUNTIME)`, `local fixtures (OPENOSAKA_REVERSE)`; several combine in one text. A missing variable or path fails naming it: never skip silently, never fall back to a repository path, never hardcode local-only trees. Only the importer's tests import content. Read those variables and make scratch directories (under the system temp directory) only through `openosaka-testkit` (`content()`, `original()`, `runtime()`, `reverse()`, `Scratch`); never write a local copy.
+- Test behavior through public interfaces with deterministic, self-contained synthetic fixtures; never derive an expectation from a captured future state. **Tier 1** has no `#[ignore]`, builds its data in code, and always runs, CI included.
+- A test lives in exactly one of two places [tidy `tests_live_in_two_places`]: the single trailing `#[cfg(test)] mod tests { use super::*; .. }` of the file that defines the private item it needs, or the crate's `tests/it/` binary (`main.rs` declares the modules, `support.rs` holds the shared helpers) when the `pub` API suffices. Never `src/**/tests.rs`, a `tests/` directory under `src/`, an out-of-line test module, or a loose `tests/*.rs`.
+- **Tier 2** reads an outside directory from an environment variable and carries one `#[ignore = "needs ..."]` naming every variable it reads: `imported content (OPENOSAKA_CONTENT)`, `the original game (OPENOSAKA_ORIGINAL)` (importer tests only), `local fixtures (OPENOSAKA_RUNTIME)`, `local fixtures (OPENOSAKA_REVERSE)`; several combine in one text. In `tests/it/` a tier-2 test lives in `content/` (imported content, optionally a GPU), `original/` (the original game), `gpu/` (a GPU only) or `fidelity/` (a comparison with the original's captured behavior: the only place that reads `OPENOSAKA_RUNTIME` or `OPENOSAKA_REVERSE`) [tidy `ignore_reasons_name_their_needs`]. A missing variable or path fails naming it: never skip silently, never fall back to a repository path, never hardcode local-only trees. Only the importer's tests import content. Read those variables and make scratch directories (under the system temp directory) only through `openosaka-testkit` (`content()`, `original()`, `runtime()`, `reverse()`, `Scratch`); never write a local copy.
 - Integration tests drive the game through the `openosaka-runtime` `Session` (`Session::with(&content, &config, |session| ..)`, `step`, `state`, `command`, `drain_events`). Nothing reachable from a `Session` or `debug mcp` prints to stdout; the tier-1 MCP test fails on any non-JSON-RPC stdout line.
 - Drive, capture, compare, benchmark and audit the game with `openosaka debug` (bare `openosaka debug` prints the recipes), never an ad-hoc script; a missing capability is a new `Session` command, MCP tool or `debug` subcommand.
 - Replace frame/save/wait-based tests with behavior tests through the driver; delete an old test only after its equivalent exists, and never re-pin incidental outputs.
+- One `check(..)` helper per behavior and one table row per case; near-duplicate tests become a table. No fixed `thread::sleep` in tier 1 (drive time through the API, or poll with a deadline); a tier-1 test over two seconds is shrunk.
 
 What is worth testing, and what to delete: `skill://openosaka-tests`.
 
@@ -73,8 +80,9 @@ cargo build --workspace --offline                                   # or -p <cra
 cargo clippy --workspace --all-targets --offline -- -D warnings      # or -p <crate> --all-targets
 cargo nextest run --workspace --offline                             # tier 1 (profile `default` of .config/nextest.toml)
 cargo nextest run -p <crate> --offline [<test-name-filter>]
-OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RUNTIME=/path/to/runtime-fixtures OPENOSAKA_REVERSE=/path/to/reverse-evidence \
-  cargo nextest run --workspace --offline --profile tier2 --run-ignored all   # tier 2; one crate: -p <crate> [<filter>]
+export OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RUNTIME=/path/to/runtime-fixtures OPENOSAKA_REVERSE=/path/to/reverse-evidence
+cargo nextest run --workspace --offline --profile tier2 --run-ignored all       # tier 2 without fidelity; one crate: -p <crate> [<filter>]
+cargo nextest run --workspace --offline --profile fidelity --run-ignored all    # comparisons with the original's captured behavior
 ```
 
 Tests build with the `test` profile of `Cargo.toml` (optimised, no LTO), never `--release`: the same command locally and in CI. CI runs tier 1 with `CARGO_BUILD_WARNINGS=deny`, on Linux and on Windows; the hosted runners have no GPU, so the one GPU tier-1 test runs on lavapipe (Vulkan) and on WARP (Direct3D 12). `bash .github/scripts/features.sh` runs the feature-off checks locally.
