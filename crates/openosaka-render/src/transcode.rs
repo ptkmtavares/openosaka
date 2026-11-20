@@ -4,6 +4,11 @@
 //! small pool of scoped threads. The GPU upload stays on the calling thread, in the order of the catalogue, so the
 //! result is the one a sequential load gives: the same textures at the same indices, and the first failure in
 //! catalogue order is the one reported.
+//!
+//! Rendering owns pixel decode: scene assets can keep only a checked file reference, and headless simulation
+//! needs no decoded pixels. GPU rebuilds decode again. With `display.texture_compression = "auto"` a hardware
+//! adapter with BC support can transcode block-aligned UASTC to BC7 without expanding to RGBA. Software adapters,
+//! lossless textures, images with partial base blocks, the menu overlay and the splash use RGBA8.
 
 use std::{
     sync::{

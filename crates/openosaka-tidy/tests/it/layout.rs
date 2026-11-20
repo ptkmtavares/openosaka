@@ -1,12 +1,9 @@
-//! The source layout (file size, module depth, lone-child directories) and the test layout (where tests live, how
-//! tier-2 tests are marked). Each rule added after the code existed keeps a debt list of the files that broke it then:
-//! the list only shrinks, and a file that follows the rule must leave it.
+//! Source and test layout: file size, module depth, lone-child directories, test locations and ignored-test reasons.
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use crate::support::{check_debt, fail_on, non_test_lines, relative, root, sources, tests_module_start};
+use crate::support::{fail_on, non_test_lines, relative, root, sources, tests_module_start};
 
 /// A file past this size mixes concerns; split it into modules by concept. Counted separately for the code and for
 /// its trailing test module.
@@ -20,18 +17,6 @@ const TIER2_SUITES: &[&str] = &["content", "original", "gpu", "fidelity"];
 
 /// The variables only the comparisons with the original (`tests/it/fidelity/`) may read.
 const FIDELITY_VARIABLES: &[&str] = &["OPENOSAKA_RUNTIME", "OPENOSAKA_REVERSE"];
-
-/// Files whose tests were not yet in one of the two places when the rule was added.
-const TEST_LAYOUT_DEBT: &[&str] = &[];
-
-/// Files deeper than [`MAX_DEPTH`] when the rule was added.
-const DEPTH_DEBT: &[&str] = &[];
-
-/// Directories holding a single file that fits in its parent when the rule was added.
-const LONE_CHILD_DEBT: &[&str] = &[];
-
-/// Files whose `#[ignore]` reasons or suites did not follow the tier-2 rules when the rule was added.
-const IGNORE_DEBT: &[&str] = &[];
 
 /// The parts of a source path: the crate directory, the target kind (`src`, `tests`) and the path below it.
 fn parts(path: &str) -> (&str, Vec<&str>) {
@@ -124,27 +109,27 @@ fn source_files_stay_small() {
 
 #[test]
 fn tests_live_in_two_places() {
-    let offenders =
-        sources().into_iter().filter(|(path, text)| breaks_test_layout(path, text)).map(|(path, _)| path).collect();
-    check_debt(
-        "TEST_LAYOUT_DEBT",
-        TEST_LAYOUT_DEBT,
-        &offenders,
-        "a test lives in the one trailing `#[cfg(test)] mod tests { .. }` of the file that defines the private item it needs, or in the crate's tests/it/ when the `pub` API suffices; no tests.rs, no tests/ directory under src/, no other test module, no loose tests/*.rs",
+    fail_on(
+        sources()
+            .into_iter()
+            .filter(|(path, text)| breaks_test_layout(path, text))
+            .map(|(path, _)| format!("{path}: keep tests in the trailing `#[cfg(test)] mod tests` or in tests/it/"))
+            .collect(),
     );
 }
 
 #[test]
 fn modules_are_at_most_three_deep() {
-    let offenders = sources()
-        .into_iter()
-        .filter(|(path, _)| {
-            let (kind, below) = parts(path);
-            kind == "src" && below.len() > MAX_DEPTH
-        })
-        .map(|(path, _)| path)
-        .collect();
-    check_debt("DEPTH_DEBT", DEPTH_DEBT, &offenders, "deeper than src/a/b/c.rs; group by concept at a higher level");
+    fail_on(
+        sources()
+            .into_iter()
+            .filter(|(path, _)| {
+                let (kind, below) = parts(path);
+                kind == "src" && below.len() > MAX_DEPTH
+            })
+            .map(|(path, _)| format!("{path}: deeper than src/a/b/c.rs; group by concept at a higher level"))
+            .collect(),
+    );
 }
 
 /// Every directory below `dir`, recursively.
@@ -168,32 +153,31 @@ fn no_lone_child_directories() {
         }
     }
     let lines = |path: &Path| non_test_lines(&fs::read_to_string(path).expect("source file is readable"));
-    let offenders: BTreeSet<String> = dirs
-        .iter()
-        .filter(|dir| {
-            let entries: Vec<_> = fs::read_dir(dir).expect("directory is readable").map(|entry| entry.expect("directory entry").path()).collect();
-            let parent = dir.with_extension("rs");
-            matches!(entries.as_slice(), [child] if child.is_file() && child.extension().is_some_and(|extension| extension == "rs") && parent.is_file() && lines(&parent) + lines(child) <= MAX_LINES)
-        })
-        .map(|dir| relative(dir))
-        .collect();
-    check_debt(
-        "LONE_CHILD_DEBT",
-        LONE_CHILD_DEBT,
-        &offenders,
-        "a directory with one file that fits in its parent file; merge the two",
+    fail_on(
+        dirs.iter()
+            .filter(|dir| {
+                let entries: Vec<_> = fs::read_dir(dir)
+                    .expect("directory is readable")
+                    .map(|entry| entry.expect("directory entry").path())
+                    .collect();
+                let parent = dir.with_extension("rs");
+                matches!(entries.as_slice(), [child] if child.is_file() && child.extension().is_some_and(|extension| extension == "rs") && parent.is_file() && lines(&parent) + lines(child) <= MAX_LINES)
+            })
+            .map(|dir| format!("{}: a directory with one child that fits in its parent file; merge the two", relative(dir)))
+            .collect(),
     );
 }
 
 #[test]
 fn ignore_reasons_name_their_needs() {
-    let offenders =
-        sources().into_iter().filter(|(path, text)| breaks_ignore_rules(path, text)).map(|(path, _)| path).collect();
-    check_debt(
-        "IGNORE_DEBT",
-        IGNORE_DEBT,
-        &offenders,
-        "a tier-2 test is `#[ignore = \"needs ...\"]` naming every variable it reads; OPENOSAKA_RUNTIME and OPENOSAKA_REVERSE only under tests/it/fidelity/; an ignored test in tests/it/ lives under content/, original/, gpu/ or fidelity/",
+    fail_on(
+        sources()
+            .into_iter()
+            .filter(|(path, text)| breaks_ignore_rules(path, text))
+            .map(|(path, _)| format!(
+                "{path}: a tier-2 test is `#[ignore = \"needs ...\"]` naming its variables and lives under content/, original/, gpu/ or fidelity/ when in tests/it/; OPENOSAKA_RUNTIME and OPENOSAKA_REVERSE only under fidelity/"
+            ))
+            .collect(),
     );
 }
 

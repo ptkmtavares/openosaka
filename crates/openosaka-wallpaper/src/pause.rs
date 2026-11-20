@@ -10,6 +10,10 @@
 //! | full-screen application | frame callbacks the compositor stops answering (`linux/cover.rs`: a covering window) | shell states 2 to 4 | `wallpaper.pause_on_fullscreen` |
 //! | on battery | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.pause_on_battery` |
 //! | power saver | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.pause_on_power_saver` |
+//!
+//! Each output presents once before a pause applies. A lock, blank display or covered output retains its
+//! renderer; idle, battery and power-saver pauses release the GPU resources and rebuild on resume. Software
+//! adapters retain their resources because dropping them does not reliably return the backing process memory.
 
 use std::fmt;
 

@@ -77,7 +77,7 @@ pub struct CameraProjection {
 }
 
 /// Scene-owner constants for autonomous preparation (camera only; queue, instances, gates and materials
-/// derive from the HGM assets and the world tick, see [`AutonomousScene`]).
+/// derive from the HGM assets and the world tick, see [`super::AutonomousScene`]).
 pub struct SceneSetup {
     pub(super) camera_config: CameraConfig,
     pub(super) camera_initial: CameraInitialState,

@@ -4,6 +4,10 @@
 //! constant buffers packed for that target's extent, and which frame the target holds. A [`crate::Presenter`] holds the
 //! group of its content rectangle (`Groups::acquire` finds or makes it) and its own present pass samples the group's
 //! colour target, so outputs that show the same frame draw it once ([`crate::GpuContext::draw_shared`]).
+//!
+//! `wallpaper.share_scene` also lets outputs with matching projection and shape join a compatible larger group
+//! up to twice their extent, then resample for their own surfaces. A group's target holds only the latest draw;
+//! readback cannot retrieve a frame overwritten by another member.
 
 use std::sync::{
     Arc, Mutex, MutexGuard, Weak,

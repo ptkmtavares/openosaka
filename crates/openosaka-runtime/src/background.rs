@@ -10,6 +10,10 @@
 //! A [`Background`] belongs to one thread and calls its [`Hook`] only when the level changes. The platform's hook is
 //! [`Os`]: Linux sets the calling thread's timer slack and nice value, Windows sets EcoQoS for the process, other
 //! systems do nothing. A failing call is reported once as a `warning:` line and the game continues.
+//!
+//! Linux gives the wallpaper a larger nice value as well as timer slack; a window only changes slack because
+//! raising its nice value could not be undone without privilege. Windows ignores fine timer resolution only
+//! in the hidden level, so a visible window can still pace updates below the system timer tick.
 use std::{cell::Cell, io};
 
 #[cfg(target_os = "linux")]

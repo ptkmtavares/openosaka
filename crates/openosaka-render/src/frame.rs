@@ -1,3 +1,12 @@
+//! Scene rendering and composition into the presentation target.
+//!
+//! At scale 1.0 the scene target matches the content rectangle and presentation uses an exact texel copy.
+//! Below 1.0 the target is rounded to the scaled extent and the present pass resamples it with linear filtering.
+//! The interface draws after `PreparedScene::interface_start`, and the menu overlay, stay at full resolution
+//! in the presenter's stage. A frame without an interface can resample directly to its surface; offscreen
+//! rendering uses the stage. The ending fade mask and credits backdrop are part of the scene target.
+//! Readback follows the composed image; hit testing still uses the content rectangle, not the render extent.
+
 use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
 use crate::{

@@ -433,51 +433,51 @@ pub(crate) struct AuditGroupArgs {
     pub scripts: Option<String>,
 }
 
-/// `openosaka debug audit transitions`. The values in brackets are the defaults.
+/// `openosaka debug audit transitions`.
 #[derive(Args, Clone, Debug)]
 pub(crate) struct TransitionsArgs {
     /// Directory that receives `transition-audit.json` and `transition-audit.md`
     #[arg(long, value_name = "DIR")]
     pub out: PathBuf,
-    /// Smooth-transition modes to run, a comma list of on and off; run both, the off run supplies the references [off,on]
+    /// Smooth-transition modes to run, a comma list of on and off; run both, the off run supplies the references (default: off,on)
     #[arg(long, value_name = "LIST", help_heading = "Corpus")]
     pub modes: Option<String>,
-    /// Natural seeds stepped [20]
+    /// Natural seeds stepped (default: 20)
     #[arg(long, value_name = "N", help_heading = "Corpus")]
     pub seeds: Option<u32>,
-    /// Updates stepped per natural seed [36000]
+    /// Updates stepped per natural seed (default: 36000)
     #[arg(long, value_name = "N", help_heading = "Corpus")]
     pub updates: Option<u64>,
-    /// Run the forced matrix of every ordered pair of clips, 0 or 1 [1]
+    /// Run the forced matrix of every ordered pair of clips, 0 or 1 (default: 1)
     #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
     pub forced: Option<bool>,
-    /// Keep one in this many forced pairs [1]
+    /// Keep one in this many forced pairs (default: 1)
     #[arg(long, value_name = "K", help_heading = "Corpus")]
     pub forced_stride: Option<usize>,
-    /// Run the natural-sequence group, 0 or 1 [1]
+    /// Run the natural-sequence group, 0 or 1 (default: 1)
     #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
     pub sequence: Option<bool>,
     #[command(flatten)]
     pub group: AuditGroupArgs,
-    /// A transition fails above this many times the p99.9 of ordinary motion [1.5]
+    /// A transition fails above this many times the p99.9 of ordinary motion (default: 1.5)
     #[arg(long, value_name = "X", help_heading = "Verdict")]
     pub threshold: Option<f32>,
-    /// A presentation popping at most this share of the source pop counts as reduced [0.5]
+    /// A presentation popping at most this share of the source pop counts as reduced (default: 0.5)
     #[arg(long, value_name = "X", help_heading = "Verdict")]
     pub reduction: Option<f32>,
-    /// Instance step per frame, in units, above which a transition is a teleport [8]
+    /// Instance step per frame, in units, above which a transition is a teleport (default: 8)
     #[arg(long, value_name = "UNITS", help_heading = "Verdict")]
     pub teleport: Option<f32>,
     /// Floors of rot_step,pos_step,rot_acc,pos_acc (radians, units; default 0.04,1.5,0.04,1.5)
     #[arg(long, value_name = "LIST", help_heading = "Verdict")]
     pub floors: Option<String>,
-    /// Garment reach above which a transition is a stretched garment [80]
+    /// Garment reach above which a transition is a stretched garment (default: 80)
     #[arg(long, value_name = "UNITS", help_heading = "Verdict")]
     pub cloth_limit: Option<f32>,
-    /// Modes that must have no failed gate, a comma list of on and off, or none [on]
+    /// Modes that must have no failed gate, a comma list of on and off, or none (default: on)
     #[arg(long, value_name = "LIST", help_heading = "Verdict")]
     pub enforce: Option<String>,
-    /// Put the full per-pair table in the JSON, 0 or 1 [1]
+    /// Put the full per-pair table in the JSON, 0 or 1 (default: 1)
     #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Verdict")]
     pub table: Option<bool>,
     /// Worker threads (default: the cores, at most 8)
@@ -489,7 +489,7 @@ pub(crate) struct TransitionsArgs {
     /// Use the earlier position rules, to compare numbers across the tightening
     #[arg(long, help_heading = "Diagnosis")]
     pub loose: bool,
-    /// Print the per-frame metrics of pairs: from,to[:bone][;from,to[:bone]...]
+    /// Print the per-frame metrics of pairs: `from,to[:bone][;from,to[:bone]...]`
     #[arg(long, value_name = "PAIRS", help_heading = "Diagnosis")]
     pub dump: Option<String>,
     /// With --dump: only the cluster that starts at this frame
@@ -498,7 +498,7 @@ pub(crate) struct TransitionsArgs {
     /// With --dump: the bone index to dump when the pair names none (default: the largest position acceleration)
     #[arg(long, value_name = "INDEX", help_heading = "Diagnosis")]
     pub dump_bone: Option<usize>,
-    /// Print the reference behind the worst ratio of pairs: from,to[;from,to...]
+    /// Print the reference behind the worst ratio of pairs: `from,to[;from,to...]`
     #[arg(long, value_name = "PAIRS", help_heading = "Diagnosis")]
     pub explain: Option<String>,
     /// Print the index, name and parent of every bone
@@ -509,31 +509,31 @@ pub(crate) struct TransitionsArgs {
     pub pair: Option<String>,
 }
 
-/// `openosaka debug audit dress`. The values in brackets are the defaults.
+/// `openosaka debug audit dress`.
 #[derive(Args, Clone, Debug)]
 pub(crate) struct DressArgs {
     /// Directory that receives `dress-audit.json` and `dress-audit.md` (or the file of --spots, --pairs or --facts)
     #[arg(long, value_name = "DIR")]
     pub out: PathBuf,
-    /// Natural seeds stepped [12]
+    /// Natural seeds stepped (default: 12)
     #[arg(long, value_name = "N", help_heading = "Corpus")]
     pub seeds: Option<u32>,
-    /// Updates stepped per natural seed [36000]
+    /// Updates stepped per natural seed (default: 36000)
     #[arg(long, value_name = "N", help_heading = "Corpus")]
     pub updates: Option<u32>,
-    /// Sample every this many updates [4]
+    /// Sample every this many updates (default: 4)
     #[arg(long, value_name = "N", help_heading = "Corpus")]
     pub every: Option<u32>,
-    /// Run the natural-sequence group, 0 or 1 [1]
+    /// Run the natural-sequence group, 0 or 1 (default: 1)
     #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
     pub sequence: Option<bool>,
-    /// Run the forced pairs of the blend class, 0 or 1 [0]
+    /// Run the forced pairs of the blend class, 0 or 1 (default: 0)
     #[arg(long, value_name = "0|1", value_parser = parse_switch, help_heading = "Corpus")]
     pub forced: Option<bool>,
-    /// Keep one in this many forced pairs [8]
+    /// Keep one in this many forced pairs (default: 8)
     #[arg(long, value_name = "K", help_heading = "Corpus")]
     pub forced_stride: Option<usize>,
-    /// Dress modes to run, a comma list of modern, modern-nosmooth and original [modern,modern-nosmooth,original]
+    /// Dress modes to run, a comma list of modern, modern-nosmooth and original (default: modern,modern-nosmooth,original)
     #[arg(long, value_name = "LIST", help_heading = "Corpus")]
     pub modes: Option<String>,
     #[command(flatten)]
@@ -541,7 +541,7 @@ pub(crate) struct DressArgs {
     /// Worker threads (default: the cores, at most 8)
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
-    /// Rows of the worst-instant tables [30]
+    /// Rows of the worst-instant tables (default: 30)
     #[arg(long, value_name = "N")]
     pub list: Option<usize>,
     /// Write only the facts of the dress and the body (`dress-facts.md`), no audit
@@ -550,13 +550,13 @@ pub(crate) struct DressArgs {
     /// Write `dress-spots.json` instead of the audit: seed:update[,seed:update...], the screen box of the dress at each instant
     #[arg(long, value_name = "LIST", help_heading = "Pictures and comparison")]
     pub spots: Option<String>,
-    /// Canvas of --spots and --pairs: small, medium or big [big]
+    /// Canvas of --spots and --pairs: small, medium or big (default: big)
     #[arg(long, value_name = "SIZE", help_heading = "Pictures and comparison")]
     pub canvas: Option<String>,
     /// Write `dress-pairs.json` instead of the audit: from>to[,from>to...], each forced pair replayed for 220 ticks
     #[arg(long, value_name = "LIST", help_heading = "Pictures and comparison")]
     pub pairs: Option<String>,
-    /// Also write the natural samples as NAME.<mode>.tsv files, for comparing two audits
+    /// Also write the natural samples as `NAME.<mode>.tsv` files, for comparing two audits
     #[arg(long, value_name = "NAME", help_heading = "Pictures and comparison")]
     pub dump: Option<String>,
 }

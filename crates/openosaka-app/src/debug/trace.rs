@@ -1,4 +1,4 @@
-//! `debug trace`: the state of a seeded run, update by update, as JSON lines; and [`line`], the one definition of that
+//! `debug trace`: the state of a seeded run, update by update, as JSON lines; and [`line()`], the one definition of that
 //! line that `debug replay --trace-every` writes too, so a trace of a recording and a trace of a seed compare with
 //! `debug compare`.
 //!

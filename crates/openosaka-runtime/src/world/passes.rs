@@ -1,3 +1,14 @@
+//! Modern pacing: advance the fixed-step game clock independently of presentation.
+//!
+//! When a silent presenter is slower than the update rate, the pass thread can sleep to the update boundary
+//! that supplies its next frame and batch the updates owed in between. An interpolating window bounds that
+//! batch by its publication span. Capture and audible cues keep per-update pacing, so their timing does not shift.
+//!
+//! A hidden or unresponsive, inaudible presenter allows batches of up to a second without preparing frames.
+//! Showing again or sending a control request wakes this wait; updates already due are handled before the
+//! request, and the deliberate sleep itself does not count as a stall. A normal frontend exit saves; a fatal
+//! verdict does not.
+
 use std::{
     sync::atomic::Ordering,
     thread,

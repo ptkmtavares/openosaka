@@ -1,6 +1,7 @@
 //! Ending scene draws (`engine+0x230`, G5): the end-roll credits and the black mask in the indicator
 //! pass, and the smoke particles in the main pass during Init and FadeOut. The gates, mask alpha, roll cursor and
-//! particles come from the simulation (`openosaka_sim::ending`); the app converts them to [`EndingOverlay`].
+//! particles come from the simulation (`openosaka_sim::ending`); the runtime converts them to
+//! [`EndingOverlay`](crate::overlay::ending::EndingOverlay).
 
 use super::shop as tv_overlay;
 use crate::scene::{

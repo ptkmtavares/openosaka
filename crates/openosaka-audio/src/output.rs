@@ -4,6 +4,10 @@
 //! The engine owns the stream so it can pause during silence and close the device after a longer idle period.
 //! A new voice resumes the stream or reopens the device. Device selection tries the default configuration with
 //! a buffer of about 50 ms, then the other supported configurations.
+//!
+//! Pausing the stream avoids mixing silence; closing it also stops backend wakeups. A game-paused voice keeps
+//! its device. A backend that refuses to pause stays running until close and is not asked to pause again.
+//! The runtime uses the next idle deadline to sleep the engine thread; menu cues can reopen the device.
 
 use std::cell::{Cell, RefCell};
 use std::num::NonZero;

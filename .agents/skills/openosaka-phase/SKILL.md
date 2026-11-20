@@ -36,11 +36,9 @@ Each phase has its own plan; this is how to execute one.
 4. Keep the machine checks true as you go:
    - a file past 1000 lines of code, a module past three levels, a directory with one file: split or merge by concept
      (`crates/openosaka-tidy/tests/it/layout.rs`);
-   - a debt list in tidy (`TEST_LAYOUT_DEBT`, `DEPTH_DEBT`, `LONE_CHILD_DEBT`, `IGNORE_DEBT`): when a change makes a
-     listed file follow the rule, remove it from the list in the same commit; never add to a list;
    - a crate gaining or losing an internal edge: update `INTERNAL` (`tests/it/graph.rs`) and ARCHITECTURE.md's crate
      map in the same commit;
-   - a crate's ownership changing: update ARCHITECTURE.md (it describes what exists; `## Direction` is the target).
+   - a crate's ownership changing: update the crate and code maps in ARCHITECTURE.md.
 5. Gameplay is preserved. A step that would change gameplay stops the phase: ask the maintainer for approval first. A
    structural phase proves it with the equivalence guard of `skill://openosaka-game-logic` (traces and captures
    identical, allocation counts unchanged) before the first commit and after every commit.

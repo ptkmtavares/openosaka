@@ -1,5 +1,4 @@
-//! What every policy test shares: the workspace root, the manifests, the source files, the debt lists and the failure
-//! report.
+//! Shared workspace, manifest, source scanning and diagnostic functions for policy tests.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -107,21 +106,4 @@ pub(crate) fn tests_module_start(lines: &[&str]) -> Option<usize> {
 pub(crate) fn non_test_lines(text: &str) -> usize {
     let lines: Vec<&str> = text.lines().collect();
     tests_module_start(&lines).unwrap_or(lines.len())
-}
-
-/// Compares the files that break a rule with the rule's debt list (the files that broke it when the rule was added):
-/// a new offender fails with `fix`, and a listed file that follows the rule now must leave the list.
-pub(crate) fn check_debt(list: &str, debt: &[&str], offenders: &BTreeSet<String>, fix: &str) {
-    let mut failures = vec![];
-    if !debt.is_sorted() {
-        failures.push(format!("{list} is not sorted; keep it sorted so a diff shows what changed"));
-    }
-    for offender in offenders.iter().filter(|offender| !debt.contains(&offender.as_str())) {
-        failures.push(format!("{offender}: {fix}"));
-    }
-    for listed in debt.iter().filter(|listed| !offenders.contains(**listed)) {
-        failures
-            .push(format!("{listed}: listed in {list} but follows the rule now (or is gone); remove it from {list}"));
-    }
-    fail_on(failures);
 }
