@@ -21,121 +21,151 @@ pub(super) fn read<'a>(label: &str, json: &'a Value) -> Result<SceneGraph<'a>> {
     let gl_nodes =
         json["nodes"].as_array().ok_or_else(|| ContentError::Format(format!("{label}: missing nodes array")))?;
     let mesh_count = json.get("meshes").and_then(Value::as_array).map_or(0, Vec::len);
-    let mut is_external = vec![false; gl_nodes.len()];
-    let mut gl_to_scene_node: Vec<Option<usize>> = vec![None; gl_nodes.len()];
-    let mut gl_to_transform: Vec<Option<usize>> = vec![None; gl_nodes.len()];
-    let mut nodes: Vec<SceneNode> = Vec::new();
-    let mut transforms: Vec<TransformNode> = Vec::new();
+    let mut graph = SceneGraph {
+        gl_nodes,
+        nodes: Vec::new(),
+        transforms: Vec::new(),
+        roots: Vec::new(),
+        is_external: vec![false; gl_nodes.len()],
+        gl_to_scene_node: vec![None; gl_nodes.len()],
+        gl_to_transform: vec![None; gl_nodes.len()],
+    };
+    graph.read_nodes(label, mesh_count)?;
+    graph.link_children(label)?;
+    graph.read_roots(label, json)?;
+    check_acyclic(label, &graph.nodes)?;
+    Ok(graph)
+}
 
-    for (gl_idx, gl_node) in gl_nodes.iter().enumerate() {
-        let osaka = &gl_node["extras"]["openosaka"];
-        if osaka.get("external_bone").and_then(Value::as_bool) == Some(true) {
-            is_external[gl_idx] = true;
-            continue;
-        }
-        gl_to_scene_node[gl_idx] = Some(nodes.len());
-        let node_name = gl_node["name"]
-            .as_str()
-            .ok_or_else(|| ContentError::Format(format!("{label}: node {gl_idx} missing name")))?
-            .to_owned();
-        let here = format!("{label} node {node_name}");
-
-        let reference = if let Some(mesh_val) = gl_node.get("mesh") {
-            let mesh_idx = mesh_val
-                .as_u64()
-                .and_then(|v| usize::try_from(v).ok())
-                .ok_or_else(|| ContentError::Format(format!("{here}: invalid mesh index")))?;
-            if mesh_idx >= mesh_count {
-                return Err(ContentError::Contract(format!(
-                    "{here}: mesh index {mesh_idx} out of range ({mesh_count} meshes)"
-                )));
+impl SceneGraph<'_> {
+    fn read_nodes(&mut self, label: &str, mesh_count: usize) -> Result<()> {
+        let Self { gl_nodes, nodes, transforms, is_external, gl_to_scene_node, gl_to_transform, .. } = self;
+        for (gl_idx, gl_node) in gl_nodes.iter().enumerate() {
+            let osaka = &gl_node["extras"]["openosaka"];
+            if osaka.get("external_bone").and_then(Value::as_bool) == Some(true) {
+                is_external[gl_idx] = true;
+                continue;
             }
-            NodeReference::Mesh(mesh_idx)
-        } else {
-            let attr = osaka.get("attribute").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).unwrap_or(1);
-            let scalars = if let Some(rest) = osaka.get("rest") {
-                parse_f32_array::<9>(&here, rest)?
-            } else {
-                let t = match gl_node.get("translation") {
-                    Some(v) => parse_f32_array::<3>(&here, v)?,
-                    None => [0.0, 0.0, 0.0],
-                };
-                let s = match gl_node.get("scale") {
-                    Some(v) => parse_f32_array::<3>(&here, v)?,
-                    None => [1.0, 1.0, 1.0],
-                };
-                [t[0], t[1], t[2], 0.0, 0.0, 0.0, s[0], s[1], s[2]]
-            };
-            let t_idx = transforms.len();
-            gl_to_transform[gl_idx] = Some(t_idx);
-            transforms.push(TransformNode { name: node_name.clone(), attribute: attr, scalars, bind_tail: None });
-            NodeReference::Transform(t_idx)
-        };
+            gl_to_scene_node[gl_idx] = Some(nodes.len());
+            let node_name = gl_node["name"]
+                .as_str()
+                .ok_or_else(|| ContentError::Format(format!("{label}: node {gl_idx} missing name")))?
+                .to_owned();
+            let here = format!("{label} node {node_name}");
 
-        let node_attr = match reference {
-            NodeReference::Mesh(_) => 2,
-            NodeReference::Transform(_) => 4,
-        };
-        nodes.push(SceneNode { name: node_name, attribute: node_attr, parent: None, children: Vec::new(), reference });
-    }
-
-    // Wire children and parents.
-    for (gl_idx, gl_node) in gl_nodes.iter().enumerate() {
-        let Some(scene_idx) = gl_to_scene_node[gl_idx] else {
-            continue;
-        };
-        if let Some(children) = gl_node.get("children").and_then(Value::as_array) {
-            let mut mapped_children = Vec::with_capacity(children.len());
-            for child_val in children {
-                let child_gl = child_val
+            let reference = if let Some(mesh_val) = gl_node.get("mesh") {
+                let mesh_idx = mesh_val
                     .as_u64()
                     .and_then(|v| usize::try_from(v).ok())
-                    .ok_or_else(|| ContentError::Format(format!("{label}: invalid child node index")))?;
-                let child_scene = gl_to_scene_node.get(child_gl).copied().flatten().ok_or_else(|| {
-                    ContentError::Contract(format!("{label}: child node {child_gl} is not a scene node"))
-                })?;
-                if nodes[child_scene].parent.replace(scene_idx).is_some() {
+                    .ok_or_else(|| ContentError::Format(format!("{here}: invalid mesh index")))?;
+                if mesh_idx >= mesh_count {
                     return Err(ContentError::Contract(format!(
-                        "{label}: node {} has multiple parents",
-                        nodes[child_scene].name
+                        "{here}: mesh index {mesh_idx} out of range ({mesh_count} meshes)"
                     )));
                 }
-                mapped_children.push(child_scene);
-            }
-            nodes[scene_idx].children = mapped_children;
+                NodeReference::Mesh(mesh_idx)
+            } else {
+                let attr =
+                    osaka.get("attribute").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).unwrap_or(1);
+                let scalars = if let Some(rest) = osaka.get("rest") {
+                    parse_f32_array::<9>(&here, rest)?
+                } else {
+                    let t = match gl_node.get("translation") {
+                        Some(v) => parse_f32_array::<3>(&here, v)?,
+                        None => [0.0, 0.0, 0.0],
+                    };
+                    let s = match gl_node.get("scale") {
+                        Some(v) => parse_f32_array::<3>(&here, v)?,
+                        None => [1.0, 1.0, 1.0],
+                    };
+                    [t[0], t[1], t[2], 0.0, 0.0, 0.0, s[0], s[1], s[2]]
+                };
+                let t_idx = transforms.len();
+                gl_to_transform[gl_idx] = Some(t_idx);
+                transforms.push(TransformNode { name: node_name.clone(), attribute: attr, scalars, bind_tail: None });
+                NodeReference::Transform(t_idx)
+            };
+
+            let node_attr = match reference {
+                NodeReference::Mesh(_) => 2,
+                NodeReference::Transform(_) => 4,
+            };
+            nodes.push(SceneNode {
+                name: node_name,
+                attribute: node_attr,
+                parent: None,
+                children: Vec::new(),
+                reference,
+            });
         }
+        Ok(())
     }
 
-    // Scene roots (excluding external bone placeholder nodes).
-    let raw_roots = json["scenes"]
-        .as_array()
-        .and_then(|s| s.first())
-        .and_then(|s| s["nodes"].as_array())
-        .ok_or_else(|| ContentError::Format(format!("{label}: missing scenes[0].nodes")))?;
-    let mut roots = Vec::new();
-    for root_val in raw_roots {
-        let gl_idx = root_val
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .ok_or_else(|| ContentError::Format(format!("{label}: invalid scene root node")))?;
-        if *is_external
-            .get(gl_idx)
-            .ok_or_else(|| ContentError::Format(format!("{label}: scene root {gl_idx} out of bounds")))?
-        {
-            continue;
+    fn link_children(&mut self, label: &str) -> Result<()> {
+        let Self { gl_nodes, nodes, gl_to_scene_node, .. } = self;
+        for (gl_idx, gl_node) in gl_nodes.iter().enumerate() {
+            let Some(scene_idx) = gl_to_scene_node[gl_idx] else {
+                continue;
+            };
+            if let Some(children) = gl_node.get("children").and_then(Value::as_array) {
+                let mut mapped_children = Vec::with_capacity(children.len());
+                for child_val in children {
+                    let child_gl = child_val
+                        .as_u64()
+                        .and_then(|v| usize::try_from(v).ok())
+                        .ok_or_else(|| ContentError::Format(format!("{label}: invalid child node index")))?;
+                    let child_scene = gl_to_scene_node.get(child_gl).copied().flatten().ok_or_else(|| {
+                        ContentError::Contract(format!("{label}: child node {child_gl} is not a scene node"))
+                    })?;
+                    if nodes[child_scene].parent.replace(scene_idx).is_some() {
+                        return Err(ContentError::Contract(format!(
+                            "{label}: node {} has multiple parents",
+                            nodes[child_scene].name
+                        )));
+                    }
+                    mapped_children.push(child_scene);
+                }
+                nodes[scene_idx].children = mapped_children;
+            }
         }
-        let scene_idx = gl_to_scene_node[gl_idx]
-            .ok_or_else(|| ContentError::Format(format!("{label}: scene root {gl_idx} missing scene node")))?;
-        if let Some(parent) = nodes[scene_idx].parent {
-            return Err(ContentError::Contract(format!(
-                "{label}: scene root {} has parent {}",
-                nodes[scene_idx].name, nodes[parent].name
-            )));
-        }
-        roots.push(scene_idx);
+        Ok(())
     }
-    // The scene recurses through children from the roots, so the hierarchy must be acyclic: every parent chain
-    // ends within `nodes.len()` steps.
+
+    /// Reads the scene roots, excluding the external bone placeholders.
+    fn read_roots(&mut self, label: &str, json: &Value) -> Result<()> {
+        let Self { nodes, roots, is_external, gl_to_scene_node, .. } = self;
+        let raw_roots = json["scenes"]
+            .as_array()
+            .and_then(|s| s.first())
+            .and_then(|s| s["nodes"].as_array())
+            .ok_or_else(|| ContentError::Format(format!("{label}: missing scenes[0].nodes")))?;
+        for root_val in raw_roots {
+            let gl_idx = root_val
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| ContentError::Format(format!("{label}: invalid scene root node")))?;
+            if *is_external
+                .get(gl_idx)
+                .ok_or_else(|| ContentError::Format(format!("{label}: scene root {gl_idx} out of bounds")))?
+            {
+                continue;
+            }
+            let scene_idx = gl_to_scene_node[gl_idx]
+                .ok_or_else(|| ContentError::Format(format!("{label}: scene root {gl_idx} missing scene node")))?;
+            if let Some(parent) = nodes[scene_idx].parent {
+                return Err(ContentError::Contract(format!(
+                    "{label}: scene root {} has parent {}",
+                    nodes[scene_idx].name, nodes[parent].name
+                )));
+            }
+            roots.push(scene_idx);
+        }
+        Ok(())
+    }
+}
+
+/// Scene traversal starts at the roots; every parent chain must terminate.
+fn check_acyclic(label: &str, nodes: &[SceneNode]) -> Result<()> {
     for (start, node) in nodes.iter().enumerate() {
         let mut at = start;
         for _ in 0..=nodes.len() {
@@ -148,7 +178,7 @@ pub(super) fn read<'a>(label: &str, json: &'a Value) -> Result<SceneGraph<'a>> {
             return Err(ContentError::Contract(format!("{label}: node {} is in a parent cycle", node.name)));
         }
     }
-    Ok(SceneGraph { gl_nodes, nodes, transforms, roots, is_external, gl_to_scene_node, gl_to_transform })
+    Ok(())
 }
 
 /// Reads the first skin: the names of its joints, and the inverse bind matrices of the joints that are transforms of

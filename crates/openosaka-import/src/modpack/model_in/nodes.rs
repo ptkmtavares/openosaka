@@ -13,6 +13,12 @@ use openosaka_content::physics::NodePhysics;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 
+struct Hierarchy {
+    nodes: Vec<NodeOut>,
+    roots: Vec<usize>,
+    mapped: Vec<Option<usize>>,
+}
+
 impl Reader<'_, '_> {
     /// The runtime's nodes: a transform per glTF node, and a mesh node (under a transform) per node with a mesh.
     pub(super) fn nodes(&self, meshes: &[MeshOut]) -> Result<(Vec<NodeOut>, Vec<usize>, Option<SkinOut>)> {
@@ -29,57 +35,7 @@ impl Reader<'_, '_> {
                 .map_or_else(|| format!("node{i}"), str::to_owned)
         };
 
-        // Which skin the model uses: the one its mesh nodes name (one per model).
-        let mut skin_index: Option<usize> = None;
-        let mut parent: Vec<Option<usize>> = vec![None; n];
-        for (i, node) in input.iter().enumerate() {
-            let what = format!("node `{}`", name_of(i));
-            if let Some(mesh) = node.get("mesh") {
-                index(Some(mesh))
-                    .filter(|&m| m < mesh_count)
-                    .ok_or_else(|| reject(format!("{what}: mesh {mesh} does not exist")))?;
-            }
-            if let Some(skin) = node.get("skin") {
-                let skin = index(Some(skin))
-                    .filter(|&s| s < skin_count)
-                    .ok_or_else(|| reject(format!("{what}: skin {skin} does not exist")))?;
-                if node.get("mesh").is_some() && skin_index.replace(skin).is_some_and(|previous| previous != skin) {
-                    return Err(reject(
-                        "model uses more than one skin; the runtime uses one per model (combine the skeletons)",
-                    ));
-                }
-            }
-            for child in node.get("children").and_then(Value::as_array).into_iter().flatten() {
-                let c = index(Some(child))
-                    .filter(|&c| c < n)
-                    .ok_or_else(|| reject(format!("{what}: child {child} does not exist")))?;
-                if parent[c].replace(i).is_some() {
-                    return Err(reject(format!(
-                        "node `{}` has two parents (`{}` and another)",
-                        name_of(c),
-                        name_of(i)
-                    )));
-                }
-            }
-        }
-        // A node chain that closes on itself is unreachable from any root: find it with one walk per node.
-        let mut state = vec![0u8; n];
-        for start in 0..n {
-            let (mut path, mut at) = (Vec::new(), Some(start));
-            while let Some(a) = at {
-                match state[a] {
-                    1 => return Err(reject(format!("node `{}` is part of a node cycle", name_of(a)))),
-                    2 => break,
-                    _ => {}
-                }
-                state[a] = 1;
-                path.push(a);
-                at = parent[a];
-            }
-            for a in path {
-                state[a] = 2;
-            }
-        }
+        let (skin_index, parent) = self.validate_hierarchy(input, mesh_count, skin_count, &name_of)?;
         let skinned_mesh = meshes.iter().any(|m| m.prims.iter().any(|p| p.skin.is_some()));
         let skin_json = match (skin_index, skinned_mesh) {
             (Some(s), _) => doc.array("skins").get(s),
@@ -132,6 +88,114 @@ impl Reader<'_, '_> {
             None => return Err(reject(format!("scene {scene} does not exist"))),
         };
 
+        let Hierarchy { nodes, roots, mapped } = self.build_hierarchy(input, &listed, garment, &joint_set, &name_of)?;
+        let skin = match skin_json {
+            Some(skin) if skinned_mesh => {
+                let mut joints = Vec::with_capacity(joint_nodes.len());
+                for &j in &joint_nodes {
+                    let at =
+                        mapped[j].ok_or_else(|| reject(format!("skin joint `{}` is not in the scene", name_of(j))))?;
+                    joints.push(at);
+                }
+                let inverse_binds = match index(skin.get("inverseBindMatrices")) {
+                    Some(a) => {
+                        let raw = doc.accessor(a, &["MAT4"], MAX_JOINTS, "skin, inverseBindMatrices")?;
+                        if raw.component != COMPONENT_FLOAT || raw.count != joints.len() {
+                            return Err(reject(format!(
+                                "skin: inverseBindMatrices must be MAT4 FLOAT with {} matrices",
+                                joints.len()
+                            )));
+                        }
+                        doc.floats(&raw, "skin, inverseBindMatrices")?
+                            .as_chunks::<16>()
+                            .0
+                            .iter()
+                            .map(|m| std::array::from_fn(|k| m[k]))
+                            .collect()
+                    }
+                    None => vec![
+                        [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+                        joints.len()
+                    ],
+                };
+                Some(SkinOut { joints, inverse_binds })
+            }
+            _ => None,
+        };
+        Ok((nodes, roots, skin))
+    }
+
+    fn validate_hierarchy(
+        &self,
+        input: &[Value],
+        mesh_count: usize,
+        skin_count: usize,
+        name_of: &impl Fn(usize) -> String,
+    ) -> Result<(Option<usize>, Vec<Option<usize>>)> {
+        let n = input.len();
+        // Which skin the model uses: the one its mesh nodes name (one per model).
+        let mut skin_index: Option<usize> = None;
+        let mut parent: Vec<Option<usize>> = vec![None; n];
+        for (i, node) in input.iter().enumerate() {
+            let what = format!("node `{}`", name_of(i));
+            if let Some(mesh) = node.get("mesh") {
+                index(Some(mesh))
+                    .filter(|&m| m < mesh_count)
+                    .ok_or_else(|| reject(format!("{what}: mesh {mesh} does not exist")))?;
+            }
+            if let Some(skin) = node.get("skin") {
+                let skin = index(Some(skin))
+                    .filter(|&s| s < skin_count)
+                    .ok_or_else(|| reject(format!("{what}: skin {skin} does not exist")))?;
+                if node.get("mesh").is_some() && skin_index.replace(skin).is_some_and(|previous| previous != skin) {
+                    return Err(reject(
+                        "model uses more than one skin; the runtime uses one per model (combine the skeletons)",
+                    ));
+                }
+            }
+            for child in node.get("children").and_then(Value::as_array).into_iter().flatten() {
+                let c = index(Some(child))
+                    .filter(|&c| c < n)
+                    .ok_or_else(|| reject(format!("{what}: child {child} does not exist")))?;
+                if parent[c].replace(i).is_some() {
+                    return Err(reject(format!(
+                        "node `{}` has two parents (`{}` and another)",
+                        name_of(c),
+                        name_of(i)
+                    )));
+                }
+            }
+        }
+        // A node chain that closes on itself is unreachable from any root: find it with one walk per node.
+        let mut state = vec![0u8; n];
+        for start in 0..n {
+            let (mut path, mut at) = (Vec::new(), Some(start));
+            while let Some(a) = at {
+                match state[a] {
+                    1 => return Err(reject(format!("node `{}` is part of a node cycle", name_of(a)))),
+                    2 => break,
+                    _ => {}
+                }
+                state[a] = 1;
+                path.push(a);
+                at = parent[a];
+            }
+            for a in path {
+                state[a] = 2;
+            }
+        }
+        Ok((skin_index, parent))
+    }
+
+    fn build_hierarchy(
+        &self,
+        input: &[Value],
+        listed: &[usize],
+        garment: bool,
+        joint_set: &HashSet<usize>,
+        name_of: &impl Fn(usize) -> String,
+    ) -> Result<Hierarchy> {
+        let n = input.len();
         // Depth-first from the roots (explicit stack: a hostile chain must not overflow the call stack).
         let mut out: Vec<NodeOut> = Vec::new();
         let mut roots = Vec::new();
@@ -226,41 +290,7 @@ impl Reader<'_, '_> {
                 stack.push((child, Some(inner), below));
             }
         }
-
-        let skin = match skin_json {
-            Some(skin) if skinned_mesh => {
-                let mut joints = Vec::with_capacity(joint_nodes.len());
-                for &j in &joint_nodes {
-                    let at =
-                        mapped[j].ok_or_else(|| reject(format!("skin joint `{}` is not in the scene", name_of(j))))?;
-                    joints.push(at);
-                }
-                let inverse_binds = match index(skin.get("inverseBindMatrices")) {
-                    Some(a) => {
-                        let raw = doc.accessor(a, &["MAT4"], MAX_JOINTS, "skin, inverseBindMatrices")?;
-                        if raw.component != COMPONENT_FLOAT || raw.count != joints.len() {
-                            return Err(reject(format!(
-                                "skin: inverseBindMatrices must be MAT4 FLOAT with {} matrices",
-                                joints.len()
-                            )));
-                        }
-                        doc.floats(&raw, "skin, inverseBindMatrices")?
-                            .as_chunks::<16>()
-                            .0
-                            .iter()
-                            .map(|m| std::array::from_fn(|k| m[k]))
-                            .collect()
-                    }
-                    None => vec![
-                        [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-                        joints.len()
-                    ],
-                };
-                Some(SkinOut { joints, inverse_binds })
-            }
-            _ => None,
-        };
-        Ok((out, roots, skin))
+        Ok(Hierarchy { nodes: out, roots, mapped })
     }
 
     /// Weighted joints are joints of the skin, and one primitive's palette fits the shader's constant block.

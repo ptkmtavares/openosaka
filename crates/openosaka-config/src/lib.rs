@@ -1,9 +1,7 @@
 //! Project settings file, CLI primitives and the shared `Backend`/`Fit`/`Mode`/`Pacing` enums, used by every frontend.
 //! Modules: `defaults` (the shipped constants), `options` (the shared enums), `settings` (the resolved settings and the
 //! parser), `paths` (default locations and persistence), `keys` (the settings registry), `cli` (argument helpers),
-//! `write` (settings writer). Depends on no other
-//! `osaka-*` crate. Modern project settings. Not the original
-//! 11-integer `tsu_han.cfg`; never written. `Settings::update` (see `write`) is the only writer of the modern file.
+//! `write` (the only writer of the modern settings file). Depends on no other `osaka-*` crate.
 //!
 //! The file is TOML in sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`,
 //! `[controls]`, `[debug]`). Every setting is one [`keys::Key`] of the registry in `keys`: its name (`display.vsync`),

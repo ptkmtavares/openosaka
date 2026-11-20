@@ -4,6 +4,9 @@
 
 use super::{ErrorKind, FormatError};
 
+/// DOS header location of the PE header pointer (`e_lfanew`). Source: PE/COFF image format.
+const PE_HEADER_POINTER_OFFSET: usize = 0x3c;
+
 /// Resource type of a cursor image.
 pub const RT_CURSOR: u32 = 1;
 /// Resource type of a bitmap image.
@@ -54,7 +57,7 @@ fn le32(bytes: &[u8], at: usize, field: &'static str) -> Result<u32, FormatError
 
 /// First data bytes of resource `(kind, id)` (first language).
 pub fn find_resource(pe: &[u8], kind: u32, id: u32) -> Result<&[u8], FormatError> {
-    let header = le32(pe, 0x3c, "e_lfanew")? as usize;
+    let header = le32(pe, PE_HEADER_POINTER_OFFSET, "e_lfanew")? as usize;
     if pe.get(header..header + 4) != Some(b"PE\0\0") {
         return Err(error(header, ErrorKind::InvalidPayload, "PE signature"));
     }

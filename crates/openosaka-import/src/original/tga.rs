@@ -7,6 +7,29 @@ use super::{ErrorKind, FormatError, Reader};
 // This decoder intentionally supports that corpus, not arbitrary-sized TGA.
 const MAX_RGBA_BYTES: usize = 512 * 512 * 4;
 
+/// Descriptor attribute-bit count mask. Source: TGA image descriptor layout.
+const DESCRIPTOR_ALPHA_BITS: u8 = 0x0f;
+/// Descriptor right-to-left origin flag. Source: TGA image descriptor layout.
+const DESCRIPTOR_RIGHT_ORIGIN: u8 = 0x10;
+/// Descriptor top-to-bottom origin flag. Source: TGA image descriptor layout.
+const DESCRIPTOR_TOP_ORIGIN: u8 = 0x20;
+/// Descriptor interleave mode mask. Source: TGA image descriptor layout.
+const DESCRIPTOR_INTERLEAVE: u8 = 0xc0;
+/// RLE packet pixel-count field. Source: TGA RLE packet layout.
+const RLE_COUNT_MASK: u8 = 0x7f;
+/// RLE packet run flag. Source: TGA RLE packet layout.
+const RLE_RUN: u8 = 0x80;
+
+struct Header {
+    image_type: u8,
+    width: usize,
+    height: usize,
+    descriptor: u8,
+    channels: usize,
+    pixels: usize,
+    output_bytes: usize,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 /// Decoded TGA image as top-left RGBA8 pixels.
 pub struct TexturePixels {
@@ -24,6 +47,15 @@ pub struct TexturePixels {
 /// Decoded RGBA is bounded to 1 MiB, the measured original-corpus maximum.
 pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
     let mut source = Reader::new(bytes, 0, None);
+    let header = read_header(&mut source)?;
+    let payload_start = source.position();
+    validate_payload(&mut source, &header)?;
+    let payload_end = source.position();
+    validate_tail(&mut source)?;
+    decode_pixels(&bytes[payload_start..payload_end], payload_start, &header)
+}
+
+fn read_header(source: &mut Reader<'_>) -> Result<Header, FormatError> {
     let header = source.take(18, "TGA header")?;
     if header[1] != 0 {
         return Err(error(1, ErrorKind::Unsupported, "color map"));
@@ -48,11 +80,11 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
         return Err(error(16, ErrorKind::Unsupported, "TGA pixel depth"));
     }
     let descriptor = header[17];
-    if descriptor & 0xc0 != 0 {
+    if descriptor & DESCRIPTOR_INTERLEAVE != 0 {
         return Err(error(17, ErrorKind::Unsupported, "TGA interleave"));
     }
     let expected_alpha_bits = if depth == 32 { 8 } else { 0 };
-    if descriptor & 0x0f != expected_alpha_bits {
+    if descriptor & DESCRIPTOR_ALPHA_BITS != expected_alpha_bits {
         return Err(error(17, ErrorKind::Unsupported, "TGA alpha-attribute bits"));
     }
     let channels = usize::from(depth / 8);
@@ -62,7 +94,11 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
         .filter(|length| *length <= MAX_RGBA_BYTES)
         .ok_or_else(|| error(12, ErrorKind::InvalidLength, "RGBA output length"))?;
     source.take(usize::from(header[0]), "TGA image ID")?;
-    let payload_start = source.position();
+    Ok(Header { image_type, width, height, descriptor, channels, pixels, output_bytes })
+}
+
+fn validate_payload(source: &mut Reader<'_>, header: &Header) -> Result<(), FormatError> {
+    let Header { image_type, channels, pixels, .. } = *header;
     // Validate every input/packet/tail boundary before allocating the output.
     if image_type == 2 {
         let input_bytes =
@@ -73,11 +109,11 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
         while produced < pixels {
             let packet_offset = source.position();
             let packet = source.take(1, "RLE packet header")?[0];
-            let count = usize::from(packet & 0x7f) + 1;
+            let count = usize::from(packet & RLE_COUNT_MASK) + 1;
             if count > pixels - produced {
                 return Err(error(packet_offset, ErrorKind::InvalidLength, "RLE pixel overrun"));
             }
-            let encoded_pixels = if packet & 0x80 != 0 { 1 } else { count };
+            let encoded_pixels = if packet & RLE_RUN != 0 { 1 } else { count };
             let input_bytes = encoded_pixels
                 .checked_mul(channels)
                 .ok_or_else(|| source.error(ErrorKind::InvalidLength, "RLE packet length"))?;
@@ -85,12 +121,14 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
             produced += count;
         }
     }
-    let payload_end = source.position();
-    validate_tail(&mut source)?;
+    Ok(())
+}
+
+fn decode_pixels(payload: &[u8], payload_start: usize, header: &Header) -> Result<TexturePixels, FormatError> {
+    let Header { image_type, width, height, descriptor, channels, pixels, output_bytes } = *header;
     let mut rgba = Vec::new();
     rgba.try_reserve_exact(output_bytes).map_err(|_| error(12, ErrorKind::InvalidLength, "RGBA output allocation"))?;
     rgba.resize(output_bytes, 0);
-    let payload = &bytes[payload_start..payload_end];
     if image_type == 2 {
         for (index, pixel) in payload.chunks_exact(channels).enumerate() {
             put_pixel(&mut rgba, width, height, descriptor, index % width, index / width, rgba_pixel(pixel));
@@ -102,8 +140,8 @@ pub fn decode_tga(bytes: &[u8]) -> Result<TexturePixels, FormatError> {
         let mut produced = 0;
         while produced < pixels {
             let packet = packets.take(1, "RLE packet header")?[0];
-            let count = usize::from(packet & 0x7f) + 1;
-            if packet & 0x80 != 0 {
+            let count = usize::from(packet & RLE_COUNT_MASK) + 1;
+            if packet & RLE_RUN != 0 {
                 let pixel = rgba_pixel(packets.take(channels, "RLE run pixel")?);
                 for _ in 0..count {
                     put_pixel(&mut rgba, width, height, descriptor, source_x, source_y, pixel);
@@ -165,8 +203,8 @@ fn put_pixel(
     source_y: usize,
     pixel: [u8; 4],
 ) {
-    let x = if descriptor & 0x10 != 0 { width - 1 - source_x } else { source_x };
-    let y = if descriptor & 0x20 != 0 { source_y } else { height - 1 - source_y };
+    let x = if descriptor & DESCRIPTOR_RIGHT_ORIGIN != 0 { width - 1 - source_x } else { source_x };
+    let y = if descriptor & DESCRIPTOR_TOP_ORIGIN != 0 { source_y } else { height - 1 - source_y };
     let offset = (y * width + x) * 4;
     rgba[offset..offset + 4].copy_from_slice(&pixel);
 }

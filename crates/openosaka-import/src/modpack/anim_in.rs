@@ -249,112 +249,154 @@ fn read_clip(gltf: &Gltf<'_>) -> Result<(Vec<NodeClip>, f32)> {
     let mut period = 0.0f32;
     let mut total_keys = 0usize;
     for (i, channel) in channels.iter().enumerate() {
-        let here = format!("channel {i}");
-        let target = channel.get("target");
-        let path_name = target
-            .and_then(|t| t.get("path"))
-            .and_then(Value::as_str)
-            .ok_or_else(|| reject(format!("{here}: target has no `path`")))?;
-        let path = match path_name {
-            "translation" => Path::Translation,
-            "rotation" => Path::Rotation,
-            "scale" => Path::Scale,
-            "weights" => return Err(reject(format!("{here}: `weights` channel (morph targets) is unsupported"))),
-            other => {
-                return Err(reject(format!(
-                    "{here}: path `{other}` is unsupported (only translation, rotation, and scale are supported)"
-                )));
-            }
-        };
-        let node_index = index(target.and_then(|t| t.get("node")))
-            .ok_or_else(|| reject(format!("{here}: target has no node (`target.node`)")))?;
-        let node = nodes.get(node_index).ok_or_else(|| reject(format!("{here}: node {node_index} does not exist")))?;
-        let name =
-            node.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).ok_or_else(|| {
-                reject(format!("{here}: node {node_index} has no name (animations bind by node name)"))
-            })?;
-        let sampler = index(channel.get("sampler"))
-            .and_then(|s| samplers.get(s))
-            .ok_or_else(|| reject(format!("{here}: sampler does not exist")))?;
-        let step = match sampler.get("interpolation").and_then(Value::as_str).unwrap_or("LINEAR") {
-            "LINEAR" => false,
-            "STEP" => true,
-            "CUBICSPLINE" => {
-                return Err(reject(format!("{here}: `CUBICSPLINE` interpolation is unsupported; use LINEAR or STEP")));
-            }
-            other => return Err(reject(format!("{here}: unknown interpolation `{other}`"))),
-        };
-        let accessor_of =
-            |key: &str| index(sampler.get(key)).ok_or_else(|| reject(format!("{here}: sampler has no `{key}`")));
-        let times = gltf.accessor(accessor_of("input")?, "SCALAR", &here)?;
-        total_keys += times.len();
-        if total_keys > MAX_TOTAL_KEYS {
-            return Err(reject(format!("{here}: animation exceeds {MAX_TOTAL_KEYS} total keys")));
-        }
-        let width = if path == Path::Rotation { QUATERNION_WIDTH } else { PATH_COMPONENTS };
-        let mut values =
-            gltf.accessor(accessor_of("output")?, if width == QUATERNION_WIDTH { "VEC4" } else { "VEC3" }, &here)?;
-        if values.len() / width != times.len() {
-            return Err(reject(format!("{here}: {} key times and {} values", times.len(), values.len() / width)));
-        }
-        if times.first().is_some_and(|t| *t < 0.0) {
-            return Err(reject(format!("{here}: negative time")));
-        }
-        if times.windows(2).any(|w| w[0] >= w[1]) {
-            return Err(reject(format!("{here}: key times are not strictly increasing")));
-        }
-        if path == Path::Rotation {
-            let mut quats = Vec::with_capacity(times.len());
-            for &raw in values.as_chunks::<QUATERNION_WIDTH>().0 {
-                quats.push(unit(raw).ok_or_else(|| reject(format!("{here}: zero-length quaternion")))?);
-            }
-            // Same hemisphere as the previous key: what glTF's slerp (the short way round) interpolates.
-            let mut previous: Option<[f32; 4]> = None;
-            for q in &mut quats {
-                if previous.is_some_and(|p| p.iter().zip(q.iter()).map(|(a, b)| a * b).sum::<f32>() < 0.0) {
-                    *q = q.map(|v| -v);
-                }
-                previous = Some(*q);
-            }
-            values = quats.concat();
-        }
-
-        let slot = match clips.iter().position(|c| c.name == name) {
-            Some(slot) => slot,
-            None => {
-                clips.push(NodeClip {
-                    name: name.to_owned(),
-                    node: node_index,
-                    translation: None,
-                    rotation: None,
-                    scale: None,
-                });
-                clips.len() - 1
-            }
-        };
-        let clip = clips.get_mut(slot).ok_or_else(|| reject("invalid internal state"))?;
-        if clip.node != node_index {
-            return Err(reject(format!("duplicate target: two animated nodes are named `{name}`")));
-        }
-        let place = match path {
-            Path::Translation => &mut clip.translation,
-            Path::Rotation => &mut clip.rotation,
-            Path::Scale => &mut clip.scale,
-        };
-        if place.is_some() {
-            return Err(reject(format!(
-                "duplicate target: `{path_name}` channel for node `{name}` appears more than once"
-            )));
-        }
-        if let Some(last) = times.last() {
-            period = period.max(*last);
-        }
-        *place = Some(Channel { times, values, step });
+        let (target, keys) = read_channel(gltf, nodes, samplers, channel, i, &mut total_keys)?;
+        assemble_channel(&mut clips, &mut period, target, keys)?;
     }
     if !(period > 0.0 && period.is_finite()) {
         return Err(reject("animation duration is zero: no key is after t=0"));
     }
     Ok((clips, period))
+}
+
+struct ChannelTarget<'a> {
+    name: &'a str,
+    node: usize,
+    path: Path,
+    path_name: &'a str,
+}
+
+fn read_channel<'a>(
+    gltf: &Gltf<'_>,
+    nodes: &'a [Value],
+    samplers: &[Value],
+    channel: &'a Value,
+    channel_index: usize,
+    total_keys: &mut usize,
+) -> Result<(ChannelTarget<'a>, Channel)> {
+    let here = format!("channel {channel_index}");
+    let target = channel.get("target");
+    let path_name = target
+        .and_then(|t| t.get("path"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| reject(format!("{here}: target has no `path`")))?;
+    let path = match path_name {
+        "translation" => Path::Translation,
+        "rotation" => Path::Rotation,
+        "scale" => Path::Scale,
+        "weights" => return Err(reject(format!("{here}: `weights` channel (morph targets) is unsupported"))),
+        other => {
+            return Err(reject(format!(
+                "{here}: path `{other}` is unsupported (only translation, rotation, and scale are supported)"
+            )));
+        }
+    };
+    let node_index = index(target.and_then(|t| t.get("node")))
+        .ok_or_else(|| reject(format!("{here}: target has no node (`target.node`)")))?;
+    let node = nodes.get(node_index).ok_or_else(|| reject(format!("{here}: node {node_index} does not exist")))?;
+    let name = node
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| reject(format!("{here}: node {node_index} has no name (animations bind by node name)")))?;
+    let sampler = index(channel.get("sampler"))
+        .and_then(|s| samplers.get(s))
+        .ok_or_else(|| reject(format!("{here}: sampler does not exist")))?;
+    let step = match sampler.get("interpolation").and_then(Value::as_str).unwrap_or("LINEAR") {
+        "LINEAR" => false,
+        "STEP" => true,
+        "CUBICSPLINE" => {
+            return Err(reject(format!("{here}: `CUBICSPLINE` interpolation is unsupported; use LINEAR or STEP")));
+        }
+        other => return Err(reject(format!("{here}: unknown interpolation `{other}`"))),
+    };
+    let keys = read_channel_keys(gltf, sampler, path, step, &here, total_keys)?;
+    Ok((ChannelTarget { name, node: node_index, path, path_name }, keys))
+}
+
+fn read_channel_keys(
+    gltf: &Gltf<'_>,
+    sampler: &Value,
+    path: Path,
+    step: bool,
+    here: &str,
+    total_keys: &mut usize,
+) -> Result<Channel> {
+    let accessor_of =
+        |key: &str| index(sampler.get(key)).ok_or_else(|| reject(format!("{here}: sampler has no `{key}`")));
+    let times = gltf.accessor(accessor_of("input")?, "SCALAR", here)?;
+    *total_keys += times.len();
+    if *total_keys > MAX_TOTAL_KEYS {
+        return Err(reject(format!("{here}: animation exceeds {MAX_TOTAL_KEYS} total keys")));
+    }
+    let width = if path == Path::Rotation { QUATERNION_WIDTH } else { PATH_COMPONENTS };
+    let mut values =
+        gltf.accessor(accessor_of("output")?, if width == QUATERNION_WIDTH { "VEC4" } else { "VEC3" }, here)?;
+    if values.len() / width != times.len() {
+        return Err(reject(format!("{here}: {} key times and {} values", times.len(), values.len() / width)));
+    }
+    if times.first().is_some_and(|t| *t < 0.0) {
+        return Err(reject(format!("{here}: negative time")));
+    }
+    if times.windows(2).any(|w| w[0] >= w[1]) {
+        return Err(reject(format!("{here}: key times are not strictly increasing")));
+    }
+    if path == Path::Rotation {
+        let mut quats = Vec::with_capacity(times.len());
+        for &raw in values.as_chunks::<QUATERNION_WIDTH>().0 {
+            quats.push(unit(raw).ok_or_else(|| reject(format!("{here}: zero-length quaternion")))?);
+        }
+        // Same hemisphere as the previous key: what glTF's slerp (the short way round) interpolates.
+        let mut previous: Option<[f32; 4]> = None;
+        for q in &mut quats {
+            if previous.is_some_and(|p| p.iter().zip(q.iter()).map(|(a, b)| a * b).sum::<f32>() < 0.0) {
+                *q = q.map(|v| -v);
+            }
+            previous = Some(*q);
+        }
+        values = quats.concat();
+    }
+    Ok(Channel { times, values, step })
+}
+
+fn assemble_channel(
+    clips: &mut Vec<NodeClip>,
+    period: &mut f32,
+    target: ChannelTarget<'_>,
+    keys: Channel,
+) -> Result<()> {
+    let ChannelTarget { name, node: node_index, path, path_name } = target;
+    let slot = match clips.iter().position(|c| c.name == name) {
+        Some(slot) => slot,
+        None => {
+            clips.push(NodeClip {
+                name: name.to_owned(),
+                node: node_index,
+                translation: None,
+                rotation: None,
+                scale: None,
+            });
+            clips.len() - 1
+        }
+    };
+    let clip = clips.get_mut(slot).ok_or_else(|| reject("invalid internal state"))?;
+    if clip.node != node_index {
+        return Err(reject(format!("duplicate target: two animated nodes are named `{name}`")));
+    }
+    let place = match path {
+        Path::Translation => &mut clip.translation,
+        Path::Rotation => &mut clip.rotation,
+        Path::Scale => &mut clip.scale,
+    };
+    if place.is_some() {
+        return Err(reject(format!(
+            "duplicate target: `{path_name}` channel for node `{name}` appears more than once"
+        )));
+    }
+    if let Some(last) = keys.times.last() {
+        *period = period.max(*last);
+    }
+    *place = Some(keys);
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------------ rotation

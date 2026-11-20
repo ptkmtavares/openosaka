@@ -1,13 +1,9 @@
 //! The output of an [`Audio`](crate::Audio) engine: a cpal stream that drains a rodio mixer, that can be paused and
 //! that can be closed.
 //!
-//! It is built here and not by rodio's `MixerDeviceSink`, whose stream is private: an engine with sound on and nothing
-//! playing would otherwise keep its stream running, and the audio stack wakes about 120 times a second to play silence
-//! (measured with `openosaka debug power --threads`). A paused stream costs nothing of its own and is resumed by the
-//! next voice, but the audio client's two threads keep waking about 19 times a second each as long as the stream
-//! exists, so after a long silence the stream is dropped altogether and the next voice opens the device again.
-//! The configuration follows what the sink did: the device's default configuration with a buffer of about 50 ms, then
-//! every other configuration it supports.
+//! The engine owns the stream so it can pause during silence and close the device after a longer idle period.
+//! A new voice resumes the stream or reopens the device. Device selection tries the default configuration with
+//! a buffer of about 50 ms, then the other supported configurations.
 
 use std::cell::{Cell, RefCell};
 use std::num::NonZero;

@@ -68,8 +68,7 @@ fn recover_below(
     }
 }
 
-/// Worker threads that decode sound members in parallel. Our choice: a fixed fan-out, not taken from the core count,
-/// so the split is the same on every machine.
+/// Fixed decode fan-out keeps work partitioning independent of the host's core count.
 const DECODE_THREADS: usize = 6;
 
 /// Loads every `sounds/<name>.opus` member of `store` except [`MUSIC_MEMBER`], validating that every member

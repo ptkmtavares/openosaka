@@ -345,7 +345,9 @@ fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
     let mask = r.u32("geometry mask")?;
     let skip = r.u32("geometry skip")?;
     const SIZES: [usize; 15] = [12, 12, 12, 12, 16, 16, 4, 4, 4, 4, 16, 8, 8, 8, 8];
-    let stride = if mask & !0x7fff == 0 {
+    /// Bits covered by the geometry field-size table above. Source: HGM geometry layout.
+    const SUPPORTED_GEOMETRY_MASK: u32 = 0x7fff;
+    let stride = if mask & !SUPPORTED_GEOMETRY_MASK == 0 {
         Some(SIZES.iter().enumerate().filter(|(bit, _)| mask & (1 << bit) != 0).map(|(_, size)| *size).sum())
     } else {
         None

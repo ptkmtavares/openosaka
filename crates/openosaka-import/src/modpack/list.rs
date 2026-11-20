@@ -77,7 +77,7 @@ fn target(lower: &str) -> String {
     lower.to_owned()
 }
 
-fn read_manifest(path: &Path) -> Option<ContentManifest> {
+fn read_mod_manifest(path: &Path) -> Option<ContentManifest> {
     toml::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
@@ -93,7 +93,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     let store = ContentStore::open_with_mods(content_dir, mods_dir).map_err(|e| {
         super::reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display()))
     })?;
-    let base: HashSet<String> = read_manifest(&content_dir.join("base/content.toml"))
+    let base: HashSet<String> = read_mod_manifest(&content_dir.join("base/content.toml"))
         .map(|manifest| manifest.resources.into_iter().map(|r| r.logical.to_ascii_lowercase()).collect())
         .unwrap_or_default();
 
@@ -131,7 +131,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
                 .map_or_else(|| "the game did not apply the layer".to_owned(), str::to_owned);
             ModState::Ignored(reason)
         };
-        let mut resources: Vec<ListedResource> = read_manifest(&built.join("content.toml"))
+        let mut resources: Vec<ListedResource> = read_mod_manifest(&built.join("content.toml"))
             .map(|manifest| {
                 manifest
                     .resources

@@ -1,7 +1,7 @@
 //! The original `tsu_han.dat` into a native profile image (`OPENOSV\0` v1). The runtime never reads the legacy
 //! format: `openosaka import` converts the file here and installs the image with
 //! `openosaka_runtime::install_profile_image`.
-use std::{fs::File, io::Read, path::Path};
+use std::{io, path::Path};
 
 use crate::original::save::parse_save;
 use openosaka_content::{
@@ -18,15 +18,13 @@ pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Reads a legacy file, refusing more than [`MAX_BYTES`] without reading past the bound.
 pub fn read_bounded(path: &Path) -> Result<Vec<u8>> {
-    let fail = |error: std::io::Error| {
-        ImportError::Io(std::io::Error::new(error.kind(), format!("{}: {error}", path.display())))
-    };
-    let mut bytes = Vec::new();
-    File::open(path).map_err(fail)?.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(fail)?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err(oversize(&path.display().to_string()));
-    }
-    Ok(bytes)
+    openosaka_core::fs::read_bounded(path, MAX_BYTES).map_err(|error| {
+        if error.kind() == io::ErrorKind::FileTooLarge {
+            oversize(&path.display().to_string())
+        } else {
+            ImportError::Io(io::Error::new(error.kind(), format!("{}: {error}", path.display())))
+        }
+    })
 }
 
 fn oversize(what: &str) -> ImportError {

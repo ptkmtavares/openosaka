@@ -1,10 +1,8 @@
 //! The shipped defaults of the settings (the values of the original's `tsu_han.cfg` where it had one) and the in-game
 //! menu's mapping of a window mode onto settings keys.
 
-/// Defaults of the settings that replace the original's `tsu_han.cfg`: the values of the distributed game's
-/// `tsu_han.cfg` (`WindowConfig` 2, `TopmostMode` 0, `FixMode` 0, `SoundMode` 1, `CameraMode` 1, `HirahiraMode` 1),
-/// what a run on the original corpus read before the content cutover. CONFIRMED by the shipped file's bytes;
-/// `openosaka import` converts a game's own file into explicit keys.
+/// Shipped `WindowConfig`, with matching defaults for topmost, fix, sound, camera, and hirahira.
+/// Source: the distributed `tsu_han.cfg` (`2, 0, 0, 1, 1, 1` for those settings).
 pub const DEFAULT_WINDOW_CONFIG: u8 = RESOLUTION_BIG;
 /// The shipped default of `topmost`.
 pub const DEFAULT_TOPMOST: bool = false;
@@ -57,10 +55,7 @@ pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
 pub(crate) const DEFAULT_WALLPAPER_FPS: u32 = 60;
 /// Shipped `wallpaper.idle_pause_s`, in seconds.
 pub(crate) const DEFAULT_WALLPAPER_IDLE_PAUSE_S: u32 = 300;
-/// Shipped `wallpaper.pause_on_battery`, `wallpaper.pause_on_power_saver` and `wallpaper.pause_on_fullscreen`: a
-/// wallpaper nobody can see, or that costs energy the user is saving, stops drawing. The Windows wallpaper already
-/// paused on battery saver, energy saver and a full-screen application before they were settings. Not part of the
-/// original; modern settings.
+/// Wallpaper presentation stops while hidden by fullscreen or while power saving is active, unless disabled.
 pub(crate) const DEFAULT_WALLPAPER_PAUSE: bool = true;
 /// Highest `volume` percent, also the shipped volume.
 pub(crate) const MAX_VOLUME: u8 = 100;

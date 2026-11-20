@@ -38,10 +38,10 @@ use crate::Result;
 use ir::Converted;
 use openosaka_content::contract::validate_model;
 use openosaka_content::model::decode_glb_model;
+use openosaka_core::fs::read_bounded;
 use reader::read_gltf;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::io::Read;
 use std::path::Path;
 
 /// Largest model file, and the most one buffer or neighbour may be (a mod file is at most this).
@@ -66,19 +66,10 @@ pub fn convert_model(name: &str, file: &Path, osaka_joints: &HashSet<String>) ->
     if meta.len() > MAX_INPUT {
         return Err(reject(format!("{shown}: {} bytes exceed the 256 MiB per-file limit", meta.len())));
     }
-    let bytes = read_limited(file, MAX_INPUT).map_err(|e| reject(format!("{shown}: {e}")))?;
+    let bytes = read_bounded(file, MAX_INPUT).map_err(|e| reject(format!("{shown}: {e}")))?;
     let dir = file.parent().unwrap_or_else(|| Path::new("."));
     let files = |rel: &str| read_beside(dir, rel);
     Ok(convert_bytes(name, &ext, &bytes, &files, &|names| Ok(names.iter().all(|n| osaka_joints.contains(n))))?.glb)
-}
-
-fn read_limited(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(max + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > max {
-        return Err(std::io::Error::other(format!("exceeds the {max}-byte limit")));
-    }
-    Ok(bytes)
 }
 
 /// `rel` (already checked by [`neighbour`]) under `dir`, never through a link that leaves it.
@@ -92,7 +83,7 @@ fn read_beside(dir: &Path, rel: &str) -> Result<Vec<u8>> {
     if !real.is_file() {
         return Err(reject(format!("`{rel}` is not a file")));
     }
-    read_limited(&real, MAX_INPUT).map_err(|e| reject(format!("`{rel}`: {e}")))
+    read_bounded(&real, MAX_INPUT).map_err(|e| reject(format!("`{rel}`: {e}")))
 }
 
 /// The conversion on bytes already read. `ext` is lowercase (`glb` or `gltf`).

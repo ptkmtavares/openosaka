@@ -5,7 +5,7 @@ use super::accessor::{
     COMPONENT_FLOAT, COMPONENT_UNSIGNED_BYTE, COMPONENT_UNSIGNED_INT, TRIANGLE_STRIP, TRIANGLES, UNSIGNED_SHORT,
 };
 use super::extras::osaka_extras;
-use super::ir::{MatOut, MeshOut, PrimOut};
+use super::ir::{MatOut, MeshOut, PrimOut, SkinData};
 use super::limits::{MAX_INDICES, MAX_MATERIALS, MAX_PRIMITIVES, MAX_TOTAL_INDICES, MAX_TOTAL_VERTICES, MAX_VERTICES};
 use super::reader::{Reader, Usage};
 use crate::Result;
@@ -111,6 +111,43 @@ impl Reader<'_, '_> {
             }
             None => None,
         };
+        let skin = self.primitive_skin(&attr, count, &here)?;
+        let indices = self.primitive_indices(prim, count, strip, &here)?;
+        let normals = match attr("NORMAL")? {
+            Some(a) => doc.attribute::<3>(a, "NORMAL", false, Some(count), &here)?,
+            None => smooth_normals(&positions, &indices, strip),
+        };
+        let material = match prim.get("material") {
+            None => default_material(materials),
+            Some(m) => index(Some(m))
+                .filter(|&m| m < doc.array("materials").len())
+                .ok_or_else(|| reject(format!("{here}: material {m} does not exist")))?,
+        };
+        if materials.len() > MAX_MATERIALS {
+            return Err(reject(format!("model exceeds {MAX_MATERIALS} materials")));
+        }
+        Ok(PrimOut {
+            geometry,
+            positions,
+            normals,
+            uvs,
+            colors,
+            skin,
+            indices,
+            strip,
+            material,
+            influences: osaka.and_then(|o| o.get("influences")).and_then(Value::as_u64),
+            palette: osaka.and_then(|o| o.get("palette")).cloned(),
+        })
+    }
+
+    fn primitive_skin(
+        &self,
+        attr: &impl Fn(&str) -> Result<Option<usize>>,
+        count: usize,
+        here: &str,
+    ) -> Result<Option<SkinData>> {
+        let doc = self.doc;
         let skin = match (attr("JOINTS_0")?, attr("WEIGHTS_0")?) {
             (Some(j), Some(w)) => {
                 let raw = doc.accessor(j, &["VEC4"], MAX_VERTICES, &format!("{here}, JOINTS_0"))?;
@@ -127,7 +164,7 @@ impl Reader<'_, '_> {
                     }
                     joints.push(lane);
                 }
-                let weights = doc.attribute::<4>(w, "WEIGHTS_0", true, Some(count), &here)?;
+                let weights = doc.attribute::<4>(w, "WEIGHTS_0", true, Some(count), here)?;
                 Some((joints, weights))
             }
             (None, None) => None,
@@ -137,6 +174,11 @@ impl Reader<'_, '_> {
                 )));
             }
         };
+        Ok(skin)
+    }
+
+    fn primitive_indices(&self, prim: &Value, count: usize, strip: bool, here: &str) -> Result<Vec<u16>> {
+        let doc = self.doc;
         let indices = match index(prim.get("indices")) {
             Some(a) => {
                 let raw = doc.accessor(a, &["SCALAR"], MAX_INDICES, &format!("{here}, indices"))?;
@@ -166,32 +208,7 @@ impl Reader<'_, '_> {
                 }
             )));
         }
-        let normals = match attr("NORMAL")? {
-            Some(a) => doc.attribute::<3>(a, "NORMAL", false, Some(count), &here)?,
-            None => smooth_normals(&positions, &indices, strip),
-        };
-        let material = match prim.get("material") {
-            None => default_material(materials),
-            Some(m) => index(Some(m))
-                .filter(|&m| m < doc.array("materials").len())
-                .ok_or_else(|| reject(format!("{here}: material {m} does not exist")))?,
-        };
-        if materials.len() > MAX_MATERIALS {
-            return Err(reject(format!("model exceeds {MAX_MATERIALS} materials")));
-        }
-        Ok(PrimOut {
-            geometry,
-            positions,
-            normals,
-            uvs,
-            colors,
-            skin,
-            indices,
-            strip,
-            material,
-            influences: osaka.and_then(|o| o.get("influences")).and_then(Value::as_u64),
-            palette: osaka.and_then(|o| o.get("palette")).cloned(),
-        })
+        Ok(indices)
     }
 }
 

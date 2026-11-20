@@ -150,113 +150,14 @@ fn texture_record(model: &mut ModelAsset, logical: &str) -> (String, String) {
 pub fn apply_mesh_patch(base: &mut ModelAsset, patch: &ModelAsset) -> Result<()> {
     let here = format!("{} <- {}", base.name, patch.name);
     validate_model(patch)?;
-
-    // Which base mesh each patch mesh replaces.
-    let mut targets = Vec::with_capacity(patch.meshes.len());
-    for (patch_index, mesh) in patch.meshes.iter().enumerate() {
-        let Some(base_index) = base.meshes.iter().position(|m| m.name == mesh.name) else {
-            return Err(ContentError::Contract(format!(
-                "{here}: mesh {} is not a mesh of {}; adding meshes is not supported",
-                mesh.name, base.name
-            )));
-        };
-        if mesh.submeshes.is_empty() {
-            return Err(ContentError::Contract(format!("{here}: mesh {} has no submeshes", mesh.name)));
-        }
-        if targets.iter().any(|&(_, b)| b == base_index) {
-            return Err(ContentError::Contract(format!("{here}: mesh {} appears twice", mesh.name)));
-        }
-        targets.push((patch_index, base_index));
-    }
-    if targets.is_empty() {
-        return Err(ContentError::Contract(format!("{here}: the patch has no meshes")));
-    }
-
-    // What the new submeshes use, in first-use order.
-    let (mut used_materials, mut used_geometries) = (Vec::new(), Vec::new());
-    for &(patch_index, _) in &targets {
-        for submesh in &patch.meshes[patch_index].submeshes {
-            if !used_materials.contains(&submesh.material_index) {
-                used_materials.push(submesh.material_index);
-            }
-            if !used_geometries.contains(&submesh.geometry_index) {
-                used_geometries.push(submesh.geometry_index);
-            }
-        }
-    }
-
-    let joints: HashSet<&str> =
-        base.transforms.iter().filter(|t| t.bind_tail.is_some()).map(|t| t.name.as_str()).collect();
-    if !joints.is_empty() {
-        for &index in &used_materials {
-            let material = &patch.materials[index];
-            if let Some(bone) = material.bone_names.iter().find(|bone| !joints.contains(bone.as_str())) {
-                return Err(ContentError::Contract(format!(
-                    "{here}: material {}: bone {bone} is not a skin joint of {}",
-                    material.name, base.name
-                )));
-            }
-        }
-    }
-
-    // What the meshes that stay still use.
+    let targets = patch_targets(base, patch, &here)?;
+    let (used_materials, used_geometries) = patch_resources(patch, &targets);
+    check_patch_joints(base, patch, &used_materials, &here)?;
     let replaced: HashSet<usize> = targets.iter().map(|&(_, b)| b).collect();
-    let (mut kept_materials, mut kept_geometries) = (HashSet::new(), HashSet::new());
-    for (_, mesh) in base.meshes.iter().enumerate().filter(|(i, _)| !replaced.contains(i)) {
-        for submesh in &mesh.submeshes {
-            kept_materials.insert(submesh.material_index);
-            kept_geometries.insert(submesh.geometry_index);
-        }
-    }
-
-    let mut material_map = HashMap::new();
-    let mut new_materials: Vec<MaterialDef> = Vec::new();
-    for &index in &used_materials {
-        let material = &patch.materials[index];
-        if let Some(at) = base.materials.iter().position(|m| m == material) {
-            material_map.insert(index, at);
-            continue;
-        }
-        if base.materials.iter().enumerate().any(|(i, m)| m.name == material.name && kept_materials.contains(&i)) {
-            return Err(ContentError::Contract(format!(
-                "{here}: material {} differs from the material of that name that other meshes of {} still use; \
-                 change it with a materials patch instead",
-                material.name, base.name
-            )));
-        }
-        material_map.insert(index, base.materials.len() + new_materials.len());
-        new_materials.push(material.clone());
-    }
-
-    let mut new_records: Vec<TextureRecord> = Vec::new();
-    for &index in &used_materials {
-        let Some(record) = patch.textures.iter().find(|r| r.name == patch.materials[index].source_resource) else {
-            continue;
-        };
-        match base.textures.iter().find(|r| r.name == record.name) {
-            Some(existing) if existing == record => {}
-            Some(_) => {
-                return Err(ContentError::Contract(format!(
-                    "{here}: texture record {} differs from the record of that name in {}",
-                    record.name, base.name
-                )));
-            }
-            None if new_records.contains(record) => {}
-            None => new_records.push(record.clone()),
-        }
-    }
-
-    let mut geometry_map = HashMap::new();
-    for &index in &used_geometries {
-        let name = &patch.geometries[index].name;
-        if base.geometries.iter().enumerate().any(|(i, g)| g.name == *name && kept_geometries.contains(&i)) {
-            return Err(ContentError::Contract(format!(
-                "{here}: geometry {name} has the name of a geometry other meshes of {} still use",
-                base.name
-            )));
-        }
-        geometry_map.insert(index, base.geometries.len() + geometry_map.len());
-    }
+    let (kept_materials, kept_geometries) = kept_resources(base, &replaced);
+    let (material_map, new_materials) = map_materials(base, patch, &used_materials, &kept_materials, &here)?;
+    let new_records = new_texture_records(base, patch, &used_materials, &here)?;
+    let geometry_map = map_geometries(base, patch, &used_geometries, &kept_geometries, &here)?;
 
     // Nothing can fail from here on.
     let (old_materials, old_geometries): (HashSet<usize>, HashSet<usize>) =
@@ -277,18 +178,164 @@ pub fn apply_mesh_patch(base: &mut ModelAsset, patch: &ModelAsset) -> Result<()>
             .collect();
     }
 
+    compact_resources(base, &old_materials, &old_geometries);
+    Ok(())
+}
+
+fn patch_targets(base: &ModelAsset, patch: &ModelAsset, here: &str) -> Result<Vec<(usize, usize)>> {
+    let mut targets = Vec::with_capacity(patch.meshes.len());
+    for (patch_index, mesh) in patch.meshes.iter().enumerate() {
+        let Some(base_index) = base.meshes.iter().position(|m| m.name == mesh.name) else {
+            return Err(ContentError::Contract(format!(
+                "{here}: mesh {} is not a mesh of {}; adding meshes is not supported",
+                mesh.name, base.name
+            )));
+        };
+        if mesh.submeshes.is_empty() {
+            return Err(ContentError::Contract(format!("{here}: mesh {} has no submeshes", mesh.name)));
+        }
+        if targets.iter().any(|&(_, b)| b == base_index) {
+            return Err(ContentError::Contract(format!("{here}: mesh {} appears twice", mesh.name)));
+        }
+        targets.push((patch_index, base_index));
+    }
+    if targets.is_empty() {
+        return Err(ContentError::Contract(format!("{here}: the patch has no meshes")));
+    }
+    Ok(targets)
+}
+
+/// Resource indices in first-use order.
+fn patch_resources(patch: &ModelAsset, targets: &[(usize, usize)]) -> (Vec<usize>, Vec<usize>) {
+    let (mut used_materials, mut used_geometries) = (Vec::new(), Vec::new());
+    for &(patch_index, _) in targets {
+        for submesh in &patch.meshes[patch_index].submeshes {
+            if !used_materials.contains(&submesh.material_index) {
+                used_materials.push(submesh.material_index);
+            }
+            if !used_geometries.contains(&submesh.geometry_index) {
+                used_geometries.push(submesh.geometry_index);
+            }
+        }
+    }
+    (used_materials, used_geometries)
+}
+
+fn check_patch_joints(base: &ModelAsset, patch: &ModelAsset, materials: &[usize], here: &str) -> Result<()> {
+    let joints: HashSet<&str> =
+        base.transforms.iter().filter(|t| t.bind_tail.is_some()).map(|t| t.name.as_str()).collect();
+    if !joints.is_empty() {
+        for &index in materials {
+            let material = &patch.materials[index];
+            if let Some(bone) = material.bone_names.iter().find(|bone| !joints.contains(bone.as_str())) {
+                return Err(ContentError::Contract(format!(
+                    "{here}: material {}: bone {bone} is not a skin joint of {}",
+                    material.name, base.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn kept_resources(base: &ModelAsset, replaced: &HashSet<usize>) -> (HashSet<usize>, HashSet<usize>) {
+    let (mut kept_materials, mut kept_geometries) = (HashSet::new(), HashSet::new());
+    for (_, mesh) in base.meshes.iter().enumerate().filter(|(i, _)| !replaced.contains(i)) {
+        for submesh in &mesh.submeshes {
+            kept_materials.insert(submesh.material_index);
+            kept_geometries.insert(submesh.geometry_index);
+        }
+    }
+    (kept_materials, kept_geometries)
+}
+
+fn map_materials(
+    base: &ModelAsset,
+    patch: &ModelAsset,
+    used_materials: &[usize],
+    kept_materials: &HashSet<usize>,
+    here: &str,
+) -> Result<(HashMap<usize, usize>, Vec<MaterialDef>)> {
+    let mut material_map = HashMap::new();
+    let mut new_materials: Vec<MaterialDef> = Vec::new();
+    for &index in used_materials {
+        let material = &patch.materials[index];
+        if let Some(at) = base.materials.iter().position(|m| m == material) {
+            material_map.insert(index, at);
+            continue;
+        }
+        if base.materials.iter().enumerate().any(|(i, m)| m.name == material.name && kept_materials.contains(&i)) {
+            return Err(ContentError::Contract(format!(
+                "{here}: material {} differs from the material of that name that other meshes of {} still use; \
+                 change it with a materials patch instead",
+                material.name, base.name
+            )));
+        }
+        material_map.insert(index, base.materials.len() + new_materials.len());
+        new_materials.push(material.clone());
+    }
+    Ok((material_map, new_materials))
+}
+
+fn new_texture_records(
+    base: &ModelAsset,
+    patch: &ModelAsset,
+    used_materials: &[usize],
+    here: &str,
+) -> Result<Vec<TextureRecord>> {
+    let mut new_records: Vec<TextureRecord> = Vec::new();
+    for &index in used_materials {
+        let Some(record) = patch.textures.iter().find(|r| r.name == patch.materials[index].source_resource) else {
+            continue;
+        };
+        match base.textures.iter().find(|r| r.name == record.name) {
+            Some(existing) if existing == record => {}
+            Some(_) => {
+                return Err(ContentError::Contract(format!(
+                    "{here}: texture record {} differs from the record of that name in {}",
+                    record.name, base.name
+                )));
+            }
+            None if new_records.contains(record) => {}
+            None => new_records.push(record.clone()),
+        }
+    }
+    Ok(new_records)
+}
+
+fn map_geometries(
+    base: &ModelAsset,
+    patch: &ModelAsset,
+    used_geometries: &[usize],
+    kept_geometries: &HashSet<usize>,
+    here: &str,
+) -> Result<HashMap<usize, usize>> {
+    let mut geometry_map = HashMap::new();
+    for &index in used_geometries {
+        let name = &patch.geometries[index].name;
+        if base.geometries.iter().enumerate().any(|(i, g)| g.name == *name && kept_geometries.contains(&i)) {
+            return Err(ContentError::Contract(format!(
+                "{here}: geometry {name} has the name of a geometry other meshes of {} still use",
+                base.name
+            )));
+        }
+        geometry_map.insert(index, base.geometries.len() + geometry_map.len());
+    }
+    Ok(geometry_map)
+}
+
+fn compact_resources(base: &mut ModelAsset, old_materials: &HashSet<usize>, old_geometries: &HashSet<usize>) {
     let (mut used_material, mut used_geometry) = (HashSet::new(), HashSet::new());
     for submesh in base.meshes.iter().flat_map(|m| &m.submeshes) {
         used_material.insert(submesh.material_index);
         used_geometry.insert(submesh.geometry_index);
     }
-    let material_remap = drop_unused(&mut base.materials, &old_materials, &used_material);
-    let geometry_remap = drop_unused::<GeometryDef>(&mut base.geometries, &old_geometries, &used_geometry);
+    let material_remap = drop_unused(&mut base.materials, old_materials, &used_material);
+    let geometry_remap = drop_unused::<GeometryDef>(&mut base.geometries, old_geometries, &used_geometry);
     for submesh in base.meshes.iter_mut().flat_map(|m| &mut m.submeshes) {
         submesh.material_index = material_remap[submesh.material_index];
         submesh.geometry_index = geometry_remap[submesh.geometry_index];
     }
-    Ok(())
 }
 
 /// Removes the `candidates` that are not in `used`; returns each old index's new index.

@@ -330,8 +330,7 @@ impl Settings {
 /// Whether the old-format warning was already printed by this process.
 static OLD_FORMAT_WARNED: AtomicBool = AtomicBool::new(false);
 
-/// The `warning:` line for an absent `settings` file (`settings.toml`) with a `settings.conf` next to it: the old
-/// flat format is no longer read.
+/// Warns when `settings.toml` is absent and an unsupported flat `settings.conf` is present beside it.
 pub fn old_format_warning(settings: &Path) -> Option<String> {
     let old = settings.with_extension("conf");
     (!settings.exists() && old.is_file()).then(|| {

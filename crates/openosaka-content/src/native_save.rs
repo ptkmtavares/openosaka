@@ -112,21 +112,25 @@ impl<'a> Cursor<'a> {
     }
 }
 
-const CRC_TABLE: [u32; 256] = {
+/// Reflected CRC-32 polynomial used by the native profile envelope (CRC-32/ISO-HDLC).
+const CRC_POLYNOMIAL: u32 = 0xEDB8_8320;
+const CRC_TABLE: [u32; 256] = crc_table();
+
+const fn crc_table() -> [u32; 256] {
     let mut table = [0u32; 256];
     let mut index = 0;
     while index < 256 {
         let mut crc = index as u32;
         let mut bit = 0;
         while bit < 8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 { (crc >> 1) ^ CRC_POLYNOMIAL } else { crc >> 1 };
             bit += 1;
         }
         table[index] = crc;
         index += 1;
     }
     table
-};
+}
 
 fn crc32(chunks: [&[u8]; 2]) -> u32 {
     let mut crc = !0u32;
@@ -149,7 +153,7 @@ fn check_key(key: &[u8], offset: usize) -> Result<(), NativeSaveError> {
     if key.is_empty() || key.len() > MAX_KEY {
         return Err(invalid(offset, FaultKind::InvalidLength, "item key length"));
     }
-    if !key.iter().all(|byte| (0x20..0x7f).contains(byte)) {
+    if !key.iter().all(|byte| (b' '..=b'~').contains(byte)) {
         return Err(invalid(offset, FaultKind::InvalidPayload, "non-printable-ASCII item key"));
     }
     Ok(())

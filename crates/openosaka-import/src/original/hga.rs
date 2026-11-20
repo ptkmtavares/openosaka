@@ -85,6 +85,17 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
     let mut parsed = Hga { curves: Vec::new(), controls: Vec::new(), groups: Vec::new(), consumed: bytes.len() };
     let mut curve_names = HashSet::new();
     let mut control_names = HashSet::new();
+    read_records(&mut source, &mut parsed, &mut curve_names, &mut control_names)?;
+    validate_references(&parsed, &curve_names, &control_names)?;
+    Ok(parsed)
+}
+
+fn read_records<'a>(
+    source: &mut Reader<'a>,
+    parsed: &mut Hga<'a>,
+    curve_names: &mut HashSet<&'a str>,
+    control_names: &mut HashSet<&'a str>,
+) -> Result<(), FormatError> {
     let mut group_names = HashSet::new();
     while source.remaining() != 0 {
         let offset = source.position();
@@ -176,6 +187,14 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
             _ => unreachable!("supported tags checked above"),
         }
     }
+    Ok(())
+}
+
+fn validate_references(
+    parsed: &Hga<'_>,
+    curve_names: &HashSet<&str>,
+    control_names: &HashSet<&str>,
+) -> Result<(), FormatError> {
     for control in &parsed.controls {
         if !curve_names.contains(control.curve) {
             return Err(reference_error(control.offset, 7, "missing named curve"));
@@ -188,7 +207,7 @@ pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
             }
         }
     }
-    Ok(parsed)
+    Ok(())
 }
 
 fn reference_error(offset: usize, tag: u32, field: &'static str) -> FormatError {

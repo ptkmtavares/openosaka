@@ -1,9 +1,19 @@
-//! Replacing a file or a directory so that a reader never sees a half-written result: the new content is complete
-//! beside its destination first, then moved over it with one rename.
+//! Bounded file reads and atomic replacement of complete files and directories.
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+
+/// Reads through EOF, or refuses a file with more than `limit` bytes with `ErrorKind::FileTooLarge`.
+/// One extra byte checks for overflow without trusting the file's reported size.
+pub fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(io::ErrorKind::FileTooLarge, format!("exceeds the {limit}-byte limit")));
+    }
+    Ok(bytes)
+}
 
 /// Replaces `dest` with `bytes`. The bytes are written and synced to a stage file next to `dest`, then renamed over it;
 /// when the write or the rename fails the stage is removed and `dest` is as it was.

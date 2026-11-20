@@ -5,6 +5,17 @@
 use super::{ErrorKind, FormatError, Reader};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 
+/// Largest save preamble accepted by loader `0045a1e0`.
+const MAX_SAVE_PREAMBLE: u32 = 0x10000;
+/// Compact string length marker for a following 16-bit value. Source: `004c9267`/`004c92be`.
+const COMPACT_LENGTH_U16: u8 = 0xff;
+/// Compact string marker indicating Unicode. Source: `004c9267`/`004c92be`.
+const COMPACT_UNICODE: u16 = 0xfffe;
+/// Compact string length marker for a following 32-bit value. Source: `004c9267`/`004c92be`.
+const COMPACT_LENGTH_U32: u16 = 0xffff;
+/// Long compact-string marker indicating Unicode. Source: `004c9267`/`004c92be`.
+const COMPACT_UNICODE_U32: u32 = u32::MAX;
+
 #[derive(Debug, PartialEq, Eq)]
 /// Decoded save file; read its progress through `progress`.
 pub struct SaveFile<'a> {
@@ -27,16 +38,16 @@ impl SaveFile<'_> {
 
 fn compact_length(reader: &mut Reader<'_>) -> Result<Option<usize>, FormatError> {
     let short = reader.take(1, "item key length")?[0];
-    if short != 0xff {
+    if short != COMPACT_LENGTH_U16 {
         return Ok(Some(short as usize));
     }
     let raw = reader.take(2, "item key length")?;
     let medium = u16::from_le_bytes([raw[0], raw[1]]);
     match medium {
-        0xfffe => Ok(None),
-        0xffff => {
+        COMPACT_UNICODE => Ok(None),
+        COMPACT_LENGTH_U32 => {
             let value = reader.u32("item key length")?;
-            Ok(if value == u32::MAX { None } else { Some(value as usize) })
+            Ok(if value == COMPACT_UNICODE_U32 { None } else { Some(value as usize) })
         }
         value => Ok(Some(value as usize)),
     }
@@ -76,7 +87,7 @@ pub fn parse_item_states(bytes: &[u8]) -> Result<Vec<SavedItem<'_>>, FormatError
 pub fn parse_save(bytes: &[u8]) -> Result<SaveFile<'_>, FormatError> {
     let mut reader = Reader::new(bytes, 0, None);
     let preamble = reader.u32("save preamble")?;
-    if preamble > 0x10000 {
+    if preamble > MAX_SAVE_PREAMBLE {
         return Err(FormatError { offset: 0, tag: None, kind: ErrorKind::Unsupported, field: "save preamble" });
     }
     let mut outer_state_words = [0; 4];

@@ -67,7 +67,7 @@ struct LayerManifest {
 }
 
 /// Reads and validates `<root>/content.toml` (format 1); the base and every mod layer share it.
-fn read_manifest(root: &Path) -> Result<LayerManifest> {
+fn read_layer_manifest(root: &Path) -> Result<LayerManifest> {
     let manifest_path = root.join("content.toml");
     let text = std::fs::read_to_string(&manifest_path)?;
     let manifest: Manifest =
@@ -210,7 +210,7 @@ impl ContentStore {
 
     fn open_layers(content_dir: &Path, mods_dir: &Path, layers: Layers<'_>) -> Result<Self> {
         let base_dir = content_dir.join("base");
-        let base = read_manifest(&base_dir)?;
+        let base = read_layer_manifest(&base_dir)?;
         let mut store = Self {
             roots: vec![base_dir],
             mods_dir: mods_dir.to_path_buf(),
@@ -570,7 +570,7 @@ fn load_layer(mods_dir: &Path, id: &str) -> std::result::Result<(ModInfo, LayerM
     if info.id != id || !is_valid_mod_id(&info.id) {
         return Err(format!("mod.toml id {:?} does not match the folder name", info.id));
     }
-    let manifest = read_manifest(&built).map_err(|e| e.to_string())?;
+    let manifest = read_layer_manifest(&built).map_err(|e| e.to_string())?;
     // Hashing the whole source is the expensive step: it comes last, so a layer that is broken anyway costs nothing.
     match record.is_fresh(&source) {
         Ok(true) => {}
