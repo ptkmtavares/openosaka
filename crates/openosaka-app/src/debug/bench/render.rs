@@ -34,13 +34,18 @@ mod on {
     }
 
     impl Renderer {
-        /// The renderer for a canvas of `size` with the backend, sampling and render scale the settings ask for.
+        /// The renderer for a canvas of `size`, using the configured backend, sampling and presentation options.
         pub(in crate::debug::bench) fn new(size: (u32, u32), setup: &Setup) -> Result<Self, SessionError> {
             let sampling = TextureSampling { mipmaps: setup.mipmaps, compression: setup.texture_compression };
             let (context, mut presenter) = GpuContext::headless(size, setup.backend, GpuProfile::Interactive, sampling)
                 .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
             presenter
-                .set_render_options(RenderOptions { scale_milli: setup.render_scale_milli, share_scene: false })
+                .set_render_options(RenderOptions {
+                    scale_milli: setup.render_scale_milli,
+                    brightness_percent: setup.brightness_percent,
+                    ui_brightness_percent: setup.ui_brightness_percent,
+                    share_scene: false,
+                })
                 .map_err(|error| SessionError::new(format!("sizing the offscreen scene target: {error}")))?;
             Ok(Self { presenter, context, warm: false })
         }

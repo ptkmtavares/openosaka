@@ -51,6 +51,10 @@ pub(super) struct Setup {
     pub texture_compression: TextureCompression,
     /// `display.render_scale` in thousandths, for `frame_capture`.
     pub render_scale_milli: u32,
+    /// Brightness of the 3D view in percent, for `frame_capture`.
+    pub brightness_percent: u16,
+    /// Brightness of the in-game interface in percent, for `frame_capture`.
+    pub ui_brightness_percent: u16,
     pub config_file: Option<PathBuf>,
     /// Every registry key with its effective value (what `config_get` reports as `settings`).
     pub settings: BTreeMap<String, String>,
@@ -69,6 +73,8 @@ impl Setup {
             mipmaps: settings.mipmaps,
             texture_compression: settings.texture_compression,
             render_scale_milli: settings.render_scale_milli,
+            brightness_percent: settings.brightness_percent,
+            ui_brightness_percent: settings.ui_brightness_percent,
             config_file,
             settings: settings_map(settings),
             build: crate::build_info(),
@@ -412,6 +418,8 @@ mod capture {
         mipmaps: bool,
         texture_compression: openosaka_config::TextureCompression,
         render_scale_milli: u32,
+        brightness_percent: u16,
+        ui_brightness_percent: u16,
     }
 
     impl Capture {
@@ -422,6 +430,8 @@ mod capture {
                 mipmaps: setup.mipmaps,
                 texture_compression: setup.texture_compression,
                 render_scale_milli: setup.render_scale_milli,
+                brightness_percent: setup.brightness_percent,
+                ui_brightness_percent: setup.ui_brightness_percent,
             }
         }
 
@@ -440,7 +450,12 @@ mod capture {
                     )
                     .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
                     presenter
-                        .set_render_options(RenderOptions { scale_milli: self.render_scale_milli, share_scene: false })
+                        .set_render_options(RenderOptions {
+                            scale_milli: self.render_scale_milli,
+                            brightness_percent: self.brightness_percent,
+                            ui_brightness_percent: self.ui_brightness_percent,
+                            share_scene: false,
+                        })
                         .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
                     slot.insert(Gpu { presenter, context, size })
                 }

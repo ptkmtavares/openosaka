@@ -7,26 +7,23 @@ use crate::{
 
 impl GpuContext {
     /// Returns the last presented image as RGBA8 at exactly the surface extent (`PresentedFrame::width` ×
-    /// `height`): the content rectangle, centered, on opaque black bars. It is the image the player sees: when the scene
-    /// target is not as large as the rectangle (`display.render_scale`, a scene shared with a larger output) that is the
-    /// target stretched over the rectangle, with the 2D interface at the full size on top of it, which a presenter's stage
-    /// holds (made now, from the scene target, if the frame went straight to the surface); otherwise the scene target
-    /// itself. A presenter of a shared group can no longer read its frame once another presenter drew another one into
-    /// the group's target. The staging buffer is created by the first readback at a target size.
+    /// `height`): the content rectangle, centered, on opaque black bars. Resampling and brightness adjustment are
+    /// included, with the 2D interface drawn on top. When such a frame went straight to the surface, readback rebuilds
+    /// it in the stage. A presenter of a shared group can no longer read directly from that group once another
+    /// presenter drew another frame into it. The staging buffer is created by the first readback at a target size.
     pub fn readback_rgba(&mut self, presenter: &mut Presenter) -> Result<Vec<u8>, RenderError> {
         if !presenter.has_readable_frame {
             return Err(RenderError("no successful source image is available for readback".into()));
         }
         let surface = (presenter.width, presenter.height);
         let shown_generation = presenter.shown_generation;
-        let (rect, resampled) = presenter
+        let (rect, source_kind) = presenter
             .targets
             .as_ref()
-            .filter(|targets| targets.width != 0 && targets.height != 0)
-            .map(|targets| (targets.rect(), targets.resampled()))
+            .map(|targets| (targets.rect(), targets.scene_kind()))
             .ok_or_else(|| RenderError("source image readback is unavailable at zero extent".into()))?;
         let (x, y, width, height) = rect;
-        if presenter.stage_shown || resampled {
+        if presenter.stage_shown || source_kind != PresentKind::Copy {
             if !presenter.stage_shown {
                 let targets = presenter
                     .targets
@@ -38,7 +35,7 @@ impl GpuContext {
                     ));
                 }
                 presenter.ensure_stage(false)?;
-                let pipeline = self.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, PresentKind::Resample);
+                let pipeline = self.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, source_kind);
                 let stage = presenter
                     .stage
                     .as_ref()

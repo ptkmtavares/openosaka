@@ -9,6 +9,7 @@ use crate::{
     resources::SceneResources,
     uploads::Uploads,
 };
+use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
 
 /// Bytes in one constant row: a `vec4<f32>`.
 pub(crate) const ROW_BYTES: usize = 16;
@@ -42,7 +43,7 @@ pub(crate) const DRAW_BLOCK_BYTES: u64 = (DRAW_RASTER + ROW_BYTES) as u64;
 
 // Per frame: the `FrameConstants` struct and the `skin_palette` array of `shaders/scene.wgsl` (group 1, bindings 0
 // and 1), two bindings of one buffer.
-/// Offset of the raster origin row: `(1/width, -1/height)` of the surface, the rest unused.
+/// Offset of the raster origin row: `(1/width, -1/height)`, RGB gain, and one unused word.
 const FRAME_RASTER_ORIGIN: usize = 0;
 /// Offset of the global multiplier row (`c74`): multiplies the lit colour; source lighting does so only when the
 /// draw sets `global_multiplier`.
@@ -112,12 +113,14 @@ pub(crate) struct UniformSlots {
     palette_windows: Vec<u32>,
     pub(crate) frame_group: wgpu::BindGroup,
     pub(crate) groups: Vec<wgpu::BindGroup>,
-    packed_revision: Option<(u64, u64, u32, u32)>,
-    pub(crate) uploaded_revision: Option<(u64, u64, u32, u32)>,
+    packed_revision: Option<UniformRevision>,
+    uploaded_revision: Option<UniformRevision>,
     retained: RetainedDraws,
 }
 
-/// The target extent and clip-space scale a scene's constants are packed for.
+type UniformRevision = (u64, u64, u32, u32, u16);
+
+/// The render target dimensions, clip-space scale and brightness a scene's constants are packed for.
 #[derive(Clone, Copy)]
 pub(crate) struct SceneExtent {
     /// Width of the scene target in pixels.
@@ -126,6 +129,14 @@ pub(crate) struct SceneExtent {
     pub(crate) height: u32,
     /// Factors applied to clip-space X and Y before the raster-origin shift.
     pub(crate) clip_scale: [f32; 2],
+    /// RGB intensity in percent, with alpha unchanged.
+    pub(crate) brightness_percent: u16,
+}
+
+impl SceneExtent {
+    fn revision(self, scene: &PreparedScene<'_, '_>) -> UniformRevision {
+        (scene.producer_id, scene.revision, self.width, self.height, self.brightness_percent)
+    }
 }
 
 impl UniformSlots {
@@ -229,7 +240,7 @@ impl UniformSlots {
         scene: &PreparedScene<'_, '_>,
         extent: SceneExtent,
     ) -> Result<(), RenderError> {
-        if self.packed_revision != Some((scene.producer_id, scene.revision, extent.width, extent.height)) {
+        if self.packed_revision != Some(extent.revision(scene)) {
             self.ensure_palette_capacity(device, resources, scene)?;
         }
         if self.write_uniforms(resources, scene, extent)? {
@@ -239,6 +250,11 @@ impl UniformSlots {
             uploads.write(&self.frame_buffer, &self.frame_scratch[..self.palette_offset + palette])?;
         }
         Ok(())
+    }
+
+    /// Marks the prepared constants usable after the commands uploading them have been submitted.
+    pub(crate) fn mark_uploaded(&mut self) {
+        self.uploaded_revision = self.packed_revision;
     }
 
     /// Grows the frame buffer (and with it the frame bind group and the retained commands that name it) when a window
@@ -288,15 +304,16 @@ impl UniformSlots {
                 resources.draw_capacity
             )));
         }
-        let SceneExtent { width, height, clip_scale } = extent;
-        let revision = (scene.producer_id, scene.revision, width, height);
+        let SceneExtent { width, height, clip_scale, brightness_percent } = extent;
+        let revision = extent.revision(scene);
         if self.packed_revision == Some(revision) {
             return Ok(self.uploaded_revision != Some(revision));
         }
         // D3D8 pixel centers are integer-based; wgpu viewport centers are half-integer.
         // NDC spans two units across each extent, so a half-pixel shift is +/-1/extent.
         // The sign follows the canonical clip Y direction; native image parity remains unverified.
-        let raster_origin = [1.0 / width as f32, -1.0 / height as f32, 0.0, 0.0];
+        let gain = f32::from(brightness_percent) / f32::from(DEFAULT_BRIGHTNESS_PERCENT);
+        let raster_origin = [1.0 / width as f32, -1.0 / height as f32, gain, 0.0];
         write_frame_constants(&mut self.frame_scratch[..self.palette_offset], scene, raster_origin)?;
         let palette_end = self.palette_offset + scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY * ROW_BYTES;
         put_rows(&mut self.frame_scratch[self.palette_offset..palette_end], 0, scene.palette_rows.iter().flatten());

@@ -62,9 +62,8 @@ pub(crate) fn frame_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
     })
 }
 
-/// Bytes of the content-rectangle uniform: one `vec4<i32>` (`content` in the present shader): the rectangle's origin in
-/// the target the pass draws to, then its size.
-pub(crate) const RECT_BYTES: usize = std::mem::size_of::<[i32; 4]>();
+/// The shader's `vec4<i32>` content rectangle, then an `f32` brightness and padding to 16-byte alignment.
+const PRESENT_BYTES: usize = std::mem::size_of::<[u32; 8]>();
 
 /// Bind layout of the presentation pass: the scene target, the content rectangle and the sampler that stretches the target
 /// over it ([`PresentKind::Resample`]).
@@ -88,7 +87,7 @@ pub(crate) fn present_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayou
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: NonZeroU64::new(RECT_BYTES as u64),
+                    min_binding_size: NonZeroU64::new(PRESENT_BYTES as u64),
                 },
                 count: None,
             },
@@ -117,24 +116,26 @@ pub(crate) fn create_present_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// A bind group for the presentation pass: `source` is the image it draws, `origin` where the rectangle it draws to starts
-/// in the target it draws into, and `size` how large that rectangle is.
+/// Binds the source image, destination rectangle and brightness for a presentation pass.
 pub(crate) fn create_present_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
     source: &wgpu::TextureView,
-    origin: (u32, u32),
-    size: (u32, u32),
+    rect: (u32, u32, u32, u32),
+    brightness_percent: u16,
 ) -> wgpu::BindGroup {
-    // The shader reads the rectangle as a `vec4<i32>`; no extent reaches a signed word's limit (the surface is a texture).
-    let words = [origin.0, origin.1, size.0, size.1].map(|value| i32::try_from(value).unwrap_or(i32::MAX));
-    let mut bytes = [0u8; RECT_BYTES];
+    let (x, y, width, height) = rect;
+    // No coordinate reaches a signed word's limit: the rectangle fits inside a GPU texture.
+    let words = [x, y, width, height].map(|value| i32::try_from(value).unwrap_or(i32::MAX));
+    let mut bytes = [0u8; PRESENT_BYTES];
     for (slot, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
         slot.copy_from_slice(&word.to_ne_bytes());
     }
+    let gain = f32::from(brightness_percent) / f32::from(openosaka_config::DEFAULT_BRIGHTNESS_PERCENT);
+    bytes[16..20].copy_from_slice(&gain.to_ne_bytes());
     let rectangle = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("presentation content rectangle"),
+        label: Some("presentation rectangle and brightness"),
         contents: &bytes,
         usage: wgpu::BufferUsages::UNIFORM,
     });
@@ -344,6 +345,10 @@ pub(crate) enum PresentKind {
     /// The source has another size (`display.render_scale`, a scene shared by outputs of other sizes): it is stretched over
     /// the rectangle with linear filtering.
     Resample,
+    /// Read at native size, then adjust RGB intensity.
+    Adjust,
+    /// Resample with linear filtering, then adjust RGB intensity.
+    ResampleAdjust,
 }
 
 impl PresentKind {
@@ -351,6 +356,8 @@ impl PresentKind {
         match self {
             Self::Copy => "fs_present",
             Self::Resample => "fs_resample",
+            Self::Adjust => "fs_adjust",
+            Self::ResampleAdjust => "fs_resample_adjust",
         }
     }
 
@@ -358,6 +365,8 @@ impl PresentKind {
         match self {
             Self::Copy => "fullscreen copy to actual native UNORM surface",
             Self::Resample => "fullscreen linear resample to actual native UNORM surface",
+            Self::Adjust => "fullscreen brightness adjustment",
+            Self::ResampleAdjust => "fullscreen resample and brightness adjustment",
         }
     }
 }

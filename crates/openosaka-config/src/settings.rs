@@ -2,10 +2,10 @@
 //! of the file, the parser, and the warning for the old flat format.
 
 use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BATTERY_FPS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS,
-    DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY, DEFAULT_SHARE_SCENE, DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS,
-    DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, RENDER_SCALE_UNIT,
-    SPEED_SCALE,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP,
+    DEFAULT_MAX_FPS, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY, DEFAULT_SHARE_SCENE, DEFAULT_SPEED_KEY,
+    DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME,
+    RENDER_SCALE_UNIT, SPEED_SCALE,
 };
 use crate::error::SettingsError;
 use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, TextureCompression, VisualOptions};
@@ -67,6 +67,10 @@ pub struct Settings {
     /// `display.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
     /// (`RENDER_SCALE_UNIT` = every pixel).
     pub render_scale_milli: u32,
+    /// `display.brightness` in percent: scales the 3D picture without changing the 2D interface.
+    pub brightness_percent: u16,
+    /// `display.ui_brightness` in percent: scales only the in-game interface's RGB.
+    pub ui_brightness_percent: u16,
     /// `game.speed` in thousandths (modern pacing only).
     pub speed_milli: u32,
     /// `game.speed_presets` in thousandths.
@@ -140,6 +144,8 @@ impl Default for Settings {
             fix_position: None,
             topmost: None,
             render_scale_milli: RENDER_SCALE_UNIT,
+            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             initialize: false,
             wallpaper_share_scene: DEFAULT_SHARE_SCENE,
             window_clip: false,

@@ -21,7 +21,7 @@ pub struct OutputSettings {
     pub sampling: TextureSampling,
     /// The present mode every new presenter asks for.
     pub present: PresentModeRequest,
-    /// How large the 3D view is drawn and whether outputs of other sizes share a scene; every new presenter takes it.
+    /// How each new presenter draws the 3D view: size, brightness and scene sharing.
     pub render: RenderOptions,
 }
 

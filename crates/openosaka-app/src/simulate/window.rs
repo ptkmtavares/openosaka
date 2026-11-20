@@ -120,7 +120,12 @@ pub(in crate::simulate) fn windowed<'s>(
                 mipmaps: options.settings.mipmaps,
                 compression: options.settings.texture_compression,
             },
-            render: RenderOptions { scale_milli: options.settings.render_scale_milli, share_scene: false },
+            render: RenderOptions {
+                scale_milli: options.settings.render_scale_milli,
+                brightness_percent: options.settings.brightness_percent,
+                ui_brightness_percent: options.settings.ui_brightness_percent,
+                share_scene: false,
+            },
             vsync: options.vsync,
             pacing: WindowPacing { pacer, redraw_due: None, visibility: Visibility::default() },
             power: WindowPower { battery },
@@ -179,7 +184,7 @@ pub(super) struct App<'w, 's> {
     pub(super) fit: Fit,
     /// `mipmaps` setting, fixed at startup.
     pub(super) sampling: TextureSampling,
-    /// `display.render_scale`, fixed at startup (the window shares no scene).
+    /// Scene scale and scene and interface brightness, fixed at startup (the window shares no scene).
     pub(super) render: RenderOptions,
     /// [`Pacing::Original`]: the coupled pass runs on the event loop.
     pub(super) world: Option<&'w mut Autonomous<'s>>,

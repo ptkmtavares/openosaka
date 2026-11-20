@@ -1,11 +1,8 @@
-//! The full-size stage of a presenter whose scene target is not as large as its content rectangle.
+//! Full-size composition for an adjusted or resampled 3D view.
 //!
-//! With `display.render_scale` below 1 the 3D view is drawn into a smaller target (see [`crate::group`]) and the present
-//! pass stretches it over the rectangle. The 2D interface (the TV shop, the credits, the menu) is not part of that
-//! picture: it is drawn at the full size, after the view has been stretched. The stage is where that happens: the
-//! stretched view is drawn into it, the interface on top, and the result is copied to the surface. A frame with no
-//! interface skips the stage and is stretched straight to the surface; an offscreen presenter has no surface, so its
-//! stage is the image [`crate::GpuContext::readback_rgba`] reads.
+//! The present pass draws the view into the stage, then the interface is drawn on top. The result is copied to the
+//! surface. A frame with no interface can go straight to the surface; offscreen draws and readback use the stage
+//! when the view needs resampling or brightness adjustment.
 
 use crate::{
     RenderError, constants::UniformSlots, context::with_error_scopes, group::readback_layout,
@@ -41,6 +38,7 @@ impl Stage {
         sampler: &wgpu::Sampler,
         source: &wgpu::TextureView,
         rect: (u32, u32, u32, u32),
+        brightness_percent: u16,
     ) -> Result<Self, RenderError> {
         let (x, y, width, height) = rect;
         with_error_scopes(device, "creating the full-size stage", || {
@@ -58,8 +56,16 @@ impl Stage {
                 view_formats: &[],
             });
             let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-            let source_group = create_present_group(device, layout, sampler, source, (0, 0), (width, height));
-            let copy_group = create_present_group(device, layout, sampler, &color_view, (x, y), (width, height));
+            let source_group =
+                create_present_group(device, layout, sampler, source, (0, 0, width, height), brightness_percent);
+            let copy_group = create_present_group(
+                device,
+                layout,
+                sampler,
+                &color_view,
+                (x, y, width, height),
+                openosaka_config::DEFAULT_BRIGHTNESS_PERCENT,
+            );
             Ok(Self {
                 color,
                 color_view,

@@ -32,7 +32,7 @@ struct Light {
 // Per frame.
 struct FrameConstants {
     // API raster-origin conversion in canonical wgpu/D3D clip coordinates:
-    // XY=(1/physical_width,-1/physical_height), ZW unused (clip-space scale is per draw). Backend owns Y conversion.
+    // XY=(1/physical_width,-1/physical_height), Z is the RGB gain, W is unused. Backend owns Y conversion.
     raster_origin: vec4<f32>,
     // c74: multiplies the lit colour; source lighting does so only when the draw sets `global_multiplier`.
     global_multiplier: vec4<f32>,
@@ -66,6 +66,16 @@ fn raster_position(clip: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(clip.xy * draw.raster.xy + frame.raster_origin.xy * clip.w, clip.zw);
 }
 
+fn presented_diffuse(color: vec4<f32>) -> vec4<f32> {
+    let diffuse = clamp(color, vec4<f32>(0.0), vec4<f32>(1.0));
+    let gain = frame.raster_origin.z;
+    if gain == 1.0 {
+        return diffuse;
+    }
+    // Brightness commutes with interpolation and texture modulation, so apply it per vertex, without scaling alpha.
+    return vec4<f32>(diffuse.rgb * gain, diffuse.a);
+}
+
 fn source_lighting(position: vec3<f32>, normal: vec4<f32>,
                    light_position: vec3<f32>, light_rgba: vec4<f32>, vertex_color: vec4<f32>,
                    global_multiplier: bool) -> vec4<f32> {
@@ -83,7 +93,7 @@ fn source_lighting(position: vec3<f32>, normal: vec4<f32>,
         color *= frame.global_multiplier;
     }
     // Legacy diffuse clamps at the vertex stage, before interpolation/texture.
-    return clamp(color, vec4<f32>(0.0), vec4<f32>(1.0));
+    return presented_diffuse(color);
 }
 
 struct RoomInput {
@@ -205,7 +215,7 @@ fn overlay_light(normal: vec3<f32>, light_rgba: vec4<f32>) -> vec4<f32> {
     color = vec4<f32>(color.xyz + draw.ambient.xyz, color.w);
     color = min(color, frame.upper_clamp);
     color *= draw.material;
-    output.diffuse = clamp(color * frame.global_multiplier, vec4<f32>(0.0), vec4<f32>(1.0));
+    output.diffuse = presented_diffuse(color * frame.global_multiplier);
     let uv = vec4<f32>(input.uv, 0.0, 1.0);
     output.uv = vec2<f32>(dot(uv, draw.uv[0]), dot(uv, draw.uv[1]));
     return output;
@@ -218,7 +228,7 @@ fn overlay_light(normal: vec3<f32>, light_rgba: vec4<f32>) -> vec4<f32> {
     color *= input.color;
     color = min(color, frame.upper_clamp);
     color *= draw.material;
-    output.diffuse = clamp(color * frame.global_multiplier, vec4<f32>(0.0), vec4<f32>(1.0));
+    output.diffuse = presented_diffuse(color * frame.global_multiplier);
     output.uv = input.uv;
     return output;
 }
@@ -233,7 +243,7 @@ struct FlatInput {
 @vertex fn vs_overlay_flat(input: FlatInput) -> VertexOutput {
     var output: VertexOutput;
     output.position = raster_position(transform_position(vec4<f32>(input.position, 1.0)));
-    output.diffuse = clamp(draw.material, vec4<f32>(0.0), vec4<f32>(1.0));
+    output.diffuse = presented_diffuse(draw.material);
     output.uv = input.uv;
     return output;
 }

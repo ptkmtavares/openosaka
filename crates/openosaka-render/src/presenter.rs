@@ -8,7 +8,7 @@ use crate::{
     pipelines::create_present_group,
     stage::Stage,
 };
-use openosaka_config::{Fit, RENDER_SCALE_UNIT};
+use openosaka_config::{DEFAULT_BRIGHTNESS_PERCENT, Fit, RENDER_SCALE_UNIT};
 
 #[cfg(test)]
 use crate::constants::UniformSlots;
@@ -20,6 +20,10 @@ pub struct RenderOptions {
     /// fraction of the content rectangle's size, which the present pass stretches over the rectangle with linear
     /// filtering. The 2D interface stays at the full size. [`RENDER_SCALE_UNIT`] draws exactly what the rectangle holds.
     pub scale_milli: u32,
+    /// `display.brightness` in percent: scales the 3D view's RGB before drawing the interface (100 is neutral).
+    pub brightness_percent: u16,
+    /// `display.ui_brightness` in percent: scales only the in-game interface's RGB (100 is neutral).
+    pub ui_brightness_percent: u16,
     /// `wallpaper.share_scene`: a presenter whose scene would have the same shape as that of a larger presenter of the
     /// same context, and at most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`])
     /// instead of drawing its own, stretched down with linear filtering.
@@ -28,7 +32,12 @@ pub struct RenderOptions {
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        Self { scale_milli: RENDER_SCALE_UNIT, share_scene: false }
+        Self {
+            scale_milli: RENDER_SCALE_UNIT,
+            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            share_scene: false,
+        }
     }
 }
 
@@ -61,6 +70,8 @@ pub struct Presenter {
     groups: Groups,
     /// `display.render_scale` in thousandths: the scene target's extent is this fraction of the content rectangle's.
     render_scale_milli: u32,
+    brightness_percent: u16,
+    pub(crate) ui_brightness_percent: u16,
     /// `wallpaper.share_scene`: this presenter takes the scene of a larger output of the same shape, when there is one.
     share_scene: bool,
     /// How many groups the context had made when this presenter last looked for a group to share.
@@ -104,6 +115,8 @@ impl Presenter {
             targets: None,
             groups: context.groups.clone(),
             render_scale_milli: RENDER_SCALE_UNIT,
+            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             share_scene: false,
             seen_groups: 0,
             present_sampler: context.present_sampler.clone(),
@@ -144,6 +157,8 @@ impl Presenter {
             targets: None,
             groups: context.groups.clone(),
             render_scale_milli: RENDER_SCALE_UNIT,
+            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             share_scene: false,
             seen_groups: 0,
             present_sampler: context.present_sampler.clone(),
@@ -173,13 +188,19 @@ impl Presenter {
         drop(self.surface.take());
     }
 
-    /// Changes how large the 3D view is drawn and whether outputs of other sizes share a scene (see [`RenderOptions`]):
-    /// the scene target follows. The next [`crate::GpuContext::draw`] draws at the new size.
+    /// Changes sizing, scene and interface brightness, and sharing (see [`RenderOptions`]) for the next draw.
     pub fn set_render_options(&mut self, options: RenderOptions) -> Result<(), RenderError> {
         let scale = options.scale_milli.clamp(1, RENDER_SCALE_UNIT);
         if scale != self.render_scale_milli || options.share_scene != self.share_scene {
             self.render_scale_milli = scale;
             self.share_scene = options.share_scene;
+            self.has_readable_frame = false;
+        }
+        if options.brightness_percent != self.brightness_percent
+            || options.ui_brightness_percent != self.ui_brightness_percent
+        {
+            self.brightness_percent = options.brightness_percent;
+            self.ui_brightness_percent = options.ui_brightness_percent;
             self.has_readable_frame = false;
         }
         self.resize_targets()
@@ -284,18 +305,37 @@ impl Presenter {
             return Ok(());
         };
         let (width, height) = scene_extent((rect.2, rect.3), self.render_scale_milli);
-        let want = GroupKey::new(width, height, clip_scale, self.render_scale_milli < RENDER_SCALE_UNIT);
+        let separate_interface = self.render_scale_milli < RENDER_SCALE_UNIT
+            || self.brightness_percent != DEFAULT_BRIGHTNESS_PERCENT
+            || self.ui_brightness_percent != DEFAULT_BRIGHTNESS_PERCENT;
+        let want = GroupKey::new(width, height, clip_scale, separate_interface);
         let held = self.targets.as_ref().filter(|targets| targets.rect() == rect && targets.want == want);
-        if held.is_some() && (!self.share_scene || self.seen_groups == self.groups.made()) {
+        let same_brightness = held.is_some_and(|targets| targets.brightness_percent == self.brightness_percent);
+        if same_brightness && (!self.share_scene || self.seen_groups == self.groups.made()) {
             return Ok(());
         }
         let held = held.map(|targets| Arc::clone(&targets.group));
         let target = with_error_scopes(&self.device, "resizing renderer targets", || {
             let (group, key) = self.groups.acquire(&self.device, self.depth_format, want, self.share_scene)?;
-            if held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
+            if same_brightness && held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
                 return Ok(None);
             }
-            create_targets(&self.device, &self.present_layout, &self.present_sampler, group, key, want, rect).map(Some)
+            let present_group = create_present_group(
+                &self.device,
+                &self.present_layout,
+                &self.present_sampler,
+                &lock(&group)?.color_view,
+                rect,
+                self.brightness_percent,
+            );
+            Ok(Some(RenderTargets {
+                group,
+                key,
+                want,
+                present_group,
+                rect,
+                brightness_percent: self.brightness_percent,
+            }))
         })?;
         self.seen_groups = self.groups.made();
         if let Some(target) = target {
@@ -317,11 +357,18 @@ impl Presenter {
         let targets = self.targets.as_ref().ok_or_else(|| RenderError("a stage needs a scene target".into()))?;
         if self.stage.is_none() {
             let source = lock(&targets.group)?.color_view.clone();
-            self.stage =
-                Some(Stage::new(&self.device, &self.present_layout, &self.present_sampler, &source, targets.rect())?);
+            self.stage = Some(Stage::new(
+                &self.device,
+                &self.present_layout,
+                &self.present_sampler,
+                &source,
+                targets.rect(),
+                targets.brightness_percent,
+            )?);
         }
         if depth && let Some(stage) = self.stage.as_mut() {
-            stage.ensure_depth(&self.device, self.depth_format, (targets.width, targets.height));
+            let (_, _, width, height) = targets.rect();
+            stage.ensure_depth(&self.device, self.depth_format, (width, height));
         }
         Ok(())
     }
@@ -347,37 +394,29 @@ pub(crate) struct RenderTargets {
     pub(crate) want: GroupKey,
     pub(crate) present_group: wgpu::BindGroup,
     /// Content rectangle within the surface.
-    pub(crate) x: u32,
-    pub(crate) y: u32,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
+    rect: (u32, u32, u32, u32),
+    brightness_percent: u16,
 }
 
 impl RenderTargets {
     pub(crate) fn rect(&self) -> (u32, u32, u32, u32) {
-        (self.x, self.y, self.width, self.height)
+        self.rect
     }
 
     /// Whether the scene target is not the size of the content rectangle: the present pass stretches it.
     pub(crate) fn resampled(&self) -> bool {
-        (self.key.width, self.key.height) != (self.width, self.height)
+        (self.key.width, self.key.height) != (self.rect.2, self.rect.3)
     }
-}
 
-/// `rect` is the content rectangle `(x, y, width, height)` inside the surface; `group` is the one of its extent.
-fn create_targets(
-    device: &wgpu::Device,
-    present_layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
-    group: Group,
-    key: GroupKey,
-    want: GroupKey,
-    rect: (u32, u32, u32, u32),
-) -> Result<RenderTargets, RenderError> {
-    let (x, y, width, height) = rect;
-    let present_group =
-        create_present_group(device, present_layout, sampler, &lock(&group)?.color_view, (x, y), (width, height));
-    Ok(RenderTargets { group, key, want, present_group, x, y, width, height })
+    pub(crate) fn scene_kind(&self) -> crate::pipelines::PresentKind {
+        use crate::pipelines::PresentKind;
+        match (self.resampled(), self.brightness_percent != DEFAULT_BRIGHTNESS_PERCENT) {
+            (false, false) => PresentKind::Copy,
+            (true, false) => PresentKind::Resample,
+            (false, true) => PresentKind::Adjust,
+            (true, true) => PresentKind::ResampleAdjust,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -393,10 +432,15 @@ mod tests {
     use crate::GpuContext;
     use crate::tests::{content, digest, headless, with_prepared_scene};
 
-    const FULL: RenderOptions = RenderOptions { scale_milli: 1000, share_scene: false };
+    const FULL: RenderOptions = RenderOptions {
+        scale_milli: 1000,
+        brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+        ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+        share_scene: false,
+    };
 
     fn scaled(scale_milli: u32) -> RenderOptions {
-        RenderOptions { scale_milli, share_scene: false }
+        RenderOptions { scale_milli, ..FULL }
     }
 
     /// The image a presenter of `size` (surface and canvas) shows with `options`, and the extent of its scene target.
@@ -480,10 +524,15 @@ mod tests {
     /// The pixels `with` shows differently from `without` (what a layer drawn over the picture covers), and the fraction of
     /// them that `other` has exactly as `with` has.
     fn covered_as(with: &[u8], without: &[u8], other: &[u8]) -> (usize, f64) {
-        let pixel = |image: &[u8], at: usize| image[at * 4..at * 4 + 4].to_vec();
-        let covered: Vec<usize> = (0..with.len() / 4).filter(|&at| pixel(with, at) != pixel(without, at)).collect();
-        let same = covered.iter().filter(|&&at| pixel(other, at) == pixel(with, at)).count();
-        (covered.len(), same as f64 / covered.len() as f64)
+        let mut covered = 0;
+        let mut same = 0;
+        for ((with, without), other) in with.chunks_exact(4).zip(without.chunks_exact(4)).zip(other.chunks_exact(4)) {
+            if with != without {
+                covered += 1;
+                same += usize::from(other == with);
+            }
+        }
+        (covered, same as f64 / covered as f64)
     }
 
     /// `image` with each 2x2 block of pixels replaced by its mean: what a layer drawn at half the size and stretched looks like.
@@ -531,10 +580,10 @@ mod tests {
         });
     }
 
-    /// The same for the overlay scene the window draws its menu with.
+    /// Menu and 3D brightness are independent, including at zero, and do not change alpha.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
-    fn the_menu_is_drawn_at_the_full_size_over_a_scaled_view() {
+    fn scene_and_menu_brightness_are_independent() {
         let menu_assets = SceneAssets::resolve(content(), MENU_MODELS).unwrap();
         with_prepared_scene(false, |assets, scene| {
             let size = (1024, 768);
@@ -558,22 +607,47 @@ mod tests {
             };
             let panel = menu.prepare(&view).unwrap();
             let overlay = Some((&menu_assets, panel));
-            let draw = |options: RenderOptions, overlay| {
-                let (mut context, mut presenter) = headless(size);
+            let (mut context, mut presenter) = headless(size);
+            let mut draw = |options: RenderOptions, overlay| {
                 presenter.set_render_options(options).unwrap();
-                let drawn = context.draw(&mut presenter, assets, scene, overlay).unwrap();
-                (context.readback_rgba(&mut presenter).unwrap(), drawn.source_draw_count)
+                context.draw(&mut presenter, assets, scene, overlay).unwrap();
+                context.readback_rgba(&mut presenter).unwrap()
             };
-            let (with_menu, draws) = draw(FULL, overlay);
-            let (without, view_draws) = draw(FULL, None);
-            let (half, half_draws) = draw(scaled(500), overlay);
-            assert_eq!(half_draws, draws, "every draw of the view and of the menu is drawn, in one size or the other");
-            assert!(draws > view_draws && with_menu != without, "the menu is drawn over the picture");
+            let with_menu = draw(FULL, overlay);
+            let without = draw(FULL, None);
+            assert!(with_menu != without, "the menu is drawn over the picture");
 
-            let (covered, sharp) = covered_as(&with_menu, &without, &half);
-            eprintln!("SCALE menu: {covered} covered pixels, {sharp:.3} of them as at full scale at 0.5");
-            assert!(covered > 10_000, "the panel is a large part of the picture");
-            assert!(sharp > 0.99, "the menu is the full-size one, pixel for pixel: {sharp}");
+            for (name, options) in [
+                ("scaled", scaled(500)),
+                ("dimmed", RenderOptions { brightness_percent: 50, ..FULL }),
+                ("scaled and dimmed", RenderOptions { brightness_percent: 50, ..scaled(500) }),
+            ] {
+                let actual = draw(options, overlay);
+                assert!(actual != with_menu, "{name}: the view behind the menu changes");
+                let (covered, unchanged) = covered_as(&with_menu, &without, &actual);
+                assert!(covered > 10_000, "the panel covers a large part of the view");
+                assert!(unchanged > 0.99, "{name}: the menu itself is unchanged: {unchanged}");
+            }
+
+            let dark_scene = RenderOptions { brightness_percent: 0, ..FULL };
+            let dark_menu = RenderOptions { ui_brightness_percent: 0, ..dark_scene };
+            let bright_menu = RenderOptions { ui_brightness_percent: 200, ..dark_scene };
+            let black_view = draw(dark_scene, None);
+            let unchanged_menu = draw(dark_scene, overlay);
+            let zero = draw(dark_menu, overlay);
+            let bright = draw(bright_menu, overlay);
+            let black = |pixel: &[u8; 4]| pixel[..3] == [0; 3];
+            assert!(black_view.as_chunks::<4>().0.iter().all(black), "zero scene brightness makes the view black");
+            assert!(zero.as_chunks::<4>().0.iter().all(black), "zero UI brightness makes its colours black");
+            let mut brighter = false;
+            for ((neutral, zero), bright) in
+                unchanged_menu.as_chunks::<4>().0.iter().zip(zero.as_chunks::<4>().0).zip(bright.as_chunks::<4>().0)
+            {
+                assert_eq!(neutral[3], zero[3], "zero UI brightness preserves alpha");
+                assert_eq!(neutral[3], bright[3], "higher UI brightness preserves alpha");
+                brighter |= (0..3).any(|channel| bright[channel] > neutral[channel]);
+            }
+            assert!(brighter, "raising only UI brightness brightens the menu over the black view");
         });
     }
 
@@ -610,12 +684,12 @@ mod tests {
             let (small_size, large_size) = ((640, 480), (1024, 768));
             let make = |context: &GpuContext, size: (u32, u32), share: bool| {
                 let mut presenter = Presenter::offscreen(context, size).unwrap();
-                presenter.set_render_options(RenderOptions { scale_milli: 1000, share_scene: share }).unwrap();
+                presenter.set_render_options(RenderOptions { share_scene: share, ..FULL }).unwrap();
                 presenter
             };
             let (mut context, first) = headless(small_size);
             let mut small = first;
-            small.set_render_options(RenderOptions { scale_milli: 1000, share_scene: true }).unwrap();
+            small.set_render_options(RenderOptions { share_scene: true, ..FULL }).unwrap();
             let mut large = make(&context, large_size, true);
 
             // Both ask: the larger presents first and draws, the smaller finds the larger group at its next frame.
@@ -653,7 +727,7 @@ mod tests {
             // Another shape is another scene, and so is a larger one than twice: nothing is shared with the first.
             let (mut context, first) = headless(small_size);
             let mut small = first;
-            small.set_render_options(RenderOptions { scale_milli: 1000, share_scene: true }).unwrap();
+            small.set_render_options(RenderOptions { share_scene: true, ..FULL }).unwrap();
             let mut wide = make(&context, (1280, 720), true);
             let mut huge = make(&context, (1400, 1050), true);
             let drawn = [

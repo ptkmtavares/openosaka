@@ -1,12 +1,13 @@
 //! Scene rendering and composition into the presentation target.
 //!
-//! At scale 1.0 the scene target matches the content rectangle and presentation uses an exact texel copy.
-//! Below 1.0 the target is rounded to the scaled extent and the present pass resamples it with linear filtering.
-//! The interface draws after `PreparedScene::interface_start`, and the menu overlay, stay at full resolution
-//! in the presenter's stage. A frame without an interface can resample directly to its surface; offscreen
-//! rendering uses the stage. The ending fade mask and credits backdrop are part of the scene target.
+//! At scale 1.0 without a scene brightness adjustment, presentation uses an exact texel copy. Below 1.0 the present
+//! pass resamples the scene with linear filtering. When either brightness is adjusted or the view is drawn at reduced
+//! resolution, the in-game interface is drawn separately at full resolution over the view. The ending fade and
+//! credits backdrop are part of the scene target.
+//!
 //! Readback follows the composed image; hit testing still uses the content rectangle, not the render extent.
 
+use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
 use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
 use crate::{
@@ -119,20 +120,18 @@ impl GpuContext {
                 self.primary = Some((assets_key, resources));
             }
         }
-        // What the frame is made of. A scene target that holds the 3D view only (`display.render_scale` below 1) leaves
-        // the 2D interface to the presenter's stage, drawn at the full size over the stretched view: the tail of the
-        // scene's draws and the overlay. A target of another size than the content rectangle is stretched by the present
-        // pass; a presenter with no surface has no pass that could, so its stage is its image.
+        // When separating the 3D and UI draws, composite the interface after processing the view.
+        // Offscreen draws use the stage as their readable image when a presentation pass is needed.
         let Some(targets) = presenter.targets.as_ref().filter(|targets| targets.rect() == rect) else {
             return Err(RenderError("nonzero surface extent has no matching source render target".into()));
         };
-        let (key, resampled) = (targets.key, targets.resampled());
+        let key = targets.key;
+        let source_kind = targets.scene_kind();
         let interface_start = scene.interface_start().filter(|_| key.world_only);
         let has_interface = key.world_only && (interface_start.is_some() || overlay.is_some());
         let world_end = interface_start.unwrap_or(scene.draws.len());
         let group_overlay = overlay.filter(|_| !key.world_only);
-        let staged = has_interface || (presenter.offscreen && resampled);
-        let source_kind = if resampled { PresentKind::Resample } else { PresentKind::Copy };
+        let staged = has_interface || (presenter.offscreen && source_kind != PresentKind::Copy);
         let surface_pipeline =
             self.present_pipeline(presenter.surface_format(), if staged { PresentKind::Copy } else { source_kind });
         let stage_pipeline = staged.then(|| self.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, source_kind));
@@ -178,7 +177,12 @@ impl GpuContext {
         };
         let suboptimal = acquired.as_ref().is_some_and(|(_, suboptimal)| *suboptimal);
 
-        let extent = SceneExtent { width: key.width, height: key.height, clip_scale };
+        let extent = SceneExtent {
+            width: key.width,
+            height: key.height,
+            clip_scale,
+            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+        };
         let targets = presenter
             .targets
             .as_ref()
@@ -235,7 +239,12 @@ impl GpuContext {
                 .stage
                 .as_mut()
                 .ok_or_else(|| RenderError("the interface needs a stage, which was not made".into()))?;
-            let stage_extent = SceneExtent { width: rect_width, height: rect_height, clip_scale };
+            let stage_extent = SceneExtent {
+                width: rect_width,
+                height: rect_height,
+                clip_scale,
+                brightness_percent: presenter.ui_brightness_percent,
+            };
             if interface_start.is_some() {
                 let (_, primary) =
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
@@ -335,7 +344,7 @@ impl GpuContext {
                 presenter.stage.as_ref().ok_or_else(|| RenderError("the stage was not made before encoding".into()))?;
             let stage_pipeline =
                 stage_pipeline.as_ref().ok_or_else(|| RenderError("the stage's present pipeline is missing".into()))?;
-            // The view, stretched over the whole stage.
+            // The view at full size and at the configured brightness, before compositing the interface.
             present_pass(
                 &mut encoder,
                 &stage.color_view,
@@ -408,13 +417,12 @@ impl GpuContext {
             if interface_start.is_some()
                 && let Some(slots) = stage.primary_ui.as_mut()
             {
-                slots.uploaded_revision = Some((scene.producer_id, scene.revision, rect_width, rect_height));
+                slots.mark_uploaded();
             }
-            if let Some((_, overlay_scene)) = overlay
+            if overlay.is_some()
                 && let Some(slots) = stage.overlay_ui.as_mut()
             {
-                slots.uploaded_revision =
-                    Some((overlay_scene.producer_id, overlay_scene.revision, rect_width, rect_height));
+                slots.mark_uploaded();
             }
         }
         if let Some(error) = self.take_uncaptured_error() {
@@ -435,15 +443,14 @@ impl GpuContext {
         if !reuse {
             group.drawn = share.then_some(frame);
             if let Some(uniforms) = group.uniforms.as_mut() {
-                uniforms.uploaded_revision = Some((scene.producer_id, scene.revision, extent.width, extent.height));
+                uniforms.mark_uploaded();
             }
             if let Some((_, primary)) = self.primary.as_mut() {
                 primary.mark_cloth_uploaded(scene);
             }
             if let Some((_, overlay_scene)) = group_overlay {
                 if let Some(uniforms) = group.overlay_uniforms.as_mut() {
-                    uniforms.uploaded_revision =
-                        Some((overlay_scene.producer_id, overlay_scene.revision, extent.width, extent.height));
+                    uniforms.mark_uploaded();
                 }
                 if let Some((_, resources)) = self.overlay.as_mut() {
                     resources.mark_cloth_uploaded(overlay_scene);

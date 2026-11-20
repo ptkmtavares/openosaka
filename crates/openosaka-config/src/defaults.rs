@@ -43,6 +43,10 @@ pub const RENDER_SCALE_UNIT: u32 = 1000;
 /// of the pixels. Below that the upscaled image is too coarse to be a picture of the room, and a typo such as `0.025`
 /// is refused instead of drawing a few dozen pixels.
 pub(crate) const MIN_RENDER_SCALE_MILLI: u32 = 250;
+/// Neutral 3D and UI brightness in percent: colours are shown without adjustment.
+pub const DEFAULT_BRIGHTNESS_PERCENT: u16 = 100;
+/// Highest 3D or UI brightness: twice the RGB intensity.
+pub(crate) const MAX_BRIGHTNESS_PERCENT: u64 = 200;
 /// Shipped `wallpaper.share_scene`: every output draws the scene at its own size, as it always has. A modern setting,
 /// not part of the original.
 pub(crate) const DEFAULT_SHARE_SCENE: bool = false;

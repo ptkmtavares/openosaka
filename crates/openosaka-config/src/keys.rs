@@ -9,8 +9,8 @@ use std::path::Path;
 use toml::Value;
 
 use crate::defaults::{
-    MAX_FUNCTION_KEY, MAX_VOLUME, MIN_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT, RESOLUTION_BIG, RESOLUTION_MEDIUM,
-    RESOLUTION_SMALL, SPEED_SCALE,
+    MAX_BRIGHTNESS_PERCENT, MAX_FUNCTION_KEY, MAX_VOLUME, MIN_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT, RESOLUTION_BIG,
+    RESOLUTION_MEDIUM, RESOLUTION_SMALL, SPEED_SCALE,
 };
 use crate::error::{Expectation, SettingsError};
 use crate::{Backend, Fit, Fullscreen, Mode, Pacing, Settings, TextureCompression, UiScale};
@@ -602,6 +602,26 @@ static KEYS: &[Key] = &[
             s.render_scale_milli = milli_of(value)?;
             Ok(())
         },
+    ),
+    uint_key!(
+        "display.brightness",
+        0,
+        MAX_BRIGHTNESS_PERCENT,
+        "integer 0..=200",
+        "100",
+        "Brightness of the 3D view in percent: 0 makes it black, 100 leaves it unchanged and higher values brighten it. Does not affect the 2D interface or monitor. Window and wallpaper, startup-only.",
+        u16,
+        |s| s.brightness_percent
+    ),
+    uint_key!(
+        "display.ui_brightness",
+        0,
+        MAX_BRIGHTNESS_PERCENT,
+        "integer 0..=200",
+        "100",
+        "Brightness of the in-game interface in percent: 0 makes it black, 100 leaves it unchanged and higher values brighten it. Transparency, input and the loading screen are unchanged. Window and wallpaper, startup-only.",
+        u16,
+        |s| s.ui_brightness_percent
     ),
     enum_key!(
         "display.camera",

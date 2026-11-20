@@ -170,6 +170,8 @@ impl<'a, 's> App<'a, 's> {
                 present: PresentModeRequest::Vsync,
                 render: RenderOptions {
                     scale_milli: run.settings.render_scale_milli,
+                    brightness_percent: run.settings.brightness_percent,
+                    ui_brightness_percent: run.settings.ui_brightness_percent,
                     share_scene: run.settings.wallpaper_share_scene,
                 },
             },

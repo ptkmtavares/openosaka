@@ -27,8 +27,7 @@ pub(crate) struct GroupKey {
     pub(crate) width: u32,
     pub(crate) height: u32,
     clip_scale: [u32; 2],
-    /// The target holds the 3D view only: the 2D interface is drawn at the full size on top of it, by each presenter
-    /// (`display.render_scale` below 1). The view's extent is then the scaled one.
+    /// The target holds the 3D view only: each presenter draws the 2D interface after resampling or adjusting brightness.
     pub(crate) world_only: bool,
 }
 
