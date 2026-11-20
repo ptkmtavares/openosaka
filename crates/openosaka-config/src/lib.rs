@@ -362,21 +362,27 @@ mod tests {
     }
 
     #[test]
-    fn fit_defaults_to_expand_and_parses_bars() {
-        let d = parsed("");
-        assert_eq!(d.fit, Fit::Expand);
-        assert!(d.describe().contains("game.pacing=modern display.fit=expand display.size=auto"));
-        let s = parsed("[display]\nfit = \"bars\"\n");
-        assert_eq!(s.fit, Fit::Bars);
-        assert!(s.describe().contains("display.fit=bars"));
-        assert_eq!(parsed("[display]\nfit = \"expand\"\n").fit, Fit::Expand);
+    fn fit_defaults_to_expand_both_and_accepts_the_four_named_modes() {
+        assert_eq!(parsed("").fit, Fit::ExpandBoth);
+        for (name, fit) in [
+            ("letterbox", Fit::Letterbox),
+            ("expand-horizontal", Fit::ExpandHorizontal),
+            ("expand-vertical", Fit::ExpandVertical),
+            ("expand-both", Fit::ExpandBoth),
+        ] {
+            let settings = parsed(&format!("[display]\nfit = \"{name}\"\n"));
+            assert_eq!(settings.fit, fit, "{name}");
+            assert_eq!(name.parse(), Ok(fit), "{name}");
+            assert!(settings.describe().contains(&format!("display.fit={name} ")));
+        }
     }
 
     #[test]
     fn fit_rejects_invalid_and_duplicate() {
-        assert!(refused("[display]\nfit = \"cover\"\n").starts_with("`display.fit` must be"));
-        assert!(refused("[display]\nfit = \"\"\n").starts_with("`display.fit` must be"));
-        assert!(parse("[display]\nfit = \"bars\"\nfit = \"expand\"\n", base()).is_err());
+        for name in ["bars", "expand", "cover", ""] {
+            assert!(refused(&format!("[display]\nfit = \"{name}\"\n")).starts_with("`display.fit` must be"), "{name}");
+        }
+        assert!(parse("[display]\nfit = \"letterbox\"\nfit = \"expand-both\"\n", base()).is_err());
     }
 
     #[test]

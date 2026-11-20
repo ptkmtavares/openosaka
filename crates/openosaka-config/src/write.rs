@@ -561,12 +561,16 @@ mod tests {
         let s = Scratch::new("edit");
         let f = s.file("settings.toml");
         fs::write(&f, "# head\n[audio]\nvolume = 10\n\n[display]\n  vsync = true\r\n# tail").unwrap();
-        let out =
-            at(&f).update(&[Change::Set("audio.volume", "55"), Change::Set("display.fit", "expand")], &[]).unwrap();
-        assert_eq!((out.volume, out.fit, out.vsync, out.source.as_deref()), (55, Fit::Expand, true, Some(f.as_path())));
+        let out = at(&f)
+            .update(&[Change::Set("audio.volume", "55"), Change::Set("display.fit", "expand-vertical")], &[])
+            .unwrap();
+        assert_eq!(
+            (out.volume, out.fit, out.vsync, out.source.as_deref()),
+            (55, Fit::ExpandVertical, true, Some(f.as_path()))
+        );
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "# head\n[audio]\nvolume = 55\n\n[display]\n  vsync = true\r\n# tail\r\nfit = \"expand\"\r\n"
+            "# head\n[audio]\nvolume = 55\n\n[display]\n  vsync = true\r\n# tail\r\nfit = \"expand-vertical\"\r\n"
         );
         assert_eq!(Settings::load(Some(&f)).unwrap(), out);
         assert_eq!(s.entries(), ["settings.toml", "settings.toml.lock"], "no stage left behind");
@@ -620,15 +624,15 @@ mod tests {
         let s = Scratch::new("sections");
         let f = s.file("settings.toml");
         fs::write(&f, "[display]\nvsync = true\n\n[audio]\nvolume = 1\n").unwrap();
-        at(&f).update(&[Change::Set("display.fit", "expand")], &[]).unwrap();
+        at(&f).update(&[Change::Set("display.fit", "expand-horizontal")], &[]).unwrap();
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "[display]\nvsync = true\nfit = \"expand\"\n\n[audio]\nvolume = 1\n"
+            "[display]\nvsync = true\nfit = \"expand-horizontal\"\n\n[audio]\nvolume = 1\n"
         );
         at(&f).update(&[Change::Set("wallpaper.fps", "60")], &[]).unwrap();
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "[display]\nvsync = true\nfit = \"expand\"\n\n[audio]\nvolume = 1\n\n[wallpaper]\nfps = 60\n"
+            "[display]\nvsync = true\nfit = \"expand-horizontal\"\n\n[audio]\nvolume = 1\n\n[wallpaper]\nfps = 60\n"
         );
         // A key of another section with the same short name is left alone.
         fs::write(&f, "[wallpaper]\nfps = 5\n[display]\nvsync = false\n").unwrap();

@@ -216,7 +216,7 @@ mod tests {
             };
             let floats = |bytes: &[u8]| -> Vec<f32> { words(bytes).into_iter().map(f32::from_bits).collect() };
 
-            for (first_entry, light_index, x_scale) in [(0, 0, 1.0), (5, 1, 0.75), (27, 1, 1.0)] {
+            for (first_entry, light_index, clip_scale) in [(0, 0, [1.0; 2]), (5, 1, [0.75, 1.0]), (27, 1, [1.0, 0.5])] {
                 draw.palette_rows = first_entry..first_entry + 1;
                 draw.light_index = light_index;
                 let mut storage = vec![0xa5; 256 + 4];
@@ -224,7 +224,7 @@ mod tests {
                     .find(|offset| !(storage.as_ptr() as usize + offset).is_multiple_of(std::mem::align_of::<f32>()))
                     .unwrap();
                 let slot = &mut storage[offset..offset + 256];
-                write_draw_block(slot, frame, &draw, x_scale, 0).unwrap();
+                write_draw_block(slot, frame, &draw, clip_scale, 0).unwrap();
                 let block = &storage[offset..offset + DRAW_BLOCK_BYTES as usize];
                 let row = |index: usize| floats(&block[index * 16..index * 16 + 16]);
                 let context = format!("palette {first_entry}, light {light_index}");
@@ -248,7 +248,7 @@ mod tests {
                     [first_entry as u32 * 3, light_index as u32, 0, 0],
                     "{context}: indices"
                 );
-                assert_eq!(row(10), [x_scale, 0.0, 0.0, 0.0], "{context}: clip-x factor");
+                assert_eq!(row(10), [clip_scale[0], clip_scale[1], 0.0, 0.0], "{context}: clip-space scale");
                 assert!(storage[..offset].iter().all(|byte| *byte == 0xa5));
                 assert!(
                     storage[offset + DRAW_BLOCK_BYTES as usize..].iter().all(|byte| *byte == 0xa5),

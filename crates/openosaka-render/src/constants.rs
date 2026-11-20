@@ -35,7 +35,7 @@ const DRAW_OBJECT_LIGHT: usize = DRAW_AMBIENT + ROW_BYTES;
 const DRAW_UV: usize = DRAW_OBJECT_LIGHT + ROW_BYTES;
 /// Offset of the index words: the first palette row of the draw and the index of its light.
 const DRAW_INDICES: usize = DRAW_UV + 2 * ROW_BYTES;
-/// Offset of the raster row: the clip-x factor, `1.0` except `Fit::Expand` and the two unscaled ending fills.
+/// Offset of the raster row: clip-space XY scale to fit the surface (`[1.0; 2]` for unscaled draws).
 const DRAW_RASTER: usize = DRAW_INDICES + ROW_BYTES;
 /// Bytes one draw binds. The slot of each draw is this rounded up to the device's uniform offset alignment.
 pub(crate) const DRAW_BLOCK_BYTES: u64 = (DRAW_RASTER + ROW_BYTES) as u64;
@@ -117,15 +117,15 @@ pub(crate) struct UniformSlots {
     retained: RetainedDraws,
 }
 
-/// The surface extent a scene's constants are packed for: the raster origin and the clip-x factor.
+/// The target extent and clip-space scale a scene's constants are packed for.
 #[derive(Clone, Copy)]
 pub(crate) struct SceneExtent {
     /// Width of the scene target in pixels.
     pub(crate) width: u32,
     /// Height of the scene target in pixels.
     pub(crate) height: u32,
-    /// Clip-x factor (`1.0` except `Fit::Expand`).
-    pub(crate) x_scale: f32,
+    /// Factors applied to clip-space X and Y before the raster-origin shift.
+    pub(crate) clip_scale: [f32; 2],
 }
 
 impl UniformSlots {
@@ -288,7 +288,7 @@ impl UniformSlots {
                 resources.draw_capacity
             )));
         }
-        let SceneExtent { width, height, x_scale } = extent;
+        let SceneExtent { width, height, clip_scale } = extent;
         let revision = (scene.producer_id, scene.revision, width, height);
         if self.packed_revision == Some(revision) {
             return Ok(self.uploaded_revision != Some(revision));
@@ -306,21 +306,19 @@ impl UniformSlots {
         let windows = palette_windows(&scene.draws, resources.palette_align_rows);
         for (index, (draw, window)) in scene.draws.iter().zip(windows).enumerate() {
             let window = window?;
-            // Screen-covering ending fills stay unscaled: the fade mask (`endingMask`, +-800 canvas px) and the credits
-            // backdrop (`backgroundEndRollShape`; EndRoll gates the mask off after update 3) cover the whole canvas in
-            // the bars, so unscaled they cover the whole wider surface instead of leaving the widened room visible
-            // beside the scaled quad. The credit text keeps the canvas layout.
-            let x_scale = if matches!(draw.source_transform_name, "endingMask" | "backgroundEndRollShape") {
-                1.0
+            // Scale the credits text with the canvas, but keep its backdrop and the ending fade mask covering the
+            // whole target. Scaling those fills would leave the expanded room visible around them.
+            let clip_scale = if matches!(draw.source_transform_name, "endingMask" | "backgroundEndRollShape") {
+                [1.0; 2]
             } else {
-                x_scale
+                clip_scale
             };
             let offset = index.checked_mul(stride).ok_or_else(|| RenderError("uniform slot offset overflow".into()))?;
             let dest = self
                 .draw_scratch
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
-            write_draw_block(dest, scene, draw, x_scale, window)?;
+            write_draw_block(dest, scene, draw, clip_scale, window)?;
             self.palette_windows.push((window * ROW_BYTES) as u32);
         }
         self.packed_revision = Some(revision);
@@ -432,7 +430,7 @@ pub(crate) fn write_draw_block(
     dest: &mut [u8],
     scene: &PreparedScene<'_, '_>,
     draw: &PreparedDraw<'_, '_>,
-    x_scale: f32,
+    clip_scale: [f32; 2],
     palette_origin: usize,
 ) -> Result<(), RenderError> {
     let dest = dest
@@ -459,6 +457,6 @@ pub(crate) fn write_draw_block(
     put_words(dest, DRAW_OBJECT_LIGHT, draw.object_light_position);
     put_rows(dest, DRAW_UV, &draw.uv_rows);
     put_index_words(dest, DRAW_INDICES, [palette_row, light_index, 0, 0]);
-    put_words(dest, DRAW_RASTER, [x_scale, 0.0, 0.0, 0.0]);
+    put_words(dest, DRAW_RASTER, [clip_scale[0], clip_scale[1], 0.0, 0.0]);
     Ok(())
 }

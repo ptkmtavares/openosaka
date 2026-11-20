@@ -54,7 +54,7 @@ pub(crate) struct Options {
     pub content: PathBuf,
     pub seed: Option<u32>,
     pub backend: Backend,
-    /// `fit` setting: only the scene target and 3D view change; the canvas region (clicks) does not.
+    /// How the renderer fits the scene and maps the centred canvas to the surface.
     pub fit: Fit,
     pub headless_passes: Option<u64>,
     /// Window mode: after this many update callbacks, read back the presented frame to a PPM and exit.
@@ -95,10 +95,9 @@ pub(crate) fn settings_protected(content: &std::path::Path, settings: &Settings)
     vec![content.to_path_buf(), settings.mods_dir()]
 }
 
-/// Maps a window-physical cursor position to a pixel of `ui` through the inverse of `canvas_region` (the bars'
-/// `present_rect`, or the exact centred canvas region of a widening `fit=expand`), flooring once from the
-/// fractional position; `None` outside the region (black bars, or the widened 3D side areas) or when the
-/// surface is degenerate. `ui == canvas` is the plain canvas pixel, the identity floor of the position.
+/// Maps a window-physical cursor position to a pixel of `ui` through the inverse of `canvas_region`,
+/// flooring once from the fractional position. Returns `None` outside the region (black bars or expanded
+/// 3D margins) or on a degenerate surface. `ui == canvas` maps to plain canvas pixels.
 #[cfg(feature = "window")]
 fn ui_click(
     ui: (u32, u32),
@@ -191,14 +190,14 @@ mod tests {
     use openosaka_config::Fit;
 
     fn canvas_click(canvas: (u32, u32), surface: (u32, u32), position: (f64, f64)) -> Option<(i32, i32)> {
-        super::ui_click(canvas, canvas, surface, Fit::Bars, position)
+        super::ui_click(canvas, canvas, surface, Fit::Letterbox, position)
     }
 
     /// A proportional UI floors once from the fractional canvas position, never from an already floored pixel.
     #[test]
     fn ui_click_floors_once_from_the_fractional_position() {
         // 1280x1024 canvas shown 1:1: UI 600x480 -> factor 0.46875.
-        let ui = |x: f64, y: f64| super::ui_click((600, 480), (1280, 1024), (1280, 1024), Fit::Bars, (x, y));
+        let ui = |x: f64, y: f64| super::ui_click((600, 480), (1280, 1024), (1280, 1024), Fit::Letterbox, (x, y));
         assert_eq!(ui(2.1, 2.1), Some((0, 0)));
         assert_eq!(ui(2.2, 2.3), Some((1, 1)));
         assert_eq!(ui(1279.99, 1023.99), Some((599, 479)));
@@ -247,11 +246,10 @@ mod tests {
         assert_eq!(canvas_click((800, 600), (640, 0), (1.0, 0.0)), None);
     }
 
-    /// `fit=expand` draws the 3D view over the whole surface, but the canvas (overlays, clicks) stays the exact
-    /// centred region the shader keeps: clicks in the widened side areas are no-ops, as in the bars.
+    /// Horizontal expansion keeps clicks inside the exact centred canvas, not the revealed scene margins.
     #[test]
     fn expand_click_region_is_the_centred_canvas_including_odd_margins() {
-        let expand = |canvas, surface, x| super::ui_click(canvas, canvas, surface, Fit::Expand, (x, 700.0));
+        let expand = |canvas, surface, x| super::ui_click(canvas, canvas, surface, Fit::ExpandHorizontal, (x, 700.0));
         // 2560x1440, canvas 1280x1024: region x = 380..2180.
         assert_eq!(expand((1280, 1024), (2560, 1440), 379.9), None);
         assert_eq!(expand((1280, 1024), (2560, 1440), 380.0), Some((0, 497)));
@@ -264,9 +262,21 @@ mod tests {
         assert_eq!(expand((1280, 1024), (1921, 1080), 1635.5), None);
         // Not wider: the bars region.
         assert_eq!(
-            super::ui_click((1280, 1024), (1280, 1024), (1080, 1920), Fit::Expand, (540.0, 960.0)),
+            super::ui_click((1280, 1024), (1280, 1024), (1080, 1920), Fit::ExpandHorizontal, (540.0, 960.0)),
             canvas_click((1280, 1024), (1080, 1920), (540.0, 960.0))
         );
+    }
+
+    #[test]
+    fn vertical_expansion_keeps_clicks_inside_the_centred_canvas() {
+        let canvas = (800, 600);
+        let surface = (800, 1201);
+        for fit in [Fit::ExpandVertical, Fit::ExpandBoth] {
+            let click = |y| super::ui_click(canvas, canvas, surface, fit, (400.0, y));
+            for (y, expected) in [(300.4, None), (300.5, Some((400, 0))), (900.4, Some((400, 599))), (900.5, None)] {
+                assert_eq!(click(y), expected, "{fit:?} at y={y}");
+            }
+        }
     }
 
     /// The menu's settings writes may not land in the content directory or in the mods directory.

@@ -145,7 +145,7 @@ impl NativeApp<'_, '_> {
             self.display.clone(),
             (width, height),
             (width, height),
-            Fit::Bars,
+            Fit::Letterbox,
             self.backend,
             GpuProfile::Interactive,
             // The fixture replay compares with the original's captures: always level 0.

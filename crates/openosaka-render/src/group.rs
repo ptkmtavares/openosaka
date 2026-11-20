@@ -19,22 +19,22 @@ use crate::{RGBA_BYTES, RenderError, constants::UniformSlots};
 /// A group, shared by the presenters whose content rectangle it fits.
 pub(crate) type Group = Arc<Mutex<SceneGroup>>;
 
-/// What a group's constants and target are made for: the extent of the scene target, the clip-x factor the scene is
-/// projected with (see [`crate::scene_layout`]) and whether the 2D interface is left out of it. Equal keys draw equal
+/// What a group's constants and target are made for: the extent of the scene target, its clip-space scale
+/// (see [`crate::scene_layout`]) and whether the 2D interface is left out of it. Equal keys draw equal
 /// images for the same frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GroupKey {
     pub(crate) width: u32,
     pub(crate) height: u32,
-    x_scale: u32,
+    clip_scale: [u32; 2],
     /// The target holds the 3D view only: the 2D interface is drawn at the full size on top of it, by each presenter
     /// (`display.render_scale` below 1). The view's extent is then the scaled one.
     pub(crate) world_only: bool,
 }
 
 impl GroupKey {
-    pub(crate) fn new(width: u32, height: u32, x_scale: f32, world_only: bool) -> Self {
-        Self { width, height, x_scale: x_scale.to_bits(), world_only }
+    pub(crate) fn new(width: u32, height: u32, clip_scale: [f32; 2], world_only: bool) -> Self {
+        Self { width, height, clip_scale: clip_scale.map(f32::to_bits), world_only }
     }
 
     /// Whether a group made for `self` can show what a presenter that wants `want` would draw: the same projection and
@@ -45,7 +45,7 @@ impl GroupKey {
         let (width, height) = (u64::from(self.width), u64::from(self.height));
         let (want_width, want_height) = (u64::from(want.width), u64::from(want.height));
         let shape_gap = (width * want_height).abs_diff(want_width * height);
-        self.x_scale == want.x_scale
+        self.clip_scale == want.clip_scale
             && self.world_only == want.world_only
             && width >= want_width
             && height >= want_height
@@ -208,7 +208,7 @@ mod tests {
     use super::GroupKey;
 
     fn key(width: u32, height: u32) -> GroupKey {
-        GroupKey::new(width, height, 0.703_125, false)
+        GroupKey::new(width, height, [0.703_125, 1.0], false)
     }
 
     #[test]
@@ -227,7 +227,11 @@ mod tests {
         assert!(key(1921, 1081).serves(key(1920, 1080)), "a pixel of rounding is the same shape");
         assert!(!key(1920, 1080).serves(key(1600, 1200)), "16:9 is not 4:3");
         assert!(!key(1920, 1200).serves(key(1920, 1080)), "16:10 is not 16:9");
-        assert!(!key(1920, 1080).serves(GroupKey::new(1920, 1080, 0.75, false)), "another clip-x factor");
-        assert!(!key(1920, 1080).serves(GroupKey::new(1920, 1080, 0.703_125, true)), "view only is another picture");
+        assert!(!key(1920, 1080).serves(GroupKey::new(1920, 1080, [0.75, 1.0], false)), "another clip-x factor");
+        assert!(!key(1920, 1080).serves(GroupKey::new(1920, 1080, [0.703_125, 0.99], false)), "another clip-y factor");
+        assert!(
+            !key(1920, 1080).serves(GroupKey::new(1920, 1080, [0.703_125, 1.0], true)),
+            "view only is another picture"
+        );
     }
 }

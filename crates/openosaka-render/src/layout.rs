@@ -16,20 +16,32 @@ pub fn present_rect(canvas: (u32, u32), surface: (u32, u32)) -> Option<(u32, u32
     Some(((sw - w) as u32 / 2, (sh - h) as u32 / 2, w as u32, h as u32))
 }
 
-/// Scene target rectangle `(x, y, width, height)` in the surface and the factor applied to clip x:
-/// `canvas aspect / surface aspect` when widening (exact; vertical FOV and the projection stay those of the
-/// canvas), exactly `1.0` otherwise. `None` as for [`present_rect`].
-pub fn scene_layout(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option<((u32, u32, u32, u32), f32)> {
-    let rect = present_rect(canvas, surface)?;
-    if fit == Fit::Expand && widens(canvas, surface) {
-        let scale = (f64::from(canvas.0) * f64::from(surface.1)) / (f64::from(canvas.1) * f64::from(surface.0));
-        return Some(((0, 0, surface.0, surface.1), scale as f32));
+/// Scene target rectangle `(x, y, width, height)` and factors applied to clip `[x, y]`.
+/// Expansion fills the surface and scales down the clip axis that would otherwise have bars, revealing more of the
+/// scene without changing its proportions. Returns `None` if no drawable rectangle fits.
+pub fn scene_layout(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option<((u32, u32, u32, u32), [f32; 2])> {
+    if let Some((width, height)) = expanded_canvas(canvas, surface, fit) {
+        let scale = [(width / f64::from(surface.0)) as f32, (height / f64::from(surface.1)) as f32];
+        return Some(((0, 0, surface.0, surface.1), scale));
     }
-    Some((rect, 1.0))
+    Some((present_rect(canvas, surface)?, [1.0; 2]))
 }
 
-fn widens(canvas: (u32, u32), surface: (u32, u32)) -> bool {
-    u64::from(surface.0) * u64::from(canvas.1) > u64::from(surface.1) * u64::from(canvas.0)
+/// The unrounded canvas extent inside an expanded surface, or `None` if no axis expands.
+fn expanded_canvas(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option<(f64, f64)> {
+    let width_product = u64::from(surface.0) * u64::from(canvas.1);
+    let height_product = u64::from(surface.1) * u64::from(canvas.0);
+    if width_product == 0 || height_product == 0 {
+        return None;
+    }
+    let (width, height) = (f64::from(surface.0), f64::from(surface.1));
+    if width_product > height_product && matches!(fit, Fit::ExpandHorizontal | Fit::ExpandBoth) {
+        Some((f64::from(canvas.0) * height / f64::from(canvas.1), height))
+    } else if height_product > width_product && matches!(fit, Fit::ExpandVertical | Fit::ExpandBoth) {
+        Some((width, f64::from(canvas.1) * width / f64::from(canvas.0)))
+    } else {
+        None
+    }
 }
 
 /// The extent of the scene target for a content rectangle of `rect` (width, height) drawn at `scale_milli` thousandths
@@ -47,14 +59,14 @@ pub fn scene_extent(rect: (u32, u32), scale_milli: u32) -> (u32, u32) {
 }
 
 /// The canvas region `(x, y, width, height)` in surface pixels where overlays are laid out and clicks map:
-/// [`present_rect`] for bars; for a widening expand the shader's continuous centred region (canvas aspect at
-/// the full surface height, `x = (surface width - width) / 2`, possibly fractional).
+/// [`present_rect`] for a boxed view, or the shader's continuous centred canvas region for an expanded view.
 pub fn canvas_region(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option<(f64, f64, f64, f64)> {
-    let (x, y, w, h) = present_rect(canvas, surface)?;
-    if fit == Fit::Expand && widens(canvas, surface) {
-        let width = f64::from(canvas.0) * f64::from(surface.1) / f64::from(canvas.1);
-        return Some(((f64::from(surface.0) - width) / 2.0, 0.0, width, f64::from(surface.1)));
+    if let Some((width, height)) = expanded_canvas(canvas, surface, fit) {
+        let x = (f64::from(surface.0) - width) / 2.0;
+        let y = (f64::from(surface.1) - height) / 2.0;
+        return Some((x, y, width, height));
     }
+    let (x, y, w, h) = present_rect(canvas, surface)?;
     Some((f64::from(x), f64::from(y), f64::from(w), f64::from(h)))
 }
 
@@ -101,27 +113,33 @@ mod tests {
     #[test]
     fn bars_layout_is_the_content_rectangle_with_unit_scale() {
         for surface in [(1920, 1080), (1080, 1920), (1280, 1024), (3440, 1440)] {
-            let (rect, scale) = scene_layout((1280, 1024), surface, Fit::Bars).unwrap();
-            assert_eq!((Some(rect), scale.to_bits()), (present_rect((1280, 1024), surface), 1.0f32.to_bits()));
+            let (rect, scale) = scene_layout((1280, 1024), surface, Fit::Letterbox).unwrap();
+            assert_eq!((Some(rect), scale), (present_rect((1280, 1024), surface), [1.0; 2]));
         }
     }
 
     #[test]
     fn expand_uses_the_whole_wider_surface_and_scales_clip_x_by_the_aspect_ratio() {
-        let (rect, scale) = scene_layout((1280, 1024), (2560, 1440), Fit::Expand).unwrap();
+        let (rect, scale) = scene_layout((1280, 1024), (2560, 1440), Fit::ExpandHorizontal).unwrap();
         assert_eq!(rect, (0, 0, 2560, 1440));
-        assert_eq!(scale.to_bits(), (((1280.0f64 * 1440.0) / (1024.0 * 2560.0)) as f32).to_bits());
-        assert_eq!(scene_layout((800, 600), (1920, 1080), Fit::Expand).unwrap().1.to_bits(), 0.75f32.to_bits());
-        assert_eq!(canvas_region((1280, 1024), (2560, 1440), Fit::Expand), Some((380.0, 0.0, 1800.0, 1440.0)));
+        assert_eq!(scale, [1800.0 / 2560.0, 1.0]);
+        assert_eq!(scene_layout((800, 600), (1920, 1080), Fit::ExpandHorizontal).unwrap().1, [0.75, 1.0]);
+        assert_eq!(
+            canvas_region((1280, 1024), (2560, 1440), Fit::ExpandHorizontal),
+            Some((380.0, 0.0, 1800.0, 1440.0))
+        );
     }
 
     #[test]
     fn expand_region_is_the_continuous_centre_the_shader_uses() {
-        assert_eq!(canvas_region((1280, 1024), (1921, 1080), Fit::Expand), Some((285.5, 0.0, 1350.0, 1080.0)));
-        assert_eq!(canvas_region((1280, 1024), (1921, 1080), Fit::Bars), Some((285.0, 0.0, 1350.0, 1080.0)));
+        assert_eq!(
+            canvas_region((1280, 1024), (1921, 1080), Fit::ExpandHorizontal),
+            Some((285.5, 0.0, 1350.0, 1080.0))
+        );
+        assert_eq!(canvas_region((1280, 1024), (1921, 1080), Fit::Letterbox), Some((285.0, 0.0, 1350.0, 1080.0)));
         let width = 800.0f64 * 1081.0 / 600.0;
         assert_eq!(
-            canvas_region((800, 600), (1920, 1081), Fit::Expand),
+            canvas_region((800, 600), (1920, 1081), Fit::ExpandHorizontal),
             Some(((1920.0 - width) / 2.0, 0.0, width, 1081.0))
         );
     }
@@ -130,11 +148,26 @@ mod tests {
     fn expand_falls_back_to_bars_unless_strictly_wider() {
         for surface in [(1280, 1024), (1080, 1920), (1000, 1000), (1279, 1024)] {
             assert_eq!(
-                scene_layout((1280, 1024), surface, Fit::Expand),
-                scene_layout((1280, 1024), surface, Fit::Bars)
+                scene_layout((1280, 1024), surface, Fit::ExpandHorizontal),
+                scene_layout((1280, 1024), surface, Fit::Letterbox)
             );
         }
-        assert_eq!(scene_layout((640, 480), (0, 100), Fit::Expand), None);
+        assert_eq!(scene_layout((640, 480), (0, 100), Fit::ExpandHorizontal), None);
+    }
+
+    #[test]
+    fn expansion_fills_only_the_enabled_axes_without_distorting_the_canvas() {
+        let canvas = (800, 600);
+        for (fit, surface, rect, scale, region) in [
+            (Fit::ExpandVertical, (800, 1201), (0, 0, 800, 1201), [1.0, 600.0 / 1201.0], (0.0, 300.5, 800.0, 600.0)),
+            (Fit::ExpandBoth, (800, 1201), (0, 0, 800, 1201), [1.0, 600.0 / 1201.0], (0.0, 300.5, 800.0, 600.0)),
+            (Fit::ExpandVertical, (1600, 600), (400, 0, 800, 600), [1.0, 1.0], (400.0, 0.0, 800.0, 600.0)),
+            (Fit::ExpandBoth, (1600, 600), (0, 0, 1600, 600), [0.5, 1.0], (400.0, 0.0, 800.0, 600.0)),
+            (Fit::ExpandBoth, (800, 600), (0, 0, 800, 600), [1.0, 1.0], (0.0, 0.0, 800.0, 600.0)),
+        ] {
+            assert_eq!(scene_layout(canvas, surface, fit), Some((rect, scale)), "{fit:?} at {surface:?}");
+            assert_eq!(canvas_region(canvas, surface, fit), Some(region), "{fit:?} at {surface:?}");
+        }
     }
 
     #[test]

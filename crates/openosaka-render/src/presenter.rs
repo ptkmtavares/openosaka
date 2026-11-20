@@ -136,7 +136,7 @@ impl Presenter {
             width: 0,
             height: 0,
             canvas: size,
-            fit: Fit::Bars,
+            fit: Fit::Letterbox,
             device: context.device.clone(),
             errors: context.errors.clone(),
             present_layout: context.present_layout.clone(),
@@ -236,7 +236,7 @@ impl Presenter {
     }
 
     /// Scene layout of the current surface extent and canvas; `None` at zero extent.
-    pub(crate) fn layout(&self) -> Option<((u32, u32, u32, u32), f32)> {
+    pub(crate) fn layout(&self) -> Option<((u32, u32, u32, u32), [f32; 2])> {
         scene_layout(self.canvas, (self.width, self.height), self.fit)
     }
 
@@ -276,7 +276,7 @@ impl Presenter {
     /// The scene target (and the stage) for the current surface, canvas and options: the group of the extent the view is
     /// drawn at is found or made, and a presenter that shares scenes takes the largest live group that serves it.
     fn resize_targets(&mut self) -> Result<(), RenderError> {
-        let Some((rect, x_scale)) = self.layout() else {
+        let Some((rect, clip_scale)) = self.layout() else {
             // Zero extent (minimized): free the GPU targets until the next nonzero size.
             self.targets = None;
             self.stage = None;
@@ -284,7 +284,7 @@ impl Presenter {
             return Ok(());
         };
         let (width, height) = scene_extent((rect.2, rect.3), self.render_scale_milli);
-        let want = GroupKey::new(width, height, x_scale, self.render_scale_milli < RENDER_SCALE_UNIT);
+        let want = GroupKey::new(width, height, clip_scale, self.render_scale_milli < RENDER_SCALE_UNIT);
         let held = self.targets.as_ref().filter(|targets| targets.rect() == rect && targets.want == want);
         if held.is_some() && (!self.share_scene || self.seen_groups == self.groups.made()) {
             return Ok(());

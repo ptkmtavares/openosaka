@@ -57,7 +57,7 @@ impl Splash {
             display,
             surface,
             (0, 0),
-            Fit::Bars,
+            Fit::Letterbox,
             backend,
             GpuProfile::Interactive,
             TextureSampling::LEVEL_ZERO,

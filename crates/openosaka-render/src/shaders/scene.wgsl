@@ -18,7 +18,7 @@ struct DrawBlock {
     uv: array<vec4<f32>, 2>,
     // x: first row of the draw's bone palette in the bound `skin_palette` window; y: index of the draw's light in `frame.lights`.
     indices: vec4<u32>,
-    // x: clip-x factor (1.0 except `Fit::Expand`, and for the two ending fills that stay unscaled).
+    // xy: clip-space scale (1.0 on each axis that is not expanded, and for full-surface ending fills).
     raster: vec4<f32>,
 }
 
@@ -32,7 +32,7 @@ struct Light {
 // Per frame.
 struct FrameConstants {
     // API raster-origin conversion in canonical wgpu/D3D clip coordinates:
-    // XY=(1/physical_width,-1/physical_height), ZW unused (the clip-x factor is per draw). Backend owns Y conversion.
+    // XY=(1/physical_width,-1/physical_height), ZW unused (clip-space scale is per draw). Backend owns Y conversion.
     raster_origin: vec4<f32>,
     // c74: multiplies the lit colour; source lighting does so only when the draw sets `global_multiplier`.
     global_multiplier: vec4<f32>,
@@ -63,7 +63,7 @@ fn transform_position(value: vec4<f32>) -> vec4<f32> {
 }
 
 fn raster_position(clip: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(vec2<f32>(clip.x * draw.raster.x, clip.y) + frame.raster_origin.xy * clip.w, clip.zw);
+    return vec4<f32>(clip.xy * draw.raster.xy + frame.raster_origin.xy * clip.w, clip.zw);
 }
 
 fn source_lighting(position: vec3<f32>, normal: vec4<f32>,

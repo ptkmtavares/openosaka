@@ -74,7 +74,7 @@ impl GpuContext {
     }
 
     /// [`GpuContext::draw`] for presenters that show the same frames, as the outputs of a wallpaper do. Presenters of this
-    /// context whose content rectangles have the same extent and clip-x factor share one scene target; a frame already
+    /// context whose content rectangles have the same extent and clip-space scale share one scene target; a frame already
     /// in it, told by the producer and revision of `scene` (and of the overlay), is not drawn again: this presenter only
     /// presents it. The scene is drawn once per frame for the group, by the first member that presents; a member that
     /// cannot present (occluded, outdated) draws nothing. `scene.revision` must name the scene's content, as it does
@@ -102,7 +102,7 @@ impl GpuContext {
         presenter.refresh_groups()?;
         let width = presenter.width;
         let height = presenter.height;
-        let Some((rect, x_scale)) = presenter.layout() else {
+        let Some((rect, clip_scale)) = presenter.layout() else {
             presenter.has_readable_frame = false;
             return Ok(PresentedFrame { skipped_zero_extent: true, ..skipped_frame(width, height, false, false) });
         };
@@ -178,7 +178,7 @@ impl GpuContext {
         };
         let suboptimal = acquired.as_ref().is_some_and(|(_, suboptimal)| *suboptimal);
 
-        let extent = SceneExtent { width: key.width, height: key.height, x_scale };
+        let extent = SceneExtent { width: key.width, height: key.height, clip_scale };
         let targets = presenter
             .targets
             .as_ref()
@@ -235,7 +235,7 @@ impl GpuContext {
                 .stage
                 .as_mut()
                 .ok_or_else(|| RenderError("the interface needs a stage, which was not made".into()))?;
-            let stage_extent = SceneExtent { width: rect_width, height: rect_height, x_scale };
+            let stage_extent = SceneExtent { width: rect_width, height: rect_height, clip_scale };
             if interface_start.is_some() {
                 let (_, primary) =
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;

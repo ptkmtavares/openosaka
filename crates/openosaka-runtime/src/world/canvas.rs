@@ -5,7 +5,7 @@ use openosaka_scene::scene::{CameraProjection, FAR_PLANE, FOV_FACTOR, NEAR_PLANE
 /// aspect, near 100, far 10000. CONFIRMED (Runtime, original-aspect run): the
 /// original passes aspect = canvas W/H (`0x4530a2`-`0x4530c3`): 4:3 (`0x3faaaaab`) at `WindowConfig`
 /// 0/1 and 1.25 (`0x3fa00000`) at 2; the vertical FOV is the fixed quantity. The `viewport` here is
-/// always the original canvas, never the window: `fit=expand` widens only the renderer.
+/// always the original canvas, never the window: display fit changes only the renderer's clip-space scale.
 pub(super) fn projection((width, height): (u32, u32)) -> CameraProjection {
     CameraProjection { fov_factor: FOV_FACTOR, aspect: width as f32 / height as f32, near: NEAR_PLANE, far: FAR_PLANE }
 }

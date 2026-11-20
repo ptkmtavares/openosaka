@@ -137,12 +137,28 @@ pub enum TextureCompression {
 /// How the canvas fills a surface of another aspect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fit {
-    /// The canvas-aspect content rectangle on black bars (`present_rect`).
-    Bars,
-    /// On a surface wider than the canvas the scene target is the whole surface and the 3D view widens
-    /// horizontally at the same vertical FOV; overlays stay laid out for the canvas, centred (the
-    /// `present_rect` region). A surface that is not wider falls back to [`Fit::Bars`].
-    Expand,
+    /// Preserve the canvas aspect, with black bars where needed.
+    Letterbox,
+    /// Widen the 3D view on wider surfaces; keep bars on taller ones.
+    /// Overlays stay centred at the canvas aspect.
+    ExpandHorizontal,
+    /// Extend the 3D view vertically on taller surfaces; keep bars on wider ones.
+    /// Overlays stay centred at the canvas aspect.
+    ExpandVertical,
+    /// Extend the 3D view on either axis to fill the surface without distortion.
+    /// Overlays stay centred at the canvas aspect.
+    ExpandBoth,
+}
+
+impl Fit {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Letterbox => "letterbox",
+            Self::ExpandHorizontal => "expand-horizontal",
+            Self::ExpandVertical => "expand-vertical",
+            Self::ExpandBoth => "expand-both",
+        }
+    }
 }
 
 impl std::str::FromStr for Fit {
@@ -150,8 +166,10 @@ impl std::str::FromStr for Fit {
 
     fn from_str(value: &str) -> Result<Self, ()> {
         match value {
-            "bars" => Ok(Self::Bars),
-            "expand" => Ok(Self::Expand),
+            "letterbox" => Ok(Self::Letterbox),
+            "expand-horizontal" => Ok(Self::ExpandHorizontal),
+            "expand-vertical" => Ok(Self::ExpandVertical),
+            "expand-both" => Ok(Self::ExpandBoth),
             _ => Err(()),
         }
     }

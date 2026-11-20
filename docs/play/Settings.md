@@ -71,7 +71,7 @@ The precedence is: defaults, then the file, then `--set`, then `--content`. `ope
 |---|---|---|
 | `display.backend` | `auto` | `auto`, `vulkan`, `dx12` or `opengl`. `auto` tries Vulkan then OpenGL; on Windows Vulkan, `dx12`, OpenGL, then Windows' software renderer (WARP, through `dx12`). `dx12` is Windows only and also takes WARP when there is no GPU driver. |
 | `display.resolution` | `big` | Canvas of the original: `small` 640x480, `medium` 800x600, `big` 1280x1024. |
-| `display.fit` | `expand` | How the canvas fills a window of another aspect: `bars` or `expand`. |
+| `display.fit` | `expand-both` | `letterbox` adds black bars as needed. `expand-horizontal` reveals more of the 3D scene on wider surfaces; `expand-vertical` does so on taller ones. Each keeps bars on the other axis. `expand-both` fills either shape without stretching or cropping. The interface and its click region stay centred at the original aspect. Applies to the window and wallpaper. |
 | `display.width`, `display.height` | `800`, `600` | Initial window size in physical pixels. Set both or neither. |
 | `display.fullscreen` | `windowed` | `windowed` or `borderless`. |
 | `display.vsync` | `true` | Wait for the vertical blank before presenting. |
