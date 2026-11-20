@@ -25,7 +25,7 @@ pub struct GroupTracks<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrackTarget {
     Transform(usize),
-    HeldType14(usize),
+    HeldTextureSelector(usize),
 }
 
 #[derive(Debug)]
@@ -54,9 +54,9 @@ impl GroupTracks<'static> {
                 0..=8 | 13 => transform.map(TrackTarget::Transform),
                 14 => transform.map(TrackTarget::Transform).or_else(|| {
                     (track.target_type == 3)
-                        .then(|| pose.held_type14.iter().position(|held| held.target == track.target))
+                        .then(|| pose.held_texture_selector.iter().position(|held| held.target == track.target))
                         .flatten()
-                        .map(TrackTarget::HeldType14)
+                        .map(TrackTarget::HeldTextureSelector)
                 }),
                 _ => None,
             };
@@ -105,7 +105,7 @@ pub struct TransformPose<'a> {
     name: &'a str,
     scalars: [f32; 9],
     render_gate: f32,
-    type14: Option<f32>,
+    texture_selector: Option<f32>,
     /// HGA target type of this HGM transform: 11 with bind data, else 4.
     kind: u32,
 }
@@ -123,9 +123,9 @@ impl TransformPose<'_> {
     pub fn render_gate(&self) -> f32 {
         self.render_gate
     }
-    /// None means this type14 property has no known initial or sampled value.
-    pub fn type14(&self) -> Option<f32> {
-        self.type14
+    /// None means this texture_selector property has no known initial or sampled value.
+    pub fn texture_selector(&self) -> Option<f32> {
+        self.texture_selector
     }
 }
 
@@ -136,7 +136,7 @@ struct TransformBlend {
 }
 
 #[derive(Debug, Clone)]
-struct HeldType14<'a> {
+struct HeldTextureSelector<'a> {
     target: &'a str,
     value: Option<f32>,
 }
@@ -147,7 +147,7 @@ struct HeldType14<'a> {
 pub struct ChainPose<'a> {
     transforms: Vec<TransformPose<'a>>,
     blend: Vec<TransformBlend>,
-    held_type14: Vec<HeldType14<'a>>,
+    held_texture_selector: Vec<HeldTextureSelector<'a>>,
     root_index: usize,
     koshi_index: usize,
     /// Number of OSAKA transforms at the start of `transforms`.
@@ -187,18 +187,18 @@ impl<'a> ChainPose<'a> {
                     name: &source.name,
                     scalars,
                     render_gate: source.attribute as i32 as f32,
-                    type14: None,
+                    texture_selector: None,
                     kind: if source.bind_tail.is_some() { 11 } else { 4 },
                 }
             })
             .collect();
         let blend = vec![TransformBlend::default(); transforms.len()];
-        let mut held_type14 = vec![HeldType14 { target: "osaka_face", value: None }];
+        let mut held_texture_selector = vec![HeldTextureSelector { target: "osaka_face", value: None }];
         for mat in &model.materials {
             if let Some(tex) = mat.texture_name.as_deref()
-                && !held_type14.iter().any(|h| h.target == tex)
+                && !held_texture_selector.iter().any(|h| h.target == tex)
             {
-                held_type14.push(HeldType14 { target: tex, value: None });
+                held_texture_selector.push(HeldTextureSelector { target: tex, value: None });
             }
         }
         let written = vec![true; transforms.len()];
@@ -207,7 +207,7 @@ impl<'a> ChainPose<'a> {
         let mut pose = Self {
             transforms,
             blend,
-            held_type14,
+            held_texture_selector,
             root_index,
             koshi_index,
             osaka_len,
@@ -263,7 +263,7 @@ impl<'a> ChainPose<'a> {
                     name: &source.name,
                     scalars: source.scalars,
                     render_gate: source.attribute as i32 as f32,
-                    type14: None,
+                    texture_selector: None,
                     kind: if source.bind_tail.is_some() { 11 } else { 4 },
                 });
                 self.blend.push(TransformBlend::default());
@@ -383,18 +383,18 @@ impl<'a> ChainPose<'a> {
     }
 
     /// Current value of a component-14 property that is not an HGM transform.
-    pub fn held_type14(&self, target: &str) -> Option<f32> {
-        self.held_type14.iter().find(|channel| channel.target == target)?.value
+    pub fn held_texture_selector(&self, target: &str) -> Option<f32> {
+        self.held_texture_selector.iter().find(|channel| channel.target == target)?.value
     }
 
     /// Held component-14 values that have been seeded or sampled (e.g. `osaka_face`).
-    pub fn held_type14_values(&self) -> impl Iterator<Item = (&'a str, f32)> + '_ {
-        self.held_type14.iter().filter_map(|channel| channel.value.map(|value| (channel.target, value)))
+    pub fn held_texture_selector_values(&self) -> impl Iterator<Item = (&'a str, f32)> + '_ {
+        self.held_texture_selector.iter().filter_map(|channel| channel.value.map(|value| (channel.target, value)))
     }
 
     /// Seeds an external held channel from an explicit actor-state boundary.
-    pub fn seed_type14(&mut self, target: &str, value: f32) -> bool {
-        if let Some(channel) = self.held_type14.iter_mut().find(|channel| channel.target == target) {
+    pub fn seed_texture_selector(&mut self, target: &str, value: f32) -> bool {
+        if let Some(channel) = self.held_texture_selector.iter_mut().find(|channel| channel.target == target) {
             channel.value = Some(value);
             true
         } else {
@@ -465,10 +465,10 @@ impl<'a> ChainPose<'a> {
                     }
                 }
                 TrackTarget::Transform(index) => {
-                    apply_type14(&mut self.transforms[index].type14, sample, additive, weight);
+                    apply_type14(&mut self.transforms[index].texture_selector, sample, additive, weight);
                 }
-                TrackTarget::HeldType14(index) => {
-                    apply_type14(&mut self.held_type14[index].value, sample, additive, weight);
+                TrackTarget::HeldTextureSelector(index) => {
+                    apply_type14(&mut self.held_texture_selector[index].value, sample, additive, weight);
                 }
             }
         }
@@ -856,7 +856,7 @@ mod tests {
         let mut pose = ChainPose {
             transforms: Vec::new(),
             blend: Vec::new(),
-            held_type14: Vec::new(),
+            held_texture_selector: Vec::new(),
             root_index: 0,
             koshi_index: 0,
             osaka_len: 0,

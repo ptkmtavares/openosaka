@@ -71,13 +71,17 @@ impl CameraController {
             self.previous_candidate_count = 1;
         }
 
+        self.track_candidates(dt) && self.track_candidate_speed(dt) && self.move_tracked_camera(dt)
+    }
+
+    /// Reuses the previous candidate while the count timer allows it. Source: `0040b39e`–`0040b3dc`.
+    fn track_candidates(&mut self, dt: f32) -> bool {
         let count = self.candidate_count;
         if count > 1 {
             self.requested = CameraFsm::Overlook;
             return false;
         }
         if count == 0 {
-            // 0040b39e..0040b3d4: no set reuses the prior set while T+0x28 > 0 and a prior set exists.
             if !(self.track_count_timer > 0.0) || self.previous_candidate_count == 0 {
                 self.requested = CameraFsm::Overlook;
                 return false;
@@ -86,12 +90,14 @@ impl CameraController {
             self.state.mean = self.state.previous_mean;
             self.track_count_timer -= dt;
         } else {
-            // 0040b3d9..0040b3dc: one candidate reloads the count timer.
             self.track_count_timer = COUNT_TIMER_RELOAD;
         }
+        true
+    }
 
+    /// Requests Overlook when candidate speed stays above the threshold. Source: `0040b3e6`–`0040b44e`.
+    fn track_candidate_speed(&mut self, dt: f32) -> bool {
         if self.forced.is_none() && self.candidate_count > 0 {
-            // 0040b3e6..0040b44e: speed against maxV0; without a prior set the source compares literal 0.
             let speed = if self.previous_candidate_count > 0 {
                 candidate_speed(self.state.mean, self.state.previous_mean, dt)
             } else {
@@ -107,7 +113,10 @@ impl CameraController {
                 self.track_speed_timer = SPEED_TIMER_RELOAD;
             }
         }
+        true
+    }
 
+    fn move_tracked_camera(&mut self, dt: f32) -> bool {
         let moved_scalar = mover1(
             &mut self.state.scalar,
             self.target_scalar,

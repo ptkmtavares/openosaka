@@ -22,7 +22,7 @@ impl<'source> AutonomousScene<'source> {
         self.current_camera = Some(camera);
         // The ending smoke was queued at callback one's scene update, before that update's camera update
         // (`0041d257` vs `004599d7`): it keeps the camera committed before it. Without an update it is unchanged.
-        self.smoke_camera = Some(match self.pre_update_camera.take() {
+        self.overlays.smoke_camera = Some(match self.overlays.pre_update_camera.take() {
             Some(pre) => pre,
             None => self.camera.committed_matrices()?,
         });
@@ -35,6 +35,6 @@ impl<'source> AutonomousScene<'source> {
     /// Restores the shared secondary-force words after all engine callbacks and
     /// queued contexts have completed (`0046630a` -> `00471560` -> `004715a6`).
     pub fn finish_pass(&mut self) {
-        self.secondary_force = crate::secondary::DEFAULT_FORCE;
+        self.hair_state.secondary_force = crate::physics::DEFAULT_FORCE;
     }
 }

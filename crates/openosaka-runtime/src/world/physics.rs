@@ -3,7 +3,7 @@
 //! it (or the dress) is inside the body or the room, and how far the presented body is from the authoritative one.
 //! Nothing here changes the simulation, and the simulation never depends on it.
 
-use openosaka_scene::scene::{GarmentCost, Penetration, SecondaryStats};
+use openosaka_scene::physics::{GarmentCost, Penetration, SecondaryStats};
 
 use super::autonomous::Autonomous;
 

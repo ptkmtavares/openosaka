@@ -1,6 +1,6 @@
 //! The presentation layer as `Autonomous` uses it: the smoothing transitions and lamp, each switched by its setting
 //! (`VisualOptions`); with the setting off they show the authoritative state, as the original does.
-use openosaka_scene::secondary::BodyEvent;
+use openosaka_scene::physics::BodyEvent;
 
 pub(super) use super::{
     lighting::LampTransition,

@@ -94,7 +94,7 @@ pub(super) fn mover3(
         return false;
     }
     let weighted = [(previous[0] - current[0]) * dt, (previous[1] - current[1]) * dt, (previous[2] - current[2]) * dt];
-    let projected = dot_source(offset, weighted) / length;
+    let projected = math::dot_zyx(offset, weighted) / length;
     let scale = projected * k2 + (a - length) * k1;
     // 464970 → 475b57 normalizes `offset`; epsilon is unnecessary because length >= epsilon > 0 here.
     let direction = math::normalize(offset, 0.0);
@@ -103,12 +103,4 @@ pub(super) fn mover3(
         value[axis] += step * direction[axis];
     }
     true
-}
-
-/// The dot product in the source's order of additions: z, then y, then x.
-fn dot_source(a: Vec3, b: Vec3) -> f32 {
-    let z = a[2] * b[2];
-    let y = a[1] * b[1];
-    let x = a[0] * b[0];
-    (z + y) + x
 }

@@ -154,7 +154,8 @@ pub(crate) mod synthetic {
 /// Shared inputs for ending overlay tests.
 pub(crate) mod ending {
     use openosaka_content::ContentStore;
-    use openosaka_scene::scene::{CameraProjection, ShopClips};
+    use openosaka_scene::overlay::shop::ShopClips;
+    use openosaka_scene::scene::CameraProjection;
 
     pub(crate) const PROJECTION: CameraProjection = CameraProjection {
         fov_factor: openosaka_scene::scene::FOV_FACTOR,

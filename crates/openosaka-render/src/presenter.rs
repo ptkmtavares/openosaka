@@ -387,7 +387,8 @@ mod tests {
 
     use super::*;
 
-    use openosaka_scene::scene::{MENU_MODELS, MenuScene, MenuView, PreparedScene, SceneAssets, menu_source_scale};
+    use openosaka_scene::overlay::menu::{MENU_MODELS, MenuScene, MenuView, source_scale as menu_source_scale};
+    use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
     use crate::GpuContext;
     use crate::tests::{content, digest, headless, with_prepared_scene};

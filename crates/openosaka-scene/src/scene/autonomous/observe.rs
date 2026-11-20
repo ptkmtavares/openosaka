@@ -36,7 +36,8 @@ impl AutonomousScene<'_> {
     /// What every garment is made of, in scene order (the order of [`cloth_states`](Self::cloth_states)). Read after the first
     /// update: the rest lengths of the links are derived at the cold seed.
     pub fn cloth_shapes(&self) -> Vec<ClothShape> {
-        self.cloths
+        self.garments
+            .cloths
             .iter()
             .map(|cloth| {
                 let asset = &self.assets.assets[cloth.asset_index];
@@ -58,7 +59,8 @@ impl AutonomousScene<'_> {
     /// Every garment as of the last update, in scene order.
     pub fn cloth_views(&self) -> Result<Vec<ClothView>, SceneError> {
         let actor_drawn = self.pose.render_enabled(self.actor_root)?;
-        self.cloths
+        self.garments
+            .cloths
             .iter()
             .map(|cloth| {
                 let mut drawn = false;

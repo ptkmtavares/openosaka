@@ -1,6 +1,6 @@
 //! Balloon projection on the shop canvas.
 use crate::support::tv_overlay::overlay;
-use openosaka_scene::scene::CandidateDisplay;
+use openosaka_scene::overlay::shop::CandidateDisplay;
 /// The balloon tip remains attached to the projected anchor as the shop root changes between calls.
 #[test]
 fn balloon_tip_tracks_the_projected_anchor() {

@@ -2,10 +2,9 @@
 use crate::support::ending::{PROJECTION, ending_clips, ending_source};
 use openosaka_scene::{
     camera::CameraInput,
-    scene::{
-        AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, ENDING_MODELS, EndingOverlay, SHOP_MODELS, SceneAssets,
-        SceneSetup, ShaderFamily, SmokePuff, UiLayout,
-    },
+    overlay::ending::{ENDING_MODELS, EndingOverlay, SmokePuff},
+    overlay::shop::SHOP_MODELS,
+    scene::{AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout},
 };
 use openosaka_sim::{
     Rng,

@@ -1,7 +1,8 @@
 //! The frames a world publishes: the blend between consecutive frames, what a wide gap costs, and where the first walk
 //! starts.
 
-use openosaka_scene::scene::{BlendPlan, PreparedDraw, PreparedScene, ShaderFamily};
+use openosaka_scene::animation::BlendPlan;
+use openosaka_scene::scene::{PreparedDraw, PreparedScene, ShaderFamily};
 use openosaka_testkit::Scratch;
 
 use openosaka_runtime::{CameraPointer, MAX_BLEND_TICKS, WorldError, snapshot, with_world};

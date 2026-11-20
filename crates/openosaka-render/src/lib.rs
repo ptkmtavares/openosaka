@@ -138,10 +138,8 @@ mod tests {
     use openosaka_content::ContentStore;
     use openosaka_scene::{
         camera::CameraInput,
-        scene::{
-            AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, CandidateDisplay, SHOP_MODELS, SceneAssets,
-            SceneSetup, ShaderFamily, ShopClips, ShopOverlay,
-        },
+        overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopClips, ShopOverlay},
+        scene::{AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily},
     };
 
     use crate::{
@@ -559,14 +557,18 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn ui_and_mask_textures_are_flagged_level_zero_and_scene_textures_are_not() {
-        let names: Vec<_> =
-            AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(openosaka_scene::scene::ENDING_MODELS).copied().collect();
+        let names: Vec<_> = AUTONOMOUS_MODELS
+            .iter()
+            .chain(SHOP_MODELS)
+            .chain(openosaka_scene::overlay::ending::ENDING_MODELS)
+            .copied()
+            .collect();
         let assets = SceneAssets::resolve(content(), &names).unwrap();
         let flagged =
             |name: &str| assets.textures.iter().find(|texture| texture.name == name).map(|texture| texture.ui);
         assert_eq!(flagged("WHITETEX"), Some(true));
         for asset in assets.assets.iter().filter(|asset| {
-            SHOP_MODELS.iter().chain(openosaka_scene::scene::ENDING_MODELS).any(|name| *name == asset.name)
+            SHOP_MODELS.iter().chain(openosaka_scene::overlay::ending::ENDING_MODELS).any(|name| *name == asset.name)
         }) {
             for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                 assert!(assets.textures[frame].ui, "{}: {}", asset.name, assets.textures[frame].name);

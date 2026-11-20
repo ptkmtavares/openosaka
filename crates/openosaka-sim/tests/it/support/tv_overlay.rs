@@ -3,9 +3,9 @@ use super::imported::store;
 use openosaka_content::ContentStore;
 use openosaka_scene::{
     camera::CameraInput,
+    overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopClips, ShopOverlay, tv_item_texture},
     scene::{
-        AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, CandidateDisplay, PreparedDraw, SHOP_MODELS, SceneAssets,
-        SceneSetup, ShaderFamily, ShopClips, ShopOverlay, tv_item_texture,
+        AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily,
     },
 };
 use openosaka_sim::shop::ShopRoots;

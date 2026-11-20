@@ -2,7 +2,7 @@
 
 use openosaka_core::math;
 use openosaka_scene::camera::{CameraController, CameraFsm, CameraInitialState, CameraMode};
-use openosaka_scene::scene::{CandidateDisplay, ShopOverlay};
+use openosaka_scene::overlay::shop::{CandidateDisplay, ShopOverlay};
 
 fn words<const N: usize>(text: &str) -> [u32; N] {
     let mut parts = text.split(',');

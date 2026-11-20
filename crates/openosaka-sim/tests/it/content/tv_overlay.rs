@@ -5,10 +5,8 @@ use crate::support::imported::store;
 use crate::support::tv_overlay::{PROJECTION, is_overlay, load_source, overlay, scene_overlay_draws, shop_clips};
 use openosaka_scene::{
     camera::CameraInput,
-    scene::{
-        AUTONOMOUS_MODELS, AutonomousScene, CLOTHING_SPRITES, CameraProjection, CandidateDisplay, SHOP_MODELS,
-        SceneAssets, SceneSetup, ShaderFamily, ShopOverlay, UiLayout, candidate_display, tv_item_texture,
-    },
+    overlay::shop::{CLOTHING_SPRITES, CandidateDisplay, SHOP_MODELS, ShopOverlay, candidate_display, tv_item_texture},
+    scene::{AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout},
 };
 use openosaka_sim::{items::ACCESSORY_NODES, shop::ShopRoots};
 

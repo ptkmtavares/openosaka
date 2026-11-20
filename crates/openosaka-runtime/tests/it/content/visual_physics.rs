@@ -157,7 +157,7 @@ fn physics_summary_reports_the_pieces_and_the_secondary_counters() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn session_frames_chain_and_blend_through_a_transition() {
-    use openosaka_scene::scene::BlendPlan;
+    use openosaka_scene::animation::BlendPlan;
 
     let (mut pairs, mut planned) = (0, 0);
     let mut plan = BlendPlan::default();

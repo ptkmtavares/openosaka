@@ -5,7 +5,8 @@
 //! `simulate/present.rs` driven headless: plan the blend from the previous frame to the new one, then write the state
 //! half way between into the scene the presenter keeps.
 use openosaka_runtime::Frame;
-use openosaka_scene::scene::{BlendPlan, PreparedScene, SceneAssets};
+use openosaka_scene::animation::BlendPlan;
+use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
 /// How far between the two frames the bench blends: any `t` below 1 takes the whole path.
 const BLEND_AT: f32 = 0.5;

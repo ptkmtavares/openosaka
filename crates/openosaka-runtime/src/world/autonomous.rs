@@ -2,10 +2,9 @@ use std::sync::Arc;
 
 use openosaka_content::{native_save::encode_native_save, save::ProgressView};
 use openosaka_scene::camera::CameraInput;
-use openosaka_scene::scene::{
-    AutonomousScene, EndingOverlay, PoseWrite, PreparedScene, Reprojection, SceneSetup, ShopOverlay, SmokePuff,
-    UiLayout, candidate_display, tv_item_texture,
-};
+use openosaka_scene::overlay::ending::{EndingOverlay, SmokePuff};
+use openosaka_scene::overlay::shop::{ShopOverlay, candidate_display, tv_item_texture};
+use openosaka_scene::scene::{AutonomousScene, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout};
 use openosaka_sim::{
     items::ACCESSORY_NODES,
     scheduler::INTERVAL_MS,
@@ -475,7 +474,7 @@ impl Autonomous<'_> {
                     self.scene.set_actor_gate(gate)?;
                 }
                 self.held.clear();
-                self.held.extend(actor.pose.held_type14_values());
+                self.held.extend(actor.pose.held_texture_selector_values());
                 let dt = self.sim.last_dt();
                 let step =
                     Step { boundary, reset_pose, gate_changed, teleport, dt, smooth: self.visual.smooth_transitions };
@@ -553,12 +552,12 @@ impl<'s> Autonomous<'s> {
         let lighting = *self.sim.lighting();
         self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
         self.held.clear();
-        self.held.extend(self.sim.actor().pose.held_type14_values());
+        self.held.extend(self.sim.actor().pose.held_texture_selector_values());
         let actor = self.sim.actor();
         let pose = actor.pose.osaka().iter().map(|transform| PoseWrite {
             scalars: *transform.scalars(),
             gate: transform.render_gate(),
-            type14: transform.type14(),
+            texture_selector: transform.texture_selector(),
             written: true,
         });
         let scene = self.scene.initial_frame(pose, &self.held, actor.instance, projection(self.viewport))?;

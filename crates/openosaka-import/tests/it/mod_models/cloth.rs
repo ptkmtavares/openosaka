@@ -73,7 +73,7 @@ fn a_blender_shaped_skirt_without_groups_converts_and_the_solver_derives_its_lin
         "no groups: the solver derives the links when it builds"
     );
     let profile = model.physics.as_ref().expect("physics").profile("cloth_mat");
-    openosaka_scene::secondary::DynamicCloth::new(&model.geometries[0], &model.materials[0], &profile)
+    openosaka_scene::physics::DynamicCloth::new(&model.geometries[0], &model.materials[0], &profile)
         .expect("the solver derives the links of the quad");
     // Groups that are there are still checked against the vertices: a list of the wrong length is refused by name.
     let message = error(convert_glb(&blender_skirt(skinned_quad(), skirt_json(json!([[1], [2]]), json!({})))));
@@ -123,7 +123,7 @@ fn assert_the_seam_split_cloth_stays_welded(model: &ModelAsset) {
         assert_eq!(at(copy), at(original), "vertex {copy} repeats vertex {original}");
     }
     let profile = model.physics.as_ref().expect("physics").profile("cloth_mat");
-    let mut solver = openosaka_scene::secondary::DynamicCloth::new(&model.geometries[0], &model.materials[0], &profile)
+    let mut solver = openosaka_scene::physics::DynamicCloth::new(&model.geometries[0], &model.materials[0], &profile)
         .expect("cloth");
     assert!(solver.loose().iter().any(|loose| *loose) && solver.loose().iter().any(|loose| !*loose));
     let far = {
@@ -131,13 +131,13 @@ fn assert_the_seam_split_cloth_stays_welded(model: &ModelAsset) {
         matrix[13] = 1000.0;
         matrix
     };
-    let parents = openosaka_scene::secondary::ColliderParents { koshi: far, leg_l1: far, leg_r1: far };
+    let parents = openosaka_scene::physics::ColliderParents { koshi: far, leg_l1: far, leg_r1: far };
     let mut force = [0.0; 3];
     for update in 0..60 {
         let mut sway = openosaka_core::math::identity();
         sway[12] = (update as f32 * 0.2).sin() * 3.0;
         let palettes = [openosaka_core::math::identity(), sway, sway];
-        let frame = openosaka_scene::secondary::ClothFrame { palettes: &palettes, parents, elapsed_ms: 16.7 };
+        let frame = openosaka_scene::physics::ClothFrame { palettes: &palettes, parents, elapsed_ms: 16.7 };
         solver.update(frame, &mut force).expect("the solver steps");
     }
     let points = solver.current_points();

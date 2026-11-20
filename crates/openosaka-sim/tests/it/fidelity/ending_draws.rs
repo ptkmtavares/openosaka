@@ -5,10 +5,9 @@ use super::support::reverse_json;
 use crate::support::ending::{PROJECTION, ending_clips, ending_source};
 use openosaka_scene::{
     camera::CameraInput,
-    scene::{
-        AUTONOMOUS_MODELS, AutonomousScene, ENDING_MODELS, EndingOverlay, QueuePass, SHOP_MODELS, SceneAssets,
-        SceneSetup, ShaderFamily, SmokePuff,
-    },
+    overlay::ending::{ENDING_MODELS, EndingOverlay, SmokePuff},
+    overlay::shop::SHOP_MODELS,
+    scene::{AUTONOMOUS_MODELS, AutonomousScene, QueuePass, SceneAssets, SceneSetup, ShaderFamily},
 };
 use openosaka_sim::{
     Rng,

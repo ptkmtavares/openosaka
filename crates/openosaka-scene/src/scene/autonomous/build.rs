@@ -156,7 +156,7 @@ impl<'source> AutonomousScene<'source> {
             let mut rest = hair_initial;
             let lengths = hair.rest_lengths();
             for (&(root, tip), length) in
-                crate::secondary::HAIR_TOPOLOGY.iter().zip(lengths).skip(crate::secondary::HAIR_BACK_FIRST)
+                crate::physics::HAIR_TOPOLOGY.iter().zip(lengths).skip(crate::physics::HAIR_BACK_FIRST)
             {
                 rest[tip] = [hair_initial[root][0], hair_initial[root][1] - length, hair_initial[root][2]];
             }
@@ -243,7 +243,7 @@ impl<'source> AutonomousScene<'source> {
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
-        let held_type14 = HashMap::with_capacity(assets.assets[osaka_asset].model.textures.len());
+        let held_texture_selector = HashMap::with_capacity(assets.assets[osaka_asset].model.textures.len());
         // Render constructor `00452d30` sets both owners to (1,1,1,1); the world tick replaces them before the
         // first draw (`AutonomousScene::set_time_of_day`).
         let time_of_day_vectors = [[1.0; 4]; 4];
@@ -265,38 +265,33 @@ impl<'source> AutonomousScene<'source> {
             osaka_root,
             camera_chain,
             camera_tail,
-            head,
-            hair_nodes,
-            hair,
-            secondary_force: crate::secondary::DEFAULT_FORCE,
             camera: CameraController::new(setup.camera_config, setup.camera_initial),
             previous_camera_candidate: None,
             current_camera: None,
-            held_type14,
+            held_texture_selector,
             appearance_textures: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
             appearance_previous: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
             cache,
             appearance_nodes: Vec::new(),
             has_update: false,
-            smoke_camera: None,
-            pre_update_camera: None,
             queue,
             queued: Vec::with_capacity(queue_capacity),
-            time_of_day_vectors,
-            fade_gate_nodes,
-            item_gate_nodes,
             light_node,
-            cloths,
-            cloth_parents,
-            body: BodyEvent::Authoritative,
             palette_scratch,
-            shop,
-            ending,
             secondary: None,
-            hair_override_at_consume: [false; 7],
-            hair_head_world: math::identity(),
-            hair_rest_in_head,
-            fk_memo: Vec::new(),
+            hair_state: super::HairState {
+                head,
+                hair_nodes,
+                hair,
+                secondary_force: crate::physics::DEFAULT_FORCE,
+                hair_override_at_consume: [false; 7],
+                hair_head_world: math::identity(),
+                hair_rest_in_head,
+                fk_memo: Vec::new(),
+            },
+            garments: super::GarmentState { cloths, cloth_parents, body: BodyEvent::Authoritative },
+            overlays: super::Overlays { shop, ending, smoke_camera: None, pre_update_camera: None },
+            gates: super::Gates { time_of_day_vectors, fade_gate_nodes, item_gate_nodes },
         })
     }
 }

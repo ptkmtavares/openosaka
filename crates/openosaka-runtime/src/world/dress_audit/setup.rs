@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use openosaka_content::ContentStore;
 use openosaka_core::math::{add, dot, length, scale, sub};
-use openosaka_scene::scene::BodyWitness;
+use openosaka_scene::physics::BodyWitness;
 
 use super::drivers::{MEDIUM, spec};
 use super::geometry::{hit_ray, triangle_boxes, unit};

@@ -13,9 +13,8 @@ use std::{
 use openosaka_config::{Backend, Fit};
 use openosaka_content::ContentStore;
 use openosaka_render::{GpuContext, GpuProfile, Presenter, TextureSampling};
-use openosaka_scene::scene::{
-    ReferenceInputs, SELECTED_MODELS, SceneAssets, SceneState, load_reference_clips, prepare_reference,
-};
+use openosaka_scene::debug::{ReferenceInputs, SceneState, load_reference_clips, prepare_reference};
+use openosaka_scene::scene::{SELECTED_MODELS, SceneAssets};
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::{
     application::ApplicationHandler,

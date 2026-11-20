@@ -15,8 +15,10 @@ use openosaka_runtime::{
     Autonomous, CameraPointer, ClipMask, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, WorldInput, end_passes,
     modern_passes, report, snapshot,
 };
-use openosaka_scene::scene::{BlendPlan, PreparedScene};
-use openosaka_scene::scene::{MenuScene, SceneAssets};
+use openosaka_scene::animation::BlendPlan;
+use openosaka_scene::overlay::menu::MenuScene;
+use openosaka_scene::scene::PreparedScene;
+use openosaka_scene::scene::SceneAssets;
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize, Size},

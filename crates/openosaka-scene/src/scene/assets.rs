@@ -1,7 +1,6 @@
 use super::{
     ContentError, ContentStore, GeometryDef, HashMap, ModelAsset, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
-    PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending_overlay, menu_overlay,
-    tv_overlay,
+    PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, menu, shop,
 };
 
 /// Models the reference (fixture replay) scene loads.
@@ -91,7 +90,7 @@ pub const ITEM_MODELS: &[(&str, &str, &str)] = &[
     ("diabolos", "DIABOLOS", "diabolos_root"),
 ];
 /// Room element (`0045af90` -> `0042c780(.., "room", "roomRoot", ..)`): created before the actor and the receivers.
-pub(super) const ROOM_INSTANCE: (&str, &str) = ("ROOM", "room_root");
+pub(crate) const ROOM_INSTANCE: (&str, &str) = ("ROOM", "room_root");
 
 /// One texture record of a model (`ModelAsset::textures`) bound to its loaded frames (`SceneAssets::textures`).
 pub struct TextureResource {
@@ -225,7 +224,7 @@ pub(super) fn resource_key(filename: &str) -> Result<String, SceneError> {
 pub(super) type TextureFetch<'f> = dyn FnMut(&str) -> Result<Option<TextureImage>, SceneError> + 'f;
 
 /// Loaded textures in load order plus a `name -> index` map so repeated requests are O(1).
-pub(super) struct TextureLoader<'a, 'f> {
+pub(crate) struct TextureLoader<'a, 'f> {
     list: Vec<NamedTexture>,
     index: HashMap<String, usize>,
     fetch: &'a mut TextureFetch<'f>,
@@ -237,11 +236,11 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
         Self { list: Vec::new(), index: HashMap::new(), fetch, ui_scope: false }
     }
     /// Loads a required texture.
-    pub(super) fn load(&mut self, name: &str) -> Result<usize, SceneError> {
+    pub(crate) fn load(&mut self, name: &str) -> Result<usize, SceneError> {
         self.load_present(name)?.ok_or_else(|| contract(format!("texture {name}: absent from the content")))
     }
     /// Loads `name` when the content has it (the shop's clothing sprites skip absent ones).
-    pub(super) fn load_present(&mut self, name: &str) -> Result<Option<usize>, SceneError> {
+    pub(crate) fn load_present(&mut self, name: &str) -> Result<Option<usize>, SceneError> {
         if let Some(&index) = self.index.get(name) {
             self.mark_ui(index);
             return Ok(Some(index));
@@ -350,18 +349,18 @@ impl SceneAssets {
         }
         textures.ui_scope = true;
         if assets.iter().any(|asset| asset.name == "TSU_HANTV") {
-            tv_overlay::load_shop_textures(&mut textures)?;
+            shop::load_shop_textures(&mut textures)?;
         }
         if assets.iter().any(|asset| asset.name == "ENDROLL") {
-            ending_overlay::load_end_textures(&mut textures)?;
+            ending::load_end_textures(&mut textures)?;
         }
         textures.ui_scope = false;
         // The overlay models' own textures and the white mask/`__NOTEX__` image stay level 0 too.
         for asset in &assets {
-            if tv_overlay::SHOP_MODELS
+            if shop::SHOP_MODELS
                 .iter()
-                .chain(ending_overlay::ENDING_MODELS)
-                .chain(menu_overlay::MENU_MODELS)
+                .chain(ending::ENDING_MODELS)
+                .chain(menu::MENU_MODELS)
                 .any(|&name| name == asset.name)
             {
                 for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
@@ -444,7 +443,7 @@ impl SceneAssets {
 
     /// What one model asks of a frame at most: its draws (every submesh, since a change of gates can bring any of them into
     /// view) and its skin palette rows (the bones of each submesh's material).
-    pub(super) fn demand(&self, asset: usize) -> (usize, usize) {
+    pub(crate) fn demand(&self, asset: usize) -> (usize, usize) {
         let model = &self.assets[asset].model;
         let submeshes = model.meshes.iter().flat_map(|mesh| &mesh.submeshes);
         submeshes.fold((0, 0), |(draws, rows), submesh| {
@@ -469,7 +468,7 @@ impl SceneAssets {
 
     /// The `(asset, resources index)` texture record a material binds: its own record, OSAKA's record of the same
     /// name for imports, `None` for `__NOTEX__`.
-    pub(super) fn material_texture_resource(
+    pub(crate) fn material_texture_resource(
         &self,
         asset_index: usize,
         material_index: usize,

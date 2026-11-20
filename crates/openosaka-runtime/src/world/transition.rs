@@ -23,8 +23,8 @@
 
 use super::error::WorldError;
 
+use openosaka_scene::physics::BodyEvent;
 use openosaka_scene::scene::PoseWrite;
-use openosaka_scene::secondary::BodyEvent;
 use openosaka_sim::{actor::ActorState, actor::ChainPose, registry::ENTRIES, simulation::Simulation};
 
 use super::HEADING;
@@ -604,7 +604,7 @@ impl Transition {
         actor.pose.osaka().iter().zip(&self.samples).map(|(transform, sample)| PoseWrite {
             scalars: sample.scalars,
             gate: transform.render_gate(),
-            type14: transform.type14(),
+            texture_selector: transform.texture_selector(),
             written: sample.written,
         })
     }

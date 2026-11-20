@@ -121,20 +121,20 @@ The modern presentation and physics are always compiled; the settings keys `smoo
 `VisualOptions::original()` turns all of them off). In `openosaka-runtime`: `world/transition.rs` (the transition policy:
 `Transition`, over the inertialized nodes of `world/visual.rs`), `world/lighting.rs` (lamp transition),
 `world/presentation.rs` (the one interface `Autonomous::pass` speaks to), `PreviousFrame`/`Frame.previous`, `publish_span`,
-`MAX_BLEND_TICKS` and the `set_secondary_physics` call. In `openosaka-scene`: `secondary_solver.rs` (`Solver`: the shared hair
+`MAX_BLEND_TICKS` and the `set_secondary_physics` call. In `openosaka-scene`: `physics/solver.rs` (`Solver`: the shared hair
 and dress solver, position-based Verlet with Gauss-Seidel links, drag and a pull toward a rest position),
-`scene/colliders.rs` (the collider world's types: `ColliderWorld`, `Contact`, `Lengths`, `SecondaryStats`, `Penetration`),
-`scene/colliders/world.rs` (`ColliderWorld`: fitted body capsules, the room boxes, the body skin and the epoch refresh),
-`scene/colliders/shapes.rs` and `scene/colliders/volumes.rs` (the geometry of a body capsule and of a room box),
-`scene/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin
-lists, found from the world and projected against it), `scene/colliders/witness.rs` (`BodyWitness`: a collider world of its
-own kept for observers, with `secondary_physics` on or off), `scene/body_skin.rs` (`BodySkin`: the skinned body mesh the dress
-is held outside of), `scene/modern_hair.rs` (`ModernHair`), `secondary/cloth/modern.rs` (the modern dress:
+`physics/colliders.rs` (the collider world's types: `ColliderWorld`, `Contact`, `Lengths`, `SecondaryStats`, `Penetration`),
+`physics/colliders/world.rs` (`ColliderWorld`: fitted body capsules, the room boxes, the body skin and the epoch refresh),
+`physics/colliders/shapes.rs` and `physics/colliders/volumes.rs` (the geometry of a body capsule and of a room box),
+`physics/colliders/garment.rs` (`Garment`: one hair or dress's candidate pairs, pins and skin
+lists, found from the world and projected against it), `physics/colliders/witness.rs` (`BodyWitness`: a collider world of its
+own kept for observers, with `secondary_physics` on or off), `physics/body_skin.rs` (`BodySkin`: the skinned body mesh the dress
+is held outside of), `physics/modern_hair.rs` (`ModernHair`), `physics/cloth/modern.rs` (the modern dress:
 `DynamicCloth::update_modern`, its `ModernCloth` state; the shared skeleton is `DynamicCloth::update_with`),
 `AutonomousScene::{set_secondary_physics, secondary_stats, hair_guides_head_local, hair_roots_head_local, body_skin,
-hair_penetration, cloth_penetrations, body_witness, observe_body}`, and `blend.rs`, `scene/blend_plan.rs` (`BlendPlan`),
+hair_penetration, cloth_penetrations, body_witness, observe_body}`, and `animation/blend.rs`, `animation/blend_plan.rs` (`BlendPlan`),
 `PreparedCloth::blend_into` (`secondary/prepared.rs`). With the keys off the original hair (`secondary/hair.rs`) and dress
-(`secondary/cloth.rs`, `secondary/cloth/source.rs`) run alone, and the presented pose and lighting are the authoritative ones, bit for bit.
+(`physics/cloth.rs`, `physics/cloth/source.rs`) run alone, and the presented pose and lighting are the authoritative ones, bit for bit.
 
 The transition and dress audits (`openosaka_runtime::audit`: the option structs, `transition_audit`, `dress_audit` and the
 `AuditError` they return) are always compiled into `openosaka-runtime`, where they stay: `world/transition_audit/` and
@@ -142,7 +142,7 @@ The transition and dress audits (`openosaka_runtime::audit`: the option structs,
 the scoring, the drivers, the gates, the report, the geometry, ...). Nothing else of them is public; `openosaka debug audit`
 is the only thing that calls them.
 
-`scene/reference/` (the replay of the original source fixtures) is always compiled into `openosaka-scene`; `openosaka debug
+`debug/reference/` (the replay of the original source fixtures) is always compiled into `openosaka-scene`; `openosaka debug
 reference` (needs `debug` and `window`) drives it through the GPU renderer.
 
 ## Mods and content layers
@@ -312,7 +312,7 @@ commit. The sections above describe what exists today; this one is the target th
 | `openosaka-content` | `ContentStore`, layers, asset types, the vertex layouts, the save types and the native profile codec | none |
 | `openosaka-import` | the importer, with the original-format parsers (`original`) | `modpack` and the catalog split into smaller modules |
 | `openosaka-config` | settings, keys, paths, the shared `cli` arguments; the only reader of user-directory environment variables | none |
-| `openosaka-sim`, `openosaka-scene` | as today; the scene with the `modern-*` code always compiled | god modules split; the reference replay (`scene/reference/`) stays in the scene |
+| `openosaka-sim`, `openosaka-scene` | as today; the scene with the `modern-*` code always compiled | god modules split; the reference replay (`debug/reference/`) stays in the scene |
 | `openosaka-audio`, `openosaka-render` | as today | none |
 | `openosaka-runtime` | world loop, session, persistence, journal, and the two audits (`audit`) | the stdout output left it (the world writes its console lines to the frontend's `Console`); the large modules are split by concern |
 | `openosaka-app` | CLI, window frontend, `import`/`mod`/`debug`/`report` commands; `debug audit` and `debug reference` drive the audits and the replay of the libraries | none |

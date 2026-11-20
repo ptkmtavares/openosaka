@@ -3,7 +3,7 @@
 //! caller's job, and the menu changes a value only when told the application succeeded.
 //! Layout, hit areas and drawing are `openosaka_scene::scene` (`MenuView`, `menu_hit`, `menu_targets`).
 use openosaka_runtime::MenuValues;
-use openosaka_scene::scene::{MenuDialog, MenuSetting, MenuTarget, MenuView, menu_hit, menu_targets};
+use openosaka_scene::overlay::menu::{MenuDialog, MenuSetting, MenuTarget, MenuView, menu_hit, menu_targets};
 
 /// Current value of each of the panel's seven settings rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

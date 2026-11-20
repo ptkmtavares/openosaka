@@ -3,10 +3,8 @@ use super::support::reverse_json;
 use crate::support::tv_overlay::{PROJECTION, is_overlay, load_source, overlay, scene_overlay_draws, shop_clips};
 use openosaka_scene::{
     camera::CameraInput,
-    scene::{
-        AUTONOMOUS_MODELS, AutonomousScene, CandidateDisplay, PreparedDraw, SHOP_MODELS, SceneAssets, SceneSetup,
-        ShaderFamily, ShopOverlay,
-    },
+    overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopOverlay},
+    scene::{AUTONOMOUS_MODELS, AutonomousScene, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily},
 };
 use openosaka_sim::shop::{Shop, ShopInput, ShopRoots};
 use serde_json::Value;

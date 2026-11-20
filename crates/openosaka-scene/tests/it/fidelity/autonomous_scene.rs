@@ -4,12 +4,13 @@ use super::fixtures::source_fixtures;
 use crate::support::store;
 use openosaka_core::math::Mat4;
 use openosaka_scene::{
-    camera::CameraInput,
-    scene::{AutonomousScene, CameraProjection, PoseWrite, SELECTED_MODELS, SceneAssets, SceneSetup},
+    animation::{CachedClip, CachedTarget, Channel, PoseState, TargetKind},
+    debug::{ReferenceInputs, SceneState, load_reference_clips, prepare_reference},
+    scene::PreparedScene,
 };
 use openosaka_scene::{
-    pose::{CachedClip, CachedTarget, PoseState},
-    scene::{PreparedScene, ReferenceInputs, SceneState, load_reference_clips, prepare_reference},
+    camera::CameraInput,
+    scene::{AutonomousScene, CameraProjection, PoseWrite, SELECTED_MODELS, SceneAssets, SceneSetup},
 };
 use std::collections::HashMap;
 
@@ -279,7 +280,7 @@ fn run_autonomous_equivalence(profile: &str) {
             )
         })
         .collect();
-    let mut held_type14: HashMap<String, f32> = HashMap::new();
+    let mut held_texture_selector: HashMap<String, f32> = HashMap::new();
     let mut instance = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     let mut update_index = 0;
     let mut integration_count = 0;
@@ -310,8 +311,12 @@ fn run_autonomous_equivalence(profile: &str) {
                                     entry.written = true;
                                 }
                                 CachedTarget::RenderGate { node } => actor_pose[target_index(node)].gate = value,
-                                CachedTarget::Unsupported { target: "osaka_face", target_type: 3, component: 14 } => {
-                                    held_type14.insert("osaka_face".to_owned(), value);
+                                CachedTarget::Unsupported {
+                                    target: "osaka_face",
+                                    target_type: TargetKind::Texture,
+                                    component: Channel::TextureSelector,
+                                } => {
+                                    held_texture_selector.insert("osaka_face".to_owned(), value);
                                 }
                                 CachedTarget::Unsupported { target, target_type, component } => panic!(
                                     "unexpected fixture animation target {target} type {target_type} component {component}"
@@ -327,7 +332,8 @@ fn run_autonomous_equivalence(profile: &str) {
             "integrate" => {
                 if integration_count % 5 == 0 {
                     let (dt, axis2) = updates[update_index];
-                    let held: Vec<_> = held_type14.iter().map(|(name, value)| (name.as_str(), *value)).collect();
+                    let held: Vec<_> =
+                        held_texture_selector.iter().map(|(name, value)| (name.as_str(), *value)).collect();
                     autonomous.set_time_of_day(time_vectors, time_fades).unwrap();
                     no_present.set_time_of_day(time_vectors, time_fades).unwrap();
                     // The fixture's animated actor pose is the source's own (authoritative) pose.
@@ -335,7 +341,7 @@ fn run_autonomous_equivalence(profile: &str) {
                         transforms: actor_pose.len(),
                         scalars: |index| actor_pose[index].scalars,
                         instance,
-                        body: openosaka_scene::secondary::BodyEvent::Authoritative,
+                        body: openosaka_scene::physics::BodyEvent::Authoritative,
                     };
                     autonomous
                         .update(

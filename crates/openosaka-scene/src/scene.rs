@@ -1,66 +1,47 @@
-use crate::blend;
-use crate::error::contract;
-use crate::pose::{CachedTarget, FACE_SELECTOR_COMPONENT, TEXTURE_TARGET_TYPE};
+pub(crate) use crate::animation::{CachedClip, CachedTarget, Channel, PoseNodeId, PoseState, TargetKind};
+pub(crate) use crate::error::contract;
+use crate::overlay::{ending, menu, shop};
+use crate::overlay::{
+    ending::EndingScene,
+    shop::{ShopClips, ShopScene},
+};
+use crate::physics::modern_hair::{ModernHair, derive_strand_radii};
+use crate::physics::{BodyMesh, BodyWitness, GarmentCost, Penetration, SecondaryStats, colliders::ColliderWorld};
+pub(crate) use crate::{SceneError, camera::CameraMatrices, overlay::shop::OverlayCamera, physics::PreparedCloth};
 use crate::{
-    SceneError,
-    camera::{CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraInput, CameraMatrices, CameraMode},
-    pose::{CachedClip, PoseNodeId, PoseState},
-    secondary::{
+    camera::{CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraInput, CameraMode},
+    physics::{
         BodyEvent, CLOTH_TYPE6, CLOTH_TYPE7, ClothFrame, ColliderParents, DynamicCloth, FNV_OFFSET_BASIS, FNV_PRIME,
-        HAIR_SUBSTEPS, Hair, PreparedCloth,
+        HAIR_SUBSTEPS, Hair,
     },
 };
-use openosaka_content::{
+pub(crate) use openosaka_content::{
     ClipGroup, ContentError, ContentStore, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference,
     OSAKA_ROOT_SCALE, PrimitiveMode, SubmeshDef, TextureImage,
 };
-use openosaka_core::math::{self, Mat4, Vec3};
-use std::path::Path;
-use std::{
+pub(crate) use openosaka_core::math::{self, Mat4, Vec3};
+pub(crate) use std::{
     collections::HashMap,
     ops::Range,
     sync::atomic::{AtomicU64, Ordering},
 };
-mod body_skin;
-pub(crate) mod colliders;
-mod ending_overlay;
-mod menu_overlay;
-mod modern_hair;
-mod tv_overlay;
-pub use body_skin::BodyMesh;
-use colliders::ColliderWorld;
-pub use colliders::{BodyWitness, CapsuleView, GarmentCost, Penetration, SecondaryStats};
-use ending_overlay::EndingScene;
-pub use ending_overlay::{ENDING_MODELS, EndingOverlay, SmokePuff};
-pub use menu_overlay::{
-    MENU_MODELS, MenuDialog, MenuScene, MenuSetting, MenuTarget, MenuView, menu_hit, menu_targets,
-    source_scale as menu_source_scale,
-};
-use modern_hair::{ModernHair, derive_strand_radii};
-use tv_overlay::ShopScene;
-pub use tv_overlay::{
-    CLOTHING_SPRITES, CandidateDisplay, ITEM_HANDLE_GROUPS, OverlayCamera, SHOP_MODELS, ShopClips, ShopOverlay,
-    candidate_display, tv_item_texture,
-};
 
-mod assets;
+pub(crate) mod assets;
 mod autonomous;
-mod blend_plan;
-mod frame_vec;
-mod prepared;
-mod queue;
-mod reference;
-mod setup;
+pub(crate) mod frame_vec;
+pub(crate) mod prepared;
+pub(crate) mod queue;
+pub(crate) mod setup;
+use crate::debug::parse_value;
 pub use assets::{
     AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, Asset, BoneBinding, ITEM_MODELS, NamedTexture, SELECTED_MODELS,
     SceneAssets, TextureResource,
 };
-use assets::{ROOM_INSTANCE, TextureLoader, primitive};
+pub(crate) use assets::{ROOM_INSTANCE, TextureLoader, primitive};
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
-pub use blend_plan::BlendPlan;
 pub use frame_vec::FrameVec;
-use frame_vec::{FramePool, IN_FLIGHT};
-use prepared::{
+pub(crate) use frame_vec::{FramePool, IN_FLIGHT};
+pub(crate) use prepared::{
     BALLOON_VERTEX_BYTES, DRAWS_PER_QUEUED_HINT, GENERATED_VERTEX_STRIDE, GeneratedModel, NEXT_SCENE_PRODUCER_ID,
     PALETTE_ROWS_PER_QUEUED_HINT, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST, PRIMITIVE_TRIANGLE_STRIP, RetainedUi,
     UV_BYTES, UiKind, shader_family, shader_rows,
@@ -68,37 +49,31 @@ use prepared::{
 pub use prepared::{
     PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
 };
-use queue::{
+pub(crate) use queue::{
     QueuedSceneEntry, ResolvedSceneQueue, append_actor_scene_queues, append_asset_scene_queues, argb_rgba,
     depth_bucket, resolve_mesh_asset, resolve_pose_node, resolve_queue_submeshes, resolve_skin_consumer_nodes,
     resolve_time_of_day_gate, sequence_list, source_name_matches,
 };
-use reference::parse_value;
-pub use reference::{
-    inputs::ReferenceInputs,
-    replay::prepare_reference,
-    state::{REFERENCE_CLIP_GROUPS, SceneState, load_reference_clips},
-};
 pub use setup::{
     AuthoritativePose, CameraProjection, FAR_PLANE, FOV_FACTOR, NEAR_PLANE, PoseWrite, SceneSetup, model_source,
 };
-use setup::{
+pub(crate) use setup::{
     CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, LIGHT_ROOT_SCALARS,
     LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, SOURCE_EPSILON, SceneMaterialOwner,
     TIME_OF_DAY_GATE_OWNERS, TIME_OF_DAY_MATERIAL_OWNERS, camera_chain, captured_texture_uv, strip_instance_suffix,
 };
 
 #[cfg(test)]
-mod tests {
-    /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
-    pub(super) fn store() -> openosaka_content::ContentStore {
-        let dir = openosaka_testkit::content();
-        openosaka_content::ContentStore::open(&dir)
-            .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
-    }
+pub(crate) fn test_store() -> openosaka_content::ContentStore {
+    let dir = openosaka_testkit::content();
+    openosaka_content::ContentStore::open(&dir)
+        .unwrap_or_else(|error| panic!("OPENOSAKA_CONTENT={} is not imported content: {error}", dir.display()))
+}
 
-    use super::body_skin::derive_capsule_radii;
+#[cfg(test)]
+mod tests {
     use super::*;
+    use crate::physics::body_skin::derive_capsule_radii;
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
@@ -119,15 +94,15 @@ mod tests {
     }
 
     fn check_secondary_force_pass(hide_cloth: bool, hide_actor: bool) {
-        let assets = SceneAssets::resolve(&store(), SELECTED_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), SELECTED_MODELS).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new(&assets, &setup).unwrap();
-        let rest = scene.hair_nodes.map(|node| {
+        let rest = scene.hair_state.hair_nodes.map(|node| {
             let local = scene.pose.local_scalars(node).unwrap();
             [local[0], local[1], local[2]]
         });
-        let mut expected = Hair::new(*scene.hair.points(), rest).unwrap();
-        let mut prematurely_flushed = Hair::new(*scene.hair.points(), rest).unwrap();
+        let mut expected = Hair::new(*scene.hair_state.hair.points(), rest).unwrap();
+        let mut prematurely_flushed = Hair::new(*scene.hair_state.hair.points(), rest).unwrap();
         let osaka = &assets.assets[scene.osaka_asset].model;
         // Invert the real rig to exercise the flagged positive-Y helper path in
         // three callbacks, not thousands of simulation passes.
@@ -147,6 +122,7 @@ mod tests {
             )
             .unwrap();
         let cloth_history: Vec<_> = scene
+            .garments
             .cloths
             .iter()
             .map(|cloth| {
@@ -159,7 +135,7 @@ mod tests {
             .collect();
         assert!(!cloth_history.is_empty());
         if hide_cloth {
-            for cloth in &scene.cloths {
+            for cloth in &scene.garments.cloths {
                 for &root in &assets.assets[cloth.asset_index].model.roots {
                     let node = scene.pose.node_for_transform(cloth.asset_index, root).unwrap();
                     scene.pose.set_render_gate(node, 0.0).unwrap();
@@ -169,7 +145,7 @@ mod tests {
         if hide_actor {
             scene.set_actor_gate(0.0).unwrap();
         }
-        let mut produced = crate::secondary::DEFAULT_FORCE;
+        let mut produced = crate::physics::DEFAULT_FORCE;
         for callback in 0..3 {
             scene
                 .update(
@@ -185,36 +161,36 @@ mod tests {
                         transforms: osaka.transforms.len(),
                         scalars: |index| osaka.transforms[index].scalars,
                         instance,
-                        body: crate::secondary::BodyEvent::Authoritative,
+                        body: crate::physics::BodyEvent::Authoritative,
                     },
                 )
                 .unwrap();
             let anchors = HAIR_ANCHORS.map(|index| {
-                let world = scene.pose.fresh_actor_fk(scene.hair_nodes[index]).unwrap();
+                let world = scene.pose.fresh_actor_fk(scene.hair_state.hair_nodes[index]).unwrap();
                 [world[12], world[13], world[14]]
             });
-            let force = if callback == 1 { produced } else { crate::secondary::DEFAULT_FORCE };
+            let force = if callback == 1 { produced } else { crate::physics::DEFAULT_FORCE };
             for _ in 0..5 {
                 expected.integrate_step(anchors, force);
                 expected.constrain_pairs();
-                prematurely_flushed.integrate_step(anchors, crate::secondary::DEFAULT_FORCE);
+                prematurely_flushed.integrate_step(anchors, crate::physics::DEFAULT_FORCE);
                 prematurely_flushed.constrain_pairs();
             }
-            assert_eq!(scene.hair.points(), expected.points(), "callback {callback} guide trajectory");
+            assert_eq!(scene.hair_state.hair.points(), expected.points(), "callback {callback} guide trajectory");
             assert_eq!(
-                scene.hair.previous_points(),
+                scene.hair_state.hair.previous_points(),
                 expected.previous_points(),
                 "callback {callback} previous trajectory"
             );
             if callback == 0 {
                 scene.advance_pass(50.0, projection).unwrap();
-                produced = scene.secondary_force;
+                produced = scene.hair_state.secondary_force;
                 if hide_actor {
-                    assert_eq!(produced, crate::secondary::DEFAULT_FORCE, "actor gate suppresses helper callbacks");
+                    assert_eq!(produced, crate::physics::DEFAULT_FORCE, "actor gate suppresses helper callbacks");
                 } else {
                     assert_ne!(
                         produced,
-                        crate::secondary::DEFAULT_FORCE,
+                        crate::physics::DEFAULT_FORCE,
                         "inverted visible actor's legs must qualify independently of garments"
                     );
                     assert_eq!(produced[1].to_bits(), 0xbe8b_60b6);
@@ -222,7 +198,7 @@ mod tests {
             } else if callback == 1 {
                 if !hide_actor {
                     assert_ne!(
-                        scene.hair.points(),
+                        scene.hair_state.hair.points(),
                         prematurely_flushed.points(),
                         "resetting at preparation loses catch-up force"
                     );
@@ -230,7 +206,7 @@ mod tests {
                 scene.finish_pass();
             }
             if hide_cloth {
-                for (cloth, (points, previous, output)) in scene.cloths.iter().zip(&cloth_history) {
+                for (cloth, (points, previous, output)) in scene.garments.cloths.iter().zip(&cloth_history) {
                     assert_eq!(cloth.solver.current_points(), points, "hidden cloth current history");
                     assert_eq!(cloth.solver.previous_points(), previous, "hidden cloth previous history");
                     assert_eq!(cloth.solver.output_vertices(), output, "hidden cloth output");
@@ -242,7 +218,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn original_hair_continues_swing_across_animation_boundary_with_fresh_anchors() {
-        let store = store();
+        let store = test_store();
         let assets = SceneAssets::resolve(&store, SELECTED_MODELS).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new(&assets, &setup).unwrap();
@@ -267,7 +243,7 @@ mod tests {
         let hiji = CachedClip::new(&clips[1], &actor, asset).unwrap();
         let advance = |hair: &mut Hair, anchors| {
             for _ in 0..5 {
-                hair.integrate_step(anchors, crate::secondary::DEFAULT_FORCE);
+                hair.integrate_step(anchors, crate::physics::DEFAULT_FORCE);
                 hair.constrain_pairs();
             }
         };
@@ -278,9 +254,9 @@ mod tests {
             let cached_boundary = (frame == BOUNDARY).then(|| {
                 assert_ne!(continued.points(), continued.previous_points(), "warm swing history");
                 let epoch = scene.epoch + 1;
-                let head = scene.pose.global_at(scene.head, epoch).unwrap();
+                let head = scene.pose.global_at(scene.hair_state.head, epoch).unwrap();
                 let anchors = HAIR_ANCHORS.map(|index| {
-                    let world = scene.pose.global_at(scene.hair_nodes[index], epoch).unwrap();
+                    let world = scene.pose.global_at(scene.hair_state.hair_nodes[index], epoch).unwrap();
                     [world[12], world[13], world[14]]
                 });
                 (head, anchors)
@@ -313,7 +289,7 @@ mod tests {
                         transforms: scalars.len(),
                         scalars: |index| scalars[index],
                         instance: identity,
-                        body: crate::secondary::BodyEvent::Authoritative,
+                        body: crate::physics::BodyEvent::Authoritative,
                     },
                 )
                 .unwrap();
@@ -344,8 +320,12 @@ mod tests {
             } else if frame < BOUNDARY {
                 advance(&mut stale, anchors);
             }
-            assert_eq!(scene.hair.points(), continued.points(), "guide points at frame {frame}");
-            assert_eq!(scene.hair.previous_points(), continued.previous_points(), "history at frame {frame}");
+            assert_eq!(scene.hair_state.hair.points(), continued.points(), "guide points at frame {frame}");
+            assert_eq!(
+                scene.hair_state.hair.previous_points(),
+                continued.previous_points(),
+                "history at frame {frame}"
+            );
             // Check all nine installed hair transforms, not merely the solver buffers. The source Hair
             // oracle keeps its seven anchors, serialized pairs and asymmetric override construction.
             for (slot, index) in HAIR_OVERRIDES.into_iter().enumerate() {
@@ -353,7 +333,7 @@ mod tests {
             }
             for index in HAIR_OVERRIDES {
                 assert_eq!(
-                    scene.pose.fresh_actor_fk(scene.hair_nodes[index]).unwrap().map(f32::to_bits),
+                    scene.pose.fresh_actor_fk(scene.hair_state.hair_nodes[index]).unwrap().map(f32::to_bits),
                     actor.fresh_actor_fk(nodes[index]).unwrap().map(f32::to_bits),
                     "{} emitted override at frame {frame}",
                     HAIR_NAMES[index],
@@ -374,7 +354,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_strand_radii_match_the_base_descriptor() {
-        let assets = SceneAssets::resolve(&store(), SELECTED_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), SELECTED_MODELS).unwrap();
         let setup = SceneSetup::source();
         let scene = AutonomousScene::new(&assets, &setup).unwrap();
         let derived = derive_strand_radii(&assets, &scene.pose, scene.osaka_asset).unwrap();
@@ -416,7 +396,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_capsule_radii_match_the_base_descriptor() {
-        let assets = SceneAssets::resolve(&store(), SELECTED_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), SELECTED_MODELS).unwrap();
         let setup = SceneSetup::source();
         let scene = AutonomousScene::new(&assets, &setup).unwrap();
         let node = |name: &str| scene.pose.find_node(scene.osaka_asset, name).unwrap();
@@ -475,11 +455,11 @@ mod tests {
     /// (`derived == false`) or with its groups stripped, so the solver derives them from the triangles (`derived`), and with the
     /// secondary physics `modern` or the original solver.
     fn garment_runs(assets: &SceneAssets, derived: bool, modern: bool) -> Vec<GarmentRun> {
-        let store = store();
+        let store = test_store();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new_with_wardrobe(assets, &setup).unwrap();
         if derived {
-            for cloth in &mut scene.cloths {
+            for cloth in &mut scene.garments.cloths {
                 let asset = &assets.assets[cloth.asset_index];
                 let submesh = asset
                     .model
@@ -491,7 +471,7 @@ mod tests {
                 let mut stripped = material.clone();
                 stripped.cloth.as_mut().unwrap().groups.clear();
                 let profile = openosaka_content::physics::effective(&asset.model).profile(&material.name);
-                cloth.solver = crate::secondary::DynamicCloth::new(
+                cloth.solver = crate::physics::DynamicCloth::new(
                     &asset.model.geometries[cloth.geometry_index],
                     &stripped,
                     &profile,
@@ -521,6 +501,7 @@ mod tests {
         let clips = ["osakaStand01", "osakaWalk04"].map(|group| store.load_anim(group).unwrap());
         let cached = clips.each_ref().map(|clip| CachedClip::new(clip, &actor, scene.osaka_asset).unwrap());
         let mut runs: Vec<GarmentRun> = scene
+            .garments
             .cloths
             .iter()
             .map(|cloth| GarmentRun {
@@ -553,19 +534,19 @@ mod tests {
                         transforms: scalars.len(),
                         scalars: |index| scalars[index],
                         instance: identity,
-                        body: crate::secondary::BodyEvent::Authoritative,
+                        body: crate::physics::BodyEvent::Authoritative,
                     },
                 )
                 .unwrap();
             scene.advance_pass(50.0, projection).unwrap();
             scene.finish_pass();
-            for (run, cloth) in runs.iter_mut().zip(&scene.cloths) {
+            for (run, cloth) in runs.iter_mut().zip(&scene.garments.cloths) {
                 let loose = run.loose.iter().zip(cloth.solver.current_points()).filter(|(loose, _)| **loose);
                 run.trail.push(loose.map(|(_, point)| *point).collect());
             }
         }
         if let Some((actor, hair)) = scene.reference_lengths() {
-            for (run, cloth) in runs.iter_mut().zip(&scene.cloths) {
+            for (run, cloth) in runs.iter_mut().zip(&scene.garments.cloths) {
                 run.references = [cloth.solver.reference_length(), actor, hair];
             }
         }
@@ -591,7 +572,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_links_drive_a_dress_like_the_source_links() {
-        let assets = SceneAssets::resolve(&store(), AUTONOMOUS_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
         let modes: &[(&str, bool)] = &[("original", false), ("modern", true)];
         for &(mode, modern) in modes {
             let source = garment_runs(&assets, false, modern);
@@ -650,7 +631,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_pin_exclusion_matches_the_base_meets() {
-        let assets = SceneAssets::resolve(&store(), AUTONOMOUS_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
         let runs = garment_runs(&assets, false, true);
         let setup = SceneSetup::source();
         let osaka_asset = AutonomousScene::new(&assets, &setup).unwrap().osaka_asset;
@@ -692,7 +673,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn the_dress_ignores_the_skin_of_the_arms_down_to_the_fingers_and_nothing_else() {
-        let assets = SceneAssets::resolve(&store(), AUTONOMOUS_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new(&assets, &setup).unwrap();
         scene.set_secondary_physics(true).unwrap();
@@ -718,8 +699,8 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn the_references_of_the_base_content_are_the_constants() {
-        use super::colliders::{BASE_ACTOR_REFERENCE, BASE_GARMENT_REFERENCE, BASE_HAIR_REFERENCE};
-        let assets = SceneAssets::resolve(&store(), AUTONOMOUS_MODELS).unwrap();
+        use crate::physics::colliders::{BASE_ACTOR_REFERENCE, BASE_GARMENT_REFERENCE, BASE_HAIR_REFERENCE};
+        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
         let runs = garment_runs(&assets, false, true);
         let [_, actor, hair] = runs[0].references;
         for run in &runs {

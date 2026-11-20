@@ -14,22 +14,22 @@ use crate::support::{non_test_lines, root};
 
 /// The sources scanned, below `crates/openosaka-scene/src/`.
 const SOURCES: [&str; 16] = [
-    "scene/colliders.rs",
-    "scene/colliders/garment.rs",
-    "scene/colliders/shapes.rs",
-    "scene/colliders/volumes.rs",
-    "scene/colliders/world.rs",
-    "secondary.rs",
-    "secondary/cloth.rs",
-    "secondary/cloth/derived.rs",
-    "secondary/cloth/modern.rs",
-    "secondary/hair.rs",
-    "secondary/helpers.rs",
-    "secondary/links.rs",
-    "secondary/prepared.rs",
-    "secondary_solver.rs",
-    "scene/modern_hair.rs",
-    "scene/body_skin.rs",
+    "physics.rs",
+    "physics/body_skin.rs",
+    "physics/cloth.rs",
+    "physics/cloth/derived.rs",
+    "physics/cloth/modern.rs",
+    "physics/colliders.rs",
+    "physics/colliders/garment.rs",
+    "physics/colliders/shapes.rs",
+    "physics/colliders/volumes.rs",
+    "physics/colliders/world.rs",
+    "physics/hair.rs",
+    "physics/helper_colliders.rs",
+    "physics/links.rs",
+    "physics/modern_hair.rs",
+    "physics/prepared.rs",
+    "physics/solver.rs",
 ];
 
 /// The name-like literals the modern code may have: none. Every body bone, room mesh, body mesh and strand radius it

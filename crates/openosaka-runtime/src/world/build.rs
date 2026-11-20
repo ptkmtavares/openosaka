@@ -3,10 +3,10 @@ use std::sync::Arc;
 
 use openosaka_content::save::ProgressView;
 use openosaka_content::{ContentStore, ModelAsset};
-use openosaka_scene::scene::{
-    AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AutonomousScene, ENDING_MODELS, MENU_MODELS, SHOP_MODELS,
-    SceneAssets, SceneSetup, ShopClips,
-};
+use openosaka_scene::overlay::ending::ENDING_MODELS;
+use openosaka_scene::overlay::menu::MENU_MODELS;
+use openosaka_scene::overlay::shop::{SHOP_MODELS, ShopClips};
+use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AutonomousScene, SceneAssets, SceneSetup};
 use openosaka_sim::{
     scheduler::INTERVAL_MS,
     shop::ShopRoots,

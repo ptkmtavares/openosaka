@@ -4,7 +4,8 @@
 use openosaka_config::VisualOptions;
 use openosaka_content::ContentStore;
 use openosaka_runtime::session::{Session, SessionConfig, SessionError};
-use openosaka_scene::scene::{BlendPlan, PreparedScene};
+use openosaka_scene::animation::BlendPlan;
+use openosaka_scene::scene::PreparedScene;
 
 use crate::support::base_content;
 

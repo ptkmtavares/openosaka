@@ -120,7 +120,7 @@ struct Trace {
     sounds: Vec<(usize, AudioEvent)>,
     /// `(step, osaka_face bits)` whenever the held `osaka_face` selector changes.
     faces: Vec<(usize, Option<u32>)>,
-    /// `(step, transform, render gate bits, type14 bits)` whenever a transform's visibility or type14 value changes.
+    /// `(step, transform, render gate bits, texture_selector bits)` whenever a transform's visibility or texture_selector value changes.
     gates: Vec<(usize, String, u32, Option<u32>)>,
     /// Named steps of the flow (`opened`, `click`, `created`, `finished`, `idle`).
     marks: BTreeMap<&'static str, usize>,
@@ -134,7 +134,7 @@ impl Trace {
         sim.step(INTERVAL_MS, input).expect("simulation step");
         self.sounds.extend(sim.audio_events().iter().map(|&event| (step, event)));
         sim.clear_audio_events();
-        let face = sim.actor().pose.held_type14("osaka_face").map(f32::to_bits);
+        let face = sim.actor().pose.held_texture_selector("osaka_face").map(f32::to_bits);
         if self.previous_face != Some(face) {
             self.faces.push((step, face));
             self.previous_face = Some(face);
@@ -146,7 +146,7 @@ impl Trace {
             self.previous_gates = vec![(u32::MAX, Some(u32::MAX)); transforms.len()];
         }
         for (transform, previous) in transforms.iter().zip(&mut self.previous_gates) {
-            let value = (transform.render_gate().to_bits(), transform.type14().map(f32::to_bits));
+            let value = (transform.render_gate().to_bits(), transform.texture_selector().map(f32::to_bits));
             if *previous != value {
                 self.gates.push((step, transform.name().to_owned(), value.0, value.1));
                 *previous = value;
@@ -166,12 +166,12 @@ impl Trace {
     }
     fn gate_digest(&self) -> String {
         let mut hash = Fnv::default();
-        for (step, name, gate, type14) in &self.gates {
+        for (step, name, gate, texture_selector) in &self.gates {
             hash.u32(*step as u32);
             hash.str(name);
             hash.u32(*gate);
-            hash.u32(type14.unwrap_or(u32::MAX));
-            hash.u32(u32::from(type14.is_some()));
+            hash.u32(texture_selector.unwrap_or(u32::MAX));
+            hash.u32(u32::from(texture_selector.is_some()));
         }
         hash.hex()
     }
@@ -323,7 +323,7 @@ fn clip_trace(action: &'static str) -> Trace {
 }
 
 /// Per flow and per clip (every clip and wrapper action of the registry played alone), the `osaka_face` selector
-/// sequence and the per-update visibility (render gate) and type14 changes of every pose transform equal the frozen
+/// sequence and the per-update visibility (render gate) and texture_selector changes of every pose transform equal the frozen
 /// ones. Node visibility is the pose's render gate, which the scene's draw pass reads.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]

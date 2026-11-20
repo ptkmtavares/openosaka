@@ -1,34 +1,35 @@
 use super::{
     CameraMatrices, FAR_PLANE, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState,
-    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, ReferenceInputs, SceneAssets, SceneError, SceneMaterialOwner,
+    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner,
     TIME_OF_DAY_MATERIAL_OWNERS, contract, parse_value, strip_instance_suffix,
 };
+use crate::debug::ReferenceInputs;
 
 #[derive(Clone, Copy)]
-pub(super) struct QueuedSceneEntry {
-    pub(super) queue_index: usize,
-    pub(super) asset_index: usize,
-    pub(super) mesh_index: usize,
-    pub(super) world: Mat4,
-    pub(super) camera: CameraMatrices,
-    pub(super) signed_depth: f32,
+pub(crate) struct QueuedSceneEntry {
+    pub(crate) queue_index: usize,
+    pub(crate) asset_index: usize,
+    pub(crate) mesh_index: usize,
+    pub(crate) world: Mat4,
+    pub(crate) camera: CameraMatrices,
+    pub(crate) signed_depth: f32,
 }
 
-pub(super) struct ResolvedSceneQueue<'source> {
+pub(crate) struct ResolvedSceneQueue<'source> {
     /// Construction (traversal at rest) position; a re-parent that has no anchor entry restores by it.
     pub(super) home: usize,
     /// Currently queued away from its construction position by a re-parent to a non-source parent.
     pub(super) displaced: bool,
-    pub(super) asset_index: usize,
-    pub(super) mesh_index: usize,
-    pub(super) transform_node: PoseNodeId,
+    pub(crate) asset_index: usize,
+    pub(crate) mesh_index: usize,
+    pub(crate) transform_node: PoseNodeId,
     pub(super) source_mesh: &'source str,
     pub(super) source_transform: &'source str,
-    pub(super) context_slot: u32,
-    pub(super) far: f32,
-    pub(super) bucket_count: usize,
-    pub(super) submeshes: Vec<usize>,
-    pub(super) materials: Vec<SceneMaterialOwner>,
+    pub(crate) context_slot: u32,
+    pub(crate) far: f32,
+    pub(crate) bucket_count: usize,
+    pub(crate) submeshes: Vec<usize>,
+    pub(crate) materials: Vec<SceneMaterialOwner>,
 }
 
 // Material owner values derive from the HGM material, its bound texture and the loader contract
@@ -122,7 +123,7 @@ fn append_scene_node_queues<'source>(
     Ok(())
 }
 
-pub(super) fn append_asset_scene_queues<'source>(
+pub(crate) fn append_asset_scene_queues<'source>(
     assets: &'source SceneAssets,
     pose: &PoseState<'source>,
     asset_index: usize,
@@ -134,7 +135,7 @@ pub(super) fn append_asset_scene_queues<'source>(
     Ok(())
 }
 
-pub(super) fn append_actor_scene_queues<'source>(
+pub(crate) fn append_actor_scene_queues<'source>(
     assets: &'source SceneAssets,
     pose: &PoseState<'source>,
     asset_index: usize,
@@ -149,7 +150,7 @@ pub(super) fn append_actor_scene_queues<'source>(
     append_scene_node_queues(assets, pose, asset_index, root, None, queues)
 }
 
-pub(super) fn resolve_time_of_day_gate(
+pub(crate) fn resolve_time_of_day_gate(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
     queues: &[ResolvedSceneQueue<'_>],
@@ -169,11 +170,11 @@ pub(super) fn resolve_time_of_day_gate(
     })
 }
 
-pub(super) fn source_name_matches(source: &str, hgm_name: &str) -> bool {
+pub(crate) fn source_name_matches(source: &str, hgm_name: &str) -> bool {
     source == hgm_name || strip_instance_suffix(source) == hgm_name || source == strip_instance_suffix(hgm_name)
 }
 
-pub(super) fn resolve_pose_node(
+pub(crate) fn resolve_pose_node(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
     name: &str,
@@ -199,7 +200,7 @@ pub(super) fn resolve_pose_node(
     found.ok_or_else(|| contract(format!("source transform {name:?} is absent from selected HGM assets")))
 }
 
-pub(super) fn resolve_mesh_asset(
+pub(crate) fn resolve_mesh_asset(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
     source_mesh: &str,
@@ -230,7 +231,7 @@ pub(super) fn resolve_mesh_asset(
     }
 }
 
-pub(super) fn resolve_queue_submeshes(
+pub(crate) fn resolve_queue_submeshes(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
     inputs: &ReferenceInputs,
@@ -284,7 +285,7 @@ pub(super) fn resolve_queue_submeshes(
     Ok(resolved)
 }
 
-pub(super) fn resolve_skin_consumer_nodes(
+pub(crate) fn resolve_skin_consumer_nodes(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
     inputs: &ReferenceInputs,
@@ -400,7 +401,7 @@ pub(super) fn resolve_skin_consumer_nodes(
         .collect()
 }
 
-pub(super) fn depth_bucket(signed_depth: f32, far: f32, buckets: usize, pass: QueuePass) -> Result<u32, SceneError> {
+pub(crate) fn depth_bucket(signed_depth: f32, far: f32, buckets: usize, pass: QueuePass) -> Result<u32, SceneError> {
     if !signed_depth.is_finite() || !far.is_finite() || far <= 0.0 || buckets == 0 || buckets > u32::MAX as usize {
         return Err(contract("source queue has invalid signed depth, far plane, or bucket count".into()));
     }
@@ -419,7 +420,7 @@ pub(super) fn depth_bucket(signed_depth: f32, far: f32, buckets: usize, pass: Qu
     Ok((raw as i64).clamp(0, maximum as i64) as u32)
 }
 
-pub(super) fn sequence_list(raw: &str, context: &str) -> Result<Vec<u64>, SceneError> {
+pub(crate) fn sequence_list(raw: &str, context: &str) -> Result<Vec<u64>, SceneError> {
     if raw.is_empty() {
         return Err(contract(format!("{context}: expected a non-empty sequence list")));
     }
@@ -429,7 +430,7 @@ pub(super) fn sequence_list(raw: &str, context: &str) -> Result<Vec<u64>, SceneE
 /// Largest value of an 8-bit colour channel.
 const CHANNEL_MAX: f32 = 255.0;
 
-pub(super) fn argb_rgba(color: u32) -> [f32; 4] {
+pub(crate) fn argb_rgba(color: u32) -> [f32; 4] {
     [
         ((color >> 16) & 0xff) as f32 / CHANNEL_MAX,
         ((color >> 8) & 0xff) as f32 / CHANNEL_MAX,

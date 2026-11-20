@@ -14,7 +14,7 @@ pub(crate) fn strip_instance_suffix(name: &str) -> &str {
 }
 
 #[derive(Clone)]
-pub(super) struct SceneMaterialOwner {
+pub(crate) struct SceneMaterialOwner {
     pub(super) source_material: String,
     pub(super) source_geometry: String,
     pub(super) rgb: [f32; 3],
@@ -38,7 +38,7 @@ const SOURCE_APPEARANCE_INPUTS: [CapturedAppearanceInput; 2] = [
     CapturedAppearanceInput { texture: Some("maruKage"), uv: [0.0, 0.0, 0.0, 1.0, 1.0] },
 ];
 
-pub(super) fn captured_texture_uv(texture: &str) -> [f32; 5] {
+pub(crate) fn captured_texture_uv(texture: &str) -> [f32; 5] {
     SOURCE_APPEARANCE_INPUTS
         .iter()
         .find(|input| input.texture == Some(texture))
@@ -46,7 +46,7 @@ pub(super) fn captured_texture_uv(texture: &str) -> [f32; 5] {
         .uv
 }
 // Gate owners `+20..+34` of the world tick, in pointer order.
-pub(super) const TIME_OF_DAY_GATE_OWNERS: [&str; 6] = [
+pub(crate) const TIME_OF_DAY_GATE_OWNERS: [&str; 6] = [
     "skyCilinderDay",
     "skyCilinderEvening",
     "skyCilinderNight",
@@ -54,7 +54,7 @@ pub(super) const TIME_OF_DAY_GATE_OWNERS: [&str; 6] = [
     "room_mado2_evening",
     "room_mado0_Night",
 ];
-pub(super) const TIME_OF_DAY_MATERIAL_OWNERS: [[&str; 2]; 6] = [
+pub(crate) const TIME_OF_DAY_MATERIAL_OWNERS: [[&str; 2]; 6] = [
     ["skyCilinderDay_m0", "skyCilinderDay_m1"],
     ["skyCilinderEvening_m0", "skyCilinderEvening_m1"],
     ["skyCilinderNight_m0", "skyCilinderNight_m1"],
@@ -85,12 +85,12 @@ pub struct SceneSetup {
 
 /// Light-point transform owner (`00452d30`): attached under `renderRootMain`, translation Y literal `0x43960000`
 /// at `0045313d`, no model roots.
-pub(super) const LIGHT_TRANSFORM: &str = "renderPntLightTransRoom";
-pub(super) const LIGHT_ROOT_SCALARS: [f32; 9] = [0.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+pub(crate) const LIGHT_TRANSFORM: &str = "renderPntLightTransRoom";
+pub(crate) const LIGHT_ROOT_SCALARS: [f32; 9] = [0.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
 /// Enqueue policy literals at the scene-context call site `00452d99`/`00452da6` (`00470a20` arguments).
-pub(super) const QUEUE_CONTEXT_SLOT: u32 = 0;
-pub(super) const QUEUE_BUCKET_COUNT: usize = 1024;
+pub(crate) const QUEUE_CONTEXT_SLOT: u32 = 0;
+pub(crate) const QUEUE_BUCKET_COUNT: usize = 1024;
 /// Far plane of the steady main camera, also used for queue depth. Source: `.data 0x50d2a0`; camera caller `00409e45`.
 pub const FAR_PLANE: f32 = 10_000.0;
 /// Near plane of the steady main camera. Source: camera caller `00409e45`, owner field `+298`.
@@ -99,10 +99,10 @@ pub const NEAR_PLANE: f32 = 100.0;
 pub const FOV_FACTOR: f32 = 0.00026179935;
 /// `Clear(0, 0, 3, 0xAARRGGBB, z, 0)` at `0x4664a6`; colour/depth are engine `+0xf8/+0xfc`, stored
 /// as literals at `00465246/50`.
-pub(super) const CLEAR_ARGB: u32 = 0xFF00_00FF;
-pub(super) const CLEAR_DEPTH: f32 = 1.0;
+pub(crate) const CLEAR_ARGB: u32 = 0xFF00_00FF;
+pub(crate) const CLEAR_DEPTH: f32 = 1.0;
 /// D3D clear flags of the engine's clear: target and depth buffer (`0x1 | 0x2`).
-pub(super) const CLEAR_FLAGS: u32 = 3;
+pub(crate) const CLEAR_FLAGS: u32 = 3;
 /// Authoritative (unpresented) simulation pose behind the camera candidate: `scalars(index)` is the TRS of OSAKA
 /// transform `index` in HGM transform order (the order of `update`'s `pose`), `transforms` their count, plus the
 /// gameplay instance and how the presented `pose` relates to it. Fixtures with a static pose use [`model_source`];
@@ -115,7 +115,7 @@ pub struct AuthoritativePose<F: Fn(usize) -> [f32; 9]> {
     /// Translation, rotation and scale scalars (9) of the gameplay instance above the model.
     pub instance: [f32; 9],
     /// How the presented pose of this update relates to this one: the cloth reads the presented pose only, and this.
-    pub body: crate::secondary::BodyEvent,
+    pub body: crate::physics::BodyEvent,
 }
 
 /// One OSAKA transform as the presentation writes it to the scene (`AutonomousScene::update` and `initial_frame` take one per
@@ -127,7 +127,7 @@ pub struct PoseWrite {
     /// The render gate of the transform.
     pub gate: f32,
     /// The type-14 value of the transform, when it has one.
-    pub type14: Option<f32>,
+    pub texture_selector: Option<f32>,
     /// The transform's TRS was written this update (a hair override is cleared by it; a node left alone keeps it).
     pub written: bool,
 }
@@ -135,7 +135,7 @@ pub struct PoseWrite {
 impl PoseWrite {
     /// A transform with no type-14 value, written this update.
     pub const fn written(scalars: [f32; 9], gate: f32) -> Self {
-        Self { scalars, gate, type14: None, written: true }
+        Self { scalars, gate, texture_selector: None, written: true }
     }
 }
 
@@ -146,13 +146,13 @@ pub fn model_source(model: &ModelAsset) -> AuthoritativePose<impl Fn(usize) -> [
         transforms: model.transforms.len(),
         scalars: move |index| model.transforms[index].scalars,
         instance: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
-        body: crate::secondary::BodyEvent::Authoritative,
+        body: crate::physics::BodyEvent::Authoritative,
     }
 }
 
 /// Walks the source parents of koshi: the OSAKA transforms are the animated chain; the first non-OSAKA node starts the
 /// static remainder, above which nothing may be an OSAKA transform (so no animated node is ever read from the pose).
-pub(super) fn camera_chain(
+pub(crate) fn camera_chain(
     pose: &PoseState<'_>,
     asset: usize,
     transform_count: usize,

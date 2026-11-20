@@ -280,13 +280,21 @@ pub fn cross(a: Vec3, b: Vec3) -> Vec3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-/// Dot product, rounded product by product and summed `(x + y) + z`. The source's other groupings (`z`, `y`, `x`) are not
-/// this function: a caller that must keep one writes its own.
+/// Dot product, rounded product by product and summed `(x + y) + z`.
+/// For the camera and cloth source order, use [`dot_zyx`].
 pub fn dot(a: Vec3, b: Vec3) -> f32 {
     let x = a[0] * b[0];
     let y = a[1] * b[1];
     let z = a[2] * b[2];
     (x + y) + z
+}
+
+/// Dot product summed `(z + y) + x`, the source's camera and cloth arithmetic order.
+pub fn dot_zyx(a: Vec3, b: Vec3) -> f32 {
+    let z = a[2] * b[2];
+    let y = a[1] * b[1];
+    let x = a[0] * b[0];
+    (z + y) + x
 }
 
 /// Euclidean length, `sqrt((x * x + y * y) + z * z)`.

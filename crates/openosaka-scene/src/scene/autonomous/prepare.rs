@@ -1,8 +1,12 @@
+use super::templates::DrawTemplate;
 use super::{
     AutonomousScene, CLEAR_ARGB, CLEAR_DEPTH, DrawKey, LIGHT_TRANSFORM, MatrixSpace, PreparedDraw, PreparedLight,
     PreparedScene, QueuePass, QueuedSceneEntry, RetainedUi, SceneError, TemplateInputs, UiKind, VertexSource,
-    argb_rgba, contract, depth_bucket, math, shader_rows, tv_overlay,
+    argb_rgba, contract, depth_bucket, math, shader_rows, shop,
 };
+use super::{CameraMatrices, Mat4, PoseState};
+use crate::overlay::ending::EndingFrame;
+use crate::overlay::shop::OverlayCamera;
 
 impl<'source> AutonomousScene<'source> {
     /// Builds draw data from the current pass without advancing camera or solver state.
@@ -15,19 +19,76 @@ impl<'source> AutonomousScene<'source> {
             .ok_or(SceneError::Order("autonomous scene prepared before an engine pass was advanced"))?;
         let epoch = self.epoch;
         let view_projection = math::multiply(&camera.view, &camera.projection);
+        let light = self.prepare_light(&camera, epoch)?;
+        self.collect_queue(camera, epoch)?;
+        let face_selector = self.held_texture_selector.get("osaka_face").copied();
+        self.cache.sync(face_selector);
+        let (draw_count, palette_count) = self.queue_capacity(face_selector)?;
+        let mut draw_buffer = self.cache.draws.checkout();
+        let draws = draw_buffer.make_mut();
+        draws.reserve(draw_count);
+        let mut palette_buffer = self.cache.palette_rows.checkout();
+        let palette_rows = palette_buffer.make_mut();
+        palette_rows.reserve(palette_count);
+        self.emit_queue(&light, &view_projection, face_selector, draws, palette_rows)?;
+        let smoke_camera = self.overlays.smoke_camera.unwrap_or(camera);
+        let ending = self.ending_frame(smoke_camera)?;
+        let ending_main_len = ending.as_ref().map_or(0, |frame| frame.main_len);
+        // The ending's smoke is queued into the main context before the main root (`0041d257` vs `00453930`):
+        // the scene rows move behind the smoke ordinals, then everything sorts together.
+        for draw in draws.iter_mut() {
+            draw.queue_sequence += ending_main_len as u64;
+        }
+        if ending_main_len > 0
+            && let Some(work) = self.overlays.ending.as_mut().map(|ending| &mut ending.work)
+        {
+            draws.append(&mut work.main);
+        }
+        sort_draws(draws, &mut self.cache.order);
+        let mut light_buffer = self.cache.lights.checkout();
+        let lights = light_buffer.make_mut();
+        lights.push(light);
+        let (ui, overlay) = self.append_overlays(&light, ending, draws, palette_rows, lights)?;
+        let mut cloth_buffer = self.cache.cloths.checkout();
+        cloth_buffer.make_mut().extend(self.garments.cloths.iter().map(|cloth| cloth.solver.prepared_output()));
+        let cloths = self.cache.cloths.finish(cloth_buffer);
+        let cloth = cloths.first().cloned();
+        let revision = self.revision;
+        Ok(PreparedScene {
+            phase: "autonomous",
+            producer_id: self.producer_id,
+            revision,
+            camera,
+            projection_rows: shader_rows(&camera.projection),
+            pv_rows: shader_rows(&view_projection),
+            draws: self.cache.draws.finish(draw_buffer),
+            palette_rows: self.cache.palette_rows.finish(palette_buffer),
+            clear_rgba: argb_rgba(CLEAR_ARGB),
+            clear_depth: CLEAR_DEPTH,
+            ambient: self.gates.time_of_day_vectors[1],
+            lights: self.cache.lights.finish(light_buffer),
+            overlay,
+            ui,
+            cloth,
+            cloths,
+        })
+    }
 
+    fn prepare_light(&mut self, camera: &CameraMatrices, epoch: u64) -> Result<PreparedLight<'source>, SceneError> {
         let light_world = self.pose.global_at(self.light_node, epoch)?;
         let world_position = [light_world[12], light_world[13], light_world[14], 1.0];
         let view_position =
             math::transform_point4([world_position[0], world_position[1], world_position[2]], &camera.view);
-        let light = PreparedLight {
+        Ok(PreparedLight {
             sequence: 0,
             source_transform_name: LIGHT_TRANSFORM,
-            rgba: self.time_of_day_vectors[0],
+            rgba: self.gates.time_of_day_vectors[0],
             world_position,
             view_position,
-        };
+        })
+    }
 
+    fn collect_queue(&mut self, camera: CameraMatrices, epoch: u64) -> Result<(), SceneError> {
         self.queued.clear();
         for (queue_index, queue) in self.queue.iter().enumerate() {
             if !self.pose.render_enabled(queue.transform_node)? {
@@ -53,12 +114,13 @@ impl<'source> AutonomousScene<'source> {
         if self.queued.is_empty() {
             return Err(contract("autonomous scene render queue is empty".into()));
         }
+        Ok(())
+    }
 
-        let face_selector = self.held_type14.get("osaka_face").copied();
-        self.cache.sync(face_selector);
+    fn queue_capacity(&mut self, face_selector: Option<f32>) -> Result<(usize, usize), SceneError> {
         let inputs = TemplateInputs {
             assets: self.assets,
-            cloths: &self.cloths,
+            cloths: &self.garments.cloths,
             palette_capacity: self.palette_scratch.len(),
             appearance_textures: &self.appearance_textures,
         };
@@ -69,12 +131,24 @@ impl<'source> AutonomousScene<'source> {
             draw_count += row.draws.len();
             palette_count += row.draws.iter().filter_map(|draw| draw.palette_bones).sum::<usize>();
         }
-        let mut draw_buffer = self.cache.draws.checkout();
-        let draws = draw_buffer.make_mut();
-        draws.reserve(draw_count);
-        let mut palette_buffer = self.cache.palette_rows.checkout();
-        let palette_rows = palette_buffer.make_mut();
-        palette_rows.reserve(palette_count);
+        Ok((draw_count, palette_count))
+    }
+
+    fn emit_queue(
+        &mut self,
+        light: &PreparedLight<'source>,
+        view_projection: &Mat4,
+        face_selector: Option<f32>,
+        draws: &mut Vec<PreparedDraw<'source, 'source>>,
+        palette_rows: &mut Vec<[[f32; 4]; 3]>,
+    ) -> Result<(), SceneError> {
+        let epoch = self.epoch;
+        let inputs = TemplateInputs {
+            assets: self.assets,
+            cloths: &self.garments.cloths,
+            palette_capacity: self.palette_scratch.len(),
+            appearance_textures: &self.appearance_textures,
+        };
         for (queue_sequence, queued) in self.queued.iter().enumerate() {
             let queue_index = queued.queue_index;
             let owner = &self.queue[queue_index];
@@ -98,46 +172,24 @@ impl<'source> AutonomousScene<'source> {
                         let world_view = math::multiply(&queued.world, &queued.camera.view);
                         math::multiply(&world_view, &queued.camera.projection)
                     }),
-                    MatrixSpace::ViewProjection => view_projection,
+                    MatrixSpace::ViewProjection => *view_projection,
                     MatrixSpace::Projection => queued.camera.projection,
                 };
                 let palette_start = palette_rows.len();
-                if let Some(bones) = template.palette_bones {
-                    self.pose
-                        .material_palette(
-                            self.assets,
-                            queued.asset_index,
-                            template.submesh.material_index,
-                            &queued.camera.view,
-                            epoch,
-                            &mut self.palette_scratch[..bones],
-                        )
-                        .map_err(|error| {
-                            SceneError::within(
-                                format!(
-                                    "autonomous queue row {} material {} palette",
-                                    queue_index + 1,
-                                    template.material.name
-                                ),
-                                error,
-                            )
-                        })?;
-                    for matrix in &self.palette_scratch[..bones] {
-                        let rows = shader_rows(matrix);
-                        palette_rows.push([rows[0], rows[1], rows[2]]);
-                    }
-                }
+                append_palette(
+                    &mut self.pose,
+                    self.assets,
+                    &mut self.palette_scratch,
+                    palette_rows,
+                    queued,
+                    template,
+                    epoch,
+                )?;
                 let palette_end = palette_rows.len();
                 let object_light = match cached_object_light {
                     Some(light) => light,
                     None => {
-                        let inverse_world = math::inverse(&queued.world).map_err(|error| {
-                            SceneError::within(format!("autonomous queue row {} world inverse", queue_index + 1), error)
-                        })?;
-                        let computed = math::transform_point4(
-                            [light.world_position[0], light.world_position[1], light.world_position[2]],
-                            &inverse_world,
-                        );
+                        let computed = queue_object_light(queued, light)?;
                         cached_object_light = Some(computed);
                         computed
                     }
@@ -188,7 +240,7 @@ impl<'source> AutonomousScene<'source> {
                     ],
                     material_extra: material_owner.extra,
                     source_flags: material_owner.flags,
-                    ambient: self.time_of_day_vectors[1],
+                    ambient: self.gates.time_of_day_vectors[1],
                     uv_rows: template.uv_rows,
                     light_index: 0,
                     object_light_position: object_light,
@@ -197,30 +249,24 @@ impl<'source> AutonomousScene<'source> {
                 });
             }
         }
-        let smoke_camera = self.smoke_camera.unwrap_or(camera);
-        let ending = self.ending_frame(smoke_camera)?;
-        let ending_main_len = ending.as_ref().map_or(0, |frame| frame.main_len);
-        // The ending's smoke is queued into the main context before the main root (`0041d257` vs `00453930`):
-        // the scene rows move behind the smoke ordinals, then everything sorts together.
-        for draw in draws.iter_mut() {
-            draw.queue_sequence += ending_main_len as u64;
-        }
-        if ending_main_len > 0
-            && let Some(work) = self.ending.as_mut().map(|ending| &mut ending.work)
-        {
-            draws.append(&mut work.main);
-        }
-        sort_draws(draws, &mut self.cache.order);
-        let mut light_buffer = self.cache.lights.checkout();
-        let lights = light_buffer.make_mut();
-        lights.push(light);
+        Ok(())
+    }
+
+    fn append_overlays(
+        &mut self,
+        light: &PreparedLight<'source>,
+        ending: Option<EndingFrame>,
+        draws: &mut Vec<PreparedDraw<'source, 'source>>,
+        palette_rows: &mut Vec<[[f32; 4]; 3]>,
+        lights: &mut Vec<PreparedLight<'source>>,
+    ) -> Result<(Option<RetainedUi>, Option<OverlayCamera>), SceneError> {
         let mut ui = None;
-        let overlay = match (self.shop_frame(&light)?, ending) {
+        let overlay = match (self.shop_frame(light)?, ending) {
             (Some(_), Some(_)) => {
                 return Err(contract("the shop and the ending overlays cannot be presented together".into()));
             }
             (Some(frame), None) => {
-                let Some(work) = self.shop.as_mut().map(|shop| &mut shop.work) else {
+                let Some(work) = self.overlays.shop.as_mut().map(|shop| &mut shop.work) else {
                     return Err(contract("a shop frame needs the shop models".into()));
                 };
                 let palette_start = palette_rows.len();
@@ -245,7 +291,7 @@ impl<'source> AutonomousScene<'source> {
                 Some(frame.camera)
             }
             (None, Some(frame)) => {
-                let Some(work) = self.ending.as_mut().map(|ending| &mut ending.work) else {
+                let Some(work) = self.overlays.ending.as_mut().map(|ending| &mut ending.work) else {
                     return Err(contract("an ending frame needs the ending models".into()));
                 };
                 ui = Some(RetainedUi {
@@ -255,35 +301,57 @@ impl<'source> AutonomousScene<'source> {
                     kind: UiKind::Ending,
                 });
                 draws.append(&mut work.indicator);
-                lights.push(tv_overlay::overlay_light());
+                lights.push(shop::overlay_light());
                 Some(frame.camera)
             }
             (None, None) => None,
         };
-        let mut cloth_buffer = self.cache.cloths.checkout();
-        cloth_buffer.make_mut().extend(self.cloths.iter().map(|cloth| cloth.solver.prepared_output()));
-        let cloths = self.cache.cloths.finish(cloth_buffer);
-        let cloth = cloths.first().cloned();
-        let revision = self.revision;
-        Ok(PreparedScene {
-            phase: "autonomous",
-            producer_id: self.producer_id,
-            revision,
-            camera,
-            projection_rows: shader_rows(&camera.projection),
-            pv_rows: shader_rows(&view_projection),
-            draws: self.cache.draws.finish(draw_buffer),
-            palette_rows: self.cache.palette_rows.finish(palette_buffer),
-            clear_rgba: argb_rgba(CLEAR_ARGB),
-            clear_depth: CLEAR_DEPTH,
-            ambient: self.time_of_day_vectors[1],
-            lights: self.cache.lights.finish(light_buffer),
-            overlay,
-            ui,
-            cloth,
-            cloths,
-        })
+        Ok((ui, overlay))
     }
+}
+
+fn append_palette<'source>(
+    pose: &mut PoseState<'source>,
+    assets: &'source super::SceneAssets,
+    scratch: &mut [Mat4],
+    palette_rows: &mut Vec<[[f32; 4]; 3]>,
+    queued: &QueuedSceneEntry,
+    template: &DrawTemplate<'source>,
+    epoch: u64,
+) -> Result<(), SceneError> {
+    let queue_index = queued.queue_index;
+    if let Some(bones) = template.palette_bones {
+        pose.material_palette(
+            assets,
+            queued.asset_index,
+            template.submesh.material_index,
+            &queued.camera.view,
+            epoch,
+            &mut scratch[..bones],
+        )
+        .map_err(|error| {
+            SceneError::within(
+                format!("autonomous queue row {} material {} palette", queue_index + 1, template.material.name),
+                error,
+            )
+        })?;
+        for matrix in &scratch[..bones] {
+            let rows = shader_rows(matrix);
+            palette_rows.push([rows[0], rows[1], rows[2]]);
+        }
+    }
+    Ok(())
+}
+
+fn queue_object_light(queued: &QueuedSceneEntry, light: &PreparedLight<'_>) -> Result<[f32; 4], SceneError> {
+    let queue_index = queued.queue_index;
+    let inverse_world = math::inverse(&queued.world).map_err(|error| {
+        SceneError::within(format!("autonomous queue row {} world inverse", queue_index + 1), error)
+    })?;
+    Ok(math::transform_point4(
+        [light.world_position[0], light.world_position[1], light.world_position[2]],
+        &inverse_world,
+    ))
 }
 
 /// Sorts `draws` into the draw order of the source queues: context slot, pass, depth bucket, queue position, submesh. The keys are
@@ -321,11 +389,11 @@ fn gather_in_place<T, K>(items: &mut [T], order: &mut [(K, usize)]) {
 mod tests {
     use super::*;
     use crate::camera::CameraInput;
+    use crate::physics::BodyEvent;
     use crate::scene::SceneAssets;
     use crate::scene::assets::AUTONOMOUS_MODELS;
     use crate::scene::autonomous::templates::PrepareCache;
     use crate::scene::setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup};
-    use crate::secondary::BodyEvent;
 
     /// The words of a draw: every value the pass hands to the renderer, so that a template kept too long shows.
     fn describe(draw: &PreparedDraw<'_, '_>) -> String {
@@ -393,7 +461,7 @@ mod tests {
     /// scene's own cache is put back, so that the next change meets the templates of the pass before it.
     fn prepared_both_ways(scene: &mut AutonomousScene<'_>, state: &str) -> (Vec<String>, Vec<u32>) {
         let kept = pass_words(&scene.prepare().unwrap());
-        let fresh_cache = PrepareCache::new(scene.assets, &scene.queue, scene.cloths.len(), (0, 0));
+        let fresh_cache = PrepareCache::new(scene.assets, &scene.queue, scene.garments.cloths.len(), (0, 0));
         let cache = std::mem::replace(&mut scene.cache, fresh_cache);
         let fresh = pass_words(&scene.prepare().unwrap());
         scene.cache = cache;
@@ -414,8 +482,7 @@ mod tests {
     fn kept_templates_draw_what_fresh_templates_draw() {
         let files = ["clothPink.tga", "clothOrange.tga", "osaka_skinBodyLeotard.tga", "osaka_legLeotard.tga"];
         let assets =
-            SceneAssets::resolve_with_texture04_files(&crate::scene::tests::store(), AUTONOMOUS_MODELS, &files)
-                .unwrap();
+            SceneAssets::resolve_with_texture04_files(&crate::scene::test_store(), AUTONOMOUS_MODELS, &files).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
         let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];

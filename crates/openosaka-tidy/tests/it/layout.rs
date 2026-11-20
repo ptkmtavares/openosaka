@@ -25,11 +25,7 @@ const FIDELITY_VARIABLES: &[&str] = &["OPENOSAKA_RUNTIME", "OPENOSAKA_REVERSE"];
 const TEST_LAYOUT_DEBT: &[&str] = &[];
 
 /// Files deeper than [`MAX_DEPTH`] when the rule was added.
-const DEPTH_DEBT: &[&str] = &[
-    "crates/openosaka-scene/src/scene/reference/replay/callbacks.rs",
-    "crates/openosaka-scene/src/scene/reference/replay/calls.rs",
-    "crates/openosaka-scene/src/scene/reference/replay/prepared.rs",
-];
+const DEPTH_DEBT: &[&str] = &[];
 
 /// Directories holding a single file that fits in its parent when the rule was added.
 const LONE_CHILD_DEBT: &[&str] = &["crates/openosaka-app/src/cli"];

@@ -2,11 +2,11 @@
 //! (hair guides and skinned vertices over 600 passes), and the negative control with an outlier vertex.
 use super::{Env, Example, PASSES, base_bytes, base_content, join_glb, run_game, split_glb};
 use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE, vertex_layout};
+use openosaka_scene::animation::{CachedClip, PoseState};
 use openosaka_scene::camera::CameraInput;
-use openosaka_scene::pose::{CachedClip, PoseState};
+use openosaka_scene::debug::load_reference_clips;
 use openosaka_scene::scene::{
     AUTONOMOUS_MODELS, AuthoritativePose, AutonomousScene, CameraProjection, PreparedScene, SceneAssets, SceneSetup,
-    load_reference_clips,
 };
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -233,7 +233,7 @@ fn scene_run(store: &ContentStore, passes: usize) -> SceneStats {
                     transforms,
                     scalars: |index| scalars[index],
                     instance,
-                    body: openosaka_scene::secondary::BodyEvent::Authoritative,
+                    body: openosaka_scene::physics::BodyEvent::Authoritative,
                 },
             )
             .expect("scene update");

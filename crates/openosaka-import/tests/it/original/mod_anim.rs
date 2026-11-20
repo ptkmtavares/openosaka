@@ -158,7 +158,7 @@ fn build_refuses_bad_animations_naming_the_file() {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn converted_preview_of_a_base_clip_reproduces_the_base_pose() {
-    use openosaka_scene::pose::{CachedClip, PoseState};
+    use openosaka_scene::animation::{CachedClip, PoseState};
     use openosaka_scene::scene::SceneAssets;
     const IDENTITY: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
@@ -267,7 +267,7 @@ fn converted_preview_of_a_base_clip_reproduces_the_base_pose() {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn clips_leave_the_components_they_do_not_have_untouched_in_the_scene() {
-    use openosaka_scene::pose::{CachedClip, PoseState};
+    use openosaka_scene::animation::{CachedClip, PoseState};
     use openosaka_scene::scene::SceneAssets;
     const IDENTITY: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 

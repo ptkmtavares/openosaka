@@ -21,7 +21,8 @@ use std::{
 use openosaka_config::cli::SettingsArgs;
 use openosaka_content::ContentStore;
 use openosaka_runtime::session::{Session, SessionConfig, SessionError};
-use openosaka_scene::scene::{MENU_MODELS, SceneAssets};
+use openosaka_scene::overlay::menu::MENU_MODELS;
+use openosaka_scene::scene::SceneAssets;
 use serde_json::{Value, json};
 
 use super::power::{Adapter, Monitor, Report, peak_rss_kib};

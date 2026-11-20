@@ -64,7 +64,7 @@ use super::transition_audit::{Cfg as TransitionCfg, default_threads};
 use drivers::run_all;
 use openosaka_config::VisualOptions;
 use openosaka_content::ContentStore;
-use openosaka_scene::scene::BodyWitness;
+use openosaka_scene::physics::BodyWitness;
 use pictures::{canvas_of, dump, pairs, spots};
 use report::report;
 use setup::build_setup;

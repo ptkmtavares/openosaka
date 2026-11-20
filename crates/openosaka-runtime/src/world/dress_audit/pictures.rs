@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use openosaka_content::ContentStore;
-use openosaka_scene::scene::BodyWitness;
+use openosaka_scene::physics::BodyWitness;
 use openosaka_sim::registry::ENTRIES;
 
 use super::drivers::{observed_pass, spec};

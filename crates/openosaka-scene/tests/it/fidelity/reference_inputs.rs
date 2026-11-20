@@ -6,12 +6,10 @@ use openosaka_core::{
     math::{self, Mat4, Vec3},
 };
 use openosaka_scene::{
-    pose::PoseState,
-    scene::{
-        PreparedScene, QueuePass, ReferenceInputs, SELECTED_MODELS, SceneAssets, SceneState, ShaderFamily,
-        VertexSource, load_reference_clips, prepare_reference,
-    },
-    secondary::{ClothFrame, ColliderParents, DynamicCloth, Hair},
+    animation::PoseState,
+    debug::{ReferenceInputs, SceneState, load_reference_clips, prepare_reference},
+    physics::{ClothFrame, ColliderParents, DynamicCloth, Hair},
+    scene::{PreparedScene, QueuePass, SELECTED_MODELS, SceneAssets, ShaderFamily, VertexSource},
 };
 use std::collections::HashMap;
 
@@ -125,7 +123,7 @@ fn run_profile(profile: &str) {
         [scalars[0], scalars[1], scalars[2]]
     });
     let mut hair: Option<Hair> = None;
-    let mut secondary_force = openosaka_scene::secondary::DEFAULT_FORCE;
+    let mut secondary_force = openosaka_scene::physics::DEFAULT_FORCE;
     let mut anchors = [[0.0; 3]; 7];
     let mut head = math::identity();
     let mut camera_poses: HashMap<&str, Mat4> = HashMap::new();
@@ -194,7 +192,7 @@ fn run_profile(profile: &str) {
                         [world[12], world[13], world[14]]
                     });
                     hair = Some(Hair::new(initial, rest).unwrap());
-                    secondary_force = openosaka_scene::secondary::DEFAULT_FORCE;
+                    secondary_force = openosaka_scene::physics::DEFAULT_FORCE;
                     let cold = std::fs::read_to_string(fixtures.join("cold-comparands.tsv")).unwrap();
                     compare(
                         &flattened(hair.as_ref().unwrap().points()),
@@ -323,7 +321,7 @@ fn run_profile(profile: &str) {
                 compare(&previous, expected[5], &format!("{context} all previous points"));
                 cloth_updates += 1;
                 if fields[2] == "marker" {
-                    secondary_force = openosaka_scene::secondary::DEFAULT_FORCE;
+                    secondary_force = openosaka_scene::physics::DEFAULT_FORCE;
                 }
             }
             kind => panic!("unsupported qualified source event {kind}"),

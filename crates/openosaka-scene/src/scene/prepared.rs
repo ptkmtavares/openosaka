@@ -1,7 +1,6 @@
 use super::{
     AtomicU64, CLOTH_TYPE6, CLOTH_TYPE7, CameraMatrices, FrameVec, GeometryDef, Mat4, MaterialDef, MeshDef,
-    OverlayCamera, PreparedCloth, PrimitiveMode, Range, SceneError, SubmeshDef, contract, ending_overlay, math,
-    tv_overlay,
+    OverlayCamera, PreparedCloth, PrimitiveMode, Range, SceneError, SubmeshDef, contract, ending, math, shop,
 };
 
 /// Vertex-shader constant register of the transform matrix for unskinned families (`c0`).
@@ -11,19 +10,19 @@ const MATRIX_REGISTER_DYNAMIC: usize = 4;
 /// Vertex-shader constant register of the projection for the skinned families (`c8`); the palette follows at `c12`.
 const MATRIX_REGISTER_SKIN: usize = 8;
 /// Capacity hint: draws one queued entry typically expands into (one per submesh). Sizes the draw buffer only.
-pub(super) const DRAWS_PER_QUEUED_HINT: usize = 4;
+pub(crate) const DRAWS_PER_QUEUED_HINT: usize = 4;
 /// Capacity hint: palette rows one queued entry typically adds (a few bones, three rows each).
-pub(super) const PALETTE_ROWS_PER_QUEUED_HINT: usize = 16;
+pub(crate) const PALETTE_ROWS_PER_QUEUED_HINT: usize = 16;
 /// D3D primitive type of an index span drawn as a triangle list.
-pub(super) const PRIMITIVE_TRIANGLE_LIST: u32 = 4;
+pub(crate) const PRIMITIVE_TRIANGLE_LIST: u32 = 4;
 /// D3D primitive type of an index span drawn as a triangle strip.
-pub(super) const PRIMITIVE_TRIANGLE_STRIP: u32 = 5;
+pub(crate) const PRIMITIVE_TRIANGLE_STRIP: u32 = 5;
 /// Bytes of a vertex position (three `f32`), which every vertex layout starts with.
-pub(super) const POSITION_BYTES: usize = 12;
+pub(crate) const POSITION_BYTES: usize = 12;
 /// Bytes of a texture coordinate pair (two `f32`).
-pub(super) const UV_BYTES: usize = 8;
+pub(crate) const UV_BYTES: usize = 8;
 /// Vertex stride of the geometry the overlays generate: position then UV.
-pub(super) const GENERATED_VERTEX_STRIDE: u32 = (POSITION_BYTES + UV_BYTES) as u32;
+pub(crate) const GENERATED_VERTEX_STRIDE: u32 = (POSITION_BYTES + UV_BYTES) as u32;
 /// Vertex layout mask of the generated geometry (position and UV).
 const GENERATED_VERTEX_MASK: u32 = 0x801;
 /// Vertices of the generated balloon triangle.
@@ -263,10 +262,10 @@ pub struct PreparedScene<'scene, 'source> {
     /// Orthographic camera of the 2D overlay draws; `None` when no overlay is drawn.
     pub overlay: Option<OverlayCamera>,
     /// Layout metadata of the 2D overlay (shop or ending) draws, for [`PreparedScene::reproject`].
-    pub(super) ui: Option<RetainedUi>,
+    pub(crate) ui: Option<RetainedUi>,
 }
 
-pub(super) static NEXT_SCENE_PRODUCER_ID: AtomicU64 = AtomicU64::new(1);
+pub(crate) static NEXT_SCENE_PRODUCER_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Logical 2D-interface layout of a canvas: the UI viewport and the two TV shop roots derived from it
 /// (`openosaka_sim::shop::ShopRoots::tv(0)` and `tv(1)`; the balloon reads the same pair). Supplied by the owner of the
@@ -284,15 +283,15 @@ pub struct UiLayout {
 /// What a retained frame needs of its overlay to re-lay it out without the simulation: where its overlay draws
 /// start, the layout it was prepared for, and the captured shop/ending stage.
 #[derive(Clone, Debug)]
-pub(super) struct RetainedUi {
-    pub(super) draw_start: usize,
-    pub(super) palette_start: usize,
-    pub(super) viewport: (u32, u32),
-    pub(super) kind: UiKind,
+pub(crate) struct RetainedUi {
+    pub(crate) draw_start: usize,
+    pub(crate) palette_start: usize,
+    pub(crate) viewport: (u32, u32),
+    pub(crate) kind: UiKind,
 }
 
 #[derive(Clone, Debug)]
-pub(super) enum UiKind {
+pub(crate) enum UiKind {
     Shop {
         /// Root the overlay draws were placed under; `tv_live` is the captured stage (`updates > 0`).
         tv_root: [f32; 2],
@@ -359,8 +358,8 @@ impl PreparedScene<'_, '_> {
     fn reproject_ui(&mut self, to: &Reprojection) {
         let Some(ui) = self.ui.as_mut() else { return };
         let layout = to.ui;
-        let view = tv_overlay::overlay_view();
-        let projection = tv_overlay::overlay_projection(layout.viewport);
+        let view = shop::overlay_view();
+        let projection = shop::overlay_projection(layout.viewport);
         let camera = OverlayCamera {
             pv_rows: shader_rows(&math::multiply(&view, &projection)),
             projection_rows: shader_rows(&projection),
@@ -387,11 +386,8 @@ impl PreparedScene<'_, '_> {
                 if let Some(main) = balloon_camera {
                     main.projection = retarget_aspect(&main.projection, to.aspect);
                     let balloon_root = if *balloon_live { layout.tv_live } else { layout.tv_open };
-                    let tip = tv_overlay::balloon_tip(
-                        layout.viewport,
-                        balloon_root,
-                        &math::multiply(&main.view, &main.projection),
-                    );
+                    let tip =
+                        shop::balloon_tip(layout.viewport, balloon_root, &math::multiply(&main.view, &main.projection));
                     if let Some(draw) =
                         self.draws.make_mut()[ui.draw_start..].iter_mut().find(|draw| draw.balloon_tip.is_some())
                     {
@@ -402,8 +398,7 @@ impl PreparedScene<'_, '_> {
             }
             UiKind::Ending => {
                 // The credits root scales x and y by the viewport height: world' = world * diag(r, r, 1, 1).
-                let scale =
-                    ending_overlay::credits_root(layout.viewport.1)[0] / ending_overlay::credits_root(ui.viewport.1)[0];
+                let scale = ending::credits_root(layout.viewport.1)[0] / ending::credits_root(ui.viewport.1)[0];
                 for draw in &mut self.draws.make_mut()[ui.draw_start..] {
                     if !draw.generated {
                         for row in 0..4 {
@@ -411,7 +406,7 @@ impl PreparedScene<'_, '_> {
                             draw.world[row * 4 + 1] *= scale;
                         }
                         // Scaling a finite non-zero amount keeps an invertible world invertible.
-                        if let Ok(light) = tv_overlay::object_light(&draw.world) {
+                        if let Ok(light) = shop::object_light(&draw.world) {
                             draw.object_light_position = light;
                         }
                     }
@@ -424,13 +419,13 @@ impl PreparedScene<'_, '_> {
     }
 }
 
-pub(super) fn shader_rows(matrix: &Mat4) -> [[f32; 4]; 4] {
+pub(crate) fn shader_rows(matrix: &Mat4) -> [[f32; 4]; 4] {
     std::array::from_fn(|row| std::array::from_fn(|column| matrix[column * 4 + row]))
 }
 
 /// A one-submesh model the overlays generate (balloon triangle, ending mask): position+UV vertices of the flat
 /// program (stride 20), a strip index span and a `dummyTex` material.
-pub(super) struct GeneratedModel {
+pub(crate) struct GeneratedModel {
     pub mesh: MeshDef,
     pub submesh: SubmeshDef,
     pub geometry: GeometryDef,
@@ -438,7 +433,7 @@ pub(super) struct GeneratedModel {
 }
 
 impl GeneratedModel {
-    pub(super) fn new(
+    pub(crate) fn new(
         mesh: &str,
         geometry: &str,
         material: &str,
@@ -481,7 +476,7 @@ impl GeneratedModel {
     }
 }
 
-pub(super) fn shader_family(geometry: &GeometryDef, material: &MaterialDef) -> Result<ShaderFamily, SceneError> {
+pub(crate) fn shader_family(geometry: &GeometryDef, material: &MaterialDef) -> Result<ShaderFamily, SceneError> {
     let family = if matches!(material.source_type, CLOTH_TYPE6 | CLOTH_TYPE7) {
         // CONFIRMED: type6 (0cc3/56) and type7 (0dc3/60) use the same DYA1 vertex program.
         if matches!(

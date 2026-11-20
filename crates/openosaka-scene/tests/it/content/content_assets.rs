@@ -4,8 +4,8 @@
 use openosaka_content::contract::validate_osaka_model;
 use openosaka_content::{ModelAsset, OSAKA_ROOT_SCALE};
 use openosaka_scene::{
+    animation::{CachedClip, PoseState},
     camera::CameraInput,
-    pose::{CachedClip, PoseState},
     scene::{
         AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AuthoritativePose, AutonomousScene, CameraProjection,
         SceneAssets, SceneSetup,
@@ -80,7 +80,7 @@ fn content_scene_loads_every_outfit_and_simulates_its_cloth() {
                     transforms,
                     scalars: |index| scalars[index],
                     instance,
-                    body: openosaka_scene::secondary::BodyEvent::Authoritative,
+                    body: openosaka_scene::physics::BodyEvent::Authoritative,
                 },
             )
             .unwrap();

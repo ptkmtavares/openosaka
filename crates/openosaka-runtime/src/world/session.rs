@@ -85,7 +85,7 @@ pub use command::{
     ActionInfo, ActionKind, Command, ItemInfo, MAX_SPEED, MAX_TIME_RATIO, Setting, Timing, actions, items,
 };
 pub use config::{Canvas, Profile, SessionConfig};
-pub use openosaka_scene::scene::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
+pub use openosaka_scene::physics::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
 pub use state::{Event, EventKind, GameClock, Offer, OfferPhase, Options, Reach, WorldState};
 
 /// Updates after a [`Timing::Now`] command in which the next controller boundary is a presentation cut. The controller

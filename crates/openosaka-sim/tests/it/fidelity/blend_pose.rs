@@ -86,9 +86,9 @@ fn assert_captured_outputs(
         } else {
             assert_eq!(control.component, 14, "unexpected animated component");
             if let Some(index) = transform_index(model, &control.target, control.target_type) {
-                assert_eq!(pose.transform(index).unwrap().type14().unwrap().to_bits(), expected);
+                assert_eq!(pose.transform(index).unwrap().texture_selector().unwrap().to_bits(), expected);
             } else {
-                assert_eq!(pose.held_type14(&control.target).unwrap().to_bits(), expected);
+                assert_eq!(pose.held_texture_selector(&control.target).unwrap().to_bits(), expected);
             }
             held += 1;
         }
@@ -102,11 +102,18 @@ fn assert_same_pose(left: &ChainPose<'_>, right: &ChainPose<'_>) {
         assert_eq!(left.name(), right.name(), "transform {index}");
         assert_eq!(left.scalars().map(f32::to_bits), right.scalars().map(f32::to_bits), "transform {index} TRS");
         assert_eq!(left.render_gate().to_bits(), right.render_gate().to_bits(), "transform {index} gate");
-        assert_eq!(left.type14().map(f32::to_bits), right.type14().map(f32::to_bits), "transform {index} type14");
+        assert_eq!(
+            left.texture_selector().map(f32::to_bits),
+            right.texture_selector().map(f32::to_bits),
+            "transform {index} type14"
+        );
     }
     {
         let name = INITIAL_TYPE14_TARGET;
-        assert_eq!(left.held_type14(name).map(f32::to_bits), right.held_type14(name).map(f32::to_bits));
+        assert_eq!(
+            left.held_texture_selector(name).map(f32::to_bits),
+            right.held_texture_selector(name).map(f32::to_bits)
+        );
     }
 }
 
@@ -127,7 +134,7 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
         assert_eq!(pose.name(), source_transform.name);
         assert_eq!(pose.scalars().map(f32::to_bits), expected_scalars.map(f32::to_bits));
         assert_eq!(pose.render_gate().to_bits(), (source_transform.attribute as i32 as f32).to_bits());
-        assert_eq!(pose.type14(), None);
+        assert_eq!(pose.texture_selector(), None);
     }
 
     let capture = runtime().join("blend-pose-trace-20261006-01/observations.json");
@@ -167,7 +174,9 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
     let first_held_curve = curve_name(&trace, first_held["curve"].as_str().unwrap());
     let first_held_control = walk_clip.tracks.iter().find(|track| track.curve_name == first_held_curve).unwrap();
     assert_eq!(first_held_control.target, INITIAL_TYPE14_TARGET);
-    assert!(actor.pose.seed_type14(&first_held_control.target, f32::from_bits(word(&first_held["value_before"]))));
+    assert!(
+        actor.pose.seed_texture_selector(&first_held_control.target, f32::from_bits(word(&first_held["value_before"])))
+    );
 
     let walk_tracks = GroupTracks::new(&walk_clip, &rest).unwrap();
     let teijin_tracks = GroupTracks::new(&teijin_clip, &rest).unwrap();

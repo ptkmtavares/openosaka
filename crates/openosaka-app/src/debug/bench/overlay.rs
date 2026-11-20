@@ -13,9 +13,10 @@ use openosaka_runtime::{
     Frame,
     session::{Canvas, Command, Session, SessionError},
 };
-use openosaka_scene::scene::{
-    MenuDialog, MenuScene, MenuTarget, MenuView, PreparedScene, SceneAssets, menu_source_scale, menu_targets,
+use openosaka_scene::overlay::menu::{
+    MenuDialog, MenuScene, MenuTarget, MenuView, menu_targets, source_scale as menu_source_scale,
 };
+use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
 use crate::cli::Overlay;
 

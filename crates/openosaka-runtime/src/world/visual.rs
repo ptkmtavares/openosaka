@@ -22,7 +22,7 @@
 //!
 //! The world owns one preallocated `VisualNode` per actor/prop transform and one
 //! `VisualNode::instance` for the gameplay root. No update allocates. Gates and
-//! type14 values are deliberately not accepted here: callers forward those unchanged.
+//! texture_selector values are deliberately not accepted here: callers forward those unchanged.
 
 mod frames;
 mod hermite;
@@ -100,7 +100,7 @@ pub(super) enum VisualEvent {
     Reset,
 }
 
-/// TRS and its publication mask; gate/type14 publication stays with the source.
+/// TRS and its publication mask; gate/texture_selector publication stays with the source.
 pub(super) struct VisualSample {
     pub(super) scalars: [f32; 9],
     pub(super) written: bool,

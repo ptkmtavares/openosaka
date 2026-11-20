@@ -3,7 +3,8 @@ use std::time::Instant;
 use openosaka_config::{Change, LOGICAL_VIEWPORT_HEIGHT, Publication, SettingsWriteError, UiScale};
 use openosaka_render::present_rect;
 use openosaka_runtime::{MenuCommand, clip_mask, window_size_for};
-use openosaka_scene::scene::{MenuScene, MenuSetting, SceneAssets, menu_source_scale};
+use openosaka_scene::overlay::menu::{MenuScene, MenuSetting, source_scale as menu_source_scale};
+use openosaka_scene::scene::SceneAssets;
 use winit::{
     dpi::PhysicalSize,
     window::{Fullscreen as WinitFullscreen, WindowLevel},
