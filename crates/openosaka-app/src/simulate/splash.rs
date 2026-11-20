@@ -54,7 +54,7 @@ impl App<'_, '_> {
         let splash = self.splash.active.as_mut().ok_or("no startup image")?;
         let (width, height) = (splash.image.width, splash.image.height);
         let mut attributes = Window::default_attributes()
-            .with_title("test")
+            .with_title(TITLE)
             .with_inner_size(PhysicalSize::new(width, height))
             .with_decorations(false)
             .with_resizable(false)

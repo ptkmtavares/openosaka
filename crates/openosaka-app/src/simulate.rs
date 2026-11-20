@@ -35,7 +35,7 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
 #[cfg(feature = "window")]
-const TITLE: &str = "OpenOsaka";
+const TITLE: &str = concat!("OpenOsaka (", env!("CARGO_PKG_VERSION"), ")");
 /// The original waits one second after the Quit confirm sound before closing (`Sleep(1000)`, `0042ab33..abc1`).
 #[cfg(feature = "window")]
 const QUIT_DELAY: Duration = Duration::from_millis(1000);
