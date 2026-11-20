@@ -10,8 +10,8 @@ OpenOsaka can run as an animated desktop wallpaper instead of a window. The wall
 
 `openosaka-wallpaper` supports only these two; on another system it stops with an error that says so.
 
-> **Windows status:** the Windows wallpaper has not been run on a real Windows machine yet. Expect rough edges, and
-> report what you see.
+> **Windows status:** desktop attachment depends on the Explorer version. If startup fails, include the `desktop layout:`
+> line, the final `cannot attach to the desktop` line, and any Windows error number when reporting it.
 
 ## Turn it on
 

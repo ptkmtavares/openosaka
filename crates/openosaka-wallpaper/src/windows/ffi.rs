@@ -10,7 +10,7 @@ compile_error!("the Windows wallpaper frontend supports 64-bit Windows only");
 
 use std::{
     ffi::c_void,
-    ptr,
+    io, ptr,
     sync::{
         OnceLock,
         atomic::{AtomicU32, Ordering},
@@ -92,7 +92,7 @@ unsafe extern "system" {
     ) -> isize;
     fn EnumWindows(callback: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
     fn SetParent(child: Hwnd, parent: Hwnd) -> Hwnd;
-    fn GetParent(hwnd: Hwnd) -> Hwnd;
+    fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
     fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
     fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
@@ -125,6 +125,8 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> isize;
     fn GetTickCount() -> u32;
+    fn GetLastError() -> u32;
+    fn SetLastError(error: u32);
 }
 
 #[link(name = "shell32")]
@@ -145,11 +147,11 @@ unsafe extern "system" {
 
 const PROGMAN_SPAWN_WORKER: u32 = 0x052C;
 const SMTO_ABORTIFHUNG: u32 = 0x0002;
+const GA_PARENT: u32 = 1;
 const GWL_STYLE: i32 = -16;
 const GWL_EXSTYLE: i32 = -20;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_CHILD: u32 = 0x4000_0000;
-const WS_VISIBLE: u32 = 0x1000_0000;
 const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
 const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 const WS_EX_TOOLWINDOW: isize = 0x80;
@@ -292,27 +294,58 @@ pub(super) fn place(hwnd: Hwnd, layout: &Layout, screen: Rect, show: bool) -> Re
     Ok(())
 }
 
+/// Sets a style word, where a zero return can also mean the previous word was zero.
+fn set_window_style(hwnd: Hwnd, index: i32, value: isize) -> io::Result<()> {
+    // SAFETY: the caller supplies a window handle and one of the two style indices.
+    unsafe {
+        SetLastError(0);
+        if SetWindowLongPtrW(hwnd, index, value) == 0 {
+            let error = GetLastError();
+            if error != 0 {
+                return Err(io::Error::from_raw_os_error(error as i32));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Re-parents `hwnd` under the layout's parent as a non-interactive, non-activating child and
 /// places it on `screen`. The 24H2 layout is layered with alpha 255 (Microsoft guidance via the
 /// Lively issue; UNKNOWN whether presentation works on it).
 pub(super) fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect) -> Result<(), String> {
-    // SAFETY: plain handle values; SetParent returns the previous parent (null for a top-level
-    // window), so success is verified with GetParent. Style words are rewritten as documented
-    // for a popup -> child conversion (SetParent first, then styles, then SetWindowPos).
+    // SetParent does not update the style. Set WS_CHILD (and clear WS_POPUP) before attaching
+    // a top-level window to a non-null parent, as required by the SetParent documentation.
+    set_window_style(hwnd, GWL_STYLE, (WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN) as isize)
+        .map_err(|error| format!("setting wallpaper child style: {error}"))?;
+    let parent = layout.parent();
+    // SAFETY: both handles are plain values; Win32 rejects invalid handles. Clear last error
+    // because a successful SetParent may return zero if there was no previous parent.
     unsafe {
-        SetParent(hwnd, layout.parent());
-        if GetParent(hwnd) != layout.parent() {
-            return Err("SetParent did not attach the wallpaper window".to_owned());
+        SetLastError(0);
+        if SetParent(hwnd, parent) == 0 {
+            let error = GetLastError();
+            if error != 0 {
+                return Err(format!("SetParent failed: {}", io::Error::from_raw_os_error(error as i32)));
+            }
         }
-        SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN) as isize);
-        let mut ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT;
-        if layout.layered() {
-            ex |= WS_EX_LAYERED;
+        // GA_PARENT reads the actual parent, not the owner of a top-level window.
+        let actual = GetAncestor(hwnd, GA_PARENT);
+        if actual != parent {
+            return Err(format!(
+                "SetParent did not attach the wallpaper window (expected {parent:#x}, got {actual:#x})"
+            ));
         }
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-        if layout.layered() && SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) == 0 {
-            return Err("SetLayeredWindowAttributes failed".to_owned());
-        }
+    }
+    // SAFETY: reads the extended style word of the attached wallpaper window.
+    let mut ex =
+        unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT;
+    if layout.layered() {
+        ex |= WS_EX_LAYERED;
+    }
+    set_window_style(hwnd, GWL_EXSTYLE, ex).map_err(|error| format!("setting wallpaper extended style: {error}"))?;
+    // SAFETY: `hwnd` is the window just given WS_EX_LAYERED; alpha 255 is fully opaque.
+    if layout.layered() && unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) } == 0 {
+        return Err(format!("SetLayeredWindowAttributes failed: {}", io::Error::last_os_error()));
     }
     place(hwnd, layout, screen, true)
 }
