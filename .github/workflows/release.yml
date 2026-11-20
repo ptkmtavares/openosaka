@@ -91,6 +91,8 @@ jobs:
             7z a -tzip "$name.zip" "$name" >/dev/null
             archive="$name.zip"
           else
+            cp ../crates/openosaka-app/assets/openosaka.desktop "$name/"
+            cp ../assets/brand/icons/icon-256.png "$name/openosaka.png"
             tar -czf "$name.tar.gz" "$name"
             archive="$name.tar.gz"
           fi

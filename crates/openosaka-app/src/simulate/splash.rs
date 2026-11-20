@@ -10,7 +10,7 @@ use winit::{
 
 use crate::cursor::Cursors;
 
-use super::TITLE;
+use super::identity;
 use super::window::{App, create_window};
 
 /// The original startup window: a borderless, topmost, centred window showing the executable's bitmap with its
@@ -53,8 +53,7 @@ impl App<'_, '_> {
         let (display, backend) = (self.display.clone(), self.backend);
         let splash = self.splash.active.as_mut().ok_or("no startup image")?;
         let (width, height) = (splash.image.width, splash.image.height);
-        let mut attributes = Window::default_attributes()
-            .with_title(TITLE)
+        let mut attributes = identity::attributes()
             .with_inner_size(PhysicalSize::new(width, height))
             .with_decorations(false)
             .with_resizable(false)
@@ -89,7 +88,7 @@ impl App<'_, '_> {
     pub(super) fn finish_startup(&mut self, event_loop: &ActiveEventLoop) {
         // The renderer goes before its window.
         self.splash.active = None;
-        match create_window(event_loop, TITLE, self.initial_size, self.fullscreen, self.clip) {
+        match create_window(event_loop, self.initial_size, self.fullscreen, self.clip) {
             Ok(window) => self.window = Some(Arc::new(window)),
             Err(error) => return self.fail(event_loop, error),
         }

@@ -1,3 +1,5 @@
+use crate::simulate::identity;
+
 use super::{
     ActiveEventLoop, Controls, Error, Fullscreen, Hud, Menu, MenuScene, Options, PhysicalSize, SceneAssets, Size,
     Window, WinitFullscreen, WorldInput,
@@ -40,17 +42,15 @@ pub(super) fn hud<'s>(assets: Option<&'s SceneAssets>, controls: Controls) -> Re
 /// unknown before mapping, as in `create_fixed_window`) is replaced once using its own scale.
 pub(in crate::simulate) fn create_window(
     event_loop: &ActiveEventLoop,
-    title: &str,
     size: PhysicalSize<u32>,
     fullscreen: Fullscreen,
     clip: bool,
 ) -> Result<Window, String> {
     // The clipped window has no caption or frame.
+    let base = identity::attributes().with_decorations(!clip);
     let attributes = |size: Size| {
-        Window::default_attributes()
-            .with_title(title)
+        base.clone()
             .with_inner_size(size)
-            .with_decorations(!clip)
             .with_fullscreen((fullscreen == Fullscreen::Borderless).then_some(WinitFullscreen::Borderless(None)))
     };
     let window =

@@ -23,6 +23,17 @@ x86_64 and one for Windows x86_64, each with a `.sha256` file to verify the down
 `openosaka` (the game) and `openosaka-wallpaper` (the optional [wallpaper](Wallpaper.md) program); keep them in the same
 folder.
 
+On Linux the archive also includes `openosaka.desktop` and `openosaka.png`. To add the game to your desktop's
+application menu, put the binaries on your graphical session's `PATH` and install the launcher and icon:
+
+```sh
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 openosaka.desktop "$data_home/applications/openosaka.desktop"
+install -Dm644 openosaka.png "$data_home/icons/hicolor/256x256/apps/openosaka.png"
+```
+
+On Windows the executable already includes its icon.
+
 ### Build from source
 
 You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. You also need `cmake`, which builds the bundled Opus library. On Linux, install the development packages first:

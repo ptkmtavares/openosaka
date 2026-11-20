@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenOsaka
+Comment=Play Ayumu Kasuga's Mail Order Life
+Exec=openosaka
+Icon=openosaka
+Terminal=false
+Categories=Game;Simulation;
+StartupWMClass=openosaka

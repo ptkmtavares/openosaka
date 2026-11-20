@@ -23,7 +23,7 @@
 !/rust-toolchain.toml
 !/rustfmt.toml
 
-# README images only.
+# README images and desktop identity.
 /assets/*
 !/assets/brand/
 /assets/brand/*
@@ -35,3 +35,8 @@
 !/assets/brand/screenshot-home-light.png
 !/assets/brand/screenshot-story-dark.png
 !/assets/brand/screenshot-story-light.png
+!/assets/brand/icons/
+/assets/brand/icons/*
+!/assets/brand/icons/icon-32.png
+!/assets/brand/icons/icon-256.png
+!/assets/brand/icons/favicon.ico

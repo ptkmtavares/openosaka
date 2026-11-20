@@ -10,6 +10,8 @@ mod battery;
 #[cfg(feature = "window")]
 mod hud;
 #[cfg(feature = "window")]
+mod identity;
+#[cfg(feature = "window")]
 mod input;
 #[cfg(feature = "window")]
 mod present;
