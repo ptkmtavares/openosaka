@@ -554,6 +554,7 @@ mod tests {
                 keyboard_focus: false,
                 dialog: None,
                 scale: menu_source_scale(size),
+                offset_x: 0.0,
             };
             let panel = menu.prepare(&view).unwrap();
             let overlay = Some((&menu_assets, panel));

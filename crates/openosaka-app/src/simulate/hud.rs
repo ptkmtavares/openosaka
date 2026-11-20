@@ -123,6 +123,8 @@ impl App<'_, '_> {
         let Some(hud) = self.hud.as_mut() else { return };
         let outcome = hud.menu.open();
         self.set_paused(true);
+        self.cursor.rotating = false;
+        self.refresh_cursor();
         self.handle(outcome);
     }
 
@@ -130,6 +132,7 @@ impl App<'_, '_> {
         let Some(hud) = self.hud.as_mut() else { return };
         hud.menu.close();
         self.set_paused(false);
+        self.refresh_cursor();
         self.redraw_now();
     }
 

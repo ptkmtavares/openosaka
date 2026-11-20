@@ -86,6 +86,7 @@ impl<'a> Held<'a> {
                     keyboard_focus: false,
                     dialog: None,
                     scale: menu_source_scale(viewport),
+                    offset_x: 0.0,
                 };
                 let mut cycle = Vec::new();
                 for dialog in [None, Some(MenuDialog::Initialize), Some(MenuDialog::Quit)] {

@@ -5,7 +5,7 @@
 //! Evidence (static, `00428f60` constructor, `0042a7c0` synchronize, `0042a950` input, `0042b460` glyph layout,
 //! `0042a8b0`/`0042a8e0` scale and pointer transform; pixel oracle: a captured screenshot of the open menu):
 //! * CONFIRMED scale `w * 0.15625` on the root (`100` at 640) with pointer `(p - size/2) / (scale * 0.01)`, i.e. the panel
-//!   scales with the viewport width only and is centred on the viewport.
+//!   scales with the viewport width only and settles at its centre.
 //! * CONFIRMED hit rectangles: stars `+-8`, buttons `+-(55, 16)`, dialog buttons `+-(24, 11)` about the node
 //!   translation, half-open `[min, max)`.
 //! * CONFIRMED visibility rules: exactly one star of each setting is drawn; a button draws its `over` node while the
@@ -104,6 +104,8 @@ pub struct MenuView {
     pub dialog: Option<MenuDialog>,
     /// Model unit -> viewport pixel factor; `source_scale(viewport)` reproduces the original.
     pub scale: f32,
+    /// Horizontal translation of the entire panel in canvas pixels, negative while entering from the left.
+    pub offset_x: f32,
 }
 
 /// `0042a8b0` scales the root by `width * 0.15625` where the authored layout is 640 wide.
@@ -299,6 +301,14 @@ pub fn source_scale(viewport: (u32, u32)) -> f32 {
 /// Model-space point of a viewport pixel (`0042a8e0`).
 fn pointer_model(viewport: (u32, u32), scale: f32, x: i32, y: i32) -> [f32; 2] {
     [(x as f32 - viewport.0 as f32 * 0.5) / scale, (y as f32 - viewport.1 as f32 * 0.5) / scale]
+}
+/// Half-size of the fixed window-drag exclusion rectangle. Source: `004291c1..004291d7`.
+const PANEL_HALF: [f32; 2] = [192.0, 160.0];
+
+/// Whether the open panel reserves this canvas pixel instead of letting the window be dragged.
+/// The original uses the settled rectangle even during the slide. Source: `0042b820`, `00459c23..00459c63`.
+pub fn panel_contains(viewport: (u32, u32), scale: f32, x: i32, y: i32) -> bool {
+    inside(pointer_model(viewport, scale, x, y), [0.0, 0.0], PANEL_HALF)
 }
 
 fn inside(point: [f32; 2], centre: [f32; 2], half: [f32; 2]) -> bool {
@@ -593,8 +603,24 @@ impl<'source> MenuScene<'source> {
         items.sort_unstable_by(|a, b| a.world[13].total_cmp(&b.world[13]).then_with(|| a.sequence.cmp(&b.sequence)));
 
         // 1 model unit = `scale` pixels; model Y becomes depth so every draw stays nearer than the game scene.
-        let view_matrix: Mat4 =
-            [scale, 0.0, 0.0, 0.0, 0.0, 0.0, NODE_DEPTH_STEP, 0.0, 0.0, -scale, 0.0, 0.0, 0.0, 0.0, -VIEW_DEPTH, 1.0];
+        let view_matrix: Mat4 = [
+            scale,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            NODE_DEPTH_STEP,
+            0.0,
+            0.0,
+            -scale,
+            0.0,
+            0.0,
+            view.offset_x,
+            0.0,
+            -VIEW_DEPTH,
+            1.0,
+        ];
         let p22 = 1.0 / (ORTHO_NEAR - ORTHO_FAR);
         let projection: Mat4 = [
             2.0 / width as f32,
@@ -703,6 +729,7 @@ mod tests {
             keyboard_focus: false,
             dialog: None,
             scale: source_scale((640, 480)),
+            offset_x: 0.0,
         }
     }
 

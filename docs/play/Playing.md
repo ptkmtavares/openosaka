@@ -31,18 +31,20 @@ default) have passed and the balance covers it.
 | Left drag anywhere else in the window | Moves the window (the cursor shows the move arrows). Not while **Fix** is on. |
 | Mouse wheel, or Shift and left drag | Adjusts the camera. |
 | Right click | Opens the menu. |
+| `Esc` | Saves and exits, even with the menu or a confirmation dialog open. |
 | `F9` (`controls.speed_key`) | Next speed preset, wrapping around; the speed is printed in the terminal. Modern pacing only. |
 | `F12` (`controls.report_key`) | Marks the moment with a screenshot for a [bug report](Troubleshooting.md). |
 
 With the automatic camera (`display.camera = "auto"`, the default), the camera returns to its own work a short while
 after you stop touching it. With `"manual"` it stays where you leave it.
 
-Outside the menu only `F9` and `F12` do anything on the keyboard, and you can change both keys, or set them to `off`.
+You can change the speed and report keys, or set either to `off`.
 
 ## The menu
 
-A right click opens the original's configuration panel and pauses the game. It shows Osaka's balance and your
-progress, and these rows (the filled star marks the current value):
+A right click pauses the game and slides the configuration panel in from the left. You can still drag the window
+outside the panel unless **Fix** is on. The panel shows Osaka's balance, your progress, and these rows (the filled
+star marks the current value):
 
 | Row | Choices |
 |---|---|
@@ -59,8 +61,8 @@ resumes the game, **Initialize** and **Quit**. Initialize and Quit ask for confi
 so a stray Enter never confirms. Initialize does not erase anything immediately: it queues a restart from the original
 fresh state, and the next start begins there.
 
-Inside the panel you can use the keyboard: `Tab`, `Shift+Tab` and the arrow keys move between rows, `Enter` or `Space`
-activates, and `Escape` backs out of a question first, then closes the panel.
+Inside the panel, `Tab`, `Shift+Tab` and the arrow keys move between controls. `Enter` or `Space` activates the
+focused control. Use **Decide** to resume.
 
 ## Speed and pacing
 

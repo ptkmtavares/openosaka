@@ -1,3 +1,4 @@
+use openosaka_scene::overlay::menu::panel_contains;
 use openosaka_sim::shop::Shop;
 use winit::keyboard::KeyCode;
 
@@ -12,7 +13,18 @@ impl App<'_, '_> {
         let (Some(window), Some(position)) = (&self.window, self.pointer.last_position()) else { return Region::Inert };
         let size = window.inner_size();
         let frame = self.presentation.frame.as_ref().map(|frame| frame.interaction);
-        let inert = self.menu_visible() || frame.is_some_and(|frame| frame.ending);
+        let inert = frame.is_some_and(|frame| frame.ending);
+        if self.menu_visible() {
+            let layout = self.layout();
+            let over_panel = self
+                .canvas_position(position)
+                .is_some_and(|(x, y)| panel_contains(layout.viewport, layout.scale, x, y));
+            return if inert || over_panel || self.hud.as_ref().is_some_and(|hud| hud.quit_at.is_some()) {
+                Region::Inert
+            } else {
+                Region::Window
+            };
+        }
         let shop_hit = frame.is_some_and(|frame| frame.shop_open)
             && self.canvas_position(position).is_some_and(|click| Shop::hit_test(click, self.ui_viewport));
         cursor::region(inert, shop_hit, position, (size.width, size.height))
@@ -35,7 +47,7 @@ impl App<'_, '_> {
         self.pointer.last_position().and_then(|position| self.canvas_position(position))
     }
 
-    /// A key press: the panel's keys. Outside the panel keys do nothing (right click opens it).
+    /// A key press routed here after the global Escape binding.
     pub(super) fn key_pressed(&mut self, code: KeyCode, repeat: bool, menu_visible: bool) {
         if menu_visible {
             let key = match code {
@@ -43,10 +55,9 @@ impl App<'_, '_> {
                 KeyCode::Tab | KeyCode::ArrowRight | KeyCode::ArrowDown => Key::Next,
                 KeyCode::ArrowLeft | KeyCode::ArrowUp => Key::Previous,
                 KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space if !repeat => Key::Activate,
-                KeyCode::Escape if !repeat => Key::Cancel,
                 _ => return,
             };
-            if self.hud.as_ref().is_some_and(|hud| hud.quit_at.is_none()) {
+            if self.hud.as_ref().is_some_and(|hud| hud.menu.accepts_input()) {
                 let outcome = self.hud.as_mut().map(|hud| hud.menu.key(key)).unwrap_or_default();
                 self.handle(outcome);
             }

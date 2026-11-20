@@ -181,16 +181,22 @@ impl App<'_, '_> {
         }
         // The panel is prepared from its current state for every present and drawn over the game frame;
         // an unchanged view reuses the previous scene.
-        let layout = self.layout();
-        let overlay_assets = self.hud.as_ref().map(|hud| hud.assets);
-        let overlay = match self.hud.as_mut() {
-            Some(hud) if hud.menu.shows() => match hud.menu.view(layout) {
-                Some(view) => Some(hud.scene.prepare(&view).map_err(|error| format!("preparing the menu: {error}"))?),
-                None => None,
-            },
-            _ => None,
+        let mut sliding = false;
+        let overlay = if self.hud.as_ref().is_some_and(|hud| hud.menu.shows()) {
+            let layout = self.layout();
+            let pointer = self.pointer_canvas();
+            self.hud
+                .as_mut()
+                .and_then(|hud| {
+                    let view = hud.menu.view(layout, pointer, Instant::now())?;
+                    sliding = view.offset_x != 0.0;
+                    Some(hud.scene.prepare(&view).map(|scene| (hud.assets, scene)))
+                })
+                .transpose()
+                .map_err(|error| format!("preparing the menu: {error}"))?
+        } else {
+            None
         };
-        let overlay = overlay.zip(overlay_assets).map(|(scene, assets)| (assets, scene));
         let Some((context, presenter)) = self.renderer.as_mut() else { return Ok(()) };
         // Interpolation: until the newest game state is fully reached, draw the state `t` of the way from what was
         // on screen when it arrived (or, when the two cannot blend, keep that state). `t` advances with real time over
@@ -286,6 +292,7 @@ impl App<'_, '_> {
         // held state changes only when the move would have ended: one redraw then.
         match (self.presentation.from.is_some(), self.presentation.blendable) {
             (true, true) => self.request_present(),
+            _ if sliding => self.request_present(),
             (true, false) => self.redraw_at(reached_at),
             (false, _) => {}
         }

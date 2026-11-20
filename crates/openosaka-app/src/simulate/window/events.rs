@@ -100,7 +100,7 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
                 if menu_visible {
                     let canvas = self.canvas_position((position.x, position.y));
                     let layout = self.layout();
-                    if self.hud.as_mut().is_some_and(|hud| hud.menu.hover(layout, canvas)) {
+                    if self.hud.as_mut().is_some_and(|hud| hud.menu.accepts_input() && hud.menu.hover(layout, canvas)) {
                         self.redraw_now();
                     }
                 }
@@ -125,6 +125,9 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
                             self.pointer.shift(pressed);
                         }
                     } else if pressed {
+                        if code == KeyCode::Escape {
+                            return event_loop.exit();
+                        }
                         self.key_pressed(code, event.repeat, menu_visible);
                     }
                 }
@@ -190,12 +193,19 @@ impl App<'_, '_> {
     }
 
     fn left_button(&mut self, pressed: bool, menu_visible: bool) {
+        let region = self.region();
+        if pressed && region == Region::Window {
+            if let (None, Some(window)) = (self.fixed, &self.window) {
+                let _ = window.drag_window();
+            }
+            return;
+        }
         if menu_visible {
             // The panel owns the click and its release; neither reaches the camera or the shop.
             if let Some(hud) = self.hud.as_mut() {
                 hud.swallow_release = pressed;
             }
-            if pressed && self.hud.as_ref().is_some_and(|hud| hud.quit_at.is_none()) {
+            if pressed && self.hud.as_ref().is_some_and(|hud| hud.menu.accepts_input()) {
                 let position = self.pointer_canvas();
                 let layout = self.layout();
                 let outcome = self.hud.as_mut().map(|hud| hud.menu.press(layout, position)).unwrap_or_default();
@@ -204,18 +214,10 @@ impl App<'_, '_> {
         } else if !pressed && self.hud.as_mut().is_some_and(|hud| std::mem::take(&mut hud.swallow_release)) {
             // The release of the press that closed the panel.
         } else {
-            let region = self.region();
-            if pressed && region == Region::Window {
-                // Dragging the window never moves the camera; Fix pins the window.
-                if let (None, Some(window)) = (self.fixed, &self.window) {
-                    let _ = window.drag_window();
-                }
-            } else {
-                self.cursor.rotating = pressed && region == Region::Camera;
-                let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
-                self.pointer
-                    .button(pressed, |position| ui_click(self.ui_viewport, self.viewport, surface, self.fit, position));
-            }
+            self.cursor.rotating = pressed && region == Region::Camera;
+            let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
+            self.pointer
+                .button(pressed, |position| ui_click(self.ui_viewport, self.viewport, surface, self.fit, position));
             self.refresh_cursor();
         }
     }

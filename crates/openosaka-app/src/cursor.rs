@@ -4,10 +4,10 @@
 //!
 //! | class | meaning (CONFIRMED static) | cursor |
 //! |---|---|---|
-//! | 0 | ending camera override, or the panel is up | arrow |
+//! | 0 | ending camera override, or pointer over the open panel | arrow |
 //! | 3 | TV shop open and the cursor on the buy box (`0044ddc0`, `00426860`) | `PAY` (141) |
 //! | 2 | inside the circle of radius `0.35 * min(width, height)` about the client centre | rotate arrow (139); a drag orbits the camera |
-//! | 1 | elsewhere | move arrows (138); a drag moves the window; arrow while Fix is on (LIKELY: `[this+0x3c]` is the Fix flag) |
+//! | 1 | elsewhere (including outside the open panel) | move arrows (138); a drag moves the window; arrow while Fix is on (LIKELY: `[this+0x3c]` is the Fix flag) |
 //!
 //! Class 4 (cursor 140, a face) is selected by `00427a60` but no code path of `00459bf0` returns it: not loaded.
 use openosaka_content::ContentStore;
@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn panel_or_ending_wins_over_the_shop_and_the_shop_over_the_circle() {
+    fn ending_wins_over_the_shop_and_the_shop_over_the_circle() {
         assert_eq!(region(true, true, (640.0, 512.0), CLIENT), Region::Inert);
         assert_eq!(region(false, true, (640.0, 512.0), CLIENT), Region::Shop);
     }

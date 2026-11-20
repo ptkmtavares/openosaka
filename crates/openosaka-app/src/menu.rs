@@ -2,8 +2,21 @@
 //! the control values the panel shows; applying a control to its owner (runtime, window, settings file) is the
 //! caller's job, and the menu changes a value only when told the application succeeded.
 //! Layout, hit areas and drawing are `openosaka_scene::scene` (`MenuView`, `menu_hit`, `menu_targets`).
+use std::time::{Duration, Instant};
+
 use openosaka_runtime::MenuValues;
 use openosaka_scene::overlay::menu::{MenuDialog, MenuSetting, MenuTarget, MenuView, menu_hit, menu_targets};
+
+/// Time before the panel settles and starts accepting input. Source: `0042aa1e..0042aa7b`.
+const SLIDE_DURATION: Duration = Duration::from_millis(100);
+/// Starting X at the reference size (root translation of -64000 at 0.01 pixels/unit). Source: `0042aa35..0042aa57`.
+const SLIDE_START_X: f32 = -640.0;
+
+enum Slide {
+    Waiting,
+    Entering(Instant),
+    Settled,
+}
 
 /// Current value of each of the panel's seven settings rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +73,7 @@ pub(crate) struct Outcome {
 pub(crate) enum Action {
     /// Apply this control to its owner, then [`Menu::commit`] on success.
     Apply(MenuSetting),
-    /// Decide (or Escape): close the panel and resume the game.
+    /// Decide: close the panel and resume the game.
     Resume,
     /// Quit confirmed.
     Quit,
@@ -74,7 +87,6 @@ pub(crate) enum Key {
     Next,
     Previous,
     Activate,
-    Cancel,
 }
 
 pub(crate) struct Menu {
@@ -85,6 +97,7 @@ pub(crate) struct Menu {
     dialog: Option<MenuDialog>,
     focus: Option<MenuTarget>,
     keyboard_focus: bool,
+    slide: Slide,
 }
 
 /// The UI viewport the panel is laid out in and its model-unit scale.
@@ -96,7 +109,15 @@ pub(crate) struct Layout {
 
 impl Menu {
     pub(crate) fn new(controls: Controls, visible: bool) -> Self {
-        Self { visible, controls, values: None, dialog: None, focus: None, keyboard_focus: false }
+        Self {
+            visible,
+            controls,
+            values: None,
+            dialog: None,
+            focus: None,
+            keyboard_focus: false,
+            slide: Slide::Settled,
+        }
     }
 
     /// Whether the panel is drawn: shown and its numbers known.
@@ -106,10 +127,36 @@ impl Menu {
 
     pub(crate) fn open(&mut self) -> Outcome {
         self.visible = true;
+        self.slide = Slide::Waiting;
         self.dialog = None;
         self.focus = None;
         self.keyboard_focus = false;
         Outcome { cue: Some("open"), redraw: true, ..Outcome::default() }
+    }
+
+    pub(crate) fn accepts_input(&self) -> bool {
+        self.shows() && matches!(self.slide, Slide::Settled)
+    }
+
+    fn slide_offset(&mut self, layout: Layout, pointer: Option<(i32, i32)>, now: Instant) -> f32 {
+        let start = match self.slide {
+            Slide::Settled => return 0.0,
+            Slide::Entering(start) => start,
+            Slide::Waiting => {
+                self.slide = Slide::Entering(now);
+                now
+            }
+        };
+        let elapsed = now.saturating_duration_since(start);
+        if elapsed >= SLIDE_DURATION {
+            self.slide = Slide::Settled;
+            self.hover(layout, pointer);
+            return 0.0;
+        }
+        let remaining = 1.0 - elapsed.as_secs_f32() / SLIDE_DURATION.as_secs_f32();
+        // Keep the authored entrance offscreen on wider canvases too.
+        let start_x = (SLIDE_START_X * layout.scale).min(-(layout.viewport.0 as f32));
+        start_x * remaining * remaining
     }
 
     /// Keyboard or pointer activation of `target`.
@@ -179,9 +226,7 @@ impl Menu {
 
     pub(crate) fn key(&mut self, key: Key) -> Outcome {
         let targets = menu_targets(self.dialog);
-        let keyboard = matches!(key, Key::Next | Key::Previous | Key::Activate);
-        let changed = keyboard && !self.keyboard_focus;
-        self.keyboard_focus |= keyboard;
+        let changed = !std::mem::replace(&mut self.keyboard_focus, true);
         let at = self.focus.and_then(|focus| targets.iter().position(|target| *target == focus));
         let step = |forward: bool| {
             let len = targets.len();
@@ -204,10 +249,6 @@ impl Menu {
                     Outcome { redraw: true, ..Outcome::default() }
                 }
             },
-            // Escape backs out of a dialog first, then closes the panel.
-            Key::Cancel if self.dialog.is_some() => self.close_dialog(),
-            // Escape has no original sound (the original has no keyboard path); it is the panel's "back", so `cancel`.
-            Key::Cancel => Outcome { cue: Some("cancel"), action: Some(Action::Resume), redraw: true },
         };
         outcome.redraw |= changed;
         outcome
@@ -226,11 +267,12 @@ impl Menu {
     }
 
     /// Draw state; `None` until the balance and completion are known.
-    pub(crate) fn view(&self, layout: Layout) -> Option<MenuView> {
+    pub(crate) fn view(&mut self, layout: Layout, pointer: Option<(i32, i32)>, now: Instant) -> Option<MenuView> {
         let values = self.values?;
         Some(MenuView {
             viewport: layout.viewport,
             scale: layout.scale,
+            offset_x: self.slide_offset(layout, pointer, now),
             resolution: self.controls.resolution,
             shape: self.controls.shape,
             fix: self.controls.fix,
@@ -273,8 +315,7 @@ mod tests {
         menu.key(Key::Activate)
     }
 
-    /// Quit and Initialize act only after their confirm dialog; cancel and Escape back out without acting, and
-    /// Escape closes the panel only when no dialog is up.
+    /// Quit and Initialize act only after their confirm dialog; the safe choice backs out without acting.
     #[test]
     fn destructive_actions_need_their_confirmation() {
         let mut menu = menu();
@@ -285,13 +326,9 @@ mod tests {
             let safe = menu.key(Key::Activate);
             assert_eq!((safe.action, safe.cue), (None, Some("cancel")));
             focus(&mut menu, target);
-            assert_eq!(menu.key(Key::Cancel).action, None);
-            assert!(menu.visible, "Escape inside a dialog leaves the panel open");
-            focus(&mut menu, target);
             let confirm = focus(&mut menu, MenuTarget::DialogConfirm);
             assert_eq!(confirm.action, Some(action));
         }
-        assert_eq!(menu.key(Key::Cancel).action, Some(Action::Resume));
     }
 
     /// A star moves only after the owner accepted the change; selecting the current value asks for nothing.
@@ -311,19 +348,19 @@ mod tests {
         let mut menu = menu();
         let layout = Layout { viewport: (640, 480), scale: 1.0 };
         assert!(menu.key(Key::Next).redraw);
-        assert!(menu.view(layout).unwrap().keyboard_focus);
+        assert!(menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
         let target = menu.focus;
         // Motion over the same target must redraw too: only the keyboard preview changed.
         assert!(menu.hover(layout, Some((314, 131))));
         assert_eq!(menu.focus, target);
-        assert!(!menu.view(layout).unwrap().keyboard_focus);
+        assert!(!menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
         assert_eq!(menu.controls.resolution, 0);
         menu.key(Key::Next);
         assert!(menu.press(layout, None).redraw);
-        assert!(!menu.view(layout).unwrap().keyboard_focus);
+        assert!(!menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
         assert_eq!(menu.controls.resolution, 0);
         menu.key(Key::Activate);
-        assert!(menu.view(layout).unwrap().keyboard_focus);
+        assert!(menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
     }
 
     /// `open` on opening, `kettei` on every control press and confirm, `cancel` when a dialog is declined or backed out of.
@@ -340,7 +377,7 @@ mod tests {
         assert_eq!((other.cue, other.action), (Some("kettei"), Some(Action::Apply(MenuSetting::Sound(true)))));
         for target in [MenuTarget::Quit, MenuTarget::Initialize] {
             assert_eq!(focus(&mut menu, target).cue, Some("kettei"));
-            assert_eq!(menu.key(Key::Cancel).cue, Some("cancel"));
+            assert_eq!(menu.key(Key::Activate).cue, Some("cancel"));
             focus(&mut menu, target);
             assert_eq!(focus(&mut menu, MenuTarget::DialogConfirm).cue, Some("kettei"));
         }
@@ -350,11 +387,34 @@ mod tests {
         assert_eq!(menu.press(layout, None).cue, Some("cancel"));
     }
 
+    #[test]
+    fn each_open_slides_in_before_the_panel_accepts_input() {
+        let mut menu = menu();
+        let layout = Layout { viewport: (1280, 960), scale: 2.0 };
+        let pointer = Some((656, 752));
+        let mut start = Instant::now();
+        for _ in 0..2 {
+            menu.open();
+            let initial = menu.view(layout, pointer, start).unwrap();
+            assert!(initial.offset_x + 0.5 * layout.viewport.0 as f32 + 192.0 * layout.scale <= 0.0);
+            let middle = menu.view(layout, pointer, start + Duration::from_millis(50)).unwrap();
+            assert_eq!(middle.offset_x, initial.offset_x * 0.25);
+            assert!(!menu.accepts_input());
+            start += Duration::from_millis(100);
+            let settled = menu.view(layout, pointer, start).unwrap();
+            assert_eq!(settled.offset_x, 0.0);
+            assert_eq!(settled.hover, Some(MenuTarget::Quit));
+            assert!(menu.accepts_input());
+            menu.close();
+        }
+    }
+
     /// The panel is not drawn with unread numbers.
     #[test]
     fn panel_waits_for_real_values() {
         let mut menu = Menu::new(menu().controls, true);
-        assert!(!menu.shows() && menu.view(Layout { viewport: (640, 480), scale: 1.0 }).is_none());
+        let layout = Layout { viewport: (640, 480), scale: 1.0 };
+        assert!(!menu.shows() && menu.view(layout, None, Instant::now()).is_none());
         menu.values = Some(MenuValues { balance: 1, progress: 0.0 });
         assert!(menu.shows());
     }
