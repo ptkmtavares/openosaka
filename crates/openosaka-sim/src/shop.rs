@@ -1,5 +1,6 @@
 use crate::walk::{capture_root, chain_matrix};
 use crate::{
+    Money,
     audio_event::AudioEvent,
     controller::{Clip, content_clip_period},
     registry::RegistryError,
@@ -133,7 +134,30 @@ pub struct ShopCandidate<'a> {
     /// Price in money units.
     pub price: u32,
     /// `R.vt+0c()` ending receiver; selects `tsu_hanTVEnding` with the `infinit` token.
-    pub v0c: bool,
+    pub ending: bool,
+}
+
+/// Offer lifecycle. Discriminants are the original diagnostic codes. Source: `00425ad0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum ShopStage {
+    /// The clip ended without a purchase.
+    Expired = -1,
+    /// Waiting for a purchase or the end of the clip.
+    Offering = 0,
+    /// The displayed balance is counting down to the charged balance.
+    Paying = 1,
+    /// The countdown finished; the offer is timing out.
+    Paid = 2,
+}
+
+/// Whether the TV shop remains active. Source: `00425ad0` return value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShopTick {
+    /// The shop remains active after the tick.
+    Active,
+    /// The shop is not active after the tick.
+    Closing,
 }
 
 /// Renderer-independent state needed to present the TV shop.
@@ -142,7 +166,7 @@ pub struct ShopView<'a> {
     /// Whether the shop is open.
     pub open: bool,
     /// Shop state machine value.
-    pub state: i32,
+    pub state: ShopStage,
     /// Timer in milliseconds.
     pub timer_ms: f32,
     /// Money value shown on the dial.
@@ -204,7 +228,7 @@ pub struct Shop<'a> {
     open: bool,
     initialized: bool,
     candidate: Option<ShopCandidate<'a>>,
-    state: i32,
+    state: ShopStage,
     timer_ms: f32,
     displayed_money: f32,
     dial_targets: [u8; 8],
@@ -235,7 +259,7 @@ impl<'a> Shop<'a> {
             open: false,
             initialized: false,
             candidate: None,
-            state: 0,
+            state: ShopStage::Offering,
             timer_ms: 0.0,
             displayed_money: 0.0,
             dial_targets: [0; 8],
@@ -251,8 +275,8 @@ impl<'a> Shop<'a> {
     pub fn open(&mut self, key: &'a str, price: u32, ending: bool, balance: u32) {
         self.open = true;
         self.initialized = false;
-        self.candidate = Some(ShopCandidate { key, price, v0c: ending });
-        self.state = 0;
+        self.candidate = Some(ShopCandidate { key, price, ending });
+        self.state = ShopStage::Offering;
         self.timer_ms = 0.0;
         self.displayed_money = balance as f32;
         self.dial_targets = dial_targets(self.displayed_money);
@@ -277,18 +301,18 @@ impl<'a> Shop<'a> {
     /// Debug: lets a waiting offer run out now: the state a finished TV clip leaves (`-1`) with the close timer
     /// elapsed, so the next update closes the shop through the normal path. A bought offer is left to finish.
     pub fn expire(&mut self) -> bool {
-        let waiting = self.open && self.state == 0;
+        let waiting = self.open && self.state == ShopStage::Offering;
         if waiting {
-            self.state = -1;
+            self.state = ShopStage::Expired;
             self.timer_ms = CLOSE_AFTER_MS;
         }
         waiting
     }
 
-    /// One `00425ad0` update. Returns the source AL: active updates are 1; the close update is 0.
-    pub fn update(&mut self, dt: f32, input: ShopInput, balance: &mut u32, items: &mut Items<'_>) -> bool {
+    /// Advances the TV shop and reports whether it remains active. Source: `00425ad0`.
+    pub fn update(&mut self, dt: f32, input: ShopInput, balance: &mut Money, items: &mut Items<'_>) -> ShopTick {
         if !self.open {
-            return false;
+            return ShopTick::Closing;
         }
 
         self.dial_targets = dial_targets(self.displayed_money);
@@ -300,39 +324,39 @@ impl<'a> Shop<'a> {
         }
         let clip_finished = !self.clip.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
         self.animate.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
-        if self.state == 0 && clip_finished {
-            self.state = -1;
+        if self.state == ShopStage::Offering && clip_finished {
+            self.state = ShopStage::Expired;
         }
 
-        if self.state == 0 && input.click.is_some_and(|click| Self::hit_test(click, input.viewport)) {
+        if self.state == ShopStage::Offering && input.click.is_some_and(|click| Self::hit_test(click, input.viewport)) {
             #[expect(
                 clippy::expect_used,
                 reason = "open implies a candidate: open is set only by Shop::open, which stores Some, and the candidate is cleared only together with open = false"
             )]
             let candidate = self.candidate.expect("open shop has a candidate");
-            *balance = (*balance).wrapping_sub(candidate.price);
+            *balance = balance.wrapping_sub(candidate.price);
             items.activate(candidate.key);
-            self.state = 1;
+            self.state = ShopStage::Paying;
             self.audio.push(AudioEvent::Cue("tvRegi"));
         }
 
-        if self.state == 1 {
+        if self.state == ShopStage::Paying {
             self.displayed_money -= dt * COUNTDOWN_RATE;
-            if self.displayed_money < *balance as f32 {
-                self.displayed_money = *balance as f32;
-                self.state = 2;
+            if self.displayed_money < balance.get() as f32 {
+                self.displayed_money = balance.get() as f32;
+                self.state = ShopStage::Paid;
             }
-        } else if self.state != 0 {
+        } else if !matches!(self.state, ShopStage::Offering | ShopStage::Paying) {
             self.timer_ms += dt;
             if self.timer_ms > CLOSE_AFTER_MS {
                 self.open = false;
                 self.candidate = None;
-                return false;
+                return ShopTick::Closing;
             }
         }
         self.updates += 1;
         self.spin += SPIN_STEP;
-        true
+        ShopTick::Active
     }
 
     /// `426860` with `004267e0`/`00426820`: integer client pixel → TV root space (100 units per

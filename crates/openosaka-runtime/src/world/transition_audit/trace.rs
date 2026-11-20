@@ -259,7 +259,7 @@ pub(super) fn step(world: &mut Autonomous<'_>, capturer: &mut Capturer, trace: &
     let c = world.sim.controller();
     let info = Info {
         current: c.current(),
-        state: c.state(),
+        state: c.state().as_u8(),
         blending: c.blending(),
         event: before != after,
         action_event: before.current != after.current || before.pending != after.pending,

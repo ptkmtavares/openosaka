@@ -59,8 +59,8 @@ fn sleeping_fallback_consumes_no_rng() {
     let mut rng = Rng::new(42);
     let asleep = Actor {
         sleeping: true,
-        f50: 0.0,
-        byte_5d: false,
+        sleepiness: 0.0,
+        in_nightwear: false,
         latest_history: None,
         kotatsu_active: false,
         action_origins: &[],

@@ -1,6 +1,8 @@
 //! Actor root preparation `00411210`: fallback/supplier selection, hourly needs, selection
 //! callback `0044bf80`, command insertion and history append, before the controller update.
-use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Params, expand_script_into, fallback_script};
+use crate::action::{
+    ActionOrigin, Actor, Command, ExpansionError, Params, Selection, expand_selection, fallback_script,
+};
 use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
@@ -35,16 +37,16 @@ pub struct Brain {
     pub history: History,
     /// Byte `+5c`.
     pub sleeping: bool,
-    /// Byte `+5d`.
-    pub byte_5d: bool,
-    /// Byte `+14c`.
-    pub byte_14c: bool,
-    /// Byte `+14d`, written by `japanet` (`0044dda0`).
-    pub byte_14d: bool,
-    /// Byte `+14e`, written by `ending` (`0044ddb0`).
-    pub byte_14e: bool,
-    /// Dword `+60` (initial 50000 at `0042dcb9`; wakeup adds 5000).
-    pub actor_60: u32,
+    /// Whether the actor is wearing nightwear; change toggles it. Source: actor byte +5d.
+    pub in_nightwear: bool,
+    /// Blocks TV offers until wakeup clears it. Source: actor byte +14c.
+    pub offers_suppressed: bool,
+    /// Queues the TV shop for the next eligible update. Source: actor byte +14d, written at `0044dda0`.
+    pub shop_shown: bool,
+    /// Queues the ending for the next update. Source: actor byte +14e, written at `0044ddb0`.
+    pub ending_started: bool,
+    /// Balance credited on wakeup and debited on purchase. Source: actor dword +60, initialized at `0042dcb9`.
+    pub balance: crate::Money,
     /// Pending `0045bc40` write to world byte `+14` (`wakeup` 1, `sleep` 0), applied to the
     /// world clock by [`Simulation::step`]; it selects the tick's night palette.
     pub world_flag_write: Option<bool>,
@@ -73,35 +75,35 @@ pub struct World<'a> {
 impl Brain {
     /// Construction state: `+60 = 50000`, scalars/bytes zero, history empty.
     pub fn new() -> Self {
-        Self { actor_60: 50_000, ..Self::default() }
+        Self { balance: crate::Money::new(50_000), ..Self::default() }
     }
 
-    /// Selection callback `0044bf80` (no clamping, as in the source).
-    fn selected(&mut self, key: &str) {
-        match key {
-            "eat" => {
-                self.needs.f50 += 10.0;
-                self.needs.f54 = 0.0;
+    /// Applies the selected script's effect without clamping. Source: `0044bf80`.
+    fn selected(&mut self, selection: Selection) {
+        match selection {
+            Selection::Eat => {
+                self.needs.sleepiness += 10.0;
+                self.needs.hunger = 0.0;
             }
-            "wakeup" => {
+            Selection::Wakeup => {
                 self.history.clear();
-                self.actor_60 = self.actor_60.wrapping_add(5000);
-                self.needs.f58 = 0.0;
-                self.needs.f50 = 0.0;
+                self.balance = self.balance.wrapping_add(5000);
+                self.needs.restlessness = 0.0;
+                self.needs.sleepiness = 0.0;
                 self.sleeping = false;
-                self.byte_14c = false;
+                self.offers_suppressed = false;
                 self.world_flag_write = Some(true);
             }
-            "sleep" => {
+            Selection::Sleep => {
                 self.sleeping = true;
                 self.world_flag_write = Some(false);
             }
-            "roll" => self.needs.f50 -= 10.0,
-            "kotatsu" | "papaMakura" | "otama" => self.needs.f50 -= 20.0,
-            "change" => self.byte_5d = !self.byte_5d,
-            "domohornWinkle" | "bodyVac" => self.needs.f58 -= 10.0,
-            "teleporter" => self.needs.f50 += 10.0,
-            _ => {}
+            Selection::Roll => self.needs.sleepiness -= 10.0,
+            Selection::Relax => self.needs.sleepiness -= 20.0,
+            Selection::Change => self.in_nightwear = !self.in_nightwear,
+            Selection::Grooming => self.needs.restlessness -= 10.0,
+            Selection::Teleporter => self.needs.sleepiness += 10.0,
+            Selection::Other => {}
         }
     }
 
@@ -130,14 +132,14 @@ impl Brain {
                     sleeping: self.sleeping,
                     queue_len: controller.queue_len(),
                     context_flag: world.context_flag,
-                    byte_14c: self.byte_14c,
+                    offers_suppressed: self.offers_suppressed,
                     active: world.active,
                     history: &self.history,
-                    actor_60: self.actor_60,
+                    balance: self.balance.get(),
                     candidate_registry: world.candidate_registry,
                     chiyo_mimi: world.chiyo_mimi,
                 };
-                key = second_supplier(first_supplier(&inputs, rng), hour, self.byte_5d, rng);
+                key = second_supplier(first_supplier(&inputs, rng), hour, self.in_nightwear, rng);
                 self.saved_seconds = Some(world.seconds);
             }
         }
@@ -145,10 +147,10 @@ impl Brain {
         let mut commands = std::mem::take(&mut self.commands);
         commands.clear();
         commands.reserve(COMMANDS_HINT);
-        let expanded = expand_script_into(key, &decision(self, world), rng, &mut commands);
+        let expanded = expand_selection(key, &decision(self, world), rng, &mut commands);
         let result = expanded.map(|selected| {
-            if let Some(key) = selected.filter(|_| !commands.is_empty()) {
-                self.selected(key);
+            if let Some((key, selection)) = selected.filter(|_| !commands.is_empty()) {
+                self.selected(selection);
                 for command in &commands {
                     // `004114c6` ignores the insertion result; unregistered names are dropped there.
                     controller.push(command, objects);
@@ -165,11 +167,11 @@ impl Brain {
 fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
     Actor {
         sleeping: brain.sleeping,
-        f50: brain.needs.f50,
+        sleepiness: brain.needs.sleepiness,
         latest_history: brain.history.latest(),
         kotatsu_active: (world.active)("kotatsu"),
         action_origins: world.action_origins,
-        byte_5d: brain.byte_5d,
+        in_nightwear: brain.in_nightwear,
     }
 }
 
@@ -229,10 +231,10 @@ impl Items<'_> {
     /// The writer state of every known receiver in registry order: what [`Self::known_saved_items`] collects.
     fn known_saved_records(&self) -> impl Iterator<Item = SavedItem<'static>> + '_ {
         crate::items::RECEIVERS.iter().zip(&self.candidates).map(|(&(key, class, _), candidate)| {
-            let v20 = if class == crate::items::Class::E550c { candidate.v20 } else { candidate.v18 };
-            let status = if !v20 {
+            let present = if class == crate::items::ItemKind::RoomItem { candidate.present } else { candidate.owned };
+            let status = if !present {
                 0
-            } else if candidate.v18 {
+            } else if candidate.owned {
                 1
             } else {
                 2
@@ -243,7 +245,7 @@ impl Items<'_> {
 
     /// Supplier activation `P(k)`: receiver virtual `+18` (byte `+28`); absent keys are false.
     pub fn active(&self, key: &str) -> bool {
-        self.candidates.iter().any(|candidate| candidate.key == key && candidate.v18)
+        self.candidates.iter().any(|candidate| candidate.key == key && candidate.owned)
     }
 
     fn index(&self, key: &str) -> Option<usize> {
@@ -272,19 +274,22 @@ impl Items<'_> {
         self.candidates
             .iter()
             .zip(&self.scene_gates)
-            .filter(|(candidate, _)| !candidate.v04 && !candidate.v08 && !candidate.v0c)
+            .filter(|(candidate, _)| !candidate.is_accessory && !candidate.is_clothing && !candidate.is_ending)
             .map(|(candidate, &gate)| (candidate.key, gate))
     }
 
     /// Receiver `vt+14(1)`; status is immediate, with the class-specific setter effects.
     pub(crate) fn activate(&mut self, key: &str) {
         if let Some(index) = self.index(key) {
-            self.candidates[index].v18 = true;
-            self.candidates[index].v20 = true;
-            if self.candidates[index].v04 {
+            self.candidates[index].owned = true;
+            self.candidates[index].present = true;
+            if self.candidates[index].is_accessory {
                 self.worn[index] = false;
             }
-            if !self.candidates[index].v04 && !self.candidates[index].v08 && !self.candidates[index].v0c {
+            if !self.candidates[index].is_accessory
+                && !self.candidates[index].is_clothing
+                && !self.candidates[index].is_ending
+            {
                 self.scene_gates[index] = true;
             }
         }
@@ -293,7 +298,7 @@ impl Items<'_> {
     /// `chiyoMimi` receiver (`004e5440`): virtual `+04` is constant true (`00423e20`) and `+2c`
     /// (`00421760`) is its worn state.
     pub fn chiyo_mimi(&self) -> Option<ChiyoMimiPredicates> {
-        self.index("chiyoMimi").map(|index| ChiyoMimiPredicates { v04: true, v2c: self.worn[index] })
+        self.index("chiyoMimi").map(|index| ChiyoMimiPredicates { is_accessory: true, v2c: self.worn[index] })
     }
 
     /// Registry `vt+14(0)` (`eaten`, `waste`): clears status `+28`. The `004e550c` class also
@@ -301,13 +306,13 @@ impl Items<'_> {
     pub fn deactivate(&mut self, key: &str) {
         if let Some(index) = self.index(key) {
             let candidate = &mut self.candidates[index];
-            candidate.v18 = false;
-            if candidate.v04 || candidate.v08 || candidate.v0c {
-                candidate.v20 = false;
+            candidate.owned = false;
+            if candidate.is_accessory || candidate.is_clothing || candidate.is_ending {
+                candidate.present = false;
             } else {
                 self.scene_gates[index] = false;
             }
-            if candidate.v04 {
+            if candidate.is_accessory {
                 self.worn[index] = false;
             }
         }
@@ -439,7 +444,7 @@ impl<'a> Simulation<'a> {
         let mut controller = Controller::with_queue_capacity(COMMANDS_HINT);
         controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &registry.objects);
         let mut brain = Brain::new();
-        brain.actor_60 = progress.balance;
+        brain.balance = crate::Money::new(progress.balance);
         let items = crate::items::from_save(progress.items);
         let save_spare = SavedProgress {
             balance: 0,
@@ -539,22 +544,24 @@ impl<'a> Simulation<'a> {
         let worn_before = self.accessories_worn();
 
         let was_open = self.shop.is_open();
-        let shop_al = self.shop.update(dt, input, &mut self.brain.actor_60, &mut self.items);
+        let shop_al =
+            self.shop.update(dt, input, &mut self.brain.balance, &mut self.items) == crate::shop::ShopTick::Active;
         self.audio.append(&mut self.shop.audio);
         if was_open && !shop_al {
             self.save_writer_calls += 1;
             self.request_save();
         }
         let actor_dt = if shop_al { 0.0 } else { dt };
-        if !shop_al && self.brain.byte_14d {
-            let candidate = crate::supplier::pick_candidate(&self.items.candidates, self.brain.actor_60, &mut self.rng);
-            self.brain.byte_14d = false;
-            self.brain.byte_14c = true;
+        if !shop_al && self.brain.shop_shown {
+            let candidate =
+                crate::supplier::pick_candidate(&self.items.candidates, self.brain.balance.get(), &mut self.rng);
+            self.brain.shop_shown = false;
+            self.brain.offers_suppressed = true;
             if let Some(candidate) = candidate {
-                self.shop.open(candidate.key, candidate.minimum_actor_60, candidate.v0c, self.brain.actor_60);
+                self.shop.open(candidate.key, candidate.price, candidate.is_ending, self.brain.balance.get());
             }
         }
-        let ending_requested = std::mem::take(&mut self.brain.byte_14e);
+        let ending_requested = std::mem::take(&mut self.brain.ending_started);
 
         let items = &self.items;
         let active = |key: &str| items.active(key);
@@ -679,7 +686,7 @@ impl<'a> Simulation<'a> {
     }
     /// Actor money (`+60`).
     pub fn set_balance(&mut self, money: u32) {
-        self.brain.actor_60 = money;
+        self.brain.balance = crate::Money::new(money);
     }
     /// The need words the supplier reads (`+50`, `+54`, `+58`).
     pub fn set_needs(&mut self, needs: crate::supplier::Needs) {
@@ -718,7 +725,7 @@ impl<'a> Simulation<'a> {
     /// an unknown key.
     pub fn force_offer(&mut self, key: &str) -> bool {
         let Some(candidate) = self.items.candidates.iter().find(|candidate| candidate.key == key) else { return false };
-        self.shop.open(candidate.key, candidate.minimum_actor_60, candidate.v0c, self.brain.actor_60);
+        self.shop.open(candidate.key, candidate.price, candidate.is_ending, self.brain.balance.get());
         true
     }
     /// Lets a waiting offer run out ([`Shop::expire`]); `false` when none is waiting.
@@ -776,7 +783,7 @@ impl<'a> Simulation<'a> {
             return;
         }
         let mut snapshot = previous.unwrap_or_else(|| std::mem::take(&mut self.save_spare));
-        snapshot.balance = self.brain.actor_60;
+        snapshot.balance = self.brain.balance.get();
         snapshot.items.clear();
         snapshot.items.extend(self.items.known_saved_records());
         snapshot.unknown.clone_from(&self.items.unknown_saved);
@@ -785,7 +792,7 @@ impl<'a> Simulation<'a> {
     /// Current progression for the graceful-shutdown save; `None` while `context_flag` suppresses saves.
     pub fn saved_progress(&self) -> Option<SavedProgress> {
         (!self.context_flag).then(|| SavedProgress {
-            balance: self.brain.actor_60,
+            balance: self.brain.balance.get(),
             items: self.items.known_saved_items(),
             unknown: self.items.unknown_saved.clone(),
         })
@@ -796,7 +803,7 @@ impl<'a> Simulation<'a> {
     }
     /// Money shown by the menu: actor `+60`, the balance the save writer persists.
     pub fn balance(&self) -> u32 {
-        self.brain.actor_60
+        self.brain.balance.get()
     }
     /// Menu completion ratio (`0044da30`): receivers with a nonzero price (`receiver+04`) whose virtual `+20`
     /// is true over all priced receivers, both counted as integers and divided in f32. The caller scales by 100.
@@ -806,7 +813,8 @@ impl<'a> Simulation<'a> {
             if price == 0 {
                 continue;
             }
-            owned += i32::from(if class == crate::items::Class::E550c { candidate.v20 } else { candidate.v18 });
+            owned +=
+                i32::from(if class == crate::items::ItemKind::RoomItem { candidate.present } else { candidate.owned });
             priced += 1;
         }
         owned as f32 / priced as f32

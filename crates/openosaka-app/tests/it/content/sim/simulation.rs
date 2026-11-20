@@ -27,7 +27,7 @@ fn run(seed: u32, updates: usize) -> (Vec<[u32; 12]>, bool) {
             shop.state as u32,
             shop.displayed_money.to_bits(),
             shop.candidate.map_or(u32::MAX, |candidate| candidate.price),
-            sim.brain().actor_60,
+            sim.brain().balance.get(),
             sim.save_writer_calls() as u32,
         ]);
     }

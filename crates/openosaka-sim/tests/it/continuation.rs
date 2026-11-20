@@ -40,7 +40,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
             }
         }
         assert_eq!(controller.deferred().map(|i| built.objects.name(i)), Some(previous), "case {case}");
-        assert_eq!(controller.state(), 0);
+        assert_eq!(controller.state(), openosaka_sim::controller::ControllerMode::Idle);
         assert!(controller.queue_is_empty());
         let params = match case {
             3 => Params::NONE,
@@ -222,7 +222,11 @@ fn finite_diameter_insertions_keep_requested_destination_through_real_controller
             "case {case}: controller={controller:?}, words={:08x?}, sets={sets:?}",
             objects.snapshot(0)
         );
-        assert_eq!(controller.state(), 0, "case {case}: route must complete; sets={sets:?}");
+        assert_eq!(
+            controller.state(),
+            openosaka_sim::controller::ControllerMode::Idle,
+            "case {case}: route must complete; sets={sets:?}"
+        );
         assert!(sets.len() >= 2);
         assert_eq!(sets.last().unwrap().params, input.params);
         assert_eq!(sets.last().unwrap().target, target);

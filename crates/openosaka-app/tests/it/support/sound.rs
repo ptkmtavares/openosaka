@@ -62,7 +62,7 @@ fn fingerprint(sim: &Simulation<'_>) -> String {
         sim.updates(),
         sim.rng_state(),
         sim.world_seconds().to_bits(),
-        sim.brain().actor_60,
+        sim.brain().balance.get(),
         sim.shop()
     )
 }
@@ -101,7 +101,9 @@ pub(crate) fn run(
     for update in 0..updates {
         let offer = click_ending && {
             let shop = sim.shop();
-            shop.open && shop.state == 0 && shop.candidate.as_ref().is_some_and(|c| c.key == "ending")
+            shop.open
+                && shop.state == openosaka_sim::shop::ShopStage::Offering
+                && shop.candidate.as_ref().is_some_and(|c| c.key == "ending")
         };
         sim.step(INTERVAL_MS, if offer { HIT } else { ShopInput::default() }).unwrap();
         prints.push(fingerprint(&sim));

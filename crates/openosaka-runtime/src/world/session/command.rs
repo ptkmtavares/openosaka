@@ -2,7 +2,7 @@
 //! time ratio).
 
 use openosaka_sim::{
-    items::{Class, RECEIVERS},
+    items::{ItemKind, RECEIVERS},
     registry::{ENTRIES, Kind},
 };
 
@@ -190,8 +190,8 @@ pub fn items() -> Vec<ItemInfo> {
         .map(|&(key, class, price)| ItemInfo {
             key,
             price,
-            wearable: class == Class::E5440,
-            ending: class == Class::E5550,
+            wearable: class == ItemKind::Accessory,
+            ending: class == ItemKind::Ending,
         })
         .collect()
 }

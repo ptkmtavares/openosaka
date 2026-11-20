@@ -33,6 +33,7 @@ pub mod supplier;
 pub mod walk;
 pub mod world;
 pub use clothing::{AppearanceNodeGate, AppearanceState, AppearanceTexture, choose_startup_clothing};
+pub use original::{Money, Rng};
 
 /// Original callback-ms to animation units, using literal word `3d75c28f`.
 /// This conversion does not select a scheduler rate.
@@ -40,10 +41,6 @@ pub fn animation_delta(dt_ms: f32) -> f32 {
     dt_ms * crate::original::ANIMATION_DELTA_SCALE
 }
 
-/// Multiplier of the original linear congruential generator (214013).
-const LCG_MULTIPLIER: u32 = 0x343fd;
-/// Increment of the original linear congruential generator (2531011).
-const LCG_INCREMENT: u32 = 0x269ec3;
 /// Number of leading simulation callbacks whose incoming interval is replaced.
 const STARTUP_CALLBACKS: u8 = 10;
 /// Replacement interval for those callbacks: binary32 0x418547ae, about 16.66 ms.
@@ -58,30 +55,6 @@ pub fn advance_day_seconds_pc24(seconds: f32, ratio: f32, dt_ms: f32) -> f32 {
     let increment = (dt_ms * ratio) * DAY_CLOCK_MS_SCALE;
     let remainder = (seconds + increment) % crate::original::DAY_SECONDS;
     if remainder < 0.0 { remainder + crate::original::DAY_SECONDS } else { remainder }
-}
-
-/// Owned original LCG state; seeding is an explicit simulation input, not host TLS.
-#[derive(Debug)]
-pub struct Rng {
-    state: u32,
-}
-
-impl Rng {
-    /// Starts the sequence at the supplied state, before the first draw.
-    pub const fn new(seed: u32) -> Self {
-        Self { state: seed }
-    }
-
-    /// Advances once, preserving the original modulo-2^32 arithmetic.
-    pub fn next_u15(&mut self) -> u16 {
-        self.state = self.state.wrapping_mul(LCG_MULTIPLIER).wrapping_add(LCG_INCREMENT);
-        ((self.state >> 16) & 0x7fff) as u16
-    }
-
-    /// Returns the current state without consuming a draw.
-    pub const fn state(&self) -> u32 {
-        self.state
-    }
 }
 
 /// Original first-ten-callback override, before downstream pause/zero-dt gates.

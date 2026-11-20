@@ -77,7 +77,14 @@ fn target_walk_prefix(action_name: &str, origins: &[ActionOrigin<'_>]) -> Vec<(S
 }
 
 fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
-    Actor { sleeping: false, f50: 0.0, byte_5d: false, latest_history: None, kotatsu_active: true, action_origins }
+    Actor {
+        sleeping: false,
+        sleepiness: 0.0,
+        in_nightwear: false,
+        latest_history: None,
+        kotatsu_active: true,
+        action_origins,
+    }
 }
 
 fn expected_walk_prefix(x: f32, z: f32) -> Vec<(String, Vec<String>)> {

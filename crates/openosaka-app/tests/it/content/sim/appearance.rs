@@ -53,7 +53,7 @@ fn close_the_houchou_offer(context_flag: bool) -> (bool, bool) {
         let shop = sim.shop();
         let click = !clicked
             && shop.open
-            && shop.state == 0
+            && shop.state == openosaka_sim::shop::ShopStage::Offering
             && shop.candidate.as_ref().is_some_and(|candidate| candidate.key == "houchou");
         if click {
             clicked = true;

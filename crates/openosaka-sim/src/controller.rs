@@ -5,7 +5,7 @@ use crate::action::{Command, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
 use openosaka_content::{ClipGroup, ContentStore};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// Period of one clip group: `f32(last.start + last.duration)` shared by its tracks (the HGA group period; the
 /// importer copies the source segments unchanged). Returns `None` if the clip has no tracks or its tracks disagree.
@@ -181,23 +181,25 @@ impl std::error::Error for ControllerError {}
 /// Registered objects by original command name.
 pub struct Objects<'a> {
     entries: Vec<(&'static str, Box<dyn Action + 'a>)>,
+    indices: HashMap<&'static str, usize>,
 }
 
 impl<'a> Objects<'a> {
     /// Wraps the registered action objects in registry order.
     pub fn new(entries: Vec<(&'static str, Box<dyn Action + 'a>)>) -> Self {
-        Self { entries }
+        let mut indices = HashMap::with_capacity(entries.len());
+        for (index, &(name, _)) in entries.iter().enumerate() {
+            indices.entry(name).or_insert(index);
+        }
+        Self { entries, indices }
     }
     /// Index of the registered action object named `name`.
     fn index(&self, name: &str) -> Result<usize, ControllerError> {
-        self.entries
-            .iter()
-            .position(|(entry, _)| *entry == name)
-            .ok_or_else(|| ControllerError::UnregisteredAction(name.to_owned()))
+        self.indices.get(name).copied().ok_or_else(|| ControllerError::UnregisteredAction(name.to_owned()))
     }
     /// Registry membership (`map[name]` lookup `00417720`).
     pub fn contains(&self, name: &str) -> bool {
-        self.entries.iter().any(|(entry, _)| *entry == name)
+        self.indices.contains_key(name)
     }
     /// Name of the registered object at `index`.
     pub fn name(&self, index: usize) -> &'static str {
@@ -217,13 +219,36 @@ impl<'a> Objects<'a> {
     }
 }
 
+/// Controller update phase (CONFIRMED). Source: controller update `00402170`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ControllerMode {
+    /// Select the next queued action, if any. Source: controller update `00402170`, state 0.
+    #[default]
+    Idle,
+    /// Update the current action. Source: controller update `00402170`, state 1.
+    Running,
+    /// Blend the current and pending actions. Source: controller update `00402170`, state 2.
+    Blending,
+}
+
+impl ControllerMode {
+    /// Original numeric state for external traces and diagnostics. Source: controller update `00402170`.
+    pub const fn as_u8(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::Running => 1,
+            Self::Blending => 2,
+        }
+    }
+}
+
 /// Controller owner state (`+10..+40` and queue `+24`).
 #[derive(Debug, Default)]
 pub struct Controller {
     queue: VecDeque<Command>,
     deferred: Option<usize>,
     current: Option<usize>,
-    state: u8,
+    state: ControllerMode,
     pending: Option<usize>,
     pending_valid: bool,
     blend: bool,
@@ -257,7 +282,7 @@ impl Controller {
         if let Some(current) = self.current.take() {
             self.deferred = Some(current);
         }
-        self.state = 0;
+        self.state = ControllerMode::Idle;
         self.blend = false;
     }
     /// True when no command is queued.
@@ -284,8 +309,8 @@ impl Controller {
     pub fn deferred(&self) -> Option<usize> {
         self.deferred
     }
-    /// Controller state: 0 idle, 1 running, 2 blending.
-    pub fn state(&self) -> u8 {
+    /// Controller update phase. Source: controller update `00402170`.
+    pub fn state(&self) -> ControllerMode {
         self.state
     }
     /// Blend bound for the current transition.
@@ -371,21 +396,21 @@ impl Controller {
         predicate: &mut dyn FnMut(&ActorState<'_>, &str, &Command) -> Predicate,
     ) -> Result<(), ControllerError> {
         let dt_animation = dt * crate::original::ANIMATION_DELTA_SCALE;
-        if self.state == 0 {
+        if self.state == ControllerMode::Idle {
             if !self.pending_valid {
                 self.pending = self.consume(objects, actor, predicate)?;
                 self.pending_valid = self.pending.is_some();
             }
             self.current = self.pending.take();
-            self.state = u8::from(self.pending_valid);
+            self.state = if self.pending_valid { ControllerMode::Running } else { ControllerMode::Idle };
             self.pending_valid = false;
         }
         // Original004021d7 returns before deferred release when selection leaves state zero.
-        if self.state == 0 {
+        if self.state == ControllerMode::Idle {
             return Ok(());
         }
         let mut done = false;
-        if self.state == 2 {
+        if self.state == ControllerMode::Blending {
             if !self.pending_valid {
                 self.pending = self.consume(objects, actor, predicate)?;
                 // The queue holds the non-blend command `peek` saw, so a consume finds an object; were it ever empty,
@@ -416,7 +441,7 @@ impl Controller {
             objects.get_mut(current).finish(true, actor);
             self.progress += dt_animation;
             done = !(self.progress < self.bound - 1.0);
-        } else if self.state == 1 {
+        } else if self.state == ControllerMode::Running {
             // Proof: `state` becomes 1 only in the idle branch above, from `pending_valid`. `pending_valid` is set
             // only as `pending.is_some()` (both assignments) and cleared with `pending` (`interrupt`, the idle
             // `take`), so it implies `pending` is Some, and that branch moves it into `current`. `current` is
@@ -431,7 +456,7 @@ impl Controller {
                 match self.peek(objects)? {
                     (true, Some(next)) if objects.name(next) != objects.name(current) => {
                         self.progress = 1.0;
-                        self.state = 2;
+                        self.state = ControllerMode::Blending;
                     }
                     _ => done = true,
                 }
@@ -443,7 +468,7 @@ impl Controller {
         }
         if done {
             self.deferred = self.current.take();
-            self.state = 0;
+            self.state = ControllerMode::Idle;
             self.blend = false;
         }
         Ok(())

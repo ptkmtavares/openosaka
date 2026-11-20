@@ -49,107 +49,107 @@ pub const ACCESSORY_NODES: [(&str, &str); 39] = [
     ("etonaBraceletL", "etonaBraceletL"),
 ];
 
-/// Receiver class by vtable; fixes virtuals `+04/+08/+0c` and the `+20` source.
+/// Receiver behavior grouped by the item role exposed to the actor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Class {
-    /// `004e5440`: `+04` true, `+20` dispatches to `+18` (`00423db0`).
-    E5440,
-    /// `004e54c8`: `+08` true, `+20` dispatches to `+18`.
-    E54c8,
-    /// `004e550c`: `+04/+08/+0c` false (`00424130`), `+20` reads byte `+29` (`004223d0`).
-    E550c,
-    /// `004e5550`: `+0c` true, `+20` dispatches to `+18`.
-    E5550,
+pub enum ItemKind {
+    /// Hat, bracelet, or other accessory. Source: receiver vtable `004e5440`.
+    Accessory,
+    /// Clothing receiver. Source: receiver vtable `004e54c8`.
+    Clothing,
+    /// Room object with separate ownership and scene presence. Source: receiver vtable `004e550c`.
+    RoomItem,
+    /// Receiver that starts the ending. Source: receiver vtable `004e5550`.
+    Ending,
 }
 
 /// `(key, class, receiver +04 minimum actor +60)`, sorted by key bytes: the map comparator
 /// order that `00422f10` materializes for the candidate picker.
-pub const RECEIVERS: [(&str, Class, u32); 85] = [
-    ("akazukinCap", Class::E5440, 1800),
-    ("alianCap", Class::E5440, 6200),
-    ("antenaCap", Class::E5440, 150),
-    ("aoringoCap", Class::E5440, 4300),
-    ("asukaMimi", Class::E5440, 7000),
-    ("bodyBlade", Class::E550c, 9800),
-    ("bodyVac", Class::E550c, 9800),
-    ("bodyVibrator", Class::E550c, 26000),
-    ("chair", Class::E550c, 0),
-    ("chiyoCap", Class::E5440, 3400),
-    ("chiyoMimi", Class::E5440, 2500),
-    ("chuchu", Class::E54c8, 9800),
-    ("clothAzmanga", Class::E54c8, 35000),
-    ("clothBlue", Class::E54c8, 12800),
-    ("clothCheerLeader", Class::E54c8, 8500),
-    ("clothDefault", Class::E54c8, 0),
-    ("clothHatan", Class::E54c8, 45300),
-    ("clothPink", Class::E54c8, 0),
-    ("clothPink2", Class::E54c8, 12800),
-    ("clothTrainingA", Class::E54c8, 3780),
-    ("clothTrainingB", Class::E54c8, 3500),
-    ("clothYamayuri", Class::E54c8, 75000),
-    ("conga", Class::E550c, 26000),
-    ("diabolos", Class::E550c, 5300),
-    ("domohornWinkle", Class::E550c, 1980),
-    ("door", Class::E550c, 0),
-    ("ending", Class::E5550, 0),
-    ("etona", Class::E54c8, 98500),
-    ("etonaBraceletL", Class::E5440, 2300),
-    ("etonaBraceletR", Class::E5440, 2300),
-    ("etonaKubiwa", Class::E5440, 4500),
-    ("etonaOsage", Class::E5440, 3000),
-    ("etonaWing", Class::E5440, 3200),
-    ("flypanB", Class::E550c, 2200),
-    ("furin", Class::E550c, 1200),
-    ("greenCap", Class::E5440, 5600),
-    ("haibane", Class::E5440, 13500),
-    ("haibaneRing", Class::E5440, 14000),
-    ("helmetCap", Class::E5440, 350),
-    ("henshinBelt", Class::E5440, 32000),
-    ("houchou", Class::E550c, 2850),
-    ("iceCream", Class::E550c, 300),
-    ("jazi", Class::E54c8, 4500),
-    ("jaziYellow", Class::E54c8, 5600),
-    ("kitarouCap", Class::E5440, 4500),
-    ("kosmosCap", Class::E5440, 12500),
-    ("kotatsu", Class::E550c, 15800),
-    ("kumaMimi", Class::E5440, 3500),
-    ("kurobuchiMegane", Class::E5440, 2400),
-    ("leotard", Class::E54c8, 7500),
-    ("lightSaber", Class::E550c, 7800),
-    ("maidCap", Class::E5440, 5800),
-    ("milk", Class::E550c, 450),
-    ("momo", Class::E54c8, 67000),
-    ("momoMimi", Class::E5440, 7800),
-    ("mugiwaraCap", Class::E5440, 3200),
-    ("multiMimi", Class::E5440, 29800),
-    ("nekoMimi", Class::E5440, 3500),
-    ("nekoShippo", Class::E5440, 5000),
-    ("nenekoCap", Class::E5440, 0),
-    ("nurseCap", Class::E5440, 4900),
-    ("osageCap", Class::E5440, 2450),
-    ("otama", Class::E550c, 1980),
-    ("pajamaOrange", Class::E54c8, 3200),
-    ("papaMakura", Class::E550c, 4800),
-    ("punchingBag", Class::E550c, 19800),
-    ("reiMimi", Class::E5440, 7000),
-    ("reizouko", Class::E550c, 25000),
-    ("ribbonDeFronCap", Class::E5440, 1600),
-    ("saruMimi", Class::E5440, 3500),
-    ("saruShippo", Class::E5440, 5200),
-    ("segway", Class::E550c, 45000),
-    ("senpuki", Class::E550c, 9800),
-    ("shampooCap", Class::E5440, 1980),
-    ("starMegane", Class::E5440, 2350),
-    ("summerCap", Class::E5440, 1670),
-    ("swim", Class::E54c8, 5600),
-    ("swimNoSholder1", Class::E54c8, 5600),
-    ("swimNoSholder2", Class::E54c8, 6500),
-    ("swimSholder1", Class::E54c8, 6980),
-    ("swimSholder2", Class::E54c8, 7500),
-    ("teleporter", Class::E550c, 12500),
-    ("tv", Class::E550c, 0),
-    ("usaMimi", Class::E5440, 3500),
-    ("witchCap", Class::E5440, 8300),
+pub const RECEIVERS: [(&str, ItemKind, u32); 85] = [
+    ("akazukinCap", ItemKind::Accessory, 1800),
+    ("alianCap", ItemKind::Accessory, 6200),
+    ("antenaCap", ItemKind::Accessory, 150),
+    ("aoringoCap", ItemKind::Accessory, 4300),
+    ("asukaMimi", ItemKind::Accessory, 7000),
+    ("bodyBlade", ItemKind::RoomItem, 9800),
+    ("bodyVac", ItemKind::RoomItem, 9800),
+    ("bodyVibrator", ItemKind::RoomItem, 26000),
+    ("chair", ItemKind::RoomItem, 0),
+    ("chiyoCap", ItemKind::Accessory, 3400),
+    ("chiyoMimi", ItemKind::Accessory, 2500),
+    ("chuchu", ItemKind::Clothing, 9800),
+    ("clothAzmanga", ItemKind::Clothing, 35000),
+    ("clothBlue", ItemKind::Clothing, 12800),
+    ("clothCheerLeader", ItemKind::Clothing, 8500),
+    ("clothDefault", ItemKind::Clothing, 0),
+    ("clothHatan", ItemKind::Clothing, 45300),
+    ("clothPink", ItemKind::Clothing, 0),
+    ("clothPink2", ItemKind::Clothing, 12800),
+    ("clothTrainingA", ItemKind::Clothing, 3780),
+    ("clothTrainingB", ItemKind::Clothing, 3500),
+    ("clothYamayuri", ItemKind::Clothing, 75000),
+    ("conga", ItemKind::RoomItem, 26000),
+    ("diabolos", ItemKind::RoomItem, 5300),
+    ("domohornWinkle", ItemKind::RoomItem, 1980),
+    ("door", ItemKind::RoomItem, 0),
+    ("ending", ItemKind::Ending, 0),
+    ("etona", ItemKind::Clothing, 98500),
+    ("etonaBraceletL", ItemKind::Accessory, 2300),
+    ("etonaBraceletR", ItemKind::Accessory, 2300),
+    ("etonaKubiwa", ItemKind::Accessory, 4500),
+    ("etonaOsage", ItemKind::Accessory, 3000),
+    ("etonaWing", ItemKind::Accessory, 3200),
+    ("flypanB", ItemKind::RoomItem, 2200),
+    ("furin", ItemKind::RoomItem, 1200),
+    ("greenCap", ItemKind::Accessory, 5600),
+    ("haibane", ItemKind::Accessory, 13500),
+    ("haibaneRing", ItemKind::Accessory, 14000),
+    ("helmetCap", ItemKind::Accessory, 350),
+    ("henshinBelt", ItemKind::Accessory, 32000),
+    ("houchou", ItemKind::RoomItem, 2850),
+    ("iceCream", ItemKind::RoomItem, 300),
+    ("jazi", ItemKind::Clothing, 4500),
+    ("jaziYellow", ItemKind::Clothing, 5600),
+    ("kitarouCap", ItemKind::Accessory, 4500),
+    ("kosmosCap", ItemKind::Accessory, 12500),
+    ("kotatsu", ItemKind::RoomItem, 15800),
+    ("kumaMimi", ItemKind::Accessory, 3500),
+    ("kurobuchiMegane", ItemKind::Accessory, 2400),
+    ("leotard", ItemKind::Clothing, 7500),
+    ("lightSaber", ItemKind::RoomItem, 7800),
+    ("maidCap", ItemKind::Accessory, 5800),
+    ("milk", ItemKind::RoomItem, 450),
+    ("momo", ItemKind::Clothing, 67000),
+    ("momoMimi", ItemKind::Accessory, 7800),
+    ("mugiwaraCap", ItemKind::Accessory, 3200),
+    ("multiMimi", ItemKind::Accessory, 29800),
+    ("nekoMimi", ItemKind::Accessory, 3500),
+    ("nekoShippo", ItemKind::Accessory, 5000),
+    ("nenekoCap", ItemKind::Accessory, 0),
+    ("nurseCap", ItemKind::Accessory, 4900),
+    ("osageCap", ItemKind::Accessory, 2450),
+    ("otama", ItemKind::RoomItem, 1980),
+    ("pajamaOrange", ItemKind::Clothing, 3200),
+    ("papaMakura", ItemKind::RoomItem, 4800),
+    ("punchingBag", ItemKind::RoomItem, 19800),
+    ("reiMimi", ItemKind::Accessory, 7000),
+    ("reizouko", ItemKind::RoomItem, 25000),
+    ("ribbonDeFronCap", ItemKind::Accessory, 1600),
+    ("saruMimi", ItemKind::Accessory, 3500),
+    ("saruShippo", ItemKind::Accessory, 5200),
+    ("segway", ItemKind::RoomItem, 45000),
+    ("senpuki", ItemKind::RoomItem, 9800),
+    ("shampooCap", ItemKind::Accessory, 1980),
+    ("starMegane", ItemKind::Accessory, 2350),
+    ("summerCap", ItemKind::Accessory, 1670),
+    ("swim", ItemKind::Clothing, 5600),
+    ("swimNoSholder1", ItemKind::Clothing, 5600),
+    ("swimNoSholder2", ItemKind::Clothing, 6500),
+    ("swimSholder1", ItemKind::Clothing, 6980),
+    ("swimSholder2", ItemKind::Clothing, 7500),
+    ("teleporter", ItemKind::RoomItem, 12500),
+    ("tv", ItemKind::RoomItem, 0),
+    ("usaMimi", ItemKind::Accessory, 3500),
+    ("witchCap", ItemKind::Accessory, 8300),
 ];
 
 /// Accessory receivers (`004e5440`, ctor `00421420`) with byte argument 6 stored at `+38`: the
@@ -207,21 +207,21 @@ pub fn accessory_bucket(key: &str) -> Option<usize> {
 /// The actor constructor owns door, chair, tv, clothDefault, clothPink and nenekoCap; every
 /// `004e550c` element starts with its scene gate at 1.0.
 pub fn from_save(items: &[SavedItem<'_>]) -> Items<'static> {
-    let mut scene_gates = RECEIVERS.iter().map(|&(_, class, _)| class == Class::E550c).collect::<Vec<_>>();
+    let mut scene_gates = RECEIVERS.iter().map(|&(_, class, _)| class == ItemKind::RoomItem).collect::<Vec<_>>();
     let mut candidates = RECEIVERS
         .iter()
-        .map(|&(key, class, minimum_actor_60)| {
+        .map(|&(key, class, price)| {
             let constructor_owned = matches!(key, "door" | "chair" | "tv" | "clothDefault" | "clothPink" | "nenekoCap");
             RegistryCandidate {
                 key,
-                minimum_actor_60,
-                v04: class == Class::E5440,
-                v08: class == Class::E54c8,
-                v0c: class == Class::E5550,
-                v18: constructor_owned,
+                price,
+                is_accessory: class == ItemKind::Accessory,
+                is_clothing: class == ItemKind::Clothing,
+                is_ending: class == ItemKind::Ending,
+                owned: constructor_owned,
                 // Constructor-owned receivers get `vt+14(1)` (`0042f13e..00433e2a`); on `004e550c` that
                 // also calls `vt+1c(1)`, so `+29` is set (`00422390`).
-                v20: constructor_owned,
+                present: constructor_owned,
             }
         })
         .collect::<Vec<_>>();
@@ -230,9 +230,9 @@ pub fn from_save(items: &[SavedItem<'_>]) -> Items<'static> {
         if let Some(index) = RECEIVERS.iter().position(|&(key, _, _)| item.key.matches_ansi_cstr(key.as_bytes())) {
             let class = RECEIVERS[index].1;
             let owned = item.status == 1;
-            candidates[index].v18 = owned;
-            candidates[index].v20 = if class == Class::E550c { item.status != 0 } else { owned };
-            if class == Class::E550c {
+            candidates[index].owned = owned;
+            candidates[index].present = if class == ItemKind::RoomItem { item.status != 0 } else { owned };
+            if class == ItemKind::RoomItem {
                 scene_gates[index] = owned;
             }
         } else if let ItemKey::Ansi(bytes) = item.key
@@ -313,7 +313,7 @@ pub fn validate_native(items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
             if std::mem::replace(&mut seen[index], true) {
                 return Err(ItemsError::Duplicate { key: key.to_owned() });
             }
-            if item.status > if class == Class::E550c { 2 } else { 1 } {
+            if item.status > if class == ItemKind::RoomItem { 2 } else { 1 } {
                 return Err(ItemsError::UnsupportedStatus { key: key.to_owned(), status: item.status });
             }
         } else {
@@ -337,13 +337,13 @@ pub fn validate_native(items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Class, RECEIVERS, accessory_bucket, from_save};
+    use super::{ItemKind, RECEIVERS, accessory_bucket, from_save};
     use openosaka_content::save::{ItemKey, SavedItem};
 
     #[test]
     fn every_e5440_receiver_has_an_accessory_bucket() {
         for &(key, class, _) in &RECEIVERS {
-            if class == Class::E5440 {
+            if class == ItemKind::Accessory {
                 assert!(accessory_bucket(key).is_some(), "{key} has no accessory bucket");
             }
         }

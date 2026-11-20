@@ -105,21 +105,23 @@ fn purchase_applies_receiver_class_side_effects() {
     let mut accessory_shop = Shop::new(&store).unwrap();
     let mut accessory = items::from_save(&[]);
     accessory.set_worn("greenCap", true);
-    let mut balance = 7940;
-    accessory_shop.open("greenCap", 5600, false, balance);
+    let mut balance = openosaka_sim::Money::new(7940);
+    accessory_shop.open("greenCap", 5600, false, balance.get());
     let click = ShopInput { click: Some((68, 172)), viewport: (640, 480) };
-    assert!(accessory_shop.update(16.666666, click, &mut balance, &mut accessory));
-    assert_eq!(balance, 2340);
+    assert!(
+        accessory_shop.update(16.666666, click, &mut balance, &mut accessory) == openosaka_sim::shop::ShopTick::Active
+    );
+    assert_eq!(balance.get(), 2340);
     assert!(accessory.active("greenCap"));
     assert!(!accessory.is_worn("greenCap"));
 
     let mut item_shop = Shop::new(&store).unwrap();
     let mut item = items::from_save(&[]);
-    let mut balance = 0;
-    item_shop.open("chair", 0, false, balance);
-    assert!(item_shop.update(16.666666, click, &mut balance, &mut item));
+    let mut balance = openosaka_sim::Money::new(0);
+    item_shop.open("chair", 0, false, balance.get());
+    assert!(item_shop.update(16.666666, click, &mut balance, &mut item) == openosaka_sim::shop::ShopTick::Active);
     assert!(item.active("chair"));
-    assert!(item.candidates.iter().find(|candidate| candidate.key == "chair").unwrap().v20);
+    assert!(item.candidates.iter().find(|candidate| candidate.key == "chair").unwrap().present);
     assert!(item.scene_gate("chair"));
 }
 
@@ -128,18 +130,18 @@ fn buying_reduces_the_balance_and_the_display_settles_on_it() {
     let store = synthetic::world_store();
     let mut shop = Shop::new(&store).unwrap();
     let mut items = items::from_save(&[]);
-    let mut balance = 7940;
+    let mut balance = openosaka_sim::Money::new(7940);
     let price = 5600;
-    shop.open("greenCap", price, false, balance);
+    shop.open("greenCap", price, false, balance.get());
     let viewport = (640, 480);
     let input = ShopInput { click: Some(Shop::centre_click(viewport)), viewport };
-    assert!(shop.update(16.666_666, input, &mut balance, &mut items));
-    assert_eq!(balance, 7940 - price);
+    assert!(shop.update(16.666_666, input, &mut balance, &mut items) == openosaka_sim::shop::ShopTick::Active);
+    assert_eq!(balance.get(), 7940 - price);
     for _ in 0..200 {
         shop.update(16.666_666, ShopInput::default(), &mut balance, &mut items);
         let view = shop.view();
-        if view.displayed_money == balance as f32
-            && view.dial_targets.iter().fold(0u32, |number, digit| number * 10 + u32::from(*digit)) == balance
+        if view.displayed_money == balance.get() as f32
+            && view.dial_targets.iter().fold(0u32, |number, digit| number * 10 + u32::from(*digit)) == balance.get()
         {
             return;
         }

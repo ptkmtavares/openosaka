@@ -30,7 +30,7 @@ fn fingerprint(sim: &Simulation<'_>) -> String {
         sim.updates(),
         sim.rng_state(),
         sim.world_seconds().to_bits(),
-        sim.brain().actor_60,
+        sim.brain().balance.get(),
         sim.shop(),
         sim.ending().map(|scene| (scene.phase(), scene.counter(), scene.timer_ms().to_bits()))
     )
@@ -70,7 +70,9 @@ fn drive(
         assert!(index < MAX_STEPS, "run did not complete within {MAX_STEPS} updates");
         let offer = {
             let shop = sim.shop();
-            shop.open && shop.state == 0 && shop.candidate.as_ref().is_some_and(|c| c.key == key)
+            shop.open
+                && shop.state == openosaka_sim::shop::ShopStage::Offering
+                && shop.candidate.as_ref().is_some_and(|c| c.key == key)
         };
         let input = if offer && run.click.is_none() {
             if missed {

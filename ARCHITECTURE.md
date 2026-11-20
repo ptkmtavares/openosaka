@@ -78,7 +78,7 @@ Rules enforced by the manifests and checked by `crates/openosaka-tidy/tests/poli
 | `openosaka-core` | `bytes` (checked little-endian reads), `math` (SDK matrix and vector math), `curve` (cached HGA curve sampling), `fs` (crash-safe replacement), `text` (`StackText`: formatting without allocation) | any other `osaka-*` |
 | `openosaka-content` | `ContentStore`: `<content>/base` and ordered mod layers; source cues and vertex layouts; native saves; shared GLB container and accessor reading and the KTX2 signature | any `osaka-*` except `openosaka-core`; original formats, importer; platform, GPU, audio |
 | `openosaka-config` | settings file (`content`, `mods`, and the other keys), CLI helpers, `Backend`/`Fit`/`Mode`/`Pacing` | any other `osaka-*` |
-| `openosaka-sim` | verified simulation: RNG, controller, actors, shop, item registry (`registry/table.rs`), action parameters (`action/params.rs`: a `Command` is a `Copy` value whose `Params` are at most eight typed tokens in an array, so queueing an action allocates nothing) | import, render, runtime, audio, config; platform |
+| `openosaka-sim` | Original RNG and wrapping `Money` arithmetic, action controller, actors, shop, item registry, and action scripts with fixed-size command parameters | import, render, runtime, audio, config; platform |
 | `openosaka-scene` | asset ownership, camera, pose, secondary physics, `PreparedScene` (its draws, palettes, lights and cloths are `FrameVec`s: shared by the frames that hold them, and taken back by the next `prepare` once every frame is gone; the scene reserves those vectors, the row templates, the shop, ending and menu workspaces and the cloth outputs when it is built, so a presented frame allocates nothing, the first ones included), `BlendPlan` (`BlendPlan::for_assets` reserves its storage for the largest frame pair) | import, sim, render, runtime, audio, config; GPU, windowing |
 | `openosaka-audio` | PCM playback of content sound members (`Audio`, rodio/cpal); `load_content_members` reads the cues from the store. The ending track (24 MiB of PCM) is not among them: the runtime starts `Audio::load_music` at the `LoadMusic` event, which decodes it on its own thread, `play_music` takes the result (joining only a decode still running) and `unload_music` frees it | import, sim, scene, render, runtime |
 | `openosaka-import` | one-time importer. `import_game` turns the original packs (`source::SourcePacks`) into `<content>/base` (GLB, KTX2, Ogg Opus), reading them with the checked parsers of `original` (HGM, HGA, TGA, packs, PE resources, the legacy save). `legacy_save` converts `tsu_han.dat` into a native profile image through the `openosaka-sim` item registry. `modpack` (`add`, `build`, `list`) validates mods against `openosaka-content`'s loaders and the model contract. Mod inputs: PNG and KTX2 textures, WAV sounds (own strict parser; Opus passes through), glTF/GLB models, and glTF animations with TRS channels converted to `OPENOSAKA_scalar_tracks` | scene (dev only), render, runtime, audio, config; platform |
@@ -297,7 +297,7 @@ Replay (`crates/openosaka-app/src/debug/{bundle,replay}.rs`) reuses the same thr
 - No platform, windowing or GPU dependency in `openosaka-core`, `openosaka-content`, `openosaka-sim`, `openosaka-scene`.
 - The importer is reachable only from `openosaka-app`. The runtime reads only imported content (`<content>/base`) and freshly
   built mod layers.
-- Table order in `openosaka-sim/src/registry/table.rs` is behavior.
+- Table order in `openosaka-sim/src/registry.rs` is behavior.
 - MCP is an adapter over `Session`. It never runs a second simulation, and nothing but protocol goes to MCP stdout.
 - A compiled-out request prints a warning; it never fails silently.
 
@@ -406,7 +406,7 @@ Rules of the target:
 ## Where to change X
 
 - **Settings key:** `crates/openosaka-config/src/lib.rs` (`Settings`, `Default`, `parse`, `describe`, the key table in the crate docs), `crates/openosaka-config/src/write.rs` if written back; help text in `crates/openosaka-app/src/main.rs` and `USAGE` in `crates/openosaka-wallpaper/src/common.rs`.
-- **Sim action or registry entry:** `crates/openosaka-sim/src/registry/table.rs` (entries), `registry.rs`; action behavior in `crates/openosaka-sim/src/actor/actions.rs`; callbacks in `crates/openosaka-sim/src/callbacks/{actions,effects}.rs`.
+- **Sim action or registry entry:** `crates/openosaka-sim/src/registry.rs`; action behavior in `crates/openosaka-sim/src/actor.rs`; callbacks in `crates/openosaka-sim/src/callbacks/{actions,effects}.rs`.
 - **Action script (the commands a selected key queues):** `crates/openosaka-sim/src/action/table.rs` (`SCRIPTS`: one list of `Step`s per key); a new step kind goes in `Step` and `run` in `crates/openosaka-sim/src/action.rs`. The draw order of a script is the order of its steps, and `crates/openosaka-sim/tests/it/action_table.rs` digests the commands and RNG state of every key: a deliberate script change updates the recorded digest.
 - **Session command:** `crates/openosaka-runtime/src/world/session/command.rs` (`Command`), applied by `Session::command` in `world/session.rs`.
 - **Session observation of physics and transitions:** `crates/openosaka-runtime/src/world/physics.rs` (`Physics`, `ClothPiece`, `BodyDeviation`; `Session::physics`), shown by MCP `world_state` in `view.rs`.

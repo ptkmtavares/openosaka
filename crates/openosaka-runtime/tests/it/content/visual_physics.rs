@@ -75,7 +75,10 @@ fn smoothing_only() -> VisualOptions {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn dress_follows_the_smoothed_body_through_the_light_saber_transitions() {
-    let setup = [Command::GrantItem("lightSaber".into()), Command::SetNeeds(Needs { f50: 50.0, f54: 10.0, f58: 80.0 })];
+    let setup = [
+        Command::GrantItem("lightSaber".into()),
+        Command::SetNeeds(Needs { sleepiness: 50.0, hunger: 10.0, restlessness: 80.0 }),
+    ];
     let ticks = 5200;
     let original = cloth_reach(VisualOptions::original(), &setup, ticks);
     let smoothed = cloth_reach(smoothing_only(), &setup, ticks);
@@ -99,7 +102,9 @@ fn light_saber_run(
     config.visual = visual;
     Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<(), SessionError> {
         session.command(Command::GrantItem("lightSaber".into())).expect("grant");
-        session.command(Command::SetNeeds(Needs { f50: 50.0, f54: 10.0, f58: 80.0 })).expect("needs");
+        session
+            .command(Command::SetNeeds(Needs { sleepiness: 50.0, hunger: 10.0, restlessness: 80.0 }))
+            .expect("needs");
         for tick in 0..until {
             session.step(1)?;
             if tick >= from {

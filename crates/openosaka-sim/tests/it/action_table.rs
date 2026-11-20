@@ -141,14 +141,14 @@ impl Stream {
 }
 
 /// Every input `expand_script` reads (the key, the actor's flags and origin table, the RNG state) and the ones it
-/// does not (`f50`, the history), which the sweep varies as well.
+/// does not (`sleepiness`, the history), which the sweep varies as well.
 #[derive(Debug)]
 struct State {
     key_index: usize,
     key: &'static str,
     sleeping: bool,
-    f50: f32,
-    byte_5d: bool,
+    sleepiness: f32,
+    in_nightwear: bool,
     latest_history: Option<&'static str>,
     kotatsu_active: bool,
     origins: Vec<ActionOrigin<'static>>,
@@ -181,8 +181,8 @@ impl State {
             key_index,
             key,
             sleeping: stream.below(2) == 0,
-            f50: stream.coordinate(),
-            byte_5d: stream.below(2) == 0,
+            sleepiness: stream.coordinate(),
+            in_nightwear: stream.below(2) == 0,
             latest_history: HISTORIES.get(history).copied(),
             kotatsu_active: stream.below(2) == 0,
             origins,
@@ -208,8 +208,8 @@ impl State {
     fn actor(&self) -> Actor<'_> {
         Actor {
             sleeping: self.sleeping,
-            f50: self.f50,
-            byte_5d: self.byte_5d,
+            sleepiness: self.sleepiness,
+            in_nightwear: self.in_nightwear,
             latest_history: self.latest_history,
             kotatsu_active: self.kotatsu_active,
             action_origins: &self.origins,
@@ -312,8 +312,8 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
                 loop {
                     let actor = Actor {
                         sleeping: flags & 1 != 0,
-                        f50: 0.0,
-                        byte_5d: flags & 2 != 0,
+                        sleepiness: 0.0,
+                        in_nightwear: flags & 2 != 0,
                         latest_history: None,
                         kotatsu_active: flags & 4 != 0,
                         action_origins: &origins,
@@ -345,8 +345,8 @@ fn every_dispatch_key_expands_and_every_other_key_does_not() {
         ORIGIN_NAMES.iter().map(|&action_name| ActionOrigin { action_name, stored_origin: [1.0, 2.0, 3.0] }).collect();
     let actor = Actor {
         sleeping: false,
-        f50: 0.0,
-        byte_5d: true,
+        sleepiness: 0.0,
+        in_nightwear: true,
         latest_history: None,
         kotatsu_active: false,
         action_origins: &origins,

@@ -561,7 +561,7 @@ const JAPANET_ED: &[Step] = &[
 /// Key 0x50d164 (change); body 00446e57..004470ae; byte +5d selects the callback sequence.
 const CHANGE: &[Step] = &[
     Step::Seq(KITCHEN_IN),
-    Step::IfByte5d(
+    Step::IfInNightwear(
         &[Step::Draw(&[arm(below(P80), &[emit("changeAcce", &["select"])])]), cue("changeCloth")],
         &[cue("changeAcce"), emit("changeCloth", &["pajama"])],
     ),

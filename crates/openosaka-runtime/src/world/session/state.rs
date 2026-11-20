@@ -19,12 +19,12 @@ pub enum OfferPhase {
 }
 
 impl OfferPhase {
-    pub(super) fn of(state: i32) -> Self {
+    pub(super) fn of(state: openosaka_sim::shop::ShopStage) -> Self {
         match state {
-            0 => Self::Waiting,
-            1 => Self::Paying,
-            s if s < 0 => Self::Expired,
-            _ => Self::Closing,
+            openosaka_sim::shop::ShopStage::Offering => Self::Waiting,
+            openosaka_sim::shop::ShopStage::Paying => Self::Paying,
+            openosaka_sim::shop::ShopStage::Expired => Self::Expired,
+            openosaka_sim::shop::ShopStage::Paid => Self::Closing,
         }
     }
 }

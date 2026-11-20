@@ -41,14 +41,14 @@ pub(super) fn shop_overlay(
     }
     let candidate = shop.candidate?;
     let receiver = items.candidates.iter().find(|item| item.key == candidate.key);
-    let clothing = receiver.is_some_and(|item| item.v08);
+    let clothing = receiver.is_some_and(|item| item.is_clothing);
     let accessory_node = ACCESSORY_NODES.iter().find(|(key, _)| *key == candidate.key).map(|(_, node)| *node);
     Some(ShopOverlay {
         viewport,
         tv_root: roots.tv(shop.updates),
         balloon_root: roots.balloon(shop.updates),
         card: tv_item_texture(candidate.key),
-        ending_offer: candidate.v0c,
+        ending_offer: candidate.ending,
         display: candidate_display(candidate.key, clothing, accessory_node),
         dial_positions: shop.dial_positions,
         updates: shop.updates,
@@ -385,7 +385,7 @@ impl Autonomous<'_> {
                 // ponytail: the offer is only opened for an affordable candidate; the price check is a guard.
                 if shop_input.click.is_none()
                     && shop.open
-                    && shop.state == 0
+                    && shop.state == openosaka_sim::shop::ShopStage::Offering
                     && shop.updates >= windup
                     && shop.candidate.is_some_and(|candidate| candidate.price <= self.sim.balance())
                 {
@@ -974,7 +974,7 @@ mod tests {
             for update in 1..=1100_u64 {
                 world.pass(1, false)?;
                 let c = world.sim.controller();
-                let now = (c.current(), c.pending(), c.state(), c.blending());
+                let now = (c.current(), c.pending(), c.state().as_u8(), c.blending());
                 if update > 1 && last != Some(now) {
                     boundaries += 1;
                 }
@@ -1406,10 +1406,13 @@ mod tests {
         fn shop_update_conversion_uses_current_presentation() {
             let mut shop = Shop::new(content()).unwrap();
             let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = 7940;
-            shop.open("greenCap", 5600, false, balance);
+            let mut balance = openosaka_sim::Money::new(7940);
+            shop.open("greenCap", 5600, false, balance.get());
             for _ in 0..8 {
-                assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+                assert!(
+                    shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
+                        == openosaka_sim::shop::ShopTick::Active
+                );
             }
             let view = shop.view();
             let overlay = shop_overlay(view, &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
@@ -1426,10 +1429,13 @@ mod tests {
         fn default_autobuy_windup_ends_before_the_normal_offer_clip_does() {
             let mut shop = Shop::new(content()).unwrap();
             let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = 7940;
-            shop.open("greenCap", 5600, false, balance);
-            while shop.view().state == 0 {
-                assert!(shop.update(INTERVAL_MS, ShopInput::default(), &mut balance, &mut items));
+            let mut balance = openosaka_sim::Money::new(7940);
+            shop.open("greenCap", 5600, false, balance.get());
+            while shop.view().state == openosaka_sim::shop::ShopStage::Offering {
+                assert!(
+                    shop.update(INTERVAL_MS, ShopInput::default(), &mut balance, &mut items)
+                        == openosaka_sim::shop::ShopTick::Active
+                );
             }
             let waited = shop.view().updates;
             let windup = (openosaka_config::Settings::default().autobuy_windup_ms as f32 / INTERVAL_MS).ceil() as u32;
@@ -1445,8 +1451,8 @@ mod tests {
         fn shop_overlay_roots_follow_the_first_pass_chronology() {
             let mut shop = Shop::new(content()).unwrap();
             let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = 7940;
-            shop.open("greenCap", 5600, false, balance);
+            let mut balance = openosaka_sim::Money::new(7940);
+            shop.open("greenCap", 5600, false, balance.get());
             let viewport = (800, 600);
             let bits = |root: [f32; 2]| root.map(f32::to_bits);
             let open_words = [(-4300.0f32).to_bits(), 2350.0f32.to_bits()];
@@ -1455,11 +1461,17 @@ mod tests {
             let open_frame = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!(open_frame.updates, 0);
             assert_eq!((bits(open_frame.tv_root), bits(open_frame.balloon_root)), (open_words, open_words));
-            assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+            assert!(
+                shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
+                    == openosaka_sim::shop::ShopTick::Active
+            );
             let first = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!(first.updates, 1);
             assert_eq!((bits(first.tv_root), bits(first.balloon_root)), (live_words, open_words));
-            assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+            assert!(
+                shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
+                    == openosaka_sim::shop::ShopTick::Active
+            );
             let second = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!((bits(second.tv_root), bits(second.balloon_root)), (live_words, live_words));
         }
@@ -1469,9 +1481,12 @@ mod tests {
         fn ending_offer_variant_reaches_the_shop_overlay() {
             let mut shop = Shop::new(content()).unwrap();
             let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = 7940;
-            shop.open("ending", 0, true, balance);
-            assert!(shop.update(16.666666, ShopInput::default(), &mut balance, &mut items));
+            let mut balance = openosaka_sim::Money::new(7940);
+            shop.open("ending", 0, true, balance.get());
+            assert!(
+                shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
+                    == openosaka_sim::shop::ShopTick::Active
+            );
             let overlay = shop_overlay(shop.view(), &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
             assert!(overlay.ending_offer);
             assert_eq!(overlay.updates, 1);

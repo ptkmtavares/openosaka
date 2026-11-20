@@ -2,12 +2,12 @@ use super::{ActorState, Brain, Items, Params, Rng, Token, accessory_bucket, chan
 
 /// `japanet` (`0044dda0`): actor byte `+14d` = 1.
 pub fn japanet(brain: &mut Brain) {
-    brain.byte_14d = true;
+    brain.shop_shown = true;
 }
 
 /// `ending` (`0044ddb0`): actor byte `+14e` = 1.
 pub fn ending(brain: &mut Brain) {
-    brain.byte_14e = true;
+    brain.ending_started = true;
 }
 
 /// `eaten` (`0044dcb0`): with at least one token, the receiver named by the first token gets
@@ -46,7 +46,7 @@ fn normalized(draw: u16) -> f32 {
 /// `0044ca50`: every receiver with `vt+04` and `vt+18` true, in map order, gets `vt+28` (unwear).
 fn unwear_active(items: &mut Items<'_>) {
     for (candidate, worn) in items.candidates.iter().zip(items.worn.iter_mut()) {
-        if candidate.v04 && candidate.v18 {
+        if candidate.is_accessory && candidate.owned {
             *worn = false;
         }
     }
@@ -76,7 +76,7 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     // The buckets are read off the candidates (`worn` is the only state the wearing changes, so the members of a bucket
     // are the same before and after it) instead of being kept: how many each holds, then the members themselves.
     let mut counts = [0_usize; 5];
-    for candidate in items.candidates.iter().filter(|candidate| candidate.v04 && candidate.v18) {
+    for candidate in items.candidates.iter().filter(|candidate| candidate.is_accessory && candidate.owned) {
         #[expect(clippy::expect_used, reason = "every 004e5440 receiver has a +38 bucket")]
         let bucket = accessory_bucket(candidate.key).expect("every 004e5440 receiver has a +38 bucket");
         counts[bucket] += 1;
@@ -86,7 +86,7 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     let set_chance = counts[4] as f32 / total;
     for position in 0..items.candidates.len() {
         let candidate = items.candidates[position];
-        if !(candidate.v04 && candidate.v18) || accessory_bucket(candidate.key) != Some(4) {
+        if !(candidate.is_accessory && candidate.owned) || accessory_bucket(candidate.key) != Some(4) {
             continue;
         }
         let key = candidate.key;
@@ -109,7 +109,9 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
             let member = items
                 .candidates
                 .iter()
-                .filter(|candidate| candidate.v04 && candidate.v18 && accessory_bucket(candidate.key) == Some(bucket))
+                .filter(|candidate| {
+                    candidate.is_accessory && candidate.owned && accessory_bucket(candidate.key) == Some(bucket)
+                })
                 .map(|candidate| candidate.key)
                 .nth(pick);
             if let Some(key) = member {

@@ -104,7 +104,7 @@ impl SoundGraph {
                 let receiver = item.as_ref().and_then(|key| {
                     crate::items::RECEIVERS
                         .iter()
-                        .position(|&(r_key, class, _)| r_key == key && class == crate::items::Class::E550c)
+                        .position(|&(r_key, class, _)| r_key == key && class == crate::items::ItemKind::RoomItem)
                 });
                 (
                     ELEMENT_ORDER.iter().position(|&known| known == element).unwrap_or(usize::MAX),

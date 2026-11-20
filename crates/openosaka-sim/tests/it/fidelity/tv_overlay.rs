@@ -258,8 +258,8 @@ fn eased_wheel_three_matrix_matches_the_batched_capture() {
     let source = load_source();
     let mut shop = Shop::new(source).unwrap();
     let mut items = openosaka_sim::items::from_save(&[]);
-    let mut balance = 7940;
-    shop.open("lightSaber", 7800, false, balance);
+    let mut balance = openosaka_sim::Money::new(7940);
+    shop.open("lightSaber", 7800, false, balance.get());
     // Original frame 32 ends the batch whose draw record began at callback update 29.
     for update in 1..=29 {
         let input = if update == 17 {
@@ -267,7 +267,7 @@ fn eased_wheel_three_matrix_matches_the_batched_capture() {
         } else {
             ShopInput::default()
         };
-        assert!(shop.update(16.666666, input, &mut balance, &mut items));
+        assert!(shop.update(16.666666, input, &mut balance, &mut items) == openosaka_sim::shop::ShopTick::Active);
     }
     let view = shop.view();
     let overlay = ShopOverlay {

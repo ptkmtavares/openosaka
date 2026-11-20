@@ -61,7 +61,7 @@ fn snap(sim: &Simulation<'_>, frozen: bool) -> Snap {
         rng: sim.rng_state(),
         action: sim.controller().current().map(|index| sim.objects().name(index)),
         owned: sim.items().active("ending"),
-        wallet: sim.brain().actor_60,
+        wallet: sim.brain().balance.get(),
     }
 }
 
@@ -80,7 +80,9 @@ fn drive(progression: &Progression) -> Drive {
         assert!(index < MAX_STEPS, "the ending scene did not hand back within {MAX_STEPS} updates");
         let offer = {
             let shop = sim.shop();
-            shop.open && shop.state == 0 && shop.candidate.as_ref().is_some_and(|c| c.key == "ending")
+            shop.open
+                && shop.state == openosaka_sim::shop::ShopStage::Offering
+                && shop.candidate.as_ref().is_some_and(|c| c.key == "ending")
         };
         let input = if offer && drive.click.is_none() {
             drive.click = Some(index);
@@ -89,7 +91,7 @@ fn drive(progression: &Progression) -> Drive {
             ShopInput::default()
         };
         let outcome = sim.step(INTERVAL_MS, input).unwrap();
-        if drive.callback.is_none() && sim.brain().byte_14e {
+        if drive.callback.is_none() && sim.brain().ending_started {
             drive.callback = Some(index);
         }
         if drive.created.is_none() && sim.ending().is_some() {

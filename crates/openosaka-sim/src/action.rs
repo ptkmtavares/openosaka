@@ -4,7 +4,9 @@
 //! walk formatter `0044c630`, expansion `00445990`.
 //! Arithmetic follows the sampled live x87 control word `007f` (24-bit, nearest).
 use crate::Rng;
+use std::collections::HashMap;
 use std::num::NonZeroU16;
+use std::sync::LazyLock;
 
 mod params;
 mod table;
@@ -17,11 +19,11 @@ pub use params::{MAX_PARAMS, Params, ParamsError, Token};
 /// final frame. It is not `continue` (`0x50532c`), which only the walk paths push.
 const LAST: &str = "last";
 /// X scale for a 15-bit draw when the kotatsu is inactive: binary32 0x3c7a01f4, about 0.0153.
-const COORDINATE_X_SCALE: u32 = 0x3c7a_01f4;
+const COORDINATE_X_SCALE: f32 = 0.015259255;
 /// X scale for a 15-bit draw while the kotatsu is active: binary32 0x3bc80190, about 0.0061 (narrower span).
-const COORDINATE_X_KOTATSU_SCALE: u32 = 0x3bc8_0190;
+const COORDINATE_X_KOTATSU_SCALE: f32 = 0.006103702;
 /// Z scale for a 15-bit draw: binary32 0x3b96012c, about 0.0046.
-const COORDINATE_Z_SCALE: u32 = 0x3b96_012c;
+const COORDINATE_Z_SCALE: f32 = 0.0045777764;
 /// Offset added to the scaled X draw while the kotatsu is active.
 const COORDINATE_X_KOTATSU_OFFSET: f32 = 100.0;
 /// Offset added to the scaled X draw while the kotatsu is inactive (negative: shifts left).
@@ -72,9 +74,9 @@ pub struct Actor<'a> {
     /// Actor byte `+5c`.
     pub sleeping: bool,
     /// Actor float `+50`.
-    pub f50: f32,
+    pub sleepiness: f32,
     /// Actor byte `+5d`, selecting the change script variant.
-    pub byte_5d: bool,
+    pub in_nightwear: bool,
     /// Latest selected-key history entry, if any.
     pub latest_history: Option<&'a str>,
     /// Registry `kotatsu` receiver activation (virtual `+18`).
@@ -124,7 +126,7 @@ pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
         }
     }
     // FCOMPS 10.0 with TEST AH,41: append only when strictly greater and ordered.
-    if actor.latest_history != Some("roll") && actor.f50 > 10.0 {
+    if actor.latest_history != Some("roll") && actor.sleepiness > 10.0 {
         records[len] = ("roll", 20);
         len += 1;
     }
@@ -136,11 +138,11 @@ pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
 pub fn coordinate_target(kotatsu_active: bool, rng: &mut Rng) -> (f32, f32) {
     let x_draw = f32::from(rng.next_u15());
     let x = if kotatsu_active {
-        x_draw * f32::from_bits(COORDINATE_X_KOTATSU_SCALE) + COORDINATE_X_KOTATSU_OFFSET
+        x_draw * COORDINATE_X_KOTATSU_SCALE + COORDINATE_X_KOTATSU_OFFSET
     } else {
-        x_draw * f32::from_bits(COORDINATE_X_SCALE) + COORDINATE_X_OFFSET
+        x_draw * COORDINATE_X_SCALE + COORDINATE_X_OFFSET
     };
-    let z = f32::from(rng.next_u15()) * f32::from_bits(COORDINATE_Z_SCALE) + COORDINATE_Z_OFFSET;
+    let z = f32::from(rng.next_u15()) * COORDINATE_Z_SCALE + COORDINATE_Z_OFFSET;
     (x, z)
 }
 
@@ -256,7 +258,7 @@ enum Step {
     Rolled(&'static str, NonZeroU16, i32),
     /// Actor byte `+5d` selects the steps (`change`): (set, clear). The only actor flag a script reads besides the
     /// ones the walk groups read themselves (`sleeping`, `kotatsu_active`).
-    IfByte5d(&'static [Step], &'static [Step]),
+    IfInNightwear(&'static [Step], &'static [Step]),
     /// A shared run of steps (a prefix or suffix two scripts have in common).
     Seq(&'static [Step]),
 }
@@ -292,7 +294,7 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
                 let value = i32::from(rng.next_u15() % modulus) + offset;
                 out.push(Command { name, params: Params::floats(&[value as f32]) });
             }
-            Step::IfByte5d(set, clear) => run(if actor.byte_5d { set } else { clear }, actor, rng, out)?,
+            Step::IfInNightwear(set, clear) => run(if actor.in_nightwear { set } else { clear }, actor, rng, out)?,
             Step::Seq(steps) => run(steps, actor, rng, out)?,
         }
     }
@@ -302,6 +304,59 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
 /// How many keys have a script: the most distinct keys a history can count.
 pub(crate) fn script_count() -> usize {
     table::SCRIPTS.len()
+}
+
+/// Actor-side effect of successfully selecting a script. Source: `0044bf80`.
+#[derive(Clone, Copy)]
+pub(crate) enum Selection {
+    Eat,
+    Wakeup,
+    Sleep,
+    Roll,
+    Relax,
+    Change,
+    Grooming,
+    Teleporter,
+    Other,
+}
+
+impl Selection {
+    fn for_key(key: &str) -> Self {
+        match key {
+            "eat" => Self::Eat,
+            "wakeup" => Self::Wakeup,
+            "sleep" => Self::Sleep,
+            "roll" => Self::Roll,
+            "kotatsu" | "papaMakura" | "otama" => Self::Relax,
+            "change" => Self::Change,
+            "domohornWinkle" | "bodyVac" => Self::Grooming,
+            "teleporter" => Self::Teleporter,
+            _ => Self::Other,
+        }
+    }
+}
+
+static SCRIPT_INDEX: LazyLock<HashMap<&'static str, (&'static [Step], Selection)>> = LazyLock::new(|| {
+    let mut index = HashMap::with_capacity(table::SCRIPTS.len());
+    for &(key, steps) in table::SCRIPTS {
+        index.entry(key).or_insert_with(|| (steps, Selection::for_key(key)));
+    }
+    index
+});
+
+pub(crate) fn initialise_scripts() {
+    LazyLock::force(&SCRIPT_INDEX);
+}
+
+pub(crate) fn expand_selection(
+    key: &str,
+    actor: &Actor<'_>,
+    rng: &mut Rng,
+    out: &mut Vec<Command>,
+) -> Result<Option<(&'static str, Selection)>, ExpansionError> {
+    let Some((&name, &(steps, selection))) = SCRIPT_INDEX.get_key_value(key) else { return Ok(None) };
+    run(steps, actor, rng, out)?;
+    Ok(Some((name, selection)))
 }
 
 /// Script expansion (`00445990`) for one selected key: the steps of its entry in `table::SCRIPTS`, run by `run`, appended
@@ -315,9 +370,7 @@ pub fn expand_script_into(
     rng: &mut Rng,
     out: &mut Vec<Command>,
 ) -> Result<Option<&'static str>, ExpansionError> {
-    let Some((name, steps)) = table::SCRIPTS.iter().find(|(name, _)| *name == key) else { return Ok(None) };
-    run(steps, actor, rng, out)?;
-    Ok(Some(name))
+    expand_selection(key, actor, rng, out).map(|expanded| expanded.map(|(name, _)| name))
 }
 
 /// [`expand_script_into`] into a new vector.

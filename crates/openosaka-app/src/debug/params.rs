@@ -322,9 +322,9 @@ impl SetActor {
             if self.need_50.is_some() || self.need_54.is_some() || self.need_58.is_some() {
                 let now = state.needs;
                 commands.push(Command::SetNeeds(Needs {
-                    f50: self.need_50.unwrap_or(now.f50),
-                    f54: self.need_54.unwrap_or(now.f54),
-                    f58: self.need_58.unwrap_or(now.f58),
+                    sleepiness: self.need_50.unwrap_or(now.sleepiness),
+                    hunger: self.need_54.unwrap_or(now.hunger),
+                    restlessness: self.need_58.unwrap_or(now.restlessness),
                 }));
             }
             commands.extend(self.sleeping.map(Command::SetSleeping));

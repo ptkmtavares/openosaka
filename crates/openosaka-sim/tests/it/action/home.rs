@@ -155,12 +155,12 @@ fn japanet<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     cases
 }
 
-fn expected_change(byte_5d: bool, select_accessory: bool) -> Vec<(String, Vec<String>)> {
+fn expected_change(in_nightwear: bool, select_accessory: bool) -> Vec<(String, Vec<String>)> {
     let mut expected = Vec::new();
     append(&mut expected, "blend", &["0.000000", "30.000000"]);
     append(&mut expected, "walk", &["150.000000", "-150.000000"]);
     append(&mut expected, "walk", &["150.000000", "-400.000000"]);
-    if byte_5d {
+    if in_nightwear {
         if select_accessory {
             append(&mut expected, "changeAcce", &["select"]);
         }
@@ -177,7 +177,7 @@ fn expected_change(byte_5d: bool, select_accessory: bool) -> Vec<(String, Vec<St
 
 fn change<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let base = actor(origins);
-    let awake_change = Actor { byte_5d: false, ..base };
+    let awake_change = Actor { in_nightwear: false, ..base };
     let mut cases = vec![Case {
         key: "change",
         setup: awake_change,
@@ -186,7 +186,7 @@ fn change<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
         expected_rng: 42,
     }];
 
-    let change = Actor { byte_5d: true, ..base };
+    let change = Actor { in_nightwear: true, ..base };
     let first_at_or_above = first_draw_at_or_above(f32::from_bits(0x3f4c_cccd));
     for (draw, selects_accessory) in [(first_at_or_above - 1, true), (first_at_or_above, false)] {
         let seed = seed_for_first_draw(draw);

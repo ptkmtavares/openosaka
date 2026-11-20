@@ -4,50 +4,25 @@
 use crate::advance_day_seconds_pc24;
 
 /// Palettes `P[index][vector]` used by `00453e70` (words checked against the original's world tick).
-const PALETTES: [[[u32; 4]; 4]; 5] = [
-    [
-        [0x3f4ccccd, 0x3f4ccccd, 0x3f733333, 0x3f800000],
-        [0x3f000000, 0x3f000000, 0x3f4ccccd, 0x3f800000],
-        [0x3eb33333, 0x3eb33333, 0x3eb33333, 0x3f800000],
-        [0x3f266666, 0x3f266666, 0x3f333333, 0x3f800000],
-    ],
-    [
-        [0x3f800000, 0x3f800000, 0x3f800000, 0x3f800000],
-        [0x3ee66666, 0x3ecccccd, 0x3f0ccccd, 0x3f800000],
-        [0x3f000000, 0x3f000000, 0x3f000000, 0x3f800000],
-        [0x3f333333, 0x3f333333, 0x3f333333, 0x3f800000],
-    ],
-    [
-        [0x3f666666, 0x3f666666, 0x3f000000, 0x3f800000],
-        [0x3ecccccd, 0x3e99999a, 0x3f0ccccd, 0x3f800000],
-        [0x3f000000, 0x3ecccccd, 0x3e99999a, 0x3f800000],
-        [0x3f19999a, 0x3f19999a, 0x3f19999a, 0x3f800000],
-    ],
-    [
-        [0x3f4ccccd, 0x3f4ccccd, 0x3f4ccccd, 0x3f800000],
-        [0x3e4ccccd, 0x3e4ccccd, 0x3e99999a, 0x3f800000],
-        [0x3f400000, 0x3f333333, 0x3f19999a, 0x3f800000],
-        [0x3f000000, 0x3f000000, 0x3f000000, 0x3f800000],
-    ],
-    [
-        [0x3e99999a, 0x3e99999a, 0x3f19999a, 0x3f800000],
-        [0x3e4ccccd, 0x3e4ccccd, 0x3f000000, 0x3f800000],
-        [0x3e99999a, 0x3e99999a, 0x3e99999a, 0x3f800000],
-        [0x3e99999a, 0x3e99999a, 0x3e99999a, 0x3f800000],
-    ],
+const PALETTES: [[[f32; 4]; 4]; 5] = [
+    [[0.8, 0.8, 0.95, 1.0], [0.5, 0.5, 0.8, 1.0], [0.35, 0.35, 0.35, 1.0], [0.65, 0.65, 0.7, 1.0]],
+    [[1.0, 1.0, 1.0, 1.0], [0.45, 0.4, 0.55, 1.0], [0.5, 0.5, 0.5, 1.0], [0.7, 0.7, 0.7, 1.0]],
+    [[0.9, 0.9, 0.5, 1.0], [0.4, 0.3, 0.55, 1.0], [0.5, 0.4, 0.3, 1.0], [0.6, 0.6, 0.6, 1.0]],
+    [[0.8, 0.8, 0.8, 1.0], [0.2, 0.2, 0.3, 1.0], [0.75, 0.7, 0.6, 1.0], [0.5, 0.5, 0.5, 1.0]],
+    [[0.3, 0.3, 0.6, 1.0], [0.2, 0.2, 0.5, 1.0], [0.3, 0.3, 0.3, 1.0], [0.3, 0.3, 0.3, 1.0]],
 ];
 /// Reciprocal of seconds per hour (1/3600), binary32 0x3991a2b4; converts seconds-in-hour to a 0..1 fraction.
-const INV_HOUR: u32 = 0x3991_a2b4;
+const INV_HOUR: f32 = 0.00027777778;
 /// Seconds per hour, binary32 3600.0; the day clock is split into hours with it.
-const SECONDS_PER_HOUR: u32 = 0x4561_0000;
+const SECONDS_PER_HOUR: f32 = 3600.0;
 /// Reciprocal of seconds per minute (1/60), binary32 0x3c888889.
-const INV_MINUTE: u32 = 0x3c88_8889;
+const INV_MINUTE: f32 = 0.016666668;
 /// Seconds per minute, binary32 60.0.
-const SECONDS_PER_MINUTE: u32 = 0x4270_0000;
+const SECONDS_PER_MINUTE: f32 = 60.0;
 /// Day-clock value at construction: binary32 64800.0 (18:00).
-const START_SECONDS: u32 = 0x477d_2000;
+const START_SECONDS: f32 = 64800.0;
 /// Day-clock rate at construction: binary32 120.0.
-const START_RATIO: u32 = 0x42f0_0000;
+const START_RATIO: f32 = 120.0;
 /// Hours in which lighting blends across the hour: the factor falls from 1 towards 0 over its minutes.
 const BLEND_HOURS: [i32; 4] = [6, 11, 15, 17];
 
@@ -98,16 +73,16 @@ pub struct WorldClock {
 impl Default for WorldClock {
     /// Constructor `0045af90`: 64800f (`477d2000`), ratio 120f (`42f00000`), flag 1.
     fn default() -> Self {
-        Self { seconds: f32::from_bits(START_SECONDS), ratio: f32::from_bits(START_RATIO), flag: true }
+        Self { seconds: START_SECONDS, ratio: START_RATIO, flag: true }
     }
 }
 
 /// `0045bbc0`: hour and the integer second within the hour (`60*M + S`), truncating.
 fn breakdown(seconds: f32) -> (i32, i32) {
-    let hour = (seconds * f32::from_bits(INV_HOUR)) as i32;
-    let remainder = seconds - hour as f32 * f32::from_bits(SECONDS_PER_HOUR);
-    let minute = (remainder * f32::from_bits(INV_MINUTE)) as i32;
-    let second = (remainder - minute as f32 * f32::from_bits(SECONDS_PER_MINUTE)) as i32;
+    let hour = (seconds * INV_HOUR) as i32;
+    let remainder = seconds - hour as f32 * SECONDS_PER_HOUR;
+    let minute = (remainder * INV_MINUTE) as i32;
+    let second = (remainder - minute as f32 * SECONDS_PER_MINUTE) as i32;
     (hour, 60 * minute + second)
 }
 
@@ -121,7 +96,7 @@ impl WorldClock {
     /// Lighting for the current seconds and flag (`0045b630..0045b86e`).
     pub fn lighting(&self) -> Lighting {
         let (hour, n) = breakdown(self.seconds);
-        let factor = if BLEND_HOURS.contains(&hour) { 1.0 - n as f32 * f32::from_bits(INV_HOUR) } else { 1.0 };
+        let factor = if BLEND_HOURS.contains(&hour) { 1.0 - n as f32 * INV_HOUR } else { 1.0 };
         let rest = 1.0 - factor;
         let night = 4 - usize::from(self.flag);
         let partial = |value: f32| if value != 1.0 { 1.0 } else { 0.0 };
@@ -137,9 +112,7 @@ impl WorldClock {
         };
         let g = 1.0 - f;
         let vectors = core::array::from_fn(|vector| {
-            core::array::from_fn(|lane| {
-                f32::from_bits(PALETTES[p][vector][lane]) * f + f32::from_bits(PALETTES[q][vector][lane]) * g
-            })
+            core::array::from_fn(|lane| PALETTES[p][vector][lane] * f + PALETTES[q][vector][lane] * g)
         });
         Lighting { vectors, fades: [first[0], first[1], first[2], second[0], second[1], second[2]] }
     }

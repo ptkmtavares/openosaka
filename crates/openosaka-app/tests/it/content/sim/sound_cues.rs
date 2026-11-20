@@ -40,7 +40,7 @@ fn play(w: &mut World<'_>, name: &'static str, mut watch: impl FnMut(&Objects<'_
     for _ in 0..20_000 {
         w.controller.update(16.66, &mut w.objects, &mut w.actor, &mut predicate).unwrap();
         watch(&w.objects, &w.actor, &w.controller);
-        if w.controller.queue_is_empty() && w.controller.state() == 0 {
+        if w.controller.queue_is_empty() && w.controller.state() == openosaka_sim::controller::ControllerMode::Idle {
             return;
         }
     }

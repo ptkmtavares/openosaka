@@ -124,7 +124,7 @@ fn unknown_names_are_refused_with_the_valid_ones_listed() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn state_commands_show_in_the_state_and_the_clock_runs_from_where_it_was_set() {
     session_run(|session| {
-        let needs = Needs { f50: 11.0, f54: 22.0, f58: 33.0 };
+        let needs = Needs { sleepiness: 11.0, hunger: 22.0, restlessness: 33.0 };
         session.command(Command::SetNeeds(needs)).expect("needs");
         session.command(Command::SetSleeping(true)).expect("sleeping");
         session.command(Command::SetMoney(123_456)).expect("money");

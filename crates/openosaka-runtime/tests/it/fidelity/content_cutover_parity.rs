@@ -217,8 +217,8 @@ fn run_flow(flow: Flow) -> Trace {
             for &(key, sleeping) in keys {
                 let actor = Actor {
                     sleeping,
-                    f50: 0.0,
-                    byte_5d: false,
+                    sleepiness: 0.0,
+                    in_nightwear: false,
                     latest_history: None,
                     kotatsu_active: false,
                     action_origins: &ORIGINS,
@@ -271,7 +271,7 @@ fn run_flow(flow: Flow) -> Trace {
                 assert!(trace.steps < MAX_STEPS, "{flow:?} did not complete within {MAX_STEPS} updates");
                 let offered = {
                     let shop = sim.shop();
-                    (shop.open && shop.state == 0)
+                    (shop.open && shop.state == openosaka_sim::shop::ShopStage::Offering)
                         .then_some(shop.candidate)
                         .flatten()
                         .is_some_and(|candidate| wanted.is_none_or(|key| candidate.key == key))

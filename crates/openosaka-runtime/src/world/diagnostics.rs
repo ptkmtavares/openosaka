@@ -63,7 +63,7 @@ fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldErro
     ));
     console.say(format_args!(
         "final balance {} camera {:08x?}",
-        world.sim.brain().actor_60,
+        world.sim.brain().balance.get(),
         world.scene.committed_camera_words()
     ));
     world.finish()?;

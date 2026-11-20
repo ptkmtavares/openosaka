@@ -81,7 +81,7 @@ pub(super) fn state(state: &WorldState) -> Value {
         "reach": { "cloth": state.reach.cloth, "hair": state.reach.hair },
         "clothing": state.clothing,
         "sleeping": state.sleeping,
-        "needs": { "need_50": state.needs.f50, "need_54": state.needs.f54, "need_58": state.needs.f58 },
+        "needs": { "need_50": state.needs.sleepiness, "need_54": state.needs.hunger, "need_58": state.needs.restlessness },
         "items": state.items,
         "worn": state.worn,
         "completion_percent": state.completion_percent,

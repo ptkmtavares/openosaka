@@ -64,7 +64,7 @@ impl PoseBoundary {
         Self {
             current: controller.current(),
             pending: controller.pending(),
-            state: controller.state(),
+            state: controller.state().as_u8(),
             blending: controller.blending(),
             walk: controller
                 .current()
@@ -800,10 +800,13 @@ mod tests {
                     let before = PoseBoundary::read(&world.sim);
                     world.pass(1, false)?;
                     let c = world.sim.controller();
-                    if c.state() == 0 {
+                    if c.state() == openosaka_sim::controller::ControllerMode::Idle {
                         gap = true;
                     }
-                    if c.state() != 0 && c.current() == Some(entry) && (starts == 0 || gap) {
+                    if c.state() != openosaka_sim::controller::ControllerMode::Idle
+                        && c.current() == Some(entry)
+                        && (starts == 0 || gap)
+                    {
                         starts += 1;
                         if starts == 2 {
                             restart_boundary = before != PoseBoundary::read(&world.sim);

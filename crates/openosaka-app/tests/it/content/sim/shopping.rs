@@ -40,10 +40,12 @@ fn purchase_flips_the_item_element_gate_in_the_simulation() {
     for _ in 0..7000 {
         let click = {
             let shop = sim.shop();
-            shop.open && shop.state == 0 && shop.candidate.as_ref().is_some_and(|candidate| candidate.key == "houchou")
+            shop.open
+                && shop.state == openosaka_sim::shop::ShopStage::Offering
+                && shop.candidate.as_ref().is_some_and(|candidate| candidate.key == "houchou")
         };
         if click {
-            wallet_before = Some(sim.brain().actor_60);
+            wallet_before = Some(sim.brain().balance.get());
         }
         let input =
             if click { ShopInput { click: Some((68, 172)), viewport: (640, 480) } } else { ShopInput::default() };
@@ -55,7 +57,7 @@ fn purchase_flips_the_item_element_gate_in_the_simulation() {
     let wallet_before = wallet_before.expect("seed 1 opens the shop on houchou");
     assert!(sim.items().active("houchou"), "the click purchased houchou");
     assert!(element_gate(&sim, "houchou"));
-    assert_eq!(sim.brain().actor_60, wallet_before - 2850);
+    assert_eq!(sim.brain().balance.get(), wallet_before - 2850);
     let after: Vec<(&str, bool)> = sim.items().scene_element_gates().collect();
     let flipped: Vec<&str> =
         before.iter().zip(&after).filter(|&(b, a)| b.1 != a.1).map(|(b, _)| b.0.as_str()).collect();

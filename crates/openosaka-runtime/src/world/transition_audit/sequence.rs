@@ -61,7 +61,7 @@ const SLEEPING_KEYS: &[&str] =
 /// Callback commands the audit does not queue: `japanet` opens the TV shop and `ending` starts the ending scene, which freeze
 /// the actor, so the scripts are driven without them (the clips around them stay).
 const FROZEN_BY: &[&str] = &["japanet", "ending"];
-/// RNG draws tried per script key and per `byte_5d` value (the branches of the builders: a variant clip, a count, the walk
+/// RNG draws tried per script key and per `in_nightwear` value (the branches of the builders: a variant clip, a count, the walk
 /// targets). Draws that build the same command structure (names and tokens, walk targets aside) are one script
 /// ([`SEQUENCE_SAMPLES`]). The kotatsu is never active here: it only moves the walk targets of a few keys.
 const SEQUENCE_DRAWS: u32 = 32;
@@ -94,12 +94,12 @@ pub(in crate::world) fn scripts(
     for &key in SCRIPT_KEYS.iter().filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == **key))) {
         let sleeping = SLEEPING_KEYS.contains(&key);
         let mut seen: HashMap<Vec<(&'static str, Vec<String>)>, usize> = HashMap::new();
-        for byte_5d in [false, true] {
+        for in_nightwear in [false, true] {
             for draw in 0..SEQUENCE_DRAWS {
                 let actor = openosaka_sim::action::Actor {
                     sleeping,
-                    f50: 0.0,
-                    byte_5d,
+                    sleepiness: 0.0,
+                    in_nightwear,
                     latest_history: None,
                     kotatsu_active: false,
                     action_origins: origins,
@@ -188,7 +188,7 @@ pub(in crate::world) fn drive_script(
         detail: format!(
             "script {} did not finish in {SEQUENCE_MAX_FRAMES} updates: state {} current {:?} queue {:?}",
             script.key,
-            controller.state(),
+            controller.state().as_u8(),
             clip_name(controller.current()),
             controller.queue_names().collect::<Vec<_>>()
         ),

@@ -32,10 +32,12 @@ fn buy_and_close(progression: &Progression) -> Close {
     for _ in 0..9000 {
         let click = wallet_before.is_none() && {
             let shop = sim.shop();
-            shop.open && shop.state == 0 && shop.candidate.as_ref().is_some_and(|candidate| candidate.key == "houchou")
+            shop.open
+                && shop.state == openosaka_sim::shop::ShopStage::Offering
+                && shop.candidate.as_ref().is_some_and(|candidate| candidate.key == "houchou")
         };
         if click {
-            wallet_before = Some(sim.brain().actor_60);
+            wallet_before = Some(sim.brain().balance.get());
         }
         let input =
             if click { ShopInput { click: Some((68, 172)), viewport: (640, 480) } } else { ShopInput::default() };

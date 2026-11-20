@@ -217,7 +217,7 @@ impl<'s> Session<'s> {
             Command::BuyOffer => {
                 let shop = self.world.sim.shop();
                 let Some(candidate) = shop.candidate.filter(|_| shop.open) else { return Err(CommandError::NoOffer) };
-                if shop.state != 0 {
+                if shop.state != openosaka_sim::shop::ShopStage::Offering {
                     return Err(CommandError::OfferNotWaiting(OfferPhase::of(shop.state)));
                 }
                 let money = self.world.sim.balance();
@@ -264,7 +264,9 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::SetNeeds(needs) => {
-                for (what, value) in [("need +50", needs.f50), ("need +54", needs.f54), ("need +58", needs.f58)] {
+                for (what, value) in
+                    [("need +50", needs.sleepiness), ("need +54", needs.hunger), ("need +58", needs.restlessness)]
+                {
                     finite(what, value)?;
                 }
                 self.world.sim.set_needs(needs);
@@ -461,7 +463,7 @@ impl<'s> Session<'s> {
             offer: shop.candidate.filter(|_| shop.open).map(|candidate| Offer {
                 item: candidate.key.to_owned(),
                 price: candidate.price,
-                ending: candidate.v0c,
+                ending: candidate.ending,
                 phase: OfferPhase::of(shop.state),
             }),
             ending: sim.ending().map(|scene| scene.phase().unwrap_or(Phase::Entrypoint)),
@@ -511,7 +513,7 @@ impl<'s> Session<'s> {
             watch.offer = candidate;
         }
         if shop.open
-            && shop.state == 1
+            && shop.state == openosaka_sim::shop::ShopStage::Paying
             && (!watch.shop_open || watch.shop_state == 0)
             && let Some((item, price)) = watch.offer
         {
@@ -521,15 +523,15 @@ impl<'s> Session<'s> {
             push(EventKind::ShopClosed);
         }
         watch.shop_open = shop.open;
-        watch.shop_state = if shop.open { shop.state } else { 0 };
+        watch.shop_state = if shop.open { shop.state as i32 } else { 0 };
         let money = sim.balance();
         if money != watch.money {
             push(EventKind::MoneyChanged { from: watch.money, to: money });
             watch.money = money;
         }
         for ((owned, candidate), &(key, ..)) in watch.owned.iter_mut().zip(&sim.items().candidates).zip(&RECEIVERS) {
-            if *owned != candidate.v18 {
-                *owned = candidate.v18;
+            if *owned != candidate.owned {
+                *owned = candidate.owned;
                 push(if *owned { EventKind::ItemGained(key) } else { EventKind::ItemLost(key) });
             }
         }
@@ -547,14 +549,14 @@ impl Watch {
         Self {
             action: world.sim.controller().current(),
             shop_open: shop.open,
-            shop_state: if shop.open { shop.state } else { 0 },
+            shop_state: if shop.open { shop.state as i32 } else { 0 },
             offer: shop
                 .candidate
                 .filter(|_| shop.open)
                 .and_then(|candidate| Some((receiver_key(candidate.key)?, candidate.price))),
             ending: world.sim.ending().is_some(),
             money: world.sim.balance(),
-            owned: world.sim.items().candidates.iter().map(|candidate| candidate.v18).collect(),
+            owned: world.sim.items().candidates.iter().map(|candidate| candidate.owned).collect(),
         }
     }
 }

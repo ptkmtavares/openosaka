@@ -115,7 +115,7 @@ pub fn sample_chain(
 }
 
 /// SDK normalize epsilon (`0052f1a0`).
-const NORMALIZE_EPSILON: u32 = 0x2880_0000;
+const NORMALIZE_EPSILON: f32 = 1.4210855e-14;
 
 fn translation(vector: Vec3) -> Mat4 {
     let mut matrix = identity();
@@ -166,7 +166,7 @@ where
     let mut displacement = transform_position([0.0; 3], &product);
     displacement[1] = 0.0;
     let delta: Vec3 = core::array::from_fn(|i| target[i] - current[i]);
-    let direction = normalize(delta, f32::from_bits(NORMALIZE_EPSILON));
+    let direction = normalize(delta, NORMALIZE_EPSILON);
     let residual: Vec3 = core::array::from_fn(|i| delta[i] - displacement[i]);
     let projection = ((residual[2] * direction[2]) + (residual[1] * direction[1])) + (residual[0] * direction[0]);
     Preparation { direction, projection }

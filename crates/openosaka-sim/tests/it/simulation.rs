@@ -54,11 +54,11 @@ fn every_selectable_key_expands_to_registered_commands() {
         "roll",
     ];
     for key in keys {
-        for (sleeping, byte_5d) in [(false, false), (true, true)] {
+        for (sleeping, in_nightwear) in [(false, false), (true, true)] {
             let actor = openosaka_sim::action::Actor {
                 sleeping,
-                f50: 0.0,
-                byte_5d,
+                sleepiness: 0.0,
+                in_nightwear,
                 latest_history: None,
                 kotatsu_active: true,
                 action_origins: &built.origins,
@@ -94,20 +94,20 @@ fn wakeup_selection_matches_the_live_wake_receipt() {
     };
     let mut rng = Rng::new(0x701b_f641); // first draw 32767: passes the one-queued-command supplier guard
     let mut brain = Brain::new();
-    brain.actor_60 = 7940;
+    brain.balance = openosaka_sim::Money::new(7940);
     brain.sleeping = true;
-    brain.byte_14c = true;
-    brain.needs = Needs { f50: 40.0, f54: 1.4, f58: 21.0 };
+    brain.offers_suppressed = true;
+    brain.needs = Needs { sleepiness: 40.0, hunger: 1.4, restlessness: 21.0 };
     brain.history.append("sleeping");
     // The first preparation only saves the supplier time (40000 s); the queued command suppresses the fallback.
     brain.prepare(&world(40_000.0), &mut controller, &objects, &mut rng).unwrap();
-    assert_eq!((brain.actor_60, brain.sleeping, brain.byte_14c), (7940, true, true));
+    assert_eq!((brain.balance.get(), brain.sleeping, brain.offers_suppressed), (7940, true, true));
     // One second earlier: `elapsed < 0` runs the supplier (hour 11: `wakeup` is its only record).
     brain.prepare(&world(39_999.0), &mut controller, &objects, &mut rng).unwrap();
-    assert_eq!(brain.actor_60, 12_940);
-    assert!(!brain.sleeping && !brain.byte_14c);
-    assert_eq!((brain.needs.f50, brain.needs.f58), (0.0, 0.0));
-    assert_eq!(brain.needs.f54, 1.4f32 + 3.0, "F54 only takes the hourly advance");
+    assert_eq!(brain.balance.get(), 12_940);
+    assert!(!brain.sleeping && !brain.offers_suppressed);
+    assert_eq!((brain.needs.sleepiness, brain.needs.restlessness), (0.0, 0.0));
+    assert_eq!(brain.needs.hunger, 1.4f32 + 3.0, "F54 only takes the hourly advance");
     assert_eq!(brain.history.latest(), Some("wakeup"));
     assert_eq!(brain.history.repetition("sleeping"), 1.0, "the history was cleared before `wakeup` was appended");
     assert_eq!(brain.world_flag_write, Some(true));

@@ -119,10 +119,10 @@ fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
 fn japanet_and_ending_set_their_actor_bytes_independently() {
     let mut brain = Brain::new();
     callbacks::japanet(&mut brain);
-    assert!(brain.byte_14d);
-    assert!(!brain.byte_14e);
+    assert!(brain.shop_shown);
+    assert!(!brain.ending_started);
     callbacks::ending(&mut brain);
-    assert!(brain.byte_14e);
+    assert!(brain.ending_started);
 }
 
 #[test]
@@ -140,8 +140,8 @@ fn eaten_clears_only_the_named_receiver_status() {
     // bodyVac is class 004e550c: `vt+14(0)` leaves +29 (written only by `vt+1c(true)`), so +20 stays true.
     callbacks::eaten(&mut items, &tokens(&["bodyVac"]));
     let body_vac = items.candidates.iter().find(|candidate| candidate.key == "bodyVac").unwrap();
-    assert!(!body_vac.v18);
-    assert!(body_vac.v20);
+    assert!(!body_vac.owned);
+    assert!(body_vac.present);
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn change_acce_select_wears_sets_and_bucket_picks_in_draw_order() {
 fn every_accessory_receiver_has_a_bucket() {
     for (key, class, _) in openosaka_sim::items::RECEIVERS {
         assert_eq!(
-            class == openosaka_sim::items::Class::E5440,
+            class == openosaka_sim::items::ItemKind::Accessory,
             openosaka_sim::items::accessory_bucket(key).is_some(),
             "{key}"
         );

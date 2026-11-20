@@ -129,7 +129,7 @@ fn a_forced_offer_is_bought_for_its_price_and_the_item_becomes_owned() {
     assert!(sim.force_offer(&key));
 
     let mut updates = 0;
-    while sim.shop().state != 0 || !sim.shop().open {
+    while sim.shop().state != openosaka_sim::shop::ShopStage::Offering || !sim.shop().open {
         sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
         updates += 1;
         assert!(updates < 2000, "the offer never waits for a click");

@@ -15,10 +15,10 @@ fn inputs<'a>(active: &'a dyn Fn(&str) -> bool, history: &'a History) -> Supplie
         sleeping: false,
         queue_len: 0,
         context_flag: true,
-        byte_14c: false,
+        offers_suppressed: false,
         active,
         history,
-        actor_60: 0,
+        balance: 0,
         candidate_registry: &[],
         chiyo_mimi: None,
     }
@@ -30,7 +30,7 @@ fn sleeping_supplier_wakeup_boundary_and_weighted_choice() {
     let mut input = inputs(&INACTIVE, &history);
     input.sleeping = true;
     input.hour = 10;
-    input.needs.f50 = 49.0;
+    input.needs.sleepiness = 49.0;
 
     // At H=10 the source appends `resleep` (0x50d180, weight 10) then `wakeup` (0x50d178,
     // weight 50); draw 0 selects the first.
@@ -60,7 +60,7 @@ fn midnight_sleep_history_and_chiyo_mimi_predicates_gate_osage_chiyo() {
         let mut input = inputs(&INACTIVE, &history);
         input.sleeping = true;
         input.hour = 0;
-        input.chiyo_mimi = Some(ChiyoMimiPredicates { v04: true, v2c: true });
+        input.chiyo_mimi = Some(ChiyoMimiPredicates { is_accessory: true, v2c: true });
         let mut rng = Rng::new(0xb210_f641); // first draw 20000
         assert_eq!(first_supplier(&input, &mut rng), expected);
     }
@@ -108,12 +108,12 @@ fn candidate_picker_resolves_a_sole_secondary_without_its_own_draw() {
     let history = History::default();
     let candidate_registry = [RegistryCandidate {
         key: "japanet_ed",
-        minimum_actor_60: 0,
-        v04: false,
-        v08: false,
-        v0c: true,
-        v18: false,
-        v20: false,
+        price: 0,
+        is_accessory: false,
+        is_clothing: false,
+        is_ending: true,
+        owned: false,
+        present: false,
     }];
     let mut input = inputs(&INACTIVE, &history);
     input.hour = 21;
@@ -145,7 +145,7 @@ fn milk_split_consumes_rng_before_rejecting_both_choices() {
     let history = History::default();
     let milk_registry = |key: &str| key == "kotatsu" || key == "reizouko";
     let mut input = inputs(&milk_registry, &history);
-    input.needs.f54 = 50.0; // rejects milk/iceCream after the split draw
+    input.needs.hunger = 50.0; // rejects milk/iceCream after the split draw
 
     let mut rng = Rng::new(42);
     let mut expected = Rng::new(42);

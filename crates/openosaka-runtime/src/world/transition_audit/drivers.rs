@@ -107,7 +107,7 @@ pub(in crate::world) fn drive(
     let push = |world: &mut Autonomous<'_>, visit: &Visit, estimate: &mut [f32; 3]| -> Result<usize, AuditError> {
         let walk_target = match ENTRIES[visit.entry].kind {
             Kind::Walk { rate } => {
-                let distance = f32::from_bits(rate) * play;
+                let distance = rate * play;
                 // Walk back toward the origin so repeated walk visits stay inside the room.
                 Some([estimate[0] + if estimate[0] > 0.0 { -distance } else { distance }, 0.0, estimate[2]])
             }
@@ -160,7 +160,8 @@ pub(in crate::world) fn drive(
         since_start += 1;
         advance(world)?;
         let c = world.sim.controller();
-        let now = (c.state(), c.blending(), clip_name(c.current()), c.queue_names().collect::<Vec<_>>().join(","));
+        let now =
+            (c.state().as_u8(), c.blending(), clip_name(c.current()), c.queue_names().collect::<Vec<_>>().join(","));
         if history.last() != Some(&now) {
             history.push(now);
         }
@@ -196,7 +197,7 @@ pub(in crate::world) fn drive(
             "forced drive did not finish ({} of {} visits): state {} current {:?} pending {:?} blending {} queue {:?}, last visit {}",
             pushed,
             visits.len(),
-            c.state(),
+            c.state().as_u8(),
             clip_name(c.current()),
             c.pending(),
             c.blending(),

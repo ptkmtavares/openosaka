@@ -67,11 +67,11 @@ fn oracle_timer_words(run: &str) -> Vec<u32> {
 fn assert_trace(run: &str, key: &'static str, price: u32, click_at: Option<u64>, updates: u64) {
     let mut shop = Shop::new(store()).unwrap();
     let mut items = items::from_save(&[]);
-    let mut balance = 7940;
-    shop.open(key, price, false, balance);
+    let mut balance = openosaka_sim::Money::new(7940);
+    shop.open(key, price, false, balance.get());
     let initial = shop.view();
     assert!(initial.open);
-    assert_eq!(initial.state, 0);
+    assert_eq!(initial.state, openosaka_sim::shop::ShopStage::Offering);
     assert_eq!(initial.displayed_money, 7940.0);
     assert_eq!(initial.dial_targets, [0, 0, 0, 0, 7, 9, 4, 0]);
     let candidate = initial.candidate.unwrap();
@@ -95,16 +95,16 @@ fn assert_trace(run: &str, key: &'static str, price: u32, click_at: Option<u64>,
         } else {
             ShopInput::default()
         };
-        let al = shop.update(row.dt, input, &mut balance, &mut items);
+        let al = shop.update(row.dt, input, &mut balance, &mut items) == openosaka_sim::shop::ShopTick::Active;
         let view = shop.view();
         assert_eq!(captured["n"].as_u64(), Some(row.index), "{run} captured index");
         assert_eq!(captured["al"].as_u64(), Some(al as u64), "{run} captured AL at {}", row.index);
         assert_eq!(al, row.al, "{run} AL at update {}", row.index);
         assert_eq!(view.open, row.al, "{run} open at update {}", row.index);
-        assert_eq!(balance, row.balance, "{run} balance at update {}", row.index);
-        assert_eq!(captured["balance"].as_u64(), Some(u64::from(balance)));
-        assert_eq!(view.state, row.state, "{run} state at update {}", row.index);
-        assert_eq!(captured["shop_state_1c"].as_i64(), Some(i64::from(view.state)));
+        assert_eq!(balance.get(), row.balance, "{run} balance at update {}", row.index);
+        assert_eq!(captured["balance"].as_u64(), Some(u64::from(balance.get())));
+        assert_eq!(view.state as i32, row.state, "{run} state at update {}", row.index);
+        assert_eq!(captured["shop_state_1c"].as_i64(), Some(i64::from(view.state as i32)));
         assert_eq!(view.timer_ms.to_bits(), timer_words[index], "{run} raw S+14 word at update {}", row.index);
         assert_eq!(format!("{:.3}", view.timer_ms), format!("{:.3}", row.timer), "{run} S+14 at update {}", row.index);
         assert_eq!(
@@ -149,8 +149,8 @@ fn purchase_matches_extracted_live_updates() {
 fn dial_positions_match_pre_countdown_input_and_captured_matrix() {
     let mut shop = Shop::new(store()).unwrap();
     let mut items = items::from_save(&[]);
-    let mut balance = 7940;
-    shop.open("lightSaber", 7800, false, balance);
+    let mut balance = openosaka_sim::Money::new(7940);
+    shop.open("lightSaber", 7800, false, balance.get());
     let capture = reverse_json("shop-draws-live");
     let wheel_samples =
         capture["money_dial"]["submission_lag_search_controlled_06"]["wheel3_at_best_lag"].as_array().unwrap();
@@ -161,10 +161,10 @@ fn dial_positions_match_pre_countdown_input_and_captured_matrix() {
         } else {
             ShopInput::default()
         };
-        assert!(shop.update(16.666666, input, &mut balance, &mut items));
+        assert!(shop.update(16.666666, input, &mut balance, &mut items) == openosaka_sim::shop::ShopTick::Active);
         let view = shop.view();
         if update == 17 {
-            assert_eq!(balance, 140);
+            assert_eq!(balance.get(), 140);
             let wheel = wheel_samples.iter().find(|row| row["update"] == 20).unwrap();
             assert_eq!(wheel["controller_update"], 17);
             assert_eq!(wheel["controller_value"], 7.0);

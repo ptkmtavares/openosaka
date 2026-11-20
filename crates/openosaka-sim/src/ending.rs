@@ -81,7 +81,19 @@ pub enum Phase {
     Exit,
 }
 
-const PHASES: [Phase; 6] = [Phase::Entrypoint, Phase::Init, Phase::FadeOut, Phase::EndRoll, Phase::FadeIn, Phase::Exit];
+impl Phase {
+    /// Next FSM state, or completion after Exit. Source: FSM index order `004e53d4`.
+    fn next(self) -> Option<Self> {
+        match self {
+            Self::Entrypoint => Some(Self::Init),
+            Self::Init => Some(Self::FadeOut),
+            Self::FadeOut => Some(Self::EndRoll),
+            Self::EndRoll => Some(Self::FadeIn),
+            Self::FadeIn => Some(Self::Exit),
+            Self::Exit => None,
+        }
+    }
+}
 
 /// Result of one scene update (`0041d150`). `Frozen` skips the world, camera, actor and indicator
 /// updates of that engine frame; both draw passes still run.
@@ -168,9 +180,10 @@ impl RollController {
 /// Ending scene object (factory `0041b4f0`). Owned by the simulation while it runs.
 #[derive(Debug, Clone)]
 pub struct EndingScene {
-    /// FSM current index (`+8`, −1 = none) and requested index (`+4`; past the end = finish).
-    current: i32,
-    requested: i32,
+    /// State currently entered, or none before entry and after completion. Source: FSM index `+8`.
+    current: Option<Phase>,
+    /// State requested by the update, or none for completion. Source: FSM index `+4`.
+    requested: Option<Phase>,
     /// Engine dt of the running update (`+0xa44`, ms).
     dt_ms: f32,
     /// Set by EndRoll during the running update (`+0xa50 == 1`).
@@ -191,8 +204,8 @@ impl EndingScene {
     /// period from [`roll_period`].
     pub fn new(roll_period: f32) -> Self {
         Self {
-            current: -1,
-            requested: 0,
+            current: None,
+            requested: Some(Phase::Entrypoint),
             dt_ms: 0.0,
             frozen: false,
             timer_ms: 0.0,
@@ -207,7 +220,7 @@ impl EndingScene {
 
     /// Current phase; `None` before the first update and after the scene finished.
     pub fn phase(&self) -> Option<Phase> {
-        phase_at(self.current)
+        self.current
     }
     /// Timer of the timed phases (Init, FadeOut, FadeIn), ms.
     pub fn timer_ms(&self) -> f32 {
@@ -267,33 +280,33 @@ impl EndingScene {
     fn run_fsm(&mut self, rng: &mut Rng, audio: &mut Vec<AudioEvent>) -> bool {
         loop {
             if self.current != self.requested {
-                if let Some(phase) = phase_at(self.current) {
+                if let Some(phase) = self.current {
                     self.exit(phase, audio);
                 }
                 self.current = self.requested;
-                if let Some(phase) = phase_at(self.current) {
+                if let Some(phase) = self.current {
                     self.enter(phase, audio);
                 }
             }
-            let Some(phase) = phase_at(self.requested) else { break };
+            let Some(phase) = self.requested else { break };
             if self.update_phase(phase, rng) {
                 break;
             }
         }
-        phase_at(self.requested).is_some()
+        self.requested.is_some()
     }
 
     /// Finish (`0040e320`): exits the current state and clears both indices.
     fn finish(&mut self, audio: &mut Vec<AudioEvent>) {
-        if let Some(phase) = phase_at(self.current) {
+        if let Some(phase) = self.current {
             self.exit(phase, audio);
         }
-        self.current = -1;
-        self.requested = -1;
+        self.current = None;
+        self.requested = None;
     }
 
     fn request_next(&mut self) {
-        self.requested += 1;
+        self.requested = self.requested.and_then(Phase::next);
     }
 
     fn enter(&mut self, phase: Phase, audio: &mut Vec<AudioEvent>) {
@@ -419,10 +432,6 @@ pub fn roll_period(store: &openosaka_content::ContentStore) -> Result<f32, Regis
     content_clip_period(store, ENDROLL_GROUP)
 }
 
-fn phase_at(index: i32) -> Option<Phase> {
-    usize::try_from(index).ok().and_then(|index| PHASES.get(index).copied())
-}
-
 /// `(time - start) / (end - start)`. The x87 control word of the original is `007f` (single precision),
 /// so each operation rounds to f32 exactly like this expression.
 fn ramp(time: f32, start: f32, end: f32) -> f32 {
@@ -492,7 +501,7 @@ fn offset_draw(rng: &mut Rng, scale: f32) -> f32 {
 /// CONFIRMED against 64 captured particle velocities and 64 captured billboard matrices; `v / |v|` differs in the
 /// last bit for most of them.
 fn normalize(v: Vec3) -> Vec3 {
-    openosaka_core::math::normalize(v, f32::from_bits(679_477_248))
+    openosaka_core::math::normalize(v, 1.4210855e-14)
 }
 
 #[cfg(test)]
