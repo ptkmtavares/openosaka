@@ -9,9 +9,9 @@ use super::analysis::analyze;
 use super::drivers::{bone_names, spec};
 use super::trace::step;
 use super::{Capturer, Cfg, FORCED_SEED, Output, RefStore, Script, Trace, clip_name};
-use crate::world::audit::{AuditError, with_world};
-use crate::world::autonomous::Autonomous;
-use crate::world::input::CameraPointer;
+use crate::debug::audit::{AuditError, with_world};
+use crate::world::Autonomous;
+use crate::world::CameraPointer;
 
 /// The script keys `expand_script` builds a queue for (the original's dispatch `00445990`): what the game queues, whole, when
 /// its supplier picks one of them.
@@ -86,7 +86,7 @@ fn pose_bearing(entry: usize) -> bool {
 /// The builders' own queues, every branch they take within [`SEQUENCE_DRAWS`] draws. A script that does not start with a walk gets
 /// a walk to the origin of its first action first (the way the builders bring the actor to every action they queue; a sleeping
 /// script starts where the actor lies and gets none).
-pub(in crate::world) fn scripts(
+pub(in crate::debug) fn scripts(
     origins: &[openosaka_sim::action::ActionOrigin<'_>],
     only: Option<&str>,
 ) -> Vec<Script> {
@@ -156,7 +156,7 @@ pub(super) fn script_pairs(script: &Script) -> Vec<(usize, usize)> {
 
 /// Queues `script` whole, as the supplier does, and steps until the controller is idle again plus one window. `advance` steps
 /// the world by one update (and may observe it).
-pub(in crate::world) fn drive_script(
+pub(in crate::debug) fn drive_script(
     world: &mut Autonomous<'_>,
     advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), AuditError>,
     script: &Script,

@@ -2,24 +2,22 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-pub(crate) mod audit;
 mod autonomous;
 mod build;
 mod canvas;
 mod console;
 mod diagnostics;
-mod dress_audit;
 mod error;
 mod input;
 mod lighting;
 mod passes;
-mod physics;
+pub(crate) mod physics;
 mod presentation;
 mod profile;
 pub mod session;
 mod shared;
-mod transition;
-mod transition_audit;
+mod spawn;
+pub(crate) mod transition;
 mod visual;
 
 pub use autonomous::Autonomous;
@@ -36,6 +34,7 @@ pub use passes::{Interaction, PASS_THREAD, modern_passes, snapshot};
 pub use profile::{ProfileError, install_profile_image};
 pub use shared::{CommandQueueError, FinishOnUnwind, Frame, MenuCommand, MenuValues, Shared, Wake, end_passes};
 pub use shared::{MAX_BLEND_TICKS, PreviousFrame};
+pub use spawn::spawn_passes;
 
 /// Index of the heading (rotation about the vertical axis) in a nine-word transform
 /// `[translation x3, rotation x3, scale x3]`, as `Simulation::actor().instance` and pose scalars lay it out.
@@ -47,6 +46,9 @@ const HEADING: usize = 4;
 fn lock<'a, T>(mutex: &'a Mutex<T>, what: &str) -> MutexGuard<'a, T> {
     mutex.lock().expect(what)
 }
+
+#[cfg(test)]
+pub(crate) use tests::content as test_content;
 
 #[cfg(test)]
 mod tests {
@@ -66,7 +68,7 @@ mod tests {
     use openosaka_testkit::Scratch;
 
     /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
-    pub(super) fn content() -> &'static ContentStore {
+    pub(crate) fn content() -> &'static ContentStore {
         static STORE: LazyLock<ContentStore> = LazyLock::new(|| {
             let dir = openosaka_testkit::content();
             ContentStore::open(&dir)

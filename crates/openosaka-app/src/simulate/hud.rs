@@ -235,7 +235,7 @@ impl App<'_, '_> {
             world.apply_menu(command).map_err(|error| error.to_string())?;
             if matches!(command, MenuCommand::Resolution(_) | MenuCommand::Clip(_)) {
                 let to = world.reprojection().map_err(|error| error.to_string())?;
-                if let Some(frame) = self.frame.as_mut() {
+                if let Some(frame) = self.presentation.frame.as_mut() {
                     frame.scene.reproject(&to);
                 }
             }

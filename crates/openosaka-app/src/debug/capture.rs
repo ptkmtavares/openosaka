@@ -20,7 +20,7 @@ use super::{
     world::{Run, Start, load_scenario},
 };
 use crate::{
-    cli::{CaptureArgs, Crop, Variant},
+    debug_args::{CaptureArgs, Crop, Variant},
     png::Rgba,
 };
 

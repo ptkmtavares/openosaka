@@ -2,7 +2,7 @@
 //! correlation.
 
 use super::{Group, Sample, Stat};
-use crate::world::transition_audit::clip_name;
+use crate::debug::transition_audit::clip_name;
 
 pub(super) fn stat(mut values: Vec<f32>) -> Stat {
     if values.is_empty() {

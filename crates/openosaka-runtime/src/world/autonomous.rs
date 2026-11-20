@@ -78,11 +78,40 @@ fn ending_overlay(sim: &Simulation<'_>, viewport: (u32, u32), mut smoke: Vec<Smo
     })
 }
 
+pub(crate) struct Presentation<'s> {
+    pub(crate) frame: Option<PreparedScene<'s, 's>>,
+    pub(super) updates: u64,
+    pub(super) state: Option<String>,
+    pub(super) prepare: bool,
+}
+
+pub(super) struct Overlays {
+    pub(super) viewport: (u32, u32),
+    pub(super) ui_viewport: (u32, u32),
+    pub(super) shop_roots: ShopRoots,
+    pub(super) window_config: i32,
+    pub(super) clip: bool,
+}
+
+pub(super) struct Audio<'s> {
+    #[cfg(feature = "audio")]
+    pub(super) engine: Option<openosaka_audio::Audio>,
+    #[cfg(feature = "audio")]
+    pub(super) content: Option<&'s openosaka_content::ContentStore>,
+    #[cfg(feature = "audio")]
+    pub(super) mute_when_hidden: bool,
+    #[cfg(feature = "audio")]
+    pub(super) ending_music: bool,
+    pub(super) recorded: Option<Vec<openosaka_sim::AudioEvent>>,
+    #[cfg(not(feature = "audio"))]
+    pub(super) lifetime: std::marker::PhantomData<&'s ()>,
+}
+
 /// Simulation, scene and the engine pass they share.
 pub struct Autonomous<'s> {
     /// The game simulation: actor, brain, shop, items, ending and clock.
     pub sim: Simulation<'s>,
-    pub(super) scene: AutonomousScene<'s>,
+    pub(crate) scene: AutonomousScene<'s>,
     /// The colliders a mod's models lost when the collider world was last built (the `warning:` lines; see
     /// `AutonomousScene::set_secondary_physics`).
     pub(super) skipped: Vec<String>,
@@ -91,43 +120,16 @@ pub struct Autonomous<'s> {
     pub(super) pointer: &'s CameraPointer,
     /// Scripted clicks not yet fed to a step, sorted by update.
     pub(super) clicks: Vec<(u64, i32, i32)>,
-    /// Client size from `WindowConfig` (`window_size`): the shop and ending overlays and the click viewport.
-    pub(super) viewport: (u32, u32),
-    /// Open and live TV roots of `viewport`, derived once.
-    pub(super) shop_roots: ShopRoots,
-    /// The logical 2D-interface viewport (`VisualOptions::ui_viewport` of `viewport`): shop roots, overlays,
-    /// ending credits and shop clicks use it; the projection and simulation use `viewport`.
-    pub(super) ui_viewport: (u32, u32),
-    /// Current `WindowConfig` and `Window&Clip` state (the menu's Resolution and Shape rows).
-    pub(super) window_config: i32,
-    pub(super) clip: bool,
-    /// Draw data of the last callback of the last engine pass.
-    pub(super) presentation: Option<PreparedScene<'s, 's>>,
-    /// Metadata belongs to `presentation`, not the simulation state after catch-up callbacks.
-    pub(super) presentation_updates: u64,
-    pub(super) presentation_state: Option<String>,
-    /// Whether `capture_presentation` builds the frame; the simulation and cloth advance either way.
-    pub(super) prepare_presentation: bool,
-    /// Audio output for the source cues; opened on the thread that runs the passes (not `Send`).
-    #[cfg(feature = "audio")]
-    pub(super) audio: Option<openosaka_audio::Audio>,
-    /// Where the ending track is decoded from when the ending starts; `Some` exactly with `audio`.
-    #[cfg(feature = "audio")]
-    pub(super) audio_content: Option<&'s openosaka_content::ContentStore>,
-    /// `audio.mute_when_hidden`: the pass thread mutes the engine while the game is hidden (see [`Self::set_hidden`]).
-    #[cfg(feature = "audio")]
-    pub(super) mute_when_hidden: bool,
-    /// The ending's `LoadMusic` has happened and its `UnloadMusic` has not: a sound switched on now still needs the
-    /// track.
-    #[cfg(feature = "audio")]
-    pub(super) ending_music: bool,
+    pub(super) overlays: Overlays,
+    pub(crate) presentation: Presentation<'s>,
+    pub(super) audio: Audio<'s>,
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
     pub(super) store: Option<ProfileStore>,
     pub(super) setup: &'s SceneSetup,
-    pub(super) visual: VisualOptions,
+    pub(crate) visual: VisualOptions,
     /// The presented pose and its blends (see [`Transition`]).
-    pub(super) transition: Transition,
-    pub(super) room_gate: Option<u32>,
+    pub(crate) transition: Transition,
+    pub(crate) room_gate: Option<u32>,
     pub(super) lamp: LampTransition,
     pub(super) pacing: Pacing,
     /// Autobuy windup in shop updates; `None` = off.
@@ -135,8 +137,6 @@ pub struct Autonomous<'s> {
     /// A pose reset, room gate change or camera override toggle happened since the last published frame.
     pub(super) cut: bool,
     pub(super) manual_camera_seen: bool,
-    /// Audio events of the passes so far, kept for a [`super::session::Session`]; `None` (the frontends) keeps none.
-    pub(super) recorded_audio: Option<Vec<openosaka_sim::AudioEvent>>,
     /// The session journal this world records its inputs and state checks into; `None` records nothing. Recording
     /// only reads the world.
     pub(super) journal: Option<Arc<Journal>>,
@@ -158,7 +158,7 @@ impl Autonomous<'_> {
     #[cfg(feature = "audio")]
     /// Pauses or resumes the audio engine, if one is open; applied with every pause request.
     pub fn set_audio_paused(&self, paused: bool) {
-        if let Some(audio) = &self.audio {
+        if let Some(audio) = &self.audio.engine {
             audio.set_paused(paused, std::time::Instant::now());
         }
     }
@@ -166,7 +166,7 @@ impl Autonomous<'_> {
     /// Whether a sound this world plays can be heard: a device is open and the volume is not zero.
     #[cfg(feature = "audio")]
     pub(super) fn audible(&self) -> bool {
-        self.audio.as_ref().is_some_and(openosaka_audio::Audio::audible)
+        self.audio.engine.as_ref().is_some_and(openosaka_audio::Audio::audible)
     }
 
     /// Whether a sound this world plays can be heard: without the `audio` feature nothing plays.
@@ -181,7 +181,7 @@ impl Autonomous<'_> {
     /// way either way; only the engine that plays them differs.
     #[cfg(feature = "audio")]
     pub(super) fn set_hidden(&self, hidden: bool) {
-        if let (true, Some(audio)) = (self.mute_when_hidden, &self.audio) {
+        if let (true, Some(audio)) = (self.audio.mute_when_hidden, &self.audio.engine) {
             audio.set_muted(hidden, std::time::Instant::now());
         }
     }
@@ -195,7 +195,7 @@ impl Autonomous<'_> {
     /// long from now a call can change something, `None` when nothing will until a voice starts.
     #[cfg(feature = "audio")]
     pub(super) fn settle_audio(&self) -> Option<std::time::Duration> {
-        self.audio.as_ref().and_then(|audio| audio.idle(std::time::Instant::now()))
+        self.audio.engine.as_ref().and_then(|audio| audio.idle(std::time::Instant::now()))
     }
 
     /// Without the `audio` feature there is no engine to settle.
@@ -210,7 +210,10 @@ impl Autonomous<'_> {
         let ui = |value: i32, ui: u32, canvas: u32| {
             ((f64::from(value) + 0.5) * f64::from(ui) / f64::from(canvas)).floor() as i32
         };
-        (ui(x, self.ui_viewport.0, self.viewport.0), ui(y, self.ui_viewport.1, self.viewport.1))
+        (
+            ui(x, self.overlays.ui_viewport.0, self.overlays.viewport.0),
+            ui(y, self.overlays.ui_viewport.1, self.overlays.viewport.1),
+        )
     }
 
     /// Balance and completion percent the menu prints (`0044da30` ratio scaled by 100 in f32).
@@ -282,12 +285,17 @@ impl Autonomous<'_> {
     /// shop/ending overlays are rebuilt. The simulation itself does not depend on the canvas.
     fn resize(&mut self, config: i32, clip: bool) -> Result<(), WorldError> {
         let viewport = window_size_for(config, clip)?;
-        self.window_config = config;
-        self.clip = clip;
-        self.viewport = viewport;
-        self.ui_viewport = self.visual.ui_viewport(viewport);
-        self.shop_roots = ShopRoots::new(self.ui_viewport);
-        self.scene.set_shop(shop_overlay(self.sim.shop(), self.sim.items(), self.ui_viewport, &self.shop_roots))?;
+        self.overlays.window_config = config;
+        self.overlays.clip = clip;
+        self.overlays.viewport = viewport;
+        self.overlays.ui_viewport = self.visual.ui_viewport(viewport);
+        self.overlays.shop_roots = ShopRoots::new(self.overlays.ui_viewport);
+        self.scene.set_shop(shop_overlay(
+            self.sim.shop(),
+            self.sim.items(),
+            self.overlays.ui_viewport,
+            &self.overlays.shop_roots,
+        ))?;
         self.install_ending()
     }
 
@@ -295,7 +303,7 @@ impl Autonomous<'_> {
     /// [`ending_overlay`] and comes back with the next pass, so that a pass allocates nothing once the scene has made it.
     fn install_ending(&mut self) -> Result<(), WorldError> {
         let smoke = if self.sim.ending().is_some() { self.scene.take_ending_smoke() } else { Vec::new() };
-        self.scene.set_ending(ending_overlay(&self.sim, self.ui_viewport, smoke)).map_err(WorldError::from)
+        self.scene.set_ending(ending_overlay(&self.sim, self.overlays.ui_viewport, smoke)).map_err(WorldError::from)
     }
 
     /// Applies one verified menu action. Camera and Hirahira go to their owners; Sound enables or disables the
@@ -308,20 +316,20 @@ impl Autonomous<'_> {
             MenuCommand::Hirahira(on) => self.sim.set_hirahira(on),
             #[cfg(feature = "audio")]
             MenuCommand::Sound(on) => {
-                let audio = self.audio.as_mut().ok_or(WorldError::NoAudioEngine)?;
+                let audio = self.audio.engine.as_mut().ok_or(WorldError::NoAudioEngine)?;
                 audio.set_enabled(on)?;
                 // A sound switched on after the Download still needs the track: its decode starts now.
-                if on && self.ending_music {
-                    request_music(audio, self.audio_content);
+                if on && self.audio.ending_music {
+                    request_music(audio, self.audio.content);
                 }
             }
             #[cfg(not(feature = "audio"))]
             MenuCommand::Sound(_) => return Err(WorldError::NoAudioFeature),
-            MenuCommand::Resolution(value) => self.resize(i32::from(value), self.clip)?,
-            MenuCommand::Clip(on) => self.resize(self.window_config, on)?,
+            MenuCommand::Resolution(value) => self.resize(i32::from(value), self.overlays.clip)?,
+            MenuCommand::Clip(on) => self.resize(self.overlays.window_config, on)?,
             #[cfg(feature = "audio")]
             MenuCommand::Cue(key) => {
-                if let Some(audio) = &self.audio {
+                if let Some(audio) = &self.audio.engine {
                     audio.play_menu_cue(key);
                 }
             }
@@ -365,149 +373,7 @@ impl Autonomous<'_> {
     pub fn pass(&mut self, callbacks: u32, capture_state: bool) -> Result<u32, WorldError> {
         for callback in 0..callbacks {
             let last_callback = callback + 1 == callbacks;
-            // `00459bf0` is class 0 while the camera override is set: manual camera input is read as none.
-            let manual_camera = self.sim.camera_override().is_none();
-            // `--click UPDATE X Y`: the click is taken by the step whose update count is UPDATE.
-            while self.clicks.first().is_some_and(|&(at, _, _)| at <= self.sim.updates()) {
-                let (at, x, y) = self.clicks.remove(0);
-                if at == self.sim.updates() {
-                    let (x, y) = self.canvas_to_ui(x, y);
-                    self.pointer.scripted_click(x, y);
-                }
-            }
-            let before = PoseBoundary::read(&self.sim);
-            let previous_clothing = self.sim.clothing();
-            let light_flag = self.sim.clock().flag;
-            let mut shop_input = self.pointer.take_shop_input(self.ui_viewport);
-            if let Some(windup) = self.autobuy_updates {
-                let shop = self.sim.shop();
-                // ponytail: the offer is only opened for an affordable candidate; the price check is a guard.
-                if shop_input.click.is_none()
-                    && shop.open
-                    && shop.state == openosaka_sim::shop::ShopStage::Offering
-                    && shop.updates >= windup
-                    && shop.candidate.is_some_and(|candidate| candidate.price <= self.sim.balance())
-                {
-                    shop_input.click = Some(openosaka_sim::shop::Shop::centre_click(self.ui_viewport));
-                }
-            }
-            // The journal keeps the shop click the step takes (after autobuy, so a replay needs no autobuy) and the
-            // update it belongs to.
-            let (u, click_ui) = (self.sim.updates(), shop_input.click);
-            let frame = self.sim.step(INTERVAL_MS, shop_input)?;
-            self.journal_check();
-            if frame.frozen {
-                // A frozen update reads no camera input.
-                Self::journal_pointer(self.journal.as_ref(), u, click_ui, None);
-            }
-            let after = PoseBoundary::read(&self.sim);
-            let boundary = before != after;
-            // A door or teleporter action is current or pending around this update: a relocation of the body now is a real teleport.
-            let teleport = self.transition.teleport_step(&before, &after);
-            // A forced action (`Session`) is a cut: the presentation does not blend the interrupted pose into it.
-            let forced_cut = self.transition.cut_at(boundary);
-            let reset_pose = previous_clothing != self.sim.clothing() || forced_cut;
-            self.cut |= reset_pose || manual_camera != self.manual_camera_seen;
-            self.manual_camera_seen = manual_camera;
-            // A source save request (shop close) is written before this callback's camera update, so the
-            // committed camera is the one the source writer would read at that boundary.
-            if let Some(progress) = self.sim.take_save_request() {
-                let written = self.write(&progress);
-                self.sim.recycle_save_request(progress);
-                written?;
-            }
-            // Drain after each callback so catch-up callbacks keep their own event order.
-            let audio_events = self.sim.audio_events();
-            if let Some(recorded) = self.recorded_audio.as_mut() {
-                recorded.extend_from_slice(audio_events);
-            }
-            #[cfg(feature = "audio")]
-            for &event in audio_events {
-                if let Some(audio) = self.audio.as_mut() {
-                    match event {
-                        openosaka_sim::AudioEvent::Cue(key) => {
-                            audio.play_cue(key);
-                        }
-                        // The source's Download: the track decodes on its own thread from now on (not at startup,
-                        // where its 24 MiB of PCM would stay for a game that may never reach the ending), and the
-                        // PlayMusic 1261 updates later takes it.
-                        openosaka_sim::AudioEvent::LoadMusic => {
-                            self.ending_music = true;
-                            request_music(audio, self.audio_content);
-                        }
-                        openosaka_sim::AudioEvent::PlayMusic => {
-                            audio.play_music(std::time::Instant::now());
-                        }
-                        openosaka_sim::AudioEvent::UnloadMusic => {
-                            self.ending_music = false;
-                            audio.stop_all();
-                            audio.unload_music();
-                        }
-                    }
-                }
-            }
-            self.sim.clear_audio_events();
-            self.scene.set_shop(shop_overlay(self.sim.shop(), self.sim.items(), self.ui_viewport, &self.shop_roots))?;
-            self.install_ending()?;
-            self.scene.set_camera_override(self.sim.camera_override());
-            if !frame.frozen {
-                self.scene.set_appearance(
-                    self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
-                    self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),
-                )?;
-                self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
-                let lighting = self.lamp.present(&self.sim, light_flag, self.visual.smooth_lighting);
-                self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
-                // Wrapper `AddChild` moves (pickup/release) apply to the presented tree before this update's TRS writes.
-                self.transition.begin_props();
-                for (parent, child) in self.sim.take_pose_reparented() {
-                    self.scene.set_prop_parent(child, parent)?;
-                    self.transition.reparented(&self.sim.actor().pose, child);
-                }
-                let actor = self.sim.actor();
-                let room_gate = actor.room_flag.map(f32::to_bits);
-                let gate_changed = room_gate != self.room_gate;
-                self.room_gate = room_gate;
-                self.cut |= gate_changed;
-                // `roomOut` runs inside the controller update, before this update's candidate check.
-                if let Some(gate) = actor.room_flag {
-                    self.scene.set_actor_gate(gate)?;
-                }
-                self.held.clear();
-                self.held.extend(actor.pose.held_texture_selector_values());
-                let dt = self.sim.last_dt();
-                let step =
-                    Step { boundary, reset_pose, gate_changed, teleport, dt, smooth: self.visual.smooth_transitions };
-                let presented = self.transition.present(actor, &step)?;
-                let pose = self.transition.pose(actor);
-                let pointer = self.pointer.take();
-                Self::journal_pointer(self.journal.as_ref(), u, click_ui, Some(pointer));
-                let camera = if manual_camera {
-                    pointer
-                } else {
-                    CameraInput { flag: false, left_button: false, shift: false, mouse_dx: 0, mouse_dy: 0, wheel: 0 }
-                };
-                // The camera candidate (and the committed save camera) is authoritative: never the presented pose.
-                let authoritative = actor.pose.osaka();
-                let source = openosaka_scene::scene::AuthoritativePose {
-                    transforms: authoritative.len(),
-                    scalars: |index| *authoritative[index].scalars(),
-                    instance: actor.instance,
-                    body: presented.body,
-                };
-                self.scene.update(pose, &self.held, presented.instance, dt, camera, &source)?;
-                for (slot, (prop, written, gate_written)) in actor.pose.props().enumerate() {
-                    let sample = self.transition.present_prop(slot, prop.scalars(), written, gate_written, &step);
-                    if sample.written || gate_written {
-                        self.scene.set_prop(
-                            prop.name(),
-                            sample.written.then_some(sample.scalars),
-                            gate_written.then(|| prop.render_gate()),
-                        )?;
-                    }
-                }
-                self.sim.clear_pose_written();
-            }
+            self.update_callback()?;
             if last_callback {
                 self.capture_presentation(capture_state)?;
             } else if self.pacing == Pacing::Modern {
@@ -522,21 +388,187 @@ impl Autonomous<'_> {
         Ok(callbacks)
     }
 
+    /// Advances one simulation callback and updates the scene in source order.
+    fn update_callback(&mut self) -> Result<(), WorldError> {
+        // `00459bf0` is class 0 while the camera override is set: manual camera input is read as none.
+        let manual_camera = self.sim.camera_override().is_none();
+        self.apply_scripted_clicks();
+        let before = PoseBoundary::read(&self.sim);
+        let previous_clothing = self.sim.clothing();
+        let light_flag = self.sim.clock().flag;
+        let mut shop_input = self.pointer.take_shop_input(self.overlays.ui_viewport);
+        if let Some(windup) = self.autobuy_updates {
+            let shop = self.sim.shop();
+            // ponytail: the offer is only opened for an affordable candidate; the price check is a guard.
+            if shop_input.click.is_none()
+                && shop.open
+                && shop.state == openosaka_sim::shop::ShopStage::Offering
+                && shop.updates >= windup
+                && shop.candidate.is_some_and(|candidate| candidate.price <= self.sim.balance())
+            {
+                shop_input.click = Some(openosaka_sim::shop::Shop::centre_click(self.overlays.ui_viewport));
+            }
+        }
+        // The journal keeps the shop click the step takes (after autobuy, so a replay needs no autobuy) and the
+        // update it belongs to.
+        let (u, click_ui) = (self.sim.updates(), shop_input.click);
+        let frame = self.sim.step(INTERVAL_MS, shop_input)?;
+        self.journal_check();
+        if frame.frozen {
+            // A frozen update reads no camera input.
+            Self::journal_pointer(self.journal.as_ref(), u, click_ui, None);
+        }
+        let after = PoseBoundary::read(&self.sim);
+        let boundary = before != after;
+        // A door or teleporter action is current or pending around this update: a relocation of the body now is a real teleport.
+        let teleport = self.transition.teleport_step(&before, &after);
+        // A forced action (`Session`) is a cut: the presentation does not blend the interrupted pose into it.
+        let forced_cut = self.transition.cut_at(boundary);
+        let reset_pose = previous_clothing != self.sim.clothing() || forced_cut;
+        self.cut |= reset_pose || manual_camera != self.manual_camera_seen;
+        self.manual_camera_seen = manual_camera;
+        self.save_requested_progress()?;
+        self.drain_audio();
+        self.scene.set_shop(shop_overlay(
+            self.sim.shop(),
+            self.sim.items(),
+            self.overlays.ui_viewport,
+            &self.overlays.shop_roots,
+        ))?;
+        self.install_ending()?;
+        self.scene.set_camera_override(self.sim.camera_override());
+        if !frame.frozen {
+            self.update_appearance(light_flag)?;
+            // Wrapper `AddChild` moves (pickup/release) apply to the presented tree before this update's TRS writes.
+            self.transition.begin_props();
+            for (parent, child) in self.sim.take_pose_reparented() {
+                self.scene.set_prop_parent(child, parent)?;
+                self.transition.reparented(&self.sim.actor().pose, child);
+            }
+            let actor = self.sim.actor();
+            let room_gate = actor.room_flag.map(f32::to_bits);
+            let gate_changed = room_gate != self.room_gate;
+            self.room_gate = room_gate;
+            self.cut |= gate_changed;
+            // `roomOut` runs inside the controller update, before this update's candidate check.
+            if let Some(gate) = actor.room_flag {
+                self.scene.set_actor_gate(gate)?;
+            }
+            self.held.clear();
+            self.held.extend(actor.pose.held_texture_selector_values());
+            let dt = self.sim.last_dt();
+            let step =
+                Step { boundary, reset_pose, gate_changed, teleport, dt, smooth: self.visual.smooth_transitions };
+            let presented = self.transition.present(actor, &step)?;
+            let pose = self.transition.pose(actor);
+            let pointer = self.pointer.take();
+            Self::journal_pointer(self.journal.as_ref(), u, click_ui, Some(pointer));
+            let camera = if manual_camera {
+                pointer
+            } else {
+                CameraInput { flag: false, left_button: false, shift: false, mouse_dx: 0, mouse_dy: 0, wheel: 0 }
+            };
+            // The camera candidate (and the committed save camera) is authoritative: never the presented pose.
+            let authoritative = actor.pose.osaka();
+            let source = openosaka_scene::scene::AuthoritativePose {
+                transforms: authoritative.len(),
+                scalars: |index| *authoritative[index].scalars(),
+                instance: actor.instance,
+                body: presented.body,
+            };
+            self.scene.update(pose, &self.held, presented.instance, dt, camera, &source)?;
+            for (slot, (prop, written, gate_written)) in actor.pose.props().enumerate() {
+                let sample = self.transition.present_prop(slot, prop.scalars(), written, gate_written, &step);
+                if sample.written || gate_written {
+                    self.scene.set_prop(
+                        prop.name(),
+                        sample.written.then_some(sample.scalars),
+                        gate_written.then(|| prop.render_gate()),
+                    )?;
+                }
+            }
+            self.sim.clear_pose_written();
+        }
+        Ok(())
+    }
+
+    fn apply_scripted_clicks(&mut self) {
+        while self.clicks.first().is_some_and(|&(at, _, _)| at <= self.sim.updates()) {
+            let (at, x, y) = self.clicks.remove(0);
+            if at == self.sim.updates() {
+                let (x, y) = self.canvas_to_ui(x, y);
+                self.pointer.scripted_click(x, y);
+            }
+        }
+    }
+
+    /// Saves before the callback's camera update, preserving the committed camera at the source boundary.
+    fn save_requested_progress(&mut self) -> Result<(), WorldError> {
+        if let Some(progress) = self.sim.take_save_request() {
+            let written = self.write(&progress);
+            self.sim.recycle_save_request(progress);
+            written?;
+        }
+        Ok(())
+    }
+
+    fn update_appearance(&mut self, light_flag: bool) -> Result<(), WorldError> {
+        self.scene.set_appearance(
+            self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
+            self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),
+        )?;
+        self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
+        let lighting = self.lamp.present(&self.sim, light_flag, self.visual.smooth_lighting);
+        self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
+        Ok(())
+    }
+
+    /// Drains after each callback so catch-up callbacks keep their own event order.
+    fn drain_audio(&mut self) {
+        let audio_events = self.sim.audio_events();
+        if let Some(recorded) = self.audio.recorded.as_mut() {
+            recorded.extend_from_slice(audio_events);
+        }
+        #[cfg(feature = "audio")]
+        for &event in audio_events {
+            if let Some(audio) = self.audio.engine.as_mut() {
+                match event {
+                    openosaka_sim::AudioEvent::Cue(key) => {
+                        audio.play_cue(key);
+                    }
+                    openosaka_sim::AudioEvent::LoadMusic => {
+                        self.audio.ending_music = true;
+                        request_music(audio, self.audio.content);
+                    }
+                    openosaka_sim::AudioEvent::PlayMusic => {
+                        audio.play_music(std::time::Instant::now());
+                    }
+                    openosaka_sim::AudioEvent::UnloadMusic => {
+                        self.audio.ending_music = false;
+                        audio.stop_all();
+                        audio.unload_music();
+                    }
+                }
+            }
+        }
+        self.sim.clear_audio_events();
+    }
+
     /// `false` skips building the frame of later passes (the simulation is unaffected); `true` is the default.
     pub fn set_prepare_presentation(&mut self, prepare: bool) {
-        self.prepare_presentation = prepare;
+        self.presentation.prepare = prepare;
     }
 
     pub(super) fn capture_presentation(&mut self, capture_state: bool) -> Result<(), WorldError> {
-        self.presentation = None;
+        self.presentation.frame = None;
         // Cloth advances one canonical tick per pass: one callback per frame (original) or the fixed game clock (modern).
-        self.scene.advance_pass(INTERVAL_MS, projection(self.viewport))?;
-        if !self.prepare_presentation {
+        self.scene.advance_pass(INTERVAL_MS, projection(self.overlays.viewport))?;
+        if !self.presentation.prepare {
             return Ok(());
         }
-        self.presentation = Some(self.scene.prepare()?);
-        self.presentation_updates = self.sim.updates();
-        self.presentation_state = capture_state.then(|| state_line(&self.sim));
+        self.presentation.frame = Some(self.scene.prepare()?);
+        self.presentation.updates = self.sim.updates();
+        self.presentation.state = capture_state.then(|| state_line(&self.sim));
         Ok(())
     }
 }
@@ -560,7 +592,7 @@ impl<'s> Autonomous<'s> {
             texture_selector: transform.texture_selector(),
             written: true,
         });
-        let scene = self.scene.initial_frame(pose, &self.held, actor.instance, projection(self.viewport))?;
+        let scene = self.scene.initial_frame(pose, &self.held, actor.instance, projection(self.overlays.viewport))?;
         Ok(Frame {
             scene,
             interaction: interaction(&self.sim),
@@ -577,9 +609,12 @@ impl<'s> Autonomous<'s> {
     /// aspect and the UI viewport and TV roots (both open and live; the frame picks its captured stage) come from
     /// here. No time advances and no scene state is presented.
     pub fn reprojection(&mut self) -> Result<Reprojection, WorldError> {
-        let ui =
-            UiLayout { viewport: self.ui_viewport, tv_open: self.shop_roots.tv(0), tv_live: self.shop_roots.tv(1) };
-        self.scene.reprojection(projection(self.viewport).aspect, ui).map_err(WorldError::from)
+        let ui = UiLayout {
+            viewport: self.overlays.ui_viewport,
+            tv_open: self.overlays.shop_roots.tv(0),
+            tv_live: self.overlays.shop_roots.tv(1),
+        };
+        self.scene.reprojection(projection(self.overlays.viewport).aspect, ui).map_err(WorldError::from)
     }
 }
 
@@ -622,18 +657,18 @@ mod tests {
             let pointer = CameraPointer::default();
             with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
                 let mut world = input.build()?;
-                world.audio = audio;
-                world.mute_when_hidden = true;
-                world.recorded_audio = Some(Vec::new());
+                world.audio.engine = audio;
+                world.audio.mute_when_hidden = true;
+                world.audio.recorded = Some(Vec::new());
                 world.set_hidden(hidden);
                 for _ in 0..UPDATES / 60 {
                     world.pass(60, false)?;
                 }
-                let events = world.recorded_audio.take().unwrap_or_default();
+                let events = world.audio.recorded.take().unwrap_or_default();
                 Ok((
                     state_line(&world.sim),
                     events,
-                    world.audio.as_ref().map(|audio| (audio.playing(), audio.stream_running())),
+                    world.audio.engine.as_ref().map(|audio| (audio.playing(), audio.stream_running())),
                 ))
             })
             .expect("the run completes")
@@ -663,9 +698,9 @@ mod tests {
             let pointer = CameraPointer::default();
             with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
                 let mut world = input.build()?;
-                world.audio = Some(engine());
-                world.mute_when_hidden = true;
-                let playing = |world: &Autonomous<'_>| world.audio.as_ref().map(Audio::playing);
+                world.audio.engine = Some(engine());
+                world.audio.mute_when_hidden = true;
+                let playing = |world: &Autonomous<'_>| world.audio.engine.as_ref().map(Audio::playing);
 
                 world.apply_menu(MenuCommand::Cue("kettei"))?;
                 assert_eq!(playing(&world), Some(1), "shown: a cue plays");
@@ -690,12 +725,12 @@ mod tests {
             let pointer = CameraPointer::default();
             with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
                 let mut world = input.build()?;
-                world.audio = Some(engine());
-                world.mute_when_hidden = false;
+                world.audio.engine = Some(engine());
+                world.audio.mute_when_hidden = false;
                 world.set_hidden(true);
                 assert!(world.audible(), "a hidden game with the setting off is still heard, so it is not batched");
                 world.apply_menu(MenuCommand::Cue("kettei"))?;
-                assert_eq!(world.audio.as_ref().map(Audio::playing), Some(1));
+                assert_eq!(world.audio.engine.as_ref().map(Audio::playing), Some(1));
                 Ok(())
             })
             .expect("the run completes");
@@ -712,7 +747,7 @@ mod tests {
             let pointer = CameraPointer::default();
             with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
                 let mut world = input.build()?;
-                world.audio = Some(engine());
+                world.audio.engine = Some(engine());
                 let shared = crate::world::Shared::new(true);
                 let resumed = std::thread::scope(|scope| {
                     scope.spawn(|| {
@@ -723,12 +758,12 @@ mod tests {
                 })?;
                 assert_eq!(resumed, Some(true), "the pause ended by the request, not by a stop");
                 assert_eq!(
-                    world.audio.as_ref().map(Audio::stream_running),
+                    world.audio.engine.as_ref().map(Audio::stream_running),
                     Some(false),
                     "the stream rested while paused"
                 );
                 world.apply_menu(MenuCommand::Cue("kettei"))?;
-                let engine = world.audio.as_ref().expect("the world has its engine");
+                let engine = world.audio.engine.as_ref().expect("the world has its engine");
                 assert!(engine.stream_running() && engine.playing() == 1, "a menu cue plays on a stream that rested");
                 Ok(())
             })
@@ -771,7 +806,7 @@ mod tests {
                         first_held.get_or_insert(updates);
                         last_held = Some(updates);
                     }
-                    let scene = world.presentation.as_ref().unwrap();
+                    let scene = world.presentation.frame.as_ref().unwrap();
                     let draw = scene.draws.iter().find(|d| assets.assets[d.asset_index].name == "BODYBLADE").unwrap();
                     let bone = assets.assets[draw.asset_index].material_bones[draw.material_index][0];
                     let source = &assets.assets[bone.asset].model.transforms[bone.transform];
@@ -868,7 +903,7 @@ mod tests {
                 let order =
                     |world: &mut Autonomous<'_>| -> Result<Vec<(String, String, u64)>, Box<dyn std::error::Error>> {
                         world.capture_presentation(false)?;
-                        let scene = world.presentation.as_ref().unwrap();
+                        let scene = world.presentation.frame.as_ref().unwrap();
                         Ok(scene
                             .draws
                             .iter()
@@ -1089,7 +1124,7 @@ mod tests {
                             state_line(&world.sim),
                             world.scene.committed_camera_words(),
                             world.scene.secondary_digest(),
-                            frame_digest(world.presentation.as_ref().unwrap()),
+                            frame_digest(world.presentation.frame.as_ref().unwrap()),
                         ));
                     }
                     Ok(observed)
@@ -1116,7 +1151,7 @@ mod tests {
                         world.set_prepare_presentation(!skip || pass % 3 == 0);
                         world.pass(1, false)?;
                         if pass % 3 == 0 {
-                            digests.push((pass, frame_digest(world.presentation.as_ref().unwrap())));
+                            digests.push((pass, frame_digest(world.presentation.frame.as_ref().unwrap())));
                         }
                     }
                     Ok((state_line(&world.sim), digests))
@@ -1145,7 +1180,7 @@ mod tests {
                     for update in 1..=700_u64 {
                         world.pass(1, update % 100 == 0)?;
                         if update % 100 == 0 {
-                            states.push(world.presentation_state.clone().unwrap());
+                            states.push(world.presentation.state.clone().unwrap());
                         }
                         let pose = world.sim.actor().pose.osaka();
                         assert_eq!(world.transition.samples().len(), pose.len());
@@ -1209,7 +1244,7 @@ mod tests {
                     for update in 1..=700_u64 {
                         world.pass(1, update % 100 == 0)?;
                         if update % 100 == 0 {
-                            states.push(world.presentation_state.clone().unwrap());
+                            states.push(world.presentation.state.clone().unwrap());
                         }
                         for (points, loose) in world.scene.cloth_states() {
                             for (point, _) in points.iter().zip(loose).filter(|(_, loose)| !**loose) {
@@ -1254,7 +1289,7 @@ mod tests {
                         world.pass(1, update % 100 == 0)?;
                         trace.push(world.scene.secondary_digest());
                         if update % 100 == 0 {
-                            states.push(world.presentation_state.clone().unwrap());
+                            states.push(world.presentation.state.clone().unwrap());
                         }
                         for (points, loose) in world.scene.cloth_states() {
                             pins.extend(
@@ -1294,7 +1329,7 @@ mod tests {
                 for &elapsed in schedule {
                     callbacks = world.pass(engine.run(elapsed, INTERVAL_MS), false)?;
                 }
-                let presentation = world.presentation.as_ref().unwrap();
+                let presentation = world.presentation.frame.as_ref().unwrap();
                 assert!(!presentation.cloths.is_empty());
                 let shown: Vec<Vec<u8>> =
                     presentation.cloths.iter().map(|cloth| cloth.output_vertices().to_vec()).collect();

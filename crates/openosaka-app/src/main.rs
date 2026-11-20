@@ -27,6 +27,8 @@ mod config_cmd;
 mod cursor;
 #[cfg(feature = "debug")]
 mod debug;
+#[path = "debug/args.rs"]
+mod debug_args;
 mod doctor;
 #[cfg(feature = "import")]
 mod import;
@@ -48,7 +50,8 @@ use std::ffi::OsString;
 use std::{error::Error, io, path::PathBuf, process, sync::OnceLock};
 
 use clap::CommandFactory;
-use cli::{Cli, Command, DebugCommand, ImportArgs, ModCommand, PlayArgs};
+use cli::{Cli, Command, ImportArgs, ModCommand, PlayArgs};
+use debug_args::{AuditCommand, DebugCommand};
 use openosaka_config::{Mode, Overrides, Settings, cli::SettingsArgs};
 use openosaka_runtime::journal::JournalSpec;
 
@@ -197,8 +200,8 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
     Err(nothing_to_run("debug", &format!("the `debug {name}` subcommand")))
 }
 
-/// `debug audit transitions|dress`: the audits are `openosaka_runtime::audit`, which only `debug` reaches.
-fn audit_command(settings: &SettingsArgs, command: cli::AuditCommand) -> Result<(), AppError> {
+/// `debug audit transitions|dress`: the audits are `openosaka_runtime::debug`, which only `debug` reaches.
+fn audit_command(settings: &SettingsArgs, command: AuditCommand) -> Result<(), AppError> {
     #[cfg(not(feature = "debug"))]
     {
         let _ = (settings, command);
@@ -206,8 +209,8 @@ fn audit_command(settings: &SettingsArgs, command: cli::AuditCommand) -> Result<
     }
     #[cfg(feature = "debug")]
     match command {
-        cli::AuditCommand::Transitions(args) => Ok(debug::audit::transitions(settings, *args)?),
-        cli::AuditCommand::Dress(args) => Ok(debug::audit::dress(settings, *args)?),
+        AuditCommand::Transitions(args) => Ok(debug::audit::transitions(settings, *args)?),
+        AuditCommand::Dress(args) => Ok(debug::audit::dress(settings, *args)?),
     }
 }
 
@@ -269,7 +272,7 @@ fn mod_command(settings: &SettingsArgs, command: ModCommand) -> Result<(), AppEr
 
 /// `debug reference`: replays the original source fixtures through the GPU renderer (needs `window`).
 #[cfg(feature = "debug")]
-fn reference_command(settings: &SettingsArgs, args: cli::ReferenceArgs) -> Result<(), AppError> {
+fn reference_command(settings: &SettingsArgs, args: debug_args::ReferenceArgs) -> Result<(), AppError> {
     #[cfg(feature = "window")]
     {
         let settings = settings.load_existing()?;

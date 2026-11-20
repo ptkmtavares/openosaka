@@ -1,5 +1,6 @@
 //! The command line of `openosaka debug`: the developer commands, kept apart from the commands the people who play the
-//! game use. They are part of the one command tree (`super::Cli`) and reachable as `crate::cli::*`.
+//! game use. They are part of the one command tree (`crate::cli::Cli`).
+#![expect(dead_code, reason = "the argument tree is present even when a handler is compiled out")]
 use std::{ffi::OsString, path::PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
@@ -484,7 +485,7 @@ pub(crate) struct TransitionsArgs {
     pub threads: Option<usize>,
     /// Judge every frame on the plain series (the pre-scope verdict)
     #[arg(long, help_heading = "Diagnosis")]
-    pub legacy: bool,
+    pub plain: bool,
     /// Use the earlier position rules, to compare numbers across the tightening
     #[arg(long, help_heading = "Diagnosis")]
     pub loose: bool,

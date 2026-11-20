@@ -28,7 +28,7 @@ use super::{
     trace, view,
     world::json_of,
 };
-use crate::cli::ReplayArgs;
+use crate::debug_args::ReplayArgs;
 
 /// The temporary profile folder a replay starts from when the recording started from a native save; removed on drop.
 pub(super) struct TempProfile(PathBuf);

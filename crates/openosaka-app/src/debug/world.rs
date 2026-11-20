@@ -12,7 +12,7 @@ use super::{
     scenario::{self, Step},
     tools,
 };
-use crate::cli::Canvas;
+use crate::debug_args::Canvas;
 
 /// The scenario tools that would start or end a world: the command owns its world, so a scenario must not.
 const WORLD_LIFECYCLE_TOOLS: [&str; 2] = ["world_start", "world_stop"];

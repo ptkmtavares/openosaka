@@ -28,7 +28,7 @@ const TEST_LAYOUT_DEBT: &[&str] = &[];
 const DEPTH_DEBT: &[&str] = &[];
 
 /// Directories holding a single file that fits in its parent when the rule was added.
-const LONE_CHILD_DEBT: &[&str] = &["crates/openosaka-app/src/cli"];
+const LONE_CHILD_DEBT: &[&str] = &[];
 
 /// Files whose `#[ignore]` reasons or suites did not follow the tier-2 rules when the rule was added.
 const IGNORE_DEBT: &[&str] = &[];

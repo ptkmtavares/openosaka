@@ -3,8 +3,8 @@
 use openosaka_core::math::{Mat4, length, local_matrix, multiply, sub};
 
 use super::{Capturer, Cfg, Info, Scope, Trace};
-use crate::world::audit::AuditError;
-use crate::world::autonomous::Autonomous;
+use crate::debug::audit::AuditError;
+use crate::world::Autonomous;
 use crate::world::physics;
 use crate::world::transition::PoseBoundary;
 
@@ -26,7 +26,7 @@ impl Trace {
             reset: vec![],
             cloth: vec![],
             body: vec![],
-            legacy: cfg.legacy,
+            plain: cfg.plain,
             loose: cfg.loose,
         }
     }
@@ -52,7 +52,7 @@ impl Trace {
     /// controller blend), so only what the layer ADDS to the authoritative pose counts ([`Self::excess`]). `Reset`: an
     /// intended reseed without interpolation (gate/outfit/room/clothing change) is in the window: excluded, counted.
     pub(super) fn scope(&self, frame: usize, bone: usize) -> Scope {
-        if self.legacy {
+        if self.plain {
             return Scope::Full;
         }
         if self.reset[self.at(frame, bone)] || self.reset[self.at(frame - 1, bone)] {
@@ -79,7 +79,7 @@ impl Trace {
     /// scored on the composite. Which of the two is decided by the AUTHORITATIVE pose (`rest_basis`: whichever of its two
     /// series is smaller, per step and per acceleration), never by the series being scored: choosing the smaller of the
     /// two on the presented series itself would hide a layer that double-counts or drops the instance translation.
-    /// `legacy` keeps the plain series.
+    /// `plain` keeps the plain series.
     fn series(
         &self,
         rv: &[[f32; 3]],
@@ -94,7 +94,7 @@ impl Trace {
         let (carried, carried_before) =
             (sub(self.inst[frame], self.inst[frame - 1]), sub(self.inst[frame - 1], self.inst[frame - 2]));
         let (rest, rest_before) = (sub(step, carried), sub(before, carried_before));
-        let (pos_step, pos_acc) = if self.legacy {
+        let (pos_step, pos_acc) = if self.plain {
             (length(step), length(sub(step, before)))
         } else if self.loose {
             (length(step).min(length(rest)), length(sub(step, before)).min(length(sub(rest, rest_before))))

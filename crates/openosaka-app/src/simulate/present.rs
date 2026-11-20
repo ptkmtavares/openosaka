@@ -36,7 +36,7 @@ pub(super) fn presentation_paused(occluded: bool, requested_at: Option<Instant>,
 impl App<'_, '_> {
     /// Whether the window has a drawable (nonzero, uncovered) surface.
     pub(super) fn visible(&self) -> bool {
-        !self.occluded
+        !self.pacing.occluded
             && self.window.as_ref().is_some_and(|window| {
                 let size = window.inner_size();
                 size.width != 0 && size.height != 0
@@ -46,15 +46,15 @@ impl App<'_, '_> {
     /// Requests a redraw and starts timing its answer (see [`presentation_paused`]).
     pub(super) fn request_redraw(&mut self) {
         if let Some(window) = &self.window {
-            self.redraw_requested_at.get_or_insert_with(Instant::now);
+            self.pacing.redraw_requested_at.get_or_insert_with(Instant::now);
             window.request_redraw();
         }
     }
 
     /// Tells the pass thread to build frames only while presentation is not paused.
     pub(super) fn sync_presentation(&mut self) {
-        let paused = presentation_paused(self.occluded, self.redraw_requested_at, Instant::now());
-        if paused != std::mem::replace(&mut self.presentation_paused, paused) {
+        let paused = presentation_paused(self.pacing.occluded, self.pacing.redraw_requested_at, Instant::now());
+        if paused != std::mem::replace(&mut self.pacing.presentation_paused, paused) {
             self.shared.set_present_due_us(if paused { u64::MAX } else { 0 });
         }
     }
@@ -64,15 +64,15 @@ impl App<'_, '_> {
         if !self.visible() {
             return;
         }
-        if self.pacer.interval().is_none() {
+        if self.pacing.pacer.interval().is_none() {
             return self.request_redraw();
         }
-        if self.redraw_due.is_some() {
+        if self.pacing.redraw_due.is_some() {
             return;
         }
-        match self.pacer.wait_until(Instant::now()) {
+        match self.pacing.pacer.wait_until(Instant::now()) {
             None => self.request_redraw(),
-            Some(due) => self.redraw_due = Some(due),
+            Some(due) => self.pacing.redraw_due = Some(due),
         }
     }
 
@@ -86,7 +86,7 @@ impl App<'_, '_> {
     /// Redraws at `at` (or at the capped redraw already due, if earlier).
     fn redraw_at(&mut self, at: Instant) {
         if self.visible() {
-            self.redraw_due = Some(self.redraw_due.map_or(at, |due| due.min(at)));
+            self.pacing.redraw_due = Some(self.pacing.redraw_due.map_or(at, |due| due.min(at)));
         }
     }
 
@@ -99,23 +99,23 @@ impl App<'_, '_> {
         }
         if let Some(mut frame) = self.shared.take() {
             // Blend from the unseen frame published just before this one, else from the frame shown before it.
-            let (from, from_us, from_updates) = match (frame.previous.take(), self.frame.take()) {
+            let (from, from_us, from_updates) = match (frame.previous.take(), self.presentation.frame.take()) {
                 (Some(previous), _) => (Some(previous.scene), previous.real_us, previous.updates),
                 (None, Some(old)) => (Some(old.scene), old.real_us, old.updates),
                 (None, None) => (None, 0, 0),
             };
-            self.span_us = frame.real_us.saturating_sub(from_us);
+            self.presentation.span_us = frame.real_us.saturating_sub(from_us);
             let close = frame.updates > from_updates && frame.updates - from_updates <= MAX_BLEND_TICKS;
             // A state that cannot blend (a cut, another drawn structure) keeps the blend's clock: `from` stays on screen
             // until the move would have reached `frame`, so the new state never shows a tick early and then stalls.
-            self.from = from.filter(|_| self.interpolate && close);
-            self.blendable = match self.from.as_ref() {
-                Some(from) if !frame.cut => self.plan.fit(from, &frame.scene),
+            self.presentation.from = from.filter(|_| self.presentation.interpolate && close);
+            self.presentation.blendable = match self.presentation.from.as_ref() {
+                Some(from) if !frame.cut => self.presentation.plan.fit(from, &frame.scene),
                 _ => false,
             };
-            self.frame = Some(frame);
+            self.presentation.frame = Some(frame);
         }
-        let Some(frame) = self.frame.as_ref() else { return Ok(()) };
+        let Some(frame) = self.presentation.frame.as_ref() else { return Ok(()) };
         if self.renderer.is_none() {
             let surface = (size.width, size.height);
             let notify = window.clone();
@@ -195,22 +195,28 @@ impl App<'_, '_> {
         // Interpolation: until the newest game state is fully reached, draw the state `t` of the way from what was
         // on screen when it arrived (or, when the two cannot blend, keep that state). `t` advances with real time over
         // the interval between the two updates.
-        let reached_at = self.start + Duration::from_micros(frame.real_us.saturating_add(self.span_us));
+        let reached_at = self.start + Duration::from_micros(frame.real_us.saturating_add(self.presentation.span_us));
         let scene = {
-            let t = if self.from.is_none() || self.span_us == 0 {
+            let t = if self.presentation.from.is_none() || self.presentation.span_us == 0 {
                 1.0
             } else {
-                ((self.start.elapsed().as_micros() as u64).saturating_sub(frame.real_us) as f32 / self.span_us as f32)
+                ((self.start.elapsed().as_micros() as u64).saturating_sub(frame.real_us) as f32
+                    / self.presentation.span_us as f32)
                     .min(1.0)
             };
             if t >= 1.0 {
-                self.from = None;
-                self.blendable = false;
+                self.presentation.from = None;
+                self.presentation.blendable = false;
             }
-            match (self.from.as_ref(), self.blendable) {
+            match (self.presentation.from.as_ref(), self.presentation.blendable) {
                 (Some(from), true) => {
-                    self.plan.apply(from, &frame.scene, t, self.blended.get_or_insert_with(|| frame.scene.clone()));
-                    self.blended.as_ref().unwrap_or(&frame.scene)
+                    self.presentation.plan.apply(
+                        from,
+                        &frame.scene,
+                        t,
+                        self.presentation.blended.get_or_insert_with(|| frame.scene.clone()),
+                    );
+                    self.presentation.blended.as_ref().unwrap_or(&frame.scene)
                 }
                 (Some(from), false) => from,
                 (None, _) => &frame.scene,
@@ -231,7 +237,7 @@ impl App<'_, '_> {
         if !drawn.presented {
             return Ok(());
         }
-        self.pacer.presented(Instant::now());
+        self.pacing.pacer.presented(Instant::now());
         let presented = self.shared.presented.fetch_add(1, Ordering::Relaxed) + 1;
         // A capture of the startup panel waits until its numbers are known so the image holds the real panel.
         let panel_pending = self.hud.as_ref().is_some_and(|hud| hud.menu.visible && !hud.menu.shows());
@@ -278,7 +284,7 @@ impl App<'_, '_> {
         }
         // A move to the newest state is still in progress: keep presenting at the display rate (vsync / `max_fps`). A
         // held state changes only when the move would have ended: one redraw then.
-        match (self.from.is_some(), self.blendable) {
+        match (self.presentation.from.is_some(), self.presentation.blendable) {
             (true, true) => self.request_present(),
             (true, false) => self.redraw_at(reached_at),
             (false, _) => {}

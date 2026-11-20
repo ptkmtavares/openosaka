@@ -7,13 +7,13 @@ use openosaka_content::ContentStore;
 use openosaka_sim::registry::{ENTRIES, Kind};
 
 use super::{Cfg, Group, Mode, Observer, RunOut, SEED_STEP, Setup};
-use crate::world::audit::{AuditError, with_world};
-use crate::world::autonomous::Autonomous;
-use crate::world::build::WorldSpec;
-use crate::world::input::CameraPointer;
-use crate::world::transition_audit::{
+use crate::debug::audit::{AuditError, with_world};
+use crate::debug::transition_audit::{
     Cfg as TransitionCfg, FORCED_SEED, Script, Visit, cycles, drive, drive_script, scripts,
 };
+use crate::world::Autonomous;
+use crate::world::CameraPointer;
+use crate::world::WorldSpec;
 
 pub(super) fn spec<'a>(
     content: &'a ContentStore,
@@ -40,7 +40,7 @@ pub(super) fn spec<'a>(
         headless: true,
         clicks: vec![],
         autobuy_ms: None,
-        console: crate::world::console::Console::silent(),
+        console: crate::world::Console::silent(),
         journal: None,
         pointer,
         persistence: None,

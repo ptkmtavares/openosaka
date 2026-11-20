@@ -9,7 +9,7 @@ use crate::pause::Conditions;
 /// A native window handle value.
 pub(super) type Hwnd = isize;
 
-/// First Windows 11 build (24H2) where WorkerW became a child of Progman (LIKELY, unverified).
+/// Selects the Windows 11 24H2 shell layout, with WorkerW under Progman (LIKELY, unverified).
 pub(super) const WIN11_24H2_BUILD: u32 = 26100;
 
 /// Coarse timer for the shell/session state poll; the only wake-up while presentation is paused.

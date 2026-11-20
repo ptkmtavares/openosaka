@@ -18,7 +18,7 @@ use openosaka_scene::overlay::menu::{
 };
 use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
-use crate::cli::Overlay;
+use crate::debug_args::Overlay;
 
 /// The overlay a repeat keeps open.
 pub(super) struct Held<'a> {

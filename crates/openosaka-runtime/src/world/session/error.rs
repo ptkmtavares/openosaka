@@ -9,7 +9,7 @@ use super::{OfferPhase, WorldError};
 pub enum CommandError {
     /// No shop offer is open.
     NoOffer,
-    /// The offer is open but no longer waiting for a click.
+    /// The open offer is outside its click window.
     OfferNotWaiting(OfferPhase),
     /// The balance does not cover the offer.
     Unaffordable {

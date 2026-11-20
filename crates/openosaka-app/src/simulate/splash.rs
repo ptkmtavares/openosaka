@@ -51,7 +51,7 @@ impl App<'_, '_> {
     /// Shows the startup window and starts its minimum display time.
     pub(super) fn open_splash(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
         let (display, backend) = (self.display.clone(), self.backend);
-        let splash = self.splash.as_mut().ok_or("no startup image")?;
+        let splash = self.splash.active.as_mut().ok_or("no startup image")?;
         let (width, height) = (splash.image.width, splash.image.height);
         let mut attributes = Window::default_attributes()
             .with_title("test")
@@ -88,7 +88,7 @@ impl App<'_, '_> {
     /// The startup window is done (or was never shown): the game window opens and the held game starts.
     pub(super) fn finish_startup(&mut self, event_loop: &ActiveEventLoop) {
         // The renderer goes before its window.
-        self.splash = None;
+        self.splash.active = None;
         match create_window(event_loop, TITLE, self.initial_size, self.fullscreen, self.clip) {
             Ok(window) => self.window = Some(Arc::new(window)),
             Err(error) => return self.fail(event_loop, error),
@@ -100,10 +100,10 @@ impl App<'_, '_> {
         }
         self.apply_startup_window_settings();
         match Cursors::load(event_loop, self.content) {
-            Ok(cursors) => self.cursors = Some(cursors),
+            Ok(cursors) => self.cursor.cursors = Some(cursors),
             Err(error) => eprintln!("openosaka: the original cursors are not loaded, the system cursor stays: {error}"),
         }
-        if std::mem::take(&mut self.startup_pause) {
+        if std::mem::take(&mut self.splash.startup_pause) {
             self.set_paused(false);
         }
     }

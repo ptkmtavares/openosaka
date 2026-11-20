@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! openosaka debug audit dress --out DIR            # flags below; the library entry point is `audit::dress_audit`
-//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(=world::dress_audit::tests::dress_audit)'
+//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(=debug::dress_audit::tests::dress_audit)'
 //! ```
 //!
 //! The existing measure of the dress (`DynamicCloth::penetration`, the gates built on it) looks at dress POINTS against the
@@ -462,16 +462,16 @@ mod tests {
     use super::setup::{build_setup, group_label, hop_distances};
     use super::stats::{pearson, stat};
     use super::{Cfg, DressAuditOptions, Group, Mode, Observer, RUN_BUCKETS, V};
-    use crate::world::audit::with_world;
-    use crate::world::input::CameraPointer;
-    use crate::world::transition_audit::FORCED_SEED;
+    use crate::debug::audit::with_world;
+    use crate::debug::transition_audit::FORCED_SEED;
+    use crate::world::CameraPointer;
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT); heavy audit, see module docs"]
     fn dress_audit() {
         let output =
-            crate::world::audit::dress_audit(crate::world::tests::content(), &DressAuditOptions::default()).unwrap();
-        crate::world::audit::finish("openosaka-dress-audit", &output);
+            crate::debug::audit::dress_audit(crate::world::test_content(), &DressAuditOptions::default()).unwrap();
+        crate::debug::audit::finish("openosaka-dress-audit", &output);
     }
 
     /// The instrument must not be part of the experiment: the dress of a run that is observed every update ends in the very state of a
@@ -480,7 +480,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn observing_changes_nothing_and_the_points_are_the_drawn_vertices() {
         const UPDATES: u32 = 2500;
-        let content = crate::world::tests::content();
+        let content = crate::world::test_content();
         let setup = build_setup(content).unwrap();
         let cfg = Cfg { every: 1, updates: UPDATES, ..Cfg::new(content, &DressAuditOptions::default()).unwrap() };
         let pointer = CameraPointer::default();

@@ -8,9 +8,9 @@ use std::{error::Error, fs, path::Path};
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_content::ContentStore;
-use openosaka_runtime::audit::{AuditOutput, TransitionAuditOptions, transition_audit};
+use openosaka_runtime::debug::{AuditOutput, TransitionAuditOptions, transition_audit};
 
-use crate::cli::{AuditGroupArgs, TransitionsArgs};
+use crate::debug_args::{AuditGroupArgs, TransitionsArgs};
 
 /// Sets each named field of `$options` to the flag's value when the flag was given.
 macro_rules! given {
@@ -86,7 +86,7 @@ fn transition_options(args: &TransitionsArgs) -> TransitionAuditOptions {
     apply_group(&mut options, &args.group);
     options.floors = args.floors.clone();
     options.threads = args.threads;
-    options.legacy = args.legacy;
+    options.plain = args.plain;
     options.loose = args.loose;
     options.dump = args.dump.clone();
     options.dump_frame = args.dump_frame;
@@ -105,8 +105,8 @@ pub(crate) fn transitions(settings_args: &SettingsArgs, args: TransitionsArgs) -
 }
 
 /// `debug audit dress`.
-pub(crate) fn dress(settings_args: &SettingsArgs, args: crate::cli::DressArgs) -> Result<(), Box<dyn Error>> {
-    use openosaka_runtime::audit::{DressAuditOptions, dress_audit};
+pub(crate) fn dress(settings_args: &SettingsArgs, args: crate::debug_args::DressArgs) -> Result<(), Box<dyn Error>> {
+    use openosaka_runtime::debug::{DressAuditOptions, dress_audit};
 
     let mut options = DressAuditOptions::default();
     given!(options, args, seeds, updates, every, sequence, forced, forced_stride, modes, list, canvas);
@@ -125,7 +125,10 @@ mod tests {
     use clap::Parser as _;
 
     use super::*;
-    use crate::cli::{AuditCommand, Cli, Command, DebugCommand};
+    use crate::{
+        cli::{Cli, Command},
+        debug_args::{AuditCommand, DebugCommand},
+    };
 
     fn transitions_args(args: &[&str]) -> TransitionsArgs {
         let cli =
@@ -165,7 +168,7 @@ mod tests {
             "0",
             "--scripts",
             "stand,wash",
-            "--legacy",
+            "--plain",
             "--dump",
             "walk,wait:3",
             "--dump-frame",
@@ -174,7 +177,7 @@ mod tests {
         assert_eq!((options.seeds, options.updates, options.forced, options.sequence), (1, 2000, false, false));
         assert_eq!((options.modes.as_str(), options.threshold, options.play_ms), ("on", 0.0, 0.0));
         assert_eq!(options.scripts.as_deref(), Some("stand,wash"));
-        assert!(options.legacy && !options.loose);
+        assert!(options.plain && !options.loose);
         assert_eq!((options.dump.as_deref(), options.dump_frame), (Some("walk,wait:3"), Some(7)));
     }
 

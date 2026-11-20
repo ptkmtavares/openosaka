@@ -191,7 +191,7 @@ pub(super) fn analyze(
             for f in f0..=end {
                 let (mut values, tl) = trace.metrics(f, bone);
                 // Per frame, not per transition: only the frames whose window holds an instance teleport lose their position metrics.
-                let skip_position = !cfg.legacy && !cfg.loose && trace.teleporting(f, cfg.teleport);
+                let skip_position = !cfg.plain && !cfg.loose && trace.teleporting(f, cfg.teleport);
                 if skip_position {
                     values[1] = 0.0;
                     values[3] = 0.0;

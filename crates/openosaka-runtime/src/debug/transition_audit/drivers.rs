@@ -7,10 +7,10 @@ use openosaka_sim::registry::{ENTRIES, Kind};
 use super::analysis::analyze;
 use super::trace::step;
 use super::{Capturer, Cfg, Class, FORCED_SEED, Output, RefStore, Trace, Visit, clip_name};
-use crate::world::audit::{AuditError, with_world};
-use crate::world::autonomous::Autonomous;
-use crate::world::build::WorldSpec;
-use crate::world::input::CameraPointer;
+use crate::debug::audit::{AuditError, with_world};
+use crate::world::Autonomous;
+use crate::world::CameraPointer;
+use crate::world::WorldSpec;
 
 /// Worlds start from the original's fresh progression (no profile): the audit reads only the imported content.
 pub(super) fn spec<'a>(cfg: &Cfg<'a>, pointer: &'a CameraPointer, smooth: bool, seed: u32) -> WorldSpec<'a> {
@@ -34,7 +34,7 @@ pub(super) fn spec<'a>(cfg: &Cfg<'a>, pointer: &'a CameraPointer, smooth: bool, 
         headless: true,
         clicks: vec![],
         autobuy_ms: None,
-        console: crate::world::console::Console::silent(),
+        console: crate::world::Console::silent(),
         journal: None,
         pointer,
         persistence: None,
@@ -73,7 +73,7 @@ fn gcd(a: usize, b: usize) -> usize {
 }
 
 /// One Hamiltonian-cycle visit list per `(d, start)`: transitions `i -> i+d (mod n)`.
-pub(in crate::world) fn cycles(pose: &[usize], stride: usize) -> Vec<Vec<usize>> {
+pub(in crate::debug) fn cycles(pose: &[usize], stride: usize) -> Vec<Vec<usize>> {
     let n = pose.len();
     let mut out = vec![];
     for d in (1..n).filter(|d| (d - 1) % stride == 0) {
@@ -95,7 +95,7 @@ pub(in crate::world) fn cycles(pose: &[usize], stride: usize) -> Vec<Vec<usize>>
 
 /// Plays `visits` (first is a hard cut from whatever runs) and returns once the last one has run `window` frames. `advance` steps
 /// the world by one update (and may observe it).
-pub(in crate::world) fn drive(
+pub(in crate::debug) fn drive(
     world: &mut Autonomous<'_>,
     advance: &mut dyn FnMut(&mut Autonomous<'_>) -> Result<(), AuditError>,
     visits: &[Visit],

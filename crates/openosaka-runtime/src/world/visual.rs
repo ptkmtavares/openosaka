@@ -101,8 +101,8 @@ pub(super) enum VisualEvent {
 }
 
 /// TRS and its publication mask; gate/texture_selector publication stays with the source.
-pub(super) struct VisualSample {
-    pub(super) scalars: [f32; 9],
+pub(crate) struct VisualSample {
+    pub(crate) scalars: [f32; 9],
     pub(super) written: bool,
 }
 
@@ -223,30 +223,7 @@ impl VisualNode {
             };
         }
 
-        let angles = rotation_of(target);
-        let rotation_same = angles.map(f32::to_bits) == rotation_of(&self.target).map(f32::to_bits);
-        let target_q = if rotation_same {
-            self.target_q
-        } else {
-            let mut q = euler_to_quat(&angles);
-            if dot(&q, &self.target_q) < 0.0 {
-                q = q.map(|v| -v);
-            }
-            q
-        };
-        let spin = if rotation_same { [0.0; 3] } else { rotation_vector(&mul(&target_q, &conj(&self.target_q))) };
-
-        let mut velocity = self.target_velocity;
-        if event == VisualEvent::Boundary {
-            velocity.fill(0.0);
-        } else if dt_ms >= MIN_VELOCITY_DT_MS {
-            for channel in TRANSLATION.chain(SCALE) {
-                velocity[channel] = (target[channel] - self.target[channel]) / dt_ms;
-            }
-            for axis in 0..3 {
-                velocity[ROTATION.start + axis] = (spin[axis] / dt_ms as f64) as f32;
-            }
-        }
+        let (angles, target_q, spin, velocity) = self.target_motion(target, event, dt_ms);
         // A source rotation step this large is a discontinuity of the source (a limb flipped through pi), not motion. A
         // small residual would be carried across it and swing the subtree by its lever arm (the displacement the layer adds
         // can reach twice its own size), so it is dropped; a residual comparable to the pop is what hides the pop and stays.
@@ -262,6 +239,52 @@ impl VisualNode {
         }
 
         let first_channel = if self.instance { ROTATION.start } else { TRANSLATION.start };
+        self.advance_blend(target, target_q, &velocity, event, dt_ms, first_channel);
+
+        self.presented = *target;
+        self.presented_q = target_q;
+        self.presented_velocity = velocity;
+        if self.active {
+            let mut spin = [0.0_f64; 3];
+            for channel in first_channel..SCALE.end {
+                let (residual, derivative) = residual_at(
+                    self.offset[channel],
+                    self.velocity_delta[channel],
+                    self.elapsed_ms,
+                    self.duration_ms[channel / GROUP],
+                );
+                if ROTATION.contains(&channel) {
+                    spin[channel - ROTATION.start] = residual as f64;
+                } else {
+                    self.presented[channel] += residual;
+                }
+                self.presented_velocity[channel] += derivative;
+            }
+            if spin != [0.0; 3] {
+                self.presented_q = mul(&exp(&spin), &target_q);
+                let euler = quat_to_euler(&self.presented_q, &angles);
+                self.presented[ROTATION].copy_from_slice(&euler);
+            }
+        }
+        self.target = *target;
+        self.target_q = target_q;
+        self.target_velocity = velocity;
+        VisualSample {
+            scalars: self.presented,
+            written: written
+                || ((was_active || self.active) && self.presented.map(f32::to_bits) != previous.map(f32::to_bits)),
+        }
+    }
+
+    fn advance_blend(
+        &mut self,
+        target: &[f32; 9],
+        target_q: Quat,
+        velocity: &[f32; 9],
+        event: VisualEvent,
+        dt_ms: f32,
+        first_channel: usize,
+    ) {
         if event == VisualEvent::Boundary {
             self.elapsed_ms = 0.0;
             self.active = true;
@@ -304,40 +327,38 @@ impl VisualNode {
                 self.active = false;
             }
         }
+    }
 
-        self.presented = *target;
-        self.presented_q = target_q;
-        self.presented_velocity = velocity;
-        if self.active {
-            let mut spin = [0.0_f64; 3];
-            for channel in first_channel..SCALE.end {
-                let (residual, derivative) = residual_at(
-                    self.offset[channel],
-                    self.velocity_delta[channel],
-                    self.elapsed_ms,
-                    self.duration_ms[channel / GROUP],
-                );
-                if ROTATION.contains(&channel) {
-                    spin[channel - ROTATION.start] = residual as f64;
-                } else {
-                    self.presented[channel] += residual;
-                }
-                self.presented_velocity[channel] += derivative;
+    fn target_motion(
+        &self,
+        target: &[f32; 9],
+        event: VisualEvent,
+        dt_ms: f32,
+    ) -> ([f32; 3], [f64; 4], [f64; 3], [f32; 9]) {
+        let angles = rotation_of(target);
+        let rotation_same = angles.map(f32::to_bits) == rotation_of(&self.target).map(f32::to_bits);
+        let target_q = if rotation_same {
+            self.target_q
+        } else {
+            let mut q = euler_to_quat(&angles);
+            if dot(&q, &self.target_q) < 0.0 {
+                q = q.map(|v| -v);
             }
-            if spin != [0.0; 3] {
-                self.presented_q = mul(&exp(&spin), &target_q);
-                let euler = quat_to_euler(&self.presented_q, &angles);
-                self.presented[ROTATION].copy_from_slice(&euler);
+            q
+        };
+        let spin = if rotation_same { [0.0; 3] } else { rotation_vector(&mul(&target_q, &conj(&self.target_q))) };
+        let mut velocity = self.target_velocity;
+        if event == VisualEvent::Boundary {
+            velocity.fill(0.0);
+        } else if dt_ms >= MIN_VELOCITY_DT_MS {
+            for channel in TRANSLATION.chain(SCALE) {
+                velocity[channel] = (target[channel] - self.target[channel]) / dt_ms;
+            }
+            for axis in 0..3 {
+                velocity[ROTATION.start + axis] = (spin[axis] / dt_ms as f64) as f32;
             }
         }
-        self.target = *target;
-        self.target_q = target_q;
-        self.target_velocity = velocity;
-        VisualSample {
-            scalars: self.presented,
-            written: written
-                || ((was_active || self.active) && self.presented.map(f32::to_bits) != previous.map(f32::to_bits)),
-        }
+        (angles, target_q, spin, velocity)
     }
 
     /// Blend time per channel group: the shortest within the bounds that keeps the cubic's acceleration comfortable,

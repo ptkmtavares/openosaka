@@ -28,8 +28,8 @@ use std::{
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
 };
-use openosaka_runtime::background::{Background, Level, relax_event_loop};
-use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, end_passes, modern_passes};
+use openosaka_runtime::background::{Level, relax_event_loop};
+use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, spawn_passes};
 use openosaka_scene::scene::SceneAssets;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
@@ -38,7 +38,7 @@ use smithay_client_toolkit::{
     reexports::{
         client::{
             Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
-            globals::registry_queue_init,
+            globals::{GlobalList, registry_queue_init},
             protocol::{wl_output, wl_surface},
         },
         protocols::wp::{
@@ -65,7 +65,7 @@ use openosaka_runtime::{pacer::Pacer, power::Power};
 use surface::{Display, Surface};
 use wayland_backend::client::WaylandError;
 
-use wall::Wall;
+use wall::{Pacing, Pause, Wall};
 
 /// Upper bound on one wait: keeps the periodic stats line coming while nothing is presented.
 const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
@@ -109,9 +109,12 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         outs: Vec::new(),
         pool: GpuPool::new(),
         filter: run.settings.wallpaper_output.clone().filter(|name| name != "all"),
-        interval: run.min_interval(),
-        cap: FrameCap::from_settings(&run.settings),
-        pending_interval: None,
+        pacing: Pacing {
+            interval: run.min_interval(),
+            cap: FrameCap::from_settings(&run.settings),
+            pending_interval: None,
+            pending_due: None,
+        },
         output: OutputSettings {
             canvas: (0, 0),
             fit: run.settings.fit,
@@ -125,16 +128,82 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         },
         stats: Stats::new(),
         failure: None,
-        conditions: Conditions::default(),
-        policy: Policy::from_settings(&run.settings),
-        paused: None,
-        power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
-        pending_due: None,
+        pause: Pause {
+            conditions: Conditions::default(),
+            policy: Policy::from_settings(&run.settings),
+            paused: None,
+            power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
+        },
         awaiting_frame: false,
     };
+    prepare_outputs(&run, &globals, &qh, &mut queue, &mut wall)?;
+    run.with_world(&pointer, |input| run_world(&run, &connection, &mut queue, &mut wall, &wake, input))
+}
+
+/// Runs the pass thread alongside the Wayland presentation loop.
+fn run_world(
+    run: &Run,
+    connection: &Connection,
+    queue: &mut EventQueue<Wall>,
+    wall: &mut Wall,
+    wake: &sys::Wake,
+    input: WorldInput<'_>,
+) -> Result<(), Box<dyn Error>> {
+    wall.output.canvas = input.viewport;
+    let shared = Shared::new(false);
+    shared.set_present_interval(run.min_interval());
+    shared.set_speed_milli(run.settings.speed_milli);
+    let first_frame = AtomicBool::new(false);
+    // The event loop skipped an output because its frame was unchanged: the next published frame wakes it.
+    let awaiting = AtomicBool::new(false);
+    let failure = Mutex::new(None::<String>);
+    let notify = |message: Wake| match message {
+        Wake::Pass => {
+            // Presents are driven by frame callbacks; only the first frame (renderer creation waits for a
+            // scene) and a frame an idle-skipped output waits for need a wake.
+            if !first_frame.swap(true, Ordering::Relaxed) || awaiting.swap(false, Ordering::Relaxed) {
+                wake.notify();
+            }
+            !shared.stop.load(Ordering::Relaxed)
+        }
+        Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => true,
+        Wake::Failed(error) => {
+            *failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+            wake.notify();
+            false
+        }
+    };
+    let start = Instant::now();
+    let assets = input.assets;
+    thread::scope(|scope| {
+        let _unwind = FinishOnUnwind(&shared);
+        let pass = spawn_passes(scope, input, &shared, notify, start, None, Level::Background)?;
+        let result = event_loop(
+            connection,
+            queue,
+            wall,
+            wake,
+            &shared,
+            Link { failure: &failure, awaiting: &awaiting, start },
+            assets,
+        );
+        // A handled SIGINT/SIGTERM returns `Ok` from the loop: the pass thread saves on that normal end
+        // and its result, shutdown save included, comes back through the join. Errors skip the save.
+        end_passes(&shared, pass, result)
+    })
+}
+
+/// Waits for output names, validates the selection and enables idle notifications.
+fn prepare_outputs(
+    run: &Run,
+    globals: &GlobalList,
+    qh: &QueueHandle<Wall>,
+    queue: &mut EventQueue<Wall>,
+    wall: &mut Wall,
+) -> Result<(), Box<dyn Error>> {
     // Outputs and their names arrive within two roundtrips; a filter that matches none is an error.
     for _ in 0..2 {
-        queue.roundtrip(&mut wall).map_err(|error| format!("Wayland roundtrip: {error}"))?;
+        queue.roundtrip(wall).map_err(|error| format!("Wayland roundtrip: {error}"))?;
     }
     if wall.outs.is_empty() {
         let names: Vec<String> = wall.outputs.outputs().filter_map(|output| wall.outputs.info(&output)?.name).collect();
@@ -156,54 +225,9 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         wall.filter.as_deref().unwrap_or("all"),
     );
     if run.settings.wallpaper_idle_pause > 0 {
-        idle::bind(&globals, &qh, run.settings.wallpaper_idle_pause);
+        idle::bind(globals, qh, run.settings.wallpaper_idle_pause);
     }
-    run.with_world(&pointer, |input| {
-        wall.output.canvas = input.viewport;
-        let shared = Shared::new(false);
-        shared.set_present_interval(run.min_interval());
-        shared.set_speed_milli(run.settings.speed_milli);
-        let first_frame = AtomicBool::new(false);
-        // The event loop skipped an output because its frame was unchanged: the next published frame wakes it.
-        let awaiting = AtomicBool::new(false);
-        let failure = Mutex::new(None::<String>);
-        let notify = |message: Wake| match message {
-            Wake::Pass => {
-                // Presents are driven by frame callbacks; only the first frame (renderer creation waits for a
-                // scene) and a frame an idle-skipped output waits for need a wake.
-                if !first_frame.swap(true, Ordering::Relaxed) || awaiting.swap(false, Ordering::Relaxed) {
-                    wake.notify();
-                }
-                !shared.stop.load(Ordering::Relaxed)
-            }
-            Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => true,
-            Wake::Failed(error) => {
-                *failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
-                wake.notify();
-                false
-            }
-        };
-        let start = Instant::now();
-        let assets = input.assets;
-        thread::scope(|scope| {
-            let _unwind = FinishOnUnwind(&shared);
-            let pass = thread::Builder::new().name(PASS_THREAD.into()).spawn_scoped(scope, || {
-                modern_passes(input, &shared, &notify, start, None, Background::os(Level::Background))
-            })?;
-            let result = event_loop(
-                &connection,
-                &mut queue,
-                &mut wall,
-                &wake,
-                &shared,
-                Link { failure: &failure, awaiting: &awaiting, start },
-                assets,
-            );
-            // A handled SIGINT/SIGTERM returns `Ok` from the loop: the pass thread saves on that normal end
-            // and its result, shutdown save included, comes back through the join. Errors skip the save.
-            end_passes(&shared, pass, result)
-        })
-    })
+    Ok(())
 }
 
 /// What the pass thread's notify closure shares with the event loop.
@@ -225,7 +249,7 @@ fn event_loop(
     assets: &SceneAssets,
 ) -> Result<(), Box<dyn Error>> {
     let Link { failure, awaiting, start } = link;
-    let polls_power = wall.policy.on_battery || wall.policy.power_saver || wall.cap.adapts();
+    let polls_power = wall.pause.policy.on_battery || wall.pause.policy.power_saver || wall.pacing.cap.adapts();
     let mut power_due = Instant::now();
     let qh = queue.handle();
     let mut frame: Option<Frame<'_>> = None;
@@ -264,7 +288,7 @@ fn event_loop(
         // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there. An
         // output that is due but already shows the newest frame asks for one now: after a stall longer than
         // `STALE_PRESENT_US` (output covered) the old due would otherwise never prepare another frame.
-        if wall.interval.is_some() && wall.paused.is_none() {
+        if wall.pacing.interval.is_some() && wall.pause.paused.is_none() {
             let now = Instant::now();
             let next = wall.outs.iter().filter_map(|out| out.pacer.due()).filter(|due| *due > now).min();
             if let Some(due) = next.or(wall.awaiting_frame.then_some(now)) {

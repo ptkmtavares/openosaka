@@ -27,7 +27,7 @@ use super::{
     engine::{Output, Setup},
     tools,
 };
-use crate::cli::RunArgs;
+use crate::debug_args::RunArgs;
 
 /// The file in the output directory that has one line per call.
 const RESULTS_FILE: &str = "results.jsonl";

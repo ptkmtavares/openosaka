@@ -33,7 +33,7 @@ use super::{
     view,
     world::{canvas_name, options_args},
 };
-use crate::cli::{BenchArgs, Overlay};
+use crate::debug_args::{BenchArgs, Overlay};
 
 mod blend;
 mod memory;

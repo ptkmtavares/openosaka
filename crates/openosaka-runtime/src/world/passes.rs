@@ -64,6 +64,25 @@ fn run_passes<'s>(
             world.finish().map_err(WorldError::FinalSave)
         };
     }
+    drive_passes(&mut world, shared, wake, clock, capture_after, background)?;
+    world.journal_end("quit", None);
+    // Every frontend calls `Shared::finish` right after its loop returns.
+    shared.wait_for_stop();
+    if shared.fatal.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    world.finish().map_err(WorldError::FinalSave)
+}
+
+/// Runs the fixed-step clock and publishes frames until the frontend stops.
+fn drive_passes<'s>(
+    world: &mut Autonomous<'s>,
+    shared: &Shared<'s>,
+    wake: &(dyn Fn(Wake) -> bool + Sync),
+    clock: Instant,
+    capture_after: Option<u64>,
+    background: &Background<'_>,
+) -> Result<(), WorldError> {
     // Fixed-step game clock: game time = real time x simulation_speed, one callback per `TICK_US`, so the
     // rate is exact and independent of frame rate. A pass runs `batch = max(1, floor(speed))` or more due
     // callbacks and prepares one frame, so a high speed raises the callback rate without a frame per callback.
@@ -77,7 +96,7 @@ fn run_passes<'s>(
     // The journal starts from the original rate: a different `game.speed` is its first entry.
     let mut last_speed = 1.0;
     while !shared.stop.load(Ordering::Acquire) {
-        let Some(resumed) = shared.apply_pause(&mut world, wake)? else { break };
+        let Some(resumed) = shared.apply_pause(world, wake)? else { break };
         let speed = game_speed(shared);
         if speed != last_speed {
             last_speed = speed;
@@ -124,7 +143,7 @@ fn run_passes<'s>(
             ticks += due;
             world.set_prepare_presentation(false);
             world.pass(callbacks as u32, false).map_err(|error| WorldError::Pass(Box::new(error)))?;
-            report(&world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
+            report(world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
             continue;
         }
         // The presenter shows fewer frames than there are updates and nothing is heard (a cue is the one thing an update
@@ -157,15 +176,9 @@ fn run_passes<'s>(
         }
         let callbacks = if limit == 0 { due } else { due.min(span) };
         ticks += callbacks;
-        // Build the frame only for the pass that ends at or after the presenter's due time; a presenter silent
-        // for `STALE_PRESENT_US` past it is hidden. `due == 0` (window) prepares every pass.
         let real_us = clock.elapsed().as_micros() as u64;
-        let pass_real_us = (callbacks as f64 * TICK_US / speed) as u64;
         let present_due = shared.present_due_us();
-        let prepare = capture_after.is_some()
-            || present_due == 0
-            || (real_us.saturating_add(pass_real_us) >= present_due
-                && real_us <= present_due.saturating_add(STALE_PRESENT_US));
+        let prepare = frame_due(real_us, callbacks, speed, present_due, capture_after.is_some());
         if prepare && present_due != 0 {
             served = present_due;
         }
@@ -173,25 +186,38 @@ fn run_passes<'s>(
         world
             .pass(callbacks as u32, capture_after.is_some() && !pinned)
             .map_err(|error| WorldError::Pass(Box::new(error)))?;
-        // Once the capture frame is published it is pinned: later passes leave it in the slot.
         if prepare && !pinned {
-            pinned = capture_after.is_some_and(|after| world.presentation_updates >= after);
-            let mut frame = snapshot(&mut world)?;
-            frame.real_us = clock.elapsed().as_micros() as u64;
-            shared.publish(frame);
+            pinned = publish_frame(world, shared, clock, capture_after)?;
         }
-        report(&world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
+        report(world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
         if !wake(Wake::Pass) {
             break;
         }
     }
-    world.journal_end("quit", None);
-    // Every frontend calls `Shared::finish` right after its loop returns.
-    shared.wait_for_stop();
-    if shared.fatal.load(Ordering::Acquire) {
-        return Ok(());
-    }
-    world.finish().map_err(WorldError::FinalSave)
+    Ok(())
+}
+
+/// Whether this pass reaches the presenter's deadline while it is still visible.
+fn frame_due(real_us: u64, callbacks: u64, speed: f64, present_due: u64, capturing: bool) -> bool {
+    let pass_real_us = (callbacks as f64 * TICK_US / speed) as u64;
+    capturing
+        || present_due == 0
+        || (real_us.saturating_add(pass_real_us) >= present_due
+            && real_us <= present_due.saturating_add(STALE_PRESENT_US))
+}
+
+/// Publishes the prepared frame and reports whether a requested capture is pinned.
+fn publish_frame<'s>(
+    world: &mut Autonomous<'s>,
+    shared: &Shared<'s>,
+    clock: Instant,
+    capture_after: Option<u64>,
+) -> Result<bool, WorldError> {
+    let pinned = capture_after.is_some_and(|after| world.presentation.updates >= after);
+    let mut frame = snapshot(world)?;
+    frame.real_us = clock.elapsed().as_micros() as u64;
+    shared.publish(frame);
+    Ok(pinned)
 }
 
 /// Integrates `real elapsed x speed` so changing the speed mid-run never rewinds or jumps game time.
@@ -382,12 +408,12 @@ pub(super) fn interaction(sim: &Simulation<'_>) -> Interaction {
 /// The first-callback scene and simulation state captured for the current engine pass.
 pub fn snapshot<'s>(world: &mut Autonomous<'s>) -> Result<Frame<'s>, WorldError> {
     let scene =
-        world.presentation.take().ok_or(WorldError::Contract("engine pass did not capture its presentation"))?;
+        world.presentation.frame.take().ok_or(WorldError::Contract("engine pass did not capture its presentation"))?;
     Ok(Frame {
         scene,
         interaction: interaction(&world.sim),
-        updates: world.presentation_updates,
-        state: world.presentation_state.take().unwrap_or_default(),
+        updates: world.presentation.updates,
+        state: world.presentation.state.take().unwrap_or_default(),
         real_us: 0,
         cut: std::mem::take(&mut world.cut),
         previous: None,

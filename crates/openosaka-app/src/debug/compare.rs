@@ -13,7 +13,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::{cli::CompareArgs, png::Rgba};
+use crate::{debug_args::CompareArgs, png::Rgba};
 
 /// How many differing JSON pointers a report names.
 const MAX_POINTERS: usize = 20;

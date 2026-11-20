@@ -14,7 +14,7 @@ use openosaka_sim::{
     world::WorldClock,
 };
 
-use super::autonomous::Autonomous;
+use super::autonomous::{Audio, Autonomous, Overlays, Presentation};
 use super::canvas::{projection, window_size_for};
 use super::console::Console;
 use super::error::WorldError;
@@ -163,35 +163,38 @@ impl<'s> WorldInput<'s> {
             scene,
             skipped,
             clicks: self.clicks.to_vec(),
-            viewport: self.viewport,
-            ui_viewport,
-            shop_roots: ShopRoots::new(ui_viewport),
+            overlays: Overlays {
+                viewport: self.viewport,
+                ui_viewport,
+                shop_roots: ShopRoots::new(ui_viewport),
+                window_config: self.window_config,
+                clip: self.clip,
+            },
             pointer: self.pointer,
             held: Vec::new(),
-            presentation: None,
-            presentation_updates: 0,
-            presentation_state: None,
-            prepare_presentation: true,
-            #[cfg(feature = "audio")]
-            audio: self.audio.map(|audio| audio.open()).transpose()?,
-            #[cfg(feature = "audio")]
-            audio_content: self.audio.map(|audio| audio.content),
-            #[cfg(feature = "audio")]
-            mute_when_hidden: self.audio.is_some_and(|audio| audio.mute_when_hidden),
-            #[cfg(feature = "audio")]
-            ending_music: false,
+            presentation: Presentation { frame: None, updates: 0, state: None, prepare: true },
+            audio: Audio {
+                #[cfg(feature = "audio")]
+                engine: self.audio.map(|audio| audio.open()).transpose()?,
+                #[cfg(feature = "audio")]
+                content: self.audio.map(|audio| audio.content),
+                #[cfg(feature = "audio")]
+                mute_when_hidden: self.audio.is_some_and(|audio| audio.mute_when_hidden),
+                #[cfg(feature = "audio")]
+                ending_music: false,
+                recorded: None,
+                #[cfg(not(feature = "audio"))]
+                lifetime: std::marker::PhantomData,
+            },
             store: self.store,
             journal: self.journal,
             setup: self.setup,
             visual: self.visual,
             transition,
             room_gate,
-            window_config: self.window_config,
-            clip: self.clip,
             pacing: self.pacing,
             cut: false,
             manual_camera_seen: true,
-            recorded_audio: None,
             autobuy_updates: self.autobuy_ms.map(|ms| (ms as f32 / INTERVAL_MS).ceil() as u32),
             lamp: LampTransition::new(),
         })
@@ -351,40 +354,8 @@ where
     F: FnOnce(WorldInput<'_>) -> Result<R, E>,
 {
     let loaded = load(content, spec.menu).map_err(Failure::Content)?;
-    let setup = SceneSetup::source();
-    let window_config = i32::from(spec.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG));
-    let viewport = window_size_for(window_config, spec.clip).map_err(setup_failed)?;
-    spec.console.say(format_args!(
-        "window {}x{} (WindowConfig {window_config}{})",
-        viewport.0,
-        viewport.1,
-        if spec.clip { ", Window&Clip" } else { "" }
-    ));
-    // `CameraMode` (`A+0x30c` = p in `0040d1e2`): nonzero enables the Automatic return timer.
-    let camera_auto = spec.camera_auto.unwrap_or(DEFAULT_CAMERA_AUTO);
-    let setup = setup.with_camera_mode(camera_auto).with_camera_aspect(projection(viewport).aspect);
-    // The profile locks only after the settings validated. A native primary wins over the fresh start; the legacy
-    // `tsu_han.dat` is never read here (`openosaka import` seeds the profile).
-    // Every layer root and the whole `mods` directory (sources, zips, `order.txt`) stay out of the profile's reach,
-    // also while the world runs on the base content alone.
-    let protected: Vec<PathBuf> = spec
-        .content
-        .roots()
-        .into_iter()
-        .map(Path::to_path_buf)
-        .chain([spec.content.mods_dir().to_path_buf()])
-        .collect();
-    let (store, source_save) =
-        profile::open(spec.persistence.as_ref(), &protected, &setup, spec.console).map_err(setup_failed)?;
-    // A pending Initialize starts from the verified fresh state (the original's one-shot `ClearMode` bypass of the
-    // save load, `00459712`); the profile lock and validation above are unchanged, so the old save survives
-    // until the first normal commit (the store's backup then keeps it).
-    let source_save = if spec.initialize {
-        let image = profile::fresh_image(&setup).map_err(setup_failed)?;
-        profile::Source::native(std::sync::Arc::new(image))
-    } else {
-        source_save
-    };
+    let (setup, window_config, viewport, camera_auto) = scene_setup(spec).map_err(setup_failed)?;
+    let (store, source_save) = open_profile(spec, &setup).map_err(setup_failed)?;
     let parsed = source_save.parse(&setup).map_err(setup_failed)?;
     let hirahira = spec.hirahira.unwrap_or(DEFAULT_HIRAHIRA);
     let pacing = match spec.pacing {
@@ -456,8 +427,7 @@ where
             context_flag: false,
         },
     };
-    // The frontends assemble the world later (and often on another thread), where a failure can no longer fall
-    // back; with mods installed, assemble a trial world here first.
+    // Trial assembly keeps content failures retryable before handing the world to a frontend.
     if !content.mods().is_empty() {
         input.trial().map_err(Failure::Content)?;
     }
@@ -467,6 +437,43 @@ where
     });
     let Some(run) = run.take() else { return Err(Failure::Setup(WorldError::HandedOver)) };
     run(input).map_err(Failure::Run)
+}
+
+fn open_profile(
+    spec: &WorldSpec<'_>,
+    setup: &SceneSetup,
+) -> Result<(Option<ProfileStore>, profile::Source), profile::ProfileError> {
+    // Content roots and mod sources must remain outside the profile's reach.
+    let protected: Vec<PathBuf> = spec
+        .content
+        .roots()
+        .into_iter()
+        .map(Path::to_path_buf)
+        .chain([spec.content.mods_dir().to_path_buf()])
+        .collect();
+    let (store, source_save) = profile::open(spec.persistence.as_ref(), &protected, setup, spec.console)?;
+    let source_save = if spec.initialize {
+        let image = profile::fresh_image(setup)?;
+        profile::Source::native(Arc::new(image))
+    } else {
+        source_save
+    };
+    Ok((store, source_save))
+}
+
+fn scene_setup(spec: &WorldSpec<'_>) -> Result<(SceneSetup, i32, (u32, u32), bool), WorldError> {
+    let setup = SceneSetup::source();
+    let window_config = i32::from(spec.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG));
+    let viewport = window_size_for(window_config, spec.clip)?;
+    spec.console.say(format_args!(
+        "window {}x{} (WindowConfig {window_config}{})",
+        viewport.0,
+        viewport.1,
+        if spec.clip { ", Window&Clip" } else { "" }
+    ));
+    let camera_auto = spec.camera_auto.unwrap_or(DEFAULT_CAMERA_AUTO);
+    let setup = setup.with_camera_mode(camera_auto).with_camera_aspect(projection(viewport).aspect);
+    Ok((setup, window_config, viewport, camera_auto))
 }
 
 /// Creates the session directory of `journal` for a world about to run on `content` (`spec.content` is the content

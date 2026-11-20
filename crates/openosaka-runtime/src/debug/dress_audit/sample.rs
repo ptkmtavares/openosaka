@@ -9,7 +9,7 @@ use super::{
     COVER_RAY, Cfg, DEPTH_SEEN, Deep, GROUP_NONE, Group, HOPS, Instant, Mode, Observer, PIERCE_RAY, PIERCE_SHALLOW,
     PIERCED_TRIANGLE, RUN_EDGES, Role, RowSample, RunOut, STILL_BODY, Sample, Setup, Snap, V,
 };
-use crate::world::autonomous::Autonomous;
+use crate::world::Autonomous;
 use crate::world::physics;
 
 pub(super) fn bucket(length: u32) -> usize {

@@ -12,10 +12,9 @@ use std::{
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
 };
-use openosaka_runtime::background::{Background, Level};
+use openosaka_runtime::background::Level;
 use openosaka_runtime::{
-    CameraPointer, FinishOnUnwind, Frame, PASS_THREAD, Shared, Wake, WorldInput, end_passes, modern_passes,
-    pacer::Pacer,
+    CameraPointer, FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, pacer::Pacer, spawn_passes,
 };
 use openosaka_scene::scene::SceneAssets;
 use winit::{
@@ -79,52 +78,8 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
             };
             proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
         };
-        let pass = thread::Builder::new().name(PASS_THREAD.into()).spawn_scoped(scope, move || {
-            modern_passes(input, pass_shared, &notify, start, None, Background::os(Level::Background))
-        })?;
-        let mut app = App {
-            outputs: Vec::new(),
-            started: false,
-            display: event_loop.owned_display_handle(),
-            assets,
-            output: OutputSettings {
-                canvas: viewport,
-                fit: run.settings.fit,
-                backend: run.settings.backend,
-                sampling: TextureSampling {
-                    mipmaps: run.settings.mipmaps,
-                    compression: run.settings.texture_compression,
-                },
-                present: PresentModeRequest::Vsync,
-                render: RenderOptions {
-                    scale_milli: run.settings.render_scale_milli,
-                    share_scene: run.settings.wallpaper_share_scene,
-                },
-            },
-            shared: &shared,
-            start,
-            frame: None,
-            pool: GpuPool::new(),
-            wanted: run.settings.wallpaper_output.clone(),
-            pacer: Pacer::new(run.min_interval()),
-            cap: FrameCap::from_settings(&run.settings),
-            redraw_due: None,
-            dirty: false,
-            pause: PauseInputs::default(),
-            policy: Policy::from_settings(&run.settings),
-            idle_after: (run.settings.wallpaper_idle_pause > 0)
-                .then(|| Duration::from_secs(u64::from(run.settings.wallpaper_idle_pause))),
-            warm: false,
-            paused_logged: None,
-            poll_due: Instant::now(),
-            layout: None,
-            layout_logged: None,
-            attach_retry: None,
-            placement_dirty: false,
-            rescan: false,
-            stats: Stats::new(),
-            failure: None,
-        };
+        let pass = spawn_passes(scope, input, pass_shared, notify, start, None, Level::Background)?;
+        let mut app = App::new(run, event_loop.owned_display_handle(), &shared, start, assets, viewport);
         let result = event_loop.run_app(&mut app);
         let frontend: Result<(), Box<dyn Error>> =
             result.map_err(Into::into).and_then(|()| app.failure.take().map_or(Ok(()), |error| Err(error.into())));
@@ -165,23 +120,88 @@ struct App<'a, 's> {
     redraw_due: Option<Instant>,
     /// A redraw of `frame` is needed even without a new frame (resize, resume).
     dirty: bool,
-    pause: PauseInputs,
-    /// Which conditions the settings let pause the wallpaper.
+    pause: Pause,
+    desktop: Desktop,
+    stats: Stats,
+    failure: Option<String>,
+}
+
+struct Pause {
+    inputs: PauseInputs,
     policy: Policy,
-    /// `wallpaper.idle_pause_s` as a duration; `None` never reports idleness.
     idle_after: Option<Duration>,
-    /// A frame was presented since the windows were attached: a pause may begin, and it leaves that frame on screen.
+    /// A pause can begin only after the first frame has been presented.
     warm: bool,
-    paused_logged: Option<PauseReason>,
+    logged: Option<PauseReason>,
     poll_due: Instant,
+}
+
+struct Desktop {
     layout: Option<Layout>,
     layout_logged: Option<Layout>,
     /// Next attach attempt and the number of failures so far.
     attach_retry: Option<(Instant, u32)>,
     placement_dirty: bool,
     rescan: bool,
-    stats: Stats,
-    failure: Option<String>,
+}
+
+impl<'a, 's> App<'a, 's> {
+    fn new(
+        run: &Run,
+        display: winit::event_loop::OwnedDisplayHandle,
+        shared: &'a Shared<'s>,
+        start: Instant,
+        assets: &'s SceneAssets,
+        viewport: (u32, u32),
+    ) -> Self {
+        Self {
+            outputs: Vec::new(),
+            started: false,
+            display,
+            assets,
+            output: OutputSettings {
+                canvas: viewport,
+                fit: run.settings.fit,
+                backend: run.settings.backend,
+                sampling: TextureSampling {
+                    mipmaps: run.settings.mipmaps,
+                    compression: run.settings.texture_compression,
+                },
+                present: PresentModeRequest::Vsync,
+                render: RenderOptions {
+                    scale_milli: run.settings.render_scale_milli,
+                    share_scene: run.settings.wallpaper_share_scene,
+                },
+            },
+            shared,
+            start,
+            frame: None,
+            pool: GpuPool::new(),
+            wanted: run.settings.wallpaper_output.clone(),
+            pacer: Pacer::new(run.min_interval()),
+            cap: FrameCap::from_settings(&run.settings),
+            redraw_due: None,
+            dirty: false,
+            pause: Pause {
+                inputs: PauseInputs::default(),
+                policy: Policy::from_settings(&run.settings),
+                idle_after: (run.settings.wallpaper_idle_pause > 0)
+                    .then(|| Duration::from_secs(u64::from(run.settings.wallpaper_idle_pause))),
+                warm: false,
+                logged: None,
+                poll_due: Instant::now(),
+            },
+            desktop: Desktop {
+                layout: None,
+                layout_logged: None,
+                attach_retry: None,
+                placement_dirty: false,
+                rescan: false,
+            },
+            stats: Stats::new(),
+            failure: None,
+        }
+    }
 }
 
 impl App<'_, '_> {
@@ -206,18 +226,18 @@ impl App<'_, '_> {
             .into_iter()
             .map(|monitor| Output { monitor, presenter: None, context: 0, window: None, hwnd: 0, replaced: 0 })
             .collect();
-        self.warm = false;
+        self.pause.warm = false;
         self.dirty = true;
     }
 
     /// Creates and attaches a window for every output that has none.
     fn attach_missing(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
         let layout = choose_layout(&ffi::probe(), ffi::windows_build())?;
-        if self.layout_logged != Some(layout) {
+        if self.desktop.layout_logged != Some(layout) {
             eprintln!("desktop layout: {layout:?} (windows build {})", ffi::windows_build());
-            self.layout_logged = Some(layout);
+            self.desktop.layout_logged = Some(layout);
         }
-        self.layout = Some(layout);
+        self.desktop.layout = Some(layout);
         for output in self.outputs.iter_mut().filter(|output| output.window.is_none()) {
             let rect = output.monitor.rect;
             let attributes = Window::default_attributes()
@@ -255,17 +275,17 @@ impl App<'_, '_> {
         if !self.started || self.outputs.iter().all(|output| output.window.is_some()) {
             return;
         }
-        let tries = match self.attach_retry {
+        let tries = match self.desktop.attach_retry {
             Some((due, _)) if now < due => return,
             Some((_, tries)) => tries,
             None => 0,
         };
         match self.attach_missing(event_loop) {
-            Ok(()) => self.attach_retry = None,
+            Ok(()) => self.desktop.attach_retry = None,
             Err(error) => match retry_delay(tries) {
                 Some(delay) => {
                     eprintln!("attach failed (attempt {}): {error}; retrying in {delay:?}", tries + 1);
-                    self.attach_retry = Some((now + delay, tries + 1));
+                    self.desktop.attach_retry = Some((now + delay, tries + 1));
                 }
                 None => self.fail(event_loop, format!("cannot attach to the desktop: {error}")),
             },
@@ -277,7 +297,7 @@ impl App<'_, '_> {
         for output in &mut self.outputs {
             output.window = None;
         }
-        self.warm = false;
+        self.pause.warm = false;
     }
 
     /// Drops every presenter and the GPU context, keeping the windows. The window keeps the last presented frame
@@ -292,7 +312,7 @@ impl App<'_, '_> {
 
     /// Re-applies the monitor rectangle where winit's DPI/size handling or the shell moved a window.
     fn check_placement(&mut self) {
-        let Some(layout) = self.layout else { return };
+        let Some(layout) = self.desktop.layout else { return };
         for output in self.outputs.iter_mut().filter(|output| output.window.is_some()) {
             if ffi::window_rect(output.hwnd) == Some(output.monitor.rect) {
                 output.replaced = 0;
@@ -312,22 +332,23 @@ impl App<'_, '_> {
     }
 
     fn poll_state(&mut self, now: Instant) {
-        self.poll_due = now + POLL_INTERVAL;
-        self.pause.shell = ffi::shell_notification_state();
-        self.pause.idle = self.idle_after.is_some_and(|after| ffi::last_input_age().is_some_and(|age| age >= after));
-        self.rescan |= self.started && self.outputs.is_empty();
+        self.pause.poll_due = now + POLL_INTERVAL;
+        self.pause.inputs.shell = ffi::shell_notification_state();
+        self.pause.inputs.idle =
+            self.pause.idle_after.is_some_and(|after| ffi::last_input_age().is_some_and(|age| age >= after));
+        self.desktop.rescan |= self.started && self.outputs.is_empty();
     }
 
     /// Why presentation is paused. Nothing pauses before the first frame is on screen.
     fn paused(&self) -> Option<PauseReason> {
-        self.policy.reason(&self.pause.conditions()).filter(|_| self.warm)
+        self.pause.policy.reason(&self.pause.inputs.conditions()).filter(|_| self.pause.warm)
     }
 
     /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it (not
     /// on a software adapter).
     fn apply_pause(&mut self) {
         let reason = self.paused();
-        if reason == self.paused_logged {
+        if reason == self.pause.logged {
             return;
         }
         match reason {
@@ -344,14 +365,14 @@ impl App<'_, '_> {
                 self.dirty = true;
             }
         }
-        self.paused_logged = reason;
+        self.pause.logged = reason;
     }
 
     /// Applies the frame cap the power notices ask for: `wallpaper.fps` on mains, lowered to `display.battery_fps` on
     /// battery or in the power-saving mode (a wallpaper whose pause for the condition is on is paused then). The pass
     /// thread learns the new cap; lifting it asks for a frame at every pass again.
     fn apply_cap(&mut self) {
-        let interval = self.cap.interval(self.pause.conditions().saving_power());
+        let interval = self.cap.interval(self.pause.inputs.conditions().saving_power());
         if interval == self.pacer.interval() {
             return;
         }
@@ -446,7 +467,7 @@ impl App<'_, '_> {
         }
         self.dirty = false;
         if presented {
-            self.warm = true;
+            self.pause.warm = true;
             self.pacer.presented(Instant::now());
             self.shared.presented.fetch_add(1, Ordering::Relaxed);
             self.stats.present();
@@ -471,8 +492,8 @@ impl ApplicationHandler<Event> for App<'_, '_> {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        if self.rescan {
-            self.rescan = false;
+        if self.desktop.rescan {
+            self.desktop.rescan = false;
             match self.scan(event_loop) {
                 Ok(monitors)
                     if monitors
@@ -480,7 +501,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                         .map(|m| (&m.name, m.rect))
                         .eq(self.outputs.iter().map(|o| (&o.monitor.name, o.monitor.rect))) =>
                 {
-                    self.placement_dirty = true;
+                    self.desktop.placement_dirty = true;
                 }
                 Ok(monitors) => {
                     eprintln!("monitor topology changed: {} output(s)", monitors.len());
@@ -496,10 +517,10 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             }
         }
         self.ensure_outputs(event_loop, now);
-        if std::mem::take(&mut self.placement_dirty) {
+        if std::mem::take(&mut self.desktop.placement_dirty) {
             self.check_placement();
         }
-        if now >= self.poll_due {
+        if now >= self.pause.poll_due {
             self.poll_state(now);
         }
         self.apply_pause();
@@ -525,8 +546,10 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         {
             self.shared.set_present_due_us(due.saturating_duration_since(self.start).as_micros() as u64);
         }
-        let next =
-            [Some(self.poll_due), self.redraw_due, self.attach_retry.map(|(at, _)| at)].into_iter().flatten().min();
+        let next = [Some(self.pause.poll_due), self.redraw_due, self.desktop.attach_retry.map(|(at, _)| at)]
+            .into_iter()
+            .flatten()
+            .min();
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
@@ -535,17 +558,17 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             Event::Pass => self.request_present(event_loop),
             Event::Failed(error) => self.fail(event_loop, error),
             Event::Notice(notice) => {
-                if self.pause.apply(notice) {
-                    self.poll_due = Instant::now();
+                if self.pause.inputs.apply(notice) {
+                    self.pause.poll_due = Instant::now();
                     return;
                 }
                 match notice {
                     Notice::ExplorerRestarted => {
                         eprintln!("TaskbarCreated: Explorer restarted, re-attaching");
                         self.drop_windows();
-                        self.attach_retry = None;
+                        self.desktop.attach_retry = None;
                     }
-                    Notice::DisplayChange => self.rescan = true,
+                    Notice::DisplayChange => self.desktop.rescan = true,
                     _ => {}
                 }
             }
@@ -568,21 +591,21 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                     }
                     self.dirty = true;
                 }
-                self.placement_dirty = true;
+                self.desktop.placement_dirty = true;
             }
-            WindowEvent::Moved(_) => self.placement_dirty = true,
+            WindowEvent::Moved(_) => self.desktop.placement_dirty = true,
             WindowEvent::ScaleFactorChanged { mut inner_size_writer, .. } => {
                 // Keep the monitor rectangle instead of winit's DPI-suggested size.
                 let rect = output.monitor.rect;
                 let _ = inner_size_writer.request_inner_size(PhysicalSize::new(rect.width(), rect.height()));
-                self.placement_dirty = true;
+                self.desktop.placement_dirty = true;
             }
             WindowEvent::Destroyed => {
                 // The parent (Explorer) went away and took the child with it; recreate on retry/TaskbarCreated.
                 output.presenter = None;
                 output.window = None;
-                self.warm = false;
-                self.attach_retry.get_or_insert((Instant::now() + Duration::from_millis(500), 0));
+                self.pause.warm = false;
+                self.desktop.attach_retry.get_or_insert((Instant::now() + Duration::from_millis(500), 0));
             }
             _ => {}
         }

@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! openosaka debug audit transitions --out DIR      # flags below; the library entry point is `audit::transition_audit`
-//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(=world::transition_audit::tests::transition_audit)'
+//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(=debug::transition_audit::tests::transition_audit)'
 //! ```
 //!
 //! Sources: (1) natural: `--seeds` real-world seeds stepped `--updates` updates each;
@@ -49,7 +49,7 @@
 //!   A gameplay-instance teleport (step > `--teleport`) removes the position metrics of just the frames whose
 //!   second-difference window holds it (rotation is always judged). `--loose` restores the earlier rules (basis chosen
 //!   from the scored series, whole transition rotation-only on a teleport) to compare numbers across the tightening;
-//!   `--legacy` restores the plain series and judges every frame
+//!   `--plain` restores the plain series and judges every frame
 //!   (the pre-scope verdict; with `--modes off` it reproduces the numbers of the first audit).
 //! - `failing vs global` repeats the verdict with each reference floored at the bone's global (all clips) p99.9.
 //! - Gates (`Gate`): the natural groups are `strict` (every uncured or introduced row fails); the forced groups gate
@@ -82,7 +82,7 @@
 //! fails the audit in the strict groups only, the forced groups report it; the report also lists the presented body's largest distance from the authoritative one per transition),
 //! `--threads`, `--enforce` (modes that must have zero failures; default `on`; `none`),
 //! `--table` (1: full per-pair table in the JSON). The report files are `transition-audit.json` and `transition-audit.md`.
-//! Diagnosis: `--legacy` (see above), `--pair from,to` (forced: the owning worker's cycles up to the one containing that pair, i.e. the exact world history of the full run with the same threads and stride; or, with 3+ names, that sequence alone),
+//! Diagnosis: `--plain` (see above), `--pair from,to` (forced: the owning worker's cycles up to the one containing that pair, i.e. the exact world history of the full run with the same threads and stride; or, with 3+ names, that sequence alone),
 //! `--dump from,to[:bone][;...]` with `--dump-bone` (index) / `--list-bones` (per-frame dump of that
 //! pair, with the per-frame metrics, scope and authoritative orientation), `--dump-frame n` (only the cluster starting at frame n),
 //! `--explain from,to` (the reference behind the worst ratio). Always run both modes (`off,on`): the ordinary-motion references come
@@ -200,7 +200,7 @@ pub(super) struct Cfg<'a> {
     /// The script keys of the natural-sequence group; `None` plays every script.
     scripts: Option<String>,
     /// The pre-scope verdict: every frame judged on the plain series.
-    legacy: bool,
+    plain: bool,
     /// The earlier position rules, to compare numbers across the tightening.
     loose: bool,
     /// `from,to[:bone][;...]`: pairs whose per-frame metrics are printed.
@@ -253,7 +253,7 @@ impl<'a> Cfg<'a> {
             enforce,
             table: options.table,
             scripts: options.scripts.clone(),
-            legacy: options.legacy,
+            plain: options.plain,
             loose: options.loose,
             dump: options.dump.clone(),
             dump_frame: options.dump_frame,
@@ -314,8 +314,8 @@ struct Trace {
     cloth: Vec<f32>,
     /// Per frame: mean and largest joint distance between the presented and the authoritative body, world units.
     body: Vec<[f32; 2]>,
-    /// The run's `legacy` and `loose` switches: how a frame is scored.
-    legacy: bool,
+    /// The run's `plain` and `loose` switches: how a frame is scored.
+    plain: bool,
     loose: bool,
 }
 
@@ -698,15 +698,15 @@ mod tests {
     use super::sequence::script_pairs;
     use super::trace::{rel_vec, rot3, unit_scale};
     use super::{Class, Hist, POSITION_FLOOR, Scored, Script, Verdict, switch_list};
-    use crate::world::audit::TransitionAuditOptions;
+    use crate::debug::audit::TransitionAuditOptions;
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT); heavy audit, see module docs"]
     fn transition_audit() {
         let output =
-            crate::world::audit::transition_audit(crate::world::tests::content(), &TransitionAuditOptions::default())
+            crate::debug::audit::transition_audit(crate::world::test_content(), &TransitionAuditOptions::default())
                 .unwrap();
-        crate::world::audit::finish("openosaka-transition-audit", &output);
+        crate::debug::audit::finish("openosaka-transition-audit", &output);
     }
 
     #[test]

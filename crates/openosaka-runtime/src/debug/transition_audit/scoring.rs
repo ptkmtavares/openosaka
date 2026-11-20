@@ -6,8 +6,8 @@ pub(super) fn score(raw: &Raw, refs: &RefStore, cfg: &Cfg, bones: &[String]) -> 
     let mut best = (0.0_f32, 0, 0, 0.0_f32, 0.0_f32);
     let mut auth = 0.0_f32;
     let teleport = raw.inst_step > cfg.teleport;
-    // Position frames near a teleport were already left out per frame in `analyze`; only the legacy verdict drops them wholesale.
-    let judged: &[usize] = if teleport && (cfg.legacy || cfg.loose) { &JUDGED_ROTATION } else { &JUDGED };
+    // Position frames near a teleport were already left out per frame in `analyze`; only the plain verdict drops them wholesale.
+    let judged: &[usize] = if teleport && (cfg.plain || cfg.loose) { &JUDGED_ROTATION } else { &JUDGED };
     let excluded = |all: &[[f32; 6]]| {
         all.iter().enumerate().any(|(bone, peaks)| {
             judged.iter().any(|&metric| {

@@ -1,9 +1,8 @@
 //! Startup profile selection and the composed save validator.
 //!
 //! Under the writer-session lock the validated native primary wins; with no primary and no backup the run starts
-//! from the original's verified fresh state and nothing is written until the first source save request or
-//! graceful end. The legacy `tsu_han.dat` is never read here: `openosaka import` converts it with `openosaka-import`
-//! and installs the native image ([`install_profile_image`]).
+//! from the original's verified fresh state and writes only on a source save request or graceful end.
+//! `openosaka import` converts `tsu_han.dat` and installs the native image ([`install_profile_image`]).
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -176,10 +175,8 @@ pub(super) fn open(
     Ok((Some(store), source))
 }
 
-/// Installs a native image (for example the image `openosaka import --save` writes for a legacy `tsu_han.dat`) as the
-/// primary save of the profile under `save_dir`, through the normal validated, atomic publication (one backup
-/// generation). The image must pass the complete native validation (`validate_image`); a profile that already
-/// has a native save is refused and left unchanged.
+/// Installs a validated native image as the profile's primary save under `save_dir`, with atomic publication and one
+/// backup generation. A profile that already has a native save is refused and left unchanged.
 pub fn install_profile_image(save_dir: &Path, image: &[u8]) -> Result<(), ProfileError> {
     let setup = SceneSetup::source();
     let mut store = ProfileStore::open(save_dir, &[], false, |bytes| validate_image(bytes, &setup))?;

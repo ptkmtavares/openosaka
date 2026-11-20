@@ -15,7 +15,7 @@
 //!   `passes` (pass thread, game clock, snapshots), `build` (`WorldInput`/`WorldSpec`/`with_world`),
 //!   `shared` (`Shared` mailbox, `Frame`, menu commands, wake events), `presentation` (the one interface of the presentation layer
 //!   `Autonomous` speaks to) and `profile`; the smoothing layer behind it is `transition`, `visual` and `lighting`.
-//!   `audit` is the public face of the transition and dress audits that live in `world`.
+//! - [`debug`]: the transition and dress audits.
 //!
 //! All game data comes from an imported [`openosaka_content::ContentStore`]. Depends on `openosaka-content` (also the
 //! native profile codec), `openosaka-core`, `openosaka-scene`, `openosaka-sim` and `openosaka-config`; `openosaka-audio`
@@ -29,13 +29,8 @@ pub mod persistence;
 pub mod power;
 mod world;
 
-/// The transition and dress audits as library entry points (`openosaka debug audit`): option structs, entry functions and
-/// the report files they return.
-pub mod audit {
-    pub use crate::world::audit::{
-        AuditError, AuditOutput, DressAuditOptions, TransitionAuditOptions, dress_audit, transition_audit,
-    };
-}
+pub mod debug;
+pub use world::spawn_passes;
 
 pub use build_info::{BuildInfo, build_info};
 #[cfg(all(feature = "audio", target_os = "linux"))]

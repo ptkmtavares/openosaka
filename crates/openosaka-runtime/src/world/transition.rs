@@ -50,16 +50,16 @@ pub(super) struct Step {
 
 /// What the controller exposes of a pose boundary: a change of any field between two updates is a boundary event.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct PoseBoundary {
-    pub(super) current: Option<usize>,
-    pub(super) pending: Option<usize>,
+pub(crate) struct PoseBoundary {
+    pub(crate) current: Option<usize>,
+    pub(crate) pending: Option<usize>,
     pub(super) state: u8,
     pub(super) blending: bool,
     pub(super) walk: Option<([f32; 3], bool)>,
 }
 
 impl PoseBoundary {
-    pub(super) fn read(sim: &Simulation<'_>) -> Self {
+    pub(crate) fn read(sim: &Simulation<'_>) -> Self {
         let controller = sim.controller();
         Self {
             current: controller.current(),
@@ -226,7 +226,7 @@ const TELEPORT_MIN: f32 = 20.0;
 /// smoothing on): the instance steps of walk arrivals and handoffs stay between 20 and 125 units (a single one in 100-125),
 /// and every door, bed, chair and teleporter relocation is 175 or more; the forced matrix has 56 transitions between 125
 /// and 175.
-pub(super) const RELOCATION_MIN: f32 = 150.0;
+pub(crate) const RELOCATION_MIN: f32 = 150.0;
 
 /// A koshi pop this large with the instance in place is no pose of any action: the clip itself puts the body out of the room
 /// (the teleporter clip leaves for the sky at about (2000, 2070, 70) and `doorIn00` brings it back: a 2993 unit pop; gliding it
@@ -234,7 +234,7 @@ pub(super) const RELOCATION_MIN: f32 = 150.0;
 /// pairs the largest koshi pop with the instance in place is 770 units (a clip authored away from where the unmoved instance
 /// stands) and over the natural and builder runs 27 units, so a pose pop inside the room stays a blend; this is 1.3 times that
 /// largest one. Only a real teleport is tested for it.
-pub(super) const OFF_STAGE_MIN: f32 = 1000.0;
+pub(crate) const OFF_STAGE_MIN: f32 = 1000.0;
 
 impl KoshiShift {
     pub(super) fn new(position: [f32; 3], instance: [f32; 3]) -> Self {
@@ -314,7 +314,7 @@ fn words_differ(a: &[f32; 9], b: &[f32; 9]) -> bool {
 }
 
 /// The presented pose of the actor and her props, and the memory the blends need between updates.
-pub(super) struct Transition {
+pub(crate) struct Transition {
     /// World orientations of the presented and source poses, and the nodes (the legs) blended in them.
     frames: visual::WorldFrames,
     leg: Vec<bool>,
@@ -610,12 +610,12 @@ impl Transition {
     }
 
     /// The presented bones of the last [`Self::present`], in pose order.
-    pub(super) fn samples(&self) -> &[visual::VisualSample] {
+    pub(crate) fn samples(&self) -> &[visual::VisualSample] {
         &self.samples
     }
 
     /// The presented instance of the last [`Self::present`] with smoothing on (the authoritative one otherwise).
-    pub(super) fn presented_instance(&self) -> [f32; 9] {
+    pub(crate) fn presented_instance(&self) -> [f32; 9] {
         self.instance.presented
     }
 

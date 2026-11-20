@@ -21,7 +21,7 @@ use super::{
     engine::Setup,
     world::{self, Run, Start},
 };
-use crate::cli::{TraceArgs, TraceWith};
+use crate::debug_args::{TraceArgs, TraceWith};
 
 /// One line of a trace: the update, its state, and the optional physics summary and events.
 pub(super) fn line(update: u64, state: &Value, physics: Option<Value>, events: Option<Vec<Value>>) -> Value {

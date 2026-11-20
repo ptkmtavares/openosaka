@@ -11,8 +11,7 @@ use std::{ffi::OsString, path::PathBuf, sync::LazyLock};
 use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use openosaka_config::cli::{PersistenceArgs, SettingsArgs};
 
-mod debug;
-pub(crate) use debug::*;
+use crate::debug_args::DebugCommand;
 
 /// Seconds in a day: the exclusive upper bound of `--world-seconds`.
 const SECONDS_PER_DAY: f32 = 86400.0;
@@ -269,6 +268,7 @@ pub(crate) struct ReportArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::debug_args::{AuditCommand, Canvas, Crop, ToolsArgs, TraceWith};
 
     fn parse_from(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(["openosaka"].into_iter().chain(args.iter().copied()))

@@ -11,10 +11,10 @@ use openosaka_scene::physics::BodyWitness;
 use super::drivers::{MEDIUM, spec};
 use super::geometry::{hit_ray, triangle_boxes, unit};
 use super::{COVER_RAY, DRESS_MODEL, Facts, GROUP_NONE, Mode, Role, Row, Setup, V};
-use crate::world::audit::{AuditError, with_world};
-use crate::world::autonomous::Autonomous;
-use crate::world::input::CameraPointer;
-use crate::world::transition_audit::FORCED_SEED;
+use crate::debug::audit::{AuditError, with_world};
+use crate::debug::transition_audit::FORCED_SEED;
+use crate::world::Autonomous;
+use crate::world::CameraPointer;
 
 /// Hop distance of every point from the nearest pin over the links (`u32::MAX` for a point no pin reaches).
 pub(super) fn hop_distances(count: usize, links: &[(u32, u32, f32)], loose: &[bool]) -> Vec<u32> {

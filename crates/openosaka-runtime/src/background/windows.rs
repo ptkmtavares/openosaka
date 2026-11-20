@@ -15,9 +15,8 @@ const CURRENT_VERSION: u32 = 1;
 /// `PROCESS_POWER_THROTTLING_EXECUTION_SPEED`: run at an efficient, lower frequency (on hybrid CPUs, on the efficiency
 /// cores): EcoQoS.
 const EXECUTION_SPEED: u32 = 0x1;
-/// `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` (Windows 11): the process's timers are no longer held at a finer
-/// resolution than the system's, so they coalesce. Only while nothing is shown: a shown game paces 16.7 ms updates
-/// and its sleeps must not round up to the system's 15.6 ms tick.
+/// Coalesces timers at the system resolution while nothing is shown. A visible game paces 16.7 ms updates and its
+/// sleeps must not round up to the system's 15.6 ms tick. Source: Windows 11 `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION`.
 const IGNORE_TIMER_RESOLUTION: u32 = 0x4;
 
 /// `PROCESS_POWER_THROTTLING_STATE`: `control_mask` names the bits the process controls, `state_mask` their values.

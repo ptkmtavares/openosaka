@@ -170,7 +170,7 @@ impl<'s> Session<'s> {
             let assets = input.assets;
             let mut world = input.build()?;
             world.set_prepare_presentation(false);
-            world.recorded_audio = Some(Vec::with_capacity(AUDIO_HINT));
+            world.audio.recorded = Some(Vec::with_capacity(AUDIO_HINT));
             let watch = Watch::new(&world);
             let mut session = Session {
                 world,
@@ -214,20 +214,7 @@ impl<'s> Session<'s> {
                 self.world.pointer.scripted_click(x, y);
                 Ok(())
             }
-            Command::BuyOffer => {
-                let shop = self.world.sim.shop();
-                let Some(candidate) = shop.candidate.filter(|_| shop.open) else { return Err(CommandError::NoOffer) };
-                if shop.state != openosaka_sim::shop::ShopStage::Offering {
-                    return Err(CommandError::OfferNotWaiting(OfferPhase::of(shop.state)));
-                }
-                let money = self.world.sim.balance();
-                if candidate.price > money {
-                    return Err(CommandError::Unaffordable { price: candidate.price, money });
-                }
-                let (x, y) = Shop::centre_click(self.world.ui_viewport);
-                self.world.pointer.scripted_click(x, y);
-                Ok(())
-            }
+            Command::BuyOffer => self.buy_offer(),
             Command::Menu(row) => self.world.apply_menu(row).map_err(|error| CommandError::Menu(error.to_string())),
             Command::Pointer(input) => {
                 if let Some((x, y)) = input.click_ui {
@@ -244,15 +231,7 @@ impl<'s> Session<'s> {
                 self.force(name, params, timing);
                 Ok(())
             }
-            Command::PlayClip { clip, duration_ms, timing } => {
-                let name = known_action(&clip)?;
-                if !clip_names().contains(&name) {
-                    return Err(CommandError::NotAClip { name: clip, valid: clip_names() });
-                }
-                let params = Params::copy_of(&[format!("{duration_ms}t")]).map_err(CommandError::Params)?;
-                self.force(name, params, timing);
-                Ok(())
-            }
+            Command::PlayClip { clip, duration_ms, timing } => self.play_clip(clip, duration_ms, timing),
             Command::WalkTo { x, z, timing } => {
                 finite("walk x", x)?;
                 finite("walk z", z)?;
@@ -263,15 +242,7 @@ impl<'s> Session<'s> {
                 self.world.sim.set_scripted_only(!on);
                 Ok(())
             }
-            Command::SetNeeds(needs) => {
-                for (what, value) in
-                    [("need +50", needs.sleepiness), ("need +54", needs.hunger), ("need +58", needs.restlessness)]
-                {
-                    finite(what, value)?;
-                }
-                self.world.sim.set_needs(needs);
-                Ok(())
-            }
+            Command::SetNeeds(needs) => self.set_needs(needs),
             Command::SetSleeping(on) => {
                 self.world.sim.set_sleeping(on);
                 Ok(())
@@ -314,23 +285,60 @@ impl<'s> Session<'s> {
                 self.world.sim.force_offer(key);
                 Ok(())
             }
-            Command::ExpireOffer => {
-                if self.world.sim.expire_offer() {
-                    Ok(())
-                } else {
-                    let shop = self.world.sim.shop();
-                    Err(if shop.open {
-                        CommandError::OfferNotWaiting(OfferPhase::of(shop.state))
-                    } else {
-                        CommandError::NoOffer
-                    })
-                }
-            }
+            Command::ExpireOffer => self.expire_offer(),
             Command::TriggerEnding => {
                 self.world.sim.start_ending();
                 Ok(())
             }
             Command::SetOption(setting) => self.set_option(setting),
+        }
+    }
+
+    fn play_clip(&mut self, clip: String, duration_ms: u32, timing: Timing) -> Result<(), CommandError> {
+        let name = known_action(&clip)?;
+        if !clip_names().contains(&name) {
+            return Err(CommandError::NotAClip { name: clip, valid: clip_names() });
+        }
+        let params = Params::copy_of(&[format!("{duration_ms}t")]).map_err(CommandError::Params)?;
+        self.force(name, params, timing);
+        Ok(())
+    }
+
+    fn set_needs(&mut self, needs: Needs) -> Result<(), CommandError> {
+        for (what, value) in
+            [("need +50", needs.sleepiness), ("need +54", needs.hunger), ("need +58", needs.restlessness)]
+        {
+            finite(what, value)?;
+        }
+        self.world.sim.set_needs(needs);
+        Ok(())
+    }
+
+    fn buy_offer(&mut self) -> Result<(), CommandError> {
+        let shop = self.world.sim.shop();
+        let Some(candidate) = shop.candidate.filter(|_| shop.open) else { return Err(CommandError::NoOffer) };
+        if shop.state != openosaka_sim::shop::ShopStage::Offering {
+            return Err(CommandError::OfferNotWaiting(OfferPhase::of(shop.state)));
+        }
+        let money = self.world.sim.balance();
+        if candidate.price > money {
+            return Err(CommandError::Unaffordable { price: candidate.price, money });
+        }
+        let (x, y) = Shop::centre_click(self.world.overlays.ui_viewport);
+        self.world.pointer.scripted_click(x, y);
+        Ok(())
+    }
+
+    fn expire_offer(&mut self) -> Result<(), CommandError> {
+        if self.world.sim.expire_offer() {
+            Ok(())
+        } else {
+            let shop = self.world.sim.shop();
+            Err(if shop.open {
+                CommandError::OfferNotWaiting(OfferPhase::of(shop.state))
+            } else {
+                CommandError::NoOffer
+            })
         }
     }
 
@@ -381,7 +389,7 @@ impl<'s> Session<'s> {
     /// The canvas in pixels (the `WindowConfig` size, the clipped square under `Window&Clip`): what a frame is
     /// projected for and what click coordinates are in.
     pub fn canvas_size(&self) -> (u32, u32) {
-        self.world.viewport
+        self.world.overlays.viewport
     }
 
     /// How far the secondary physics has strayed from the body; see [`Reach`].
@@ -408,8 +416,8 @@ impl<'s> Session<'s> {
         let mut frame = if self.world.sim.updates() == 0 {
             self.world.initial_frame().map_err(failed)?
         } else {
-            self.world.presentation = Some(self.world.scene.prepare().map_err(failed)?);
-            self.world.presentation_updates = self.world.sim.updates();
+            self.world.presentation.frame = Some(self.world.scene.prepare().map_err(failed)?);
+            self.world.presentation.updates = self.world.sim.updates();
             snapshot(&mut self.world).map_err(failed)?
         };
         {
@@ -473,8 +481,8 @@ impl<'s> Session<'s> {
                 smooth_lighting: self.world.visual.smooth_lighting,
                 secondary_physics: self.world.visual.secondary_physics,
                 hirahira: sim.hirahira(),
-                canvas: Canvas::of(self.world.window_config),
-                clip: self.world.clip,
+                canvas: Canvas::of(self.world.overlays.window_config),
+                clip: self.world.overlays.clip,
             },
             rng: sim.rng_state(),
             pose_digest: pose_digest(sim),
@@ -494,7 +502,7 @@ impl<'s> Session<'s> {
         let sim = &world.sim;
         let update = sim.updates();
         let mut push = |kind| events.push(Event { update, kind });
-        for audio in world.recorded_audio.iter_mut().flat_map(|recorded| recorded.drain(..)) {
+        for audio in world.audio.recorded.iter_mut().flat_map(|recorded| recorded.drain(..)) {
             push(EventKind::Audio(audio));
         }
         let action = sim.controller().current();

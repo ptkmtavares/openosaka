@@ -2,17 +2,17 @@
 //! the entry functions that run an audit on an opened [`ContentStore`] and return its report files and failed gates.
 //!
 //! The audits themselves live in `transition_audit` and `dress_audit`; this module is their only public face
-//! (`openosaka_runtime::audit`, driven by `openosaka debug audit`). Nothing here reads the environment: every
+//! (`openosaka_runtime::debug`, driven by `openosaka debug audit`). Nothing here reads the environment: every
 //! knob is a field.
 use super::transition_audit as transitions;
 use openosaka_content::ContentStore;
 
 /// `with_world` for the audits, whose closures fail with boxed errors of their own.
 pub(super) fn with_world<R>(
-    spec: super::build::WorldSpec<'_>,
-    run: impl FnOnce(super::build::WorldInput<'_>) -> Result<R, Box<dyn std::error::Error>>,
+    spec: crate::world::WorldSpec<'_>,
+    run: impl FnOnce(crate::world::WorldInput<'_>) -> Result<R, Box<dyn std::error::Error>>,
 ) -> Result<R, Box<dyn std::error::Error>> {
-    super::build::with_world(spec, run)
+    crate::world::with_world(spec, run)
 }
 
 /// Default number of natural seeds of the transition audit.
@@ -207,7 +207,7 @@ pub struct TransitionAuditOptions {
     /// Put the full per-pair table in the JSON.
     pub table: bool,
     /// Judge every frame and use the plain series (the pre-scope verdict).
-    pub legacy: bool,
+    pub plain: bool,
     /// Restore the earlier position rules, to compare numbers across the tightening.
     pub loose: bool,
     /// Print the per-frame metrics of pairs: `from,to[:bone][;from,to[:bone]...]` (`bone` is an index).
@@ -246,7 +246,7 @@ impl Default for TransitionAuditOptions {
             threads: None,
             enforce: "on".to_string(),
             table: true,
-            legacy: false,
+            plain: false,
             loose: false,
             dump: None,
             dump_frame: None,
@@ -357,7 +357,7 @@ mod tests {
         assert_eq!((t.play_ms, t.blend, t.window), (600.0, 30.0, 30));
         assert_eq!((t.threshold, t.reduction, t.teleport, t.cloth_limit), (1.5, 0.5, 8.0, 80.0));
         assert!(t.threads.is_none() && t.scripts.is_none() && t.floors.is_none() && t.pair.is_none());
-        assert!(!t.legacy && !t.loose && !t.list_bones);
+        assert!(!t.plain && !t.loose && !t.list_bones);
     }
 
     #[test]

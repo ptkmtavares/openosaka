@@ -11,7 +11,7 @@ impl App<'_, '_> {
     pub(super) fn region(&self) -> Region {
         let (Some(window), Some(position)) = (&self.window, self.pointer.last_position()) else { return Region::Inert };
         let size = window.inner_size();
-        let frame = self.frame.as_ref().map(|frame| frame.interaction);
+        let frame = self.presentation.frame.as_ref().map(|frame| frame.interaction);
         let inert = self.menu_visible() || frame.is_some_and(|frame| frame.ending);
         let shop_hit = frame.is_some_and(|frame| frame.shop_open)
             && self.canvas_position(position).is_some_and(|click| Shop::hit_test(click, self.ui_viewport));
@@ -20,13 +20,13 @@ impl App<'_, '_> {
 
     /// Sets the cursor of the pointer's region (only when it changed).
     pub(super) fn refresh_cursor(&mut self) {
-        let shape = cursor::shape(self.region(), self.fixed.is_some(), self.rotating);
-        if self.cursor_shown == Some(shape) {
+        let shape = cursor::shape(self.region(), self.fixed.is_some(), self.cursor.rotating);
+        if self.cursor.cursor_shown == Some(shape) {
             return;
         }
-        if let (Some(cursors), Some(window)) = (&self.cursors, &self.window) {
+        if let (Some(cursors), Some(window)) = (&self.cursor.cursors, &self.window) {
             window.set_cursor(cursors.get(shape));
-            self.cursor_shown = Some(shape);
+            self.cursor.cursor_shown = Some(shape);
         }
     }
 

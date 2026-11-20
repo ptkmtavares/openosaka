@@ -108,7 +108,7 @@ pub(super) fn read(world: &mut Autonomous<'_>) -> Physics {
 }
 
 /// The reach of every garment of the scene.
-pub(super) fn cloth_pieces(world: &Autonomous<'_>) -> Vec<ClothPiece> {
+pub(crate) fn cloth_pieces(world: &Autonomous<'_>) -> Vec<ClothPiece> {
     world
         .scene
         .cloth_states()
@@ -152,7 +152,7 @@ pub(super) fn cloth_pieces(world: &Autonomous<'_>) -> Vec<ClothPiece> {
 }
 
 /// Joint distances between the presented and the authoritative body (the instance placement included).
-pub(super) fn body_deviation(world: &Autonomous<'_>) -> BodyDeviation {
+pub(crate) fn body_deviation(world: &Autonomous<'_>) -> BodyDeviation {
     use openosaka_core::math::{Mat4, local_matrix, multiply};
 
     let actor = world.sim.actor();

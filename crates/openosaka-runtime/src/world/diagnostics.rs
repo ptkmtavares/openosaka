@@ -46,13 +46,13 @@ fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldErro
             console.say(format_args!("ending scene handed back at update {}", world.sim.updates()));
         }
         if checkpoint {
-            let prepared = world.presentation.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
-            let state = world.presentation_state.take().unwrap_or_else(|| state_line(&world.sim));
+            let prepared = world.presentation.frame.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
+            let state = world.presentation.state.take().unwrap_or_else(|| state_line(&world.sim));
             let frame = frame_digest(prepared);
             console.say(format_args!("pass {pass} {state} frame {frame:016x}"));
         }
     }
-    let prepared = world.presentation.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
+    let prepared = world.presentation.frame.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
     let crt_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "Tv").count();
     let lcd_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "tv2003lcdvc").count();
     console.say(format_args!("tv draws crt {crt_draws} lcd {lcd_draws}"));

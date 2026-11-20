@@ -12,10 +12,10 @@ use super::drivers::{observed_pass, spec};
 use super::setup::build_setup;
 use super::stats::clip_label;
 use super::{Cfg, DRESS_MODEL, FOOT_DROP, Group, Mode, Observer, RunOut, SPOT_PAD, V};
-use crate::world::audit::{AuditError, DressAuditOptions, with_world};
-use crate::world::autonomous::Autonomous;
-use crate::world::input::CameraPointer;
-use crate::world::transition_audit::{Cfg as TransitionCfg, Visit, drive};
+use crate::debug::audit::{AuditError, DressAuditOptions, with_world};
+use crate::debug::transition_audit::{Cfg as TransitionCfg, Visit, drive};
+use crate::world::Autonomous;
+use crate::world::CameraPointer;
 
 // ---------------------------------------------------------------- spots (the screen box of the dress for the pictures)
 
@@ -75,8 +75,8 @@ pub(super) fn spots(content: &ContentStore, resolution: u8, list: &str) -> Resul
                     around.push(capsule.a);
                     around.push([capsule.b[0], capsule.b[1] - FOOT_DROP, capsule.b[2]]);
                 }
-                let _ = &world.presentation;
-                let Some(frame) = world.presentation.as_ref() else { continue };
+                let _ = &world.presentation.frame;
+                let Some(frame) = world.presentation.frame.as_ref() else { continue };
                 let canvas_size = match resolution {
                     0 => (640, 480),
                     1 => (800, 600),
@@ -140,7 +140,7 @@ fn pair_tick(
         1 => (800, 600),
         _ => (1280, 1024),
     };
-    let found = world.presentation.as_ref().and_then(|frame| screen_box(&frame.pv_rows, canvas_size, &around));
+    let found = world.presentation.frame.as_ref().and_then(|frame| screen_box(&frame.pv_rows, canvas_size, &around));
     let boxed = found.map_or("null".to_string(), |b| format!("[{:.1},{:.1},{:.1},{:.1}]", b[0], b[1], b[2], b[3]));
     Ok(Some(format!(
         "{{\"tick\":{tick},\"action\":\"{}\",\"reach\":{:.3},\"l2\":{},\"l2_depth\":{:.3},\"l1_push\":{},\"bare\":{:.3},\"pierced\":{:.3},\"box\":{boxed}}}",
