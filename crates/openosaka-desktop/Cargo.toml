@@ -1,0 +1,19 @@
+[package]
+name = "openosaka-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+png.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tray-icon.workspace = true
+
+[lints]
+workspace = true

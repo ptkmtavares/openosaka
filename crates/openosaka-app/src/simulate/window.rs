@@ -46,15 +46,30 @@ use super::{
     present::Visibility,
     splash::{StartupSplash, load_splash},
 };
+
+enum Event {
+    World(Wake),
+    #[cfg(any(target_os = "linux", windows))]
+    Tray(openosaka_desktop::tray::Action),
+}
+
+#[cfg(any(target_os = "linux", windows))]
+struct Tray {
+    proxy: Option<winit::event_loop::EventLoopProxy<Event>>,
+    icon: Option<openosaka_desktop::tray::Tray>,
+}
+
 /// Window loop. Original pacing runs its pass here; modern pacing runs passes on their own thread.
 pub(in crate::simulate) fn windowed<'s>(
     input: WorldInput<'s>,
     options: &Options,
     began: Instant,
 ) -> Result<(), Box<dyn Error>> {
-    let event_loop = EventLoop::<Wake>::with_user_event().build()?;
+    let event_loop = EventLoop::<Event>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     let settings = &options.settings;
+    #[cfg(any(target_os = "linux", windows))]
+    let tray = Tray { proxy: settings.tray.then(|| proxy.clone()), icon: None };
     // The deadline counts from before loading, even if the splash has not opened yet.
     let splash = (settings.startup_hud_ms > 0).then(|| load_splash(input.content)).flatten();
     let startup = splash.is_some();
@@ -81,13 +96,15 @@ pub(in crate::simulate) fn windowed<'s>(
         let shared = &shared;
         let pass = pass_input
             .map(|input| {
-                let notify = move |wake| proxy.send_event(wake).is_ok();
+                let notify = move |wake| proxy.send_event(Event::World(wake)).is_ok();
                 spawn_passes(scope, input, shared, notify, start, capture_after, Level::Foreground)
             })
             .transpose()?;
         let mut app = App {
             renderer: None,
             window: None,
+            #[cfg(any(target_os = "linux", windows))]
+            tray,
             display: event_loop.owned_display_handle(),
             assets,
             backend: options.backend,
@@ -178,6 +195,8 @@ pub(super) struct App<'w, 's> {
     // The renderer is dropped before the window; its wgpu surface also owns an Arc.
     pub(super) renderer: Option<(GpuContext, Presenter)>,
     pub(super) window: Option<Arc<Window>>,
+    #[cfg(any(target_os = "linux", windows))]
+    tray: Tray,
     pub(super) display: OwnedDisplayHandle,
     pub(super) assets: &'s SceneAssets,
     pub(super) backend: Backend,

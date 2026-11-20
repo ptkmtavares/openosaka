@@ -29,6 +29,10 @@ OpenOsaka can run as an animated desktop wallpaper instead of a window. The wall
 Go back to the window with `openosaka config set display.mode window`. `openosaka doctor` checks that the wallpaper
 program can be found.
 
+The wallpaper's tray menu has **Open Settings** and **Stop Wallpaper**. Stop Wallpaper saves progress if persistence
+is enabled. The icon is on by default where the desktop supports it; set [`display.tray`](Settings.md#display) to
+`false` to disable it on the next launch.
+
 ## Settings
 
 | Key | Default | Meaning |

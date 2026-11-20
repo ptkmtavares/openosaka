@@ -14,6 +14,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
         &[
             "openosaka-config",
             "openosaka-content",
+            "openosaka-desktop",
             "openosaka-import",
             "openosaka-render",
             "openosaka-runtime",
@@ -25,6 +26,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-config", &[]),
     ("openosaka-content", &["openosaka-core"]),
     ("openosaka-core", &[]),
+    ("openosaka-desktop", &[]),
     ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-sim"]),
     ("openosaka-render", &["openosaka-config", "openosaka-content", "openosaka-core", "openosaka-scene"]),
     (
@@ -44,7 +46,14 @@ const INTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-tidy", &[]),
     (
         "openosaka-wallpaper",
-        &["openosaka-config", "openosaka-content", "openosaka-render", "openosaka-runtime", "openosaka-scene"],
+        &[
+            "openosaka-config",
+            "openosaka-content",
+            "openosaka-desktop",
+            "openosaka-render",
+            "openosaka-runtime",
+            "openosaka-scene",
+        ],
     ),
 ];
 
@@ -73,6 +82,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-config", &["clap", "toml"]),
     ("openosaka-content", &["basisu", "blake3", "ktx2", "ogg", "opus", "serde", "serde_json", "toml", "zstd"]),
     ("openosaka-core", &[]),
+    ("openosaka-desktop", &["ksni", "png", "tray-icon"]),
     (
         "openosaka-import",
         &[
@@ -108,6 +118,7 @@ const FEATURES: &[(&str, &[&str])] = &[
     ("openosaka-config", &[]),
     ("openosaka-content", &[]),
     ("openosaka-core", &[]),
+    ("openosaka-desktop", &[]),
     ("openosaka-import", &["default", "mods"]),
     ("openosaka-render", &[]),
     ("openosaka-runtime", &["audio", "default"]),

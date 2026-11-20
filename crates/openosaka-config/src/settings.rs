@@ -31,6 +31,8 @@ pub struct Settings {
     pub backend: Backend,
     /// How the canvas fills a surface of another aspect.
     pub fit: Fit,
+    /// Register a system tray icon when a desktop frontend starts.
+    pub tray: bool,
     /// Frame pacing mode.
     pub pacing: Pacing,
     /// Startup-only presentation options.
@@ -134,6 +136,7 @@ impl Default for Settings {
             mods: None,
             backend: Backend::Auto,
             fit: Fit::ExpandBoth,
+            tray: true,
             pacing: Pacing::Modern,
             visual: VisualOptions::default(),
             startup_hud_ms: DEFAULT_STARTUP_HUD_MS,

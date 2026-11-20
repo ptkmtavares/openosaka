@@ -13,6 +13,14 @@ milliseconds have passed since the program started loading (5 seconds by default
 Osaka lives in her room on her own. You do not steer her; you watch, move the camera, and decide what to buy when the TV
 shop makes an offer.
 
+## System tray
+
+Click the OpenOsaka tray icon for **Show Window**, **Open Settings**, or **Quit OpenOsaka**. Show Window asks your desktop
+to bring the game forward; Wayland compositors decide whether to grant focus. Quit uses the same shutdown path as
+closing the window. The tray is on by default on Windows and on Linux desktops that support StatusNotifierItem; set
+[`display.tray`](Settings.md#display) to `false` to turn it off on the next launch. Some Linux panels use right-click
+for tray menus.
+
 ## Buying from the TV shop
 
 When the TV shop opens an offer, the cursor changes to the original "pay" cursor over the buy box. **Click the buy box to

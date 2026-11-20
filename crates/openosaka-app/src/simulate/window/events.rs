@@ -1,9 +1,21 @@
+#[cfg(any(target_os = "linux", windows))]
+use openosaka_desktop::tray::{Action, Frontend, Tray};
+
 use super::{
-    ActiveEventLoop, App, ApplicationHandler, ControlFlow, DeviceEvent, DeviceId, ElementState, Instant, KeyCode,
-    MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId, ui_click,
+    ActiveEventLoop, App, ApplicationHandler, ControlFlow, DeviceEvent, DeviceId, ElementState, Event, Instant,
+    KeyCode, MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId, ui_click,
 };
-impl ApplicationHandler<Wake> for App<'_, '_> {
+impl ApplicationHandler<Event> for App<'_, '_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(proxy) = self.tray.proxy.take() {
+            let proxy = std::sync::Mutex::new(proxy);
+            self.tray.icon = Tray::start(true, Frontend::Game, self.settings.source.clone(), move |action| {
+                if let Ok(proxy) = proxy.lock() {
+                    let _ = proxy.send_event(Event::Tray(action));
+                }
+            });
+        }
         if self.window.is_some() || self.splash.active.as_ref().is_some_and(|splash| splash.window.is_some()) {
             return;
         }
@@ -26,8 +38,21 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
         self.wake_for_power(event_loop);
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Wake) {
-        match event {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
+        let wake = match event {
+            Event::World(wake) => wake,
+            #[cfg(any(target_os = "linux", windows))]
+            Event::Tray(Action::Quit) => return event_loop.exit(),
+            #[cfg(any(target_os = "linux", windows))]
+            Event::Tray(Action::Show) => {
+                let splash = self.splash.active.as_ref().and_then(|splash| splash.window.as_ref());
+                if let Some(window) = self.window.as_ref().or(splash) {
+                    show_window(window);
+                }
+                return;
+            }
+        };
+        match wake {
             Wake::Pass => {
                 self.request_present();
                 self.sync_presentation();
@@ -240,4 +265,19 @@ impl App<'_, '_> {
             }
         }
     }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn show_window(window: &winit::window::Window) {
+    #[cfg(target_os = "linux")]
+    {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if window.window_handle().is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_))) {
+            // Wayland does not grant a client direct focus control. Ask the compositor to activate the surface.
+            window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+            return;
+        }
+    }
+    window.set_minimized(false);
+    window.focus_window();
 }

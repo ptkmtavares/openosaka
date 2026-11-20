@@ -25,6 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use openosaka_desktop::tray::{Action, Frontend, Tray};
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
 };
@@ -95,7 +96,7 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
     let fractional = globals.bind::<WpFractionalScaleManagerV1, _, _>(&qh, 1..=1, ()).ok();
     let viewporter = globals.bind::<WpViewporter, _, _>(&qh, 1..=1, ()).ok();
     let display = Display::new(&connection)?;
-    let wake = sys::Wake::new()?;
+    let wake = Arc::new(sys::Wake::new()?);
     wake.stop_on_signals();
     let pointer = CameraPointer::default();
     let mut wall = Wall {
@@ -139,6 +140,12 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         awaiting_frame: false,
     };
     prepare_outputs(&run, &globals, &qh, &mut queue, &mut wall)?;
+    let tray_wake = Arc::clone(&wake);
+    let _tray = Tray::start(run.settings.tray, Frontend::Wallpaper, run.settings.source.clone(), move |action| {
+        if matches!(action, Action::Quit) {
+            tray_wake.request_stop();
+        }
+    });
     run.with_world(&pointer, |input| run_world(&run, &connection, &mut queue, &mut wall, &wake, input))
 }
 
@@ -271,6 +278,9 @@ fn event_loop(
         wall.hand_over(shared);
         if sys::stopped() {
             println!("stopping on signal");
+            return Ok(());
+        }
+        if wake.stop_requested() {
             return Ok(());
         }
         if let Some(newest) = shared.take() {

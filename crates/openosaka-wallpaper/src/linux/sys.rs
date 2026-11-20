@@ -48,6 +48,7 @@ pub(super) fn wait(fds: [RawFd; 2], timeout: Option<Duration>) -> [bool; 2] {
 pub(super) struct Wake {
     tx: UnixStream,
     rx: UnixStream,
+    stop_requested: AtomicBool,
 }
 
 impl Wake {
@@ -55,12 +56,22 @@ impl Wake {
         let (tx, rx) = UnixStream::pair()?;
         tx.set_nonblocking(true)?;
         rx.set_nonblocking(true)?;
-        Ok(Self { tx, rx })
+        Ok(Self { tx, rx, stop_requested: AtomicBool::new(false) })
     }
 
     pub(super) fn notify(&self) {
         // A full socket means a wake is already pending.
         let _ = (&self.tx).write(&[1]);
+    }
+
+    /// Requests the wallpaper's normal shutdown, even if it is waiting with no visible outputs.
+    pub(super) fn request_stop(&self) {
+        self.stop_requested.store(true, Ordering::Release);
+        self.notify();
+    }
+
+    pub(super) fn stop_requested(&self) -> bool {
+        self.stop_requested.load(Ordering::Acquire)
     }
 
     pub(super) fn fd(&self) -> RawFd {

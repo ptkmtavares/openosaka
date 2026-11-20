@@ -20,9 +20,9 @@ Arrows point from a crate to its workspace dependencies (runtime edges only). Da
 graph TD
     app --> config & content & runtime
     app -. import .-> import
-    app -. window .-> render & scene & sim
+    app -. window .-> desktop & render & scene & sim
     app -. debug .-> scene
-    wallpaper --> config & content & render & runtime & scene
+    wallpaper --> config & content & desktop & render & runtime & scene
     runtime --> config & content & core & scene & sim
     runtime -. audio .-> audio
     render --> config & content & core & scene
@@ -38,6 +38,7 @@ graph TD
 | `core` | Checked bytes, scalar source math, curves, file I/O and stack formatting | Other workspace crates |
 | `content` | Asset types, native saves, resource layering and shared GLB, texture and sound readers | Importer, platform, GPU or audio I/O |
 | `config` | Settings, shared CLI arguments and user paths | Other workspace crates |
+| `desktop` | Branded icon decoding and native desktop tray menus | Simulation, runtime or renderer |
 | `sim` | Gameplay state, action dispatch, RNG, economy and the game clock | Scene, runtime, importer, or platform and presentation code |
 | `scene` | Animation, camera, overlays, secondary physics and immutable presentation snapshots | Simulation, runtime, importer or GPU/windowing |
 | `audio` | Content sound loading and audio-device playback | Simulation, scene, runtime or importer |
@@ -58,6 +59,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `core` | `bytes`, `curve`, `fs`, `math`, `text` |
 | `content` | `store`, `layers` (resource resolution); `model`, `anim`, `texture`, `sound`, `ui`, `vertex`, `cue` (assets); `contract`, `physics`, `patch` (validation and overlays); `save`, `native_save`, `error` |
 | `config` | `keys`, `defaults`, `options`, `settings`, `paths`, `write`, `cli`, `error` |
+| `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area) |
 | `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
 | `scene` | `scene` (assembly and preparation), `animation`, `camera`, `overlay`, `physics`, `debug` (reference replay), `error` |
 | `audio` | `content` (cue/music loading), `output` (device), `pulse`, `voice` |

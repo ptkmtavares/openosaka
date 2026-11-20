@@ -85,6 +85,7 @@ The precedence is: defaults, then the file, then `--set`, then `--content`. `ope
 | `display.brightness` | `100` | Brightness of the 3D view, from `0` to `200` percent. `0` makes the view black; `100` leaves it unchanged. The interface and monitor brightness are unaffected. Applies to the window and wallpaper, read at startup. |
 | `display.ui_brightness` | `100` | Brightness of the in-game interface (menu, shop and credits indicator), from `0` to `200` percent. `0` makes its colours black without changing transparency or clicks; `100` leaves it unchanged. The loading screen is unaffected. Applies to the window and wallpaper, read at startup. |
 | `display.mode` | `window` | `window`, or `wallpaper` (see [Wallpaper](Wallpaper.md)). |
+| `display.tray` | `true` | Show a system tray icon for the game and wallpaper on Windows or a Linux desktop with StatusNotifierItem support. Set `false` to disable it on the next launch. |
 
 ### `[window]`
 

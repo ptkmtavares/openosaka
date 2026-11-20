@@ -28,10 +28,6 @@ pub(super) fn attributes() -> WindowAttributes {
 }
 
 fn load_icon() -> Result<Icon, Box<dyn std::error::Error>> {
-    let source = include_bytes!("../../../../assets/brand/icons/icon-32.png");
-    let mut reader = png::Decoder::new(std::io::Cursor::new(source)).read_info()?;
-    let size = reader.output_buffer_size().ok_or("window icon is too large")?;
-    let mut rgba = vec![0; size];
-    let info = reader.next_frame(&mut rgba)?;
-    Ok(Icon::from_rgba(rgba, info.width, info.height)?)
+    let (rgba, width, height) = openosaka_desktop::icon_pixels()?;
+    Ok(Icon::from_rgba(rgba, width, height)?)
 }

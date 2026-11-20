@@ -641,6 +641,12 @@ static KEYS: &[Key] = &[
         "window" => Mode::Window,
         "wallpaper" => Mode::Wallpaper,
     ),
+    bool_key!(
+        "display.tray",
+        "true",
+        "Show the native system tray menu for the game window or wallpaper when the desktop provides one. Startup-only.",
+        |s| s.tray
+    ),
     // [window]
     bool_key!(
         "window.clip",

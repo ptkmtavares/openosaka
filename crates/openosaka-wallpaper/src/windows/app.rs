@@ -4,11 +4,13 @@
 //! shell/session/power state. NOT native-verified.
 use std::{
     error::Error,
+    path::PathBuf,
     sync::{Arc, Mutex, atomic::Ordering},
     thread,
     time::{Duration, Instant},
 };
 
+use openosaka_desktop::tray::{Action, Frontend, Tray};
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
 };
@@ -21,7 +23,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     platform::windows::WindowAttributesExtWindows,
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::{Window, WindowId},
@@ -44,6 +46,7 @@ enum Event {
     Pass,
     Failed(String),
     Notice(Notice),
+    Stop,
 }
 
 pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
@@ -68,6 +71,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     let (assets, viewport) = (input.assets, input.viewport);
     thread::scope(|scope| -> Result<(), Box<dyn Error>> {
+        let tray_proxy = run.settings.tray.then(|| Arc::clone(&proxy));
         let _unwind = FinishOnUnwind(&shared);
         let pass_shared = &shared;
         let notify = move |wake: Wake| {
@@ -79,7 +83,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
             proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
         };
         let pass = spawn_passes(scope, input, pass_shared, notify, start, None, Level::Background)?;
-        let mut app = App::new(run, event_loop.owned_display_handle(), &shared, start, assets, viewport);
+        let mut app = App::new(run, event_loop.owned_display_handle(), &shared, start, assets, viewport, tray_proxy);
         let result = event_loop.run_app(&mut app);
         let frontend: Result<(), Box<dyn Error>> =
             result.map_err(Into::into).and_then(|()| app.failure.take().map_or(Ok(()), |error| Err(error.into())));
@@ -105,6 +109,9 @@ struct App<'a, 's> {
     /// Declared after `outputs`: every presenter drops before the context whose device it uses.
     pool: GpuPool,
     started: bool,
+    tray_proxy: Option<Arc<Mutex<EventLoopProxy<Event>>>>,
+    settings_path: Option<PathBuf>,
+    tray: Option<Tray>,
     display: winit::event_loop::OwnedDisplayHandle,
     assets: &'s SceneAssets,
     shared: &'a Shared<'s>,
@@ -153,10 +160,14 @@ impl<'a, 's> App<'a, 's> {
         start: Instant,
         assets: &'s SceneAssets,
         viewport: (u32, u32),
+        tray_proxy: Option<Arc<Mutex<EventLoopProxy<Event>>>>,
     ) -> Self {
         Self {
             outputs: Vec::new(),
             started: false,
+            tray_proxy,
+            settings_path: run.settings.source.clone(),
+            tray: None,
             display,
             assets,
             output: OutputSettings {
@@ -487,6 +498,15 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             Ok(monitors) => {
                 self.set_outputs(monitors);
                 self.started = true;
+                if let Some(proxy) = self.tray_proxy.take() {
+                    self.tray = Tray::start(true, Frontend::Wallpaper, self.settings_path.take(), move |action| {
+                        if matches!(action, Action::Quit)
+                            && let Ok(proxy) = proxy.lock()
+                        {
+                            let _ = proxy.send_event(Event::Stop);
+                        }
+                    });
+                }
             }
             Err(error) => self.fail(event_loop, error),
         }
@@ -559,6 +579,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         match event {
             Event::Pass => self.request_present(event_loop),
             Event::Failed(error) => self.fail(event_loop, error),
+            Event::Stop => event_loop.exit(),
             Event::Notice(notice) => {
                 if self.pause.inputs.apply(notice) {
                     self.pause.poll_due = Instant::now();

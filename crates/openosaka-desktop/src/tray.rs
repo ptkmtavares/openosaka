@@ -1,0 +1,116 @@
+//! The native tray menu shared by the game window and wallpaper.
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(windows)]
+use windows as platform;
+
+use std::{io, path::PathBuf, process::Command, thread};
+
+/// Which controls and title the icon exposes.
+#[derive(Clone, Copy)]
+pub enum Frontend {
+    /// A normal game window that can be raised.
+    Game,
+    /// A wallpaper whose only window belongs to the desktop.
+    Wallpaper,
+}
+
+impl Frontend {
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Game => "OpenOsaka",
+            Self::Wallpaper => "OpenOsaka Wallpaper",
+        }
+    }
+
+    const fn entries(self) -> &'static [(&'static str, Entry)] {
+        match self {
+            Self::Game => {
+                &[("Show Window", Entry::Show), ("Open Settings", Entry::Settings), ("Quit OpenOsaka", Entry::Quit)]
+            }
+            Self::Wallpaper => &[("Open Settings", Entry::Settings), ("Stop Wallpaper", Entry::Quit)],
+        }
+    }
+}
+
+/// An action that the owning frontend applies on its event loop.
+#[derive(Clone, Copy)]
+pub enum Action {
+    /// Restore and request focus for the game window.
+    Show,
+    /// Leave through the normal shutdown path, saving if persistence is enabled.
+    Quit,
+}
+
+#[derive(Clone, Copy)]
+enum Entry {
+    Show,
+    Settings,
+    Quit,
+}
+
+type Dispatch = Box<dyn Fn(Entry) + Send + Sync>;
+
+/// Keeps the icon registered until dropped. Create and drop it on the frontend's event loop thread.
+pub struct Tray {
+    _native: platform::NativeTray,
+}
+
+impl Tray {
+    /// Adds the icon when enabled. If the shell has no tray, logs a warning without changing how the frontend runs.
+    /// `dispatch` may run on a platform worker, so it must hand actions off to the frontend rather than handle them there.
+    pub fn start(
+        enabled: bool,
+        frontend: Frontend,
+        settings: Option<PathBuf>,
+        dispatch: impl Fn(Action) + Send + Sync + 'static,
+    ) -> Option<Self> {
+        if !enabled {
+            return None;
+        }
+        let settings = settings.and_then(|path| std::path::absolute(path).ok());
+        let settings_available = settings.is_some();
+        let on_entry: Dispatch = Box::new(move |entry| match entry {
+            Entry::Show => dispatch(Action::Show),
+            Entry::Quit => dispatch(Action::Quit),
+            Entry::Settings => {
+                if let Some(path) = settings.as_ref()
+                    && let Err(error) = open_settings(path.clone())
+                {
+                    eprintln!("warning: cannot open OpenOsaka settings: {error}");
+                }
+            }
+        });
+        match platform::NativeTray::new(frontend, settings_available, on_entry) {
+            Ok(native) => Some(Self { _native: native }),
+            Err(error) => {
+                eprintln!("warning: cannot create the OpenOsaka system tray: {error}");
+                None
+            }
+        }
+    }
+}
+
+fn open_settings(path: PathBuf) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    let program = "xdg-open";
+    #[cfg(windows)]
+    let program = "explorer.exe";
+    thread::Builder::new().name("openosaka-settings-opener".into()).spawn(move || {
+        match Command::new(program).arg(&path).status() {
+            Err(error) => eprintln!("warning: opening {} with {program}: {error}", path.display()),
+            #[cfg(target_os = "linux")]
+            Ok(status) if !status.success() => {
+                eprintln!("warning: opening {} with {program}: {status}", path.display())
+            }
+            Ok(_) => {}
+        }
+    })?;
+    Ok(())
+}

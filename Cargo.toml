@@ -21,6 +21,7 @@ openosaka-audio = { path = "crates/openosaka-audio" }
 openosaka-config = { path = "crates/openosaka-config" }
 openosaka-content = { path = "crates/openosaka-content" }
 openosaka-core = { path = "crates/openosaka-core" }
+openosaka-desktop = { path = "crates/openosaka-desktop" }
 openosaka-import = { path = "crates/openosaka-import", default-features = false }
 openosaka-render = { path = "crates/openosaka-render" }
 openosaka-runtime = { path = "crates/openosaka-runtime", default-features = false }
@@ -74,6 +75,9 @@ tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "color"] }
 # Shell completion scripts (`openosaka completions SHELL`).
 clap_complete = "4"
+# Desktop tray menus: StatusNotifierItem without GTK on Linux, native notification area on Windows.
+ksni = { version = "0.3.7", default-features = false, features = ["async-io", "blocking"] }
+tray-icon = { version = "0.26.1", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

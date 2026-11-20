@@ -16,7 +16,7 @@ default = ["audio", "window", "import", "mods", "wallpaper", "debug"]
 audio = ["openosaka-runtime/audio"]
 # The window frontend: winit, wgpu, menu, cursor, shape, HUD, the F12 bug mark's screenshot. Without it only `play --headless`
 # runs (and `import`, `mod`).
-window = ["dep:openosaka-render", "dep:openosaka-scene", "dep:openosaka-sim", "dep:png", "dep:winit", "dep:x11rb"]
+window = ["dep:openosaka-desktop", "dep:openosaka-render", "dep:openosaka-scene", "dep:openosaka-sim", "dep:png", "dep:winit", "dep:x11rb"]
 # `openosaka-app import`: the one-time conversion of the original game (the only runtime-side user of the importer).
 import = ["dep:openosaka-import"]
 # `openosaka-app mod add|build|list`.
@@ -34,6 +34,7 @@ blake3.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 openosaka-content.workspace = true
+openosaka-desktop = { workspace = true, optional = true }
 openosaka-import = { workspace = true, optional = true }
 openosaka-render = { workspace = true, optional = true }
 openosaka-runtime.workspace = true
