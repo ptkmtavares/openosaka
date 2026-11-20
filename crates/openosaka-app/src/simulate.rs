@@ -287,27 +287,4 @@ mod tests {
         assert!(settings.update(&[openosaka_config::Change::Set("audio.volume", "5")], &protected).is_err());
         assert!(!mods.join("settings.toml").exists());
     }
-
-    /// Presentation pauses while the window is covered or its requested redraw has gone unanswered for a quarter
-    /// second (a throttled frame callback), and runs again as soon as neither holds.
-    #[test]
-    fn presentation_pauses_while_covered_or_a_redraw_goes_unanswered() {
-        use std::time::{Duration, Instant};
-        let paused = super::present::presentation_paused;
-        let at = Instant::now();
-        let later = |ms: u64| at + Duration::from_millis(ms);
-        // Nothing is outstanding: presenting.
-        assert!(!paused(false, None, later(10_000)));
-        // A request answered within a refresh (42 ms at 24 Hz) is not starvation.
-        assert!(!paused(false, Some(at), later(42)));
-        assert!(!paused(false, Some(at), later(249)));
-        // Unanswered for a quarter second: the compositor throttles the window's frame callbacks.
-        assert!(paused(false, Some(at), later(250)));
-        assert!(paused(false, Some(at), later(1000)));
-        // Covered: paused even with nothing outstanding, and after the callback arrives.
-        assert!(paused(true, None, at));
-        assert!(paused(true, Some(at), at));
-        // A clock that reads earlier than the request is not starvation.
-        assert!(!paused(false, Some(later(500)), at));
-    }
 }

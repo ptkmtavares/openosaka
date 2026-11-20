@@ -145,16 +145,14 @@ impl ApplicationHandler<Wake> for App<'_, '_> {
                 }
             }
             WindowEvent::Occluded(occluded) => {
-                self.pacing.occluded = occluded;
-                self.sync_presentation();
+                self.set_occluded(occluded);
                 if !occluded {
                     self.request_present();
                 }
             }
             WindowEvent::Resized(size) => self.resize(event_loop, size),
             WindowEvent::RedrawRequested => {
-                self.pacing.redraw_requested_at = None;
-                self.sync_presentation();
+                self.redraw_received();
                 let result = self.redraw(event_loop);
                 self.awaiting_present = false;
                 if let Err(error) = result {

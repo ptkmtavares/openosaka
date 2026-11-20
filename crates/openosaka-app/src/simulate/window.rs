@@ -43,6 +43,7 @@ use super::{Options, ui_click};
 use super::{
     battery::{BatteryCap, follows},
     hud::Hud,
+    present::Visibility,
     splash::{StartupSplash, load_splash},
 };
 /// Window loop. Original pacing runs its pass here; modern pacing runs passes on their own thread.
@@ -121,13 +122,7 @@ pub(in crate::simulate) fn windowed<'s>(
             },
             render: RenderOptions { scale_milli: options.settings.render_scale_milli, share_scene: false },
             vsync: options.vsync,
-            pacing: WindowPacing {
-                pacer,
-                redraw_due: None,
-                redraw_requested_at: None,
-                occluded: false,
-                presentation_paused: false,
-            },
+            pacing: WindowPacing { pacer, redraw_due: None, visibility: Visibility::default() },
             power: WindowPower { battery },
             last_report: 0,
             hud,
@@ -261,10 +256,7 @@ pub(super) struct WindowPacing {
     /// Frame-cap schedule and the outstanding redraw deadline.
     pub(super) pacer: Pacer,
     pub(super) redraw_due: Option<Instant>,
-    /// An outstanding request can reveal a compositor throttling hidden windows.
-    pub(super) redraw_requested_at: Option<Instant>,
-    pub(super) occluded: bool,
-    pub(super) presentation_paused: bool,
+    pub(super) visibility: Visibility,
 }
 
 pub(super) struct WindowPower {

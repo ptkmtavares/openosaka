@@ -26,17 +26,43 @@ const REDRAW_UNANSWERED: Duration = Duration::from_millis(250);
 /// about one refresh in that time and still shows within it, plus [`REDRAW_UNANSWERED`], that a window is hidden.
 const FRAME_CALLBACK_EVERY: Duration = Duration::from_millis(100);
 
-/// Whether presentation (the pass thread's frame building and the draws) is paused: the window reports itself
-/// covered, or the redraw requested at `requested_at` has gone unanswered for [`REDRAW_UNANSWERED`]. It resumes as
-/// soon as the window is uncovered or its redraw arrives; the simulation is never affected.
-pub(super) fn presentation_paused(occluded: bool, requested_at: Option<Instant>, now: Instant) -> bool {
-    occluded || requested_at.is_some_and(|at| now.saturating_duration_since(at) >= REDRAW_UNANSWERED)
+/// Visibility from a native occlusion event or from the compositor's redraw latency.
+#[derive(Default)]
+pub(super) struct Visibility {
+    pub(super) occluded: bool,
+    requested_at: Option<Instant>,
+    paused: bool,
+}
+
+impl Visibility {
+    fn requested(&mut self, now: Instant) {
+        self.requested_at.get_or_insert(now);
+    }
+
+    fn check(&mut self, now: Instant) {
+        self.paused |= self.requested_at.is_some_and(|at| now.saturating_duration_since(at) >= REDRAW_UNANSWERED);
+    }
+
+    fn received(&mut self, now: Instant) {
+        if let Some(at) = self.requested_at.take() {
+            // A hidden surface can still get a callback. Only a timely answer proves it is being redrawn normally.
+            self.paused = self.occluded || now.saturating_duration_since(at) >= REDRAW_UNANSWERED;
+        }
+    }
+
+    fn set_occluded(&mut self, occluded: bool) {
+        if self.occluded != occluded {
+            self.occluded = occluded;
+            self.paused = occluded;
+            self.requested_at = None;
+        }
+    }
 }
 
 impl App<'_, '_> {
     /// Whether the window has a drawable (nonzero, uncovered) surface.
     pub(super) fn visible(&self) -> bool {
-        !self.pacing.occluded
+        !self.pacing.visibility.occluded
             && self.window.as_ref().is_some_and(|window| {
                 let size = window.inner_size();
                 size.width != 0 && size.height != 0
@@ -46,16 +72,31 @@ impl App<'_, '_> {
     /// Requests a redraw and starts timing its answer (see [`presentation_paused`]).
     pub(super) fn request_redraw(&mut self) {
         if let Some(window) = &self.window {
-            self.pacing.redraw_requested_at.get_or_insert_with(Instant::now);
+            self.pacing.visibility.requested(Instant::now());
             window.request_redraw();
         }
     }
 
-    /// Tells the pass thread to build frames only while presentation is not paused.
+    /// Checks for a compositor that has stopped answering redraws promptly.
     pub(super) fn sync_presentation(&mut self) {
-        let paused = presentation_paused(self.pacing.occluded, self.pacing.redraw_requested_at, Instant::now());
-        if paused != std::mem::replace(&mut self.pacing.presentation_paused, paused) {
-            self.shared.set_present_due_us(if paused { u64::MAX } else { 0 });
+        self.update_visibility(|visibility| visibility.check(Instant::now()));
+    }
+
+    pub(super) fn redraw_received(&mut self) {
+        self.update_visibility(|visibility| visibility.received(Instant::now()));
+    }
+
+    pub(super) fn set_occluded(&mut self, occluded: bool) {
+        self.update_visibility(|visibility| visibility.set_occluded(occluded));
+    }
+
+    /// The pass thread uses this signal both to skip frame preparation and to mute hidden audio when configured.
+    fn update_visibility(&mut self, update: impl FnOnce(&mut Visibility)) {
+        let visibility = &mut self.pacing.visibility;
+        let paused = visibility.paused;
+        update(visibility);
+        if visibility.paused != paused {
+            self.shared.set_present_due_us(if visibility.paused { u64::MAX } else { 0 });
         }
     }
 
@@ -131,7 +172,7 @@ impl App<'_, '_> {
             )
             .map_err(|error| format!("initializing renderer: {error}"))?;
             presenter.set_render_options(self.render).map_err(|error| format!("sizing the scene target: {error}"))?;
-            // Frame-callback throttling is how a hidden window is noticed (see `presentation_paused`). The request
+            // Frame-callback throttling is how a hidden window is noticed (see `Visibility`). The request
             // goes out with the commit itself, never before a draw that may commit nothing: winit then withholds
             // every redraw until a callback that no commit asked for. The coupled pacing keeps presenting at the
             // display rate (its frame rate is the game speed), and a capture needs every present.
@@ -288,6 +329,13 @@ impl App<'_, '_> {
                 }
             }
         }
+        // Ask for a fresh callback even if the pass thread is asleep. A delayed callback can present this probe,
+        // but must not re-enable frame preparation or sound until the probe is answered promptly.
+        if self.pacing.visibility.paused && self.visible() {
+            self.request_redraw();
+            return Ok(());
+        }
+
         // A move to the newest state is still in progress: keep presenting at the display rate (vsync / `max_fps`). A
         // held state changes only when the move would have ended: one redraw then.
         match (self.presentation.from.is_some(), self.presentation.blendable) {
@@ -314,4 +362,41 @@ fn record_mark(journal: &Journal, index: u32, updates: u64, size: (u32, u32), rg
     };
     journal.record(updates, EntryKind::Mark { index, screenshot });
     eprintln!("bug mark {index} saved at update {updates}; package it with `openosaka report`");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delayed_redraws_keep_the_window_hidden_until_a_timely_answer() {
+        let mut visibility = Visibility::default();
+        let at = Instant::now();
+        let time = |ms| at + Duration::from_millis(ms);
+
+        visibility.requested(time(0));
+        visibility.check(time(42));
+        assert!(!visibility.paused);
+        visibility.check(time(250));
+        assert!(visibility.paused, "an unanswered request hides the window");
+
+        for ms in [1000, 2000, 3000] {
+            visibility.received(time(ms));
+            assert!(visibility.paused, "a throttled callback must not briefly unmute the window");
+            visibility.requested(time(ms));
+        }
+        visibility.received(time(3042));
+        assert!(!visibility.paused, "a timely callback restores the window");
+
+        visibility.requested(time(4000));
+        visibility.received(time(5000));
+        assert!(visibility.paused, "a late callback also hides the window if no check ran");
+
+        visibility.set_occluded(true);
+        visibility.requested(time(5000));
+        visibility.received(time(5042));
+        assert!(visibility.paused, "a redraw cannot override native occlusion");
+        visibility.set_occluded(false);
+        assert!(!visibility.paused, "native uncovering does not need a probe");
+    }
 }
