@@ -8,7 +8,7 @@ use std::{
         fd::{AsRawFd, RawFd},
         unix::net::UnixStream,
     },
-    sync::atomic::{AtomicBool, AtomicI32, Ordering},
+    sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering},
     time::Duration,
 };
 
@@ -44,11 +44,19 @@ pub(super) fn wait(fds: [RawFd; 2], timeout: Option<Duration>) -> [bool; 2] {
     [set[0].revents != 0, set[1].revents != 0]
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(super) enum Exit {
+    Running,
+    Quit,
+    Switch,
+}
+
 /// A nonblocking self-pipe that lets other threads and signal handlers interrupt [`wait`].
 pub(super) struct Wake {
     tx: UnixStream,
     rx: UnixStream,
-    stop_requested: AtomicBool,
+    exit: AtomicU8,
 }
 
 impl Wake {
@@ -56,7 +64,7 @@ impl Wake {
         let (tx, rx) = UnixStream::pair()?;
         tx.set_nonblocking(true)?;
         rx.set_nonblocking(true)?;
-        Ok(Self { tx, rx, stop_requested: AtomicBool::new(false) })
+        Ok(Self { tx, rx, exit: AtomicU8::new(Exit::Running as u8) })
     }
 
     pub(super) fn notify(&self) {
@@ -65,13 +73,17 @@ impl Wake {
     }
 
     /// Requests the wallpaper's normal shutdown, even if it is waiting with no visible outputs.
-    pub(super) fn request_stop(&self) {
-        self.stop_requested.store(true, Ordering::Release);
+    pub(super) fn request_stop(&self, exit: Exit) {
+        let _ = self.exit.compare_exchange(Exit::Running as u8, exit as u8, Ordering::Release, Ordering::Relaxed);
         self.notify();
     }
 
-    pub(super) fn stop_requested(&self) -> bool {
-        self.stop_requested.load(Ordering::Acquire)
+    pub(super) fn requested_exit(&self) -> Exit {
+        match self.exit.load(Ordering::Acquire) {
+            exit if exit == Exit::Quit as u8 => Exit::Quit,
+            exit if exit == Exit::Switch as u8 => Exit::Switch,
+            _ => Exit::Running,
+        }
     }
 
     pub(super) fn fd(&self) -> RawFd {

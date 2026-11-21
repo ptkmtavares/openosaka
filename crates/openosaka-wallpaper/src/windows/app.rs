@@ -46,16 +46,16 @@ enum Event {
     Pass,
     Failed(String),
     Notice(Notice),
-    Stop,
+    Stop { switch: bool },
 }
 
-pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
     let pointer = CameraPointer::default();
-    run.with_world(&pointer, |input| wallpaper(&run, input))
+    run.with_world(&pointer, |input| wallpaper(run, input))
 }
 
-fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
+fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<bool, Box<dyn Error>> {
     let event_loop = EventLoop::<Event>::with_user_event().build()?;
     // The proxy is `Send` only; the mutex makes the shared closures `Sync`.
     let proxy = Arc::new(Mutex::new(event_loop.create_proxy()));
@@ -70,7 +70,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
     shared.set_present_interval(run.min_interval());
     let start = Instant::now();
     let (assets, viewport) = (input.assets, input.viewport);
-    thread::scope(|scope| -> Result<(), Box<dyn Error>> {
+    thread::scope(|scope| -> Result<bool, Box<dyn Error>> {
         let tray_proxy = run.settings.tray.then(|| Arc::clone(&proxy));
         let _unwind = FinishOnUnwind(&shared);
         let pass_shared = &shared;
@@ -88,7 +88,8 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<(), Box<dyn Error>> {
         let frontend: Result<(), Box<dyn Error>> =
             result.map_err(Into::into).and_then(|()| app.failure.take().map_or(Ok(()), |error| Err(error.into())));
         // Stops the pass thread (it saves on a normal end) and returns its result after the join.
-        end_passes(&shared, pass, frontend)
+        end_passes(&shared, pass, frontend)?;
+        Ok(app.switch_requested)
     })
 }
 
@@ -110,6 +111,8 @@ struct App<'a, 's> {
     pool: GpuPool,
     started: bool,
     tray_proxy: Option<Arc<Mutex<EventLoopProxy<Event>>>>,
+    switch_available: bool,
+    switch_requested: bool,
     settings_path: Option<PathBuf>,
     tray: Option<Tray>,
     display: winit::event_loop::OwnedDisplayHandle,
@@ -166,6 +169,8 @@ impl<'a, 's> App<'a, 's> {
             outputs: Vec::new(),
             started: false,
             tray_proxy,
+            switch_available: run.window.is_some(),
+            switch_requested: false,
             settings_path: run.settings.source.clone(),
             tray: None,
             display,
@@ -499,13 +504,22 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 self.set_outputs(monitors);
                 self.started = true;
                 if let Some(proxy) = self.tray_proxy.take() {
-                    self.tray = Tray::start(true, Frontend::Wallpaper, self.settings_path.take(), move |action| {
-                        if matches!(action, Action::Quit)
-                            && let Ok(proxy) = proxy.lock()
-                        {
-                            let _ = proxy.send_event(Event::Stop);
-                        }
-                    });
+                    self.tray = Tray::start(
+                        true,
+                        Frontend::Wallpaper,
+                        self.settings_path.take(),
+                        self.switch_available,
+                        move |action| {
+                            let switch = match action {
+                                Action::Quit => false,
+                                Action::Switch => true,
+                                Action::Show => return,
+                            };
+                            if let Ok(proxy) = proxy.lock() {
+                                let _ = proxy.send_event(Event::Stop { switch });
+                            }
+                        },
+                    );
                 }
             }
             Err(error) => self.fail(event_loop, error),
@@ -579,7 +593,10 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         match event {
             Event::Pass => self.request_present(event_loop),
             Event::Failed(error) => self.fail(event_loop, error),
-            Event::Stop => event_loop.exit(),
+            Event::Stop { switch } => {
+                self.switch_requested = switch;
+                event_loop.exit();
+            }
             Event::Notice(notice) => {
                 if self.pause.inputs.apply(notice) {
                     self.pause.poll_due = Instant::now();

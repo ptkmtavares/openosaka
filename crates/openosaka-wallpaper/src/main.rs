@@ -47,9 +47,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         drop(SESSION_DIR.set(journal.dir.clone()));
     }
     #[cfg(target_os = "linux")]
-    return linux::run(run);
+    let switch_requested = linux::run(&run)?;
     #[cfg(windows)]
-    return windows::run(run);
+    let switch_requested = windows::run(&run)?;
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        if switch_requested && let Some(command) = run.window {
+            #[cfg(target_os = "linux")]
+            if let Err(error) = openosaka_runtime::background::restore_event_loop() {
+                eprintln!("warning: cannot restore the event loop's timers: {error}");
+            }
+            openosaka_desktop::handoff::launch(command)?;
+        }
+        Ok(())
+    }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = run;

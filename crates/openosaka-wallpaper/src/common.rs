@@ -77,6 +77,9 @@ pub(crate) struct Run {
     /// Where the power state is read from; `None` is the system's sysfs.
     #[cfg(target_os = "linux")]
     pub sysfs_root: Option<PathBuf>,
+    /// The sibling game launch, when the current settings can be used in a window.
+    #[cfg(any(target_os = "linux", windows))]
+    pub window: Option<std::process::Command>,
 }
 
 impl Run {
@@ -142,13 +145,39 @@ impl WallpaperCli {
             &self.settings.overrides(),
             warnings,
         );
+        let content = settings.content_dir().map_err(invalid)?;
+        #[cfg(target_os = "linux")]
+        let sysfs_root = self.sysfs_root.as_deref();
+        #[cfg(windows)]
+        let sysfs_root = None;
+        #[cfg(any(target_os = "linux", windows))]
+        let window = if settings.tray
+            && !(settings.window_clip
+                && (cfg!(target_os = "linux") || settings.fullscreen == openosaka_config::Fullscreen::Borderless))
+        {
+            openosaka_desktop::handoff::companion("openosaka").map(|mut command| {
+                command.arg("play").args(openosaka_config::cli::switch_args(
+                    &self.settings,
+                    &content,
+                    self.seed,
+                    persistence.as_ref(),
+                    sysfs_root,
+                    openosaka_config::Mode::Window,
+                ));
+                command
+            })
+        } else {
+            None
+        };
         Ok(Run {
-            content: settings.content_dir().map_err(invalid)?,
+            content,
             seed: self.seed,
             persistence,
             journal,
             #[cfg(target_os = "linux")]
             sysfs_root: self.sysfs_root,
+            #[cfg(any(target_os = "linux", windows))]
+            window,
             settings,
         })
     }

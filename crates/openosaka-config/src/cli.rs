@@ -1,6 +1,10 @@
 //! Command-line arguments shared by the frontends (`openosaka-app`, `openosaka-wallpaper`): where the settings come from
 //! ([`SettingsArgs`]) and the profile options ([`PersistenceArgs`]).
-use std::{io, path::PathBuf};
+use std::{
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+};
 
 use clap::Args;
 
@@ -81,6 +85,93 @@ impl PersistenceArgs {
     pub fn into_cli(self) -> PersistenceCli {
         PersistenceCli { mode: self.persistence, save_dir: self.save_dir, recover: self.recover_backup }
     }
+}
+
+/// Arguments shared by a normal game launch and the wallpaper plugin.
+pub fn frontend_args(
+    settings: &SettingsArgs,
+    seed: Option<u32>,
+    persistence: &PersistenceArgs,
+    sysfs_root: Option<&Path>,
+) -> Vec<OsString> {
+    let mut args = shared_frontend_args(
+        settings,
+        settings.content.as_deref(),
+        seed,
+        persistence.persistence,
+        persistence.save_dir.as_deref(),
+        sysfs_root,
+        false,
+    );
+    if persistence.recover_backup {
+        args.push("--recover-backup".into());
+    }
+    args
+}
+
+fn shared_frontend_args(
+    settings: &SettingsArgs,
+    content: Option<&Path>,
+    seed: Option<u32>,
+    persistence: Option<bool>,
+    save_dir: Option<&Path>,
+    sysfs_root: Option<&Path>,
+    switching: bool,
+) -> Vec<OsString> {
+    let mut args = Vec::new();
+    if let Some(config) = &settings.config {
+        args.extend([OsString::from("--config"), config.into()]);
+    }
+    if let Some(content) = content {
+        args.extend(["--content".into(), content.into()]);
+    }
+    for (key, value) in &settings.set {
+        if switching && matches!(key.as_str(), "display.mode" | "game.initialize") {
+            continue;
+        }
+        args.extend(["--set".into(), format!("{key}={value}").into()]);
+    }
+    if let Some(seed) = seed {
+        args.extend(["--seed".into(), seed.to_string().into()]);
+    }
+    if let Some(on) = persistence {
+        args.extend(["--persistence".into(), if on { "on" } else { "off" }.into()]);
+    }
+    if let Some(dir) = save_dir {
+        args.extend(["--save-dir".into(), dir.into()]);
+    }
+    if cfg!(target_os = "linux")
+        && let Some(root) = sysfs_root
+    {
+        args.extend(["--sysfs-root".into(), root.into()]);
+    }
+    args
+}
+
+/// Preserve the resolved content and profile across a frontend switch, without repeating backup recovery or initialization.
+pub fn switch_args(
+    settings: &SettingsArgs,
+    content: &Path,
+    seed: Option<u32>,
+    persistence: Option<&crate::Persistence>,
+    sysfs_root: Option<&Path>,
+    mode: crate::Mode,
+) -> Vec<OsString> {
+    let mut args = shared_frontend_args(
+        settings,
+        Some(content),
+        seed,
+        Some(persistence.is_some()),
+        persistence.map(|p| p.dir.as_path()),
+        sysfs_root,
+        true,
+    );
+    let mode = match mode {
+        crate::Mode::Window => "display.mode=window",
+        crate::Mode::Wallpaper => "display.mode=wallpaper",
+    };
+    args.extend(["--set".into(), mode.into(), "--set".into(), "game.initialize=false".into()]);
+    args
 }
 
 #[cfg(test)]

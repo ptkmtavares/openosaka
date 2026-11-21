@@ -1,6 +1,8 @@
 //! Native desktop identity and system tray integration for the two frontends.
 
 #[cfg(any(target_os = "linux", windows))]
+pub mod handoff;
+#[cfg(any(target_os = "linux", windows))]
 pub mod tray;
 
 use std::io::{self, Cursor};

@@ -57,6 +57,7 @@ enum Event {
 struct Tray {
     proxy: Option<winit::event_loop::EventLoopProxy<Event>>,
     icon: Option<openosaka_desktop::tray::Tray>,
+    switch_available: bool,
 }
 
 /// Window loop. Original pacing runs its pass here; modern pacing runs passes on their own thread.
@@ -64,12 +65,17 @@ pub(in crate::simulate) fn windowed<'s>(
     input: WorldInput<'s>,
     options: &Options,
     began: Instant,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<bool, Box<dyn Error>> {
     let event_loop = EventLoop::<Event>::with_user_event().build()?;
+    let display = event_loop.owned_display_handle();
     let proxy = event_loop.create_proxy();
     let settings = &options.settings;
     #[cfg(any(target_os = "linux", windows))]
-    let tray = Tray { proxy: settings.tray.then(|| proxy.clone()), icon: None };
+    let tray = Tray {
+        proxy: settings.tray.then(|| proxy.clone()),
+        icon: None,
+        switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
+    };
     // The deadline counts from before loading, even if the splash has not opened yet.
     let splash = (settings.startup_hud_ms > 0).then(|| load_splash(input.content)).flatten();
     let startup = splash.is_some();
@@ -91,7 +97,7 @@ pub(in crate::simulate) fn windowed<'s>(
         Pacing::Modern => (None, Some(input)),
     };
     let hud = create::hud(menu_assets, controls)?;
-    thread::scope(|scope| -> Result<(), Box<dyn Error>> {
+    let switch_requested = thread::scope(|scope| -> Result<bool, Box<dyn Error>> {
         let _unwind = FinishOnUnwind(&shared);
         let shared = &shared;
         let pass = pass_input
@@ -105,7 +111,8 @@ pub(in crate::simulate) fn windowed<'s>(
             window: None,
             #[cfg(any(target_os = "linux", windows))]
             tray,
-            display: event_loop.owned_display_handle(),
+            switch_requested: false,
+            display,
             assets,
             backend: options.backend,
             world: coupled.as_mut(),
@@ -181,6 +188,7 @@ pub(in crate::simulate) fn windowed<'s>(
             Some(pass) => end_passes(shared, pass, frontend),
             None => frontend,
         }
+        .map(|()| app.switch_requested)
     })?;
     // Coupled (original) pacing: the world lives here, so a normal close finalizes here; an error returned
     // above is fatal and skips the save.
@@ -188,7 +196,7 @@ pub(in crate::simulate) fn windowed<'s>(
         world.journal_end("quit", None);
         world.finish()?;
     }
-    Ok(())
+    Ok(switch_requested)
 }
 
 pub(super) struct App<'w, 's> {
@@ -197,6 +205,7 @@ pub(super) struct App<'w, 's> {
     pub(super) window: Option<Arc<Window>>,
     #[cfg(any(target_os = "linux", windows))]
     tray: Tray,
+    switch_requested: bool,
     pub(super) display: OwnedDisplayHandle,
     pub(super) assets: &'s SceneAssets,
     pub(super) backend: Backend,
@@ -305,4 +314,15 @@ impl App<'_, '_> {
         self.failure.get_or_insert(message);
         event_loop.exit();
     }
+}
+
+#[cfg(target_os = "linux")]
+fn wallpaper_supported(display: &OwnedDisplayHandle) -> bool {
+    use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+    display.display_handle().is_ok_and(|handle| matches!(handle.as_raw(), RawDisplayHandle::Wayland(_)))
+}
+
+#[cfg(windows)]
+fn wallpaper_supported(_: &OwnedDisplayHandle) -> bool {
+    true
 }

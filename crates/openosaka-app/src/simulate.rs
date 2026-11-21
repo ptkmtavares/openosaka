@@ -89,6 +89,9 @@ pub(crate) struct Options {
     pub overrides: openosaka_config::Overrides,
     /// Where this session is journaled; `None` records nothing (`debug.journal = false`, or no state directory).
     pub journal: Option<openosaka_runtime::journal::JournalSpec>,
+    /// The sibling wallpaper launch, available only for ordinary compatible runs.
+    #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
+    pub wallpaper: Option<std::process::Command>,
 }
 
 /// The directories the settings file may not live in or alias: the content directory and the mods directory (sources,
@@ -161,20 +164,29 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         console: Console::to(&print_line),
         journal: options.journal.clone(),
     };
-    with_world(spec, |input| match options.headless_passes {
-        Some(passes) => headless(&mut input.build()?, passes).map_err(Into::into),
-        #[cfg(feature = "window")]
-        None => {
-            let journal = input.journal.clone();
-            let result = windowed(input, &options, began);
-            if let (Err(error), Some(journal)) = (&result, journal) {
-                journal.fail(&error.to_string());
+    let switch_requested = with_world(spec, |input| -> Result<bool, Box<dyn Error>> {
+        match options.headless_passes {
+            Some(passes) => headless(&mut input.build()?, passes).map(|()| false).map_err(Into::into),
+            #[cfg(feature = "window")]
+            None => {
+                let journal = input.journal.clone();
+                let result = windowed(input, &options, began);
+                if let (Err(error), Some(journal)) = (&result, journal) {
+                    journal.fail(&error.to_string());
+                }
+                result
             }
-            result
+            #[cfg(not(feature = "window"))]
+            None => unreachable!("a window run is refused above"),
         }
-        #[cfg(not(feature = "window"))]
-        None => unreachable!("a window run is refused above"),
-    })
+    })?;
+    #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
+    if switch_requested && let Some(command) = options.wallpaper {
+        openosaka_desktop::handoff::launch(command)?;
+    }
+    #[cfg(not(all(feature = "window", any(target_os = "linux", windows))))]
+    let _ = switch_requested;
+    Ok(())
 }
 
 /// Whether this window system lets a client place a window and set its stacking level (X11, Win32). Wayland

@@ -4,14 +4,14 @@ use ksni::{
     menu::StandardItem,
 };
 
-use super::{Dispatch, Entry, Frontend};
+use super::{Available, Dispatch, Frontend};
 
 pub(super) struct NativeTray(Handle<Model>);
 
 impl NativeTray {
     pub(super) fn new(
         frontend: Frontend,
-        settings: bool,
+        available: Available,
         dispatch: Dispatch,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let (mut argb, width, height) = crate::icon_pixels()?;
@@ -19,7 +19,7 @@ impl NativeTray {
             pixel.rotate_right(1);
         }
         let icon = Icon { width: i32::try_from(width)?, height: i32::try_from(height)?, data: argb };
-        Ok(Self(Model { frontend, icon, settings, dispatch }.spawn()?))
+        Ok(Self(Model { frontend, icon, available, dispatch }.spawn()?))
     }
 }
 
@@ -32,7 +32,7 @@ impl Drop for NativeTray {
 struct Model {
     frontend: Frontend,
     icon: Icon,
-    settings: bool,
+    available: Available,
     dispatch: Dispatch,
 }
 
@@ -66,7 +66,7 @@ impl ksni::Tray for Model {
             .map(|&(label, entry)| {
                 StandardItem {
                     label: label.into(),
-                    enabled: self.settings || !matches!(entry, Entry::Settings),
+                    enabled: self.available.allows(entry),
                     activate: Box::new(move |model: &mut Self| (model.dispatch)(entry)),
                     ..Default::default()
                 }

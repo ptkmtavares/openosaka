@@ -72,6 +72,12 @@ pub fn relax_event_loop() -> io::Result<()> {
     Ok(())
 }
 
+/// Restores the event-loop thread's default timer slack before it replaces itself with the interactive frontend.
+#[cfg(target_os = "linux")]
+pub fn restore_event_loop() -> io::Result<()> {
+    platform::restore_event_loop()
+}
+
 /// The level policy of one thread: the floor it stays at, raised to [`Level::Hidden`] while nothing is shown or heard.
 pub struct Background<'a> {
     hook: &'a dyn Hook,

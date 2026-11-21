@@ -15,13 +15,13 @@ pub(super) struct NativeTray {
 impl NativeTray {
     pub(super) fn new(
         frontend: Frontend,
-        settings: bool,
+        available: super::Available,
         dispatch: Dispatch,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let (pixels, width, height) = crate::icon_pixels()?;
         let menu = Menu::new();
         for &(label, entry) in frontend.entries() {
-            menu.append(&MenuItem::with_id(entry.id(), label, settings || !matches!(entry, Entry::Settings), None))?;
+            menu.append(&MenuItem::with_id(entry.id(), label, available.allows(entry), None))?;
         }
         let icon = TrayIconBuilder::new()
             .with_icon(Icon::from_rgba(pixels, width, height)?)
@@ -46,6 +46,7 @@ impl Entry {
     const fn id(self) -> &'static str {
         match self {
             Self::Show => "openosaka-show",
+            Self::Switch => "openosaka-switch",
             Self::Settings => "openosaka-settings",
             Self::Quit => "openosaka-quit",
         }

@@ -10,11 +10,17 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         #[cfg(any(target_os = "linux", windows))]
         if let Some(proxy) = self.tray.proxy.take() {
             let proxy = std::sync::Mutex::new(proxy);
-            self.tray.icon = Tray::start(true, Frontend::Game, self.settings.source.clone(), move |action| {
-                if let Ok(proxy) = proxy.lock() {
-                    let _ = proxy.send_event(Event::Tray(action));
-                }
-            });
+            self.tray.icon = Tray::start(
+                true,
+                Frontend::Game,
+                self.settings.source.clone(),
+                self.tray.switch_available,
+                move |action| {
+                    if let Ok(proxy) = proxy.lock() {
+                        let _ = proxy.send_event(Event::Tray(action));
+                    }
+                },
+            );
         }
         if self.window.is_some() || self.splash.active.as_ref().is_some_and(|splash| splash.window.is_some()) {
             return;
@@ -43,6 +49,11 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             Event::World(wake) => wake,
             #[cfg(any(target_os = "linux", windows))]
             Event::Tray(Action::Quit) => return event_loop.exit(),
+            #[cfg(any(target_os = "linux", windows))]
+            Event::Tray(Action::Switch) => {
+                self.switch_requested = true;
+                return event_loop.exit();
+            }
             #[cfg(any(target_os = "linux", windows))]
             Event::Tray(Action::Show) => {
                 let splash = self.splash.active.as_ref().and_then(|splash| splash.window.as_ref());

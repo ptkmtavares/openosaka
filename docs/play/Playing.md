@@ -21,6 +21,11 @@ closing the window. The tray is on by default on Windows and on Linux desktops t
 [`display.tray`](Settings.md#display) to `false` to turn it off on the next launch. Some Linux panels use right-click
 for tray menus.
 
+**Switch to Wallpaper** saves and closes the window, then opens the [wallpaper](Wallpaper.md) with the same content
+and profile. It does not change `display.mode` in your settings. With persistence off, the other mode starts a new
+session. The switch needs the wallpaper executable next to the game and modern pacing. On Linux it also needs a
+Wayland session with layer-shell support.
+
 ## Buying from the TV shop
 
 When the TV shop opens an offer, the cursor changes to the original "pay" cursor over the buy box. **Click the buy box to

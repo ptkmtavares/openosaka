@@ -31,10 +31,17 @@ impl Frontend {
 
     const fn entries(self) -> &'static [(&'static str, Entry)] {
         match self {
-            Self::Game => {
-                &[("Show Window", Entry::Show), ("Open Settings", Entry::Settings), ("Quit OpenOsaka", Entry::Quit)]
-            }
-            Self::Wallpaper => &[("Open Settings", Entry::Settings), ("Stop Wallpaper", Entry::Quit)],
+            Self::Game => &[
+                ("Show Window", Entry::Show),
+                ("Switch to Wallpaper", Entry::Switch),
+                ("Open Settings", Entry::Settings),
+                ("Quit OpenOsaka", Entry::Quit),
+            ],
+            Self::Wallpaper => &[
+                ("Switch to Window", Entry::Switch),
+                ("Open Settings", Entry::Settings),
+                ("Stop Wallpaper", Entry::Quit),
+            ],
         }
     }
 }
@@ -44,6 +51,8 @@ impl Frontend {
 pub enum Action {
     /// Restore and request focus for the game window.
     Show,
+    /// Save and close this frontend, then open the other one.
+    Switch,
     /// Leave through the normal shutdown path, saving if persistence is enabled.
     Quit,
 }
@@ -51,8 +60,25 @@ pub enum Action {
 #[derive(Clone, Copy)]
 enum Entry {
     Show,
+    Switch,
     Settings,
     Quit,
+}
+
+#[derive(Clone, Copy)]
+struct Available {
+    settings: bool,
+    switch: bool,
+}
+
+impl Available {
+    const fn allows(self, entry: Entry) -> bool {
+        match entry {
+            Entry::Settings => self.settings,
+            Entry::Switch => self.switch,
+            Entry::Show | Entry::Quit => true,
+        }
+    }
 }
 
 type Dispatch = Box<dyn Fn(Entry) + Send + Sync>;
@@ -69,15 +95,18 @@ impl Tray {
         enabled: bool,
         frontend: Frontend,
         settings: Option<PathBuf>,
+        switch_available: bool,
         dispatch: impl Fn(Action) + Send + Sync + 'static,
     ) -> Option<Self> {
         if !enabled {
             return None;
         }
         let settings = settings.and_then(|path| std::path::absolute(path).ok());
-        let settings_available = settings.is_some();
+        let available = Available { settings: settings.is_some(), switch: switch_available };
         let on_entry: Dispatch = Box::new(move |entry| match entry {
+            entry if !available.allows(entry) => {}
             Entry::Show => dispatch(Action::Show),
+            Entry::Switch => dispatch(Action::Switch),
             Entry::Quit => dispatch(Action::Quit),
             Entry::Settings => {
                 if let Some(path) = settings.as_ref()
@@ -87,7 +116,7 @@ impl Tray {
                 }
             }
         });
-        match platform::NativeTray::new(frontend, settings_available, on_entry) {
+        match platform::NativeTray::new(frontend, available, on_entry) {
             Ok(native) => Some(Self { _native: native }),
             Err(error) => {
                 eprintln!("warning: cannot create the OpenOsaka system tray: {error}");

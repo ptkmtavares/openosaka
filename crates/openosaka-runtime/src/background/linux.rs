@@ -71,6 +71,10 @@ pub(super) fn relax_event_loop() -> io::Result<()> {
     timer_slack(BACKGROUND_SLACK)
 }
 
+pub(super) fn restore_event_loop() -> io::Result<()> {
+    timer_slack(Duration::ZERO)
+}
+
 /// Sets the calling thread's timer slack; `Duration::ZERO` restores the default.
 fn timer_slack(slack: Duration) -> io::Result<()> {
     let nanos = c_ulong::try_from(slack.as_nanos()).unwrap_or(c_ulong::MAX);

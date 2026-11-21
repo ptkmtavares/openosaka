@@ -344,7 +344,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
                 return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with display.mode = \"wallpaper\"".into());
             }
             content_dir(settings_args, &mut settings)?;
-            return run_wallpaper_plugin(&wallpaper_args(
+            return run_wallpaper_plugin(&openosaka_config::cli::frontend_args(
                 settings_args,
                 seed,
                 &persistence_args,
@@ -367,6 +367,27 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
         // Set once per process: nothing else sets it before this point.
         drop(SESSION_DIR.set(journal.dir.clone()));
     }
+    #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
+    let wallpaper = if cfg!(feature = "wallpaper")
+        && settings.tray
+        && settings.pacing == openosaka_config::Pacing::Modern
+        && !developer.any()
+        && world_seconds.is_none()
+    {
+        openosaka_desktop::handoff::companion("openosaka-wallpaper").map(|mut command| {
+            command.args(openosaka_config::cli::switch_args(
+                settings_args,
+                &content,
+                seed,
+                persistence.as_ref(),
+                sysfs_root.as_deref(),
+                Mode::Wallpaper,
+            ));
+            command
+        })
+    } else {
+        None
+    };
     let options = simulate::Options {
         content,
         seed: seed.or(settings.seed),
@@ -389,6 +410,8 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
         overrides,
         settings: settings.clone(),
         journal,
+        #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
+        wallpaper,
     };
     println!("{}", settings.describe());
     Ok(simulate::run(options)?)
@@ -414,46 +437,6 @@ fn crash_test(settings_args: &SettingsArgs) -> Result<(), AppError> {
     drop(SESSION_DIR.set(spec.dir.clone()));
     let _journal = openosaka_runtime::journal::Journal::create(&spec.dir, &spec.header, None)?;
     panic!("crash-test: deliberate panic");
-}
-
-/// The command line the wallpaper plugin receives: the same settings and profile options, none of the window-only ones.
-#[cfg(feature = "wallpaper")]
-fn wallpaper_args(
-    settings: &SettingsArgs,
-    seed: Option<u32>,
-    persistence: &openosaka_config::cli::PersistenceArgs,
-    sysfs_root: Option<&std::path::Path>,
-) -> Vec<OsString> {
-    let mut args: Vec<OsString> = Vec::new();
-    if let Some(config) = &settings.config {
-        args.extend(["--config".into(), config.into()]);
-    }
-    if let Some(content) = &settings.content {
-        args.extend(["--content".into(), content.into()]);
-    }
-    for (key, value) in &settings.set {
-        args.extend(["--set".into(), format!("{key}={value}").into()]);
-    }
-    if let Some(seed) = seed {
-        args.extend(["--seed".into(), seed.to_string().into()]);
-    }
-    if let Some(on) = persistence.persistence {
-        args.extend(["--persistence".into(), if on { "on" } else { "off" }.into()]);
-    }
-    if let Some(dir) = &persistence.save_dir {
-        args.extend(["--save-dir".into(), dir.into()]);
-    }
-    if persistence.recover_backup {
-        args.push("--recover-backup".into());
-    }
-    // The Windows wallpaper reads its power state from the power notices and has no such option.
-    #[cfg(target_os = "linux")]
-    if let Some(root) = sysfs_root {
-        args.extend(["--sysfs-root".into(), root.into()]);
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = sysfs_root;
-    args
 }
 
 /// `display.mode = "wallpaper"`: the wallpaper frontend is the optional `openosaka-wallpaper` executable installed

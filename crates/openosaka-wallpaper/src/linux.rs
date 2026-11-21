@@ -76,7 +76,7 @@ const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
 /// frame rate) within one period.
 const POWER_POLL: Duration = STATS_EVERY;
 
-pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
     // The wallpaper is background work for its whole life; the threads it spawns from here inherit the slack.
     if let Err(error) = relax_event_loop() {
@@ -139,14 +139,20 @@ pub(crate) fn run(run: Run) -> Result<(), Box<dyn Error>> {
         },
         awaiting_frame: false,
     };
-    prepare_outputs(&run, &globals, &qh, &mut queue, &mut wall)?;
+    prepare_outputs(run, &globals, &qh, &mut queue, &mut wall)?;
     let tray_wake = Arc::clone(&wake);
-    let _tray = Tray::start(run.settings.tray, Frontend::Wallpaper, run.settings.source.clone(), move |action| {
-        if matches!(action, Action::Quit) {
-            tray_wake.request_stop();
-        }
-    });
-    run.with_world(&pointer, |input| run_world(&run, &connection, &mut queue, &mut wall, &wake, input))
+    let _tray = Tray::start(
+        run.settings.tray,
+        Frontend::Wallpaper,
+        run.settings.source.clone(),
+        run.window.is_some(),
+        move |action| match action {
+            Action::Quit => tray_wake.request_stop(sys::Exit::Quit),
+            Action::Switch => tray_wake.request_stop(sys::Exit::Switch),
+            Action::Show => {}
+        },
+    );
+    run.with_world(&pointer, |input| run_world(run, &connection, &mut queue, &mut wall, &wake, input))
 }
 
 /// Runs the pass thread alongside the Wayland presentation loop.
@@ -157,7 +163,7 @@ fn run_world(
     wall: &mut Wall,
     wake: &sys::Wake,
     input: WorldInput<'_>,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<bool, Box<dyn Error>> {
     wall.output.canvas = input.viewport;
     let shared = Shared::new(false);
     shared.set_present_interval(run.min_interval());
@@ -198,7 +204,9 @@ fn run_world(
         );
         // A handled SIGINT/SIGTERM returns `Ok` from the loop: the pass thread saves on that normal end
         // and its result, shutdown save included, comes back through the join. Errors skip the save.
-        end_passes(&shared, pass, result)
+        let switch_requested = result.as_ref().is_ok_and(|&switch| switch);
+        end_passes(&shared, pass, result.map(|_| ()))?;
+        Ok(switch_requested)
     })
 }
 
@@ -256,7 +264,7 @@ fn event_loop(
     shared: &Shared<'_>,
     link: Link<'_>,
     assets: &SceneAssets,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<bool, Box<dyn Error>> {
     let Link { failure, awaiting, start } = link;
     let polls_power = wall.pause.policy.on_battery || wall.pause.policy.power_saver || wall.pacing.cap.adapts();
     let mut power_due = Instant::now();
@@ -278,10 +286,12 @@ fn event_loop(
         wall.hand_over(shared);
         if sys::stopped() {
             println!("stopping on signal");
-            return Ok(());
+            return Ok(false);
         }
-        if wake.stop_requested() {
-            return Ok(());
+        match wake.requested_exit() {
+            sys::Exit::Running => {}
+            sys::Exit::Quit => return Ok(false),
+            sys::Exit::Switch => return Ok(true),
         }
         if let Some(newest) = shared.take() {
             wall.stats.updates(newest.updates);
