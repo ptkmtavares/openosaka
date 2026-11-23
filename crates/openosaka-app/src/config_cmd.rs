@@ -13,13 +13,13 @@ use openosaka_config::{
     Change, Settings,
     cli::SettingsArgs,
     keys::{self, Key},
-    presets,
+    presets::{self, Preset},
 };
 use serde_json::{Value as Json, json};
 
 use crate::{
     AppError,
-    cli::{ConfigCommand, PresetCommand, ResetArgs},
+    cli::{ConfigCommand, CreatePresetArgs, PresetCommand, ResetArgs},
     simulate,
 };
 
@@ -92,19 +92,60 @@ fn settings_path(args: &SettingsArgs) -> Result<PathBuf, AppError> {
 /// directories the settings file may not live in.
 fn writable(args: &SettingsArgs) -> Result<(Settings, Vec<PathBuf>), AppError> {
     let settings = args.load()?;
-    let protected = simulate::settings_protected(&settings.content_path(), &settings);
+    let protected = protected_of(&settings);
     Ok((settings, protected))
 }
 
-/// Where `source` came from for `key`; `preset` holds the keys of the preset on this command line.
-fn source_of(key: &Key, args: &SettingsArgs, defined: &BTreeSet<String>, preset: &BTreeSet<&str>) -> Source {
+/// The directories a settings or preset file may not be written into.
+fn protected_of(settings: &Settings) -> Vec<PathBuf> {
+    simulate::settings_protected(&settings.content_path(), settings)
+}
+
+/// Settings that only say where the settings file and the content are: for a request that needs no value from a file
+/// that may be missing or may not parse.
+fn locating(args: &SettingsArgs) -> Result<Settings, AppError> {
+    Ok(Settings { source: Some(settings_path(args)?), content: args.content.clone(), ..Settings::default() })
+}
+
+/// The settings of this command line, or [`locating`] ones when the file cannot be loaded.
+fn lenient(args: &SettingsArgs) -> Result<Settings, AppError> {
+    match args.load_existing() {
+        Ok(settings) => Ok(settings),
+        Err(_) => locating(args),
+    }
+}
+
+/// Where the settings of this command line come from, besides the defaults.
+struct Origins {
+    /// The uncommented keys of the settings file.
+    defined: BTreeSet<String>,
+    /// The keys of the preset on the command line.
+    preset: BTreeSet<&'static str>,
+}
+
+/// The origins of `settings`, which `args` loaded.
+fn origins(args: &SettingsArgs, settings: &Settings) -> Result<Origins, AppError> {
+    let preset = match &args.preset {
+        Some(name) => presets::load(name, &settings.presets_dir())?.entries().map(|(key, _)| key.name).collect(),
+        None => BTreeSet::new(),
+    };
+    let defined = match &settings.source {
+        Some(path) => openosaka_config::defined_keys(&std::fs::read_to_string(path)?)
+            .map_err(|message| format!("settings file {}: {message}", path.display()))?,
+        None => BTreeSet::new(),
+    };
+    Ok(Origins { defined, preset })
+}
+
+/// Where `source` came from for `key`.
+fn source_of(key: &Key, args: &SettingsArgs, origins: &Origins) -> Source {
     let from_command_line =
         args.set.iter().any(|(name, _)| name == key.name) || (key.name == "paths.content" && args.content.is_some());
     if from_command_line {
         Source::Set
-    } else if preset.contains(key.name) {
+    } else if origins.preset.contains(key.name) {
         Source::Preset
-    } else if defined.contains(key.name) {
+    } else if origins.defined.contains(key.name) {
         Source::File
     } else {
         Source::Default
@@ -114,15 +155,7 @@ fn source_of(key: &Key, args: &SettingsArgs, defined: &BTreeSet<String>, preset:
 /// `config show`: the settings that differ from the defaults (all of them with `--all`; the JSON always lists all).
 fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
     let settings = args.load_existing()?;
-    let preset_keys: BTreeSet<&str> = match &args.preset {
-        Some(name) => presets::load(name, &settings.presets_dir())?.entries().map(|(key, _)| key.name).collect(),
-        None => BTreeSet::new(),
-    };
-    let defined = match &settings.source {
-        Some(path) => openosaka_config::defined_keys(&std::fs::read_to_string(path)?)
-            .map_err(|message| format!("settings file {}: {message}", path.display()))?,
-        None => BTreeSet::new(),
-    };
+    let origins = origins(args, &settings)?;
     let file = settings.source.as_ref().map(|path| path.display().to_string());
     if json {
         let entries: Vec<Json> = keys::keys()
@@ -132,7 +165,7 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
                     "key": key.name,
                     "value": key.get(&settings).and_then(|value| serde_json::to_value(&value).ok()),
                     "default": key.default_value().and_then(|value| serde_json::to_value(&value).ok()),
-                    "source": source_of(key, args, &defined, &preset_keys).name(),
+                    "source": source_of(key, args, &origins).name(),
                     "doc": key.doc,
                     "values": key.values,
                 })
@@ -145,7 +178,7 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
     let mut shown = 0;
     let mut section = "";
     for key in keys::keys() {
-        let source = source_of(key, args, &defined, &preset_keys);
+        let source = source_of(key, args, &origins);
         if source == Source::Default && !all {
             continue;
         }
@@ -211,44 +244,53 @@ fn reset(args: &SettingsArgs, reset: &ResetArgs) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Asks `question` on the terminal. Without a terminal `refusal` makes the error that says to pass `--yes`, which skips
+/// the question.
+fn confirmed(yes: bool, question: &str, refusal: impl FnOnce() -> String) -> Result<bool, AppError> {
+    if yes {
+        return Ok(true);
+    }
+    if !(io::stdin().is_terminal() && io::stderr().is_terminal()) {
+        return Err(refusal().into());
+    }
+    eprint!("{question} [y/N] ");
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
+}
+
 /// `config reset --all`: the file is replaced by the documented defaults, even when it no longer parses.
 fn reset_all(args: &SettingsArgs, yes: bool) -> Result<(), AppError> {
     let path = settings_path(args)?;
-    if !yes {
-        if !(io::stdin().is_terminal() && io::stderr().is_terminal()) {
-            return Err(format!(
-                "config reset --all replaces {} with the documented defaults; pass --yes to confirm",
-                path.display()
-            )
-            .into());
-        }
-        eprint!("Replace {} with the documented defaults? [y/N] ", path.display());
-        io::stderr().flush()?;
-        let mut answer = String::new();
-        io::stdin().read_line(&mut answer)?;
-        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-            println!("Nothing changed.");
-            return Ok(());
-        }
+    let question = format!("Replace {} with the documented defaults?", path.display());
+    let refusal = || {
+        format!("config reset --all replaces {} with the documented defaults; pass --yes to confirm", path.display())
+    };
+    if !confirmed(yes, &question, refusal)? {
+        println!("Nothing changed.");
+        return Ok(());
     }
     // A file that does not parse cannot be loaded; the writer only needs its path.
-    let settings = args.load().unwrap_or_else(|_| Settings {
-        source: Some(path.clone()),
-        content: args.content.clone(),
-        ..Settings::default()
-    });
-    let protected = simulate::settings_protected(&settings.content_path(), &settings);
+    let settings = match args.load() {
+        Ok(settings) => settings,
+        Err(_) => locating(args)?,
+    };
+    let protected = protected_of(&settings);
     settings.reset_all(&protected)?;
     println!("{} now holds the documented defaults", path.display());
     Ok(())
 }
 
-/// `config preset list|show|apply`.
+/// `config preset list|show|apply|create|delete|edit`.
 fn preset(args: &SettingsArgs, command: PresetCommand) -> Result<(), AppError> {
     match command {
         PresetCommand::List => preset_list(args),
         PresetCommand::Show { name } => preset_show(args, &name),
         PresetCommand::Apply { name } => preset_apply(args, &name),
+        PresetCommand::Create(create) => preset_create(args, &create),
+        PresetCommand::Delete { name, yes } => preset_delete(args, &name, yes),
+        PresetCommand::Edit { name } => preset_edit(args, &name),
     }
 }
 
@@ -306,6 +348,66 @@ fn preset_apply(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// `config preset create NAME [KEY...] [--from PRESET] [--force]`.
+fn preset_create(args: &SettingsArgs, create: &CreatePresetArgs) -> Result<(), AppError> {
+    let dir = presets_dir(args)?;
+    let (preset, left_out, settings) = match (&create.from, create.keys.as_slice()) {
+        // A copy takes no value from the settings file, which may be missing or may not parse.
+        (Some(from), _) => (presets::load(from, &dir)?.copied_as(&create.name)?, Vec::new(), lenient(args)?),
+        (None, []) => {
+            let settings = args.load_existing()?;
+            let origins = origins(args, &settings)?;
+            let changed: Vec<&Key> =
+                keys::keys().iter().filter(|key| source_of(key, args, &origins) != Source::Default).collect();
+            let (preset, left_out) = Preset::from_changed(&create.name, &settings, &changed)?;
+            (preset, left_out, settings)
+        }
+        (None, names) => {
+            let settings = args.load_existing()?;
+            let chosen = names.iter().map(|name| key_named(name)).collect::<Result<Vec<_>, _>>()?;
+            (Preset::from_keys(&create.name, &settings, &chosen)?, Vec::new(), settings)
+        }
+    };
+    let path = presets::create_file(&preset, &dir, create.force, &protected_of(&settings))?;
+    println!(
+        "preset {} created in {} ({} settings); use it with --preset {0} or `config preset apply {0}`",
+        preset.name(),
+        path.display(),
+        preset.entries().count()
+    );
+    if !left_out.is_empty() {
+        let names: Vec<&str> = left_out.iter().map(|key| key.name).collect();
+        println!("not included, they belong to this computer (name them to include them): {}", names.join(", "));
+    }
+    Ok(())
+}
+
+/// `config preset delete NAME [--yes]`: the preset's file; the settings file keeps any line `apply` wrote.
+fn preset_delete(args: &SettingsArgs, name: &str, yes: bool) -> Result<(), AppError> {
+    let dir = presets_dir(args)?;
+    // What cannot be deleted is refused before anything is asked.
+    let path = presets::user_path(name, &dir)?;
+    let question = format!("Delete the preset {name} ({})?", path.display());
+    let refusal = || format!("config preset delete removes {}; pass --yes to confirm", path.display());
+    if !confirmed(yes, &question, refusal)? {
+        println!("Nothing changed.");
+        return Ok(());
+    }
+    let removed = presets::delete_file(name, &dir, &protected_of(&lenient(args)?))?;
+    println!("preset {name} deleted ({}); the settings file is unchanged", removed.display());
+    Ok(())
+}
+
+/// `config preset edit NAME`: your own preset in the editor, checked afterwards.
+fn preset_edit(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
+    let dir = presets_dir(args)?;
+    let path = presets::user_path(name, &dir)?;
+    let editor = editor_for(&path)?;
+    run_editor(&editor, &path)?;
+    presets::load(name, &dir)?;
+    Ok(())
+}
+
 /// `config explain [KEY]`.
 fn explain(name: Option<&str>) -> Result<(), AppError> {
     match name {
@@ -342,29 +444,41 @@ fn path(args: &SettingsArgs) -> Result<(), AppError> {
     Ok(())
 }
 
-/// `config edit`: the editor of `$VISUAL`, else `$EDITOR`, on the settings file; the result is checked afterwards.
-fn edit(args: &SettingsArgs) -> Result<(), AppError> {
-    let path = settings_path(args)?;
+/// The editor of `$VISUAL`, else `$EDITOR`, for a request to edit `path`.
+fn editor_for(path: &Path) -> Result<OsString, AppError> {
     let editor = ["VISUAL", "EDITOR"]
         .iter()
         .filter_map(std::env::var_os)
         .find(|value| !value.is_empty())
         .ok_or_else(|| format!("no editor: set VISUAL or EDITOR, or edit {}", path.display()))?;
-    if !path.exists() {
-        args.load()?; // creates the documented default file
-    }
+    Ok(editor)
+}
+
+/// Runs `editor` on `path` and waits.
+fn run_editor(editor: &std::ffi::OsStr, path: &Path) -> Result<(), AppError> {
     // The variable may hold a command with arguments (`code -w`).
     let editor = editor.to_string_lossy().into_owned();
     let mut words = editor.split_whitespace().map(OsString::from);
     let program = words.next().ok_or("the editor command is empty")?;
     let status = process::Command::new(&program)
         .args(words)
-        .arg(&path)
+        .arg(path)
         .status()
         .map_err(|error| format!("starting the editor {}: {error}", program.to_string_lossy()))?;
     if !status.success() {
         return Err(format!("the editor {} ended with {status}", program.to_string_lossy()).into());
     }
+    Ok(())
+}
+
+/// `config edit`: the editor of `$VISUAL`, else `$EDITOR`, on the settings file; the result is checked afterwards.
+fn edit(args: &SettingsArgs) -> Result<(), AppError> {
+    let path = settings_path(args)?;
+    let editor = editor_for(&path)?;
+    if !path.exists() {
+        args.load()?; // creates the documented default file
+    }
+    run_editor(&editor, &path)?;
     Settings::load(Some(&path))?;
     Ok(())
 }
@@ -377,12 +491,14 @@ mod tests {
     fn a_set_on_the_command_line_wins_the_source() {
         let key = keys::key("display.vsync").expect("display.vsync exists");
         let args = SettingsArgs { set: vec![("display.vsync".into(), "off".into())], ..SettingsArgs::default() };
-        let defined = BTreeSet::from(["display.vsync".to_owned()]);
-        let preset = BTreeSet::from(["display.vsync"]);
-        let none = BTreeSet::new();
-        assert_eq!(source_of(key, &args, &defined, &preset), Source::Set);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &defined, &preset), Source::Preset);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &defined, &none), Source::File);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &BTreeSet::new(), &none), Source::Default);
+        let origins = |defined: &[&str], preset: &[&'static str]| Origins {
+            defined: defined.iter().map(|name| (*name).to_owned()).collect(),
+            preset: preset.iter().copied().collect(),
+        };
+        let both = origins(&["display.vsync"], &["display.vsync"]);
+        assert_eq!(source_of(key, &args, &both), Source::Set);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &both), Source::Preset);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&["display.vsync"], &[])), Source::File);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&[], &[])), Source::Default);
     }
 }

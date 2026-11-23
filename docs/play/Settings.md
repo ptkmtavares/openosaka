@@ -23,6 +23,7 @@ openosaka config set display.backend vulkan
 openosaka config get display.backend
 openosaka config reset display.backend     # one key back to its default (--all --yes: the whole file)
 openosaka config preset list | show NAME | apply NAME  # presets: named groups of settings (see below)
+openosaka config preset create NAME | edit NAME | delete NAME
 openosaka config explain [display.backend] # accepted values, default and documentation
 openosaka config path | edit               # print the file; open it in $VISUAL/$EDITOR and check it afterwards
 ```
@@ -78,6 +79,26 @@ mute_when_hidden = true
 ```
 
 `openosaka --preset quiet play` plays with it, and `openosaka config preset apply quiet` makes it permanent.
+
+### Create, edit and delete your presets
+
+You do not have to write the file by hand:
+
+```sh
+openosaka config preset create quiet                   # the settings that differ from the defaults, as `config show` lists them
+openosaka config preset create quiet audio.volume ...  # exactly the settings you name, at their current value
+openosaka config preset create mine --from original    # a copy of another preset, to change afterwards
+openosaka config preset edit mine                      # open it in $VISUAL/$EDITOR; it is checked afterwards
+openosaka config preset delete mine                    # asks first; --yes skips the question
+```
+
+Without settings, `create` takes what `config show` lists as changed: your settings file together with the `--set`
+and `--preset` of the same command, so `openosaka --preset original --set display.max_fps=30 config preset create
+slow` makes a variant of `original`. Settings that belong to this computer are left out, and the command says which:
+`paths.*`, `game.seed`, `game.initialize`, `display.mode` and `wallpaper.output`. Name them to include them. A
+preset that already exists is replaced only with `--force`, and `default` and `original` can be neither created nor
+edited nor deleted. `delete` removes only the preset's file: lines that `apply` already wrote into the settings file
+stay.
 
 ## Reference
 

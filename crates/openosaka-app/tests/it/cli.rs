@@ -169,6 +169,168 @@ fn an_unknown_or_malformed_preset_is_refused_naming_what_exists() -> TestResult 
     Ok(())
 }
 
+#[test]
+fn config_preset_create_snapshots_what_changed_without_the_machines_settings() -> TestResult {
+    let scratch = Scratch::new("preset-create")?;
+    let file = scratch.settings().with_file_name("presets").join("low.toml");
+    let saves = scratch.path().join("saves");
+    assert!(scratch.run(&["config", "set", "audio.volume", "30"])?.status.success());
+    assert!(scratch.run(&["config", "set", "paths.save_dir", &saves.to_string_lossy()])?.status.success());
+
+    // What `config show` lists as changed: the file, `--set` and `--preset` of the command.
+    let created =
+        scratch.run(&["--preset", "original", "--set", "display.max_fps=30", "config", "preset", "create", "low"])?;
+    assert!(created.status.success(), "{}", stderr(&created));
+    assert!(stdout(&created).contains("paths.save_dir"), "the settings left out are named: {}", stdout(&created));
+    let text = std::fs::read_to_string(&file)?;
+    for wanted in ["volume = 30", "pacing = \"original\"", "max_fps = 30"] {
+        assert!(text.contains(wanted), "{wanted} is not in:\n{text}");
+    }
+    assert!(!text.contains("save_dir"), "{text}");
+
+    // The new preset is a preset like any other.
+    let used = scratch.run(&["--preset", "low", "config", "show", "--json"])?;
+    let (volume, fps) = (shown(&used, "audio.volume")?, shown(&used, "display.max_fps")?);
+    assert_eq!((volume["source"].as_str(), volume["value"].as_u64()), (Some("preset"), Some(30)));
+    assert_eq!(fps["value"].as_u64(), Some(30));
+
+    // A name that exists is kept unless `--force`.
+    let again = scratch.run(&["config", "preset", "create", "low"])?;
+    assert_eq!(again.status.code(), Some(1));
+    assert!(stderr(&again).contains("already exists; --force replaces it"), "{}", stderr(&again));
+    assert!(std::fs::read_to_string(&file)?.contains("max_fps = 30"));
+    let forced = scratch.run(&["config", "preset", "create", "low", "--force"])?;
+    assert!(forced.status.success(), "{}", stderr(&forced));
+    assert!(
+        !std::fs::read_to_string(&file)?.contains("max_fps"),
+        "the file now holds only what the settings file does"
+    );
+    Ok(())
+}
+
+#[test]
+fn config_preset_create_takes_named_settings_or_a_copy_and_refuses_what_it_cannot_make() -> TestResult {
+    let scratch = Scratch::new("preset-create-forms")?;
+    let presets = scratch.settings().with_file_name("presets");
+    let saves = scratch.path().join("saves");
+    assert!(scratch.run(&["config", "set", "paths.save_dir", &saves.to_string_lossy()])?.status.success());
+
+    let named = scratch.run(&["config", "preset", "create", "named", "paths.save_dir", "audio.volume"])?;
+    assert!(named.status.success(), "{}", stderr(&named));
+    let text = std::fs::read_to_string(presets.join("named.toml"))?;
+    assert!(text.contains("save_dir") && text.contains("volume = 100"), "named settings go in as they are: {text}");
+
+    for source in ["original", "default"] {
+        let copy = scratch.run(&["config", "preset", "create", &format!("from-{source}"), "--from", source])?;
+        assert!(copy.status.success(), "{source}: {}", stderr(&copy));
+    }
+    assert!(
+        stdout(&scratch.run(&["config", "preset", "show", "from-original"])?).contains("game.pacing = \"original\"")
+    );
+
+    // Exit code and the class of the refusal; the library tests own the exact messages.
+    for (args, code, expected) in [
+        (vec!["create", "original", "audio.volume"], 1, "built-in preset"),
+        (vec!["create", "Mine", "audio.volume"], 1, "not a preset name"),
+        (vec!["create", "none", "game.seed"], 1, "no value"),
+        (vec!["create", "none", "audio.nope"], 1, "unknown key"),
+        (vec!["create", "none", "--from", "nope"], 1, "unknown preset"),
+        (vec!["create", "none", "--from", "original", "audio.volume"], 2, ""),
+        (vec!["create", "empty"], 1, "at least one setting"),
+    ] {
+        let mut full = vec!["config", "preset"];
+        full.extend(args.iter());
+        let refused = scratch.run(&full)?;
+        assert_eq!(refused.status.code(), Some(code), "{args:?}: {}", stderr(&refused));
+        assert!(stderr(&refused).contains(expected), "{args:?}: {}", stderr(&refused));
+    }
+    assert!(!presets.join("none.toml").exists() && !presets.join("empty.toml").exists());
+    Ok(())
+}
+
+#[test]
+fn config_preset_delete_removes_only_your_preset_and_asks_first() -> TestResult {
+    let scratch = Scratch::new("preset-delete")?;
+    let file = scratch.settings().with_file_name("presets").join("mine.toml");
+    assert!(scratch.run(&["config", "preset", "create", "mine", "--from", "original"])?.status.success());
+    assert!(scratch.run(&["config", "preset", "apply", "mine"])?.status.success());
+
+    let asked = scratch.run(&["config", "preset", "delete", "mine"])?;
+    assert_eq!(asked.status.code(), Some(1), "no terminal, no --yes");
+    assert!(stderr(&asked).contains("pass --yes to confirm"), "{}", stderr(&asked));
+    assert!(file.exists());
+
+    // The settings file is not needed to remove a file, or to copy one preset into another.
+    std::fs::write(scratch.settings(), "[display]\nvsync = \"not a boolean\"\n")?;
+    let copy = scratch.run(&["config", "preset", "create", "kept", "--from", "mine"])?;
+    assert!(copy.status.success(), "{}", stderr(&copy));
+    let deleted = scratch.run(&["config", "preset", "delete", "mine", "--yes"])?;
+    assert!(deleted.status.success(), "{}", stderr(&deleted));
+    assert!(!file.exists());
+    std::fs::write(scratch.settings(), "[game]\npacing = \"original\"\n")?;
+    assert_eq!(stdout(&scratch.run(&["config", "get", "game.pacing"])?).trim(), "\"original\"");
+    assert!(stdout(&scratch.run(&["config", "preset", "list"])?).lines().all(|line| !line.starts_with("mine")));
+
+    for (name, expected) in
+        [("mine", "unknown preset `mine`"), ("original", "built-in preset"), ("A b", "is not a preset name")]
+    {
+        let refused = scratch.run(&["config", "preset", "delete", name, "--yes"])?;
+        assert_eq!(refused.status.code(), Some(1), "{name}");
+        assert!(stderr(&refused).contains(expected), "{name}: {}", stderr(&refused));
+    }
+    Ok(())
+}
+
+#[test]
+fn config_preset_edit_needs_an_editor_and_one_of_your_presets() -> TestResult {
+    let scratch = Scratch::new("preset-edit")?;
+    assert!(scratch.run(&["config", "preset", "create", "mine", "--from", "original"])?.status.success());
+    let no_editor = scratch.run(&["config", "preset", "edit", "mine"])?;
+    assert_eq!(no_editor.status.code(), Some(1));
+    assert!(stderr(&no_editor).contains("no editor: set VISUAL or EDITOR, or edit "), "{}", stderr(&no_editor));
+    let built_in = scratch.run(&["config", "preset", "edit", "original"])?;
+    assert_eq!(built_in.status.code(), Some(1));
+    assert!(stderr(&built_in).contains("built-in preset"), "{}", stderr(&built_in));
+    Ok(())
+}
+
+/// A script that stands for an editor: it writes `content` over the file it is given.
+#[cfg(unix)]
+fn editor_writing(scratch: &Scratch, content: &str) -> Result<std::path::PathBuf, Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    let script = scratch.path().join("editor.sh");
+    std::fs::write(&script, format!("#!/bin/sh\nprintf '%s' '{content}' > \"$1\"\n"))?;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+    Ok(script)
+}
+
+#[cfg(unix)]
+#[test]
+fn config_preset_edit_opens_the_editor_and_checks_the_result() -> TestResult {
+    let scratch = Scratch::new("preset-edit-run")?;
+    let file = scratch.settings().with_file_name("presets").join("mine.toml");
+    assert!(scratch.run(&["config", "preset", "create", "mine", "--from", "original"])?.status.success());
+    let edit =
+        |editor: &Path| scratch.command().args(["config", "preset", "edit", "mine"]).env("VISUAL", editor).output();
+
+    let good = edit(&editor_writing(&scratch, "[audio]\nvolume = 5\n")?)?;
+    assert!(good.status.success(), "{}", stderr(&good));
+    assert_eq!(stdout(&scratch.run(&["config", "preset", "show", "mine"])?).trim(), "mine\n  audio.volume = 5");
+
+    let bad = edit(&editor_writing(&scratch, "[audio]\nvolume = 500\n")?)?;
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(stderr(&bad).contains("preset file") && stderr(&bad).contains("audio.volume"), "{}", stderr(&bad));
+    assert!(
+        std::fs::read_to_string(&file)?.contains("volume = 500"),
+        "the file stays as edited, as `config edit` does"
+    );
+
+    let failed = edit(Path::new("false"))?;
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(stderr(&failed).contains("ended with"), "{}", stderr(&failed));
+    Ok(())
+}
+
 #[cfg(feature = "import")]
 #[test]
 fn import_refuses_a_preset_it_would_ignore() -> TestResult {

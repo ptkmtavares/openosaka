@@ -207,12 +207,15 @@ pub(crate) enum ConfigCommand {
 
 /// `openosaka config preset`.
 #[derive(Subcommand, Debug)]
-#[command(long_about = "Show and apply presets: named groups of settings.\n\n\
+#[command(long_about = "Show, apply, create, edit and delete presets: named groups of settings.\n\n\
 default:  every setting of `original` back to its default.\n\
 original: the original game's pacing and presentation (original pacing and interface, no modern smoothing).\n\n\
 Your own presets are the files `presets/NAME.toml` next to the settings file, with the sections and keys of the \
 settings file listing only what the preset sets. `apply` writes a preset into the settings file; `--preset NAME` \
-applies one for a single run without writing it.")]
+applies one for a single run without writing it.\n\n\
+create: with no settings named, a preset holds what `config show` lists as changed (the file, `--set` and `--preset` \
+of this command), without the settings that belong to this computer (`paths.*`, `game.seed`, `game.initialize`, \
+`display.mode`, `wallpaper.output`); naming settings puts exactly those in, and `--from` copies another preset.")]
 pub(crate) enum PresetCommand {
     /// List the presets
     List,
@@ -226,6 +229,38 @@ pub(crate) enum PresetCommand {
         /// The preset
         name: String,
     },
+    /// Make a preset of your own from the settings in use, from settings you name, or as a copy of another preset
+    Create(CreatePresetArgs),
+    /// Delete a preset of your own (the settings file is not touched)
+    Delete {
+        /// The preset
+        name: String,
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Open a preset of your own in your editor ($VISUAL, else $EDITOR); the result is checked afterwards
+    Edit {
+        /// The preset
+        name: String,
+    },
+}
+
+/// `openosaka config preset create`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct CreatePresetArgs {
+    /// The name of the new preset: lowercase letters, digits, `-` and `_`
+    pub name: String,
+    /// Settings to put in the preset, as `section.key`, at their current value (default: the settings that differ from
+    /// the defaults)
+    #[arg(conflicts_with = "from")]
+    pub keys: Vec<String>,
+    /// Copy this preset (`default`, `original` or one of yours) instead of reading the settings
+    #[arg(long, value_name = "PRESET")]
+    pub from: Option<String>,
+    /// Replace the preset when it already exists
+    #[arg(long)]
+    pub force: bool,
 }
 
 /// `openosaka config reset`.
