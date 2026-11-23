@@ -13,7 +13,7 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use openosaka_config::{DEFAULT_WINDOW_CONFIG, cli::SettingsArgs};
+use openosaka_config::{DEFAULT_WINDOW_CONFIG, Persistence, SaveName, cli::SettingsArgs};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
     journal::{self, EntryKind, MenuEntry},
@@ -84,11 +84,13 @@ pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfi
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-        let guard = TempProfile(dir.clone());
-        let save = dir.join(openosaka_runtime::persistence::PRIMARY);
+        let persistence = Persistence::new(dir.clone(), SaveName::default());
+        let profile = persistence.dir();
+        fs::create_dir_all(&profile).map_err(|error| format!("{}: {error}", profile.display()))?;
+        let guard = TempProfile(dir);
+        let save = profile.join(openosaka_runtime::persistence::PRIMARY);
         fs::write(&save, image).map_err(|error| format!("{}: {error}", save.display()))?;
-        config.profile = Profile::Directory(openosaka_config::Persistence { dir, recover: false });
+        config.profile = Profile::Directory(persistence);
         temp = Some(guard);
     }
     Ok((config, temp))

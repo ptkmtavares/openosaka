@@ -1,6 +1,6 @@
-//! `openosaka import [--game DIR] [--save FILE] [--save-dir DIR]`: one-time conversion of the original game into open
+//! `openosaka import [--game DIR] [--save FILE] [--saves-dir DIR]`: one-time conversion of the original game into open
 //! content (`openosaka-import`), plus the import of `tsu_han.cfg` into the settings file and of `tsu_han.dat` into the
-//! native profile. The original directory is only read. `--save FILE` without `--game` only seeds the profile (no
+//! native profile of the selected save (`game.save`). The original directory is only read. `--save FILE` without `--game` only seeds the profile (no
 //! content, no settings). The global `--content DIR` and `--config FILE` place the content and the settings file.
 
 use std::{
@@ -10,19 +10,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use openosaka_config::{Change, PersistenceCli, Settings, cli::SettingsArgs, defined_keys, window_mode_pairs};
-use openosaka_runtime::persistence::PRIMARY;
+use openosaka_config::{
+    Change, PersistenceCli, SaveName, Settings, cli::SettingsArgs, defined_keys, window_mode_pairs,
+};
+use openosaka_runtime::{persistence::PRIMARY, saves::Saves};
 
 use crate::cli::ImportArgs;
 
-/// The profile the legacy save is imported into: `--save-dir` wins over the settings file, then the default state directory.
+/// The profile the legacy save is imported into: `--saves-dir` wins over the settings file, then the default state directory.
 fn save_target(
     settings: &Settings,
-    cli_save_dir: Option<PathBuf>,
+    cli_saves_dir: Option<PathBuf>,
 ) -> Result<Option<openosaka_config::Persistence>, String> {
     settings
         .persistence(
-            PersistenceCli { save_dir: cli_save_dir, ..PersistenceCli::default() },
+            PersistenceCli { saves_dir: cli_saves_dir, ..PersistenceCli::default() },
             false,
             |key| std::env::var_os(key),
             cfg!(windows),
@@ -210,19 +212,27 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
     let layout = game.as_ref().map(|_| Layout::new(&settings, settings_args.content.as_deref())).transpose()?;
 
     // Targets, printed before anything is written.
-    let persistence = save_target(&settings, args.save_dir.clone())?;
-    if let (Some(game), Some(p)) = (&game, &persistence) {
-        ensure_outside(game, &p.dir, "save directory")?;
+    let persistence = save_target(&settings, args.saves_dir.clone())?;
+    if let Some(p) = &persistence {
+        if let Some(game) = &game {
+            ensure_outside(game, &p.saves.root, "saves directory")?;
+        }
+        // An earlier profile becomes the `default` save first, so that "already has a save" is told truthfully; a save
+        // other than `default` must exist, as for a run, so that a mistyped `game.save` makes nothing.
+        let saves = Saves::open(&p.saves)?;
+        if p.save.as_str() != SaveName::DEFAULT && !saves.exists(&p.save) {
+            return Err(openosaka_runtime::ProfileError::UnknownSave(p.save.clone()).into());
+        }
     }
     println!("targets:");
     if let Some(layout) = &layout {
         println!("  content:  {}", layout.content.join("base").display());
         println!("  settings: {}", layout.settings_path.display());
     }
-    let has_save = persistence.as_ref().is_some_and(|p| p.dir.join(PRIMARY).exists());
+    let has_save = persistence.as_ref().is_some_and(|p| p.dir().join(PRIMARY).exists());
     match &persistence {
-        Some(p) if has_save => println!("  profile:  {} (already has a save: kept unchanged)", p.dir.display()),
-        Some(p) => println!("  profile:  {} (no save yet: seeded from the legacy save)", p.dir.display()),
+        Some(p) if has_save => println!("  profile:  {} (already has a save: kept unchanged)", p.dir().display()),
+        Some(p) => println!("  profile:  {} (no save yet: seeded from the legacy save)", p.dir().display()),
         None => println!("  profile:  persistence is off in the settings: the legacy save is not imported"),
     }
 
@@ -260,12 +270,12 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
         (None, _) => println!("save: not imported"),
         (Some(_), None) => println!("save: persistence is off in the settings; not imported"),
         (Some(_), Some(persistence)) if has_save => {
-            println!("save: {} already has a native save; kept unchanged", persistence.dir.display())
+            println!("save: {} already has a native save; kept unchanged", persistence.dir().display())
         }
         (Some(_), Some(persistence)) => {
             let image = native.ok_or("internal error: the legacy save was not converted")?;
-            openosaka_runtime::install_profile_image(&persistence.dir, &image)?;
-            println!("save: legacy save imported into {}", persistence.dir.display());
+            openosaka_runtime::install_profile_image(&persistence.dir(), &image)?;
+            println!("save: legacy save imported into {}", persistence.dir().display());
         }
     }
     for warning in &warnings {
@@ -281,15 +291,15 @@ mod tests {
     use openosaka_testkit::Scratch;
 
     #[test]
-    fn save_dir_flag_overrides_settings_value() {
+    fn saves_dir_flag_overrides_settings_value() {
         let dir = Scratch::new("import-savedir");
         let path = dir.join("settings.toml");
-        std::fs::write(&path, "[paths]\nsave_dir = \"from-file\"\n").unwrap();
+        std::fs::write(&path, "[paths]\nsaves = \"from-file\"\n[game]\nsave = \"second\"\n").unwrap();
         let settings = Settings::load(Some(&path)).unwrap();
         let from_file = save_target(&settings, None).unwrap().unwrap();
-        assert_eq!(from_file.dir, dir.join("from-file"));
+        assert_eq!(from_file.dir(), dir.join("from-file").join("second"), "the save that plays gets the import");
         let cli = save_target(&settings, Some(PathBuf::from("from-cli"))).unwrap().unwrap();
-        assert_eq!(cli.dir, PathBuf::from("from-cli"));
+        assert_eq!(cli.saves.root, PathBuf::from("from-cli"));
         assert!(!cli.recover);
     }
 
@@ -318,21 +328,21 @@ mod tests {
         let (config, profile) = (dir.join("settings.toml"), dir.join("profile"));
         let run_import = || {
             run(
-                &ImportArgs { save: Some(legacy.clone()), save_dir: Some(profile.clone()), ..ImportArgs::default() },
+                &ImportArgs { save: Some(legacy.clone()), saves_dir: Some(profile.clone()), ..ImportArgs::default() },
                 &SettingsArgs { config: Some(config.clone()), ..SettingsArgs::default() },
             )
         };
         run_import().expect("profile-only import");
-        let saved = std::fs::read(profile.join(PRIMARY)).expect("the profile holds a native save");
+        let saved = std::fs::read(profile.join("default").join(PRIMARY)).expect("the default save holds a native save");
         assert!(!config.exists(), "the settings file is not written without --game");
         assert!(!dir.join("content").exists(), "no content is converted without --game");
         // A profile that already has a save is never changed.
         run_import().expect("second import");
-        assert_eq!(std::fs::read(profile.join(PRIMARY)).unwrap(), saved);
+        assert_eq!(std::fs::read(profile.join("default").join(PRIMARY)).unwrap(), saved);
     }
 
     #[test]
-    fn save_dir_under_the_game_directory_is_refused() {
+    fn saves_dir_under_the_game_directory_is_refused() {
         let dir = Scratch::new("import-guard");
         let game = dir.join("game");
         std::fs::create_dir_all(&game).unwrap();

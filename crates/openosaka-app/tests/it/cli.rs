@@ -175,18 +175,18 @@ fn config_preset_create_snapshots_what_changed_without_the_machines_settings() -
     let file = scratch.settings().with_file_name("presets").join("low.toml");
     let saves = scratch.path().join("saves");
     assert!(scratch.run(&["config", "set", "audio.volume", "30"])?.status.success());
-    assert!(scratch.run(&["config", "set", "paths.save_dir", &saves.to_string_lossy()])?.status.success());
+    assert!(scratch.run(&["config", "set", "paths.saves", &saves.to_string_lossy()])?.status.success());
 
     // What `config show` lists as changed: the file, `--set` and `--preset` of the command.
     let created =
         scratch.run(&["--preset", "original", "--set", "display.max_fps=30", "config", "preset", "create", "low"])?;
     assert!(created.status.success(), "{}", stderr(&created));
-    assert!(stdout(&created).contains("paths.save_dir"), "the settings left out are named: {}", stdout(&created));
+    assert!(stdout(&created).contains("paths.saves"), "the settings left out are named: {}", stdout(&created));
     let text = std::fs::read_to_string(&file)?;
     for wanted in ["volume = 30", "pacing = \"original\"", "max_fps = 30"] {
         assert!(text.contains(wanted), "{wanted} is not in:\n{text}");
     }
-    assert!(!text.contains("save_dir"), "{text}");
+    assert!(!text.contains("saves"), "{text}");
 
     // The new preset is a preset like any other.
     let used = scratch.run(&["--preset", "low", "config", "show", "--json"])?;
@@ -213,12 +213,12 @@ fn config_preset_create_takes_named_settings_or_a_copy_and_refuses_what_it_canno
     let scratch = Scratch::new("preset-create-forms")?;
     let presets = scratch.settings().with_file_name("presets");
     let saves = scratch.path().join("saves");
-    assert!(scratch.run(&["config", "set", "paths.save_dir", &saves.to_string_lossy()])?.status.success());
+    assert!(scratch.run(&["config", "set", "paths.saves", &saves.to_string_lossy()])?.status.success());
 
-    let named = scratch.run(&["config", "preset", "create", "named", "paths.save_dir", "audio.volume"])?;
+    let named = scratch.run(&["config", "preset", "create", "named", "paths.saves", "audio.volume"])?;
     assert!(named.status.success(), "{}", stderr(&named));
     let text = std::fs::read_to_string(presets.join("named.toml"))?;
-    assert!(text.contains("save_dir") && text.contains("volume = 100"), "named settings go in as they are: {text}");
+    assert!(text.contains("saves") && text.contains("volume = 100"), "named settings go in as they are: {text}");
 
     for source in ["original", "default"] {
         let copy = scratch.run(&["config", "preset", "create", &format!("from-{source}"), "--from", source])?;

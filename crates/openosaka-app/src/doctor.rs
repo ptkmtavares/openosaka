@@ -8,11 +8,11 @@ use std::{
     process,
 };
 
-use openosaka_config::{Mode, PersistenceCli, Settings, cli::SettingsArgs, default_state_dir};
+use openosaka_config::{Mode, PersistenceCli, SaveName, Settings, cli::SettingsArgs, default_state_dir};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
     journal::content_fingerprint,
-    persistence::{LOCK, PRIMARY},
+    persistence::{BACKUP, LOCK, PRIMARY},
 };
 use serde_json::{Value, json};
 
@@ -257,33 +257,59 @@ fn mods_check(settings: &Settings, content: &Path) -> Check {
 fn profile_check(settings: &Settings) -> Check {
     let persistence =
         settings.persistence(PersistenceCli::default(), false, |key| std::env::var_os(key), cfg!(windows));
-    let dir = match persistence {
-        Ok(Some(persistence)) => persistence.dir,
+    let persistence = match persistence {
+        Ok(Some(persistence)) => persistence,
         Ok(None) => return Check::ok("profile", "progress is not saved (game.persistence = false)"),
         Err(error) => {
             return Check::new("profile", Status::Fail, error.to_string())
-                .with_fix("set a folder with `openosaka config set paths.save_dir <dir>`");
+                .with_fix("set a folder with `openosaka config set paths.saves <dir>`");
         }
     };
+    let dir = persistence.dir();
     if let Err(error) = writable(&dir) {
         return Check::new("profile", Status::Fail, format!("{} is not writable: {error}", dir.display()))
-            .with_fix("pick a folder you can write to: `openosaka config set paths.save_dir <dir>`");
+            .with_fix("pick a folder you can write to: `openosaka config set paths.saves <dir>`");
     }
     let save = match fs::metadata(dir.join(PRIMARY)) {
-        Ok(meta) => format!("{PRIMARY} {} bytes", meta.len()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => "no save yet".to_owned(),
+        Ok(meta) => format!("save `{}`, {PRIMARY} {} bytes", persistence.save, meta.len()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if persistence.save.as_str() != SaveName::DEFAULT && !dir.join(BACKUP).exists() {
+                let name = &persistence.save;
+                return Check::new(
+                    "profile",
+                    Status::Fail,
+                    format!("game.save is `{name}`, which is not a save in {}", persistence.saves.root.display()),
+                )
+                .with_fix(format!(
+                    "`openosaka save create {name}` makes it, or `openosaka save use NAME` picks another save"
+                ));
+            }
+            let earlier = persistence.saves.legacy.as_ref().filter(|legacy| legacy.join(PRIMARY).exists());
+            match earlier {
+                Some(legacy) => format!(
+                    "save `{}`, no save yet; the profile in {} moves here at the next start",
+                    persistence.save,
+                    legacy.display()
+                ),
+                None => format!("save `{}`, no save yet", persistence.save),
+            }
+        }
         Err(error) => {
             return Check::new("profile", Status::Fail, format!("{}: {error}", dir.join(PRIMARY).display())).with_fix(
-                "the save file must be a readable regular file; `openosaka play --recover-backup` restores the backup",
+                "the save file must be a readable regular file; `openosaka --set game.save=NAME play --recover-backup` restores the backup",
             );
         }
     };
     let detail = format!("{} ({save})", dir.display());
     match lock_held(&dir.join(LOCK)) {
-        Ok(true) => {
-            Check::new("profile", Status::Warn, format!("{detail}; in use by another session ({LOCK} is held)"))
-                .with_fix("close the other openosaka, or play with `--persistence off` or another `--save-dir`")
-        }
+        Ok(true) => Check::new(
+            "profile",
+            Status::Warn,
+            format!("{detail}; in use by another session ({LOCK} is held)"),
+        )
+        .with_fix(
+            "close the other openosaka, or play with `--persistence off` or another save (`openosaka save list`)",
+        ),
         Ok(false) => Check::ok("profile", detail),
         Err(error) => Check::new("profile", Status::Warn, format!("{detail}; could not test {LOCK}: {error}")),
     }

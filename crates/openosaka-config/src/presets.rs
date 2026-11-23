@@ -23,6 +23,7 @@ use toml::Value;
 use crate::Settings;
 use crate::error::SettingsError;
 use crate::keys::{self, Key};
+use crate::names;
 use crate::settings::keyed_values;
 use crate::write::{self, Change, Publication, SettingsWriteError};
 
@@ -36,19 +37,15 @@ const DEFAULT: &str = "default";
 const ORIGINAL: &str = "original";
 /// Built-in presets, in listing order.
 const BUILT_IN: [&str; 2] = [DEFAULT, ORIGINAL];
-/// Names that Windows opens as devices whatever their extension: a preset file of that name could block a read.
-const WINDOWS_DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
-/// Windows devices named with a number: `com1`..`com9` and `lpt1`..`lpt9`.
-const WINDOWS_NUMBERED_DEVICES: [&str; 2] = ["com", "lpt"];
 /// The section of the settings that [`from_changed`](Preset::from_changed) never captures: every path is relative to
 /// the settings file of the computer it was written on. Source: the registry documentation of `paths.content`,
-/// `paths.mods` and `paths.save_dir`.
+/// `paths.mods` and `paths.saves`.
 const MACHINE_SECTION: &str = "paths";
 /// The other settings that [`from_changed`](Preset::from_changed) never captures: `game.seed` repeats one run,
-/// `game.initialize` reverts itself after one start, `display.mode` picks the frontend of one run and `wallpaper.output`
-/// names an output of one computer. Source: the registry documentation of `game.seed`, `game.initialize`,
-/// `display.mode` and `wallpaper.output`.
-const MACHINE_KEYS: [&str; 4] = ["game.seed", "game.initialize", "display.mode", "wallpaper.output"];
+/// `game.initialize` reverts itself after one start, `game.save` names the one save the player plays, `display.mode`
+/// picks the frontend of one run and `wallpaper.output` names an output of one computer. Source: the registry
+/// documentation of `game.seed`, `game.initialize`, `game.save`, `display.mode` and `wallpaper.output`.
+const MACHINE_KEYS: [&str; 5] = ["game.seed", "game.initialize", "game.save", "display.mode", "wallpaper.output"];
 /// The key of the startup image, whose value is a path.
 const SPLASH_KEY: &str = "window.splash";
 /// The two keys of the window size, which are set together or not at all.
@@ -221,18 +218,7 @@ pub fn is_built_in(name: &str) -> bool {
 /// Whether `name` can name a preset: lowercase ASCII letters, digits, `-` and `_`, starting with a letter or digit, and
 /// not a Windows device name. It is then a file stem on every platform and never a path or an option.
 pub(crate) fn check_name(name: &str) -> Result<(), SettingsError> {
-    let valid = name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-        && !is_windows_device(name);
-    if valid { Ok(()) } else { Err(SettingsError::BadPresetName { name: name.to_owned() }) }
-}
-
-/// `con`, `prn`, `aux`, `nul`, `com1`..`com9` and `lpt1`..`lpt9`.
-fn is_windows_device(name: &str) -> bool {
-    WINDOWS_DEVICES.contains(&name)
-        || WINDOWS_NUMBERED_DEVICES
-            .iter()
-            .any(|prefix| name.strip_prefix(prefix).is_some_and(|digit| matches!(digit.as_bytes(), [b'1'..=b'9'])))
+    if names::is_name(name) { Ok(()) } else { Err(SettingsError::BadPresetName { name: name.to_owned() }) }
 }
 
 /// The preset `name`: a built-in one, else the file `name.toml` of `dir` (the settings' presets directory).
@@ -682,17 +668,17 @@ mod tests {
     #[test]
     fn a_snapshot_leaves_machine_keys_out_and_loads_back_to_the_same_settings() {
         let current = settings(
-            "[paths]\ncontent = \"c\"\n[game]\nseed = 5\npacing = \"original\"\n[display]\nvsync = false\nmode = \"window\"\n[audio]\nvolume = 30\n",
+            "[paths]\ncontent = \"c\"\n[game]\nseed = 5\nsave = \"second\"\npacing = \"original\"\n[display]\nvsync = false\nmode = \"window\"\n[audio]\nvolume = 30\n",
         );
         let changed: Vec<&Key> =
-            ["audio.volume", "paths.content", "game.pacing", "game.seed", "display.vsync", "display.mode"]
+            ["audio.volume", "paths.content", "game.pacing", "game.seed", "game.save", "display.vsync", "display.mode"]
                 .into_iter()
                 .map(key)
                 .collect();
         let (preset, left_out) = Preset::from_changed("mine", &current, &changed).unwrap();
         assert_eq!(
             left_out.iter().map(|key| key.name).collect::<Vec<_>>(),
-            ["paths.content", "game.seed", "display.mode"]
+            ["paths.content", "game.seed", "game.save", "display.mode"]
         );
         assert_eq!(names(&preset), ["game.pacing", "display.vsync", "audio.volume"], "in the order of the file");
 
@@ -721,10 +707,7 @@ mod tests {
             ("[audio]\nenabled = false\n[wallpaper]\noutput = \"DP-1\"\n", vec!["audio.enabled", "wallpaper.output"]),
             ("[display]\nwidth = 640\nheight = 480\n", vec!["display.width", "display.height"]),
             ("[window]\nsplash = \"art/s.png\"\n", vec!["window.splash"]),
-            (
-                "[window]\nsplash = \"original\"\n[paths]\nsave_dir = \"saves\"\n",
-                vec!["window.splash", "paths.save_dir"],
-            ),
+            ("[window]\nsplash = \"original\"\n[paths]\nsaves = \"saves\"\n", vec!["window.splash", "paths.saves"]),
         ] {
             let current = Settings { source: Some(PathBuf::from("/cfg/settings.toml")), ..settings(text) };
             let chosen: Vec<&Key> = named.iter().copied().map(key).collect();

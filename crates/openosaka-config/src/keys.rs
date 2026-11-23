@@ -13,7 +13,7 @@ use crate::defaults::{
     RESOLUTION_MEDIUM, RESOLUTION_SMALL, SPEED_SCALE,
 };
 use crate::error::{Expectation, SettingsError};
-use crate::{Backend, Fit, Fullscreen, Mode, Pacing, Settings, SplashSource, TextureCompression, UiScale};
+use crate::{Backend, Fit, Fullscreen, Mode, Pacing, SaveName, Settings, SplashSource, TextureCompression, UiScale};
 
 /// Highest `debug.journal_keep`.
 const MAX_JOURNAL_KEEP: u64 = 1000;
@@ -386,14 +386,14 @@ static KEYS: &[Key] = &[
         },
     ),
     entry(
-        "paths.save_dir",
+        "paths.saves",
         Kind::Path,
         "directory path",
         "",
-        "Profile directory of the native save. When unset, the default state directory ($XDG_STATE_HOME/openosaka, Windows %LOCALAPPDATA%/OpenOsaka).",
-        |s| path_value(&s.save_dir),
+        "Directory that holds the saves, one folder per save (`openosaka save list`). When unset, `saves` in the default state directory ($XDG_STATE_HOME/openosaka, Windows %LOCALAPPDATA%/OpenOsaka).",
+        |s| path_value(&s.saves),
         |s, value, base| {
-            s.save_dir = Some(base.join(as_text(value)?));
+            s.saves = Some(base.join(as_text(value)?));
             Ok(())
         },
     ),
@@ -472,6 +472,18 @@ static KEYS: &[Key] = &[
         "true",
         "Keep progress in the native profile; one session owns it. Headless and capture runs write a profile only when asked on the command line.",
         |s| s.persistence
+    ),
+    entry(
+        "game.save",
+        Kind::Text,
+        "a save name: lowercase letters, digits, `-` and `_`",
+        "\"default\"",
+        "The save that plays, one of `openosaka save list`; `openosaka save use NAME` sets it. The `default` save starts from the original's fresh state when it does not exist yet; any other save must exist (`openosaka save create NAME`) so that a typo never starts a new game.",
+        |s| Some(text_value(s.save.as_str())),
+        |s, value, _| {
+            s.save = SaveName::new(as_text(value)?)?;
+            Ok(())
+        },
     ),
     // [display]
     enum_key!(

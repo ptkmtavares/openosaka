@@ -26,6 +26,7 @@
 mod defaults;
 mod error;
 pub mod keys;
+mod names;
 mod options;
 mod paths;
 pub mod presets;
@@ -40,7 +41,7 @@ pub use defaults::{
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
 pub use options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, UiScale, VisualOptions};
-pub use paths::{Persistence, PersistenceCli, default_path, default_state_dir};
+pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};
 
@@ -473,11 +474,11 @@ mod tests {
 
     #[test]
     fn relative_paths_use_file_dir_and_keep_spaces() {
-        let s = parsed("[paths]\ncontent = \"my content/pack#1\"\nsave_dir = \"/abs path/state\"\n");
+        let s = parsed("[paths]\ncontent = \"my content/pack#1\"\nsaves = \"/abs path/state\"\n");
         assert_eq!(s.content, Some(PathBuf::from("/cfg dir/my content/pack#1")));
         assert_eq!(parsed("").content, None);
         assert!(parse("[paths]\ncontent = \"\"\n", base()).is_err());
-        assert_eq!(s.save_dir, Some(PathBuf::from("/abs path/state")));
+        assert_eq!(s.saves, Some(PathBuf::from("/abs path/state")));
     }
 
     #[test]
@@ -600,11 +601,16 @@ mod tests {
     #[test]
     fn persistence_keys_default_and_parse() {
         let d = parsed("");
-        assert_eq!((d.persistence, d.save_dir), (None, None));
-        let s = parsed("[game]\npersistence = false\n[paths]\nsave_dir = \"profile dir\"\n");
-        assert_eq!((s.persistence, s.save_dir), (Some(false), Some(PathBuf::from("/cfg dir/profile dir"))));
+        assert_eq!((d.persistence, d.saves, d.save.as_str()), (None, None, "default"));
+        let s = parsed("[game]\npersistence = false\nsave = \"second-run\"\n[paths]\nsaves = \"profile dir\"\n");
+        assert_eq!((s.persistence, s.saves), (Some(false), Some(PathBuf::from("/cfg dir/profile dir"))));
+        assert_eq!(s.save.as_str(), "second-run");
         assert!(refused("[game]\npersistence = \"yes\"\n").starts_with("`game.persistence` must be true or false"));
-        assert!(refused("[paths]\nsave_dir = \"\"\n").starts_with("`paths.save_dir` must be a non-empty string"));
+        assert!(refused("[paths]\nsaves = \"\"\n").starts_with("`paths.saves` must be a non-empty string"));
+        for bad in ["", "Mine", "a/b", "../x", "con", "-x"] {
+            assert!(parse(&format!("[game]\nsave = \"{bad}\"\n"), base()).is_err(), "{bad:?} is not a save name");
+        }
+        assert!(refused("[game]\nsave = \"A\"\n").contains("not a save name"));
         assert!(parse("[game]\npersistence = true\npersistence = false\n", base()).is_err());
     }
 
@@ -645,15 +651,17 @@ mod tests {
 
     #[test]
     fn ordinary_runs_default_on_with_the_state_root_and_explicit_off_wins() {
+        let state = Path::new(ABSOLUTE).join("openosaka");
         let on = resolve("", PersistenceCli::default(), false, STATE).unwrap().unwrap();
-        assert_eq!(on.dir, Path::new(ABSOLUTE).join("openosaka"));
+        assert_eq!(on.dir(), state.join("saves").join("default"));
+        assert_eq!(on.saves.legacy, Some(state), "a profile directly in the state directory is the one to adopt");
         assert!(!on.recover);
-        let file_dir =
-            resolve("[paths]\nsave_dir = \"p\"\n", PersistenceCli::default(), false, STATE).unwrap().unwrap();
-        assert_eq!(file_dir.dir, PathBuf::from("/cfg dir/p"));
-        let cli_dir = PersistenceCli { save_dir: Some("c".into()), ..Default::default() };
+        let file_dir = resolve("[paths]\nsaves = \"p\"\n", PersistenceCli::default(), false, STATE).unwrap().unwrap();
+        assert_eq!(file_dir.saves.root, PathBuf::from("/cfg dir/p"));
+        assert_eq!(file_dir.saves.legacy, None, "a directory the user chose has nothing to adopt");
+        let cli_dir = PersistenceCli { saves_dir: Some("c".into()), ..Default::default() };
         assert_eq!(
-            resolve("[paths]\nsave_dir = \"p\"\n", cli_dir, false, STATE).unwrap().unwrap().dir,
+            resolve("[paths]\nsaves = \"p\"\n", cli_dir, false, STATE).unwrap().unwrap().saves.root,
             PathBuf::from("c")
         );
         assert!(resolve("[game]\npersistence = false\n", PersistenceCli::default(), false, STATE).unwrap().is_none());
@@ -662,23 +670,34 @@ mod tests {
         let cli_off = PersistenceCli { mode: Some(false), ..Default::default() };
         assert!(resolve("", cli_off, false, STATE).unwrap().is_none());
         let error = resolve("", PersistenceCli::default(), false, &[]).unwrap_err().to_string();
-        assert!(error.contains("--save-dir"), "{error}");
+        assert!(error.contains("--saves-dir"), "{error}");
     }
 
     #[test]
-    fn headless_and_capture_never_reach_a_profile_without_explicit_cli_on_and_save_dir() {
+    fn the_save_of_the_run_is_a_folder_of_the_saves_directory() {
+        let named = resolve("[game]\nsave = \"second\"\n", PersistenceCli::default(), false, STATE).unwrap().unwrap();
+        assert_eq!(named.dir(), Path::new(ABSOLUTE).join("openosaka").join("saves").join("second"));
+        let cli = PersistenceCli { saves_dir: Some("c".into()), ..Default::default() };
+        assert_eq!(
+            resolve("[game]\nsave = \"second\"\n", cli, false, STATE).unwrap().unwrap().dir(),
+            Path::new("c/second")
+        );
+    }
+
+    #[test]
+    fn headless_and_capture_never_reach_a_profile_without_explicit_cli_on_and_saves_dir() {
         assert!(resolve("", PersistenceCli::default(), true, STATE).unwrap().is_none());
-        // An implicitly loaded `game.persistence = true` (file) is an error, with or without a file save_dir.
-        for file in ["[game]\npersistence = true\n", "[game]\npersistence = true\n[paths]\nsave_dir = \"p\"\n"] {
+        // An implicitly loaded `game.persistence = true` (file) is an error, with or without a file saves directory.
+        for file in ["[game]\npersistence = true\n", "[game]\npersistence = true\n[paths]\nsaves = \"p\"\n"] {
             let error = resolve(file, PersistenceCli::default(), true, STATE).unwrap_err().to_string();
             assert!(error.contains("--persistence on"));
-            let dir_only = PersistenceCli { save_dir: Some("d".into()), ..Default::default() };
+            let dir_only = PersistenceCli { saves_dir: Some("d".into()), ..Default::default() };
             assert!(resolve(file, dir_only, true, STATE).is_err());
             let on_only = PersistenceCli { mode: Some(true), ..Default::default() };
             assert!(resolve(file, on_only, true, STATE).is_err());
         }
-        let explicit = PersistenceCli { mode: Some(true), save_dir: Some("d".into()), ..Default::default() };
-        assert_eq!(resolve("", explicit, true, STATE).unwrap().unwrap().dir, PathBuf::from("d"));
+        let explicit = PersistenceCli { mode: Some(true), saves_dir: Some("d".into()), ..Default::default() };
+        assert_eq!(resolve("", explicit, true, STATE).unwrap().unwrap().dir(), Path::new("d/default"));
         // An explicit off keeps the stateless behavior even over a file `true`.
         let off = PersistenceCli { mode: Some(false), ..Default::default() };
         assert!(resolve("[game]\npersistence = true\n", off, true, STATE).unwrap().is_none());

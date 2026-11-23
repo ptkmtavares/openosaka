@@ -6,6 +6,7 @@
 //! - [`power`]: what the system says about power (on battery, power saver) and the frame cap that follows from it.
 //! - [`pacer`]: the schedule of a frame cap (a nominal time grid), one for the window and the wallpaper.
 //! - [`persistence`]: profile store (session lock, last-good image, import/recover).
+//! - [`saves`]: the named saves of the saves directory (list, create, copy, rename, delete, export, import).
 //! - [`journal`]: the session journal (inputs and state digests of a play session, the crash hook).
 //! - `world`: the autonomous world, re-exported below. Its modules:
 //!   `canvas` (window/canvas sizes, clip mask, projection), `input` (`CameraPointer`),
@@ -27,6 +28,7 @@ pub mod journal;
 pub mod pacer;
 pub mod persistence;
 pub mod power;
+pub mod saves;
 mod world;
 
 pub mod debug;

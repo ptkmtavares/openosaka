@@ -498,7 +498,7 @@ fn open_journal(
         .collect();
     header.warnings.extend(spec.content.warnings().iter().cloned());
     header.profile.initialize = spec.initialize;
-    header.profile.dir = spec.persistence.as_ref().map(|persistence| persistence.dir.display().to_string());
+    header.profile.dir = spec.persistence.as_ref().map(|persistence| persistence.dir().display().to_string());
     header.profile.start_image = start_image.map(|_| journal::START_IMAGE_FILE.to_owned());
     match Journal::create(&journal.dir, &header, start_image) {
         Ok(created) => {

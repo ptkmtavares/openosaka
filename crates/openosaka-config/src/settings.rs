@@ -9,7 +9,7 @@ use crate::defaults::{
 };
 use crate::error::SettingsError;
 use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, VisualOptions};
-use crate::paths::default_path;
+use crate::paths::{SaveName, default_path};
 use crate::{keys, presets, write};
 use std::collections::BTreeSet;
 use std::io;
@@ -118,8 +118,10 @@ pub struct Settings {
     pub wallpaper_pause_on_fullscreen: bool,
     /// File `game.persistence`; `None` = default (on for ordinary runs, off for headless/capture).
     pub persistence: Option<bool>,
-    /// File `paths.save_dir`, resolved against the file's directory; `None` = the default state directory.
-    pub save_dir: Option<PathBuf>,
+    /// File `paths.saves`, resolved against the file's directory; `None` = `saves` in the default state directory.
+    pub saves: Option<PathBuf>,
+    /// `game.save`: the save that plays, a folder of the saves directory.
+    pub save: SaveName,
     /// File `seed`; `None` = a fresh random seed per launch.
     pub seed: Option<u32>,
     /// `controls.report_key`: the key that marks a bug moment; `None` = no keybind.
@@ -178,7 +180,8 @@ impl Default for Settings {
             wallpaper_pause_on_power_saver: DEFAULT_WALLPAPER_PAUSE,
             wallpaper_pause_on_fullscreen: DEFAULT_WALLPAPER_PAUSE,
             persistence: None,
-            save_dir: None,
+            saves: None,
+            save: SaveName::default(),
             seed: None,
             report_key: Some(DEFAULT_REPORT_KEY.to_owned()),
             journal: DEFAULT_JOURNAL,
@@ -333,7 +336,7 @@ impl Settings {
         let on = |b: bool| if b { "on" } else { "off" };
         let audio = self.audio.map_or("default", on);
         format!(
-            "settings: {}\nrequested: display.backend={} game.pacing={} display.fit={} display.size={} display.fullscreen={} display.vsync={} display.max_fps={} display.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} display.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.save_dir={}",
+            "settings: {}\nrequested: display.backend={} game.pacing={} display.fit={} display.size={} display.fullscreen={} display.vsync={} display.max_fps={} display.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} display.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
             self.source.as_ref().map_or("defaults".to_owned(), |p| p.display().to_string()),
             format!("{:?}", self.backend).to_lowercase(),
             format!("{:?}", self.pacing).to_lowercase(),
@@ -352,7 +355,8 @@ impl Settings {
             self.wallpaper_idle_pause,
             self.content_path().display(),
             self.persistence.map_or("default", on),
-            path(&self.save_dir),
+            path(&self.saves),
+            self.save,
         )
     }
 }

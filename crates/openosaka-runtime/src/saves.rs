@@ -1,0 +1,619 @@
+//! The saves of a player: one profile directory per named save inside the saves directory, listed, created, copied,
+//! renamed, deleted, exported and imported without starting the game.
+//!
+//! A save exists when its folder holds a primary or a backup file. The `default` save is the one the game creates on its
+//! own at the end of the first run; every other save is made here, so that a mistyped name never starts a new game.
+//! Renaming and deleting take the profile lock first ([`crate::persistence::lease`]): a save that a session has open is
+//! never touched. What a save holds is read without the lock, which is safe because the primary is only ever replaced
+//! atomically.
+
+use std::fmt;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use openosaka_config::{SaveName, SavesDir};
+use openosaka_content::native_save::{MAX_FILE_SIZE, parse_native_save};
+use openosaka_scene::scene::SceneSetup;
+
+use crate::persistence::{BACKUP, Inspection, PRIMARY, Slot, StoreError, ValidationError, inspect, lease};
+use crate::world::{ProfileError, fresh_image, install_profile_image, validate_image};
+
+/// The status word of an item the player owns. Source: `openosaka_sim::items::from_save` (`status == 1`).
+const OWNED_STATUS: u32 = 1;
+
+/// How far a save has got, as the first screen of the game would show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// The balance.
+    pub balance: u32,
+    /// How many items the player owns.
+    pub owned: usize,
+    /// How many items the save keeps a state for.
+    pub items: usize,
+}
+
+/// What a save's primary file is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Condition {
+    /// A valid save.
+    Ready(Progress),
+    /// There is no primary but there is a backup: `--recover-backup` restores it.
+    NeedsRecovery,
+    /// The primary does not pass validation; the reason.
+    Damaged(String),
+    /// The primary was written by a newer version of the game; the version.
+    NewerVersion(u32),
+    /// The folder could not be read; the reason.
+    Unreadable(String),
+}
+
+/// One save, as it is on disk now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveInfo {
+    /// The save's name.
+    pub name: SaveName,
+    /// Its folder.
+    pub dir: PathBuf,
+    /// What the primary file is.
+    pub condition: Condition,
+    /// A backup file exists.
+    pub backup: bool,
+    /// When the primary was last written, where the platform says.
+    pub modified: Option<SystemTime>,
+    /// A session has the save open.
+    pub in_use: bool,
+}
+
+/// Why a save operation was refused or failed.
+#[derive(Debug)]
+pub enum SavesError {
+    /// No save has this name.
+    Unknown {
+        /// The name asked for.
+        name: SaveName,
+        /// The saves that exist.
+        available: Vec<SaveName>,
+    },
+    /// A save of this name exists and is never replaced.
+    Exists {
+        /// The name that is taken.
+        name: SaveName,
+    },
+    /// The file to import is not a save this version reads.
+    Image {
+        /// The file.
+        path: PathBuf,
+        /// Why it was rejected.
+        error: ValidationError,
+    },
+    /// The file to export to exists and is never replaced.
+    FileExists {
+        /// The file in the way.
+        path: PathBuf,
+    },
+    /// The profile store refused: the save is in use, a path is unsafe or a file failed validation.
+    Store(StoreError),
+    /// A save could not be built or installed.
+    Profile(ProfileError),
+    /// A file operation failed.
+    Io {
+        /// The file or folder.
+        path: PathBuf,
+        /// What was being done.
+        operation: &'static str,
+        /// The underlying error.
+        source: io::Error,
+    },
+}
+
+impl fmt::Display for SavesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unknown { name, available } if available.is_empty() => {
+                write!(f, "no save named `{name}`; there are no saves yet")
+            }
+            Self::Unknown { name, available } => {
+                let names: Vec<&str> = available.iter().map(SaveName::as_str).collect();
+                write!(f, "no save named `{name}`; saves: {}", names.join(", "))
+            }
+            Self::Exists { name } => write!(f, "a save named `{name}` already exists"),
+            Self::Image { path, error } => write!(f, "{} is not a save this version can read: {error}", path.display()),
+            Self::FileExists { path } => write!(f, "{} already exists; it is never replaced", path.display()),
+            Self::Store(error) => write!(f, "{error}"),
+            Self::Profile(error) => write!(f, "{error}"),
+            Self::Io { path, operation, source } => write!(f, "{operation} {}: {source}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for SavesError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Image { error, .. } => Some(error),
+            Self::Store(source) => Some(source),
+            Self::Profile(error) => Some(error),
+            Self::Io { source, .. } => Some(source),
+            Self::Unknown { .. } | Self::Exists { .. } | Self::FileExists { .. } => None,
+        }
+    }
+}
+
+impl From<StoreError> for SavesError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl From<ProfileError> for SavesError {
+    fn from(error: ProfileError) -> Self {
+        Self::Profile(error)
+    }
+}
+
+/// The saves directory.
+#[derive(Debug, Clone)]
+pub struct Saves {
+    root: PathBuf,
+}
+
+impl Saves {
+    /// The saves in `root`; nothing is read or created.
+    pub fn at(root: &Path) -> Self {
+        Self { root: root.to_owned() }
+    }
+
+    /// The saves directory of `dir`, after adopting the profile that sits directly in the folder `dir.legacy` names, if any.
+    pub fn open(dir: &SavesDir) -> Result<Self, SavesError> {
+        let saves = Self::at(&dir.root);
+        if let Some(legacy) = &dir.legacy {
+            saves.adopt(legacy)?;
+        }
+        Ok(saves)
+    }
+
+    /// The folder of the save `name`, which may not exist.
+    pub fn dir_of(&self, name: &SaveName) -> PathBuf {
+        self.root.join(name.as_str())
+    }
+
+    /// Whether a save of this name exists: its folder (not a link) holds a primary or a backup file.
+    pub fn exists(&self, name: &SaveName) -> bool {
+        let dir = self.dir_of(name);
+        fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir())
+            && [PRIMARY, BACKUP].iter().any(|file| fs::symlink_metadata(dir.join(file)).is_ok())
+    }
+
+    /// Moves the one profile that sits directly in the folder `legacy` into the `default` save. Nothing happens
+    /// when `legacy` holds no save. A `default` save that already has a file of its own stops the move and nothing is
+    /// changed, so neither profile is lost.
+    pub fn adopt(&self, legacy: &Path) -> Result<(), ProfileError> {
+        if ![PRIMARY, BACKUP].iter().any(|file| fs::symlink_metadata(legacy.join(file)).is_ok()) {
+            return Ok(());
+        }
+        let adopted = lease(legacy).and_then(|held| held.move_into(&self.dir_of(&SaveName::default())));
+        adopted.map_err(|source| ProfileError::Adopt { from: legacy.to_owned(), source })
+    }
+
+    /// The names of the saves that exist, in order.
+    pub fn names(&self) -> Result<Vec<SaveName>, SavesError> {
+        let listing = match fs::read_dir(&self.root) {
+            Ok(listing) => listing,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => return Err(SavesError::Io { path: self.root.clone(), operation: "list", source }),
+        };
+        let mut names = Vec::new();
+        for entry in listing {
+            let entry =
+                entry.map_err(|source| SavesError::Io { path: self.root.clone(), operation: "list", source })?;
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if let Some(name) = entry.file_name().to_str().and_then(|text| SaveName::new(text).ok())
+                && is_folder
+                && self.exists(&name)
+            {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// Every save, in the order of [`Saves::names`].
+    pub fn list(&self) -> Result<Vec<SaveInfo>, SavesError> {
+        Ok(self.names()?.into_iter().map(|name| self.describe(name)).collect())
+    }
+
+    /// The save `name`, or [`SavesError::Unknown`].
+    pub fn info(&self, name: &SaveName) -> Result<SaveInfo, SavesError> {
+        self.require(name)?;
+        Ok(self.describe(name.clone()))
+    }
+
+    /// Makes the save `name` from the original's fresh state.
+    pub fn create(&self, name: &SaveName) -> Result<(), SavesError> {
+        self.vacate(name)?;
+        let image = fresh_image(&SceneSetup::source())?;
+        install_profile_image(&self.dir_of(name), &image)?;
+        Ok(())
+    }
+
+    /// Makes the save `to` from the primary of the save `from`, which may be open in a session. The backup is not copied.
+    pub fn copy(&self, from: &SaveName, to: &SaveName) -> Result<(), SavesError> {
+        let image = self.image(from)?;
+        self.vacate(to)?;
+        install_profile_image(&self.dir_of(to), &image)?;
+        Ok(())
+    }
+
+    /// Renames the save `from` to `to`. [`StoreError::Busy`] when a session has it open.
+    pub fn rename(&self, from: &SaveName, to: &SaveName) -> Result<(), SavesError> {
+        self.require(from)?;
+        self.vacate(to)?;
+        lease(&self.dir_of(from))?.rename(&self.dir_of(to))?;
+        Ok(())
+    }
+
+    /// Deletes the save `name` with its backup. [`StoreError::Busy`] when a session has it open.
+    pub fn delete(&self, name: &SaveName) -> Result<(), SavesError> {
+        self.require(name)?;
+        lease(&self.dir_of(name))?.erase()?;
+        Ok(())
+    }
+
+    /// Writes the primary of the save `name` to `file`, which must not exist: the native save file as the game wrote it.
+    pub fn export(&self, name: &SaveName, file: &Path) -> Result<(), SavesError> {
+        let image = self.image(name)?;
+        let io_error = |operation, source| SavesError::Io { path: file.to_owned(), operation, source };
+        let mut out = match OpenOptions::new().write(true).create_new(true).open(file) {
+            Ok(out) => out,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(SavesError::FileExists { path: file.to_owned() });
+            }
+            Err(error) => return Err(io_error("create", error)),
+        };
+        let written = out.write_all(&image).and_then(|()| out.sync_all());
+        if let Err(error) = written {
+            drop(out);
+            // The file is ours: `create_new` made it a moment ago.
+            let _ = fs::remove_file(file);
+            return Err(io_error("write", error));
+        }
+        Ok(())
+    }
+
+    /// Makes the save `name` from the native save file `file`, after the same validation a session applies.
+    pub fn import(&self, file: &Path, name: &SaveName) -> Result<(), SavesError> {
+        let io_error = |operation, source| SavesError::Io { path: file.to_owned(), operation, source };
+        let mut bytes = Vec::new();
+        fs::File::open(file)
+            .and_then(|source| source.take(MAX_FILE_SIZE as u64 + 1).read_to_end(&mut bytes))
+            .map_err(|error| io_error("read", error))?;
+        let oversized = || ValidationError::Invalid(format!("the file exceeds the {MAX_FILE_SIZE}-byte native limit"));
+        let checked =
+            if bytes.len() > MAX_FILE_SIZE { Err(oversized()) } else { validate_image(&bytes, &SceneSetup::source()) };
+        checked.map_err(|error| SavesError::Image { path: file.to_owned(), error })?;
+        self.vacate(name)?;
+        install_profile_image(&self.dir_of(name), &bytes)?;
+        Ok(())
+    }
+
+    fn require(&self, name: &SaveName) -> Result<(), SavesError> {
+        if self.exists(name) {
+            Ok(())
+        } else {
+            Err(SavesError::Unknown { name: name.clone(), available: self.names()? })
+        }
+    }
+
+    /// Clears the way for a new save `name`: [`SavesError::Exists`] when there is one, and a folder a session left behind
+    /// without ever saving (it holds only its lock) is removed.
+    fn vacate(&self, name: &SaveName) -> Result<(), SavesError> {
+        if self.exists(name) {
+            return Err(SavesError::Exists { name: name.clone() });
+        }
+        let dir = self.dir_of(name);
+        if fs::symlink_metadata(&dir).is_ok() {
+            lease(&dir)?.erase()?;
+        }
+        Ok(())
+    }
+
+    /// The validated primary image of the save `name`.
+    fn image(&self, name: &SaveName) -> Result<Vec<u8>, SavesError> {
+        self.require(name)?;
+        let dir = self.dir_of(name);
+        let Inspection { primary, .. } = inspect(&dir, |bytes| validate_image(bytes, &SceneSetup::source()))?;
+        match primary {
+            Slot::Valid { image, .. } => Ok(image),
+            Slot::Rejected(error) => Err(StoreError::Validation { path: dir.join(PRIMARY), error }.into()),
+            Slot::Missing => Err(StoreError::RecoveryRequired { backup: dir.join(BACKUP) }.into()),
+        }
+    }
+
+    fn describe(&self, name: SaveName) -> SaveInfo {
+        let dir = self.dir_of(&name);
+        let setup = SceneSetup::source();
+        let inspection = match inspect(&dir, |bytes| validate_image(bytes, &setup)) {
+            Ok(inspection) => inspection,
+            Err(error) => {
+                let condition = Condition::Unreadable(error.to_string());
+                return SaveInfo { name, dir, condition, backup: false, modified: None, in_use: false };
+            }
+        };
+        let Inspection { primary, backup, in_use } = inspection;
+        let (condition, modified) = match primary {
+            Slot::Valid { image, modified } => (progress_of(&image), modified),
+            Slot::Rejected(ValidationError::UnsupportedVersion(version)) => (Condition::NewerVersion(version), None),
+            Slot::Rejected(ValidationError::Invalid(reason)) => (Condition::Damaged(reason), None),
+            Slot::Missing => (Condition::NeedsRecovery, None),
+        };
+        SaveInfo { name, dir, condition, backup: !matches!(backup, Slot::Missing), modified, in_use }
+    }
+}
+
+/// How far a validated image has got.
+fn progress_of(image: &[u8]) -> Condition {
+    match parse_native_save(image) {
+        Ok(save) => Condition::Ready(Progress {
+            balance: save.balance,
+            owned: save.items.iter().filter(|item| item.status == OWNED_STATUS).count(),
+            items: save.items.len(),
+        }),
+        Err(error) => Condition::Damaged(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::ProfileStore;
+    use openosaka_content::native_save::encode_native_save;
+    use openosaka_content::save::ProgressView;
+    use openosaka_sim::items::from_save;
+    use openosaka_testkit::Scratch;
+
+    const STOCK: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
+
+    fn image(balance: u32) -> Vec<u8> {
+        let state = from_save(&[]);
+        let items = state.saved_items();
+        encode_native_save(&ProgressView { camera_words: STOCK, balance, items: &items }).unwrap()
+    }
+
+    fn name(text: &str) -> SaveName {
+        SaveName::new(text).unwrap()
+    }
+
+    /// An empty saves directory.
+    fn saves(tag: &str) -> (Scratch, Saves) {
+        let scratch = Scratch::new(tag);
+        let saves = Saves::at(&scratch.join("saves"));
+        (scratch, saves)
+    }
+
+    /// A save of `balance`, made the way a session's first write makes it.
+    fn seed(saves: &Saves, save: &str, balance: u32) {
+        install_profile_image(&saves.dir_of(&name(save)), &image(balance)).unwrap();
+    }
+
+    fn balance(saves: &Saves, save: &str) -> u32 {
+        match saves.info(&name(save)).unwrap().condition {
+            Condition::Ready(progress) => progress.balance,
+            other => panic!("`{save}` is not a ready save: {other:?}"),
+        }
+    }
+
+    fn names(saves: &Saves) -> Vec<String> {
+        saves.names().unwrap().iter().map(|save| save.as_str().to_owned()).collect()
+    }
+
+    #[test]
+    fn saves_are_made_copied_renamed_and_deleted_without_touching_the_others() {
+        let (_scratch, saves) = saves("saves-lifecycle");
+        assert!(names(&saves).is_empty(), "a missing saves directory has no saves");
+        seed(&saves, "a", 100);
+        seed(&saves, "b", 200);
+        saves.create(&name("fresh")).unwrap();
+        let fresh = saves.info(&name("fresh")).unwrap();
+        assert!(
+            matches!(fresh.condition, Condition::Ready(Progress { balance: 50_000, owned: 6, .. })),
+            "a new save starts from the original's fresh state: {fresh:?}"
+        );
+
+        saves.copy(&name("a"), &name("c")).unwrap();
+        saves.rename(&name("b"), &name("d")).unwrap();
+        assert_eq!((balance(&saves, "a"), balance(&saves, "c"), balance(&saves, "d")), (100, 100, 200));
+        assert_eq!(names(&saves), ["a", "c", "d", "fresh"]);
+
+        saves.delete(&name("a")).unwrap();
+        assert_eq!(names(&saves), ["c", "d", "fresh"]);
+        assert!(!saves.dir_of(&name("a")).exists(), "the folder goes with the save");
+        assert_eq!(balance(&saves, "c"), 100, "a copy does not depend on its source");
+    }
+
+    #[test]
+    fn a_save_is_never_replaced_and_only_known_saves_are_acted_on() {
+        let (_scratch, saves) = saves("saves-refusals");
+        seed(&saves, "a", 100);
+        seed(&saves, "b", 200);
+        let (a, b, ghost) = (name("a"), name("b"), name("ghost"));
+        let exists = |result: Result<(), SavesError>| matches!(result, Err(SavesError::Exists { .. }));
+        let unknown = |result: Result<(), SavesError>| matches!(result, Err(SavesError::Unknown { .. }));
+        assert!(exists(saves.create(&a)), "create over an existing save");
+        assert!(exists(saves.copy(&a, &b)), "copy over an existing save");
+        assert!(exists(saves.rename(&a, &b)), "rename onto an existing save");
+        assert!(exists(saves.rename(&a, &a)), "rename onto itself");
+        assert!(unknown(saves.copy(&ghost, &name("c"))), "copy of a save that does not exist");
+        assert!(unknown(saves.rename(&ghost, &name("c"))), "rename of a save that does not exist");
+        assert!(unknown(saves.delete(&ghost)), "delete of a save that does not exist");
+        assert!(unknown(saves.info(&ghost).map(drop)), "info of a save that does not exist");
+        assert_eq!((balance(&saves, "a"), balance(&saves, "b")), (100, 200), "nothing changed");
+        assert!(!saves.dir_of(&name("c")).exists(), "a refused copy leaves no folder behind");
+    }
+
+    #[test]
+    fn a_save_a_session_has_open_is_read_but_never_renamed_or_deleted() {
+        let (_scratch, saves) = saves("saves-in-use");
+        seed(&saves, "a", 100);
+        let setup = SceneSetup::source();
+        let held =
+            ProfileStore::open(&saves.dir_of(&name("a")), &[], false, |bytes| validate_image(bytes, &setup)).unwrap();
+
+        assert!(saves.info(&name("a")).unwrap().in_use);
+        saves.copy(&name("a"), &name("b")).expect("reading the open save is safe: the primary is replaced atomically");
+        let busy = |result: Result<(), SavesError>| matches!(result, Err(SavesError::Store(StoreError::Busy { .. })));
+        assert!(busy(saves.rename(&name("a"), &name("c"))));
+        assert!(busy(saves.delete(&name("a"))));
+        assert_eq!(names(&saves), ["a", "b"], "refused operations changed nothing");
+
+        drop(held);
+        assert!(!saves.info(&name("a")).unwrap().in_use);
+        saves.delete(&name("a")).unwrap();
+    }
+
+    #[test]
+    fn delete_refuses_a_folder_with_files_that_are_not_the_saves_own_and_deletes_nothing() {
+        let (_scratch, saves) = saves("saves-foreign");
+        seed(&saves, "a", 100);
+        let notes = saves.dir_of(&name("a")).join("notes.txt");
+        fs::write(&notes, "mine").unwrap();
+        assert!(matches!(saves.delete(&name("a")), Err(SavesError::Store(StoreError::UnsafePath { .. }))));
+        assert_eq!(balance(&saves, "a"), 100, "the save is still there");
+        assert!(notes.exists());
+    }
+
+    #[test]
+    fn what_is_not_a_save_is_not_listed_and_a_folder_left_by_a_run_is_cleared_for_a_new_save() {
+        let (_scratch, saves) = saves("saves-listing");
+        seed(&saves, "a", 100);
+        let root = saves.dir_of(&name("a")).parent().unwrap().to_path_buf();
+        fs::create_dir_all(root.join("Mine")).unwrap();
+        fs::write(root.join("Mine").join(PRIMARY), image(1)).unwrap();
+        fs::write(root.join("notes.txt"), "x").unwrap();
+        let left = root.join("left");
+        fs::create_dir_all(&left).unwrap();
+        fs::write(left.join("save.lock"), "").unwrap();
+        assert_eq!(names(&saves), ["a"], "an invalid name, a plain file and a folder without a save are ignored");
+
+        saves.create(&name("left")).expect("a lock file alone is not a save, so it does not block the name");
+        assert_eq!(names(&saves), ["a", "left"]);
+    }
+
+    #[test]
+    fn the_state_of_a_save_is_told_not_hidden() {
+        let (_scratch, saves) = saves("saves-conditions");
+        seed(&saves, "ok", 100);
+        seed(&saves, "damaged", 100);
+        seed(&saves, "newer", 100);
+        seed(&saves, "lost", 100);
+        let primary = |save: &str| saves.dir_of(&name(save)).join(PRIMARY);
+        let mut damaged = image(100);
+        *damaged.last_mut().unwrap() ^= 1;
+        fs::write(primary("damaged"), damaged).unwrap();
+        let mut newer = image(100);
+        newer[8..12].copy_from_slice(&9u32.to_le_bytes());
+        fs::write(primary("newer"), newer).unwrap();
+        let backup = saves.dir_of(&name("lost")).join(BACKUP);
+        fs::rename(primary("lost"), backup).unwrap();
+
+        let condition = |save: &str| saves.info(&name(save)).unwrap().condition;
+        assert!(matches!(condition("ok"), Condition::Ready(_)));
+        assert!(matches!(condition("damaged"), Condition::Damaged(_)));
+        assert!(matches!(condition("newer"), Condition::NewerVersion(9)));
+        assert!(matches!(condition("lost"), Condition::NeedsRecovery));
+        assert!(saves.info(&name("lost")).unwrap().backup);
+        assert!(matches!(
+            saves.copy(&name("damaged"), &name("x")),
+            Err(SavesError::Store(StoreError::Validation { .. }))
+        ));
+        assert!(!saves.exists(&name("x")));
+    }
+
+    #[test]
+    fn a_save_leaves_as_a_file_and_comes_back_as_a_new_save_only_when_it_is_one() {
+        let (scratch, saves) = saves("saves-files");
+        seed(&saves, "a", 321);
+        let file = scratch.join("a.openosaka");
+        saves.export(&name("a"), &file).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), image(321), "the file is the native save as the game wrote it");
+        assert!(matches!(saves.export(&name("a"), &file), Err(SavesError::FileExists { .. })), "never replaced");
+
+        saves.import(&file, &name("back")).unwrap();
+        assert_eq!(balance(&saves, "back"), 321);
+        assert!(matches!(saves.import(&file, &name("back")), Err(SavesError::Exists { .. })));
+
+        let not_a_save = scratch.join("notes.txt");
+        fs::write(&not_a_save, "not a native save").unwrap();
+        assert!(matches!(saves.import(&not_a_save, &name("junk")), Err(SavesError::Image { .. })));
+        assert!(matches!(saves.import(&scratch.join("missing"), &name("junk")), Err(SavesError::Io { .. })));
+        assert!(!saves.exists(&name("junk")), "a refused import makes no save");
+    }
+
+    /// One profile directly in the state directory, the single profile a player of an older build has.
+    fn legacy_profile(scratch: &Scratch, balance: u32) -> PathBuf {
+        let state = scratch.join("state");
+        install_profile_image(&state, &image(balance)).unwrap();
+        state
+    }
+
+    #[test]
+    fn the_earlier_profile_moves_to_the_default_save_with_its_backup_and_kept_copies() {
+        let (scratch, saves) = saves("saves-adopt");
+        let state = legacy_profile(&scratch, 777);
+        fs::write(state.join(BACKUP), image(700)).unwrap();
+        fs::write(state.join(".save.openosaka.12.34.5.corrupt"), "kept").unwrap();
+        fs::write(state.join("settings.toml"), "not ours").unwrap();
+
+        saves.adopt(&state).unwrap();
+        assert_eq!(balance(&saves, "default"), 777);
+        let default = saves.dir_of(&SaveName::default());
+        assert_eq!(fs::read(default.join(BACKUP)).unwrap(), image(700));
+        assert!(default.join(".save.openosaka.12.34.5.corrupt").exists());
+        assert!(!state.join(PRIMARY).exists() && !state.join(BACKUP).exists(), "moved, not copied");
+        assert!(state.join("settings.toml").exists(), "what is not a save stays");
+
+        saves.adopt(&state).expect("a second call has nothing to move");
+        assert_eq!(balance(&saves, "default"), 777);
+    }
+
+    #[test]
+    fn the_earlier_profile_is_never_moved_over_a_default_save_that_exists() {
+        let (scratch, saves) = saves("saves-adopt-conflict");
+        let state = legacy_profile(&scratch, 777);
+        seed(&saves, "default", 5);
+        let error = saves.adopt(&state).unwrap_err().to_string();
+        assert!(error.contains("already exists"), "{error}");
+        assert_eq!(balance(&saves, "default"), 5);
+        assert!(state.join(PRIMARY).exists(), "neither profile is lost");
+
+        let (_other, empty) = self::saves("saves-adopt-nothing");
+        empty.adopt(&scratch.join("no-such-dir")).expect("nothing to adopt is not an error");
+    }
+
+    /// A move that stopped after the backup leaves the primary where the next start looks; it finishes the move.
+    #[test]
+    fn an_interrupted_adoption_finishes_at_the_next_start() {
+        let (scratch, saves) = saves("saves-adopt-resume");
+        let state = legacy_profile(&scratch, 777);
+        fs::write(state.join(BACKUP), image(700)).unwrap();
+        let default = saves.dir_of(&SaveName::default());
+        fs::create_dir_all(&default).unwrap();
+        fs::rename(state.join(BACKUP), default.join(BACKUP)).unwrap();
+
+        saves.adopt(&state).unwrap();
+        assert_eq!(balance(&saves, "default"), 777);
+        assert_eq!(fs::read(default.join(BACKUP)).unwrap(), image(700));
+        assert!(!state.join(PRIMARY).exists());
+    }
+
+    #[test]
+    fn an_earlier_profile_that_a_session_has_open_is_not_moved() {
+        let (scratch, saves) = saves("saves-adopt-busy");
+        let state = legacy_profile(&scratch, 777);
+        let setup = SceneSetup::source();
+        let _held = ProfileStore::open(&state, &[], false, |bytes| validate_image(bytes, &setup)).unwrap();
+        assert!(matches!(saves.adopt(&state), Err(ProfileError::Adopt { source: StoreError::Busy { .. }, .. })));
+        assert!(state.join(PRIMARY).exists());
+    }
+}

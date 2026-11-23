@@ -94,7 +94,7 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
 
     // With a profile: the failed attempt had locked it, and the retry must be able to lock it again (and the mods
     // directory stays out of the profile's reach, also on the base content).
-    let profile = openosaka_config::Persistence { dir: env.root.join("profile"), recover: false };
+    let profile = openosaka_config::Persistence::new(env.root.join("profile"), openosaka_config::SaveName::default());
     let mut with_profile = spec(&store, &pointer);
     with_profile.persistence = Some(profile.clone());
     with_world::<_, WorldError>(with_profile, |input| {
@@ -105,7 +105,8 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
     .expect("the retry locks the profile the failed attempt released");
 
     let mut inside_mods = spec(&store, &pointer);
-    inside_mods.persistence = Some(openosaka_config::Persistence { dir: env.mods().join("profile"), recover: false });
+    inside_mods.persistence =
+        Some(openosaka_config::Persistence::new(env.mods().join("profile"), openosaka_config::SaveName::default()));
     let error = with_world::<_, WorldError>(inside_mods, |_| Ok(())).expect_err("a profile under mods/ is refused");
     assert!(!error.to_string().is_empty());
 }

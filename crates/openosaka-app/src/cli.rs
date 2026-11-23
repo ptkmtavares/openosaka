@@ -160,9 +160,10 @@ pub(crate) struct ImportArgs {
     /// A legacy `tsu_han.dat` save to import instead of the one in the game folder; without --game only the save is imported
     #[arg(long, value_name = "FILE")]
     pub save: Option<PathBuf>,
-    /// Directory of the profile that receives the save (default `paths.save_dir`, else the user state directory)
+    /// Directory that holds the saves (default `paths.saves`, else `saves` in the user state directory); the save is
+    /// imported into the one `game.save` names
     #[arg(long, value_name = "DIR")]
-    pub save_dir: Option<PathBuf>,
+    pub saves_dir: Option<PathBuf>,
 }
 
 /// `openosaka config`.
@@ -214,8 +215,9 @@ Your own presets are the files `presets/NAME.toml` next to the settings file, wi
 settings file listing only what the preset sets. `apply` writes a preset into the settings file; `--preset NAME` \
 applies one for a single run without writing it.\n\n\
 create: with no settings named, a preset holds what `config show` lists as changed (the file, `--set` and `--preset` \
-of this command), without the settings that belong to this computer (`paths.*`, `game.seed`, `game.initialize`, \
-`display.mode`, `wallpaper.output`); naming settings puts exactly those in, and `--from` copies another preset.")]
+of this command), without the settings that belong to this computer or to one run (`paths.*`, `game.seed`, \
+`game.initialize`, `game.save`, `display.mode`, `wallpaper.output`); naming settings puts exactly those in, and `--from` \
+copies another preset.")]
 pub(crate) enum PresetCommand {
     /// List the presets
     List,

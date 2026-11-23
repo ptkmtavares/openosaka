@@ -43,12 +43,12 @@ fn ending_profile_image() -> Vec<u8> {
     encode_native_save(&Progression::controlled(&[]).view()).expect("encode the profile")
 }
 
-/// Seeds the (empty) profile `dir` with the ending profile.
+/// Seeds the (empty) save folder `dir` with the ending profile.
 fn seed_profile(dir: &Path) {
     openosaka_runtime::install_profile_image(dir, &ending_profile_image()).expect("install the profile image");
 }
 
-/// Explicit write-enabled route: headless needs CLI `--persistence on` and `--save-dir`.
+/// Explicit write-enabled route: headless needs CLI `--persistence on` and `--saves-dir`.
 fn profile_run(scratch: &Scratch, extra: &[&str], passes: &str) -> std::process::Output {
     let mut command = simulate(scratch);
     command.args(["--seed", "1791478514", "--world-seconds", "75540"]).args(extra).args(["--headless", passes]);
@@ -59,13 +59,13 @@ fn profile_run(scratch: &Scratch, extra: &[&str], passes: &str) -> std::process:
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn explicit_profile_persists_the_purchase_and_restores_the_camera_across_runs() {
     let profile = Scratch::new("profile-roundtrip", Some("small"));
-    let save_dir = profile.0.join("saves");
-    let save_dir = save_dir.to_str().unwrap();
-    let on = ["--persistence", "on", "--save-dir", save_dir];
+    let saves_dir = profile.0.join("saves");
+    let saves_dir = saves_dir.to_str().unwrap();
+    let on = ["--persistence", "on", "--saves-dir", saves_dir];
 
     // Run one starts from the seeded profile, buys the ending (a source shop close) and ends gracefully: the profile
     // now holds the run's own state.
-    seed_profile(&profile.0.join("saves"));
+    seed_profile(&profile.0.join("saves/default"));
     let first = profile_run(&profile, &[&["--click", "1064", "68", "172"][..], &on].concat(), "1300");
     assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     let first = String::from_utf8_lossy(&first.stdout).into_owned();
@@ -75,10 +75,11 @@ fn explicit_profile_persists_the_purchase_and_restores_the_camera_across_runs() 
         "[44d6fb8d, 419ac724, 423474b1, 4202e474]",
         "the camera moved from the stock words"
     );
-    let primary = std::fs::read(profile.0.join("saves/save.openosaka")).expect("a native primary was published");
+    let primary =
+        std::fs::read(profile.0.join("saves/default/save.openosaka")).expect("a native primary was published");
     assert!(primary.starts_with(b"OPENOSV\0"));
     assert!(
-        profile.0.join("saves/save.openosaka.bak").exists(),
+        profile.0.join("saves/default/save.openosaka.bak").exists(),
         "the shop-close save became the backup of the shutdown save"
     );
 
@@ -92,10 +93,16 @@ fn explicit_profile_persists_the_purchase_and_restores_the_camera_across_runs() 
     assert_eq!(camera_words(&second, "camera restored"), camera_words(&first, "final balance"));
 
     // Run two ended gracefully too, so the primary now holds its own final state.
-    let published = std::fs::read(profile.0.join("saves/save.openosaka")).unwrap();
+    let published = std::fs::read(profile.0.join("saves/default/save.openosaka")).unwrap();
     // Installing an image into a profile that already has one, or recovery over a valid primary, is an error.
-    assert!(openosaka_runtime::install_profile_image(&profile.0.join("saves"), &ending_profile_image()).is_err());
+    assert!(
+        openosaka_runtime::install_profile_image(&profile.0.join("saves/default"), &ending_profile_image()).is_err()
+    );
     let refused = profile_run(&profile, &[&on[..], &["--recover-backup"][..]].concat(), "1");
     assert!(!refused.status.success());
-    assert_eq!(std::fs::read(profile.0.join("saves/save.openosaka")).unwrap(), published, "refused runs write nothing");
+    assert_eq!(
+        std::fs::read(profile.0.join("saves/default/save.openosaka")).unwrap(),
+        published,
+        "refused runs write nothing"
+    );
 }

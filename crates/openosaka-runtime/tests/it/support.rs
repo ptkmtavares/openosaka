@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use openosaka_config::{Pacing, Persistence, VisualOptions};
+use openosaka_config::{Pacing, Persistence, SaveName, VisualOptions};
 use openosaka_content::ContentStore;
 use openosaka_content::native_save::encode_native_save;
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
@@ -70,11 +70,12 @@ pub(crate) fn original_image() -> Vec<u8> {
     native_image(PROFILE_CAMERA, PROFILE_BALANCE, |key| ORIGINAL_OWNED.contains(&key))
 }
 
-/// A profile under `dir` seeded with the native `image` the way `openosaka import` does it: the progression a run
-/// starts from.
-pub(crate) fn seeded(dir: PathBuf, image: &[u8]) -> Persistence {
-    install_profile_image(&dir, image).expect("install the profile image");
-    Persistence { dir, recover: false }
+/// A profile in the saves directory `root` seeded with the native `image` the way `openosaka import` does it: the
+/// progression a run starts from.
+pub(crate) fn seeded(root: PathBuf, image: &[u8]) -> Persistence {
+    let persistence = Persistence::new(root, SaveName::default());
+    install_profile_image(&persistence.dir(), image).expect("install the profile image");
+    persistence
 }
 
 /// The pass thread of a window: foreground work, no hook called unless the presenter hides.

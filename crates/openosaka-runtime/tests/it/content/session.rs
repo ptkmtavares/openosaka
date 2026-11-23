@@ -1,6 +1,6 @@
 //! Behavior of the session driver over the imported content: determinism, the clock, a purchase and the ending.
 //! Assertions are about what a player observes, never about frozen numbers.
-use openosaka_config::Persistence;
+use openosaka_config::{Persistence, SaveName};
 use openosaka_content::ContentStore;
 use openosaka_content::{
     native_save::encode_native_save,
@@ -37,9 +37,10 @@ fn step_until(
 /// The camera words of the original's fresh start (scalar, then the target).
 const STOCK_CAMERA: [u32; 4] = [0x4496_0000, 0, 0, 0];
 
-/// A native profile image with every receiver owned except those `owned` rejects, installed into `dir`.
+/// A native profile image with every receiver owned except those `owned` rejects, installed as the default save of the
+/// saves directory `root`.
 fn profile_with(
-    dir: &std::path::Path,
+    root: &std::path::Path,
     camera_words: [u32; 4],
     money: u32,
     owned: impl Fn(&str) -> bool,
@@ -49,9 +50,10 @@ fn profile_with(
         .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
         .collect();
     let view = ProgressView { camera_words, balance: money, items: &items };
-    openosaka_runtime::install_profile_image(dir, &encode_native_save(&view).expect("encode"))
+    let persistence = Persistence::new(root.to_path_buf(), SaveName::default());
+    openosaka_runtime::install_profile_image(&persistence.dir(), &encode_native_save(&view).expect("encode"))
         .expect("install the profile");
-    Persistence { dir: dir.to_path_buf(), recover: false }
+    persistence
 }
 
 /// The states and events of `passes` passes taken in chunks of 200, for comparing two runs.
@@ -221,7 +223,7 @@ fn a_profile_never_changes_the_simulation_a_stateless_session_produces() {
     let scratch = Scratch::new("session-independence");
     let stateless = observe(&content, &SessionConfig::new(1791478514), 1_200);
     let config = SessionConfig {
-        profile: Profile::Directory(Persistence { dir: scratch.dir(), recover: false }),
+        profile: Profile::Directory(Persistence::new(scratch.dir(), SaveName::default())),
         ..SessionConfig::new(1791478514)
     };
     assert_eq!(observe(&content, &config, 1_200), stateless);

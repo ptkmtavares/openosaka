@@ -843,7 +843,7 @@ mod tests {
         let s = Scratch::new("reload");
         let f = s.file("settings.toml");
         fs::write(&f, "[paths]\ncontent = \"./content\"\n").unwrap();
-        let out = at(&f).update(&[Change::Set("paths.save_dir", "saves")], &[]).unwrap();
+        let out = at(&f).update(&[Change::Set("paths.saves", "saves")], &[]).unwrap();
         assert_eq!(Settings::load(Some(&f)).unwrap(), out);
     }
 

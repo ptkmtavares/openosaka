@@ -8,6 +8,7 @@ mod error;
 mod fault;
 mod image;
 mod layout;
+mod manage;
 mod recover;
 mod stage;
 
@@ -18,11 +19,12 @@ use std::sync::Arc;
 use openosaka_content::native_save::MAX_FILE_SIZE;
 
 pub use error::{Publication, StoreError, ValidationError};
-pub use layout::{LOCK, PRIMARY};
+pub use layout::{BACKUP, LOCK, PRIMARY};
+pub use manage::{Inspection, Lease, Slot, inspect, lease};
 
 use error::{io_err, rejected, unsafe_path};
 use image::{Loaded, load};
-use layout::{BACKUP, check_entry, create_private_dir, private_options, resolve_dir};
+use layout::{check_entry, create_private_dir, private_options, resolve_dir};
 
 /// Reported by `ProfileStore::recovery` after an explicit `recover` open.
 #[derive(Debug, Clone, PartialEq, Eq)]

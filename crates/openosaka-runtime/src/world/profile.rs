@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use openosaka_config::Persistence;
+use openosaka_config::{Persistence, SaveName};
 use openosaka_content::{
     native_save::{NativeSave, NativeSaveError, parse_native_save},
     save::{ItemKey, ProgressView, SavedItem},
@@ -18,6 +18,7 @@ use openosaka_sim::items::{RECEIVERS, validate_native};
 
 use super::console::Console;
 use crate::persistence::{ProfileStore, StoreError, ValidationError};
+use crate::saves::Saves;
 
 /// Why the profile could not be opened, read or installed.
 #[derive(Debug)]
@@ -35,6 +36,15 @@ pub enum ProfileError {
     SavedCamera(SceneError),
     /// The profile already has a native save, which is never overwritten.
     AlreadySaved(PathBuf),
+    /// The save this run was asked to play does not exist; only the `default` save is made by the game itself.
+    UnknownSave(SaveName),
+    /// A profile that sat directly in the state directory could not become the `default` save.
+    Adopt {
+        /// The earlier profile directory.
+        from: PathBuf,
+        /// Why it could not be moved.
+        source: StoreError,
+    },
 }
 
 impl std::fmt::Display for ProfileError {
@@ -48,6 +58,17 @@ impl std::fmt::Display for ProfileError {
             Self::AlreadySaved(dir) => {
                 write!(f, "profile {} already has a native save; it is never overwritten", dir.display())
             }
+            Self::UnknownSave(name) => write!(
+                f,
+                "no save named `{name}`; `openosaka save create {name}` makes it and `openosaka save list` shows the saves that exist"
+            ),
+            Self::Adopt { from, source } => {
+                write!(f, "moving the profile in {} to the `default` save: {source}", from.display())?;
+                if matches!(source, StoreError::Occupied { .. }) {
+                    f.write_str("; keep one of the two profiles and move the other away")?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -59,7 +80,8 @@ impl std::error::Error for ProfileError {
             Self::Native(error) | Self::Encode(error) => Some(error),
             Self::FreshStart(error) => Some(error),
             Self::SavedCamera(error) => Some(error),
-            Self::AlreadySaved(_) => None,
+            Self::Adopt { source, .. } => Some(source),
+            Self::AlreadySaved(_) | Self::UnknownSave(_) => None,
         }
     }
 }
@@ -73,7 +95,7 @@ impl From<StoreError> for ProfileError {
 /// Complete native validation: codec envelope, every current receiver once with a class-valid status, and
 /// the committed camera words through the setup's setter math. A future schema is reported as such, never
 /// as corruption.
-pub(super) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
+pub(crate) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
     let save = parse_native_save(bytes).map_err(|error| match error {
         NativeSaveError::UnsupportedVersion(version) => ValidationError::UnsupportedVersion(version),
         invalid @ NativeSaveError::Invalid { .. } => ValidationError::Invalid(invalid.to_string()),
@@ -124,7 +146,7 @@ const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPin
 
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
 /// validated like any native save.
-pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
+pub(crate) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
     let items: Vec<SavedItem<'_>> = RECEIVERS
         .iter()
         .map(|&(key, _, _)| SavedItem {
@@ -139,7 +161,8 @@ pub(super) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
 }
 
 /// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else
-/// the original's verified fresh start ([`fresh_image`]). `protected` paths can never become the profile directory.
+/// the original's verified fresh start ([`fresh_image`]). A profile sitting directly in the state directory is adopted as the `default` save
+/// first, and any other save must exist. `protected` paths can never become the profile directory.
 /// The `profile:` lines go to `console`.
 pub(super) fn open(
     persistence: Option<&Persistence>,
@@ -149,8 +172,15 @@ pub(super) fn open(
 ) -> Result<(Option<ProfileStore>, Source), ProfileError> {
     let say = |line: String| console.say(format_args!("{line}"));
     let Some(persistence) = persistence else { return Ok((None, Source::fresh(Arc::new(fresh_image(setup)?)))) };
-    let store =
-        ProfileStore::open(&persistence.dir, protected, persistence.recover, |bytes| validate_image(bytes, setup))?;
+    let saves = Saves::at(&persistence.saves.root);
+    if let Some(legacy) = &persistence.saves.legacy {
+        saves.adopt(legacy)?;
+    }
+    if persistence.save.as_str() != SaveName::DEFAULT && !saves.exists(&persistence.save) {
+        return Err(ProfileError::UnknownSave(persistence.save.clone()));
+    }
+    let dir = persistence.dir();
+    let store = ProfileStore::open(&dir, protected, persistence.recover, |bytes| validate_image(bytes, setup))?;
     if let Some(recovery) = store.recovery() {
         match &recovery.quarantine {
             Some(path) => {
@@ -161,14 +191,11 @@ pub(super) fn open(
     }
     let source = match store.current_image() {
         Some(image) => {
-            say(format!("profile: loaded the native save from {}", persistence.dir.display()));
+            say(format!("profile: loaded the native save from {}", dir.display()));
             Source::native(image)
         }
         None => {
-            say(format!(
-                "profile: no native save in {}; progression starts from the fresh state",
-                persistence.dir.display()
-            ));
+            say(format!("profile: no native save in {}; progression starts from the fresh state", dir.display()));
             Source::fresh(Arc::new(fresh_image(setup)?))
         }
     };
@@ -208,8 +235,13 @@ mod tests {
 
     const STOCK: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
 
-    fn on(dir: PathBuf) -> Persistence {
-        Persistence { dir, recover: false }
+    fn on(root: PathBuf) -> Persistence {
+        Persistence::new(root, SaveName::default())
+    }
+
+    /// The folder of the `default` save of the saves directory `root`: where its profile files live.
+    fn profile(root: &Path) -> PathBuf {
+        root.join(SaveName::DEFAULT)
     }
 
     fn open_err(persistence: &Persistence, setup: &SceneSetup) -> String {
@@ -264,7 +296,8 @@ mod tests {
         let parsed = source.parse(&setup).unwrap();
         assert_eq!(parsed.progress().camera_words, FRESH_CAMERA_WORDS);
         assert_eq!(parsed.progress().balance, FRESH_BALANCE);
-        let mut names: Vec<_> = fs::read_dir(tmp.dir()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        let mut names: Vec<_> =
+            fs::read_dir(profile(&tmp.dir())).unwrap().map(|entry| entry.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, ["save.lock"], "nothing is published at startup");
         let (none, stateless) = open(None, &[], &setup, Console::silent()).unwrap();
@@ -287,22 +320,27 @@ mod tests {
 
         let recover = Persistence { recover: true, ..on(tmp.dir()) };
         assert!(open_err(&recover, &setup).contains("primary save is valid"));
-        assert_eq!(fs::read(tmp.dir().join("save.openosaka")).unwrap(), image(STOCK, 111), "the primary is untouched");
+        assert_eq!(
+            fs::read(profile(&tmp.dir()).join("save.openosaka")).unwrap(),
+            image(STOCK, 111),
+            "the primary is untouched"
+        );
     }
 
     #[test]
     fn future_schema_and_missing_primary_with_backup_never_fall_back_to_the_fresh_start() {
         let (tmp, setup) = (Tmp::new("fallback"), setup());
-        fs::create_dir_all(tmp.dir()).unwrap();
+        let dir = profile(&tmp.dir());
+        fs::create_dir_all(&dir).unwrap();
         let mut future = image(STOCK, 5);
         future[8..12].copy_from_slice(&9u32.to_le_bytes());
-        fs::write(tmp.dir().join("save.openosaka"), &future).unwrap();
+        fs::write(dir.join("save.openosaka"), &future).unwrap();
         let error = open_err(&on(tmp.dir()), &setup);
         assert!(error.contains("unsupported native save version 9"), "{error}");
-        assert_eq!(fs::read(tmp.dir().join("save.openosaka")).unwrap(), future, "never downgraded or rewritten");
+        assert_eq!(fs::read(dir.join("save.openosaka")).unwrap(), future, "never downgraded or rewritten");
 
-        fs::remove_file(tmp.dir().join("save.openosaka")).unwrap();
-        fs::write(tmp.dir().join("save.openosaka.bak"), image(STOCK, 5)).unwrap();
+        fs::remove_file(dir.join("save.openosaka")).unwrap();
+        fs::write(dir.join("save.openosaka.bak"), image(STOCK, 5)).unwrap();
         let error = open_err(&on(tmp.dir()), &setup);
         assert!(error.contains("explicit recovery required"), "{error}");
         let recover = Persistence { recover: true, ..on(tmp.dir()) };
@@ -326,8 +364,9 @@ mod tests {
     fn install_profile_image_seeds_only_an_empty_profile() {
         let (tmp, setup) = (Tmp::new("install"), setup());
         let fixture = image(STOCK, 7940);
-        install_profile_image(&tmp.dir(), &fixture).unwrap();
-        let primary = fs::read(tmp.dir().join("save.openosaka")).unwrap();
+        let dir = profile(&tmp.dir());
+        install_profile_image(&dir, &fixture).unwrap();
+        let primary = fs::read(dir.join("save.openosaka")).unwrap();
         assert_eq!(primary, fixture, "published as given: it is already the image a first normal commit would write");
         // The run that opens the profile starts from the installed progression.
         let (_store, source) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
@@ -339,9 +378,9 @@ mod tests {
         );
         drop((_store, parsed));
         // A second install keeps the profile untouched, even with a different image.
-        let error = install_profile_image(&tmp.dir(), &image(STOCK, 112)).unwrap_err().to_string();
+        let error = install_profile_image(&dir, &image(STOCK, 112)).unwrap_err().to_string();
         assert!(error.contains("already has a native save"), "{error}");
-        assert_eq!(fs::read(tmp.dir().join("save.openosaka")).unwrap(), primary);
+        assert_eq!(fs::read(dir.join("save.openosaka")).unwrap(), primary);
     }
 
     #[test]
@@ -355,5 +394,34 @@ mod tests {
             assert!(install_profile_image(&tmp.dir(), &bad).is_err());
             assert!(!tmp.dir().join("save.openosaka").exists());
         }
+    }
+
+    #[test]
+    fn only_the_default_save_is_made_by_a_run_any_other_must_exist() {
+        let (tmp, setup) = (Tmp::new("unknown-save"), setup());
+        let named = Persistence::new(tmp.dir(), SaveName::new("second").unwrap());
+        let error = open_err(&named, &setup);
+        assert!(error.contains("no save named `second`") && error.contains("save create second"), "{error}");
+        assert!(!tmp.dir().join("second").exists(), "a mistyped name leaves nothing behind");
+
+        install_profile_image(&tmp.dir().join("second"), &image(STOCK, 42)).unwrap();
+        let (_store, source) = open(Some(&named), &[], &setup, Console::silent()).unwrap();
+        assert_eq!(source.parse(&setup).unwrap().progress().balance, 42);
+    }
+
+    /// The profile that the previous layout kept directly in the state directory becomes the `default` save, so the
+    /// player's progress is still there after the update.
+    #[test]
+    fn a_profile_of_the_earlier_layout_becomes_the_default_save() {
+        let (tmp, setup) = (Tmp::new("adopt"), setup());
+        let state = tmp.dir();
+        install_profile_image(&state, &image(STOCK, 777)).unwrap();
+        let mut persistence = on(state.join("saves"));
+        persistence.saves.legacy = Some(state.clone());
+
+        let (_store, source) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        assert_eq!(source.parse(&setup).unwrap().progress().balance, 777);
+        assert!(!state.join("save.openosaka").exists(), "moved, not copied");
+        assert!(state.join("saves/default/save.openosaka").exists());
     }
 }

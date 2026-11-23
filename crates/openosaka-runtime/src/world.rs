@@ -32,6 +32,7 @@ pub use input::CameraPointer;
 pub use openosaka_content::ClipMask;
 pub use passes::{Interaction, PASS_THREAD, modern_passes, snapshot};
 pub use profile::{ProfileError, install_profile_image};
+pub(crate) use profile::{fresh_image, validate_image};
 pub use shared::{CommandQueueError, FinishOnUnwind, Frame, MenuCommand, MenuValues, Shared, Wake, end_passes};
 pub use shared::{MAX_BLEND_TICKS, PreviousFrame};
 pub use spawn::spawn_passes;
@@ -60,7 +61,7 @@ mod tests {
     use std::sync::LazyLock;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use openosaka_config::{Pacing, Persistence, VisualOptions};
+    use openosaka_config::{Pacing, Persistence, SaveName, VisualOptions};
     use openosaka_content::ContentStore;
     use openosaka_content::native_save::encode_native_save;
     use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
@@ -124,11 +125,12 @@ mod tests {
         native_image(|key| ORIGINAL_OWNED.contains(&key))
     }
 
-    /// A profile under `dir` seeded with the native `image` the way `openosaka import` does it
+    /// A profile in the saves directory `root` seeded with the native `image` the way `openosaka import` does it
     /// ([`install_profile_image`]): the progression the run starts from.
-    pub(super) fn seeded(dir: PathBuf, image: &[u8]) -> Option<Persistence> {
-        install_profile_image(&dir, image).expect("install the profile image");
-        Some(Persistence { dir, recover: false })
+    pub(super) fn seeded(root: PathBuf, image: &[u8]) -> Option<Persistence> {
+        let persistence = Persistence::new(root, SaveName::default());
+        install_profile_image(&persistence.dir(), image).expect("install the profile image");
+        Some(persistence)
     }
 
     /// A headless, silent world over the imported content, without audio.

@@ -11,7 +11,7 @@ use std::{
     sync::mpsc::{Receiver, Sender},
 };
 
-use openosaka_config::{Backend, Persistence, Settings, TextureCompression, VisualOptions};
+use openosaka_config::{Backend, Persistence, SaveName, Settings, TextureCompression, VisualOptions};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
     BuildInfo,
@@ -306,7 +306,7 @@ fn prepare(
                 config.canvas = canvas.canvas();
             }
             if let Some(dir) = &start.profile {
-                config.profile = Profile::Directory(Persistence { dir: dir.clone(), recover: false });
+                config.profile = Profile::Directory(Persistence::new(dir.clone(), SaveName::default()));
             }
             (config, None)
         }

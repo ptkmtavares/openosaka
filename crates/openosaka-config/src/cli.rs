@@ -74,9 +74,9 @@ pub struct PersistenceArgs {
     /// Keep progress in the profile (`on`, the default for ordinary runs) or play without saving (`off`)
     #[arg(long, value_name = "on|off", value_parser = parse_on_off)]
     pub persistence: Option<bool>,
-    /// Directory of the profile; default `paths.save_dir`, else the user state directory
+    /// Directory that holds the saves; default `paths.saves`, else `saves` in the user state directory
     #[arg(long, value_name = "DIR")]
-    pub save_dir: Option<PathBuf>,
+    pub saves_dir: Option<PathBuf>,
     /// Restore the backup save over a malformed or missing primary save
     #[arg(long)]
     pub recover_backup: bool,
@@ -93,7 +93,7 @@ fn parse_on_off(text: &str) -> Result<bool, SettingsError> {
 impl PersistenceArgs {
     /// The options as [`Settings::persistence`] takes them.
     pub fn into_cli(self) -> PersistenceCli {
-        PersistenceCli { mode: self.persistence, save_dir: self.save_dir, recover: self.recover_backup }
+        PersistenceCli { mode: self.persistence, saves_dir: self.saves_dir, recover: self.recover_backup }
     }
 }
 
@@ -109,7 +109,7 @@ pub fn frontend_args(
         settings.content.as_deref(),
         seed,
         persistence.persistence,
-        persistence.save_dir.as_deref(),
+        persistence.saves_dir.as_deref(),
         sysfs_root,
         false,
     );
@@ -124,7 +124,7 @@ fn shared_frontend_args(
     content: Option<&Path>,
     seed: Option<u32>,
     persistence: Option<bool>,
-    save_dir: Option<&Path>,
+    saves_dir: Option<&Path>,
     sysfs_root: Option<&Path>,
     switching: bool,
 ) -> Vec<OsString> {
@@ -150,8 +150,8 @@ fn shared_frontend_args(
     if let Some(on) = persistence {
         args.extend(["--persistence".into(), if on { "on" } else { "off" }.into()]);
     }
-    if let Some(dir) = save_dir {
-        args.extend(["--save-dir".into(), dir.into()]);
+    if let Some(dir) = saves_dir {
+        args.extend(["--saves-dir".into(), dir.into()]);
     }
     if cfg!(target_os = "linux")
         && let Some(root) = sysfs_root
@@ -175,7 +175,7 @@ pub fn switch_args(
         Some(content),
         seed,
         Some(persistence.is_some()),
-        persistence.map(|p| p.dir.as_path()),
+        persistence.map(|p| p.saves.root.as_path()),
         sysfs_root,
         true,
     );
@@ -184,6 +184,9 @@ pub fn switch_args(
         crate::Mode::Wallpaper => "display.mode=wallpaper",
     };
     args.extend(["--set".into(), mode.into(), "--set".into(), "game.initialize=false".into()]);
+    if let Some(persistence) = persistence {
+        args.extend(["--set".into(), format!("game.save={}", persistence.save).into()]);
+    }
     args
 }
 
@@ -192,6 +195,7 @@ mod tests {
     use clap::Parser;
 
     use super::*;
+    use crate::{Persistence, SaveName};
 
     #[derive(Parser)]
     struct Probe {
@@ -233,9 +237,21 @@ mod tests {
     #[test]
     fn persistence_flags_become_the_cli_values() {
         let cli =
-            parse(&["--persistence", "off", "--save-dir", "d", "--recover-backup"]).unwrap().persistence.into_cli();
-        assert_eq!(cli, PersistenceCli { mode: Some(false), save_dir: Some("d".into()), recover: true });
+            parse(&["--persistence", "off", "--saves-dir", "d", "--recover-backup"]).unwrap().persistence.into_cli();
+        assert_eq!(cli, PersistenceCli { mode: Some(false), saves_dir: Some("d".into()), recover: true });
         assert!(parse(&["--persistence", "maybe"]).is_err());
         assert_eq!(parse(&[]).unwrap().persistence.into_cli(), PersistenceCli::default());
+    }
+
+    /// The frontend that takes over must play the save the first one played, wherever the settings say it is.
+    #[test]
+    fn the_save_is_carried_to_the_frontend_that_takes_over() {
+        let probe = parse(&["--set", "game.save=other"]).unwrap();
+        let persistence = Persistence::new("saves".into(), SaveName::new("mine").unwrap());
+        let args = switch_args(&probe.settings, Path::new("c"), None, Some(&persistence), None, crate::Mode::Wallpaper);
+        let text = args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert!(text.windows(2).any(|pair| pair == ["--saves-dir", "saves"]), "{text:?}");
+        let last_save = text.iter().rev().find(|arg| arg.starts_with("game.save=")).unwrap();
+        assert_eq!(last_save, "game.save=mine", "the last --set wins: {text:?}");
     }
 }

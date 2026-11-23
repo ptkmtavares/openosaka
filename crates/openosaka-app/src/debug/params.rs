@@ -69,8 +69,8 @@ impl From<When> for Timing {
 pub(super) struct WorldStart {
     /// Game RNG seed; the same seed and the same calls reproduce the same world.
     pub seed: u32,
-    /// A profile directory (native save) to start from and publish progress to. Omit for the original's fresh
-    /// start, which reads and writes nothing.
+    /// A saves directory whose `default` save (native save) to start from and publish progress to. Omit for the
+    /// original's fresh start, which reads and writes nothing.
     pub profile: Option<String>,
     /// Canvas size; default medium (800x600).
     pub canvas: Option<CanvasName>,

@@ -109,7 +109,7 @@ pub enum SettingsError {
     RecoverNeedsProfile,
     /// A headless or capture run asked for a profile without both explicit command-line options.
     StatelessProfile,
-    /// No profile directory is configured and none can be derived.
+    /// No saves directory is configured and none can be derived.
     NoStateDir,
     /// The content directory holds no imported content.
     ContentMissing {
@@ -137,6 +137,11 @@ pub enum SettingsError {
     },
     /// A preset name that is not lowercase ASCII letters, digits, `-` and `_`, or that starts with `-` or `_`.
     BadPresetName {
+        /// The name as written.
+        name: String,
+    },
+    /// A save name that is not lowercase ASCII letters, digits, `-` and `_`, or that starts with `-` or `_`.
+    BadSaveName {
         /// The name as written.
         name: String,
     },
@@ -217,10 +222,10 @@ impl fmt::Display for SettingsError {
             Self::KeysCollide => f.write_str("controls.report_key and controls.speed_key must differ"),
             Self::RecoverNeedsProfile => f.write_str("--recover-backup requires persistence on"),
             Self::StatelessProfile => f.write_str(
-                "headless and capture runs write a profile only with an explicit `--persistence on` and `--save-dir PATH` on the command line",
+                "headless and capture runs write a profile only with an explicit `--persistence on` and `--saves-dir PATH` on the command line",
             ),
             Self::NoStateDir => f.write_str(
-                "no default state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA); pass --save-dir PATH or set paths.save_dir",
+                "no default state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA); pass --saves-dir PATH or set paths.saves",
             ),
             Self::ContentMissing { path } => write!(
                 f,
@@ -234,6 +239,10 @@ impl fmt::Display for SettingsError {
             Self::BadPresetName { name } => write!(
                 f,
                 "`{name}` is not a preset name: use lowercase letters, digits, `-` and `_`, starting with a letter or digit, and not a Windows device name such as `con`"
+            ),
+            Self::BadSaveName { name } => write!(
+                f,
+                "`{name}` is not a save name: use lowercase letters, digits, `-` and `_`, starting with a letter or digit, and not a Windows device name such as `con`"
             ),
             Self::UnknownPreset { name, available } => {
                 write!(f, "unknown preset `{name}`; presets: {}", available.join(", "))

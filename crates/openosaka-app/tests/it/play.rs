@@ -20,7 +20,7 @@ fn missing_content_names_the_import_command() {
 }
 
 #[test]
-fn headless_persistence_without_explicit_cli_on_and_save_dir_errors_before_any_profile_access() {
+fn headless_persistence_without_explicit_cli_on_and_saves_dir_errors_before_any_profile_access() {
     let scratch = Scratch::new("implicit-on", None);
     // An implicitly loaded default settings file asking for persistence, then an explicit --config doing so.
     let default_config = scratch.0.join("config/openosaka");
@@ -30,7 +30,7 @@ fn headless_persistence_without_explicit_cli_on_and_save_dir_errors_before_any_p
     std::fs::write(
         &explicit,
         // A literal string: a Windows path's backslashes are not escapes.
-        format!("[game]\npersistence = true\n[paths]\nsave_dir = '{}'\n", scratch.0.join("file-save").display()),
+        format!("[game]\npersistence = true\n[paths]\nsaves = '{}'\n", scratch.0.join("file-save").display()),
     )
     .unwrap();
     for config in [None, Some(explicit)] {

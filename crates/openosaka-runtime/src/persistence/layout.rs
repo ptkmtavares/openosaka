@@ -9,7 +9,8 @@ use super::error::{Publication, StoreError, io_err, unsafe_path};
 
 /// File name of the primary native save inside a profile directory.
 pub const PRIMARY: &str = "save.openosaka";
-pub(super) const BACKUP: &str = "save.openosaka.bak";
+/// File name of the backup of the previous primary inside a profile directory.
+pub const BACKUP: &str = "save.openosaka.bak";
 /// File name of the session lock inside a profile directory; held (exclusively) while a session has the profile open.
 pub const LOCK: &str = "save.lock";
 /// magic8 + schema4 + length4 + crc4: enough for the validator to classify an oversized file.

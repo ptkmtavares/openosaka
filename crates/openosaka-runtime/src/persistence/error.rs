@@ -45,6 +45,11 @@ pub enum StoreError {
         /// The lock file the other session holds.
         path: PathBuf,
     },
+    /// A file that a move would have replaced already exists at its destination.
+    Occupied {
+        /// The file in the way.
+        path: PathBuf,
+    },
     /// A profile path that would escape or alias the profile directory.
     UnsafePath {
         /// The offending path.
@@ -95,9 +100,10 @@ impl fmt::Display for StoreError {
         match self {
             Self::Busy { path } => write!(
                 f,
-                "profile is in use by another session ({}); use --persistence off or a different --save-dir",
+                "profile is in use by another session ({}); close it, or use another save or --persistence off",
                 path.display()
             ),
+            Self::Occupied { path } => write!(f, "{} already exists", path.display()),
             Self::UnsafePath { path, reason } => write!(f, "unsafe profile path {}: {reason}", path.display()),
             Self::InvalidRecovery { reason } => write!(f, "cannot recover: {reason}"),
             Self::RecoveryRequired { backup } => {

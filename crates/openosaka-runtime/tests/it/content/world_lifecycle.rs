@@ -27,9 +27,10 @@ mod end {
     /// Returns that result and the profile directory.
     fn end_with(name: &str, frontend_fails: bool, sabotage: bool) -> (Result<(), String>, Scratch) {
         let scratch = Scratch::new(name);
-        let profile = scratch.join("profile");
+        let saves = scratch.join("profile");
+        let profile = saves.join("default");
         let pointer = CameraPointer::default();
-        let spec = ending_spec(&pointer, seeded(profile.clone(), &ending_image()));
+        let spec = ending_spec(&pointer, seeded(saves, &ending_image()));
         let result = with_world::<_, WorldError>(spec, |input| {
             let shared = Shared::new(false);
             let wake = |_: Wake| false;
@@ -54,7 +55,8 @@ mod end {
     fn normal_end_saves_after_the_join_even_when_every_wake_failed() {
         let (result, scratch) = end_with("end-normal", false, false);
         result.unwrap();
-        let primary = std::fs::read(scratch.join("profile/save.openosaka")).expect("the shutdown save was published");
+        let primary =
+            std::fs::read(scratch.join("profile/default/save.openosaka")).expect("the shutdown save was published");
         assert!(primary.starts_with(b"OPENOSV\0"));
     }
 
@@ -64,12 +66,12 @@ mod end {
         let (result, scratch) = end_with("end-save-fails", false, true);
         let error = result.unwrap_err();
         assert!(error.contains("final save"), "a failed shutdown save reaches the caller through the join: {error}");
-        let seeded = std::fs::read(scratch.join("profile/save.openosaka")).unwrap();
+        let seeded = std::fs::read(scratch.join("profile/default/save.openosaka")).unwrap();
         assert_eq!(seeded, ending_image(), "the failed save left the seeded primary");
 
         let (result, scratch) = end_with("end-fatal", true, false);
         assert_eq!(result.unwrap_err(), "frontend failed", "a fatal frontend end reports its own error");
-        let seeded = std::fs::read(scratch.join("profile/save.openosaka")).unwrap();
+        let seeded = std::fs::read(scratch.join("profile/default/save.openosaka")).unwrap();
         assert_eq!(seeded, ending_image(), "a fatal end never saves: the seeded primary is untouched");
     }
 
@@ -98,7 +100,7 @@ mod end {
         })
         .unwrap();
         assert_eq!(
-            std::fs::read(profile.join("save.openosaka")).unwrap(),
+            std::fs::read(profile.join("default/save.openosaka")).unwrap(),
             ending_image(),
             "the seeded primary is untouched"
         );
@@ -130,7 +132,7 @@ fn runtime_save_keeps_unknown_mod_items() {
         world.finish().map_err(Into::into)
     })
     .unwrap();
-    let image = std::fs::read(profile.join("save.openosaka")).expect("the shutdown save was published");
+    let image = std::fs::read(profile.join("default/save.openosaka")).expect("the shutdown save was published");
     let save = parse_native_save(&image).unwrap();
     let status = |key: &[u8]| save.items.iter().find(|item| item.key.matches_ansi_cstr(key)).map(|item| item.status);
     assert_eq!(status(b"futureModDress"), Some(2), "the mod item survives the runtime save");
