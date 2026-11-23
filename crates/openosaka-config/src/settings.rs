@@ -8,7 +8,7 @@ use crate::defaults::{
     RENDER_SCALE_UNIT, SPEED_SCALE,
 };
 use crate::error::SettingsError;
-use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, TextureCompression, VisualOptions};
+use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, VisualOptions};
 use crate::paths::default_path;
 use crate::{keys, write};
 use std::collections::BTreeSet;
@@ -39,6 +39,8 @@ pub struct Settings {
     pub visual: VisualOptions,
     /// Minimum startup-window time in ms from the start of loading; 0 = none.
     pub startup_hud_ms: u32,
+    /// `window.splash`: what the startup window shows.
+    pub splash: SplashSource,
     /// Initial physical client size (width, height).
     pub size: Option<(u32, u32)>,
     /// Menu "resolution" = original `WindowConfig` (canvas 640x480 / 800x600 / 1280x1024); `None` = the shipped
@@ -140,6 +142,7 @@ impl Default for Settings {
             pacing: Pacing::Modern,
             visual: VisualOptions::default(),
             startup_hud_ms: DEFAULT_STARTUP_HUD_MS,
+            splash: SplashSource::default(),
             size: None,
             resolution: None,
             camera_auto: None,

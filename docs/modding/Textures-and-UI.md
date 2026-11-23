@@ -13,6 +13,10 @@ my-mod/
 The file name (without the extension) is the resource name; see [Mod-Layout](Mod-Layout.md) for how to find the names of
 the images the game uses.
 
+`ui/splash` is the original game's startup bitmap: a mod that replaces it changes what
+[`window.splash = "original"`](../play/Settings.md#window) shows. To use your own startup image without a mod, point
+`window.splash` at a PNG file.
+
 ## What `mod build` checks
 
 - The extension must match the content. A `.png` that is not a PNG, or a `.ktx2` that is not a valid KTX2, is

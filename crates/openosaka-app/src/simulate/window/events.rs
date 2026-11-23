@@ -30,7 +30,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             match self.open_splash(event_loop) {
                 Ok(()) => return,
                 Err(error) => {
-                    eprintln!("openosaka: startup_hud: the startup image is not shown ({error}); starting without it")
+                    eprintln!("warning: window.splash: the startup image is not shown ({error}); starting without it")
                 }
             }
         }
@@ -220,7 +220,7 @@ impl App<'_, '_> {
             _ => Ok(()),
         };
         if let Err(error) = result {
-            eprintln!("openosaka: startup_hud: {error}; starting without it");
+            eprintln!("warning: window.splash: {error}; starting without it");
             splash.until = Some(Instant::now());
         }
         true

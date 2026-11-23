@@ -77,7 +77,7 @@ pub(in crate::simulate) fn windowed<'s>(
         switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
     };
     // The deadline counts from before loading, even if the splash has not opened yet.
-    let splash = (settings.startup_hud_ms > 0).then(|| load_splash(input.content)).flatten();
+    let splash = (settings.startup_hud_ms > 0).then(|| load_splash(&settings.splash, input.content)).flatten();
     let startup = splash.is_some();
     let shared = Shared::new(startup);
     shared.set_speed_milli(options.settings.speed_milli);

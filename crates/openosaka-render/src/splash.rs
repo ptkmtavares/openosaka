@@ -9,6 +9,7 @@ use crate::{
 };
 use openosaka_config::{Backend, Fit};
 
+/// `{OUTPUT}` is the premultiplied sample, or its straight-alpha form on a surface composited as post-multiplied.
 const SHADER: &str = "
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var pixels: sampler;
@@ -17,11 +18,20 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
     let corner = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
     return Out(vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0), vec2<f32>(corner.x, 1.0 - corner.y));
 }
-@fragment fn fs(in: Out) -> @location(0) vec4<f32> { return textureSample(image, pixels, in.uv); }
+@fragment fn fs(in: Out) -> @location(0) vec4<f32> {
+    let color = textureSample(image, pixels, in.uv);
+    return {OUTPUT};
+}
 ";
+/// The sample as it is: the texture is premultiplied, which is what a `PreMultiplied` surface composites.
+const PREMULTIPLIED_OUTPUT: &str = "color";
+/// The straight-alpha form for a `PostMultiplied` surface; the epsilon only guards the division where alpha is 0 and
+/// the premultiplied colour is already 0.
+const POSTMULTIPLIED_OUTPUT: &str = "vec4<f32>(color.rgb / max(color.a, 0.0001), color.a)";
 
-/// A still RGBA image presented 1:1 on its own window: the original startup window (`00458c10`). Pixels with zero
-/// alpha are transparent where the platform composites alpha and black otherwise.
+/// A still RGBA image stretched over its own window: the startup window. Pixels with zero alpha are transparent where
+/// the platform composites alpha and black otherwise. The window is the image's size on the desktop, so a 1:1 draw is
+/// exact and any other size is filtered.
 pub struct Splash {
     // Declared first: the presenter (surface) drops before the context that owns the device.
     presenter: Presenter,
@@ -64,6 +74,13 @@ impl Splash {
             true,
         )?;
         let device = &context.device;
+        // An oversized texture would only reach the uncaptured-error slot and leave a blank window.
+        let limit = device.limits().max_texture_dimension_2d;
+        if width > limit || height > limit {
+            return Err(RenderError(format!(
+                "splash image {width}x{height} exceeds the {limit} texel limit of the GPU"
+            )));
+        }
         let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("splash image"),
@@ -75,13 +92,12 @@ impl Splash {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        // Premultiplied: transparent pixels carry no colour, which also makes the opaque fallback black.
-        let premultiplied: Vec<u8> = rgba
-            .as_chunks::<{ crate::RGBA_BYTES }>()
-            .0
-            .iter()
-            .flat_map(|p| if p[3] == 0 { [0, 0, 0, 0] } else { [p[0], p[1], p[2], p[3]] })
-            .collect();
+        // Premultiplied, so the filter of a scaled draw does not bleed the colour of transparent texels into the edge.
+        let mut premultiplied = Vec::with_capacity(rgba.len());
+        for &[r, g, b, a] in rgba.as_chunks::<{ crate::RGBA_BYTES }>().0 {
+            let scale = |channel: u8| ((u16::from(channel) * u16::from(a) + 127) / 255) as u8;
+            premultiplied.extend([scale(r), scale(g), scale(b), a]);
+        }
         context.queue.write_texture(
             texture.as_image_copy(),
             &premultiplied,
@@ -93,7 +109,12 @@ impl Splash {
             extent,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("splash"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("splash"),
             entries: &[
@@ -123,9 +144,14 @@ impl Splash {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
             ],
         });
+        let output = if presenter.alpha_mode() == wgpu::CompositeAlphaMode::PostMultiplied {
+            POSTMULTIPLIED_OUTPUT
+        } else {
+            PREMULTIPLIED_OUTPUT
+        };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("splash"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(SHADER.replace("{OUTPUT}", output).into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("splash"),

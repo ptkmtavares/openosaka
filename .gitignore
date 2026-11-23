@@ -40,3 +40,6 @@
 !/assets/brand/icons/icon-32.png
 !/assets/brand/icons/icon-256.png
 !/assets/brand/icons/favicon.ico
+!/assets/brand/splash/
+/assets/brand/splash/*
+!/assets/brand/splash/splash-openosaka.png

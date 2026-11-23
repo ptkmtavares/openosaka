@@ -252,6 +252,10 @@ impl Presenter {
         self.config.format
     }
 
+    pub(crate) fn alpha_mode(&self) -> wgpu::CompositeAlphaMode {
+        self.config.alpha_mode
+    }
+
     pub(crate) fn surface(&self) -> Result<&wgpu::Surface<'static>, RenderError> {
         self.surface.as_ref().ok_or_else(|| RenderError("renderer presentation surface has been released".into()))
     }

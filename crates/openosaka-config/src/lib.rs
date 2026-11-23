@@ -36,7 +36,7 @@ pub use defaults::{
 };
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
-pub use options::{Backend, Fit, Fullscreen, Mode, Pacing, TextureCompression, UiScale, VisualOptions};
+pub use options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, UiScale, VisualOptions};
 pub use paths::{Persistence, PersistenceCli, default_path, default_state_dir};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};
@@ -59,6 +59,23 @@ mod tests {
 
     fn refused(text: &str) -> String {
         parse(text, base()).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn splash_key_picks_a_keyword_or_a_png_path() {
+        assert_eq!(parsed("").splash, SplashSource::Openosaka);
+        for (text, expected) in [
+            ("openosaka", SplashSource::Openosaka),
+            ("original", SplashSource::Original),
+            ("off", SplashSource::Off),
+            ("art/mine@2x.png", SplashSource::Image(base().join("art/mine@2x.png"))),
+            ("./original", SplashSource::Image(base().join("./original"))),
+            ("/abs/splash.png", SplashSource::Image(PathBuf::from("/abs/splash.png"))),
+        ] {
+            assert_eq!(parsed(&format!("[window]\nsplash = \"{text}\"\n")).splash, expected, "{text}");
+        }
+        assert!(refused("[window]\nsplash = \"\"\n").starts_with("`window.splash` must be a non-empty string"));
+        assert!(parse("[window]\nsplash = 3\n", base()).is_err());
     }
 
     #[test]

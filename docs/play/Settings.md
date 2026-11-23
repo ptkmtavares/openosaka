@@ -94,7 +94,8 @@ The precedence is: defaults, then the file, then `--set`, then `--content`. `ope
 | `window.clip` | `false` | The speech-bubble window, shaped by the original mask (X11 only). |
 | `window.fix_position` | `false` | Keep the window where it is (X11 and Windows only). |
 | `window.topmost` | `false` | Keep the window above others (X11 and Windows only). |
-| `window.startup_hud_ms` | `5000` | How long the original startup screen is shown; `0` shows none. |
+| `window.splash` | `"openosaka"` | What the startup window shows: `"openosaka"` (the shipped splash), `"original"` (the game's own startup bitmap from your import), `"off"`, or the path of a PNG file, relative to the settings file. Your own PNG keeps its transparency and is drawn at its pixel size in logical pixels, or at half of it when the file name ends in `@2x` (`splash@2x.png`: draw it at twice the pixels for a sharp picture on a high-density screen); it is shrunk to fit 80% of the screen. Name a file like a keyword as `./original`. A file that cannot be read, is not a PNG, or holds more than 16 million pixels (4096 × 4096) prints a `warning:` line and shows `"openosaka"` instead; a PNG wider or taller than your graphics card's texture limit prints a `warning:` line and starts without a startup window. |
+| `window.startup_hud_ms` | `5000` | How long the startup window stays up, counted from the start of loading; `0` shows none, whatever `window.splash` is. |
 
 ### `[audio]`
 

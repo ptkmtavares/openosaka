@@ -7,8 +7,9 @@ openosaka
 ```
 
 This is the same as `openosaka play`. The first start creates the [settings file](Settings.md) with documented defaults
-and never overwrites an existing one. The startup screen of the original stays up until `window.startup_hud_ms`
-milliseconds have passed since the program started loading (5 seconds by default; `0` shows none).
+and never overwrites an existing one. The startup window stays up until `window.startup_hud_ms` milliseconds have
+passed since the program started loading (5 seconds by default; `0` shows none). It shows the OpenOsaka splash unless
+[`window.splash`](Settings.md#window) picks the original's bitmap, a PNG of your own, or nothing.
 
 Osaka lives in her room on her own. You do not steer her; you watch, move the camera, and decide what to buy when the TV
 shop makes an offer.

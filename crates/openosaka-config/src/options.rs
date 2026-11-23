@@ -183,3 +183,24 @@ pub enum Mode {
     /// Desktop wallpaper (plugin only).
     Wallpaper,
 }
+
+/// What the startup window shows (`window.splash`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SplashSource {
+    /// The shipped OpenOsaka splash.
+    #[default]
+    Openosaka,
+    /// The original game's startup bitmap, from the imported content.
+    Original,
+    /// No startup window.
+    Off,
+    /// A PNG file chosen by the player.
+    Image(std::path::PathBuf),
+}
+
+impl SplashSource {
+    /// The `window.splash` text of the keyword choices.
+    pub(crate) const OPENOSAKA: &'static str = "openosaka";
+    pub(crate) const ORIGINAL: &'static str = "original";
+    pub(crate) const OFF: &'static str = "off";
+}
