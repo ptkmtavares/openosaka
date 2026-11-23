@@ -48,7 +48,7 @@ pub(crate) const OPAQUE_ALPHA: u8 = 255;
 use openosaka_config::TextureCompression;
 
 pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures};
-pub use layout::{canvas_region, present_rect, scene_extent, scene_layout};
+pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
 pub use presenter::{Presenter, RenderOptions};
 pub use splash::Splash;

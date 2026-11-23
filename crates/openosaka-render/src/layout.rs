@@ -16,10 +16,13 @@ pub fn present_rect(canvas: (u32, u32), surface: (u32, u32)) -> Option<(u32, u32
     Some(((sw - w) as u32 / 2, (sh - h) as u32 / 2, w as u32, h as u32))
 }
 
-/// Scene target rectangle `(x, y, width, height)` and factors applied to clip `[x, y]`.
+/// A scene target rectangle `(x, y, width, height)` and the factors applied to clip `[x, y]`.
+pub type SceneLayout = ((u32, u32, u32, u32), [f32; 2]);
+
+/// Scene target rectangle and the clip factors ([`SceneLayout`]).
 /// Expansion fills the surface and scales down the clip axis that would otherwise have bars, revealing more of the
 /// scene without changing its proportions. Returns `None` if no drawable rectangle fits.
-pub fn scene_layout(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option<((u32, u32, u32, u32), [f32; 2])> {
+pub fn scene_layout(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option<SceneLayout> {
     if let Some((width, height)) = expanded_canvas(canvas, surface, fit) {
         let scale = [(width / f64::from(surface.0)) as f32, (height / f64::from(surface.1)) as f32];
         return Some(((0, 0, surface.0, surface.1), scale));

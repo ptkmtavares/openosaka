@@ -4,7 +4,7 @@ use crate::{
     PresentModeRequest, RenderError,
     context::{ErrorSink, block_on, with_error_scopes},
     group::{Group, GroupKey, Groups, lock},
-    layout::{scene_extent, scene_layout},
+    layout::{SceneLayout, scene_extent, scene_layout},
     pipelines::create_present_group,
     stage::Stage,
 };
@@ -261,7 +261,7 @@ impl Presenter {
     }
 
     /// Scene layout of the current surface extent and canvas; `None` at zero extent.
-    pub(crate) fn layout(&self) -> Option<((u32, u32, u32, u32), [f32; 2])> {
+    pub(crate) fn layout(&self) -> Option<SceneLayout> {
         scene_layout(self.canvas, (self.width, self.height), self.fit)
     }
 
@@ -530,7 +530,8 @@ mod tests {
     fn covered_as(with: &[u8], without: &[u8], other: &[u8]) -> (usize, f64) {
         let mut covered = 0;
         let mut same = 0;
-        for ((with, without), other) in with.chunks_exact(4).zip(without.chunks_exact(4)).zip(other.chunks_exact(4)) {
+        let (with, without, other) = (with.as_chunks::<4>().0, without.as_chunks::<4>().0, other.as_chunks::<4>().0);
+        for ((with, without), other) in with.iter().zip(without).zip(other) {
             if with != without {
                 covered += 1;
                 same += usize::from(other == with);
