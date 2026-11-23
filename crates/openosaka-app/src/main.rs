@@ -237,9 +237,10 @@ fn import_command(settings: &SettingsArgs, args: ImportArgs) -> Result<(), AppEr
     #[cfg(feature = "import")]
     {
         let mut args = args;
-        if !settings.set.is_empty() {
+        if !settings.set.is_empty() || settings.preset.is_some() {
             return Err(
-                "import does not take --set: it writes the settings file itself (see `openosaka config set`)".into()
+                "import does not take --set or --preset: it writes the settings file itself (see `openosaka config set`)"
+                    .into(),
             );
         }
         if args.game.is_none() && args.save.is_none() {

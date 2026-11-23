@@ -1,11 +1,11 @@
-//! `openosaka config show|get|set|reset|explain|path|edit`: the settings file as the user sees it. Every key, its
+//! `openosaka config show|get|set|reset|preset|explain|path|edit`: the settings file as the user sees it. Every key, its
 //! values, default and documentation come from the registry (`openosaka_config::keys`); this module only formats them and
-//! drives the writer (`Settings::update`, `Settings::reset_all`).
+//! drives the writer (`Settings::update`, `Settings::reset_all`, `Preset::write`).
 use std::{
     collections::BTreeSet,
     ffi::OsString,
     io::{self, IsTerminal, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process,
 };
 
@@ -13,12 +13,13 @@ use openosaka_config::{
     Change, Settings,
     cli::SettingsArgs,
     keys::{self, Key},
+    presets,
 };
 use serde_json::{Value as Json, json};
 
 use crate::{
     AppError,
-    cli::{ConfigCommand, ResetArgs},
+    cli::{ConfigCommand, PresetCommand, ResetArgs},
     simulate,
 };
 
@@ -32,6 +33,7 @@ pub(crate) fn run(args: &SettingsArgs, command: ConfigCommand) -> Result<(), App
         ConfigCommand::Get { key } => get(args, &key),
         ConfigCommand::Set { key, value } => set(args, &key, &value),
         ConfigCommand::Reset(reset_args) => reset(args, &reset_args),
+        ConfigCommand::Preset(command) => preset(args, command),
         ConfigCommand::Explain { key } => explain(key.as_deref()),
         ConfigCommand::Path => path(args),
         ConfigCommand::Edit => edit(args),
@@ -43,6 +45,8 @@ pub(crate) fn run(args: &SettingsArgs, command: ConfigCommand) -> Result<(), App
 enum Source {
     /// `--set` (or `--content` for `paths.content`) on this command line.
     Set,
+    /// `--preset` on this command line.
+    Preset,
     /// An uncommented line of the settings file.
     File,
     /// Nothing sets it: the built-in default.
@@ -53,6 +57,7 @@ impl Source {
     fn name(self) -> &'static str {
         match self {
             Self::Set => "set",
+            Self::Preset => "preset",
             Self::File => "file",
             Self::Default => "default",
         }
@@ -91,12 +96,14 @@ fn writable(args: &SettingsArgs) -> Result<(Settings, Vec<PathBuf>), AppError> {
     Ok((settings, protected))
 }
 
-/// Where `source` came from for `key`.
-fn source_of(key: &Key, args: &SettingsArgs, defined: &BTreeSet<String>) -> Source {
+/// Where `source` came from for `key`; `preset` holds the keys of the preset on this command line.
+fn source_of(key: &Key, args: &SettingsArgs, defined: &BTreeSet<String>, preset: &BTreeSet<&str>) -> Source {
     let from_command_line =
         args.set.iter().any(|(name, _)| name == key.name) || (key.name == "paths.content" && args.content.is_some());
     if from_command_line {
         Source::Set
+    } else if preset.contains(key.name) {
+        Source::Preset
     } else if defined.contains(key.name) {
         Source::File
     } else {
@@ -107,6 +114,10 @@ fn source_of(key: &Key, args: &SettingsArgs, defined: &BTreeSet<String>) -> Sour
 /// `config show`: the settings that differ from the defaults (all of them with `--all`; the JSON always lists all).
 fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
     let settings = args.load_existing()?;
+    let preset_keys: BTreeSet<&str> = match &args.preset {
+        Some(name) => presets::load(name, &settings.presets_dir())?.entries().map(|(key, _)| key.name).collect(),
+        None => BTreeSet::new(),
+    };
     let defined = match &settings.source {
         Some(path) => openosaka_config::defined_keys(&std::fs::read_to_string(path)?)
             .map_err(|message| format!("settings file {}: {message}", path.display()))?,
@@ -121,7 +132,7 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
                     "key": key.name,
                     "value": key.get(&settings).and_then(|value| serde_json::to_value(&value).ok()),
                     "default": key.default_value().and_then(|value| serde_json::to_value(&value).ok()),
-                    "source": source_of(key, args, &defined).name(),
+                    "source": source_of(key, args, &defined, &preset_keys).name(),
                     "doc": key.doc,
                     "values": key.values,
                 })
@@ -134,7 +145,7 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
     let mut shown = 0;
     let mut section = "";
     for key in keys::keys() {
-        let source = source_of(key, args, &defined);
+        let source = source_of(key, args, &defined, &preset_keys);
         if source == Source::Default && !all {
             continue;
         }
@@ -232,6 +243,69 @@ fn reset_all(args: &SettingsArgs, yes: bool) -> Result<(), AppError> {
     Ok(())
 }
 
+/// `config preset list|show|apply`.
+fn preset(args: &SettingsArgs, command: PresetCommand) -> Result<(), AppError> {
+    match command {
+        PresetCommand::List => preset_list(args),
+        PresetCommand::Show { name } => preset_show(args, &name),
+        PresetCommand::Apply { name } => preset_apply(args, &name),
+    }
+}
+
+/// The presets directory of this command line's settings file, found from its path alone: a settings file that is
+/// missing or does not parse does not hide the built-in presets, and nothing is created.
+fn presets_dir(args: &SettingsArgs) -> Result<PathBuf, AppError> {
+    Ok(settings_path(args)?.parent().unwrap_or(Path::new("")).join(presets::DIR))
+}
+
+/// `config preset list`: the built-in presets, then the files of the presets directory; a `.toml` file there that no
+/// preset name reaches is reported on stderr, so a preset that is never used does not look like one that works.
+fn preset_list(args: &SettingsArgs) -> Result<(), AppError> {
+    let dir = presets_dir(args)?;
+    let listing = presets::list(&dir)?;
+    for name in &listing.names {
+        if presets::is_built_in(name) {
+            println!("{name}   built in");
+        } else {
+            println!("{name}   {}", dir.join(format!("{name}.toml")).display());
+        }
+    }
+    for ignored in &listing.ignored {
+        let reason = match ignored.reason {
+            presets::IgnoredReason::BuiltIn => "its name is a built-in preset, which cannot be replaced",
+            presets::IgnoredReason::InvalidName => {
+                "its name is not a preset name (lowercase letters, digits, `-` and `_`, not a Windows device name)"
+            }
+        };
+        eprintln!("warning: {} is ignored: {reason}", ignored.path.display());
+    }
+    Ok(())
+}
+
+/// `config preset show NAME`: the settings the preset sets and their values.
+fn preset_show(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
+    let preset = presets::load(name, &presets_dir(args)?)?;
+    println!("{}", preset.name());
+    for (key, value) in preset.entries() {
+        println!("  {} = {value}", key.name);
+    }
+    Ok(())
+}
+
+/// `config preset apply NAME`: the preset's settings written into the settings file in one publication.
+fn preset_apply(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
+    // The preset is found before the writer starts, so a name that does not exist leaves no new settings file behind.
+    let preset = presets::load(name, &presets_dir(args)?)?;
+    let (settings, protected) = writable(args)?;
+    let updated = preset.write(&settings, &protected)?;
+    println!(
+        "preset {name} written to {} ({} settings); it takes effect at the next start",
+        written_path(&updated, args)?.display(),
+        preset.entries().count()
+    );
+    Ok(())
+}
+
 /// `config explain [KEY]`.
 fn explain(name: Option<&str>) -> Result<(), AppError> {
     match name {
@@ -304,8 +378,11 @@ mod tests {
         let key = keys::key("display.vsync").expect("display.vsync exists");
         let args = SettingsArgs { set: vec![("display.vsync".into(), "off".into())], ..SettingsArgs::default() };
         let defined = BTreeSet::from(["display.vsync".to_owned()]);
-        assert_eq!(source_of(key, &args, &defined), Source::Set);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &defined), Source::File);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &BTreeSet::new()), Source::Default);
+        let preset = BTreeSet::from(["display.vsync"]);
+        let none = BTreeSet::new();
+        assert_eq!(source_of(key, &args, &defined, &preset), Source::Set);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &defined, &preset), Source::Preset);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &defined, &none), Source::File);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &BTreeSet::new(), &none), Source::Default);
     }
 }

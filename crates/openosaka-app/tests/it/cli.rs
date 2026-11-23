@@ -98,6 +98,88 @@ fn config_reset_all_needs_a_confirmation_without_a_terminal() -> TestResult {
 }
 
 #[test]
+fn config_preset_lists_shows_and_writes_built_in_and_user_presets() -> TestResult {
+    let scratch = Scratch::new("presets")?;
+    let presets = scratch.settings().with_file_name("presets");
+    std::fs::create_dir_all(&presets)?;
+    std::fs::write(presets.join("quiet.toml"), "[audio]\nvolume = 30\n")?;
+    std::fs::write(presets.join("original.toml"), "[audio]\nvolume = 1\n")?;
+
+    let listed = scratch.run(&["config", "preset", "list"])?;
+    let list = stdout(&listed);
+    let names: Vec<&str> = list.lines().filter_map(|line| line.split_whitespace().next()).collect();
+    assert_eq!(names, ["default", "original", "quiet"], "{list}");
+    let warning = format!("warning: {} is ignored", presets.join("original.toml").display());
+    assert!(
+        stderr(&listed).contains(&warning),
+        "a file that shadows a built-in preset is reported: {}",
+        stderr(&listed)
+    );
+    let show = stdout(&scratch.run(&["config", "preset", "show", "original"])?);
+    assert!(show.contains("game.pacing = \"original\"") && show.contains("window.splash = \"original\""), "{show}");
+    assert!(!scratch.settings().exists(), "`list` and `show` never create the file");
+
+    let apply = scratch.run(&["config", "preset", "apply", "original"])?;
+    assert!(apply.status.success(), "{}", stderr(&apply));
+    assert_eq!(stdout(&scratch.run(&["config", "get", "game.pacing"])?).trim(), "\"original\"");
+    assert_eq!(stdout(&scratch.run(&["config", "get", "modern.interpolation"])?).trim(), "false");
+    scratch.run(&["config", "set", "audio.volume", "5"])?;
+
+    let back = scratch.run(&["config", "preset", "apply", "default"])?;
+    assert!(back.status.success(), "{}", stderr(&back));
+    assert_eq!(stdout(&scratch.run(&["config", "get", "game.pacing"])?).trim(), "\"modern\"");
+    let text = std::fs::read_to_string(scratch.settings())?;
+    assert!(text.contains("\nvolume = 5\n") && !text.contains("\npacing = "), "{text}");
+
+    let user = scratch.run(&["config", "preset", "apply", "quiet"])?;
+    assert!(user.status.success(), "{}", stderr(&user));
+    assert_eq!(stdout(&scratch.run(&["config", "get", "audio.volume"])?).trim(), "30");
+    Ok(())
+}
+
+#[test]
+fn a_preset_on_the_command_line_shows_as_preset_loses_to_set_and_is_not_written() -> TestResult {
+    let scratch = Scratch::new("preset-flag")?;
+    let show = scratch.run(&["--preset", "original", "--set", "game.pacing=modern", "config", "show", "--json"])?;
+    assert!(show.status.success(), "{}", stderr(&show));
+    let pacing = shown(&show, "game.pacing")?;
+    assert_eq!((pacing["source"].as_str(), pacing["value"].as_str()), (Some("set"), Some("modern")));
+    let scale = shown(&show, "display.ui_scale")?;
+    assert_eq!((scale["source"].as_str(), scale["value"].as_str()), (Some("preset"), Some("original")));
+    assert_eq!(shown(&show, "display.fullscreen")?["source"].as_str(), Some("default"));
+    assert!(!scratch.settings().exists(), "`--preset` is never written");
+    Ok(())
+}
+
+#[test]
+fn an_unknown_or_malformed_preset_is_refused_naming_what_exists() -> TestResult {
+    let scratch = Scratch::new("preset-refuse")?;
+    for args in [["config", "preset", "show", "nope"], ["config", "preset", "apply", "nope"]] {
+        let refused = scratch.run(&args)?;
+        assert_eq!(refused.status.code(), Some(1), "{args:?}");
+        assert!(stderr(&refused).contains("unknown preset `nope`; presets: default, original"), "{}", stderr(&refused));
+    }
+    assert!(!scratch.settings().exists(), "a refused `apply` leaves no settings file behind");
+    let run = scratch.run(&["--preset", "nope", "config", "show"])?;
+    assert_eq!(run.status.code(), Some(1));
+    assert!(stderr(&run).contains("unknown preset `nope`"), "{}", stderr(&run));
+    let bad = scratch.run(&["--preset", "../x", "config", "show"])?;
+    assert_eq!(bad.status.code(), Some(2), "a malformed name is a usage error");
+    assert!(stderr(&bad).contains("is not a preset name"), "{}", stderr(&bad));
+    Ok(())
+}
+
+#[cfg(feature = "import")]
+#[test]
+fn import_refuses_a_preset_it_would_ignore() -> TestResult {
+    let scratch = Scratch::new("import-preset")?;
+    let refused = scratch.run(&["--preset", "original", "import", "--game", "original"])?;
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(stderr(&refused).contains("import does not take --set or --preset"), "{}", stderr(&refused));
+    Ok(())
+}
+
+#[test]
 fn config_path_and_explain_work_without_a_file() -> TestResult {
     let scratch = Scratch::new("path-explain")?;
     let path = scratch.run(&["config", "path"])?;

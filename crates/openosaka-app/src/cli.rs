@@ -191,6 +191,9 @@ pub(crate) enum ConfigCommand {
     },
     /// Put one setting, or all of them, back to the default
     Reset(ResetArgs),
+    /// Show and apply presets: named groups of settings (`default`, `original`, and your own)
+    #[command(subcommand)]
+    Preset(PresetCommand),
     /// Explain one setting, or list them all
     Explain {
         /// The setting, as `section.key` (default: all)
@@ -200,6 +203,29 @@ pub(crate) enum ConfigCommand {
     Path,
     /// Open the settings file in your editor ($VISUAL, else $EDITOR)
     Edit,
+}
+
+/// `openosaka config preset`.
+#[derive(Subcommand, Debug)]
+#[command(long_about = "Show and apply presets: named groups of settings.\n\n\
+default:  every setting of `original` back to its default.\n\
+original: the original game's pacing and presentation (original pacing and interface, no modern smoothing).\n\n\
+Your own presets are the files `presets/NAME.toml` next to the settings file, with the sections and keys of the \
+settings file listing only what the preset sets. `apply` writes a preset into the settings file; `--preset NAME` \
+applies one for a single run without writing it.")]
+pub(crate) enum PresetCommand {
+    /// List the presets
+    List,
+    /// Show the settings a preset sets
+    Show {
+        /// The preset
+        name: String,
+    },
+    /// Write a preset into the settings file
+    Apply {
+        /// The preset
+        name: String,
+    },
 }
 
 /// `openosaka config reset`.
