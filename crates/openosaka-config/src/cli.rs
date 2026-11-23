@@ -8,10 +8,10 @@ use std::{
 
 use clap::Args;
 
-use crate::{Overrides, PersistenceCli, Settings, SettingsError, keys};
+use crate::{Overrides, PersistenceCli, Settings, SettingsError, keys, presets};
 
-/// The settings every frontend reads: the file, the content directory and `--set` overrides.
-/// Precedence: defaults < file < `--set` < `--content`.
+/// The settings every frontend reads: the file, the content directory, a preset and `--set` overrides.
+/// Precedence: defaults < file < `--preset` < `--set` < `--content`.
 #[derive(Args, Clone, Debug, Default)]
 pub struct SettingsArgs {
     /// Settings file (TOML). Created with documented defaults when it does not exist; default: the user config
@@ -21,9 +21,19 @@ pub struct SettingsArgs {
     /// Imported game content directory (made by `openosaka import`); wins over `paths.content` and `--set paths.content=`
     #[arg(long, global = true, value_name = "DIR")]
     pub content: Option<PathBuf>,
+    /// Apply a preset for this run: `default`, `original`, or one of your own in the `presets` folder next to the
+    /// settings file; wins over the file, loses to `--set` (`openosaka config preset list` shows them)
+    #[arg(long, global = true, value_name = "NAME", value_parser = parse_preset_name)]
+    pub preset: Option<String>,
     /// Override one setting for this run, e.g. `--set display.vsync=off`; repeatable (`openosaka config explain` lists the keys)
     #[arg(short = 's', long = "set", global = true, value_name = "KEY=VALUE", value_parser = parse_set)]
     pub set: Vec<(String, String)>,
+}
+
+/// A preset name; whether the preset exists is checked when it is applied.
+fn parse_preset_name(text: &str) -> Result<String, SettingsError> {
+    presets::check_name(text)?;
+    Ok(text.to_owned())
 }
 
 /// `KEY=VALUE`, split at the first `=`; KEY must be a settings key.
@@ -38,7 +48,7 @@ fn parse_set(text: &str) -> Result<(String, String), SettingsError> {
 impl SettingsArgs {
     /// The command-line values that win over the file.
     pub fn overrides(&self) -> Overrides {
-        Overrides { content: self.content.clone(), set: self.set.clone() }
+        Overrides { content: self.content.clone(), preset: self.preset.clone(), set: self.set.clone() }
     }
 
     /// The settings of a run: the file (created with the defaults when it does not exist) with the overrides applied.
@@ -125,6 +135,9 @@ fn shared_frontend_args(
     if let Some(content) = content {
         args.extend(["--content".into(), content.into()]);
     }
+    if let Some(preset) = &settings.preset {
+        args.extend(["--preset".into(), preset.into()]);
+    }
     for (key, value) in &settings.set {
         if switching && matches!(key.as_str(), "display.mode" | "game.initialize") {
             continue;
@@ -202,6 +215,19 @@ mod tests {
         let unknown = parse(&["--set", "display.nope=1"]).err().unwrap().to_string();
         assert!(unknown.contains("unknown key `display.nope`"), "{unknown}");
         assert!(parse(&["--set", "display.vsync"]).is_err());
+    }
+
+    /// The wallpaper and the window start each other with the command line of the run, so the preset must survive it.
+    #[test]
+    fn the_preset_is_carried_to_the_frontend_that_takes_over() {
+        let probe = parse(&["--preset", "original", "--set", "audio.volume=5"]).unwrap();
+        assert_eq!(probe.settings.overrides().preset.as_deref(), Some("original"));
+        let text = |args: Vec<OsString>| args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let start = text(frontend_args(&probe.settings, None, &probe.persistence, None));
+        assert_eq!(start, ["--preset", "original", "--set", "audio.volume=5"]);
+        let switch = text(switch_args(&probe.settings, Path::new("c"), None, None, None, crate::Mode::Window));
+        assert!(switch.windows(2).any(|pair| pair == ["--preset", "original"]), "{switch:?}");
+        assert!(parse(&["--preset", "Original"]).is_err() && parse(&["--preset", "a/b"]).is_err());
     }
 
     #[test]

@@ -135,6 +135,32 @@ pub enum SettingsError {
         /// What is wrong with it.
         source: Box<SettingsError>,
     },
+    /// A preset name that is not lowercase ASCII letters, digits, `-` and `_`, or that starts with `-` or `_`.
+    BadPresetName {
+        /// The name as written.
+        name: String,
+    },
+    /// A preset that is neither built in nor a file of the presets directory.
+    UnknownPreset {
+        /// The name as written.
+        name: String,
+        /// The presets that exist: the built-in ones, then the user's.
+        available: Vec<String>,
+    },
+    /// A preset file or the presets directory could not be read.
+    PresetUnreadable {
+        /// The preset file or directory.
+        path: PathBuf,
+        /// The underlying failure.
+        source: std::io::Error,
+    },
+    /// A preset file is invalid; `source` says why.
+    PresetFile {
+        /// The preset file.
+        path: PathBuf,
+        /// What is wrong with it.
+        source: Box<SettingsError>,
+    },
 }
 
 impl SettingsError {
@@ -193,6 +219,15 @@ impl fmt::Display for SettingsError {
             Self::Read { path, source } => write!(f, "reading settings file {}: {source}", path.display()),
             Self::NotUtf8 { path } => write!(f, "settings file {}: not valid UTF-8", path.display()),
             Self::File { path, source } => write!(f, "settings file {}: {source}", path.display()),
+            Self::BadPresetName { name } => write!(
+                f,
+                "`{name}` is not a preset name: use lowercase letters, digits, `-` and `_`, starting with a letter or digit, and not a Windows device name such as `con`"
+            ),
+            Self::UnknownPreset { name, available } => {
+                write!(f, "unknown preset `{name}`; presets: {}", available.join(", "))
+            }
+            Self::PresetUnreadable { path, source } => write!(f, "reading preset {}: {source}", path.display()),
+            Self::PresetFile { path, source } => write!(f, "preset file {}: {source}", path.display()),
         }
     }
 }
@@ -201,8 +236,8 @@ impl std::error::Error for SettingsError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Syntax(error) => Some(error),
-            Self::Read { source, .. } => Some(source),
-            Self::File { source, .. } => Some(source.as_ref()),
+            Self::Read { source, .. } | Self::PresetUnreadable { source, .. } => Some(source),
+            Self::File { source, .. } | Self::PresetFile { source, .. } => Some(source.as_ref()),
             _ => None,
         }
     }

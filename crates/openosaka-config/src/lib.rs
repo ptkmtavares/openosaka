@@ -1,7 +1,8 @@
 //! Project settings file, CLI primitives and the shared `Backend`/`Fit`/`Mode`/`Pacing` enums, used by every frontend.
 //! Modules: `defaults` (the shipped constants), `options` (the shared enums), `settings` (the resolved settings and the
-//! parser), `paths` (default locations and persistence), `keys` (the settings registry), `cli` (argument helpers),
-//! `write` (the only writer of the modern settings file). Depends on no other `osaka-*` crate.
+//! parser), `paths` (default locations and persistence), `keys` (the settings registry), `presets` (named groups of
+//! settings), `cli` (argument helpers), `write` (the only writer of the modern settings file). Depends on no other
+//! `osaka-*` crate.
 //!
 //! The file is TOML in sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`,
 //! `[controls]`, `[debug]`). Every setting is one [`keys::Key`] of the registry in `keys`: its name (`display.vsync`),
@@ -14,7 +15,8 @@
 //! resolve against the settings file's parent directory. `openosaka import` writes the original `tsu_han.cfg` values
 //! into the keys; unset keys use the shipped `tsu_han.cfg` defaults.
 //!
-//! Precedence: defaults < file < `--set` < `--content` ([`Overrides`]). Default file:
+//! Precedence: defaults < file < `--preset` ([`presets`]: `default`, `original`, or `presets/NAME.toml` next to the
+//! file) < `--set` < `--content` ([`Overrides`]). Default file:
 //! `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `$HOME/.config/openosaka/settings.toml` (Windows:
 //! `%APPDATA%/OpenOsaka/settings.toml`); an absent default file means defaults, an explicit `--config` file must
 //! exist for [`Settings::load`]. [`Settings::load_or_create`] (the game and the wallpaper) first writes
@@ -26,6 +28,7 @@ mod error;
 pub mod keys;
 mod options;
 mod paths;
+pub mod presets;
 mod settings;
 mod write;
 
@@ -524,6 +527,7 @@ mod tests {
                 ("paths.content".into(), "from-set".into()),
                 ("audio.volume".into(), "40".into()),
             ],
+            ..Overrides::default()
         };
         let s = file.clone().with_overrides(&overrides).unwrap();
         assert_eq!(s.content, Some(PathBuf::from("cli")));

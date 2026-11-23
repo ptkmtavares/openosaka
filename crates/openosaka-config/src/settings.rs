@@ -10,7 +10,7 @@ use crate::defaults::{
 use crate::error::SettingsError;
 use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, VisualOptions};
 use crate::paths::default_path;
-use crate::{keys, write};
+use crate::{keys, presets, write};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -187,11 +187,13 @@ impl Default for Settings {
     }
 }
 
-/// The command-line values that win over the settings file: `--content` and every `--set KEY=VALUE`.
+/// The command-line values that win over the settings file: `--content`, `--preset` and every `--set KEY=VALUE`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overrides {
     /// `--content`: the imported content directory; wins over `paths.content` and `--set paths.content=`.
     pub content: Option<PathBuf>,
+    /// `--preset`: the name of a preset ([`presets`]) applied over the file and under every `--set`.
+    pub preset: Option<String>,
     /// `--set` pairs `(section.key, text)` in command-line order, validated by [`keys::Key::parse_cli`].
     pub set: Vec<(String, String)>,
 }
@@ -250,8 +252,14 @@ impl Settings {
         Self::load(explicit)
     }
 
-    /// Apply the command-line values over the file values: every `--set` (registry-validated), then `--content`.
+    /// Apply the command-line values over the file values: the preset, then every `--set` (registry-validated), then
+    /// `--content`.
     pub fn with_overrides(mut self, overrides: &Overrides) -> Result<Self, SettingsError> {
+        if let Some(name) = &overrides.preset {
+            let preset = presets::load(name, &self.presets_dir())?;
+            let base = self.config_dir().unwrap_or_default();
+            preset.apply(&mut self, &base)?;
+        }
         for (name, text) in &overrides.set {
             let key = keys::key(name).ok_or_else(|| keys::unknown_key(name))?;
             let value = key.parse_cli(text)?;
@@ -275,16 +283,26 @@ impl Settings {
         Ok(())
     }
 
+    /// The directory of the settings file: the loaded file's, else the default location's; `None` when neither exists.
+    /// Relative paths of a preset resolve against it, as the ones of the file do.
+    pub fn config_dir(&self) -> Option<PathBuf> {
+        self.source.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| {
+            default_path(|key| std::env::var_os(key), cfg!(windows))
+                .and_then(|path| path.parent().map(Path::to_path_buf))
+        })
+    }
+
+    /// The directory of the user's presets: `presets` next to the settings file. It need not exist.
+    pub fn presets_dir(&self) -> PathBuf {
+        self.config_dir().unwrap_or_default().join(presets::DIR)
+    }
+
     /// The content directory: the file's or CLI `content`, else `content` next to the settings file (the default
     /// settings location when no file was loaded).
     pub fn content_path(&self) -> PathBuf {
         self.content
             .clone()
-            .or_else(|| self.source.as_deref().and_then(Path::parent).map(|dir| dir.join("content")))
-            .or_else(|| {
-                default_path(|key| std::env::var_os(key), cfg!(windows))
-                    .and_then(|path| path.parent().map(|dir| dir.join("content")))
-            })
+            .or_else(|| self.config_dir().map(|dir| dir.join("content")))
             .unwrap_or_else(|| PathBuf::from("content"))
     }
 
@@ -367,11 +385,11 @@ fn invalid(error: SettingsError) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, error)
 }
 
-/// Parse file text; relative paths resolve against `base`. Errors name the offending key.
-pub fn parse(text: &str, base: &Path) -> Result<Settings, SettingsError> {
-    let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
-    let mut settings = Settings::default();
-    for (section, item) in &table {
+/// Every key a settings or preset table sets, with its value, in table order. A key outside a section, a section that
+/// does not exist and a key that is not in the registry are errors that name them; values are not checked.
+pub(crate) fn keyed_values(table: &toml::Table) -> Result<Vec<(&'static keys::Key, &toml::Value)>, SettingsError> {
+    let mut found = Vec::new();
+    for (section, item) in table {
         let Some(entries) = item.as_table() else {
             return Err(SettingsError::TopLevelKey { key: section.clone() });
         };
@@ -381,8 +399,18 @@ pub fn parse(text: &str, base: &Path) -> Result<Settings, SettingsError> {
         for (name, value) in entries {
             let dotted = format!("{section}.{name}");
             let key = keys::key(&dotted).ok_or_else(|| keys::unknown_key(&dotted))?;
-            key.apply(&mut settings, value, base)?;
+            found.push((key, value));
         }
+    }
+    Ok(found)
+}
+
+/// Parse file text; relative paths resolve against `base`. Errors name the offending key.
+pub fn parse(text: &str, base: &Path) -> Result<Settings, SettingsError> {
+    let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
+    let mut settings = Settings::default();
+    for (key, value) in keyed_values(&table)? {
+        key.apply(&mut settings, value, base)?;
     }
     settings.finish()?;
     Ok(settings)
