@@ -196,7 +196,7 @@ fn zip_names(path: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 #[test]
 fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
     let scratch = Scratch::new("crash-test")?;
-    let output = scratch.run(&["debug", "crash-test"])?;
+    let output = scratch.run(&["--preset", "original", "--set", "audio.volume=7", "debug", "crash-test"])?;
     // A test build unwinds to 101; a release build (`panic = "abort"`) dies by SIGABRT after the hook ran.
     assert!(matches!(output.status.code(), Some(101) | None), "{:?}\n{}", output.status, stderr(&output));
     let text = stderr(&output);
@@ -206,7 +206,12 @@ fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
     for wanted in ["header.json", "crash.json", "journal.jsonl", "doctor.json"] {
         assert!(names.iter().any(|name| name == wanted), "{wanted} is not in {names:?}");
     }
+    assert!(!names.iter().any(|name| name == "settings.toml"), "the file on disk is not the session's: {names:?}");
     let mut archive = zip::ZipArchive::new(std::fs::File::open(zip)?)?;
+    let header: Value = serde_json::from_reader(archive.by_name("header.json")?)?;
+    let used = |key: &str| header["settings"][key].as_str().map(str::to_owned);
+    assert_eq!(used("game.pacing").as_deref(), Some("\"original\""), "{header}");
+    assert_eq!(used("audio.volume").as_deref(), Some("7"), "{header}");
     let crash: Value = serde_json::from_reader(archive.by_name("crash.json")?)?;
     assert_eq!(crash["message"].as_str(), Some("crash-test: deliberate panic"));
 

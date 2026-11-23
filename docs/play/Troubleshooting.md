@@ -31,8 +31,9 @@ openosaka report --list     # the recorded sessions
 openosaka report            # package the latest one
 ```
 
-The report is a zip with the session, your settings file and the `doctor` output; attach it to the bug report. A crash
-packages its session by itself.
+The report is a zip with the session and the `doctor` output; attach it to the bug report. The settings the session ran
+with, including any `--set` and `--preset` of that run, are in the session's `header.json`; your settings file as it is
+now is not included. A crash packages its session by itself.
 
 The zip contains your settings, the file paths on your machine and your save progress. Read it before you share it if
 that matters to you.

@@ -2,7 +2,9 @@
 //! to attach to a bug report.
 //!
 //! The zip holds the session folder as it is (`header.json`, `journal.jsonl`, `start.osaka`, `marks/*.png`,
-//! `crash.json`) plus the settings file as `settings.toml` and the output of `doctor --json --no-gpu` as `doctor.json`.
+//! `crash.json`) plus the output of `doctor --json --no-gpu` as `doctor.json`. The settings the session ran with, with
+//! `--set` and `--preset` applied, are the `settings` of `header.json`; the settings file on disk is not included,
+//! because it may have changed since the session.
 //! `debug replay` reads it back.
 use std::{
     error::Error,
@@ -20,8 +22,6 @@ use crate::{AppError, cli::ReportArgs, doctor};
 
 /// The folder of the user state directory that holds the zips.
 const REPORTS_DIR: &str = "reports";
-/// The settings file inside the zip.
-const SETTINGS_ENTRY: &str = "settings.toml";
 /// The `doctor --json` output inside the zip.
 const DOCTOR_ENTRY: &str = "doctor.json";
 /// What the user is told about the zip's content.
@@ -136,7 +136,7 @@ fn summary(dir: &Path) -> String {
     line
 }
 
-/// Zips the session folder `session` with the settings file and the doctor report into `out`.
+/// Zips the session folder `session` with the doctor report into `out`.
 fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> {
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
@@ -153,10 +153,6 @@ fn write_zip(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<
     let mut zip = ZipWriter::new(File::create(out)?);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     add_dir(&mut zip, session, "", options)?;
-    if let Some(text) = settings_text(args) {
-        zip.start_file(SETTINGS_ENTRY, options)?;
-        zip.write_all(&text)?;
-    }
     zip.start_file(DOCTOR_ENTRY, options)?;
     zip.write_all(serde_json::to_string_pretty(&doctor::Report::collect(args, false).to_json())?.as_bytes())?;
     zip.finish()?;
@@ -183,10 +179,4 @@ fn add_dir(
         }
     }
     Ok(())
-}
-
-/// The bytes of the settings file this run used; `None` when it ran on the defaults or the file cannot be read.
-fn settings_text(args: &SettingsArgs) -> Option<Vec<u8>> {
-    let source = args.load_existing().ok()?.source?;
-    fs::read(source).ok()
 }
