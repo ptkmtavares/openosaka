@@ -112,6 +112,10 @@ pub struct NamedTexture {
     /// Shop, ending, menu and mask image (UI textures and `WHITETEX`): the renderer always samples it at level 0,
     /// whatever the `mipmaps` setting.
     pub ui: bool,
+    /// Menu image: the renderer samples it clamped to its edge instead of repeated, as its quads cut glyphs and
+    /// buttons out of an atlas whose opposite edge is another picture. The shop scrolls and rotates its textures past
+    /// 0..1 and needs the repeat.
+    pub edge_clamped: bool,
 }
 /// The skeleton transform a material's bone slot reads: `transform` of the model of `asset`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,7 +251,7 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
         }
         let Some(image) = (self.fetch)(name)? else { return Ok(None) };
         let index = self.list.len();
-        self.list.push(NamedTexture { name: name.to_owned(), image, ui: false });
+        self.list.push(NamedTexture { name: name.to_owned(), image, ui: false, edge_clamped: false });
         self.index.insert(name.to_owned(), index);
         self.mark_ui(index);
         Ok(Some(index))
@@ -357,14 +361,11 @@ impl SceneAssets {
         textures.ui_scope = false;
         // The overlay models' own textures and the white mask/`__NOTEX__` image stay level 0 too.
         for asset in &assets {
-            if shop::SHOP_MODELS
-                .iter()
-                .chain(ending::ENDING_MODELS)
-                .chain(menu::MENU_MODELS)
-                .any(|&name| name == asset.name)
-            {
+            let menu = menu::MENU_MODELS.contains(&asset.name.as_str());
+            if menu || shop::SHOP_MODELS.iter().chain(ending::ENDING_MODELS).any(|&name| name == asset.name) {
                 for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                     textures.list[frame].ui = true;
+                    textures.list[frame].edge_clamped |= menu;
                 }
             }
         }

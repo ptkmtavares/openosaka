@@ -451,6 +451,63 @@ mod tests {
         );
     }
 
+    /// A two-row texture stretched over eight rows by the presentation pass reads its edge rows as themselves: the clamp
+    /// sampler does not blend the first row with the last, as a repeating sampler does.
+    #[test]
+    fn the_clamp_sampler_reads_the_edge_rows_as_themselves() {
+        use crate::{
+            pipelines::{PresentKind, create_present_group, create_present_pipeline},
+            stage::present_pass,
+        };
+        let (context, _presenter) = crate::GpuContext::headless(
+            (1, 8),
+            openosaka_config::Backend::Auto,
+            crate::GpuProfile::Wallpaper,
+            crate::TextureSampling::LEVEL_ZERO,
+        )
+        .expect("an adapter, hardware or software");
+        let (device, queue) = (&context.device, &context.queue);
+        let red_over_blue =
+            openosaka_content::DecodedTexture { width: 1, height: 2, mips: vec![vec![255, 0, 0, 255, 0, 0, 255, 255]] };
+        let source = upload_texture(device, queue, &device.limits(), "edges", &red_over_blue, false).unwrap();
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("clamp sampler target"),
+            size: wgpu::Extent3d { width: 1, height: 8, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let rect = (0, 0, 1, 8);
+        let pipeline = create_present_pipeline(
+            device,
+            wgpu::TextureFormat::Rgba8Unorm,
+            &context.present_layout,
+            PresentKind::Resample,
+        );
+        let group =
+            create_present_group(device, &context.present_layout, &context.present_sampler, &source.view, rect, 100);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        present_pass(
+            &mut encoder,
+            &target.create_view(&wgpu::TextureViewDescriptor::default()),
+            &pipeline,
+            &group,
+            rect,
+        );
+        queue.submit([encoder.finish()]);
+        let rows = level_readback(device, queue, &target, 0, (1, 8));
+        let close = |got: &[u8], want: [u8; 4]| got.iter().zip(want).all(|(got, want)| got.abs_diff(want) <= 2);
+        for row in [0, 1] {
+            assert!(close(&rows[row * 4..][..4], [255, 0, 0, 255]), "row {row} is the first row: {rows:?}");
+        }
+        for row in [6, 7] {
+            assert!(close(&rows[row * 4..][..4], [0, 0, 255, 255]), "row {row} is the last row: {rows:?}");
+        }
+    }
+
     /// The blocks of `level` of a BC7 `texture` read back, `blocks` of them across and down, tightly packed.
     fn bc7_level_readback(
         device: &wgpu::Device,
@@ -587,6 +644,32 @@ mod tests {
             assert!(!assets.textures[frame].ui, "{}", assets.textures[frame].name);
         }
         assert!(assets.textures.iter().any(|texture| texture.ui) && assets.textures.iter().any(|texture| !texture.ui));
+    }
+
+    /// Only the menu's textures are sampled clamped to their edge: the shop scrolls and rotates its textures past 0..1 and
+    /// the scene's tile, which a clamp would smear.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn only_the_menu_textures_are_flagged_edge_clamped() {
+        let names: Vec<_> = AUTONOMOUS_MODELS
+            .iter()
+            .chain(SHOP_MODELS)
+            .chain(openosaka_scene::overlay::ending::ENDING_MODELS)
+            .chain(openosaka_scene::overlay::menu::MENU_MODELS)
+            .copied()
+            .collect();
+        let assets = SceneAssets::resolve(content(), &names).unwrap();
+        for asset in &assets.assets {
+            let menu = openosaka_scene::overlay::menu::MENU_MODELS.contains(&asset.name.as_str());
+            for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
+                assert_eq!(
+                    assets.textures[frame].edge_clamped, menu,
+                    "{}: {}",
+                    asset.name, assets.textures[frame].name
+                );
+            }
+        }
+        assert!(assets.textures.iter().any(|texture| texture.edge_clamped));
     }
 
     /// The prepared scene of the static OSAKA pose, with the TV shop open when `shop`; `run` draws it. A scene borrows its

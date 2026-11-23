@@ -12,7 +12,7 @@ use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 use crate::{
     RenderError, TextureSampling,
     group::Groups,
-    pipelines::{PresentKind, create_present_pipeline, create_present_sampler, present_bind_layout},
+    pipelines::{PresentKind, create_clamp_sampler, create_present_pipeline, present_bind_layout},
     presenter::{Presenter, SurfaceSetup},
     resources::SceneResources,
 };
@@ -406,7 +406,7 @@ impl GpuContext {
             }
         }));
         let present_layout = present_bind_layout(&device);
-        let present_sampler = create_present_sampler(&device);
+        let present_sampler = create_clamp_sampler(&device);
         let belt = wgpu::util::StagingBelt::new(device.clone(), BELT_CHUNK_BYTES);
         Ok(Self {
             instance,

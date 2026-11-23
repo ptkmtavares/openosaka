@@ -101,11 +101,13 @@ pub(crate) fn present_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayou
     })
 }
 
-/// The sampler of the presentation pass: linear, clamped to the edge so that the rectangle's border pixels never read
-/// past the target.
-pub(crate) fn create_present_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+/// The linear sampler clamped to the edge, of the presentation pass and of the menu's textures: a rectangle's border
+/// pixels never read past the target, and a menu quad scaled past 1:1 never blends its border with the other side of its
+/// atlas (a digit would pick up the panel's top row). The scene's and the shop's textures tile or scroll past 0..1, so
+/// they keep `Repeat`. At 1:1 both read the same texels.
+pub(crate) fn create_clamp_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("source-image presentation linear clamp sampler"),
+        label: Some("linear clamp sampler"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
         address_mode_w: wgpu::AddressMode::ClampToEdge,

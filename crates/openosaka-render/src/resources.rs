@@ -7,7 +7,9 @@ use crate::{
     RGBA_BYTES, RenderError, SceneTextures, TextureCompression, TextureSampling,
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
-    pipelines::{create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout, vertex_stride},
+    pipelines::{
+        create_clamp_sampler, create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout, vertex_stride,
+    },
     transcode::{Prepared, for_each_ordered, prepare_texture},
     uploads::Uploads,
     validate::validate_draw,
@@ -22,6 +24,8 @@ pub(crate) struct GpuTexture {
     bytes: u64,
     /// Uploaded as BC7 (else RGBA8).
     compressed: bool,
+    /// Sampled clamped to the edge, not repeated.
+    pub(crate) edge_clamped: bool,
 }
 
 #[cfg(test)]
@@ -51,8 +55,10 @@ pub(crate) struct SceneResources {
     pub(crate) pipelines: Vec<wgpu::RenderPipeline>,
     pub(crate) scene_layout: wgpu::BindGroupLayout,
     pub(crate) frame_layout: wgpu::BindGroupLayout,
-    /// Linear repeat sampler shared by every texture (see `SceneResources::new`).
+    /// Linear repeat sampler of the scene textures, which tile (see `SceneResources::new`).
     pub(crate) sampler: wgpu::Sampler,
+    /// Linear clamp sampler of the textures marked `edge_clamped`.
+    pub(crate) clamp_sampler: wgpu::Sampler,
     pub(crate) textures: Vec<GpuTexture>,
     pub(crate) geometry_buffers: Vec<Vec<Option<GeometryBuffers>>>,
     /// GPU buffers of generated geometry (no HGM source): the balloon triangle.
@@ -162,6 +168,7 @@ impl SceneResources {
             anisotropy_clamp: 1,
             border_color: None,
         });
+        let clamp_sampler = create_clamp_sampler(device);
         // The device has the feature only when the context asked for it ([`crate::context::wants_bc`]); a scene sampled
         // with compression off never uses it.
         let bc7 = sampling.compression == TextureCompression::Auto
@@ -186,7 +193,7 @@ impl SceneResources {
                         uploaded_bytes(&pixels.mips, mipmaps),
                     ),
                 };
-                textures.push(uploaded);
+                textures.push(GpuTexture { edge_clamped: assets.textures[index].edge_clamped, ..uploaded });
                 staged += written;
                 if staged >= UPLOAD_BATCH_BYTES {
                     flush_uploads(device, queue)?;
@@ -221,6 +228,7 @@ impl SceneResources {
             scene_layout,
             frame_layout,
             sampler,
+            clamp_sampler,
             textures,
             geometry_buffers,
             generated,
@@ -521,7 +529,7 @@ fn upload_levels(
         bytes += data.len() as u64;
     }
     let view = image.create_view(&wgpu::TextureViewDescriptor::default());
-    Ok(GpuTexture { _texture: image, view, bytes, compressed: format.block_side > 1 })
+    Ok(GpuTexture { _texture: image, view, bytes, compressed: format.block_side > 1, edge_clamped: false })
 }
 
 /// One existing generated slot serves the balloon and ending mask. Equal counts do not imply equal

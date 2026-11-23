@@ -183,7 +183,11 @@ impl UniformSlots {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 2,
-                                resource: wgpu::BindingResource::Sampler(&resources.sampler),
+                                resource: wgpu::BindingResource::Sampler(if texture.edge_clamped {
+                                    &resources.clamp_sampler
+                                } else {
+                                    &resources.sampler
+                                }),
                             },
                         ],
                     })
