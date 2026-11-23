@@ -96,7 +96,9 @@ sequenceDiagram
   `state`, `drain_events`, `physics` and `frame` observe the same world. The MCP server forwards requests to a single
   owner thread; only JSON-RPC reaches stdout. Replay consumes the recorded inputs and checks its RNG and pose digests.
 - Profile saves and session records are separate: [`persistence`](crates/openosaka-runtime/src/persistence.rs) validates
-  and publishes progression; [`journal`](crates/openosaka-runtime/src/journal.rs) records inputs and checks without driving gameplay.
+  and publishes the progression of one save; [`saves`](crates/openosaka-runtime/src/saves.rs) manages the named saves of the
+  saves directory (a save is a profile folder; renaming or deleting one takes its lock first);
+  [`journal`](crates/openosaka-runtime/src/journal.rs) records inputs and checks without driving gameplay.
 
 Policy details live where they run:
 

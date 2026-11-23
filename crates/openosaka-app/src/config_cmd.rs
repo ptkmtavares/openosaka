@@ -209,16 +209,20 @@ fn get(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Writes one change to the settings file (created with the documented defaults when missing) and returns the file it
+/// went to.
+pub(crate) fn change_setting(args: &SettingsArgs, change: Change<'_>) -> Result<PathBuf, AppError> {
+    let (settings, protected) = writable(args)?;
+    let updated = settings.update(&[change], &protected)?;
+    written_path(&updated, args)
+}
+
 /// `config set KEY VALUE`.
 fn set(args: &SettingsArgs, name: &str, value: &str) -> Result<(), AppError> {
     let key = key_named(name)?;
     let parsed = key.parse_cli(value)?;
-    let (settings, protected) = writable(args)?;
-    let updated = settings.update(&[Change::Set(name, value)], &protected)?;
-    println!(
-        "{name} = {parsed} written to {}; it takes effect at the next start",
-        written_path(&updated, args)?.display()
-    );
+    let path = change_setting(args, Change::Set(name, value))?;
+    println!("{name} = {parsed} written to {}; it takes effect at the next start", path.display());
     Ok(())
 }
 
@@ -237,16 +241,15 @@ fn reset(args: &SettingsArgs, reset: &ResetArgs) -> Result<(), AppError> {
     }
     let name = reset.key.as_deref().ok_or("config reset needs a key or --all")?;
     let key = key_named(name)?;
-    let (settings, protected) = writable(args)?;
-    let updated = settings.update(&[Change::Reset(name)], &protected)?;
+    let path = change_setting(args, Change::Reset(name))?;
     let default = if key.default.is_empty() { UNSET } else { key.default };
-    println!("{name} is back to its default ({default}) in {}", written_path(&updated, args)?.display());
+    println!("{name} is back to its default ({default}) in {}", path.display());
     Ok(())
 }
 
 /// Asks `question` on the terminal. Without a terminal `refusal` makes the error that says to pass `--yes`, which skips
 /// the question.
-fn confirmed(yes: bool, question: &str, refusal: impl FnOnce() -> String) -> Result<bool, AppError> {
+pub(crate) fn confirmed(yes: bool, question: &str, refusal: impl FnOnce() -> String) -> Result<bool, AppError> {
     if yes {
         return Ok(true);
     }

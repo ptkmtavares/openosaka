@@ -106,16 +106,17 @@ A change of power source takes effect at the next check, within 10 seconds.
 
 ## Saving your progress
 
-Progress is saved automatically in the profile folder, and only one running session owns the profile at a time. Useful
-options of `openosaka play`:
+Progress is saved automatically in the save that plays (`default` unless you chose another: [Saves](Saves.md)), and only
+one running session owns a save at a time. Useful options of `openosaka play`:
 
 | Option | Effect |
 |---|---|
 | `--persistence off` | Play without saving. |
 | `--recover-backup` | Restore the backup save over a damaged or missing primary save. |
-| `--save-dir DIR` | Use another profile folder. |
+| `--saves-dir DIR` | Use another saves folder. |
+| `--set game.save=NAME` | Play another save for this run. |
 | `--seed N` | Repeat a run: the same seed gives the same game. The default is a new random seed, printed at start. |
 | `--world-seconds S` | Start at this time of day, in seconds from midnight. |
 
 `openosaka play --help` lists all options. Several have a [setting](Settings.md) of the same meaning (`game.seed`,
-`game.persistence`, `paths.save_dir`).
+`game.persistence`, `paths.saves`).

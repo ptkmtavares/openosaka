@@ -95,7 +95,7 @@ openosaka config preset delete mine                    # asks first; --yes skips
 Without settings, `create` takes what `config show` lists as changed: your settings file together with the `--set`
 and `--preset` of the same command, so `openosaka --preset original --set display.max_fps=30 config preset create
 slow` makes a variant of `original`. Settings that belong to this computer are left out, and the command says which:
-`paths.*`, `game.seed`, `game.initialize`, `display.mode` and `wallpaper.output`. Name them to include them. A
+`paths.*`, `game.seed`, `game.initialize`, `game.save`, `display.mode` and `wallpaper.output`. Name them to include them. A
 preset that already exists is replaced only with `--force`, and `default` and `original` can be neither created nor
 edited nor deleted. `delete` removes only the preset's file: lines that `apply` already wrote into the settings file
 stay.
@@ -108,7 +108,7 @@ stay.
 |---|---|---|
 | `paths.content` | `content` | Directory with the imported content. A relative path resolves against the settings file. |
 | `paths.mods` | `mods` | Directory with the installed [mods](../modding/Overview.md). A missing directory means no mods. |
-| `paths.save_dir` | unset | Profile directory of the save. Unset uses the user state directory. |
+| `paths.saves` | unset | The directory that holds your [saves](Saves.md), one folder per save. Unset uses `saves` in the user state directory. |
 
 ### `[game]`
 
@@ -122,7 +122,8 @@ stay.
 | `game.autobuy_windup_ms` | `3000` | How long the offer stays open before autobuy clicks. |
 | `game.initialize` | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |
 | `game.hirahira` | `true` | The original Hirahira menu setting. |
-| `game.persistence` | `true` | Keep progress in the profile. |
+| `game.persistence` | `true` | Keep progress in the save that plays. |
+| `game.save` | `"default"` | The save that plays: a name from `openosaka save list`. `openosaka save use NAME` sets it. See [Saves](Saves.md). |
 
 ### `[display]`
 

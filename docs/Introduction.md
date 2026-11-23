@@ -12,7 +12,8 @@ and OpenOsaka plays from that imported content.
 **Play**
 
 - [Installing](play/Installing.md): what you need, getting the program, importing your copy of the game.
-- [Playing](play/Playing.md): the controls, the menu, buying from the TV shop, speed and saves.
+- [Playing](play/Playing.md): the controls, the menu, buying from the TV shop and speed.
+- [Saves](play/Saves.md): keeping several saves, switching between them, copying and backing them up.
 - [Settings](play/Settings.md): the settings file and every setting.
 - [Wallpaper](play/Wallpaper.md): running OpenOsaka as a desktop wallpaper.
 - [Troubleshooting](play/Troubleshooting.md): `openosaka doctor`, common problems and how to report a bug.

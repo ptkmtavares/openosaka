@@ -61,7 +61,8 @@ The import converts the game into open content and never modifies the original f
 The [documentation](https://ptkmtavares.github.io/openosaka/) covers everything past the first run:
 
 - [Installing](https://ptkmtavares.github.io/openosaka/play/Installing.html): requirements, building, importing, where files are stored.
-- [Playing](https://ptkmtavares.github.io/openosaka/play/Playing.html): controls, the menu, the TV shop, speed and saves.
+- [Playing](https://ptkmtavares.github.io/openosaka/play/Playing.html): controls, the menu, the TV shop and speed.
+- [Saves](https://ptkmtavares.github.io/openosaka/play/Saves.html): keeping several saves, switching, copying, backing up.
 - [Settings](https://ptkmtavares.github.io/openosaka/play/Settings.html): the settings file, `openosaka config`, every setting.
 - [Wallpaper](https://ptkmtavares.github.io/openosaka/play/Wallpaper.html): running it as a desktop wallpaper, and when it pauses.
 - [Troubleshooting](https://ptkmtavares.github.io/openosaka/play/Troubleshooting.html): common problems and how to report a bug.

@@ -16,4 +16,5 @@ mod mcp;
 mod native_save;
 mod play;
 mod replay;
+mod saves;
 mod support;

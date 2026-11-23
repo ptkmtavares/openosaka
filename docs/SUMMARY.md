@@ -6,6 +6,7 @@
 
 - [Installing](play/Installing.md)
 - [Playing](play/Playing.md)
+- [Saves](play/Saves.md)
 - [Settings](play/Settings.md)
 - [Wallpaper](play/Wallpaper.md)
 - [Troubleshooting](play/Troubleshooting.md)

@@ -1,6 +1,7 @@
 //! `openosaka-app`: the game (a window, or headless runs), its settings and diagnostics, and the developer tools.
 //!
-//! Modules: `cli` (the whole command tree), `config_cmd` (`config show|get|set|reset|explain|path|edit`), `doctor`
+//! Modules: `cli` (the whole command tree), `config_cmd` (`config show|get|set|reset|explain|path|edit`), `save_cmd`
+//! (`save list|show|use|create|copy|rename|delete|export|import`), `doctor`
 //! (the environment checks), `report` (`report`: packages a recorded session; the crash report), `import` (one-time
 //! content/settings/save import), `mods` (`mod add|build|list`), `debug` (the developer suite: the MCP server,
 //! scenarios, the world thread they share, the reference-profile capture), `simulate`
@@ -41,6 +42,7 @@ mod png;
 #[cfg(feature = "window")]
 mod ppm;
 mod report;
+mod save_cmd;
 #[cfg(feature = "window")]
 mod shape;
 mod simulate;
@@ -137,6 +139,7 @@ fn run(cli: Cli) -> Result<(), AppError> {
         Command::Import(args) => import_command(&settings, args),
         Command::Mod(command) => mod_command(&settings, command),
         Command::Config(command) => config_cmd::run(&settings, command),
+        Command::Save(command) => save_cmd::run(&settings, command),
         Command::Doctor(args) => doctor::run(&settings, args),
         Command::Report(args) => report::run(&settings, args),
         Command::Completions { shell } => {

@@ -41,6 +41,12 @@ impl Scratch {
         self.path().join("config").join(app).join("settings.toml")
     }
 
+    /// The state directory of the isolated environment: where the game keeps its saves and its session journals.
+    pub(crate) fn state(&self) -> PathBuf {
+        let app = if cfg!(windows) { "OpenOsaka" } else { "openosaka" };
+        self.path().join("state").join(app)
+    }
+
     /// A content directory with a manifest and nothing else: enough for `doctor`'s content check and for `play` to
     /// accept `--content`.
     pub(crate) fn empty_content(&self) -> io::Result<PathBuf> {

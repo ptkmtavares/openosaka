@@ -50,8 +50,8 @@ disable it on the next launch.
 The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden` and
 `display.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
 paused (`audio.mute_when_hidden`, on by default).
-Only one running session owns the profile, so a second one exits as busy: start it with `--persistence off` or another
-`--save-dir`. A handled SIGINT or SIGTERM saves before exiting.
+Only one running session owns a save, so a second one that plays the same save exits as busy: start it with
+`--persistence off` or another save (`--set game.save=NAME`). A handled SIGINT or SIGTERM saves before exiting.
 
 ## Lighter drawing
 

@@ -9,7 +9,10 @@
 use std::{ffi::OsString, path::PathBuf, sync::LazyLock};
 
 use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
-use openosaka_config::cli::{PersistenceArgs, SettingsArgs};
+use openosaka_config::{
+    SaveName,
+    cli::{PersistenceArgs, SettingsArgs},
+};
 
 use crate::debug_args::DebugCommand;
 
@@ -59,6 +62,9 @@ pub(crate) enum Command {
     /// Show and change the settings file
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// List, make, copy, rename, delete and switch between your saves
+    #[command(subcommand)]
+    Save(SaveCommand),
     /// Install, rebuild and list mods
     #[command(name = "mod", subcommand)]
     Mod(ModCommand),
@@ -164,6 +170,79 @@ pub(crate) struct ImportArgs {
     /// imported into the one `game.save` names
     #[arg(long, value_name = "DIR")]
     pub saves_dir: Option<PathBuf>,
+}
+
+/// `openosaka save`.
+#[derive(Subcommand, Debug)]
+#[command(long_about = "List, make, copy, rename, delete, export, import and switch between your saves.\n\n\
+A save is the progress of one game: its balance and what you own. Each save is a folder of the saves directory \
+(`paths.saves`; default `saves` in the user state directory), named with lowercase letters, digits, `-` and `_`. \
+`default` is the save the game makes for you when your first run ends.\n\n\
+The save that plays is `game.save` (`openosaka save use NAME` writes it; `--set game.save=NAME` picks one for a \
+single run). A save other than `default` must exist before it plays, so a mistyped name never starts a new game. \
+A save that a running game has open cannot be renamed or deleted; it can be listed, copied and exported.\n\n\
+A save is never replaced: copy, create, import and export refuse a name or file that exists.")]
+pub(crate) enum SaveCommand {
+    /// List the saves: balance, items owned, when each was last saved and which one plays
+    List {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one save in detail (default: the one that plays)
+    Show {
+        /// The save
+        name: Option<SaveName>,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Make a save the one that plays, from the next start
+    Use {
+        /// The save
+        name: SaveName,
+    },
+    /// Make a new save that starts from the original's fresh state
+    Create {
+        /// The name of the new save: lowercase letters, digits, `-` and `_`
+        name: SaveName,
+    },
+    /// Copy a save, with its progress, to a new one: a backup, or a branch to try something
+    Copy {
+        /// The save to copy
+        from: SaveName,
+        /// The name of the new save
+        to: SaveName,
+    },
+    /// Rename a save; the settings file follows when it names that save as the one that plays
+    Rename {
+        /// The save
+        from: SaveName,
+        /// Its new name
+        to: SaveName,
+    },
+    /// Delete a save and its backup (the one that plays cannot be deleted)
+    Delete {
+        /// The save
+        name: SaveName,
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Write a save to a file, for a backup or to give it to someone
+    Export {
+        /// The save
+        name: SaveName,
+        /// The file to write; it must not exist
+        file: PathBuf,
+    },
+    /// Make a new save from a file written by `export`
+    Import {
+        /// The file
+        file: PathBuf,
+        /// The name of the new save
+        name: SaveName,
+    },
 }
 
 /// `openosaka config`.

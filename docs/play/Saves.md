@@ -1,0 +1,64 @@
+# Saves
+
+A save is the progress of one game: your balance and what you own. OpenOsaka can keep as many as you like, each under a
+name, and `openosaka save` manages them. The game saves into the one that plays on its own; the commands below make,
+copy, rename, delete and switch between them.
+
+Names are lowercase letters, digits, `-` and `_`, starting with a letter or digit: `main`, `no-spoilers`, `try_2`.
+
+```sh
+openosaka save list                        # every save: balance, items owned, when it was last saved, which one plays
+openosaka save show [NAME]                 # one save in detail (default: the one that plays)
+openosaka save use NAME                    # the save that plays from the next start
+openosaka save create NAME                 # a new save from the original's fresh state
+openosaka save copy FROM TO                # a new save with the progress of another: a backup, or a branch
+openosaka save rename FROM TO
+openosaka save delete NAME [--yes]         # asks first; the save that plays cannot be deleted
+openosaka save export NAME FILE            # the save as a file, for a backup or to give to someone
+openosaka save import FILE NAME            # a new save from a file written by `export`
+```
+
+`list` and `show` take `--json`.
+
+## The save that plays
+
+The save that plays is the setting `game.save`. `openosaka save use NAME` writes it into your
+[settings file](Settings.md), and `--set game.save=NAME` picks a save for one run without writing anything:
+
+```sh
+openosaka --set game.save=no-spoilers play
+```
+
+The first time you play, the game makes a save called `default` when the run ends. Every other save has to exist
+before it can play, so a mistyped name stops the game with an error instead of starting a new game under that name.
+Renaming the save that plays updates `game.save` for you.
+
+## Rules that protect your progress
+
+- A save is never replaced. `create`, `copy` and `import` refuse a name that is taken, and `export` refuses a file that
+  exists. To start over under a name, delete the save first.
+- A save that a running game has open can be listed, copied and exported, but not renamed or deleted: close the game
+  first.
+- `copy` and `export` take the save's current progress, not its backup. A damaged save cannot be copied or exported;
+  restore its backup first with `openosaka --set game.save=NAME play --recover-backup`, which recovers the save that plays.
+- `import` checks the file the way the game checks a save when it starts, and refuses anything that is not a valid save
+  of this version.
+- `delete` removes the save's own files and nothing else: a folder that holds something you put there is left alone and
+  reported.
+
+## Where saves live
+
+Each save is a folder of the saves directory, which is `saves` in the [state directory](Installing.md#where-things-are-stored)
+(Linux `~/.local/state/openosaka/saves`, Windows `%LOCALAPPDATA%\OpenOsaka\saves`). The setting `paths.saves`, or
+`--saves-dir DIR` for one run of `play`, puts them somewhere else; every save is then a folder of that directory.
+
+A build from before named saves kept one profile directly in the state directory. The first time the game, `openosaka
+import` or any `openosaka save` command opens the saves, that profile, with its backup, becomes the `default` save. It is
+moved, not copied, and never over a `default` save that already exists: in that case the command stops and both stay where
+they are, so keep one and move the other away.
+
+Only the state directory is adopted. If you had set a custom directory for the old profile, point `paths.saves` at a
+folder and move the old `save.openosaka` into its `default` subfolder yourself.
+
+To import the save of the original game (`tsu_han.dat`) into the save that plays, see [Installing](Installing.md); like
+a run, `import` refuses a `game.save` other than `default` that does not exist.

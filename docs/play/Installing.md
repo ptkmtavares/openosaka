@@ -60,8 +60,8 @@ openosaka import --game /path/to/original/game
 ```
 
 The importer converts the game into open content (models, textures, sounds) under `<content>/base` and writes the
-[settings file](Settings.md). It also imports your old `tsu_han.dat` save from that folder, so your progress carries
-over. To import a save from somewhere else, use `--save FILE`.
+[settings file](Settings.md). It also imports your old `tsu_han.dat` save from that folder into the [save](Saves.md)
+that plays, so your progress carries over. To import a save from somewhere else, use `--save FILE`.
 
 If you start the game before importing, a terminal run asks for the original game folder and imports it first. Without a
 terminal the game exits with status 2 and prints the import command instead.
@@ -73,9 +73,11 @@ terminal the game exits with status 2 and prints the import command instead.
 | Settings file | `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `~/.config/openosaka/settings.toml` | `%APPDATA%\OpenOsaka\settings.toml` |
 | Imported content | `content/` next to the settings file (`paths.content`) | the same, next to the settings file |
 | Mods | `mods/` next to the content folder (`paths.mods`) | the same |
-| Profile (your save) and session journals | the user state directory (`paths.save_dir` changes it) | the user state directory |
+| Saves | `saves/` in the user state directory (`paths.saves` changes it) | the same |
+| Session journals | the user state directory | the same |
 
-`openosaka config path` prints the settings file, and `openosaka doctor` prints the profile folder on your system.
+`openosaka config path` prints the settings file, `openosaka save list` your saves, and `openosaka doctor` prints the
+save folder on your system.
 
 `openosaka --help` lists the commands, and `openosaka completions bash|zsh|fish|powershell|elvish` prints a shell
 completion script.
@@ -86,6 +88,6 @@ completion script.
 openosaka doctor
 ```
 
-`doctor` checks the build, the settings, the imported content, the profile folder, the graphics adapter, the sound
+`doctor` checks the build, the settings, the imported content, the save folder, the graphics adapter, the sound
 device and the recorded sessions. It prints the command that fixes every problem it finds, and exits with status 1 when
 a check fails. Then start the game: [Playing](Playing.md).
