@@ -161,6 +161,18 @@ pub enum SettingsError {
         /// What is wrong with it.
         source: Box<SettingsError>,
     },
+    /// A built-in preset name where a user preset is made, replaced, edited or deleted.
+    BuiltInPreset {
+        /// The name.
+        name: String,
+    },
+    /// A preset to make with no setting in it.
+    EmptyPreset,
+    /// A setting named for a preset that has no value to put there.
+    PresetKeyUnset {
+        /// The key.
+        key: &'static str,
+    },
 }
 
 impl SettingsError {
@@ -228,6 +240,13 @@ impl fmt::Display for SettingsError {
             }
             Self::PresetUnreadable { path, source } => write!(f, "reading preset {}: {source}", path.display()),
             Self::PresetFile { path, source } => write!(f, "preset file {}: {source}", path.display()),
+            Self::BuiltInPreset { name } => {
+                write!(f, "`{name}` is a built-in preset: it cannot be created, replaced, edited or deleted")
+            }
+            Self::EmptyPreset => f.write_str(
+                "a preset needs at least one setting: none of the settings in use differs from its default (name the settings to include), or the preset to copy has none",
+            ),
+            Self::PresetKeyUnset { key } => write!(f, "`{key}` has no value to put in a preset"),
         }
     }
 }

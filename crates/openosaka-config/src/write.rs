@@ -270,7 +270,7 @@ fn update_file_from(path: &Path, initial: &str, op: Op<'_>, protected: &[PathBuf
 }
 
 /// Absolute, canonical-parent settings path outside every protected root.
-fn resolve(path: &Path, protected: &[PathBuf]) -> Result<PathBuf, E> {
+pub(crate) fn resolve(path: &Path, protected: &[PathBuf]) -> Result<PathBuf, E> {
     let abs = std::path::absolute(path).map_err(|e| io_err(path, "resolve path", e, Publication::NotPublished))?;
     let name = match abs.components().next_back() {
         Some(Component::Normal(name)) => name.to_owned(),
@@ -475,7 +475,7 @@ fn edit_one(text: &str, change: &Change<'_>, eol: &str) -> Result<String, E> {
 static STAGES: AtomicU64 = AtomicU64::new(0);
 
 /// Owned `create_new` stage, fully written and synced; removed again on failure.
-fn stage(dir: &Path, name: &str, bytes: &[u8], dest: &Path, replace: bool) -> Result<PathBuf, E> {
+pub(crate) fn stage(dir: &Path, name: &str, bytes: &[u8], dest: &Path, replace: bool) -> Result<PathBuf, E> {
     let path = dir.join(format!(".{name}.{}.{}.stage", std::process::id(), STAGES.fetch_add(1, Ordering::Relaxed)));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -503,7 +503,7 @@ fn stage(dir: &Path, name: &str, bytes: &[u8], dest: &Path, replace: bool) -> Re
 }
 
 /// `replace`: std rename over the existing file; otherwise no-replace hard link + stage unlink.
-fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), E> {
+pub(crate) fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), E> {
     if replace {
         return fs::rename(stage, dest).map_err(|e| {
             if cfg!(windows) {
