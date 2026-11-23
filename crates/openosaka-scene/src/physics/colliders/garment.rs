@@ -43,7 +43,8 @@ pub(crate) struct Garment {
     /// The hold outside the skin of the body mesh, if this garment has one, and the lists of its points against that skin.
     skin: Option<SkinHold>,
     lists: GarmentSkin,
-    /// Per point: how much of the push out of the body it takes (1 where the list is short), see [`SkinHold::tightness`].
+    /// Per point: how much of the soft push out of the body it takes (1 where the list is short), see [`SkinHold::tightness`].
+    /// A faded point is still held out to the gap its authored pose leaves ([`Self::fit_skin_padding`]).
     share: Vec<f32>,
     /// Bit `slot` set: the body capsule `slot` holds a pinned point of this garment (the capsule inflated by its radius, at the
     /// garment's first update). Found by the first `begin` of a garment that has the pins ([`Contact::pins`]) and kept: `None`

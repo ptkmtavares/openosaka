@@ -62,8 +62,8 @@ pub(super) struct ModernCloth {
     /// Where the body carries every loose point rigidly this update (its source skinning with the current palette of the
     /// dynamic bone): the reference of the tether, which skips the points near it.
     rigid: Vec<Vec3>,
-    /// Per point, how much of the push out of the body's skin it takes: none next to the pins, all from the profile's
-    /// `skin.rows` links on.
+    /// Per point, how much of the soft push out of the body's skin it takes: none next to the pins, all from the profile's
+    /// `skin.rows` links on. A point with less than all of it is still held out to the gap its authored pose leaves.
     pub(super) skin_share: Vec<f32>,
     /// What the modern stages of this garment cost so far (the observation of the collider world).
     pub(super) cost: GarmentCost,
@@ -573,10 +573,10 @@ mod tests {
         );
     }
 
-    /// The skirt takes the push out of the skin in proportion to its links from the pins: none for the row next to them, all
-    /// from the skin hold's `rows` rows on, and everything that no link reaches.
+    /// The skirt takes the soft push out of the skin in proportion to its links from the pins: none for the row next to them,
+    /// all from the skin hold's `rows` rows on, and everything that no link reaches.
     #[test]
-    fn the_rows_next_to_the_pins_take_none_of_the_skin_push() {
+    fn the_rows_next_to_the_pins_take_none_of_the_soft_skin_push() {
         let vertex = |dynamic_weight| SourceVertex {
             position: [0.0; 3],
             normal: [0.0, 1.0, 0.0],

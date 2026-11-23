@@ -601,6 +601,22 @@ mod tests {
         assert_eq!(GarmentSkin::default().contact(0, near), None, "no lists, no plane");
     }
 
+    /// Where the soft hold is faded, the contact floor is the signed room the authored pose leaves outside the plane, at most the
+    /// padding: a pose already inside the plane is not pushed out to it, and a point the hold still owns gets no floor.
+    #[test]
+    fn a_faded_point_keeps_only_the_room_its_authored_pose_leaves() {
+        let skin = two_clusters();
+        let points = [[1.0, 1.0, 1.0], [1.0, 2.0, 1.0], [1.0, 3.0, 1.0]];
+        let mut garment = GarmentSkin::default();
+        skin.prepare(&mut garment, &points, &[true; 3]);
+        let rigid = [[1.0, 1.0, -1.0], [1.0, 2.0, 5.0], [1.0, 3.0, 5.0]];
+        garment.fit_padding(&rigid, &[0.5; 3], &[0.0, 0.0, 1.0], 2.0);
+        let floors: Vec<f32> = garment.planes().map(|(.., floor)| floor).collect();
+        assert!((floors[0] + 1.5).abs() < 1e-4, "inside the plane, the floor stays inside: {floors:?}");
+        assert!((floors[1] - 2.0).abs() < 1e-4, "outside, at most the padding: {floors:?}");
+        assert_eq!(floors[2], f32::NEG_INFINITY, "the hold owns this point");
+    }
+
     /// A bone whose segment runs 10 units up the y axis: ten vertices it carries (the most) at distances 1 to 10 from it, one
     /// of them past the end of the segment, plus vertices another bone carries and a bone that carries too few.
     #[test]
