@@ -16,6 +16,7 @@ pub(crate) mod body_skin;
 mod cloth;
 pub(crate) mod colliders;
 mod hair;
+mod hair_face;
 mod helper_colliders;
 mod links;
 pub(crate) mod modern_hair;

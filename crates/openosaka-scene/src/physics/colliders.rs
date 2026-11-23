@@ -436,6 +436,14 @@ mod tests {
 
     const FLOOR: Bounds = [[-100.0, -10.0, -100.0], [100.0, 0.0, 100.0]];
 
+    #[test]
+    fn a_surface_correction_cannot_jump_through_a_room_volume() {
+        let world = world(&[], &[FLOOR]);
+        assert!(!world.allows_surface_push([0.0, 1.0, 0.0], [0.0, -12.0, 0.0], 0.0));
+        assert!(world.allows_surface_push([0.0, 1.0, 0.0], [20.0, 0.0, 0.0], 0.0));
+        assert!(world.allows_surface_push([0.0, -0.1, 0.0], [0.0, 1.0, 0.0], 0.0));
+    }
+
     /// The lengths of the base actor and garments are the literals the collider world was tuned with: the
     /// fractions times the measured references give back the old numbers.
     #[test]

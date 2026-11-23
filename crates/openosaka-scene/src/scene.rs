@@ -5,7 +5,7 @@ use crate::overlay::{
     ending::EndingScene,
     shop::{ShopClips, ShopScene},
 };
-use crate::physics::modern_hair::{ModernHair, derive_strand_radii};
+use crate::physics::modern_hair::{ModernHair, StrandClearance, derive_strand_clearance};
 use crate::physics::{BodyMesh, BodyWitness, GarmentCost, Penetration, SecondaryStats, colliders::ColliderWorld};
 pub(crate) use crate::{SceneError, camera::CameraMatrices, overlay::shop::OverlayCamera, physics::PreparedCloth};
 use crate::{
@@ -342,27 +342,18 @@ mod tests {
         }
     }
 
-    /// Units: the strand half-width derived from the hair strip may differ from the table's by this much per strand.
-    const STRAND_PARITY_TOLERANCE: f32 = 0.05;
-
-    /// The base descriptor's `hair.strand_radii` before they were derived from the hair strip, measured on the imported OSAKA: the
-    /// front strands, then the five back strands times `BACK_CLEARANCE_SHARE` (5.58, 5.58, 5.08, 5.08, 3.84 times 0.25).
-    const MEASURED_STRAND_RADII: [f32; 9] = [4.03, 4.05, 4.03, 4.05, 1.395, 1.395, 1.27, 1.27, 0.96];
-
-    /// The nine half-widths derived from the imported OSAKA's hair strip equal the table the base descriptor carried, which is
-    /// gone from `physics_base.json` now that they hold.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-    fn derived_strand_radii_match_the_base_descriptor() {
+    fn the_imported_front_locks_are_thinner_toward_the_head() {
         let assets = SceneAssets::resolve(&test_store(), SELECTED_MODELS).unwrap();
         let setup = SceneSetup::source();
         let scene = AutonomousScene::new(&assets, &setup).unwrap();
-        let derived = derive_strand_radii(&assets, &scene.pose, scene.osaka_asset).unwrap();
-        let table = MEASURED_STRAND_RADII;
-        for (strand, (derived, table)) in derived.iter().zip(table).enumerate() {
-            println!("strand {strand}: derived {derived:.4}, table {table:.4}, difference {:+.4}", derived - table);
-        }
-        assert!(derived.iter().zip(table).all(|(derived, table)| (derived - table).abs() <= STRAND_PARITY_TOLERANCE));
+        let head = scene.hair_state.head;
+        let clearance = derive_strand_clearance(&assets, &scene.pose, scene.osaka_asset, head).unwrap();
+        assert!(clearance.has_thinner_front_contacts(
+            &scene.hair_state.hair_rest_in_head,
+            &scene.pose.fresh_actor_fk(head).unwrap()
+        ));
     }
 
     /// Units: the capsule radius derived from the skin may differ from the table's by this much per capsule (0.35, so that the

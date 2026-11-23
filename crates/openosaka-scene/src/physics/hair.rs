@@ -105,22 +105,32 @@ impl Hair {
 
     /// Builds the source nine local matrices for a candidate guide configuration.
     pub fn overrides_at(&self, points: &[Vec3; 16], head_world: &Mat4) -> Result<[Mat4; 9], SceneError> {
-        const OVERRIDES: [(usize, usize); 9] =
-            [(0, 1), (1, 2), (3, 4), (4, 5), (6, 7), (8, 9), (10, 11), (12, 13), (14, 15)];
         let head_inverse = math::inverse(head_world)?;
-        Ok(core::array::from_fn(|slot| {
-            let (a_index, b_index) = OVERRIDES[slot];
-            let world_direction = math::sub(points[b_index], points[a_index]);
-            let local_direction = if a_index == 1 {
-                math::transform_normal(math::normalize(world_direction, NORMAL_EPSILON), &head_inverse)
-            } else {
-                math::normalize(math::transform_normal(world_direction, &head_inverse), NORMAL_EPSILON)
-            };
-            let rest_index = if a_index == 1 || a_index == 4 { a_index } else { b_index };
-            let source_rest_direction = math::normalize(self.rest_local[rest_index], NORMAL_EPSILON);
-            math::quat_matrix(source_rest_direction, local_direction, self.rest_local[a_index])
+        Ok(HAIR_TOPOLOGY.map(|(a, b)| {
+            guide_matrix(
+                a,
+                self.rest_direction(a, b),
+                math::sub(points[b], points[a]),
+                &head_inverse,
+                self.rest_local[a],
+            )
         }))
     }
+
+    /// Direction of the source guide rotation before it is posed.
+    pub(super) fn rest_direction(&self, a: usize, b: usize) -> Vec3 {
+        math::normalize(self.rest_local[if a == 1 || a == 4 { a } else { b }], NORMAL_EPSILON)
+    }
+}
+
+/// The rotation used by the drawn guide and by modern collision clearance (which supplies zero translation).
+pub(super) fn guide_matrix(a: usize, rest: Vec3, direction: Vec3, inverse: &Mat4, translation: Vec3) -> Mat4 {
+    let local = if a == 1 {
+        math::transform_normal(math::normalize(direction, NORMAL_EPSILON), inverse)
+    } else {
+        math::normalize(math::transform_normal(direction, inverse), NORMAL_EPSILON)
+    };
+    math::quat_matrix(rest, local, translation)
 }
 
 #[cfg(test)]

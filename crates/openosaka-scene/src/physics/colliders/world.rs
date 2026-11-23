@@ -3,7 +3,7 @@
 use openosaka_content::physics::{self, Meets};
 use openosaka_core::math::{self, Mat4, Vec3};
 
-use super::volumes::{bounds_of, depth, volume};
+use super::volumes::{blocks_sweep, bounds_of, depth, volume};
 use super::{
     BASE_ACTOR_REFERENCE, BodyShape, ColliderWorld, Garment, Lengths, MAX_CAPSULES, MAX_SHAPES, MAX_VOLUMES, NO_SHAPE,
     Penetration, SecondaryStats, Shape, Skipped, nanos,
@@ -11,6 +11,7 @@ use super::{
 use crate::SceneError;
 use crate::animation::{PoseNodeId, PoseState};
 use crate::physics::body_skin::{BodyMesh, BodySkin, MIN_FIT_VERTICES, derive_capsule_radii, segment_lengths};
+use crate::physics::hair_face::HairFace;
 use crate::scene::{Asset, ResolvedSceneQueue, SceneAssets};
 
 /// The reference length of an actor whose body capsules have segments of the world `lengths`: their sum. An actor with no
@@ -304,6 +305,21 @@ impl ColliderWorld {
         target
     }
 
+    /// A swept surface correction may exceed the candidate search window, so it checks all active room volumes.
+    pub(crate) fn allows_surface_push(&self, from: Vec3, push: Vec3, radius: f32) -> bool {
+        self.volumes
+            .iter()
+            .filter(|volume| volume.active)
+            .all(|volume| !blocks_sweep(&volume.world, radius, from, push, &self.lengths))
+    }
+
+    /// The surface carried by the actor's head, from the same body mesh used by the dress.
+    pub(crate) fn hair_face(&self, pose: &PoseState<'_>, head: PoseNodeId) -> Option<HairFace> {
+        let bind = pose.bind(head).ok()?;
+        let inverse_bind = math::inverse(bind).ok()?;
+        HairFace::new(self.skin.as_ref()?.rigid_triangles(head), bind, &inverse_bind)
+    }
+
     /// Counts the contact rounds one projection of a garment made into [`SecondaryStats`].
     pub(super) fn count_contacts(&mut self, pushed: u64, dropped: u64, intruded: u64) {
         self.stats.pushed += pushed;
@@ -322,6 +338,19 @@ impl ColliderWorld {
         loose: &[bool],
         extra: &[Shape],
     ) -> Penetration {
+        self.penetration_with(garment, meets, (points, radius, loose), extra, |_, r, _| r, |_, _, _| 0.0)
+    }
+
+    /// Measures the directional capsule clearance and any extra body surface used by the hair.
+    pub(crate) fn penetration_with(
+        &self,
+        garment: &Garment,
+        meets: Meets,
+        (points, radius, loose): (&[Vec3], &[f32], &[bool]),
+        extra: &[Shape],
+        clearance: impl Fn(usize, f32, Vec3) -> f32,
+        surface_depth: impl Fn(usize, f32, Vec3) -> f32,
+    ) -> Penetration {
         let excluded = garment.pinned().map_or(0, |held| held & self.derivable);
         let mut found = Penetration::default();
         for i in (0..points.len()).filter(|&i| loose[i]) {
@@ -332,29 +361,28 @@ impl ColliderWorld {
                 .filter(|volume| volume.active)
                 .filter_map(|volume| depth(&volume.world, r, p, &self.lengths))
                 .fold(0.0_f32, f32::max);
-            let body = self
-                .body
-                .iter()
-                .enumerate()
-                .filter(|&(slot, shape)| shape.counts(meets) && excluded >> slot & 1 == 0)
-                .map(|(slot, _)| {
-                    let shape = &self.current[slot];
-                    let away = math::sub(p, shape.nearest(p));
-                    (shape.radius + r - math::dot(away, away).sqrt()).max(0.0)
-                })
-                .fold(0.0_f32, f32::max);
-            let stray = self
-                .current
-                .iter()
-                .take(self.body.len())
-                .chain(extra)
-                .map(|shape| {
-                    let away = math::sub(p, shape.nearest(p));
-                    (math::dot(away, away).sqrt() - shape.radius - r).max(0.0)
-                })
-                .reduce(f32::min)
-                .unwrap_or(0.0);
-            found.stray = found.stray.max(stray);
+            let gap = |shape: &Shape| {
+                let away = math::sub(p, shape.nearest(p));
+                let distance = math::length(away);
+                let normal =
+                    if distance > f32::EPSILON { math::scale(away, distance.recip()) } else { [0.0, 1.0, 0.0] };
+                distance - shape.radius - clearance(i, r, normal)
+            };
+            let mut body = surface_depth(i, r, p);
+            let mut stray = f32::INFINITY;
+            for (slot, shape) in self.body.iter().enumerate() {
+                let gap = gap(&self.current[slot]);
+                stray = stray.min(gap.max(0.0));
+                if shape.counts(meets) && excluded >> slot & 1 == 0 {
+                    body = body.max(-gap);
+                }
+            }
+            for shape in extra {
+                stray = stray.min(gap(shape).max(0.0));
+            }
+            if stray.is_finite() {
+                found.stray = found.stray.max(stray);
+            }
             found.environment = found.environment.max(environment);
             found.body = found.body.max(body);
             found.points += u32::from(environment > 0.0 || body > 0.0);

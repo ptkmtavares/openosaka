@@ -23,6 +23,8 @@ pub(crate) struct Garment {
     count: usize,
     from: [Shape; MAX_SHAPES],
     to: [Shape; MAX_SHAPES],
+    at_alpha: Option<f32>,
+    capsules: [Capsule; MAX_SHAPES],
     /// Per shape: where a point can touch it during the update.
     window: [Bounds; MAX_SHAPES],
     /// `(shape, point)`, in point order.
@@ -63,6 +65,8 @@ impl Garment {
             count: 0,
             from: [NO_SHAPE; MAX_SHAPES],
             to: [NO_SHAPE; MAX_SHAPES],
+            at_alpha: None,
+            capsules: [Capsule::of(&NO_SHAPE); MAX_SHAPES],
             window: [[[0.0; 3]; 2]; MAX_SHAPES],
             shapes: Vec::new(),
             live: [0; MAX_VOLUMES],
@@ -140,6 +144,7 @@ impl Garment {
         self.settled = contact.settled;
         self.drive = 0.0;
         self.count = 0;
+        self.at_alpha = None;
         self.lives = 0;
         self.share.clear();
         self.share.extend_from_slice(share);
@@ -224,22 +229,44 @@ impl Garment {
         }
     }
 
+    /// The solid skin contact may keep some of the authored clearance, even where the soft hold is faded near the
+    /// seam. Do not push a point farther out along the normal than its pose would have carried it.
+    pub(crate) fn fit_skin_padding(&mut self, rigid: &[Vec3], radii: &[f32]) {
+        if let Some(skin) = self.skin {
+            self.lists.fit_padding(rigid, radii, &self.share, skin.offset.max(0.0));
+        }
+    }
+
     /// Holds the loose points out of `world` at `alpha` of the way through the update (the body moves during it), for the
     /// candidates of the last [`begin`](Self::begin). `points` are the points that call was given or the first ones of them (the
     /// hair projects its guides after the guides and the segment middles it found the candidates of): the pairs are found in point
     /// order, so those of the first points are the front of the list. Contacts are counted into the world's
     /// [`SecondaryStats`](super::SecondaryStats).
     pub(crate) fn project(&mut self, world: &mut ColliderWorld, set: Points<'_>, alpha: f32) {
+        self.project_with(world, set, alpha, None::<fn(usize, f32, Vec3) -> _>, None::<fn(usize, f32, Vec3) -> _>);
+    }
+
+    /// Projects with a directional body clearance and an optional surface after the capsules, before the room.
+    /// Returns whether a contact moved any point, so repeated passes can stop once the projections settle.
+    pub(crate) fn project_with(
+        &mut self,
+        world: &mut ColliderWorld,
+        set: Points<'_>,
+        alpha: f32,
+        clearance: Option<impl Fn(usize, f32, Vec3) -> f32>,
+        mut surface: Option<impl FnMut(usize, f32, Vec3) -> Option<(Vec3, f32)>>,
+    ) -> bool {
         let Points { points, previous, radius, .. } = set;
         let lengths = world.lengths;
         let shapes = &self.shapes[..self.shapes.partition_point(|&(_, point)| usize::from(point) < points.len())];
-        // Nothing within reach of any point: no pass below has anything to move or to count.
-        if shapes.is_empty() && self.volumes.is_empty() && self.skin.is_none() {
-            return;
+        if shapes.is_empty() && self.volumes.is_empty() && self.skin.is_none() && surface.is_none() {
+            return false;
         }
-        let mut now = [Capsule::of(&NO_SHAPE); MAX_SHAPES];
-        for (slot, capsule) in now.iter_mut().enumerate().take(self.count) {
-            *capsule = Capsule::of(&Shape::at(&self.from[slot], &self.to[slot], alpha));
+        if !shapes.is_empty() && self.at_alpha != Some(alpha) {
+            for (slot, capsule) in self.capsules.iter_mut().enumerate().take(self.count) {
+                *capsule = Capsule::of(&Shape::at(&self.from[slot], &self.to[slot], alpha));
+            }
+            self.at_alpha = Some(alpha);
         }
         let (volumes, near, live) = (&world.volumes, &self.near, &self.live);
         let allowed = |i: usize, from: Vec3, push: Vec3, r: f32| {
@@ -266,31 +293,45 @@ impl Garment {
                 let mut push = [0.0_f32; 3];
                 let mut deepest = 0.0_f32;
                 for &(slot, _) in &shapes[cursor..end] {
-                    let shape = &now[usize::from(slot)];
+                    let shape = &self.capsules[usize::from(slot)];
                     let q = shape.nearest(points[i]);
                     let away = math::sub(points[i], q);
                     let squared = math::dot(away, away);
-                    let limit = shape.radius + r - tightness;
-                    // The contact band: a point within the skin of the surface is held at the skin (resting contact).
-                    let band = limit + lengths.skin;
-                    if squared >= band * band {
+                    let bound = shape.radius + r - tightness + lengths.skin;
+                    if squared >= bound * bound {
                         continue;
                     }
                     let distance = squared.sqrt();
+                    let normal =
+                        || if distance > f32::EPSILON { math::scale(away, 1.0 / distance) } else { [0.0, 1.0, 0.0] };
+                    // Only a directional clearance needs the normal before we know whether the point will move.
+                    let (band, direction) = if let Some(clearance) = &clearance {
+                        let n = normal();
+                        (shape.radius + clearance(i, r, n) - tightness + lengths.skin, Some(n))
+                    } else {
+                        (bound, None)
+                    };
                     let depth = band - distance;
+                    if depth <= 0.0 {
+                        continue;
+                    }
                     // A push is the whole depth up to half the cap and fades to nothing at the cap: a hard cut would
                     // flip a point sitting on it between being pushed and left every update.
                     // A point the body drags along (not one it left deep before) is let be pushed `drive` deeper.
-                    let before = math::sub(entered[i], shape.nearest(entered[i]));
-                    let held = band - math::dot(before, before).sqrt() > 0.5 * self.max_push;
-                    let cap = self.max_push + if held { 0.0 } else { self.drive };
-                    let travel = if depth <= 0.5 * cap { depth } else { (cap - depth).max(0.0) };
+                    let travel = if depth <= 0.5 * self.max_push {
+                        depth
+                    } else {
+                        let drove = self.drive > 0.0 && {
+                            let before = math::sub(entered[i], shape.nearest(entered[i]));
+                            band - math::dot(before, before).sqrt() <= 0.5 * self.max_push
+                        };
+                        let cap = self.max_push + if drove { self.drive } else { 0.0 };
+                        if depth <= 0.5 * cap { depth } else { (cap - depth).max(0.0) }
+                    };
                     if travel <= 0.0 {
                         continue;
                     }
-                    let normal =
-                        if distance > f32::EPSILON { math::scale(away, 1.0 / distance) } else { [0.0, 1.0, 0.0] };
-                    push = math::add(push, math::scale(normal, travel));
+                    push = math::add(push, math::scale(direction.unwrap_or_else(normal), travel));
                     deepest = deepest.max(travel);
                 }
                 // Two shapes on the same side must not push twice as far as the deeper one needs.
@@ -328,13 +369,15 @@ impl Garment {
         // The skinned body mesh, after the shapes: a point still inside the skin is brought out along the normal of its
         // plane, unless the room cuts the push.
         if let Some(hold) = self.skin {
-            for i in 0..points.len() {
-                let Some((normal, gap)) = self.lists.contact(i, points[i]) else { continue };
+            let count = points.len();
+            for (i, centre, normal, padding) in self.lists.planes().take_while(|&(i, ..)| i < count) {
+                let gap = math::dot(math::sub(points[i], centre), normal);
                 let depth = hold.offset + radius[i] - gap;
                 if depth > lengths.skin_push {
                     continue;
                 }
-                let depth = depth * self.share.get(i).copied().unwrap_or(1.0);
+                let share = self.share.get(i).copied().unwrap_or(1.0);
+                let depth = (depth * share).max(padding + radius[i] - gap);
                 if depth <= lengths.skin_deadband {
                     continue;
                 }
@@ -347,6 +390,19 @@ impl Garment {
                     continue;
                 }
                 points[i] = math::add(points[i], slid);
+                settle(points[i], &mut previous[i], normal, depth, self.stick, self.friction);
+                moved += 1;
+            }
+        }
+        if let Some(surface) = surface.as_mut() {
+            for i in 0..points.len() {
+                let Some((normal, depth)) = surface(i, radius[i], points[i]) else { continue };
+                let push = math::scale(normal, depth);
+                if !world.allows_surface_push(points[i], push, radius[i]) {
+                    dropped += 1;
+                    continue;
+                }
+                points[i] = math::add(points[i], push);
                 settle(points[i], &mut previous[i], normal, depth, self.stick, self.friction);
                 moved += 1;
             }
@@ -367,5 +423,6 @@ impl Garment {
             moved += 1;
         }
         world.count_contacts(moved, dropped, intruded);
+        moved != 0
     }
 }

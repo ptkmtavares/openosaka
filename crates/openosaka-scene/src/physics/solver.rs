@@ -47,6 +47,7 @@ struct Edge {
     b: usize,
     rest: f32,
     on_a: f32,
+    rest_squared: f32,
     on_b: f32,
 }
 
@@ -97,6 +98,7 @@ impl Solver {
                 a: link.a,
                 b: link.b,
                 rest: link.rest,
+                rest_squared: link.rest * link.rest,
                 on_a: link.stiffness * wa / total,
                 on_b: link.stiffness * wb / total,
             };
@@ -144,6 +146,15 @@ impl Solver {
     /// Verlet with drag (position-based, no velocity state): the loose particles move by their kept speed plus the gravity of the substep and the pull
     /// toward their rest position.
     fn integrate(&self, points: &mut [Vec3], previous: &mut [Vec3], rest: &[Vec3]) {
+        if self.motion.retain == 0.0 && self.motion.spring == 0.0 {
+            for ((point, before), &free) in points.iter_mut().zip(previous.iter_mut()).zip(&self.loose) {
+                if free {
+                    *before = *point;
+                    *point = math::add(*point, self.motion.gravity);
+                }
+            }
+            return;
+        }
         for (index, ((point, before), &free)) in points.iter_mut().zip(previous.iter_mut()).zip(&self.loose).enumerate()
         {
             if !free {
@@ -162,14 +173,20 @@ impl Solver {
     fn relax(&self, points: &mut [Vec3]) {
         for edge in &self.edges {
             let delta = math::sub(points[edge.a], points[edge.b]);
-            let length = math::length(delta);
+            let squared = math::dot(delta, delta);
+            if self.compression == 0.0 && squared <= edge.rest_squared {
+                continue;
+            }
+            let length = squared.sqrt();
             if length == 0.0 {
                 continue;
             }
             let fold = if length < edge.rest { self.compression } else { 1.0 };
             let correction = math::scale(delta, (edge.rest - length) / length * fold);
-            points[edge.a] = math::add(points[edge.a], math::scale(correction, edge.on_a));
-            points[edge.b] = math::sub(points[edge.b], math::scale(correction, edge.on_b));
+            let a = math::scale(correction, edge.on_a);
+            let b = if edge.on_b == edge.on_a { a } else { math::scale(correction, edge.on_b) };
+            points[edge.a] = math::add(points[edge.a], a);
+            points[edge.b] = math::sub(points[edge.b], b);
         }
     }
 }

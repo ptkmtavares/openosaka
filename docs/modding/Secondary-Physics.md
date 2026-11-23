@@ -146,9 +146,13 @@ in the 64 of the world. On a base model the same condition is an error, since th
 
 ## Hair
 
-The hair of a mod's `OSAKA` always derives the half-width of its nine strands from the skinned hair strip (the largest distance
-from a strand's guide to the strip vertices it carries). If a strand carries no vertex its width is 0, and the game prints
-`warning: ... hair strand radii are 0` with the reason. The strand widths cannot be set from glTF.
+The game measures the strip vertices carried by each strand. The front strands use their thickness toward the
+contact for body collisions and keep their full half-width for room collisions. The back strands use a fraction of
+their half-width in both cases. The strand widths cannot be set from glTF.
+
+The loose guides and the middle of each segment also collide with the head. This surface comes from triangles in the
+descriptor's body mesh whose vertices are carried primarily by the `head` joint. The roots stay pinned. If the model
+has no such skin, the hair still collides with the capsules and room volumes.
 
 ## What `mod build` does not prove
 

@@ -86,6 +86,30 @@ pub(super) fn contains(world: &Bounds, radius: f32, p: Vec3) -> bool {
     (0..3).all(|axis| p[axis] > world[0][axis] - radius && p[axis] < world[1][axis] + radius)
 }
 
+/// Whether the straight correction of a surface contact enters a room volume, even if it would end beyond it.
+pub(super) fn blocks_sweep(world: &Bounds, radius: f32, from: Vec3, push: Vec3, lengths: &Lengths) -> bool {
+    if contains(world, radius, from) {
+        return slide(world, radius, from, push, lengths) != push;
+    }
+    let mut entry = 0.0_f32;
+    let mut exit = 1.0_f32;
+    for (i, speed) in push.into_iter().enumerate() {
+        let lo = world[0][i] - radius;
+        let hi = world[1][i] + radius;
+        let end = from[i] + speed;
+        if from[i].max(end) <= lo || from[i].min(end) >= hi {
+            return false;
+        }
+        if speed != 0.0 {
+            let a = (lo - from[i]) / speed;
+            let b = (hi - from[i]) / speed;
+            entry = entry.max(a.min(b));
+            exit = exit.min(a.max(b));
+        }
+    }
+    entry < exit
+}
+
 /// How much of the move `push` of a point at `from` (clearance `radius`) the volume `world` lets through: all of it when
 /// the end stays out of the box inflated by `radius`; else the part up to the face it would go through, and the rest of
 /// it along that face (a body push that the room cuts short slides along the room: stopping at the face would hold a

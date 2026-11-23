@@ -10,25 +10,33 @@
 //! [`DAMPING_RATIO`]. The drag over the stiffness sets how far a strand trails the head while it walks, the damping ratio
 //! how it swings back when the head stops (one overshoot of a few percent). A strand is a chain of links at the source rest lengths, the two strands of two segments also
 //! resist bending ([`BEND_STIFFNESS`]). After every substep the guides and the middle of every segment are held out of the
-//! shoulders, arms, torso and the room by [`Garment::project`], with the strand's own half-width as clearance; what each
-//! can touch is searched once, at the start of the update (`Garment::begin`).
+//! shoulders, arms, torso and room by [`Garment::project_with`]. The front locks keep the thickness of the strip
+//! facing the body; room contacts keep the conservative half-width used for the candidate search.
+//! The head surface is swept from one drawn pose to the next, before the last room projection.
 //!
 //! A strand whose root jumps farther than the world's carry distance (a share of the actor's reference length) in one update (a relocation, a pose cut) is carried along
 //! with it instead of being whipped across the room.
+use std::cell::OnceCell;
+
 use crate::error::contract;
 use openosaka_content::{contract::HAIR_NAMES, physics::Meets};
 use openosaka_core::math::{self, Mat4, Vec3};
 
 use super::{
-    body_skin::{bind_position, bind_scale, distance_to_segment, for_each_weighted},
+    body_skin::{bind_position, bind_scale, for_each_weighted},
     colliders::{BASE_HAIR_REFERENCE, ColliderWorld, Contact, Garment, Lengths, Penetration, Points},
+    hair::guide_matrix,
+    hair_face::{FaceFrame, HairFace, transpose_direction},
 };
 use crate::{
     SceneError,
-    animation::PoseState,
+    animation::{
+        PoseNodeId, PoseState,
+        blend::{AffineEnds, mix_affine_with},
+    },
     physics::solver::{Link, Motion, Solver},
     physics::{HAIR_ANCHORS, HAIR_BACK_FIRST, HAIR_BENDS, HAIR_TOPOLOGY, Hair},
-    scene::SceneAssets,
+    scene::{SceneAssets, shader_rows},
 };
 
 /// Hair guides (`HAIR_NAMES`).
@@ -67,6 +75,8 @@ pub(crate) struct ModernHair {
     /// Per guide: moved by the solver (every guide but the roots).
     loose: [bool; GUIDES],
     previous_anchors: Option<[Vec3; ROOTS]>,
+    previous_head: Option<Mat4>,
+    face: Option<HairFace>,
     /// Where the head carries each guide, in the frame of the head.
     rest_in_head: [Vec3; GUIDES],
     /// `rest_in_head` in the world of this update.
@@ -75,6 +85,9 @@ pub(crate) struct ModernHair {
     probes_before: [Vec3; PROBES],
     probe_loose: [bool; PROBES],
     probe_radius: [f32; PROBES],
+    /// Head-local offsets from the front segments to the strip vertices they carry.
+    front_offsets: [Vec<Vec3>; HAIR_BACK_FIRST],
+    front_rest: [Vec3; HAIR_BACK_FIRST],
     /// Mean rest length of a strand's segments (world units): the reference length of the hair.
     reference: f32,
     /// Root travel in one update above which its strand is carried along rather than dragged (world units).
@@ -84,13 +97,13 @@ pub(crate) struct ModernHair {
 }
 
 impl ModernHair {
-    /// `rest_in_head`: where the head carries every guide, in the frame of the head. `radii` are the half-width of each strand (its
-    /// clearance from a surface), in `HAIR_TOPOLOGY` order. `actor_reference` is the reference length of the actor
-    /// ([`ColliderWorld::reference_length`]): the distance a root may travel in one update before its strand is carried is a share of it.
+    /// `rest_in_head`: where the head carries every guide, in the frame of the head. `clearance` describes the
+    /// strand cross-sections, in `HAIR_TOPOLOGY` order. `actor_reference` scales the relocation distance.
     pub(crate) fn new(
         hair: &Hair,
         rest_in_head: [Vec3; GUIDES],
-        radii: &[f32; SEGMENTS],
+        clearance: StrandClearance,
+        face: Option<HairFace>,
         actor_reference: f32,
     ) -> Self {
         let lengths = hair.rest_lengths();
@@ -126,13 +139,15 @@ impl ModernHair {
         probe_loose[..GUIDES].copy_from_slice(&loose);
         let mut probe_radius = [0.0; PROBES];
         for (index, &(_, b)) in HAIR_TOPOLOGY.iter().enumerate() {
-            probe_radius[b] = radii[index];
-            probe_radius[GUIDES + index] = radii[index];
+            probe_radius[b] = clearance.radii[index];
+            probe_radius[GUIDES + index] = clearance.radii[index];
         }
         Self {
             solver: Solver::new(&links, &loose_guides, motion, PASSES, 1.0),
             root_of,
             loose,
+            previous_head: None,
+            face,
             previous_anchors: None,
             rest_in_head,
             rest: [[0.0; 3]; GUIDES],
@@ -140,6 +155,11 @@ impl ModernHair {
             probes_before: [[0.0; 3]; PROBES],
             probe_loose,
             probe_radius,
+            front_offsets: clearance.front_offsets,
+            front_rest: core::array::from_fn(|i| {
+                let (a, b) = HAIR_TOPOLOGY[i];
+                hair.rest_direction(a, b)
+            }),
             reference,
             carry: Lengths::of(actor_reference).carry,
             garment: Garment::new(),
@@ -174,11 +194,11 @@ impl ModernHair {
             }
         }
         let mut from = self.previous_anchors.unwrap_or(anchors);
-        let mut carried = 0;
+        let mut carried_roots = 0_u8;
         for slot in 0..ROOTS {
             let shift = math::sub(anchors[slot], from[slot]);
             if shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2] > self.carry * self.carry {
-                carried += 1;
+                carried_roots |= 1 << slot;
                 for guide in (0..GUIDES).filter(|&guide| self.root_of[guide] == slot && self.loose[guide]) {
                     points[guide] = math::add(points[guide], shift);
                     previous[guide] = math::add(previous[guide], shift);
@@ -186,7 +206,14 @@ impl ModernHair {
                 from[slot] = anchors[slot];
             }
         }
+        let carried = carried_roots.count_ones() as usize;
         let contact = Contact::hair(self.reference);
+        let from_head = if carried == 0 { self.previous_head.unwrap_or(*head_world) } else { *head_world };
+        let contact_skin = Lengths::of(world.as_ref().map_or(0.0, |world| world.reference_length())).skin;
+        let from_rows = head_rows(&from_head);
+        let head_rows = head_rows(head_world);
+        let ends = OnceCell::new();
+        let mut swept_from = None;
         // The candidates of the whole update are found once, from where the guides and the segment middles stand when it starts:
         // every window of the search is dilated by the travel of one update, so the projections of the substeps test the same
         // pairs, and those of the guides alone are the front of the list the guides and middles found (see
@@ -195,12 +222,50 @@ impl ModernHair {
         // dragged 4 to 6 units in one update can meet a shape one update late.
         if let Some(world) = world.as_deref_mut() {
             fill(&mut self.probes, points);
+            // The mesh pass runs against the drawn head. Sweep from the last drawn guides, except across a relocation.
+            if self.face.is_some()
+                && carried < ROOTS
+                && let Some(inverse) = self.previous_head.as_ref().and_then(|head| math::inverse(head).ok())
+            {
+                swept_from = Some(core::array::from_fn::<_, PROBES, _>(|i| {
+                    let guide = if i < GUIDES { i } else { HAIR_TOPOLOGY[i - GUIDES].0 };
+                    (self.probe_loose[i] && (carried_roots & (1 << self.root_of[guide])) == 0)
+                        .then(|| math::transform_position(self.probes[i], &inverse))
+                }));
+            }
             self.garment.begin(world, contact, None, &self.probes, &self.probe_radius, &self.probe_loose, &[]);
         }
         for substep in 1..=SUBSTEPS {
             let alpha = substep as f32 / SUBSTEPS as f32;
             let (probes, probes_before, probe_radius) = (&mut self.probes, &mut self.probes_before, &self.probe_radius);
             let garment = &mut self.garment;
+            let pose = OnceCell::new();
+            let contact_pose = || {
+                pose.get_or_init(|| {
+                    let head = if substep == SUBSTEPS {
+                        *head_world
+                    } else {
+                        let ends = ends.get_or_init(|| {
+                            if (0..3).all(|i| from_rows[i][..3] == head_rows[i][..3]) {
+                                AffineEnds::Linear
+                            } else {
+                                AffineEnds::new(&from_rows, &head_rows)
+                            }
+                        });
+                        let rows = mix_affine_with(ends, &from_rows, &head_rows, alpha);
+                        core::array::from_fn(|i| if i % 4 == 3 { head_world[i] } else { rows[i % 4][i / 4] })
+                    };
+                    HeadContact::new(head)
+                })
+                .as_ref()
+            };
+            let face_frame = if substep == SUBSTEPS {
+                self.face.as_ref().and_then(|face| Some((face, contact_pose()?.face_frame())))
+            } else {
+                None
+            };
+            let loose = &self.probe_loose;
+            let (offsets, rest) = (&self.front_offsets, &self.front_rest);
             self.solver.substep(
                 points,
                 previous,
@@ -213,24 +278,58 @@ impl ModernHair {
                 },
                 |points, previous| {
                     let Some(world) = world.as_deref_mut() else { return };
+                    let mut face_hits = face_frame.as_ref().map(|_| [FaceHit::default(); PROBES]);
+                    let mut project =
+                        |world: &mut ColliderWorld, positions: &mut [Vec3], previous: &mut [Vec3], radii: &[f32]| {
+                            let front = FrontContact::new(positions, offsets, rest, contact_pose);
+                            let body_clearance = |i, radius, normal| front.clearance(i, radius, normal);
+                            let hits = face_hits.as_mut();
+                            let swept_from = swept_from.as_ref();
+                            let face_contact = face_frame.as_ref().zip(hits).map(|((face, frame), hits)| {
+                                move |i: usize, radius: f32, point| {
+                                    if !loose[i] {
+                                        return None;
+                                    }
+                                    let (normal, gap) = hits[i].at(point, || {
+                                        frame.contact(
+                                            face,
+                                            point,
+                                            radius + contact_skin,
+                                            swept_from.and_then(|start| start[i]),
+                                        )
+                                    })?;
+                                    let depth = body_clearance(i, radius, normal) + contact_skin - gap;
+                                    (depth > 0.0).then_some((normal, depth))
+                                }
+                            });
+                            garment.project_with(
+                                world,
+                                Points { points: positions, previous, radius: radii },
+                                alpha,
+                                Some(body_clearance),
+                                face_contact,
+                            )
+                        };
                     // The middles go first (a middle that moves takes its guides with it, which can put a guide back:
                     // two rounds), then the guides alone, so that what the last projection leaves is a guide on the
                     // right side and a middle between two of them.
                     for _ in 0..MIDDLE_ROUNDS {
                         fill(probes, points);
                         fill(probes_before, previous);
-                        garment.project(
-                            world,
-                            Points { points: &mut *probes, previous: &mut *probes_before, radius: probe_radius },
-                            alpha,
-                        );
-                        take(points, previous, probes, probes_before);
+                        if !project(world, probes, probes_before, probe_radius) {
+                            // The same candidates see the same points and velocities on every remaining pass.
+                            return;
+                        }
+                        take(points, previous, probes, probes_before, |guide, point, shift| {
+                            face_frame.is_none() || world.allows_surface_push(point, shift, probe_radius[guide])
+                        });
                     }
-                    garment.project(world, Points { points, previous, radius: &probe_radius[..GUIDES] }, alpha);
+                    project(world, points, previous, &probe_radius[..GUIDES]);
                 },
             );
         }
         self.previous_anchors = Some(anchors);
+        self.previous_head = Some(*head_world);
         if let Some(world) = world {
             world.count_carried(carried);
         }
@@ -241,8 +340,120 @@ impl ModernHair {
     /// the hair meets in `world`, as of its last tick.
     pub(crate) fn penetration(&mut self, hair: &Hair, world: &ColliderWorld) -> Penetration {
         fill(&mut self.probes, hair.points());
-        world.penetration(&self.garment, Meets::HAIR, &self.probes, &self.probe_radius, &self.probe_loose, &[])
+        let Some(head) = self.previous_head.as_ref() else { return Penetration::default() };
+        let pose = HeadContact::new(*head);
+        let frame = self.face.as_ref().zip(pose.as_ref().map(HeadContact::face_frame));
+        let front = FrontContact::new(hair.points(), &self.front_offsets, &self.front_rest, || pose.as_ref());
+        let clearance = |i, r, normal| front.clearance(i, r, normal);
+        world.penetration_with(
+            &self.garment,
+            Meets::HAIR,
+            (&self.probes, &self.probe_radius, &self.probe_loose),
+            &[],
+            clearance,
+            |i, r, p| {
+                frame
+                    .as_ref()
+                    .and_then(|(face, frame)| frame.contact(face, p, r, None))
+                    .map_or(0.0, |(normal, gap)| (clearance(i, r, normal) - gap).max(0.0))
+            },
+        )
     }
+}
+
+/// A later pass can reuse the hit if neither the body shapes nor the segment moved the probe.
+#[derive(Clone, Copy, Default)]
+struct FaceHit {
+    point: Option<Vec3>,
+    hit: Option<(Vec3, f32)>,
+}
+
+impl FaceHit {
+    fn at(&mut self, point: Vec3, query: impl FnOnce() -> Option<(Vec3, f32)>) -> Option<(Vec3, f32)> {
+        if self.point != Some(point) {
+            self.point = Some(point);
+            self.hit = query();
+        }
+        self.hit
+    }
+}
+
+fn head_rows(head: &Mat4) -> [[f32; 4]; 3] {
+    let [x, y, z, _] = shader_rows(head);
+    [x, y, z]
+}
+
+struct HeadContact {
+    world: Mat4,
+    inverse: Mat4,
+}
+
+impl HeadContact {
+    fn new(world: Mat4) -> Option<Self> {
+        let inverse = math::inverse(&world).ok()?;
+        Some(Self { world, inverse })
+    }
+
+    fn face_frame(&self) -> FaceFrame<'_> {
+        FaceFrame::new(&self.world, &self.inverse)
+    }
+}
+
+/// The front strips' pose at the start of the projection. Only strips that touch anything need their matrix.
+struct FrontContact<'a, Pose> {
+    directions: [Vec3; HAIR_BACK_FIRST],
+    offsets: &'a [Vec<Vec3>; HAIR_BACK_FIRST],
+    rest: &'a [Vec3; HAIR_BACK_FIRST],
+    pose: Pose,
+    frames: [OnceCell<Option<Mat4>>; HAIR_BACK_FIRST],
+}
+
+impl<'a, Pose: Fn() -> Option<&'a HeadContact>> FrontContact<'a, Pose> {
+    fn new(
+        points: &[Vec3],
+        offsets: &'a [Vec<Vec3>; HAIR_BACK_FIRST],
+        rest: &'a [Vec3; HAIR_BACK_FIRST],
+        pose: Pose,
+    ) -> Self {
+        let directions = core::array::from_fn(|i| {
+            let (a, b) = HAIR_TOPOLOGY[i];
+            math::sub(points[b], points[a])
+        });
+        Self { directions, offsets, rest, pose, frames: core::array::from_fn(|_| OnceCell::new()) }
+    }
+
+    fn clearance(&self, probe: usize, radius: f32, normal: Vec3) -> f32 {
+        let strand = if probe >= GUIDES {
+            probe - GUIDES
+        } else {
+            let Some(strand) = HAIR_TOPOLOGY[..HAIR_BACK_FIRST].iter().position(|&(_, tip)| tip == probe) else {
+                return radius;
+            };
+            strand
+        };
+        let Some(frame) = self.frames.get(strand).and_then(|slot| slot.get_or_init(|| self.frame(strand)).as_ref())
+        else {
+            return radius;
+        };
+        directional(&self.offsets[strand], frame, radius, normal)
+    }
+
+    fn frame(&self, strand: usize) -> Option<Mat4> {
+        if self.offsets[strand].is_empty() {
+            return None;
+        }
+        let (a, _) = HAIR_TOPOLOGY[strand];
+        let pose = (self.pose)()?;
+        let rotation = guide_matrix(a, self.rest[strand], self.directions[strand], &pose.inverse, [0.0; 3]);
+        rotation.iter().all(|axis| axis.is_finite()).then(|| math::multiply(&rotation, &pose.world))
+    }
+}
+
+/// Support of the front strip on the side toward the surface (opposite the outward normal).
+fn directional(strip: &[Vec3], frame: &Mat4, radius: f32, normal: Vec3) -> f32 {
+    // Transform the normal once instead of rotating every strip vertex.
+    let inward = transpose_direction(normal, frame).map(|component| -component);
+    strip.iter().fold(0.0_f32, |width, &offset| width.max(math::dot(inward, offset))).min(radius)
 }
 
 /// Guides, then segment middles.
@@ -256,7 +467,13 @@ fn fill(probes: &mut [Vec3; PROBES], guides: &[Vec3]) {
 /// Takes a projection's result back: the guides it moved, and a segment whose middle it moved shifts with it (a middle
 /// carried by a root takes its free end with it twice over, since the root does not move). The shift is a teleport, not a
 /// speed: the velocities of the guides it moved stay as they were.
-fn take(points: &mut [Vec3], previous: &mut [Vec3], probes: &[Vec3; PROBES], probes_before: &[Vec3; PROBES]) {
+fn take(
+    points: &mut [Vec3],
+    previous: &mut [Vec3],
+    probes: &[Vec3; PROBES],
+    probes_before: &[Vec3; PROBES],
+    allows: impl Fn(usize, Vec3, Vec3) -> bool,
+) {
     let middles: [Vec3; SEGMENTS] = core::array::from_fn(|index| {
         let (a, b) = HAIR_TOPOLOGY[index];
         midpoint(points[a], points[b])
@@ -269,8 +486,11 @@ fn take(points: &mut [Vec3], previous: &mut [Vec3], probes: &[Vec3; PROBES], pro
             continue;
         }
         if HAIR_ANCHORS.contains(&a) {
-            shift(points, previous, b, math::scale(delta, 2.0));
-        } else {
+            let delta = math::scale(delta, 2.0);
+            if allows(b, points[b], delta) {
+                shift(points, previous, b, delta);
+            }
+        } else if allows(a, points[a], delta) && allows(b, points[b], delta) {
             shift(points, previous, a, delta);
             shift(points, previous, b, delta);
         }
@@ -293,16 +513,44 @@ const BACK_CLEARANCE_SHARE: f32 = 0.25;
 /// the gap, and a half would drop the shared vertices (the weights are bytes, 127/255 is under a half).
 const CARRY_SHARE: f32 = 0.25;
 
-/// The half-width of each drawn strand (`HAIR_TOPOLOGY` order) of the actor `osaka`, derived from its skinned hair strip: the
-/// largest distance of a strip vertex the strand carries to the segment of its guides, in the bind pose and in world units, times
-/// [`BACK_CLEARANCE_SHARE`] for the back strands. The strip is every skinned vertex a hair guide carries ([`CARRY_SHARE`]); the
-/// strand of a guide is the one the original rotates along (its first guide, `HAIR_TOPOLOGY`), so a mod hair of other vertices
-/// derives its own half-widths, and a strand that carries no vertex has half-width 0.
-pub(crate) fn derive_strand_radii(
+/// Broad clearance in world units and directional front clearances in the head frame.
+pub(crate) struct StrandClearance {
+    radii: [f32; SEGMENTS],
+    front_offsets: [Vec<Vec3>; HAIR_BACK_FIRST],
+}
+
+impl StrandClearance {
+    /// Explicit mod radii describe isotropic clearance; there is no inferred strip shape.
+    pub(crate) fn from_radii(radii: [f32; SEGMENTS]) -> Self {
+        Self { radii, front_offsets: core::array::from_fn(|_| Vec::new()) }
+    }
+
+    /// Whether the model had any measurable strand.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.radii.iter().all(|&radius| radius == 0.0)
+    }
+
+    /// The imported locks are ribbons: the support facing the centre of the head is smaller than the broad radius.
+    #[cfg(test)]
+    pub(crate) fn has_thinner_front_contacts(&self, rest: &[Vec3; GUIDES], head: &Mat4) -> bool {
+        HAIR_TOPOLOGY.iter().take(HAIR_BACK_FIRST).enumerate().all(|(i, &(_, tip))| {
+            let side = [rest[tip][0].signum(), 0.0, 0.0];
+            let outward = math::normalize(math::transform_normal(side, head), f32::EPSILON);
+            let radius = self.radii[i];
+            let support = directional(&self.front_offsets[i], head, radius, outward);
+            support > 0.0 && support < radius
+        })
+    }
+}
+
+/// Vertices carried by each strand describe its clearance; the back strands take a share of their width
+/// ([`BACK_CLEARANCE_SHARE`]). A model without weighted hair geometry has no inferred clearance.
+pub(crate) fn derive_strand_clearance(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
     osaka: usize,
-) -> Result<[f32; SEGMENTS], SceneError> {
+    head: PoseNodeId,
+) -> Result<StrandClearance, SceneError> {
     let mut nodes = Vec::with_capacity(GUIDES);
     let mut guides: [Option<Vec3>; GUIDES] = [None; GUIDES];
     for (guide, name) in HAIR_NAMES.iter().enumerate() {
@@ -314,119 +562,127 @@ pub(crate) fn derive_strand_radii(
         guides[guide] = bind_position(pose, node).ok();
         nodes.push(node);
     }
-    let Some(scale) = nodes.iter().find_map(|&node| bind_scale(pose, node).ok()) else { return Ok([0.0; SEGMENTS]) };
-    let mut radii = [0.0; SEGMENTS];
+    let mut clearance = StrandClearance::from_radii([0.0; SEGMENTS]);
+    let Some(scale) = nodes.iter().find_map(|&node| bind_scale(pose, node).ok()) else { return Ok(clearance) };
+    let head_bind = pose.bind(head).ok();
     for_each_weighted(assets, pose, osaka, None, |position, lanes| {
         let guide_lanes =
             lanes.iter().filter_map(|&(node, weight)| Some((nodes.iter().position(|&n| n == node)?, weight)));
-        carry(&mut radii, &guides, position, guide_lanes);
+        for (guide, _) in guide_lanes.filter(|&(_, weight)| weight >= CARRY_SHARE) {
+            let Some(strand) = HAIR_TOPOLOGY.iter().position(|&(a, _)| a == guide) else { continue };
+            let (a, b) = HAIR_TOPOLOGY[strand];
+            let (Some(a), Some(b)) = (guides[a], guides[b]) else { continue };
+            let along = math::sub(b, a);
+            let distance = math::dot(along, along);
+            let from = math::sub(position, a);
+            let t = if distance > 0.0 { math::dot(from, along) / distance } else { 0.0 };
+            let radial = math::sub(from, math::scale(along, t.clamp(0.0, 1.0)));
+            clearance.radii[strand] = clearance.radii[strand].max(math::length(radial));
+            if let (Some(offsets), Some(bind)) = (clearance.front_offsets.get_mut(strand), head_bind) {
+                let radial = math::transform_normal(radial, bind);
+                if !offsets.contains(&radial) {
+                    offsets.push(radial);
+                }
+            }
+        }
     })?;
-    Ok(finish(radii, scale))
-}
-
-/// Widens the strand of every guide that carries at least [`CARRY_SHARE`] of a strip vertex at `position` (bind pose);
-/// `lanes` are the (guide, weight) pairs of the vertex.
-fn carry(
-    radii: &mut [f32; SEGMENTS],
-    guides: &[Option<Vec3>; GUIDES],
-    position: Vec3,
-    lanes: impl IntoIterator<Item = (usize, f32)>,
-) {
-    for (guide, weight) in lanes {
-        if weight >= CARRY_SHARE {
-            widen(radii, guides, guide, position);
-        }
-    }
-}
-
-/// Grows the half-width of the strand whose first guide is `guide` (nothing when it is not one) to hold a vertex at `position`.
-fn widen(radii: &mut [f32; SEGMENTS], guides: &[Option<Vec3>; GUIDES], guide: usize, position: Vec3) {
-    if let Some(strand) = HAIR_TOPOLOGY.iter().position(|&(a, _)| a == guide) {
-        let (a, b) = HAIR_TOPOLOGY[strand];
-        if let (Some(a), Some(b)) = (guides[a], guides[b]) {
-            radii[strand] = radii[strand].max(distance_to_segment(position, a, b));
-        }
-    }
-}
-
-/// Bind-pose half-widths to world units (`scale`), the back strands with their clearance share.
-fn finish(mut radii: [f32; SEGMENTS], scale: f32) -> [f32; SEGMENTS] {
-    for (strand, radius) in radii.iter_mut().enumerate() {
+    for (strand, radius) in clearance.radii.iter_mut().enumerate() {
         *radius *= scale * if strand >= HAIR_BACK_FIRST { BACK_CLEARANCE_SHARE } else { 1.0 };
     }
-    radii
+    Ok(clearance)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Guides on a vertical line, 10 apart: guide `n` at height `-10 n`.
-    fn column() -> [Option<Vec3>; GUIDES] {
-        core::array::from_fn(|guide| Some([0.0, -10.0 * guide as f32, 0.0]))
+    #[test]
+    fn the_front_strip_clears_the_body_on_its_contact_side() {
+        let mut shape = StrandClearance::from_radii([4.0; SEGMENTS]);
+        shape.front_offsets[0] = vec![[1.0, 0.0, 0.0], [-2.0, 0.0, 0.0], [0.0, 0.0, 4.0]];
+        let pose = HeadContact::new(math::identity());
+        let (root, tip) = HAIR_TOPOLOGY[0];
+        let mut points = [[0.0; 3]; GUIDES];
+        points[tip] = [0.0, 1.0, 0.0];
+        let rest = [[0.0, 1.0, 0.0]; HAIR_BACK_FIRST];
+        let front = FrontContact::new(&points, &shape.front_offsets, &rest, || pose.as_ref());
+        assert_eq!(front.clearance(tip, 4.0, [1.0, 0.0, 0.0]), 2.0);
+        assert_eq!(front.clearance(GUIDES, 4.0, [-1.0, 0.0, 0.0]), 1.0);
+        assert_eq!(front.clearance(tip, 4.0, [0.0, 0.0, -1.0]), 4.0);
+
+        // The guide, not the head, turns from +Y toward -X. Its inward -X side now faces -Y.
+        points[tip] = math::add(points[root], [-1.0, 0.0, 0.0]);
+        let front = FrontContact::new(&points, &shape.front_offsets, &rest, || pose.as_ref());
+        assert!((front.clearance(tip, 4.0, [0.0, 1.0, 0.0]) - 2.0).abs() < 1e-5);
+        let back = HAIR_TOPOLOGY[HAIR_BACK_FIRST].1;
+        assert_eq!(front.clearance(back, 1.5, [1.0, 0.0, 0.0]), 1.5);
+        let explicit = StrandClearance::from_radii([4.0; SEGMENTS]);
+        let front = FrontContact::new(&points, &explicit.front_offsets, &rest, || pose.as_ref());
+        assert_eq!(front.clearance(tip, 4.0, [0.0, 1.0, 0.0]), 4.0);
     }
 
     #[test]
-    fn a_strand_is_as_wide_as_its_farthest_vertex_from_its_segment() {
-        let guides = column();
-        let mut radii = [0.0; SEGMENTS];
-        // Strand 4 runs from guide 6 to guide 7 (from y -60 to y -70).
-        for position in [[3.0, -65.0, 0.0], [0.0, -64.0, -2.0], [0.0, -74.0, 0.0], [-1.0, -60.0, 1.0]] {
-            widen(&mut radii, &guides, 6, position);
-        }
-        // Beside the segment 3, past its end 4 (the distance is to the segment, not to its line), the rest nearer.
-        assert_eq!(radii[4], 4.0);
-        assert!(radii.iter().enumerate().all(|(strand, &radius)| strand == 4 || radius == 0.0), "{radii:?}");
+    fn a_relocating_strand_does_not_disable_another_strands_face_sweep() {
+        use crate::physics::colliders::BASE_ACTOR_REFERENCE;
+
+        let (root, joint) = HAIR_TOPOLOGY[0];
+        let tip = HAIR_TOPOLOGY[1].1;
+        let mut rest = [[10.0; 3]; GUIDES];
+        rest[root] = [0.5, 0.0, 0.0];
+        rest[joint] = [0.5, -1.0, 0.0];
+        rest[tip] = [0.5, -2.0, 0.0];
+        let start = HAIR_ANCHORS.map(|i| rest[i]);
+        let mut moved = start;
+        let back_root = HAIR_ANCHORS.len() - 1;
+        moved[back_root][0] += 10.0;
+        let identity = math::identity();
+        let mut head = identity;
+        head[12] = 2.0;
+        let solve = |face| {
+            let mut hair = Hair::new(rest, rest).unwrap();
+            let mut world = ColliderWorld::synthetic(&[], &[], BASE_ACTOR_REFERENCE);
+            let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
+            let mut modern = ModernHair::new(&hair, rest, clearance, face, world.reference_length());
+            modern.step(&mut hair, start, &identity, Some(&mut world));
+            assert_eq!(modern.step(&mut hair, moved, &head, Some(&mut world)), 1);
+            hair.points()[tip][0]
+        };
+        assert!(solve(None) < 1.0, "without a sweep the tip stays behind the moving face");
+        assert!(solve(Some(face_wall())) >= 2.2);
     }
 
     #[test]
-    fn a_vertex_a_second_guide_carries_widens_no_strand() {
-        let guides = column();
-        let mut radii = [0.0; SEGMENTS];
-        widen(&mut radii, &guides, 7, [9.0, -65.0, 0.0]);
-        widen(&mut radii, &guides, 2, [9.0, -25.0, 0.0]);
-        assert_eq!(radii, [0.0; SEGMENTS], "guide 7 ends strand 4 and guide 2 ends strand 1: neither carries a strip");
+    fn the_face_holds_the_loose_segment_without_moving_its_root() {
+        use crate::physics::colliders::BASE_ACTOR_REFERENCE;
+
+        let (root, joint) = HAIR_TOPOLOGY[0];
+        let tip = HAIR_TOPOLOGY[1].1;
+        let mut rest = [[10.0; 3]; GUIDES];
+        rest[root] = [0.2, 0.0, 0.0];
+        rest[joint] = [-0.1, -1.0, 0.0];
+        rest[tip] = [-0.1, -2.0, 0.0];
+        let anchors = HAIR_ANCHORS.map(|i| rest[i]);
+        let head = math::identity();
+        let face = face_wall();
+        let solve = |face| {
+            let mut hair = Hair::new(rest, rest).unwrap();
+            let mut world = ColliderWorld::synthetic(&[], &[], BASE_ACTOR_REFERENCE);
+            let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
+            let mut modern = ModernHair::new(&hair, rest, clearance, face, world.reference_length());
+            modern.step(&mut hair, anchors, &head, Some(&mut world));
+            *hair.points()
+        };
+        let without = solve(None);
+        let with = solve(Some(face));
+        assert!(without[joint][0] < 0.0 && without[tip][0] < 0.0);
+        assert!(with[joint][0] >= 0.2 && with[tip][0] >= 0.2, "{with:?}");
+        assert!(midpoint(with[root], with[joint])[0] >= 0.2);
+        assert_eq!(HAIR_ANCHORS.map(|i| with[i]), anchors);
     }
 
-    #[test]
-    fn a_strand_whose_guide_is_not_a_joint_measures_nothing_instead_of_failing() {
-        let mut guides = column();
-        guides[7] = None;
-        let mut radii = [0.0; SEGMENTS];
-        widen(&mut radii, &guides, 6, [3.0, -64.0, 0.0]);
-        assert_eq!(radii, [0.0; SEGMENTS], "strand 4 has no segment to measure from");
-        widen(&mut radii, &guides, 0, [3.0, -4.0, 0.0]);
-        assert_eq!(radii[0], 3.0, "the others are measured as before");
-    }
-
-    #[test]
-    fn a_segment_that_collapsed_to_a_point_measures_from_the_point() {
-        let mut guides = column();
-        guides[7] = guides[6];
-        let mut radii = [0.0; SEGMENTS];
-        widen(&mut radii, &guides, 6, [3.0, -64.0, 0.0]);
-        assert!((radii[4] - 5.0).abs() < 1e-6, "{radii:?}");
-    }
-
-    /// A synthetic strip: a front strand (guide 0, segment to guide 1, y from 0 to -10), the next (guide 1, to -20) and a back one
-    /// (guide 6, y from -60 to -70). A vertex whose weight on a guide is under a quarter, or that an end guide carries, widens
-    /// nothing; the world scale and the back clearance apply last.
-    #[test]
-    fn a_synthetic_strip_derives_the_half_widths_in_world_units() {
-        let guides = column();
-        let mut radii = [0.0; SEGMENTS];
-        let strip: [(Vec3, &[(usize, f32)]); 6] = [
-            ([2.0, -5.0, 0.0], &[(0, 1.0)]),
-            ([3.0, -10.0, 0.0], &[(0, 0.5), (1, 0.5)]),
-            ([40.0, -5.0, 0.0], &[(0, 0.07), (2, 0.93)]),
-            ([8.0, -65.0, 0.0], &[(6, 1.0)]),
-            ([0.0, -65.0, 60.0], &[(6, 0.2)]),
-            ([50.0, -65.0, 0.0], &[(7, 1.0)]),
-        ];
-        for (position, lanes) in strip {
-            carry(&mut radii, &guides, position, lanes.iter().copied());
-        }
-        let world = finish(radii, 2.0);
-        assert_eq!(world, [6.0, 6.0, 0.0, 0.0, 8.0 * 2.0 * BACK_CLEARANCE_SHARE, 0.0, 0.0, 0.0, 0.0]);
+    fn face_wall() -> HairFace {
+        let head = math::identity();
+        let wall = [[0.0, -8.0, -8.0], [0.0, 8.0, -8.0], [0.0, 0.0, 8.0]];
+        HairFace::new(core::iter::once(wall.map(|p| (p, [1.0, 0.0, 0.0]))), &head, &head).unwrap()
     }
 }

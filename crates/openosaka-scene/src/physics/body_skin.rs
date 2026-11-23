@@ -88,10 +88,8 @@ pub(super) struct GarmentSkin {
     skinned: Vec<(Vec3, Vec3)>,
     /// Per point: indices into `chosen` ([`NO_VERTEX`] where it keeps fewer than [`NEAR`]).
     near: Vec<[u16; NEAR]>,
-    /// Per loose point: its plane (a point on it and the unit normal), found at the start of the update by [`BodySkin::prepare`];
-    /// `None` for the others and for a point with no kept vertex within the contact reach (the skin does not touch it in the
-    /// update).
-    planes: Vec<Option<(Vec3, Vec3)>>,
+    /// Only the loose points that can reach skin this update, in point order.
+    planes: Vec<(usize, Vec3, Vec3, f32)>,
 }
 
 /// The skinned body vertices the dress is held outside of.
@@ -171,6 +169,18 @@ impl BodySkin {
         Ok(Some(Self { nodes, palettes, all, triangles, ignored, lengths: *lengths }))
     }
 
+    /// Bind-pose triangles carried by `joint` rather than the neck or other parts of the body.
+    pub(super) fn rigid_triangles(&self, joint: PoseNodeId) -> impl Iterator<Item = [(Vec3, Vec3); 3]> + '_ {
+        let slot = self.nodes.iter().position(|&node| node == joint);
+        self.triangles.iter().filter_map(move |indices| {
+            let vertices = indices.map(|i| self.all[i as usize]);
+            vertices
+                .iter()
+                .all(|vertex| vertex.weighs() && Some(usize::from(vertex.dominant())) == slot)
+                .then(|| vertices.map(|vertex| (vertex.position, vertex.normal)))
+        })
+    }
+
     /// The palettes of the bones of the body mesh in the pose as of `epoch`.
     pub(super) fn refresh(&mut self, pose: &mut PoseState<'_>, epoch: u64) -> Result<(), SceneError> {
         for (palette, &node) in self.palettes.iter_mut().zip(&self.nodes) {
@@ -230,8 +240,13 @@ impl BodySkin {
             *skinned = skin(&self.palettes, vertex);
         }
         let reach = self.lengths.contact_reach;
+        garment.planes.clear();
         for (index, point) in points.iter().enumerate() {
-            garment.planes[index] = if loose[index] { plane_at(garment, reach, index, *point) } else { None };
+            if loose[index]
+                && let Some((centre, normal)) = plane_at(garment, reach, index, *point)
+            {
+                garment.planes.push((index, centre, normal, f32::NEG_INFINITY));
+            }
         }
     }
 
@@ -275,19 +290,38 @@ impl BodySkin {
             garment.near.push(list);
         }
         garment.skinned = vec![([0.0; 3], [0.0; 3]); garment.chosen.len()];
-        garment.planes = vec![None; points.len()];
+        garment.planes = Vec::with_capacity(points.len());
         garment
     }
 }
 
 impl GarmentSkin {
+    /// The active planes in ascending point order.
+    pub(super) fn planes(&self) -> impl Iterator<Item = (usize, Vec3, Vec3, f32)> + '_ {
+        self.planes.iter().copied()
+    }
+
+    /// Lets the solid contact keep, where the soft hold is faded (`shares` below 1), the signed space the authored dress leaves
+    /// outside the skin plane in this pose, at most `padding`: never farther out than the pose carries the point. Points without
+    /// a fitted floor keep the plain faded contact.
+    pub(super) fn fit_padding(&mut self, rigid: &[Vec3], radius: &[f32], shares: &[f32], padding: f32) {
+        for (i, centre, normal, floor) in &mut self.planes {
+            *floor = if shares[*i] < 1.0 {
+                (math::dot(math::sub(rigid[*i], *centre), *normal) - radius[*i]).min(padding)
+            } else {
+                f32::NEG_INFINITY
+            };
+        }
+    }
+
     /// Where point `index` of the garment, at `p`, stands against the skin: the unit normal of its plane and the distance of `p`
     /// outside it (negative inside the body). The plane is the one [`BodySkin::prepare`] found for the point at the start of the
     /// update (the skin does not move within it): only the distance is taken at `p`. `None` when the point has no plane.
+    #[cfg(test)]
     pub(super) fn contact(&self, index: usize, p: Vec3) -> Option<(Vec3, f32)> {
-        let (centre, normal) = (*self.planes.get(index)?)?;
+        let (_, centre, normal, _) = self.planes().find(|&(point, ..)| point == index)?;
         let away = math::sub(p, centre);
-        Some((normal, away[0] * normal[0] + away[1] * normal[1] + away[2] * normal[2]))
+        Some((normal, math::dot(away, normal)))
     }
 }
 

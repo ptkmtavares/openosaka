@@ -7,10 +7,10 @@ use super::{
     NodeReference, OSAKA_ROOT_SCALE, Ordering, Penetration, PoseNodeId, PoseState, PoseWrite, PreparedCloth,
     PreparedDraw, PreparedLight, PreparedScene, QueuePass, QueuedSceneEntry, ROOM_INSTANCE, Reprojection,
     ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError, SceneSetup, SecondaryStats, ShaderFamily, ShopClips,
-    ShopScene, SubmeshDef, TIME_OF_DAY_GATE_OWNERS, UiKind, UiLayout, Vec3, VertexSource, append_actor_scene_queues,
-    append_asset_scene_queues, argb_rgba, camera_chain, captured_texture_uv, contract, depth_bucket,
-    derive_strand_radii, math, primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family, shader_rows,
-    shop, strip_instance_suffix,
+    ShopScene, StrandClearance, SubmeshDef, TIME_OF_DAY_GATE_OWNERS, UiKind, UiLayout, Vec3, VertexSource,
+    append_actor_scene_queues, append_asset_scene_queues, argb_rgba, camera_chain, captured_texture_uv, contract,
+    depth_bucket, derive_strand_clearance, math, primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family,
+    shader_rows, shop, strip_instance_suffix,
 };
 
 mod build;
@@ -132,12 +132,13 @@ impl<'source> AutonomousScene<'source> {
             let (world, skipped) = ColliderWorld::new(self.assets, &self.pose, &self.queue, self.osaka_asset)?;
             lines = skipped.iter().map(ToString::to_string).collect();
             let actor = &self.assets.assets[self.osaka_asset];
-            let radii =
+            let clearance =
                 match openosaka_content::physics::effective(&actor.model).hair.and_then(|hair| hair.strand_radii) {
-                    Some(radii) => radii,
+                    Some(radii) => StrandClearance::from_radii(radii),
                     None => {
-                        let radii = derive_strand_radii(self.assets, &self.pose, self.osaka_asset)?;
-                        if radii.iter().all(|&radius| radius == 0.0) {
+                        let clearance =
+                            derive_strand_clearance(self.assets, &self.pose, self.osaka_asset, self.hair_state.head)?;
+                        if clearance.is_empty() {
                             // No strand carries a strip vertex: the hair would have no clearance at all.
                             let reason =
                                 "no skinned hair vertex was found to derive the strand half-widths from".to_string();
@@ -149,13 +150,14 @@ impl<'source> AutonomousScene<'source> {
                                 actor.layer, actor.name
                             ));
                         }
-                        radii
+                        clearance
                     }
                 };
             let hair = ModernHair::new(
                 &self.hair_state.hair,
                 self.hair_state.hair_rest_in_head,
-                &radii,
+                clearance,
+                world.hair_face(&self.pose, self.hair_state.head),
                 world.reference_length(),
             );
             Some((world, hair))

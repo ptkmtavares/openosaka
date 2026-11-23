@@ -172,10 +172,12 @@ impl DynamicCloth {
             &self.loose,
             &self.modern.skin_share,
         );
+        self.modern.garment.fit_skin_padding(&self.modern.rigid, &self.modern.radius);
         self.modern.garment.drag(self.modern.profile.drag * self.pin_speed());
         let silhouette = self.modern.profile.silhouette;
         for step in 0..steps {
-            let alpha = step as f32 / steps as f32;
+            // The last projection must use the pose that will be drawn, including the pins and thigh capsules.
+            let alpha = (step + 1) as f32 / steps as f32;
             let (points, previous) = (&mut self.points, &mut self.previous);
             let (radius, rigid, loose) = (&self.modern.radius, &self.modern.rigid, &self.loose);
             let garment = &mut self.modern.garment;
