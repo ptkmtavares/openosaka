@@ -34,6 +34,7 @@
 - **PreparedScene** — An immutable CPU snapshot of draw data, palettes, lighting and overlays that a renderer can consume.
 - **Present** — Drawing a prepared scene to a `Presenter`; `GpuContext::draw_shared` can reuse the scene target across outputs.
 - **Presenter** — A renderer's per-output surface configuration and present pass; it can share a `GpuContext` with other outputs.
+- **Preset** — A named group of settings applied together: `original` and `default` are built in, the user's are `presets/NAME.toml` files next to the settings file; [`config::presets`](crates/openosaka-config/src/presets.rs) loads them for `--preset` and `openosaka config preset apply`.
 - **Profile/save** — `openosaka_runtime::persistence::ProfileStore`, the validated progression image and its durable writer.
 - **Reach** — The maximum garment distance from the pinned centroid (dress) or from the head (hair), in world units.
 - **Registry** — `openosaka_sim::registry::Registry` and its ordered `ENTRIES` build the actor's action objects from content.

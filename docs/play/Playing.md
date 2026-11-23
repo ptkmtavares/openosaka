@@ -87,7 +87,7 @@ focused control. Use **Decide** to resume.
   With `modern.interpolation` the window draws the in-between state of two game updates, so slow motion and high speed
   stay smooth.
 - `original` ties the game to the frame rate, one update per presented frame, as the original did. The speed key has no
-  effect.
+  effect. The [`original` preset](Settings.md#presets) sets this together with the rest of the original's presentation.
 
 ## On battery
 

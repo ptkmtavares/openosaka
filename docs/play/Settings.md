@@ -22,6 +22,7 @@ openosaka config show                      # settings that differ from the defau
 openosaka config set display.backend vulkan
 openosaka config get display.backend
 openosaka config reset display.backend     # one key back to its default (--all --yes: the whole file)
+openosaka config preset list | show NAME | apply NAME  # presets: named groups of settings (see below)
 openosaka config explain [display.backend] # accepted values, default and documentation
 openosaka config path | edit               # print the file; open it in $VISUAL/$EDITOR and check it afterwards
 ```
@@ -31,15 +32,52 @@ are a summary of it.
 
 ## One-off overrides and other files
 
-Every command accepts three global options:
+Every command accepts these global options:
 
 | Option | Meaning |
 |---|---|
 | `--config FILE` | Use this settings file instead of the default one. |
 | `--content DIR` | Use this imported content directory. |
+| `--preset NAME` | Apply a [preset](#presets) for this run. |
 | `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set display.vsync=off`. Repeatable. |
 
-The precedence is: defaults, then the file, then `--set`, then `--content`. `openosaka-wallpaper` accepts the same options.
+The precedence is: defaults, then the file, then `--preset`, then `--set`, then `--content`. `openosaka-wallpaper` accepts the same options.
+
+## Presets
+
+A preset is a named group of settings applied together. Two are built in:
+
+| Preset | What it sets |
+|---|---|
+| `original` | The original game's pacing and presentation: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `display.mipmaps = false`, `display.texture_compression = "off"`, `display.render_scale = 1.0`, `display.brightness = 100`, `display.ui_brightness = 100`, `display.max_fps = 60`, `display.vsync = false`, `window.splash = "original"` and every `modern.*` setting `false`. With original pacing the frame rate is the game speed, so the preset holds it at 60 fps on any display: the limiter does it, and vsync would follow the display's refresh rate instead (a 50 Hz display would run the game slow), at the cost of possible tearing. Paths, graphics backend, window, sound, controls and the menu choices of the original stay yours. |
+| `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
+
+```sh
+openosaka config preset list              # the built-in presets, then yours
+openosaka config preset show original     # the settings a preset sets
+openosaka config preset apply original    # write them into the settings file (all or nothing)
+openosaka --preset original play          # use them for this run only; nothing is written
+```
+
+`apply` writes the preset's settings as ordinary lines of the settings file; to leave `original`, apply `default` (it
+comments those lines out again, so the settings return to their defaults). With `--preset`, a setting from the preset
+wins over the file, and `--set` wins over the preset. `openosaka --preset NAME config show` marks such settings
+`preset`.
+
+Your own presets are files `presets/NAME.toml` in the folder of the settings file. A preset file has the sections and
+keys of the settings file and lists only what the preset sets; every value is checked as in the settings file. A name is
+made of lowercase letters, digits, `-` and `_`, and cannot be `default` or `original`. A `.toml` file there whose name
+does not follow these rules is never read, and `openosaka config preset list` prints a `warning:` line for it. A
+relative path in a preset, such as a `window.splash` image, resolves against the settings file's folder. For example,
+`presets/quiet.toml`:
+
+```toml
+[audio]
+volume = 30
+mute_when_hidden = true
+```
+
+`openosaka --preset quiet play` plays with it, and `openosaka config preset apply quiet` makes it permanent.
 
 ## Reference
 

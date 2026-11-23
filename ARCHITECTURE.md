@@ -129,6 +129,7 @@ Policy details live where they run:
 | Action, need, item, shop or ending | [`sim`](crates/openosaka-sim/src/lib.rs); gameplay changes require approval |
 | Original formats or mod conversion | [`import`](crates/openosaka-import/src/lib.rs); native contracts live in [`content`](crates/openosaka-content/src/lib.rs) |
 | Setting or `--set` option | [`config::keys`](crates/openosaka-config/src/keys.rs); use the shared settings CLI arguments |
+| Preset (a named group of settings) | [`config::presets`](crates/openosaka-config/src/presets.rs); the built-in `original` is its `ORIGINAL_TEXT`, and `default` is derived from it |
 | Animation, contact or overlay | [`scene`](crates/openosaka-scene/src/lib.rs); presentation transitions start in [`runtime::world`](crates/openosaka-runtime/src/world.rs) |
 | New debug command that changes the world | [`Session::command`](crates/openosaka-runtime/src/world/session.rs), then the [`debug` adapter](crates/openosaka-app/src/debug.rs) |
 | Audit or original reference replay | [`runtime::debug`](crates/openosaka-runtime/src/debug.rs) or [`scene::debug`](crates/openosaka-scene/src/debug.rs) |
