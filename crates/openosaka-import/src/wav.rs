@@ -7,7 +7,7 @@ use openosaka_core::bytes::ByteReader;
 pub(crate) enum FormatError<'a> {
     Header,
     #[cfg_attr(
-        not(feature = "mods"),
+        not(any(feature = "mods", test)),
         expect(dead_code, reason = "the mod WAV reader uses the truncated body; the source reader rejects it")
     )]
     Body {
