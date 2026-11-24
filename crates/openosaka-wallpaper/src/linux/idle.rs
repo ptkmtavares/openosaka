@@ -37,11 +37,11 @@ impl Dispatch<ExtIdleNotificationV1, ()> for Wall {
     ) {
         match event {
             ext_idle_notification_v1::Event::Idled => {
-                wall.pause.conditions.idle = true;
+                wall.throttle.conditions.idle = true;
                 wall.update_pause();
             }
             ext_idle_notification_v1::Event::Resumed => {
-                wall.pause.conditions.idle = false;
+                wall.throttle.conditions.idle = false;
                 wall.update_pause();
             }
             _ => {}

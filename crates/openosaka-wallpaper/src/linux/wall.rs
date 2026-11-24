@@ -2,12 +2,13 @@
 
 use super::cover::Cover;
 use super::{
-    Anchor, Arc, CompositorState, Display, Duration, Frame, FrameCap, GpuPool, Instant, KeyboardInteractivity, Layer,
-    LayerShell, LayerSurface, OutputSettings, OutputState, Pacer, Presenter, QueueHandle, Region, RegistryState,
-    SceneAssets, Shared, Stats, Surface, WaylandSurface, WpFractionalScaleManagerV1, WpFractionalScaleV1, WpViewport,
-    WpViewporter, canvas_region, output_selected, scene_layout, wl_output, wl_surface,
+    Anchor, Arc, CompositorState, Display, Duration, Frame, GpuPool, Instant, KeyboardInteractivity, Layer, LayerShell,
+    LayerSurface, OutputSettings, OutputState, Pacer, Presenter, QueueHandle, Region, RegistryState, SceneAssets,
+    Shared, Stats, Surface, WaylandSurface, WpFractionalScaleManagerV1, WpFractionalScaleV1, WpViewport, WpViewporter,
+    canvas_region, output_selected, scene_layout, wl_output, wl_surface,
 };
-use crate::pause::{Conditions, PauseReason, Policy};
+use crate::pause::PauseReason;
+use crate::throttle::{PauseChange, Throttle};
 use openosaka_config::RENDER_SCALE_UNIT;
 use openosaka_render::scene_extent;
 use openosaka_runtime::power::Power;
@@ -93,26 +94,18 @@ pub(super) struct Wall {
     pub(super) output: OutputSettings,
     pub(super) stats: Stats,
     pub(super) failure: Option<String>,
-    pub(super) pause: Pause,
+    /// The pause and the frame cap; the conditions in it are observed from the compositor and the power source.
+    pub(super) throttle: Throttle,
+    pub(super) power: Power,
     /// `service` skipped an output whose frame was already shown: wake the loop when a new one is published.
     pub(super) awaiting_frame: bool,
 }
 
+/// What the pass thread has not been told yet.
 pub(super) struct Pacing {
-    /// The active cap and the settings from which it is derived.
-    pub(super) interval: Option<Duration>,
-    pub(super) cap: FrameCap,
     /// Changes handed to the pass thread.
     pub(super) pending_interval: Option<Option<Duration>>,
     pub(super) pending_due: Option<u64>,
-}
-
-pub(super) struct Pause {
-    /// Conditions observed from the compositor and the power source.
-    pub(super) conditions: Conditions,
-    pub(super) policy: Policy,
-    pub(super) paused: Option<PauseReason>,
-    pub(super) power: Power,
 }
 
 impl Drop for Wall {
@@ -152,20 +145,17 @@ impl Wall {
     /// batches its updates while presentation is paused and builds frames again at the resume; a pause that
     /// `releases_gpu` (not on a software adapter) also drops the presenters and the context.
     pub(super) fn update_pause(&mut self) {
-        let reason = self.pause.policy.reason(&self.pause.conditions).filter(|_| self.warm());
-        if reason == self.pause.paused {
-            return;
-        }
-        self.pause.paused = reason;
-        match reason {
-            Some(reason) => {
-                if reason.releases_gpu(self.pool.has_software_adapter()) {
+        let (warm, software) = (self.warm(), self.pool.has_software_adapter());
+        let Some(change) = self.throttle.update_pause(warm, software) else { return };
+        match change {
+            PauseChange::Paused { reason, release_gpu } => {
+                if release_gpu {
                     self.release_gpu();
                 }
                 self.pacing.pending_due = Some(u64::MAX);
                 println!("presentation paused: {reason} (simulation keeps running)");
             }
-            None => {
+            PauseChange::Resumed => {
                 self.pacing.pending_due = Some(0);
                 for out in &mut self.outs {
                     out.ready = true;
@@ -177,12 +167,7 @@ impl Wall {
 
     /// Reads the power state the policy and the frame cap care about from sysfs and applies it.
     pub(super) fn poll_power(&mut self) {
-        if self.pause.policy.on_battery || self.pacing.cap.adapts() {
-            self.pause.conditions.on_battery = self.pause.power.on_battery();
-        }
-        if self.pause.policy.power_saver || self.pacing.cap.adapts() {
-            self.pause.conditions.power_saver = self.pause.power.power_saver();
-        }
+        self.throttle.poll_power(&self.power);
         self.update_pause();
         self.apply_cap();
     }
@@ -192,19 +177,15 @@ impl Wall {
     /// draws at the lowered rate. The pacers change at once, the pass thread learns it in `hand_over`; lifting the cap
     /// asks the pass thread for a frame at every pass again.
     fn apply_cap(&mut self) {
-        let interval = self.pacing.cap.interval(self.pause.conditions.saving_power());
-        if interval == self.pacing.interval {
-            return;
-        }
-        self.pacing.interval = interval;
+        let Some(change) = self.throttle.update_cap() else { return };
         for out in &mut self.outs {
-            out.pacer.set_interval(interval);
+            out.pacer.set_interval(change.interval);
         }
-        self.pacing.pending_interval = Some(interval);
-        if interval.is_none() && self.pause.paused.is_none() {
+        self.pacing.pending_interval = Some(change.interval);
+        if change.lifted {
             self.pacing.pending_due = Some(0);
         }
-        match interval {
+        match change.interval {
             Some(interval) => println!("frame cap: {:.0} fps", 1.0 / interval.as_secs_f64()),
             None => println!("frame cap: the display rate"),
         }
@@ -227,7 +208,7 @@ impl Wall {
     pub(super) fn update_cover(&mut self, now: Instant) -> Option<Instant> {
         let next = self.outs.iter_mut().filter_map(|out| out.cover.tick(now)).min();
         let mut shown = self.outs.iter().filter(|out| out.configured && out.drawn_once).peekable();
-        self.pause.conditions.fullscreen = shown.peek().is_some() && shown.all(|out| out.cover.covered());
+        self.throttle.conditions.fullscreen = shown.peek().is_some() && shown.all(|out| out.cover.covered());
         self.update_pause();
         next
     }
@@ -305,7 +286,7 @@ impl Wall {
             cover: Cover::new(),
             retry_at: None,
             applied: (0, 0),
-            pacer: Pacer::new(self.pacing.interval),
+            pacer: Pacer::new(self.throttle.interval()),
             shown: None,
             drawn_once: false,
         });
@@ -325,7 +306,7 @@ impl Wall {
         let now = Instant::now();
         let mut deadline: Option<Instant> = None;
         self.awaiting_frame = false;
-        match self.pause.paused {
+        match self.throttle.paused() {
             Some(PauseReason::Fullscreen) => {
                 self.probe(qh, now);
                 return Ok(None);

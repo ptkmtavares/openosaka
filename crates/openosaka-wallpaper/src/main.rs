@@ -12,6 +12,8 @@ mod common;
 mod linux;
 #[cfg(any(target_os = "linux", windows, test))]
 mod pause;
+#[cfg(any(target_os = "linux", test))]
+mod throttle;
 #[cfg(any(windows, test))]
 mod windows;
 

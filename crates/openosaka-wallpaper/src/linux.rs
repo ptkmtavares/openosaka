@@ -62,13 +62,13 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::common::{FrameCap, Run, Stats, output_selected};
-use crate::pause::{Conditions, Policy};
+use crate::common::{Run, Stats, output_selected};
+use crate::throttle::Throttle;
 use openosaka_runtime::{pacer::Pacer, power::Power};
 use surface::{Display, Surface};
 use wayland_backend::client::WaylandError;
 
-use wall::{Pacing, Pause, Wall};
+use wall::{Pacing, Wall};
 
 /// Upper bound on one wait: keeps the periodic stats line coming while nothing is presented.
 const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
@@ -124,12 +124,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         outs: Vec::new(),
         pool: GpuPool::new(),
         filter: run.settings.wallpaper_output.clone().filter(|name| name != "all"),
-        pacing: Pacing {
-            interval: run.min_interval(),
-            cap: FrameCap::from_settings(&run.settings),
-            pending_interval: None,
-            pending_due: None,
-        },
+        pacing: Pacing { pending_interval: None, pending_due: None },
         output: OutputSettings {
             canvas: (0, 0),
             fit: run.settings.fit,
@@ -145,12 +140,8 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         },
         stats: Stats::new(),
         failure: None,
-        pause: Pause {
-            conditions: Conditions::default(),
-            policy: Policy::from_settings(&run.settings),
-            paused: None,
-            power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
-        },
+        throttle: Throttle::new(&run.settings),
+        power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
         awaiting_frame: false,
     };
     prepare_outputs(run, &globals, &qh, &mut queue, &mut wall)?;
@@ -280,7 +271,7 @@ fn event_loop(
     assets: &SceneAssets,
 ) -> Result<bool, Box<dyn Error>> {
     let Link { failure, awaiting, start } = link;
-    let polls_power = wall.pause.policy.on_battery || wall.pause.policy.power_saver || wall.pacing.cap.adapts();
+    let polls_power = wall.throttle.polls_power();
     let mut power_due = Instant::now();
     let qh = queue.handle();
     let mut frame: Option<Frame<'_>> = None;
@@ -324,7 +315,7 @@ fn event_loop(
         // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there. An
         // output that is due but already shows the newest frame asks for one now: after a stall longer than
         // `STALE_PRESENT_US` (output covered) the old due would otherwise never prepare another frame.
-        if wall.pacing.interval.is_some() && wall.pause.paused.is_none() {
+        if wall.throttle.interval().is_some() && wall.throttle.paused().is_none() {
             let now = Instant::now();
             let next = wall.outs.iter().filter_map(|out| out.pacer.due()).filter(|due| *due > now).min();
             if let Some(due) = next.or(wall.awaiting_frame.then_some(now)) {
