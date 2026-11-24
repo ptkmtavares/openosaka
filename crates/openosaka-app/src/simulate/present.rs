@@ -7,7 +7,11 @@ use std::{
 use openosaka_config::RENDER_SCALE_UNIT;
 use openosaka_render::{GpuContext, GpuProfile, PresentModeRequest, canvas_region, scene_extent, scene_layout};
 use openosaka_runtime::MAX_BLEND_TICKS;
-use winit::event_loop::ActiveEventLoop;
+use winit::{
+    event_loop::ActiveEventLoop,
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    window::Window,
+};
 
 use openosaka_runtime::journal::{EntryKind, Journal, MARKS_DIR};
 
@@ -26,10 +30,16 @@ const REDRAW_UNANSWERED: Duration = Duration::from_millis(250);
 /// about one refresh in that time and still shows within it, plus [`REDRAW_UNANSWERED`], that a window is hidden.
 const FRAME_CALLBACK_EVERY: Duration = Duration::from_millis(100);
 
-/// Visibility from a native occlusion event or from the compositor's redraw latency.
+/// Longest time between two queries of the minimized state on X11. The X server sends no event when the window
+/// manager iconifies a window, so presentation notices it by asking, at most this often.
+const MINIMIZED_POLL_EVERY: Duration = Duration::from_millis(100);
+
+/// Visibility from a native occlusion event, a polled minimized state or the compositor's redraw latency.
 #[derive(Default)]
 pub(super) struct Visibility {
     pub(super) occluded: bool,
+    minimized: bool,
+    minimized_polled: Option<Instant>,
     requested_at: Option<Instant>,
     paused: bool,
 }
@@ -46,14 +56,33 @@ impl Visibility {
     fn received(&mut self, now: Instant) {
         if let Some(at) = self.requested_at.take() {
             // A hidden surface can still get a callback. Only a timely answer proves it is being redrawn normally.
-            self.paused = self.occluded || now.saturating_duration_since(at) >= REDRAW_UNANSWERED;
+            self.paused = self.occluded || self.minimized || now.saturating_duration_since(at) >= REDRAW_UNANSWERED;
         }
     }
 
     fn set_occluded(&mut self, occluded: bool) {
         if self.occluded != occluded {
             self.occluded = occluded;
-            self.paused = occluded;
+            self.paused = occluded || self.minimized;
+            self.requested_at = None;
+        }
+    }
+
+    /// Whether the minimized state is due: always while minimized (the restore must be noticed at once), else
+    /// once per [`MINIMIZED_POLL_EVERY`].
+    fn minimized_poll_due(&mut self, now: Instant) -> bool {
+        let due = self.minimized
+            || self.minimized_polled.is_none_or(|at| now.saturating_duration_since(at) >= MINIMIZED_POLL_EVERY);
+        if due {
+            self.minimized_polled = Some(now);
+        }
+        due
+    }
+
+    fn set_minimized(&mut self, minimized: bool) {
+        if self.minimized != minimized {
+            self.minimized = minimized;
+            self.paused = minimized || self.occluded;
             self.requested_at = None;
         }
     }
@@ -63,6 +92,7 @@ impl App<'_, '_> {
     /// Whether the window has a drawable (nonzero, uncovered) surface.
     pub(super) fn visible(&self) -> bool {
         !self.pacing.visibility.occluded
+            && !self.pacing.visibility.minimized
             && self.window.as_ref().is_some_and(|window| {
                 let size = window.inner_size();
                 size.width != 0 && size.height != 0
@@ -77,13 +107,27 @@ impl App<'_, '_> {
         }
     }
 
-    /// Checks for a compositor that has stopped answering redraws promptly.
+    /// Checks for a compositor that has stopped answering redraws promptly, and for a minimized X11 window.
     pub(super) fn sync_presentation(&mut self) {
+        self.poll_minimized();
         self.update_visibility(|visibility| visibility.check(Instant::now()));
     }
 
     pub(super) fn redraw_received(&mut self) {
+        self.poll_minimized();
         self.update_visibility(|visibility| visibility.received(Instant::now()));
+    }
+
+    /// Asks an X11 window whether the window manager minimized it: X11 reports no event for it. Other window systems
+    /// deliver `Occluded` or throttle frame callbacks, which `Visibility` already follows.
+    fn poll_minimized(&mut self) {
+        if !self.pacing.visibility.minimized_poll_due(Instant::now()) {
+            return;
+        }
+        let minimized = self.window.as_deref().filter(|window| is_x11(window)).and_then(Window::is_minimized);
+        if let Some(minimized) = minimized {
+            self.update_visibility(|visibility| visibility.set_minimized(minimized));
+        }
     }
 
     pub(super) fn set_occluded(&mut self, occluded: bool) {
@@ -348,6 +392,13 @@ impl App<'_, '_> {
     }
 }
 
+/// Whether `window` is an X11 window (Xlib or XCB handle).
+fn is_x11(window: &Window) -> bool {
+    window
+        .window_handle()
+        .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)))
+}
+
 /// The in-game bug mark `index` made while the world was at update `updates`: saves the presented frame as
 /// `marks/mark-<index>.png` in the session folder (a failed readback or write only
 /// loses the screenshot), writes the journal entry and tells where it went.
@@ -398,5 +449,31 @@ mod tests {
         assert!(visibility.paused, "a redraw cannot override native occlusion");
         visibility.set_occluded(false);
         assert!(!visibility.paused, "native uncovering does not need a probe");
+    }
+
+    #[test]
+    fn a_minimized_window_pauses_until_it_is_restored() {
+        let mut visibility = Visibility::default();
+        let at = Instant::now();
+        let time = |ms| at + Duration::from_millis(ms);
+
+        assert!(visibility.minimized_poll_due(time(0)), "the first poll is always due");
+        assert!(!visibility.minimized_poll_due(time(50)), "a visible window is asked at most every poll period");
+        assert!(visibility.minimized_poll_due(time(100)));
+
+        visibility.set_minimized(true);
+        assert!(visibility.paused);
+        assert!(visibility.minimized_poll_due(time(101)), "a minimized window is asked on every wake");
+        assert!(visibility.minimized_poll_due(time(102)));
+
+        visibility.requested(time(102));
+        visibility.received(time(110));
+        assert!(visibility.paused, "a timely redraw cannot override the minimized state");
+        visibility.set_occluded(true);
+        visibility.set_occluded(false);
+        assert!(visibility.paused, "uncovering a minimized window keeps it paused");
+
+        visibility.set_minimized(false);
+        assert!(!visibility.paused, "restoring the window resumes presentation");
     }
 }

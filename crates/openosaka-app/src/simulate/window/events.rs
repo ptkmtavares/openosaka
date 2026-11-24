@@ -168,6 +168,11 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                     }
                 }
             }
+            WindowEvent::Focused(true) => {
+                // Restoring a minimized X11 window focuses it: the first chance to notice that it shows again.
+                self.sync_presentation();
+                self.request_present();
+            }
             WindowEvent::Focused(false) => {
                 self.pointer.release();
                 self.cursor.rotating = false;
