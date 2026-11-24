@@ -154,6 +154,10 @@ The loose guides and the middle of each segment also collide with the head. This
 descriptor's body mesh whose vertices are carried primarily by the `head` joint. The roots stay pinned. If the model
 has no such skin, the hair still collides with the capsules and room volumes.
 
+A strand whose root is inside a room volume (inflated by the strand's half-width) is not held out of that volume. This is
+what lets the hair of a head lying on the bed or kneeling at the floor settle instead of shaking between the root and the
+surface: it lies on the surface as far as it can and may cross it.
+
 ## What `mod build` does not prove
 
 `mod build` checks names, indices and limits. It does not check that hair or cloth behaves well. A hair mesh with a stray

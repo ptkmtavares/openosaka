@@ -5,17 +5,21 @@ use openosaka_core::math::{dot, length};
 
 use super::*;
 
-/// The first garment's drawn vertices: for each vertex the second difference of its position (units per update
-/// squared), over `window`; the 99.9th percentile of all of them and the longest run of consecutive updates in which a
-/// vertex's acceleration turned against the one before it (a zigzag; a push and its rebound are a run of one or two).
-fn dress_jitter(ticks: &[Tick], window: std::ops::Range<usize>) -> (f32, usize) {
+/// The second difference of a tracked point's position (units per update squared) over `window`, for each of the `count`
+/// points `at` reads from a tick: the 99.9th percentile of all of them and the longest run of consecutive updates in which
+/// a point's acceleration turned against the one before it (a zigzag; a push and its rebound are a run of one or two).
+fn jitter(
+    ticks: &[Tick],
+    window: std::ops::Range<usize>,
+    count: usize,
+    at: impl Fn(&Tick, usize) -> Vec3,
+) -> (f32, usize) {
     let mut acceleration = Vec::new();
-    let vertices = ticks[window.start].dress.len();
     let mut longest = 0;
-    for vertex in 0..vertices {
+    for point in 0..count {
         let (mut before, mut run) = (None::<Vec3>, 0);
         for t in window.start + 2..window.end {
-            let (a, b, c) = (ticks[t].dress[vertex], ticks[t - 1].dress[vertex], ticks[t - 2].dress[vertex]);
+            let (a, b, c) = (at(&ticks[t], point), at(&ticks[t - 1], point), at(&ticks[t - 2], point));
             let now = [a[0] - 2.0 * b[0] + c[0], a[1] - 2.0 * b[1] + c[1], a[2] - 2.0 * b[2] + c[2]];
             acceleration.push(length(now));
             let flipped = before.is_some_and(|previous| {
@@ -28,6 +32,16 @@ fn dress_jitter(ticks: &[Tick], window: std::ops::Range<usize>) -> (f32, usize) 
     }
     acceleration.sort_by(f32::total_cmp);
     (acceleration[acceleration.len() * 999 / 1000], longest)
+}
+
+/// [`jitter`] of the first garment's drawn vertices.
+fn dress_jitter(ticks: &[Tick], window: std::ops::Range<usize>) -> (f32, usize) {
+    jitter(ticks, window.clone(), ticks[window.start].dress.len(), |tick, vertex| tick.dress[vertex])
+}
+
+/// [`jitter`] of the hair's guides.
+fn hair_jitter(ticks: &[Tick], window: std::ops::Range<usize>) -> (f32, usize) {
+    jitter(ticks, window.clone(), ticks[window.start].guides.len(), |tick, guide| tick.guides[guide])
 }
 
 /// Accelerations below this (units per update squared) are the solver at rest, not a zigzag.
@@ -84,6 +98,10 @@ impl Scenario {
         for &(action, skip) in windows {
             let window = self.quiet(action, skip);
             assert!(window.len() > 60, "{}: no quiet {action} window ({window:?})", self.name);
+            let (p999, zigzag) = hair_jitter(&self.ticks, window.clone());
+            println!("{}: {action} hair: acceleration p99.9 {p999:.3}, zigzag {zigzag}", self.name);
+            assert!(p999 <= JITTER_LIMIT, "{}: {action} the hair shakes: {p999:.3} u per update squared", self.name);
+            assert!(zigzag <= ZIGZAG_LIMIT, "{}: {action} the hair zigzags for {zigzag} updates", self.name);
             let (p999, zigzag) = dress_jitter(&self.ticks, window.clone());
             println!("{}: {action} {window:?}: acceleration p99.9 {p999:.3}, zigzag {zigzag}", self.name);
             assert!(p999 <= JITTER_LIMIT, "{}: {action} shakes: {p999:.3} u per update squared", self.name);

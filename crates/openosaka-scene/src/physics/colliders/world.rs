@@ -305,12 +305,20 @@ impl ColliderWorld {
         target
     }
 
-    /// A swept surface correction may exceed the candidate search window, so it checks all active room volumes.
-    pub(crate) fn allows_surface_push(&self, from: Vec3, push: Vec3, radius: f32) -> bool {
+    /// A swept surface correction may exceed the candidate search window, so it checks all active room volumes, except those
+    /// `released` says (by index) do not hold the point out.
+    pub(crate) fn allows_surface_push(
+        &self,
+        from: Vec3,
+        push: Vec3,
+        radius: f32,
+        released: impl Fn(usize) -> bool,
+    ) -> bool {
         self.volumes
             .iter()
-            .filter(|volume| volume.active)
-            .all(|volume| !blocks_sweep(&volume.world, radius, from, push, &self.lengths))
+            .enumerate()
+            .filter(|&(index, volume)| volume.active && !released(index))
+            .all(|(_, volume)| !blocks_sweep(&volume.world, radius, from, push, &self.lengths))
     }
 
     /// The surface carried by the actor's head, from the same body mesh used by the dress.
@@ -358,8 +366,9 @@ impl ColliderWorld {
             let environment = self
                 .volumes
                 .iter()
-                .filter(|volume| volume.active)
-                .filter_map(|volume| depth(&volume.world, r, p, &self.lengths))
+                .enumerate()
+                .filter(|&(index, volume)| volume.active && !garment.releases(i, index))
+                .filter_map(|(_, volume)| depth(&volume.world, r, p, &self.lengths))
                 .fold(0.0_f32, f32::max);
             let gap = |shape: &Shape| {
                 let away = math::sub(p, shape.nearest(p));

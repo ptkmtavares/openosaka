@@ -439,9 +439,35 @@ mod tests {
     #[test]
     fn a_surface_correction_cannot_jump_through_a_room_volume() {
         let world = world(&[], &[FLOOR]);
-        assert!(!world.allows_surface_push([0.0, 1.0, 0.0], [0.0, -12.0, 0.0], 0.0));
-        assert!(world.allows_surface_push([0.0, 1.0, 0.0], [20.0, 0.0, 0.0], 0.0));
-        assert!(world.allows_surface_push([0.0, -0.1, 0.0], [0.0, 1.0, 0.0], 0.0));
+        assert!(!world.allows_surface_push([0.0, 1.0, 0.0], [0.0, -12.0, 0.0], 0.0, |_| false));
+        assert!(world.allows_surface_push([0.0, 1.0, 0.0], [20.0, 0.0, 0.0], 0.0, |_| false));
+        assert!(world.allows_surface_push([0.0, -0.1, 0.0], [0.0, 1.0, 0.0], 0.0, |_| false));
+        assert!(world.allows_surface_push([0.0, 1.0, 0.0], [0.0, -12.0, 0.0], 0.0, |volume| volume == 0));
+    }
+
+    /// A point whose root is inside a room volume is not held out of it; one rooted outside is.
+    #[test]
+    fn a_point_rooted_inside_a_room_volume_is_not_held_out_of_it() {
+        let stays = [false, true].map(|released| {
+            let mut world = world(&[], &[FLOOR]);
+            let (mut point, mut before) = ([0.0, -3.0, 0.0], [0.0, -3.0, 0.0]);
+            let mut garment = Garment::new();
+            garment.begin(&world, GROUP, None, core::slice::from_ref(&point), &[0.0], &[true], &[]);
+            let root = if released { [0.0, -2.0, 0.0] } else { [0.0, 5.0, 0.0] };
+            garment.release_rooted(&world, |_| (root, 0.0));
+            assert_eq!(garment.is_released(0), released);
+            garment.project(
+                &mut world,
+                Points {
+                    points: core::slice::from_mut(&mut point),
+                    previous: core::slice::from_mut(&mut before),
+                    radius: &[0.0],
+                },
+                1.0,
+            );
+            point[1] == -3.0
+        });
+        assert_eq!(stays, [false, true], "the held point leaves the floor, the released one stays");
     }
 
     /// The lengths of the base actor and garments are the literals the collider world was tuned with: the

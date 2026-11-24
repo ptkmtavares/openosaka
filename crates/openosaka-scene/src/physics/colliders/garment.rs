@@ -56,6 +56,8 @@ pub(crate) struct Garment {
     settled: f32,
     /// The points as the substep started, for the room pass of [`Garment::project`].
     entered: Vec<Vec3>,
+    /// Per point: the bits of the `live` slots whose volume does not hold it out ([`Garment::release_rooted`]).
+    released: Vec<u64>,
 }
 
 impl Garment {
@@ -83,6 +85,7 @@ impl Garment {
             pinned: None,
             settled: 0.0,
             entered: Vec::new(),
+            released: Vec::new(),
         }
     }
 
@@ -113,6 +116,37 @@ impl Garment {
         self.drive = drive;
     }
 
+    /// Lets the points rooted inside a room volume pass through it. `root` gives, for a point, where its root is and the
+    /// clearance the point keeps from volumes. The head of a hair that lies on the bed or kneels at the floor rests in the
+    /// pillow or within the strand's half-width of the floor: a strand rooted there cannot be held out of the volume (its
+    /// root would have to leave first), and squeezing it between the root and the surface only makes it shake. The strand
+    /// lies on the surface as well as it can, and may cross it. Call after [`begin`](Self::begin).
+    pub(crate) fn release_rooted(&mut self, world: &ColliderWorld, root: impl Fn(usize) -> (Vec3, f32)) {
+        let (volumes, live) = (&world.volumes, &self.live);
+        let (near, released) = (&mut self.near, &mut self.released);
+        released.clear();
+        released.resize(near.len(), 0);
+        self.volumes.retain(|&(slot, point)| {
+            let (at, clearance) = root(usize::from(point));
+            let rooted = contains(&volumes[live[usize::from(slot)]].world, clearance, at);
+            if rooted {
+                near[usize::from(point)] &= !(1 << slot);
+                released[usize::from(point)] |= 1 << slot;
+            }
+            !rooted
+        });
+    }
+
+    /// Whether a room volume (an index of the world's volumes) is not holding `point` out.
+    pub(crate) fn releases(&self, point: usize, volume: usize) -> bool {
+        released_by(&self.released, &self.live, point, volume)
+    }
+
+    /// Whether any room volume is not holding `point` out.
+    pub(crate) fn is_released(&self, point: usize) -> bool {
+        self.released.get(point).is_some_and(|&bits| bits != 0)
+    }
+
     /// Start of the stages of the garment in this update: finds what they can touch in `world`. `helpers` are the garment's own
     /// shapes at the start and the end of the update (the dress's thigh and hip colliders); `points` are where the loose points
     /// are now; `share` is per point how much of the push out of the body's skin it takes (1 where the list is short, and for
@@ -140,6 +174,7 @@ impl Garment {
         self.volumes.clear();
         self.near.clear();
         self.near.resize(points.len(), 0);
+        self.released.clear();
         (self.max_push, self.stick, self.friction) = (contact.max_push, contact.stick, contact.friction);
         self.settled = contact.settled;
         self.drive = 0.0;
@@ -377,6 +412,9 @@ impl Garment {
                     continue;
                 }
                 let share = self.share.get(i).copied().unwrap_or(1.0);
+                // The authored padding is not kept against a room volume: a point squeezed between a thigh and a mattress is
+                // pushed sideways along the mattress by one plane and back by the next (a shake), and the room cuts the rest.
+                let padding = if self.near[i] != 0 { f32::NEG_INFINITY } else { padding };
                 let depth = (depth * share).max(padding + radius[i] - gap);
                 if depth <= lengths.skin_deadband {
                     continue;
@@ -398,7 +436,8 @@ impl Garment {
             for i in 0..points.len() {
                 let Some((normal, depth)) = surface(i, radius[i], points[i]) else { continue };
                 let push = math::scale(normal, depth);
-                if !world.allows_surface_push(points[i], push, radius[i]) {
+                let released = |volume| released_by(&self.released, &self.live, i, volume);
+                if !world.allows_surface_push(points[i], push, radius[i], released) {
                     dropped += 1;
                     continue;
                 }
@@ -425,4 +464,9 @@ impl Garment {
         world.count_contacts(moved, dropped, intruded);
         moved != 0
     }
+}
+
+/// Whether the volume at `volume` in the world's list is among the live slots that `released` marks for `point`.
+fn released_by(released: &[u64], live: &[usize], point: usize, volume: usize) -> bool {
+    released.get(point).is_some_and(|&bits| slots(bits).any(|slot| live[slot] == volume))
 }

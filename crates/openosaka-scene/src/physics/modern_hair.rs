@@ -214,6 +214,7 @@ impl ModernHair {
         let head_rows = head_rows(head_world);
         let ends = OnceCell::new();
         let mut swept_from = None;
+        let mut rooted = [false; GUIDES];
         // The candidates of the whole update are found once, from where the guides and the segment middles stand when it starts:
         // every window of the search is dilated by the travel of one update, so the projections of the substeps test the same
         // pairs, and those of the guides alone are the front of the list the guides and middles found (see
@@ -234,6 +235,9 @@ impl ModernHair {
                 }));
             }
             self.garment.begin(world, contact, None, &self.probes, &self.probe_radius, &self.probe_loose, &[]);
+            self.garment
+                .release_rooted(world, |probe| (anchors[self.root_of[probe_guide(probe)]], self.probe_radius[probe]));
+            rooted = core::array::from_fn(|guide| self.garment.is_released(guide));
         }
         for substep in 1..=SUBSTEPS {
             let alpha = substep as f32 / SUBSTEPS as f32;
@@ -321,7 +325,9 @@ impl ModernHair {
                             return;
                         }
                         take(points, previous, probes, probes_before, |guide, point, shift| {
-                            face_frame.is_none() || world.allows_surface_push(point, shift, probe_radius[guide])
+                            face_frame.is_none()
+                                || rooted[guide]
+                                || world.allows_surface_push(point, shift, probe_radius[guide], |_| false)
                         });
                     }
                     project(world, points, previous, &probe_radius[..GUIDES]);
@@ -454,6 +460,11 @@ fn directional(strip: &[Vec3], frame: &Mat4, radius: f32, normal: Vec3) -> f32 {
     // Transform the normal once instead of rotating every strip vertex.
     let inward = transpose_direction(normal, frame).map(|component| -component);
     strip.iter().fold(0.0_f32, |width, &offset| width.max(math::dot(inward, offset))).min(radius)
+}
+
+/// The guide a probe belongs to: itself, or the free end of the segment whose middle it is.
+fn probe_guide(probe: usize) -> usize {
+    if probe < GUIDES { probe } else { HAIR_TOPOLOGY[probe - GUIDES].1 }
 }
 
 /// Guides, then segment middles.
