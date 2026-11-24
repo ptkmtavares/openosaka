@@ -18,7 +18,7 @@
 
 </div>
 
-**OpenOsaka** is a native reimplementation, written in [Rust](https://www.rust-lang.org/), of *Ayumu Kasuga's Mail Order Life* (also known as Tsu-han, Virtual Osaka or Osaka Simulator): the hirahira.net desktop game in which Osaka from *Azumanga Daioh* lives in one small room and buys whatever the TV shop offers her. It plays from content imported once from your own copy of the original game, in a window or as an animated desktop wallpaper on Linux (Wayland) and Windows.
+**OpenOsaka** is a native reimplementation, written in [Rust](https://www.rust-lang.org/), of *Ayumu Kasuga's Mail Order Life* (also known as Tsu-han, Virtual Osaka or Osaka Simulator): the hirahira.net desktop game in which Osaka from *Azumanga Daioh* lives in one small room and buys whatever the TV shop offers her. It plays from content imported once from your own copy of the original game, in a window or as an animated desktop wallpaper on Linux (Wayland or X11) and Windows.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/screenshot-home-dark.png">

@@ -46,7 +46,7 @@ graph TD
 | `runtime` | World composition, pass scheduling, session commands, persistence, records and audits | Importer, renderer or frontend crates |
 | `import` | Original file parsers, import conversions and mod builds | Runtime, renderer, platform code or scene at runtime |
 | `app` | Public CLI, gameplay window, headless runs and debug adapter | Wallpaper as a library; it launches the executable |
-| `wallpaper` | Linux Wayland and Windows wallpaper event loops | Importer or app code |
+| `wallpaper` | Linux Wayland, Linux X11 and Windows wallpaper event loops | Importer or app code |
 | `testkit` | Integration fixtures and disposable test directories | Production dependencies |
 | `tidy` | Workspace policy tests, including the allowed dependency graph | Other workspace crates |
 

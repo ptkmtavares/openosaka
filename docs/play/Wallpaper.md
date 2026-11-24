@@ -5,10 +5,12 @@ OpenOsaka can run as an animated desktop wallpaper instead of a window. The wall
 
 | System | How it draws |
 |---|---|
-| Linux | Wayland, as a layer-shell surface. |
+| Linux, Wayland | As a layer-shell surface. |
+| Linux, X11 | A borderless desktop-type window per monitor, which asks the window manager to keep it below the others. Used when no Wayland compositor is reachable and `DISPLAY` names an X server. |
 | Windows | A borderless window per monitor, attached to the shell's wallpaper host behind the desktop icons. |
 
-`openosaka-wallpaper` supports only these two; on another system it stops with an error that says so.
+`openosaka-wallpaper` supports only these; on another system it stops with an error that says so. In a Wayland session
+it never falls back to X11 through Xwayland: on a compositor without layer-shell (GNOME, for one) it stops with an error.
 
 > **Windows status:** desktop attachment depends on the Explorer version. If startup fails, include the `desktop layout:`
 > line, the final `cannot attach to the desktop` line, and any Windows error number when reporting it.
@@ -34,6 +36,14 @@ closes the wallpaper before opening the game window with the same profile. It re
 `openosaka-wallpaper` and does not change your saved display mode. Stopping also saves if persistence is enabled.
 The icon is on by default where the desktop supports it; set [`display.tray`](Settings.md#display) to `false` to
 disable it on the next launch.
+
+### X11
+
+The wallpaper window has the type `_NET_WM_WINDOW_TYPE_DESKTOP`, the class `openosaka-wallpaper`, and an empty input
+region, so the pointer should pass through it to whatever is under it. Keeping it behind every other window is the window
+manager's job for that window type; the wallpaper also asks for the lowest stacking level. One window covers each monitor
+the X server reports, and the wallpaper reads the monitors again every 2 seconds. It was tried on a bare X server without a
+window manager: how a given window manager places and shows the window has not been verified.
 
 ## Settings
 
@@ -74,20 +84,23 @@ wallpaper prints for each output says the size of its scene when either key is s
 
 ## When it pauses
 
-A paused wallpaper stops drawing and keeps the last frame on screen. The simulation keeps running, so Osaka's day goes on.
-Both systems pause under the same conditions:
+A paused wallpaper stops drawing. On Wayland and Windows the last frame stays on screen; on X11 it stays only if the window
+keeps its contents once the GPU memory is freed, which depends on the window manager and has not been verified. The
+simulation keeps running, so Osaka's day goes on.
+All three pause under the same conditions:
 
-| Condition | Linux | Windows | Turn it off |
-|---|---|---|---|
-| No input for `wallpaper.idle_pause_s` seconds | The compositor reports it (`ext-idle-notify-v1`). | The last input time, checked every 2 seconds. | `wallpaper.idle_pause_s = 0` |
-| On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The power source. | `wallpaper.pause_on_battery = false` |
-| Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
-| A full-screen application, or a window that covers the output | The compositor stops answering the wallpaper's frame requests (see below). | Full-screen application, Direct3D full screen or presentation mode. | `wallpaper.pause_on_fullscreen = false` |
-| The session is locked | Through idleness: a program cannot see another program's lock, and a locked desktop is idle. | The session lock. | always on |
-| The display is off | Not observed; a compositor that sends no frames to an output that is off lets the wallpaper pause as for a covered output (see below). | The display state. | always on |
+| Condition | Linux (Wayland) | Linux (X11) | Windows | Turn it off |
+|---|---|---|---|---|
+| No input for `wallpaper.idle_pause_s` seconds | The compositor reports it (`ext-idle-notify-v1`). | The X server's idle time (MIT-SCREEN-SAVER), checked every 2 seconds. | The last input time, checked every 2 seconds. | `wallpaper.idle_pause_s = 0` |
+| On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The same, checked every 2 seconds. | The power source. | `wallpaper.pause_on_battery = false` |
+| Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | The same, checked every 2 seconds. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
+| A full-screen application, or a window that covers the output | The compositor stops answering the wallpaper's frame requests (see below). | Another window hides every monitor the wallpaper covers: the X server reports each window as fully obscured. | Full-screen application, Direct3D full screen or presentation mode. | `wallpaper.pause_on_fullscreen = false` |
+| The session is locked | Through idleness: a program cannot see another program's lock, and a locked desktop is idle. | Not observed; a locked desktop is idle. | The session lock. | always on |
+| The display is off | Not observed; a compositor that sends no frames to an output that is off lets the wallpaper pause as for a covered output (see below). | Not observed. | The display state. | always on |
 
 A wallpaper that starts while one of these holds draws its first frame and then pauses. It resumes when the condition ends:
-at once for input, otherwise at the next check (every 2 seconds on Windows, every 10 on Linux).
+on Wayland at once for input and otherwise at the next check (every 10 seconds); on Windows and X11 at the next check (every
+2 seconds).
 
 Idleness, battery and the power-saving mode also free the GPU memory, since they last; the other pauses keep it, so the
 wallpaper is back on the next frame. Resuming from a pause that freed it rebuilds the GPU state, which takes a fraction of a
@@ -103,10 +116,10 @@ shows on the desktop's bus (`power-saver`) is not read, because that needs a D-B
 With `wallpaper.pause_on_battery` or `wallpaper.pause_on_power_saver` turned off, a wallpaper that keeps drawing on battery
 or in the power-saving mode presents at most `display.battery_fps` frames per second (30 by default, never above
 `wallpaper.fps`; `0` keeps `wallpaper.fps`). The game keeps its rate and the animation stays smooth. On mains it goes back to
-`wallpaper.fps`: at the next check on Linux (every 10 seconds), at once on Windows. While the pause for a condition is on, the
+`wallpaper.fps`: at the next check on Wayland (every 10 seconds) and X11 (every 2 seconds), at once on Windows. While the pause for a condition is on, the
 wallpaper does not draw at all in it, so the lower rate is only seen with the pause turned off.
 
-## A covered output (Linux)
+## A covered output (Wayland)
 
 A Wayland program is not told that another window covers its output. A compositor that shows a wallpaper answers its frame
 requests within a refresh; one that does not (a full-screen window, or any window that fills the output, covers it) answers

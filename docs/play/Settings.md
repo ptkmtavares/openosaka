@@ -185,7 +185,7 @@ These improve on the original and change only how the game is presented, not the
 | `wallpaper.idle_pause_s` | `300` | Seconds without input before it stops drawing and frees its GPU memory (a software renderer keeps it); `0` never. |
 | `wallpaper.pause_on_battery` | `true` | Stop drawing and free the GPU memory while the computer runs on battery. Linux reads `/sys/class/power_supply`, Windows the power source. |
 | `wallpaper.pause_on_power_saver` | `true` | Stop drawing and free the GPU memory while the system's power-saving mode is on: the ACPI platform profile `low-power` on Linux, battery saver or energy saver on Windows. |
-| `wallpaper.pause_on_fullscreen` | `true` | Stop drawing while another application runs full screen (Windows) or a window covers the output (Linux, seen as frame requests the compositor stops answering). |
+| `wallpaper.pause_on_fullscreen` | `true` | Stop drawing while another application runs full screen (Windows) or a window covers the output (Wayland, seen as frame requests the compositor stops answering; X11, seen as the output being fully obscured). |
 | `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes (at most twice apart), such as two 16:9 screens, draw one scene at the largest size and the smaller outputs show it shrunk, instead of drawing one each. It saves a whole scene per frame and softens the smaller output a little. Read at startup. See [Wallpaper](Wallpaper.md#several-outputs). |
 
 ### `[controls]`

@@ -25,7 +25,7 @@ for tray menus.
 **Switch to Wallpaper** saves and closes the window, then opens the [wallpaper](Wallpaper.md) with the same content
 and profile. It does not change `display.mode` in your settings. With persistence off, the other mode starts a new
 session. The switch needs the wallpaper executable next to the game and modern pacing. On Linux it also needs a
-Wayland session with layer-shell support.
+Wayland session with layer-shell support, or an X11 session.
 
 ## Buying from the TV shop
 

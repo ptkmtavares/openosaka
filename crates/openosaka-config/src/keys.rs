@@ -575,7 +575,7 @@ static KEYS: &[Key] = &[
         u32::MAX as u64,
         "integer, 0 = no cap",
         "30",
-        "Frame cap while the computer runs on battery or in the system's power-saving mode: the window presents at most this many frames per second, never more than display.max_fps; 0 is no cap. The wallpaper applies it only when its pause for the condition is turned off (wallpaper.pause_on_battery or wallpaper.pause_on_power_saver false), at most wallpaper.fps. Linux reads /sys/class/power_supply and the ACPI platform profile, Windows the system power status, every 10 seconds; on mains the cap is lifted at the next check. The simulation keeps its rate and modern.interpolation keeps the motion smooth. Modern pacing only: original pacing ties the game speed to the frame rate and is never capped this way.",
+        "Frame cap while the computer runs on battery or in the system's power-saving mode: the window presents at most this many frames per second, never more than display.max_fps; 0 is no cap. The wallpaper applies it only when its pause for the condition is turned off (wallpaper.pause_on_battery or wallpaper.pause_on_power_saver false), at most wallpaper.fps. Linux reads /sys/class/power_supply and the ACPI platform profile, Windows the system power status, every 10 seconds (the X11 wallpaper: every 2 seconds); on mains the cap is lifted at the next check. The simulation keeps its rate and modern.interpolation keeps the motion smooth. Modern pacing only: original pacing ties the game speed to the frame rate and is never capped this way.",
         u32,
         |s| s.battery_fps
     ),
@@ -781,7 +781,7 @@ static KEYS: &[Key] = &[
         u32::MAX as u64,
         "integer seconds, 0 = never",
         "300",
-        "Seconds of user idleness before the wallpaper stops drawing and releases its GPU resources (rebuilt on the next input; a software renderer keeps them); the simulation keeps running. 0 never pauses. Wayland reports the idleness through the compositor; Windows reads the last input time every 2 seconds.",
+        "Seconds of user idleness before the wallpaper stops drawing and releases its GPU resources (rebuilt on the next input; a software renderer keeps them); the simulation keeps running. 0 never pauses. Wayland reports the idleness through the compositor; X11 and Windows read the last input time every 2 seconds.",
         u32,
         |s| s.wallpaper_idle_pause
     ),
@@ -800,7 +800,7 @@ static KEYS: &[Key] = &[
     bool_key!(
         "wallpaper.pause_on_fullscreen",
         "true",
-        "Stop drawing while another application runs full screen or presents (Windows: full-screen application, Direct3D full screen or presentation mode) or, on Linux, while a window covers the output (the compositor stops answering the wallpaper's frame requests promptly; the wallpaper then only asks with empty commits and draws again within a frame of the window going away). The simulation keeps running. false keeps drawing under it.",
+        "Stop drawing while another application runs full screen or presents (Windows: full-screen application, Direct3D full screen or presentation mode) or, on Linux, while a window covers the output (Wayland: the compositor stops answering the wallpaper's frame requests promptly; the wallpaper then only asks with empty commits and draws again within a frame of the window going away. X11: the X server reports the output as fully obscured). The simulation keeps running. false keeps drawing under it.",
         |s| s.wallpaper_pause_on_fullscreen
     ),
     bool_key!(
