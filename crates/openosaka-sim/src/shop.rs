@@ -365,9 +365,9 @@ impl<'a> Shop<'a> {
         ShopTick::Active
     }
 
-    /// `426860` with `004267e0`/`00426820`: whether the client pixel `click` is inside the TV's region at `viewport`, see
-    /// [`TvRegion`]. The replay of 546 recorded hit calls at 800x600 agrees everywhere but the pixel on the right edge, which
-    /// the last bit of the original's reciprocal estimate decided.
+    /// `426860` with `004267e0`/`00426820`: whether the client pixel `click` is inside the TV's region at `viewport`: 320x240
+    /// pixels from the skew of `open_root`, exact in integers. The replay of 546 recorded hit calls at 800x600 agrees
+    /// everywhere but the pixel on the right edge, which the last bit of the original's reciprocal estimate decided.
     pub fn hit_test(click: (i32, i32), viewport: (u32, u32)) -> bool {
         TvRegion::of(viewport).contains(click)
     }

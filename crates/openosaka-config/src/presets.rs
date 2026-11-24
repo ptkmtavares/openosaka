@@ -243,7 +243,8 @@ pub fn load(name: &str, dir: &Path) -> Result<Preset, SettingsError> {
 pub enum IgnoredReason {
     /// Its name is a built-in preset, which always wins.
     BuiltIn,
-    /// Its name is not a valid preset name ([`check_name`]).
+    /// Its name cannot name a preset: lowercase ASCII letters, digits, `-` and `_` only, starting with a letter or digit,
+    /// and not a Windows device name.
     InvalidName,
 }
 
