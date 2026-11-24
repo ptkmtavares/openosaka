@@ -2,8 +2,8 @@
 //!
 //! Modules: `content` (loading `Member`s from `openosaka-content`), `pulse` (Linux:
 //! libpulse-style server lookup for cpal); the `Audio` engine is defined here.
-//! Depends only on `openosaka-content` (plus rodio/cpal); must not depend on `openosaka-import`,
-//! `openosaka-sim`, `openosaka-scene`, `openosaka-render` or `openosaka-runtime`.
+//! Depends only on `openosaka-content` (plus rodio/cpal, and x11rb for the X11 PulseAudio lookup); must not depend on
+//! `openosaka-import`, `openosaka-sim`, `openosaka-scene`, `openosaka-render` or `openosaka-runtime`.
 //!
 //! Source facts: `PlayCue` plays a sound00 member by key and
 //! misses silently on an unknown key; `PlayMusic` plays ED_MIX_MASTER once; `StopAll`

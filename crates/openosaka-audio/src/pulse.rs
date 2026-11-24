@@ -1,10 +1,16 @@
 //! PulseAudio server lookup the way libpulse (`pactl`) does it, for cpal's pure-Rust PulseAudio host, which only
 //! understands `PULSE_SERVER=unix:<path>` and `$XDG_RUNTIME_DIR/pulse/native`. Covered here: `PULSE_SERVER` as a
-//! bare path, a space-separated list or with a `{machine-id}` prefix, and `default-server` / `cookie-file` in
+//! bare path, a space-separated list or with a `{machine-id}` prefix, `default-server` / `cookie-file` in
 //! `client.conf` (`$PULSE_CLIENTCONFIG`, `~/.config/pulse/client.conf`, `/etc/pulse/client.conf`, then
-//! `/etc/pulse/client.conf.d/*.conf`). Not covered: the X11 root-window `PULSE_SERVER` property and TCP servers.
+//! `/etc/pulse/client.conf.d/*.conf`) and the `PULSE_SERVER` property of the X11 root window that
+//! `module-x11-publish` sets. Not covered: TCP servers.
 
 use std::path::{Path, PathBuf};
+use x11rb::{
+    connection::Connection,
+    protocol::xproto::{AtomEnum, ConnectionExt},
+    rust_connection::RustConnection,
+};
 
 /// First local socket of a libpulse server list that exists.
 fn socket_in(list: &str) -> Option<PathBuf> {
@@ -56,6 +62,30 @@ fn client_conf_files() -> Vec<PathBuf> {
     files
 }
 
+/// Longest `PULSE_SERVER` root property read, in 32-bit words (4 KiB): far above any server list.
+const ROOT_PROPERTY_WORDS: u32 = 1024;
+
+/// Whether cpal's host already reaches a server at `$XDG_RUNTIME_DIR/pulse/native`, the default socket it tries.
+fn default_socket_exists() -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| Path::new(&dir).join("pulse/native").exists())
+}
+
+/// The `PULSE_SERVER` property of the root window of the X server `$DISPLAY` names, which libpulse tries after the
+/// environment and `client.conf`. Not asked when cpal's default socket exists, so the usual desktop pays no X round trip
+/// before its command line is read (the property only matters for a server published elsewhere), nor in a Wayland
+/// session, whose `$DISPLAY` is Xwayland, which a desktop may start on demand.
+fn x11_server() -> Option<String> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() || default_socket_exists() {
+        return None;
+    }
+    let (connection, screen) = RustConnection::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let atom = connection.intern_atom(true, b"PULSE_SERVER").ok()?.reply().ok()?.atom;
+    let property =
+        connection.get_property(false, root, atom, AtomEnum::STRING, 0, ROOT_PROPERTY_WORDS).ok()?.reply().ok()?;
+    String::from_utf8(property.value).ok()
+}
+
 /// `(PULSE_SERVER, PULSE_COOKIE)` values cpal's host needs to reach the server libpulse would use; `None` when
 /// the environment already works for it or nothing is found.
 fn resolve() -> (Option<String>, Option<String>) {
@@ -63,7 +93,10 @@ fn resolve() -> (Option<String>, Option<String>) {
     let env_server = std::env::var("PULSE_SERVER").ok();
     let server = match env_server.as_deref() {
         Some(list) => socket_in(list),
-        None => conf_value(&files, "default-server").as_deref().and_then(socket_in),
+        None => conf_value(&files, "default-server")
+            .as_deref()
+            .and_then(socket_in)
+            .or_else(|| x11_server().as_deref().and_then(socket_in)),
     };
     let server = server
         .map(|path| format!("unix:{}", path.display()))

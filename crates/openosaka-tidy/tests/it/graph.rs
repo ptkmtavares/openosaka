@@ -78,7 +78,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
             "zip",
         ],
     ),
-    ("openosaka-audio", &["cpal", "rodio"]),
+    ("openosaka-audio", &["cpal", "rodio", "x11rb"]),
     ("openosaka-config", &["clap", "toml"]),
     ("openosaka-content", &["basisu", "blake3", "ktx2", "ogg", "opus", "serde", "serde_json", "toml", "zstd"]),
     ("openosaka-core", &[]),

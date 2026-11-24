@@ -23,7 +23,7 @@ Every dependency is code we ship, audit and upgrade without having written it. T
 2. Add it to `[workspace.dependencies]` in the root `Cargo.toml` with the version, `default-features = false` and only
    the named features the code uses, and a comment above it saying why the crate is needed and who uses it.
 3. In the member crate, declare it as `name = { workspace = true }` (`optional = true` when a feature pulls it in).
-4. Add it to `EXTERNAL` in `crates/openosaka-tidy/tests/policy.rs`, only with the maintainer's approval.
+4. Add it to `EXTERNAL` in `crates/openosaka-tidy/tests/it/graph.rs`, only with the maintainer's approval.
 5. Check:
 
    ```sh

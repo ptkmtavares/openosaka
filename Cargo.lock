@@ -2230,6 +2230,7 @@ dependencies = [
  "openosaka-content",
  "openosaka-testkit",
  "rodio",
+ "x11rb",
 ]
 
 [[package]]
