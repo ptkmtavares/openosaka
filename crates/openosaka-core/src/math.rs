@@ -91,40 +91,6 @@ pub fn helper_matrix(translation: Vec3, angles: Vec3) -> Mat4 {
     result
 }
 
-/// Preserve the SDK reciprocal estimate that feeds item-position transforms on x86_64.
-#[cfg(target_arch = "x86_64")]
-#[inline]
-fn rcp_ss(value: f32) -> f32 {
-    // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
-    unsafe {
-        use core::arch::x86_64::{_mm_cvtss_f32, _mm_rcp_ss, _mm_set_ss};
-        _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(value)))
-    }
-}
-
-/// Preserve the SDK reciprocal-square-root estimate that feeds item-origin normalization on x86_64.
-#[cfg(target_arch = "x86_64")]
-#[inline]
-fn rsqrt_ss(value: f32) -> f32 {
-    // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
-    unsafe {
-        use core::arch::x86_64::{_mm_cvtss_f32, _mm_rsqrt_ss, _mm_set_ss};
-        _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(value)))
-    }
-}
-
-#[cfg(not(target_arch = "x86_64"))]
-#[inline]
-fn rcp_ss(value: f32) -> f32 {
-    1.0 / value
-}
-
-#[cfg(not(target_arch = "x86_64"))]
-#[inline]
-fn rsqrt_ss(value: f32) -> f32 {
-    1.0 / value.sqrt()
-}
-
 fn lane_product(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|i| a[i] * b[i])
 }
@@ -149,7 +115,7 @@ fn rotate_lanes([a, b, c, d]: [f32; 4]) -> [f32; 4] {
     [b, c, d, a]
 }
 
-/// Inverse of `matrix`, or an error when its determinant is zero.
+/// Inverse of `matrix`, or an error when its determinant is zero or not finite.
 pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
     // Paired-column cofactor expansion. Keep each multiply/add/subtract stored
     // separately: factoring the 3x3 determinants changes rounding and signed
@@ -172,6 +138,9 @@ pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
     if determinant == 0.0 {
         return Err(crate::CoreError::SingularMatrix);
     }
+    if !determinant.is_finite() {
+        return Err(crate::CoreError::NonFiniteDeterminant);
+    }
 
     let p01 = adjacent_pairs(lane_product(c0, c1));
     let p03 = adjacent_pairs(lane_product(c3, c0));
@@ -191,9 +160,7 @@ pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
         lane_subtract(lane_subtract(lane_product(p01, c2_half), partial3), lane_product(half_pairs(p01), c2_half));
     let minor3 = lane_add(lane_product(half_pairs(p02), c1), lane_subtract(partial3, lane_product(p02, c1)));
 
-    // Inverse uses 2*r - determinant*(r*r); homogeneous position differs.
-    let estimate = rcp_ss(determinant);
-    let reciprocal = (estimate + estimate) - determinant * (estimate * estimate);
+    let reciprocal = 1.0 / determinant;
     let mut result = [0.0; 16];
     for (row, minor) in [minor0, minor1, minor2, minor3].iter().enumerate() {
         for column in 0..4 {
@@ -212,9 +179,7 @@ pub fn normalize(vector: Vec3, epsilon: f32) -> Vec3 {
     if epsilon > square {
         return [0.0; 3];
     }
-    let estimate = rsqrt_ss(square);
-    let correction = 3.0 - ((square * estimate) * estimate);
-    let factor = (0.5 * estimate) * correction;
+    let factor = 1.0 / square.sqrt();
     [vector[0] * factor, vector[1] * factor, vector[2] * factor]
 }
 
@@ -239,10 +204,7 @@ pub fn transform_point4(vector: Vec3, matrix: &Mat4) -> [f32; 4] {
 pub fn transform_position(vector: Vec3, matrix: &Mat4) -> Vec3 {
     let [x, y, z, w] = transform_point4(vector, matrix);
 
-    // Position transforms refine after the first w*r product, unlike inverse().
-    let estimate = rcp_ss(w);
-    let correction = (w * estimate) * estimate;
-    let reciprocal = (estimate + estimate) - correction;
+    let reciprocal = 1.0 / w;
     [x * reciprocal, y * reciprocal, z * reciprocal]
 }
 
@@ -415,36 +377,6 @@ mod tests {
         assert!((actual - expected).abs() <= tolerance, "{actual:?} != {expected:?}");
     }
 
-    #[cfg(target_arch = "x86_64")]
-    fn rcp_estimate(value: f32) -> f32 {
-        // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
-        unsafe {
-            use core::arch::x86_64::{_mm_cvtss_f32, _mm_rcp_ss, _mm_set_ss};
-            _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(value)))
-        }
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    fn rsqrt_estimate(value: f32) -> f32 {
-        // SAFETY: the intrinsics only need SSE, which every x86_64 target enables; they touch no memory.
-        unsafe {
-            use core::arch::x86_64::{_mm_cvtss_f32, _mm_rsqrt_ss, _mm_set_ss};
-            _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(value)))
-        }
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    fn inverse_refined_reciprocal(det: f32) -> f32 {
-        let r = rcp_estimate(det);
-        (r + r) - det * (r * r)
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    fn position_refined_reciprocal(w: f32) -> f32 {
-        let r = rcp_estimate(w);
-        (r + r) - (w * r) * r
-    }
-
     #[test]
     fn identity_has_sdk_row_vector_layout() {
         assert_eq!(identity(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,]);
@@ -489,12 +421,11 @@ mod tests {
         close(point[2], 0.0, 1.0e-5);
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[test]
-    fn inverse_scales_cofactors_with_the_refined_sse_reciprocal() {
+    fn inverse_scales_cofactors_with_the_exact_reciprocal() {
         let matrix = [2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 7.0];
         let inverse = inverse(&matrix).unwrap();
-        let expected = 30.0 * inverse_refined_reciprocal(210.0);
+        let expected = 30.0 * (1.0 / 210.0_f32);
         assert_eq!(inverse[15].to_bits(), expected.to_bits());
     }
 
@@ -517,13 +448,19 @@ mod tests {
         assert!(error.contains("inverse") && error.contains("singular"), "{error}");
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[test]
-    fn normalize_uses_the_refined_sse_rsqrt() {
+    fn inverse_refuses_an_overflowing_determinant_instead_of_returning_zeros() {
+        let mut matrix = identity();
+        matrix[0] = f32::MAX;
+        matrix[5] = f32::MAX;
+        assert_eq!(inverse(&matrix), Err(crate::CoreError::NonFiniteDeterminant));
+    }
+
+    #[test]
+    fn normalize_divides_by_the_exact_square_root() {
         let vector = [3.0, 4.0, 0.0];
         let square = 25.0_f32;
-        let r = rsqrt_estimate(square);
-        let factor = (0.5 * r) * (3.0 - (square * r) * r);
+        let factor = 1.0 / square.sqrt();
         let expected = [vector[0] * factor, vector[1] * factor, 0.0];
         assert_eq!(normalize(vector, 0.0).map(f32::to_bits), expected.map(f32::to_bits));
     }
@@ -533,7 +470,6 @@ mod tests {
         assert_eq!(normalize([0.01, 0.0, 0.0], 0.001), [0.0; 3]);
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[test]
     fn transform_position_uses_homogeneous_refinement_grouping() {
         let mut matrix = identity();
@@ -543,7 +479,7 @@ mod tests {
         matrix[15] = 0.5;
         let vector = [2.0, 1.0, 0.0];
         let w = ((vector[0] * matrix[3] + vector[1] * matrix[7]) + vector[2] * matrix[11]) + matrix[15];
-        let reciprocal = position_refined_reciprocal(w);
+        let reciprocal = 1.0 / w;
         let expected = [3.0 * reciprocal, 1.0 * reciprocal, 0.0];
         assert_eq!(transform_position(vector, &matrix).map(f32::to_bits), expected.map(f32::to_bits));
     }
@@ -608,7 +544,7 @@ mod tests {
     // Previous implementation, kept independent of the portable lane operations.
     #[cfg(target_arch = "x86_64")]
     mod sse_reference {
-        use super::{Mat4, Vec3, rcp_estimate, rsqrt_estimate};
+        use super::{Mat4, Vec3};
 
         use core::arch::x86_64::{
             __m128, _mm_add_epi32, _mm_add_ps, _mm_and_ps, _mm_andnot_ps, _mm_castps_si128, _mm_castsi128_ps,
@@ -684,6 +620,9 @@ mod tests {
             if determinant == 0.0 {
                 return Err(crate::CoreError::SingularMatrix);
             }
+            if !determinant.is_finite() {
+                return Err(crate::CoreError::NonFiniteDeterminant);
+            }
 
             let p01 = adjacent_pairs(lane_product(c0, c1));
             let p03 = adjacent_pairs(lane_product(c3, c0));
@@ -705,9 +644,7 @@ mod tests {
             );
             let minor3 = lane_add(lane_product(half_pairs(p02), c1), lane_subtract(partial3, lane_product(p02, c1)));
 
-            // Inverse uses 2*r - determinant*(r*r); homogeneous position differs.
-            let estimate = rcp_estimate(determinant);
-            let reciprocal = (estimate + estimate) - determinant * (estimate * estimate);
+            let reciprocal = 1.0 / determinant;
             let mut result = [0.0; 16];
             for (row, minor) in [minor0, minor1, minor2, minor3].iter().enumerate() {
                 for column in 0..4 {
@@ -726,9 +663,7 @@ mod tests {
             if epsilon > square {
                 return [0.0; 3];
             }
-            let estimate = rsqrt_estimate(square);
-            let correction = 3.0 - ((square * estimate) * estimate);
-            let factor = (0.5 * estimate) * correction;
+            let factor = 1.0 / square.sqrt();
             [vector[0] * factor, vector[1] * factor, vector[2] * factor]
         }
 
@@ -746,10 +681,7 @@ mod tests {
         pub(super) fn transform_position(vector: Vec3, matrix: &Mat4) -> Vec3 {
             let [x, y, z, w] = transform_point4(vector, matrix);
 
-            // Position transforms refine after the first w*r product, unlike inverse().
-            let estimate = rcp_estimate(w);
-            let correction = (w * estimate) * estimate;
-            let reciprocal = (estimate + estimate) - correction;
+            let reciprocal = 1.0 / w;
             [x * reciprocal, y * reciprocal, z * reciprocal]
         }
 
@@ -872,7 +804,7 @@ mod tests {
             check(transform_position(vector, &matrix), sse_reference::transform_position(vector, &matrix), case);
             match (inverse(&matrix), sse_reference::inverse(&matrix)) {
                 (Ok(actual), Ok(expected)) => check(actual, expected, case),
-                (Err(crate::CoreError::SingularMatrix), Err(crate::CoreError::SingularMatrix)) => (),
+                (Err(actual), Err(expected)) if actual == expected => (),
                 (actual, expected) => panic!("case {case}: {actual:?} != {expected:?}"),
             }
         }

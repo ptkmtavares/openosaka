@@ -22,6 +22,8 @@ pub enum CoreError {
     },
     /// A 4x4 matrix with a zero determinant has no inverse.
     SingularMatrix,
+    /// A 4x4 matrix whose determinant overflowed or is NaN has no usable inverse: its reciprocal would be zero or NaN.
+    NonFiniteDeterminant,
 }
 
 impl std::fmt::Display for CoreError {
@@ -29,6 +31,9 @@ impl std::fmt::Display for CoreError {
         match self {
             Self::EmptyCurve { name } => write!(f, "curve {name}: no segments"),
             Self::SingularMatrix => f.write_str("matrix inverse: singular 4x4 matrix (zero determinant)"),
+            Self::NonFiniteDeterminant => {
+                f.write_str("matrix inverse: the determinant of the 4x4 matrix is not finite")
+            }
         }
     }
 }

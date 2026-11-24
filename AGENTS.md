@@ -49,7 +49,7 @@ Hard rules; the bracket names the check that enforces each.
 - A crate's developer tooling (audits, reference replay) lives in its `src/debug.rs` and `src/debug/`, not spread over the modules it reads.
 - Game logic transcribed from the original reads like the game. A state with named values is an `enum`, never an integer with sentinels, and "none" is `Option`. A field is named by the role our code demonstrates, and its `///` ends with `Source: <where in the original>`; with no demonstrated role it keeps the source name and says `Role unknown. Source: ...`. Dispatch on string keys known at build time is an enum resolved once. `skill://openosaka-game-logic`.
 - `f32` constants are decimal literals (the shortest that round-trips), not `f32::from_bits(0x...)`; a value used by several modules is defined once (`openosaka_sim::original` for the original's arithmetic). Evidence is one trailing `Source:` sentence in the item's `///`; history ("used to", "no longer", measurements of past runs) is deleted.
-- `openosaka-core::math` is portable scalar Rust with the bits of the SSE code it replaced; only `rcp_ss` and `rsqrt_ss` keep the instruction on `x86_64`, because their result feeds item origins.
+- `openosaka-core::math` is portable scalar Rust with the bits of the SSE code it replaced, except the reciprocal and the reciprocal square root: those are the exact `1.0 / x` and `1.0 / x.sqrt()`, never the `RCPSS`/`RSQRTSS` estimate instructions, whose bits differ between Intel and AMD.
 
 Patterns and modern idioms: `skill://openosaka-code`.
 

@@ -26,8 +26,11 @@ impl CameraController {
         if !(scalar.is_finite() && x.is_finite() && y.is_finite() && z.is_finite()) {
             return Err(contract(format!("committed camera words {words:08x?} are not finite")));
         }
-        let pose = self.pose_for(committed)?;
-        let view = math::inverse(&math::multiply(&pose.local, &math::identity()))?;
+        let pose = self
+            .pose_for(committed)
+            .map_err(|error| contract(format!("committed camera words {words:08x?} derive no setter pose: {error}")))?;
+        let view = math::inverse(&math::multiply(&pose.local, &math::identity()))
+            .map_err(|error| contract(format!("committed camera words {words:08x?} derive no view matrix: {error}")))?;
         if [&pose.local, &pose.projection, &view].iter().any(|matrix| matrix.iter().any(|value| !value.is_finite())) {
             return Err(contract(format!("committed camera words {words:08x?} derive a non-finite matrix")));
         }

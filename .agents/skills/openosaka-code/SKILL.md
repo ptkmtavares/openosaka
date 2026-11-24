@@ -85,7 +85,7 @@ const PNG_SIGNATURE_LEN: usize = 8;
   payloads and for test fixtures that must build one exact pattern.
 - A value used by two modules is defined once and imported: the original's arithmetic (random generator, money,
   animation scales) in `openosaka_sim::original`, a file-format constant used by two crates in `openosaka_core`.
-- `openosaka-core::math` is portable scalar Rust. Only `rcp_ss` and `rsqrt_ss` keep the SSE instruction on `x86_64`.
+- `openosaka-core::math` is portable scalar Rust. A reciprocal or a reciprocal square root is `1.0 / x` or `1.0 / x.sqrt()`, never the `RCPSS`/`RSQRTSS` instruction: its bits differ between Intel and AMD.
 - `as` truncates and wraps silently. Use it only where the range is proven by the surrounding code (a `u8` table index,
   a frame counter bounded by a constant); otherwise `From`, or `TryFrom` with an error variant.
 
