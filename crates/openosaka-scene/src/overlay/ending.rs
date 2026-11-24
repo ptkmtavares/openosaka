@@ -643,7 +643,8 @@ mod tests {
     }
 
     /// Each captured smoke world matrix is `S(size, size, 1) * Rz(angle) * B * T(position)` with `B` the shortest-arc
-    /// rotation of `(0, 0, 1)` onto the direction to the eye, bit for bit. The pass pairs the draws with the
+    /// rotation of `(0, 0, 1)` onto the direction to the eye, to within the last bits that the original's `RSQRTSS`
+    /// leaves (`openosaka_testkit::ORIGINAL_ULPS`). The pass pairs the draws with the
     /// particle state of its first callback (update 99), three updates before the Present record, so the state is
     /// stepped back from that record; the draw's translation and c78 alpha are exact in the capture. The previous
     /// composition `diag(s, s, s) * Rz * T` differs from every captured matrix by about one percent.
@@ -676,7 +677,7 @@ mod tests {
                     };
                     // The node is the identity here: the capture's world matrix is `... * T(position)`.
                     let world = puff_world(&puff, &math::identity(), eye);
-                    (0..16).all(|i| world[i].to_bits() == draw[i])
+                    openosaka_testkit::words_close_at_unit_scale(&world.map(f32::to_bits), &draw[..16])
                 })
             });
             assert!(

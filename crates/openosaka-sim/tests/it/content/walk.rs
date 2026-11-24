@@ -101,7 +101,7 @@ fn walk_runs_autonomously_against_captured_updates() {
             walk.direction[2].to_bits(),
             walk.remaining.to_bits(),
         ];
-        assert_eq!(prepared, PREPARED[index], "prepare {index}");
+        openosaka_testkit::assert_words_close_to_original(&prepared, &PREPARED[index], format!("prepare {index}"));
         walk.update(f32::from_bits(*dt));
         let updated = [
             walk.position[0].to_bits(),
@@ -110,7 +110,12 @@ fn walk_runs_autonomously_against_captured_updates() {
             walk.yaw.to_bits(),
             u32::from(walk.stopped),
         ];
-        assert_eq!(updated, UPDATED[index], "update {index}");
+        openosaka_testkit::assert_words_close_to_original(
+            &updated[..4],
+            &UPDATED[index][..4],
+            format!("update {index}"),
+        );
+        assert_eq!(updated[4], UPDATED[index][4], "update {index} stopped");
     }
 }
 

@@ -496,10 +496,10 @@ fn offset_draw(rng: &mut Rng, scale: f32) -> f32 {
     index_1023(rng) * scale - HALF
 }
 
-/// `D3DXVec3Normalize` (`00464970` → import `475b57`) of the original, as the shared SSE form
-/// [`openosaka_core::math::normalize`] with the SDK's zero-length threshold (`0x28...`, as in the camera look-at).
-/// CONFIRMED against 64 captured particle velocities and 64 captured billboard matrices; `v / |v|` differs in the
-/// last bit for most of them.
+/// `D3DXVec3Normalize` (`00464970` → import `475b57`) of the original, as the shared form
+/// [`openosaka_core::math::normalize`] with the SDK's zero-length threshold (`0x28...`, as in the camera look-at). The
+/// original takes `RSQRTSS` and a Newton step; the shared form divides exactly, so a result is within the last bits of
+/// the original's. CONFIRMED against 64 captured particle velocities and 64 captured billboard matrices.
 fn normalize(v: Vec3) -> Vec3 {
     openosaka_core::math::normalize(v, 1.4210855e-14)
 }
@@ -507,14 +507,14 @@ fn normalize(v: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_testkit::close_to_original;
 
     /// Present record of the 64 particles of natural-04 frame 102 (see the file header; ten words per `particle` line).
     const CAPTURE: &str = include_str!("../../openosaka-scene/tests/data/ending_smoke_world.txt");
 
     /// The velocity is fixed at respawn: `normalize((rand % 1023 + 1) * 2^-10 - 0.5, 2, (rand % 1023 + 1) * 2^-10 - 0.5) * 0.1`
-    /// (`00457230`), stored unchanged until the next respawn. Every captured velocity must be reproduced bit for bit
-    /// by some pair of draws, which fixes the rounding of `D3DXVec3Normalize` (import `475b57`): a plain `v / |v|`
-    /// differs in the last bit for some particles.
+    /// (`00457230`), stored unchanged until the next respawn. Every captured velocity must be reproduced, to within the
+    /// last bits that the original's `RSQRTSS` leaves (`openosaka_testkit::ORIGINAL_ULPS`), by some pair of draws.
     #[test]
     fn captured_particle_velocities_are_normalised_like_d3dx() {
         let mut matched = 0;
@@ -530,9 +530,10 @@ mod tests {
                     .collect()
             };
             matched += usize::from(near(velocity[0]).into_iter().any(|x| {
-                near(velocity[2])
-                    .into_iter()
-                    .any(|z| normalize([x, 2.0, z]).map(|component| component * TENTH) == velocity)
+                near(velocity[2]).into_iter().any(|z| {
+                    let computed = normalize([x, 2.0, z]).map(|component| component * TENTH);
+                    computed.iter().zip(velocity).all(|(computed, captured)| close_to_original(*computed, captured))
+                })
             }));
         }
         assert_eq!(matched, 64);

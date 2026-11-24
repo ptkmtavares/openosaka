@@ -1,6 +1,8 @@
 //! The root motion of the actor on the arithmetic of the original: the additive contribution of a blend step and the
-//! accumulator that commits it, against captured calls.
+//! accumulator that commits it, against captured calls. The contribution is compared to within the last bits that the
+//! original's reciprocal estimate leaves (`openosaka_testkit::ORIGINAL_ULPS`).
 use openosaka_sim::root::{RootAccumulator, contribution};
+use openosaka_testkit::assert_words_close_to_original;
 
 /// Live capture of 13 natural blend steps walk -> chairDown00.
 /// (object +64..+6c, +70, root track t, root track ry) -> 00402e10 position/yaw arguments.
@@ -224,7 +226,12 @@ fn additive_contribution_matches_captured_arguments() {
             root_t.map(f32::from_bits),
             f32::from_bits(root_ry),
         );
-        assert_eq!((origin.map(f32::to_bits), result_yaw.to_bits()), (expected, expected_yaw), "case {index}");
+        let [x, y, z] = origin.map(f32::to_bits);
+        assert_words_close_to_original(
+            &[x, y, z, result_yaw.to_bits()],
+            &[expected[0], expected[1], expected[2], expected_yaw],
+            format!("case {index}"),
+        );
     }
 }
 

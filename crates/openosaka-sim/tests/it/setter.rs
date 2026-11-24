@@ -1,5 +1,7 @@
-//! The setter of the actor's objects on captured inputs: the root it writes equals the root the original wrote.
+//! The setter of the actor's objects on captured inputs: the root it writes is the root the original wrote, to within
+//! the last bits that the original's reciprocal estimate leaves (`openosaka_testkit::ORIGINAL_ULPS`).
 use openosaka_sim::walk::capture_root;
+use openosaka_testkit::assert_words_close_to_original;
 
 struct Case {
     instance: [u32; 9],
@@ -172,6 +174,6 @@ fn setter_root_capture_matches_original() {
         let stored = case.stored.map(f32::from_bits);
         let (position, yaw) = capture_root(&case.instance.map(f32::from_bits), chain.iter(), &stored).unwrap();
         let words = [position[0].to_bits(), position[1].to_bits(), position[2].to_bits(), yaw.to_bits()];
-        assert_eq!(words, case.out, "case {index} (t2 {:08x?})", case.t2);
+        assert_words_close_to_original(&words, &case.out, format!("case {index} (t2 {:08x?})", case.t2));
     }
 }

@@ -60,8 +60,9 @@ fn cold_start_first_setter_from_derived_inputs() {
     let stored = chain_matrix(chain_at_zero("osakaStand01").iter());
     let instance = [200.0, 0.0, 200.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     let (position, yaw) = capture_root(&instance, initial_pose.iter(), &stored).unwrap();
-    assert_eq!(
-        [position[0].to_bits(), position[1].to_bits(), position[2].to_bits(), yaw.to_bits()],
-        [0x4301a1b0, 0x00000000, 0x4346ff3f, 0x3fc90fd8]
+    openosaka_testkit::assert_words_close_to_original(
+        &[position[0].to_bits(), position[1].to_bits(), position[2].to_bits(), yaw.to_bits()],
+        &[0x4301a1b0, 0x00000000, 0x4346ff3f, 0x3fc90fd8],
+        "first setter",
     );
 }

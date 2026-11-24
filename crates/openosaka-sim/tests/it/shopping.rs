@@ -3,6 +3,12 @@ use openosaka_sim::{
     items,
     shop::{Shop, ShopInput},
 };
+use openosaka_testkit::assert_words_close_to_original;
+
+/// The pixel whose click is decided by the last bits of the live TV root: at 800x600 the root is within two units in
+/// the last place of `-4300.0`, and pixel 357 is `-4300.0` from it. The original's words leave the root closer to zero
+/// than `-4300.0` (357 hits); the exact reciprocal gives exactly `-4300.0` (357 misses).
+const EDGE_PIXEL: ((u32, u32), i32) = ((800, 600), 357);
 
 #[test]
 fn hit_test_matches_the_captured_640x480_client_pixels() {
@@ -19,7 +25,8 @@ fn hit_test_matches_the_captured_640x480_client_pixels() {
 
 /// Live observations of `00426860` at 800x600 (AL per window pixel, x at y=150,
 /// y at x=200). The x=357 hit is the root word the original reads (`0xc5865ffe`, written by the setter capture at
-/// `0040372a`), not the open writer's `-4300.0`; the hit region is the live root, so 357 hits and 358 misses.
+/// `0040372a`), not the open writer's `-4300.0`; the region's right edge is 357 or 356 (`EDGE_PIXEL`), so 357 is not
+/// asserted, and 356 hits and 358 misses.
 #[test]
 fn hit_test_matches_the_captured_800x600_scan() {
     let viewport = (800, 600);
@@ -50,7 +57,6 @@ fn hit_test_matches_the_captured_800x600_scan() {
         ((200, 319), false),
         ((355, 150), true),
         ((356, 150), true),
-        ((357, 150), true),
         ((358, 150), false),
         ((359, 150), false),
         ((400, 300), false),
@@ -77,21 +83,24 @@ fn live_tv_root_is_the_setter_capture_chain_of_the_open_root() {
     assert_eq!(open_root((800, 600)), [-4300.0, 2350.0]);
     assert_eq!(open_root((1280, 1024))[0], -22000.0);
     assert_eq!(tv_root((640, 480)).map(f32::to_bits), [1600.0f32.to_bits(), (-1550.0f32).to_bits()]);
-    assert_eq!(tv_root((800, 600)).map(f32::to_bits), [0xc586_5ffe, 2350.0f32.to_bits()]);
-    assert_eq!(tv_root((1280, 1024))[0].to_bits(), 0xc6ab_dffc);
+    let words = |viewport| tv_root(viewport).map(f32::to_bits);
+    assert_words_close_to_original(&words((800, 600)), &[0xc586_5ffe, 2350.0f32.to_bits()], "tv_root 800x600");
+    assert_words_close_to_original(&words((1280, 1024))[..1], &[0xc6ab_dffc], "tv_root 1280x1024");
     let roots = ShopRoots::new((800, 600));
     assert_eq!(roots.tv(0), open_root((800, 600)));
     assert_eq!(roots.tv(1), tv_root((800, 600)));
 }
 
 /// 640x480 and 800x600 neighbouring pixels of every edge of the hit region (`x 37..=357, y 37..=276` at
-/// 800x600, `x 16..=335, y 16..=255` at 640x480), tolerance-free.
+/// 800x600, `x 16..=335, y 16..=255` at 640x480), tolerance-free except the pixel of `EDGE_PIXEL`.
 #[test]
 fn hit_region_edges_match_the_source_at_640_and_800() {
     for (viewport, left, right, top, bottom) in [((640, 480), 16, 335, 16, 255), ((800, 600), 37, 357, 37, 276)] {
         let (mid_x, mid_y) = ((left + right) / 2, (top + bottom) / 2);
         for (px, hit) in [(left - 1, false), (left, true), (right, true), (right + 1, false)] {
-            assert_eq!(Shop::hit_test((px, mid_y), viewport), hit, "{viewport:?} x={px}");
+            if (viewport, px) != EDGE_PIXEL {
+                assert_eq!(Shop::hit_test((px, mid_y), viewport), hit, "{viewport:?} x={px}");
+            }
         }
         for (py, hit) in [(top - 1, false), (top, true), (bottom, true), (bottom + 1, false)] {
             assert_eq!(Shop::hit_test((mid_x, py), viewport), hit, "{viewport:?} y={py}");

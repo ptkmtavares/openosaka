@@ -1501,13 +1501,15 @@ mod tests {
             );
             let first = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!(first.updates, 1);
-            assert_eq!((bits(first.tv_root), bits(first.balloon_root)), (live_words, open_words));
+            openosaka_testkit::assert_words_close_to_original(&bits(first.tv_root), &live_words, "first live tv root");
+            assert_eq!(bits(first.balloon_root), open_words);
             assert!(
                 shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
                     == openosaka_sim::shop::ShopTick::Active
             );
             let second = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
-            assert_eq!((bits(second.tv_root), bits(second.balloon_root)), (live_words, live_words));
+            openosaka_testkit::assert_words_close_to_original(&bits(second.tv_root), &live_words, "tv root");
+            openosaka_testkit::assert_words_close_to_original(&bits(second.balloon_root), &live_words, "balloon root");
         }
 
         #[test]

@@ -2,7 +2,8 @@
 //!
 //! `scratch` owns the disposable directories under the system temp directory. `fixtures` reads the four directories
 //! that tier-2 tests need (`OPENOSAKA_CONTENT`, `_ORIGINAL`, `_RUNTIME`, `_REVERSE`) and fails naming the variable
-//! when one is missing. Depends on no other `openosaka-*` crate.
+//! when one is missing. `ulps` compares results with the words the original produced. Depends on no other
+//! `openosaka-*` crate.
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
@@ -11,6 +12,11 @@
 
 mod fixtures;
 mod scratch;
+mod ulps;
 
 pub use fixtures::{content, fixture_root, original, reverse, runtime};
 pub use scratch::Scratch;
+pub use ulps::{
+    ORIGINAL_ULPS, UNIT_SCALE_ULPS, assert_words_close_at_unit_scale, assert_words_close_to_original, close_at_scale,
+    close_at_unit_scale, close_to_original, ulps_apart, words_close_at_unit_scale, words_close_to_original,
+};

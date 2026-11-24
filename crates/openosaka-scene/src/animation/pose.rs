@@ -951,7 +951,7 @@ mod tests {
         assert_eq!(pose.global_at(koshi, 3).unwrap()[12], 7.0);
         pose.update_marukage_shadow(0).unwrap();
         let shadow_scalars = pose.local_scalars(shadow).unwrap();
-        assert_eq!(shadow_scalars[0].to_bits(), 0x40dfffff);
+        openosaka_testkit::assert_words_close_to_original(&[shadow_scalars[0].to_bits()], &[0x40df_ffff], "shadow x");
         assert_eq!(shadow_scalars[1..], [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     }
 

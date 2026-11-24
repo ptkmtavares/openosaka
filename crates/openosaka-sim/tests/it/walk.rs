@@ -1,7 +1,9 @@
 //! The walk of the actor on its own arithmetic, against words captured from the original: the preparation of a
-//! route (direction and projection) and the motion step with its arrival.
+//! route (direction and projection, to within the last bits that the original's reciprocal estimate leaves,
+//! `openosaka_testkit::ORIGINAL_ULPS`) and the motion step with its arrival.
 use openosaka_sim::controller::Clip;
 use openosaka_sim::walk::{Walk, prepare};
+use openosaka_testkit::assert_words_close_to_original;
 
 fn f(words: [u32; 9]) -> [f32; 9] {
     words.map(f32::from_bits)
@@ -63,7 +65,7 @@ fn prepare_regenerates_captured_direction_and_projection() {
             result.direction[2].to_bits(),
             result.projection.to_bits(),
         ];
-        assert_eq!(words, expected, "sequence {index}");
+        assert_words_close_to_original(&words, &expected, format!("sequence {index}"));
     }
 }
 

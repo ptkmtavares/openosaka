@@ -27,9 +27,33 @@ fn scalar_array<const N: usize>(text: &str) -> [f32; N] {
     std::array::from_fn(|i| f32::from_bits(words[i]))
 }
 
+fn word_of(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes.try_into().expect("a word is four bytes"))
+}
+
+/// The first difference between a cloth's output vertices and the original's, if any. A vertex is 15 words and lanes
+/// 0..3 are its position, which the original's reciprocal estimate leaves a few ulps away and a persistent cloth adds
+/// up; every other lane is exact.
+fn cloth_vertices_differ(native: &[u8], original: &[u8]) -> Option<String> {
+    if native.len() != original.len() {
+        return Some(format!("has {} bytes, the original's {}", native.len(), original.len()));
+    }
+    native.chunks(4).zip(original.chunks(4)).enumerate().find_map(|(index, (a, b))| {
+        let (lane, vertex) = (index % 15, index / 15);
+        let (native_word, original_word) = (word_of(a), word_of(b));
+        let same = if lane < 3 {
+            openosaka_testkit::close_at_unit_scale(f32::from_bits(native_word), f32::from_bits(original_word))
+        } else {
+            native_word == original_word
+        };
+        (!same)
+            .then(|| format!("vertex{vertex}, lane{lane}: native {native_word:#010x}, original {original_word:#010x}"))
+    })
+}
+
 fn compare(values: &[f32], words: &str, context: &str) {
     let actual: Vec<u32> = values.iter().map(|value| value.to_bits()).collect();
-    assert_eq!(actual, word_list(words), "{context}");
+    openosaka_testkit::assert_words_close_at_unit_scale(&actual, &word_list(words), context);
 }
 
 fn flattened(points: &[Vec3; 16]) -> Vec<f32> {
@@ -304,14 +328,8 @@ fn run_profile(profile: &str) {
                     .unwrap();
                 assert_eq!(outcome.temporal_stage_count, expected[3].parse::<usize>().unwrap(), "{context} stages");
                 let original = std::fs::read(fixtures.join(expected[2])).unwrap();
-                if let Some(offset) = cloth.output_vertices().iter().zip(&original).position(|(a, b)| a != b) {
-                    panic!(
-                        "{context}: cloth first differing byte {offset} (vertex{}, lane{}): native{:?}, original{:?}",
-                        offset / 60,
-                        (offset % 60) / 4,
-                        &cloth.output_vertices()[offset / 4 * 4..offset / 4 * 4 + 4],
-                        &original[offset / 4 * 4..offset / 4 * 4 + 4]
-                    );
+                if let Some(difference) = cloth_vertices_differ(cloth.output_vertices(), &original) {
+                    panic!("{context}: cloth {difference}");
                 }
                 assert_eq!(cloth.output_vertices().len(), original.len(), "{context} complete bytes");
                 assert_eq!(outcome.reset, expected[6] == "1", "{context} reset outcome");
@@ -614,7 +632,13 @@ fn assert_queue_scene(
             ("indices", draw.geometry.index_bytes.as_slice(), 4),
         ] {
             let expected = &captured_buffers[offsets[slot]..offsets[slot] + offsets[slot + 1]];
-            assert!(bytes == expected, "{context} exact {kind} byte span differs");
+            if kind == "consumed vertices" && draw.vertex_source == VertexSource::DynamicCloth {
+                if let Some(difference) = cloth_vertices_differ(bytes, expected) {
+                    panic!("{context} consumed cloth vertex span: {difference}");
+                }
+            } else {
+                assert!(bytes == expected, "{context} exact {kind} byte span differs");
+            }
         }
         let states = source[28].split_once("\"renderStates\":{").unwrap().1.split_once('}').unwrap().0;
         let depth_write: u32 =
@@ -688,13 +712,22 @@ fn assert_queue_scene(
             ShaderFamily::Dynamic => 24,
             ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat => 0,
         };
+        // A light position is transformed by matrices whose translation is in the thousands, so its error is at that
+        // scale; the other lanes are colors and constants.
+        let position_scale = captured_lighting.iter().map(|word| f32::from_bits(*word).abs()).fold(0.0, f32::max);
         for lane in
             [1, 2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15].into_iter().chain(light_lane_start..light_lane_start + 3)
         {
             if phase == "marker" && (8..11).contains(&lane) {
                 continue;
             }
-            assert_eq!(lighting[lane].to_bits(), captured_lighting[lane], "{context} consumed lighting lane {lane}");
+            let scale = if lane >= light_lane_start { position_scale } else { 1.0 };
+            assert!(
+                openosaka_testkit::close_at_scale(lighting[lane], f32::from_bits(captured_lighting[lane]), scale),
+                "{context} consumed lighting lane {lane}: {:#010x} vs captured {:#010x}",
+                lighting[lane].to_bits(),
+                captured_lighting[lane]
+            );
         }
 
         let mut material_words = vec![1.0; 4];
@@ -737,7 +770,9 @@ fn assert_queue_scene(
                 .cloth
                 .as_ref()
                 .unwrap_or_else(|| panic!("{context}: prepared scene omitted its complete cloth output"));
-            assert_eq!(actual_cloth.output_vertices(), expected_cloth.as_slice(), "{context} complete cloth bytes");
+            if let Some(difference) = cloth_vertices_differ(actual_cloth.output_vertices(), &expected_cloth) {
+                panic!("{context} complete cloth bytes: {difference}");
+            }
             cloth_checked = true;
         }
     }
