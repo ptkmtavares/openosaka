@@ -12,7 +12,9 @@ mod common;
 mod linux;
 #[cfg(any(target_os = "linux", windows, test))]
 mod pause;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
+mod presentation;
+#[cfg(target_os = "linux")]
 mod throttle;
 #[cfg(any(windows, test))]
 mod windows;

@@ -1,0 +1,435 @@
+//! What the winit wallpaper frontends (X11 and Windows) share: the pass thread and its mailbox, the frame the outputs
+//! show, the frame cap and the pause (`throttle`), the GPU pool, drawing one frame on every output, the tray and the
+//! event-loop events. A frontend keeps what depends on its window system: creating and placing the windows, finding
+//! the monitors, and observing the conditions that pause it (it writes them into `Presentation::throttle`).
+//!
+//! `Presentation` and the frontend's output list are separate fields of the frontend's `App`, declared output list
+//! first: every presenter drops before the GPU pool whose device it uses.
+use std::{
+    error::Error,
+    path::PathBuf,
+    sync::{Arc, Mutex, atomic::Ordering},
+    thread,
+    time::Instant,
+};
+
+use openosaka_desktop::tray::{Action, Frontend, Tray};
+use openosaka_render::{
+    GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
+};
+use openosaka_runtime::background::Level;
+use openosaka_runtime::{FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, pacer::Pacer, spawn_passes};
+use openosaka_scene::scene::SceneAssets;
+use winit::{
+    dpi::PhysicalSize,
+    error::EventLoopError,
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle},
+    window::Window,
+};
+
+use crate::common::{Run, Stats};
+use crate::pause::PauseReason;
+use crate::throttle::{PauseChange, Throttle};
+
+/// Everything that wakes the event loop. `N` is what a frontend adds: the Windows shell notices.
+pub(crate) enum Event<N> {
+    /// The pass thread published a frame.
+    Pass,
+    /// The pass thread failed.
+    Failed(String),
+    /// The user quit, or asked to switch to the game window.
+    Stop { switch: bool },
+    #[cfg_attr(not(windows), expect(dead_code, reason = "only the Windows frontend sends notices"))]
+    Notice(N),
+}
+
+/// The event loop's proxy, shared by the pass thread's notifier, the tray and the frontend. The proxy is `Send` only; the
+/// mutex makes the closures that hold it `Sync`.
+pub(crate) type Proxy<N> = Arc<Mutex<EventLoopProxy<Event<N>>>>;
+
+/// The proxy of `event_loop`, in the form the notifier, the tray and the frontend share.
+pub(crate) fn proxy<N: 'static>(event_loop: &EventLoop<Event<N>>) -> Proxy<N> {
+    Arc::new(Mutex::new(event_loop.create_proxy()))
+}
+
+/// How the event loop ended, besides an error of the loop itself.
+pub(crate) struct Outcome {
+    failure: Option<String>,
+    switch: bool,
+}
+
+/// One output: the window a wallpaper frame is drawn in. The presenter drops before the window.
+pub(crate) struct Surface {
+    pub(crate) presenter: Option<Presenter>,
+    /// Index into `Presentation::pool` of the context `presenter` belongs to.
+    context: usize,
+    pub(crate) window: Option<Arc<Window>>,
+    /// The monitor name, for the log lines.
+    name: String,
+    /// Another window hides the whole output. The output is not drawn while `wallpaper.pause_on_fullscreen` is on.
+    pub(crate) covered: bool,
+}
+
+impl Surface {
+    pub(crate) fn new(name: String) -> Self {
+        Self { presenter: None, context: 0, window: None, name, covered: false }
+    }
+}
+
+/// What the tray needs to start once the event loop runs.
+struct TrayConfig<N: 'static> {
+    proxy: Proxy<N>,
+    settings_path: Option<PathBuf>,
+    switch_available: bool,
+}
+
+/// The shared state and decisions of a winit wallpaper frontend.
+pub(crate) struct Presentation<'a, 's, N: 'static> {
+    /// Started once the event loop runs.
+    tray: Option<Tray>,
+    tray_config: Option<TrayConfig<N>>,
+    /// Every presenter of the frontend's outputs drops before this.
+    pool: GpuPool,
+    /// The pause and the frame cap; the frontend writes the conditions it observes into `throttle.conditions`.
+    pub(crate) throttle: Throttle,
+    /// A pause can begin only after a frame has been presented: the frontend clears this when it rebuilds its outputs.
+    pub(crate) warm: bool,
+    /// A redraw of `frame` is needed even without a new frame (resize, resume).
+    pub(crate) dirty: bool,
+    display: OwnedDisplayHandle,
+    assets: &'s SceneAssets,
+    shared: &'a Shared<'s>,
+    /// The pass clock's origin (`present_due_us` is relative to it).
+    start: Instant,
+    /// The frame drawn last; redrawn after a resize or a resume until a newer one is published.
+    frame: Option<Frame<'s>>,
+    output: OutputSettings,
+    pacer: Pacer,
+    redraw_due: Option<Instant>,
+    stats: Stats,
+    failure: Option<String>,
+    switch_requested: bool,
+}
+
+/// Runs the world's pass thread beside the event loop. `frontend` builds the frontend's app around the `Presentation` it
+/// is given, runs it on the event loop and returns how it ended; the pass thread is stopped (it saves on a normal end)
+/// and joined after that. Returns whether the user asked to switch to the game window.
+pub(crate) fn host<N: Send + 'static>(
+    run: &Run,
+    input: WorldInput<'_>,
+    event_loop: EventLoop<Event<N>>,
+    proxy: Proxy<N>,
+    frontend: impl for<'a, 's> FnOnce(Presentation<'a, 's, N>, EventLoop<Event<N>>) -> Result<Outcome, EventLoopError>,
+) -> Result<bool, Box<dyn Error>> {
+    let shared = Shared::new(false);
+    shared.set_speed_milli(run.settings.speed_milli);
+    shared.set_present_interval(run.min_interval());
+    let start = Instant::now();
+    let (assets, viewport) = (input.assets, input.viewport);
+    thread::scope(|scope| -> Result<bool, Box<dyn Error>> {
+        let tray_config = run.settings.tray.then(|| TrayConfig {
+            proxy: Arc::clone(&proxy),
+            settings_path: run.settings.source.clone(),
+            switch_available: run.window.is_some(),
+        });
+        let _unwind = FinishOnUnwind(&shared);
+        let notify = move |wake: Wake| {
+            let event = match wake {
+                Wake::Pass => Event::Pass,
+                Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => return true,
+                Wake::Failed(error) => Event::Failed(error),
+            };
+            proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
+        };
+        let pass = spawn_passes(scope, input, &shared, notify, start, None, Level::Background)?;
+        let presentation =
+            Presentation::new(run, event_loop.owned_display_handle(), &shared, start, assets, viewport, tray_config);
+        let (switch, frontend): (bool, Result<(), Box<dyn Error>>) = match frontend(presentation, event_loop) {
+            Ok(Outcome { failure, switch }) => (switch, failure.map_or(Ok(()), |error| Err(error.into()))),
+            Err(error) => (false, Err(error.into())),
+        };
+        // Stops the pass thread (it saves on a normal end) and returns its result after the join.
+        end_passes(&shared, pass, frontend)?;
+        Ok(switch)
+    })
+}
+
+impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
+    fn new(
+        run: &Run,
+        display: OwnedDisplayHandle,
+        shared: &'a Shared<'s>,
+        start: Instant,
+        assets: &'s SceneAssets,
+        viewport: (u32, u32),
+        tray_config: Option<TrayConfig<N>>,
+    ) -> Self {
+        Self {
+            tray: None,
+            tray_config,
+            pool: GpuPool::new(),
+            throttle: Throttle::new(&run.settings),
+            warm: false,
+            dirty: false,
+            display,
+            assets,
+            shared,
+            start,
+            frame: None,
+            output: OutputSettings {
+                canvas: viewport,
+                fit: run.settings.fit,
+                backend: run.settings.backend,
+                sampling: TextureSampling {
+                    mipmaps: run.settings.mipmaps,
+                    compression: run.settings.texture_compression,
+                },
+                present: PresentModeRequest::Vsync,
+                render: RenderOptions {
+                    scale_milli: run.settings.render_scale_milli,
+                    brightness_percent: run.settings.brightness_percent,
+                    ui_brightness_percent: run.settings.ui_brightness_percent,
+                    share_scene: run.settings.wallpaper_share_scene,
+                },
+            },
+            pacer: Pacer::new(run.min_interval()),
+            redraw_due: None,
+            stats: Stats::new(),
+            failure: None,
+            switch_requested: false,
+        }
+    }
+
+    /// What `frontend` returns to `host` once the event loop ended.
+    pub(crate) fn into_outcome(self) -> Outcome {
+        Outcome { failure: self.failure, switch: self.switch_requested }
+    }
+
+    /// Ends the event loop on a failure, which `host` returns after the pass thread is joined.
+    pub(crate) fn fail(&mut self, event_loop: &ActiveEventLoop, message: String) {
+        self.failure.get_or_insert(message);
+        event_loop.exit();
+    }
+
+    /// Starts the tray, once, when the event loop runs.
+    pub(crate) fn start_tray(&mut self) {
+        let Some(TrayConfig { proxy, settings_path, switch_available }) = self.tray_config.take() else { return };
+        self.tray = Tray::start(true, Frontend::Wallpaper, settings_path, switch_available, move |action| {
+            let switch = match action {
+                Action::Quit => false,
+                Action::Switch => true,
+                Action::Show => return,
+            };
+            if let Ok(proxy) = proxy.lock() {
+                let _ = proxy.send_event(Event::Stop { switch });
+            }
+        });
+    }
+
+    /// Handles an event of the event loop; a frontend's own notice is handed back.
+    pub(crate) fn handle<O: AsMut<Surface>>(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        event: Event<N>,
+        outputs: &mut [O],
+    ) -> Option<N> {
+        match event {
+            Event::Pass => self.request_present(event_loop, outputs),
+            Event::Failed(error) => self.fail(event_loop, error),
+            Event::Stop { switch } => {
+                self.switch_requested = switch;
+                event_loop.exit();
+            }
+            Event::Notice(notice) => return Some(notice),
+        }
+        None
+    }
+
+    /// An output's window changed size: its presenter follows and the frame is drawn again.
+    pub(crate) fn resized(&mut self, surface: &mut Surface, size: PhysicalSize<u32>) {
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        if let Some(Err(error)) = surface.presenter.as_mut().map(|presenter| presenter.resize(size.width, size.height))
+        {
+            eprintln!("resizing renderer: {error}");
+        }
+        self.dirty = true;
+    }
+
+    /// Why presentation is paused right now. Nothing pauses before the first frame is on screen.
+    pub(crate) fn paused(&self) -> Option<PauseReason> {
+        self.throttle.reason(self.warm)
+    }
+
+    /// Drops every presenter and the GPU context, keeping the windows. The window keeps its last frame; the first
+    /// present after the pause builds a context and presenters again.
+    pub(crate) fn release_gpu<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) {
+        for output in outputs {
+            output.as_mut().presenter = None;
+        }
+        self.pool.clear();
+    }
+
+    /// One turn of the loop, after the frontend observed what it observes and rebuilt its outputs: applies the pause and
+    /// the frame cap, draws when a frame is due, prints the statistics and tells the pass thread when the next frame is
+    /// due. `drawable` says an output has a window. The loop wakes at the earliest of `wake_at` (the frontend's own
+    /// deadlines) and the next redraw.
+    pub(crate) fn cycle<O: AsMut<Surface>>(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        now: Instant,
+        outputs: &mut [O],
+        drawable: bool,
+        wake_at: impl IntoIterator<Item = Option<Instant>>,
+    ) {
+        self.apply_pause(outputs);
+        self.apply_cap();
+        if self.redraw_due.is_some_and(|at| at <= now) {
+            self.redraw_due = None;
+            if self.paused().is_none() {
+                self.present(event_loop, outputs);
+            }
+        } else if self.dirty && self.redraw_due.is_none() && self.paused().is_none() && drawable {
+            self.request_present(event_loop, outputs);
+        }
+        if let Some(line) = self.stats.line(now) {
+            println!("{line}");
+        }
+        // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there.
+        if let Some(due) = self.pacer.due().filter(|due| *due > now)
+            && self.paused().is_none()
+        {
+            let micros = due.saturating_duration_since(self.start).as_micros();
+            self.shared.set_present_due_us(u64::try_from(micros).unwrap_or(u64::MAX));
+        }
+        let next = wake_at.into_iter().chain([self.redraw_due]).flatten().min();
+        event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+
+    /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it (not
+    /// on a software adapter).
+    fn apply_pause<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) {
+        let Some(change) = self.throttle.update_pause(self.warm, self.pool.has_software_adapter()) else { return };
+        match change {
+            PauseChange::Paused { reason, release_gpu } => {
+                if release_gpu {
+                    self.release_gpu(outputs);
+                }
+                eprintln!("presentation paused: {reason} (simulation keeps running)");
+                self.shared.set_present_due_us(u64::MAX);
+            }
+            PauseChange::Resumed => {
+                eprintln!("presentation resumed");
+                self.shared.set_present_due_us(0);
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Applies the frame cap the power state asks for: `wallpaper.fps` on mains, lowered to `display.battery_fps` on
+    /// battery or in the power-saving mode (a wallpaper whose pause for the condition is on is paused then). The pass
+    /// thread learns the new cap; lifting it asks for a frame at every pass again.
+    fn apply_cap(&mut self) {
+        let Some(change) = self.throttle.update_cap() else { return };
+        self.pacer.set_interval(change.interval);
+        self.shared.set_present_interval(change.interval);
+        if change.lifted {
+            self.shared.set_present_due_us(0);
+        }
+        match change.interval {
+            Some(interval) => eprintln!("frame cap: {:.0} fps", 1.0 / interval.as_secs_f64()),
+            None => eprintln!("frame cap: the display rate"),
+        }
+    }
+
+    /// Requests a present of the newest frame, at most one per grid step of the `wallpaper.fps` cap.
+    pub(crate) fn request_present<O: AsMut<Surface>>(&mut self, event_loop: &ActiveEventLoop, outputs: &mut [O]) {
+        if self.paused().is_some() || self.redraw_due.is_some() {
+            return;
+        }
+        match self.pacer.wait_until(Instant::now()) {
+            None => self.present(event_loop, outputs),
+            Some(at) => self.redraw_due = Some(at),
+        }
+    }
+
+    fn present<O: AsMut<Surface>>(&mut self, event_loop: &ActiveEventLoop, outputs: &mut [O]) {
+        if let Err(error) = self.draw(outputs) {
+            self.fail(event_loop, error);
+        }
+    }
+
+    /// Draws the newest published frame on every output that shows; skips when nothing changed.
+    fn draw<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) -> Result<(), String> {
+        let fresh = self.shared.take();
+        let changed = fresh.is_some() || self.dirty;
+        if let Some(frame) = fresh {
+            self.stats.updates(frame.updates);
+            self.frame = Some(frame);
+        }
+        let Some(frame) = self.frame.as_ref().filter(|_| changed) else { return Ok(()) };
+        let skip_covered = self.throttle.pauses_when_covered();
+        let mut presented = false;
+        for output in outputs {
+            let output = output.as_mut();
+            let Some(window) = output.window.clone() else { continue };
+            let size = window.inner_size();
+            if size.width == 0 || size.height == 0 || (output.covered && skip_covered) {
+                continue;
+            }
+            if output.presenter.is_none() {
+                let surface = (size.width, size.height);
+                let pooled = self
+                    .pool
+                    .attach(window, self.display.clone(), surface, &self.output)
+                    .map_err(|error| error.to_string())?;
+                let context = self.pool.context(pooled.context);
+                println!(
+                    "renderer {:?} on {} for {}: present effective {:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",
+                    context.backend(),
+                    context.device_name(),
+                    output.name,
+                    pooled.present_mode,
+                    surface.0,
+                    surface.1,
+                    self.output.fit,
+                    scene_layout(self.output.canvas, surface, self.output.fit),
+                    canvas_region(self.output.canvas, surface, self.output.fit),
+                    self.output.canvas.0,
+                    self.output.canvas.1
+                );
+                println!(
+                    "output {}: {} GPU context {}",
+                    output.name,
+                    if pooled.shared { "shared" } else { "new" },
+                    pooled.context
+                );
+                output.presenter = Some(pooled.presenter);
+                output.context = pooled.context;
+            }
+            let Some(presenter) = output.presenter.as_mut() else { continue };
+            let context = self.pool.context_mut(output.context);
+            let mut drawn = context
+                .draw_shared(presenter, self.assets, &frame.scene, None)
+                .map_err(|error| format!("drawing frame: {error}"))?;
+            if drawn.skipped_outdated {
+                drawn = context
+                    .draw_shared(presenter, self.assets, &frame.scene, None)
+                    .map_err(|error| format!("drawing frame: {error}"))?;
+            }
+            if drawn.submitted && !drawn.presented && !(drawn.skipped_occluded || drawn.skipped_timeout) {
+                return Err("renderer submitted a frame that was not presented".into());
+            }
+            presented |= drawn.presented;
+        }
+        self.dirty = false;
+        if presented {
+            self.warm = true;
+            self.pacer.presented(Instant::now());
+            self.shared.presented.fetch_add(1, Ordering::Relaxed);
+            self.stats.present();
+        }
+        Ok(())
+    }
+}

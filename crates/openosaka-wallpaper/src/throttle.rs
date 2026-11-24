@@ -51,6 +51,11 @@ impl Throttle {
         }
     }
 
+    /// Whether the settings let a covered output pause the wallpaper (`wallpaper.pause_on_fullscreen`).
+    pub(crate) fn pauses_when_covered(&self) -> bool {
+        self.policy.fullscreen
+    }
+
     /// The reason presentation is paused for, as last applied.
     pub(crate) fn paused(&self) -> Option<PauseReason> {
         self.paused
