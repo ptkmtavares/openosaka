@@ -2374,6 +2374,7 @@ dependencies = [
  "smithay-client-toolkit",
  "wayland-backend",
  "winit",
+ "x11rb",
 ]
 
 [[package]]

@@ -1,8 +1,9 @@
 //! Optional wallpaper frontend: `openosaka-app` stays free of it.
 //!
-//! Modules: `common` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy both frontends share), `linux` (Wayland layer
-//! shell: `wall`, `handlers`, `idle`, `surface`, `sys`), `windows` (`app`, `ffi`, `logic`); the power state is read through
-//! `openosaka_runtime::power` and the frame cap is scheduled by `openosaka_runtime::pacer::Pacer`.
+//! Modules: `common` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy all frontends share), `linux` (Wayland layer
+//! shell: `wall`, `handlers`, `idle`, `surface`, `sys`; X11 desktop windows: `x11`), `windows` (`app`, `ffi`, `logic`);
+//! the power state is read through `openosaka_runtime::power` and the frame cap is scheduled by
+//! `openosaka_runtime::pacer::Pacer`.
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
 //! and to the GPU only through `openosaka-render`.
 #![expect(clippy::print_stdout, reason = "the wallpaper binary prints its --help and status to stdout")]
@@ -64,6 +65,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = run;
-        Err("openosaka-wallpaper supports only Linux (Wayland layer shell) and Windows".into())
+        Err("openosaka-wallpaper supports only Linux (Wayland layer shell or X11) and Windows".into())
     }
 }

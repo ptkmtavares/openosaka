@@ -22,8 +22,9 @@ openosaka-scene.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 smithay-client-toolkit.workspace = true
 wayland-backend.workspace = true
+x11rb.workspace = true
 
-[target."cfg(windows)".dependencies]
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 winit.workspace = true
 
 [lints]

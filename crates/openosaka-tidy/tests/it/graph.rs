@@ -108,7 +108,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-sim", &["serde_json"]),
     ("openosaka-testkit", &[]),
     ("openosaka-tidy", &["toml"]),
-    ("openosaka-wallpaper", &["clap", "smithay-client-toolkit", "wayland-backend", "winit"]),
+    ("openosaka-wallpaper", &["clap", "smithay-client-toolkit", "wayland-backend", "winit", "x11rb"]),
 ];
 
 /// The Cargo features each crate defines, approved by the maintainer.

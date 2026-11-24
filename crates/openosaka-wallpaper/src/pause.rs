@@ -1,15 +1,15 @@
-//! The wallpaper's pause policy, shared by both frontends: the conditions an OS can detect, the settings that let a
+//! The wallpaper's pause policy, shared by every frontend: the conditions an OS can detect, the settings that let a
 //! condition through, and the one reason presentation is paused for. Presentation pauses and the simulation never does;
 //! hidden batching, the background level, mute and the idle audio device follow from the pause through `Shared`.
 //!
-//! | Condition | Linux | Windows | Setting |
-//! |---|---|---|---|
-//! | session locked | covered by `Idle`: a client cannot observe another client's lock | `WTS_SESSION_LOCK`, shell state 1 | always |
-//! | display off | not observed (a compositor that stops the frame callbacks of an output that is off idles it) | `GUID_SESSION_DISPLAY_STATUS` | always |
-//! | idle | `ext-idle-notify-v1` | `GetLastInputInfo` | `wallpaper.idle_pause_s` (0 = never) |
-//! | full-screen application | frame callbacks the compositor stops answering (`linux/cover.rs`: a covering window) | shell states 2 to 4 | `wallpaper.pause_on_fullscreen` |
-//! | on battery | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.pause_on_battery` |
-//! | power saver | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.pause_on_power_saver` |
+//! | Condition | Linux (Wayland) | Linux (X11) | Windows | Setting |
+//! |---|---|---|---|---|
+//! | session locked | covered by `Idle`: a client cannot observe another client's lock | not observed; a locked desktop is idle | `WTS_SESSION_LOCK`, shell state 1 | always |
+//! | display off | not observed (a compositor that stops the frame callbacks of an output that is off idles it) | not observed | `GUID_SESSION_DISPLAY_STATUS` | always |
+//! | idle | `ext-idle-notify-v1` | MIT-SCREEN-SAVER idle time | `GetLastInputInfo` | `wallpaper.idle_pause_s` (0 = never) |
+//! | full-screen application | frame callbacks the compositor stops answering (`linux/cover.rs`: a covering window) | every output fully obscured (`VisibilityFullyObscured`) | shell states 2 to 4 | `wallpaper.pause_on_fullscreen` |
+//! | on battery | `/sys/class/power_supply` | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.pause_on_battery` |
+//! | power saver | `/sys/firmware/acpi/platform_profile` | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.pause_on_power_saver` |
 //!
 //! Each output presents once before a pause applies. A lock, blank display or covered output retains its
 //! renderer; idle, battery and power-saver pauses release the GPU resources and rebuild on resume. Software
@@ -125,7 +125,7 @@ mod tests {
     }
 
     /// Every condition against every policy: the three that have a switch pause only while it is on, the other three
-    /// pause always, and nothing observed means no pause. Both frontends build their `Conditions` and ask this.
+    /// pause always, and nothing observed means no pause. Every frontend builds its `Conditions` and asks this.
     #[test]
     fn each_condition_pauses_unless_its_setting_lets_it_through() {
         let table: [(Conditions, PauseReason, bool); 6] = [

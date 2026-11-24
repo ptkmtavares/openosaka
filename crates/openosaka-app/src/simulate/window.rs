@@ -319,7 +319,12 @@ impl App<'_, '_> {
 #[cfg(target_os = "linux")]
 fn wallpaper_supported(display: &OwnedDisplayHandle) -> bool {
     use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-    display.display_handle().is_ok_and(|handle| matches!(handle.as_raw(), RawDisplayHandle::Wayland(_)))
+    display.display_handle().is_ok_and(|handle| match handle.as_raw() {
+        RawDisplayHandle::Wayland(_) => true,
+        // The X11 wallpaper runs only where no Wayland compositor is reachable: a window on Xwayland has none to switch to.
+        RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_) => std::env::var_os("WAYLAND_DISPLAY").is_none(),
+        _ => false,
+    })
 }
 
 #[cfg(windows)]

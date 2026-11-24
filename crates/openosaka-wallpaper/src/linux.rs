@@ -1,18 +1,20 @@
-//! Wayland wlr-layer-shell wallpaper frontend.
+//! Linux wallpaper frontends: Wayland wlr-layer-shell, and X11 desktop windows (`x11`) when no Wayland compositor is
+//! reachable.
 //!
-//! One background layer surface per selected `wl_output`, each with its own `openosaka_render::Presenter`. Presenters
-//! share `openosaka_render::GpuContext`s through a `GpuPool` (one wgpu instance, device and GPU copy of the scene
-//! resources): an output attaches to the first context whose adapter can present to it, and only creates another when
-//! none can. The pass thread
-//! (`modern_passes`) steps the simulation at its own rate and publishes into the 1-slot mailbox;
-//! this thread only presents. It presents on `wl_surface.frame` callbacks, at most `wallpaper_fps`
-//! times per second, and otherwise blocks in `poll(2)` on the Wayland socket plus a wake socket.
+//! The Wayland frontend: one background layer surface per selected `wl_output`, each with its own
+//! `openosaka_render::Presenter`. Presenters share `openosaka_render::GpuContext`s through a `GpuPool` (one wgpu
+//! instance, device and GPU copy of the scene resources): an output attaches to the first context whose adapter can
+//! present to it, and only creates another when none can. The pass thread (`modern_passes`) steps the simulation at its
+//! own rate and publishes into the 1-slot mailbox; this thread only presents. It presents on `wl_surface.frame`
+//! callbacks, at most `wallpaper_fps` times per second, and otherwise blocks in `poll(2)` on the Wayland socket plus a
+//! wake socket.
 mod cover;
 mod handlers;
 mod idle;
 mod surface;
 mod sys;
 mod wall;
+mod x11;
 
 use std::{
     error::Error,
@@ -82,8 +84,20 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     if let Err(error) = relax_event_loop() {
         eprintln!("warning: cannot relax the event loop's timers: {error}");
     }
-    let connection =
-        Connection::connect_to_env().map_err(|error| format!("cannot connect to a Wayland compositor: {error}"))?;
+    let connection = match Connection::connect_to_env() {
+        Ok(connection) => connection,
+        // No Wayland compositor: an X session has no layer shell, its wallpaper is a desktop-type window.
+        Err(error) if std::env::var_os("DISPLAY").is_some() => {
+            eprintln!("warning: no Wayland compositor ({error}); using the X server");
+            return x11::run(run);
+        }
+        Err(error) => {
+            return Err(format!(
+                "cannot connect to a Wayland compositor ({error}) or an X server (DISPLAY is not set)"
+            )
+            .into());
+        }
+    };
     let (globals, mut queue) =
         registry_queue_init::<Wall>(&connection).map_err(|error| format!("reading the Wayland registry: {error}"))?;
     let qh = queue.handle();
