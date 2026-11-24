@@ -2,8 +2,8 @@
 //!
 //! One borderless winit window per selected monitor, typed `_NET_WM_WINDOW_TYPE_DESKTOP`, asked to stay below every other
 //! window and transparent to the pointer, so the window manager can treat it as the desktop background. Modules: `app`
-//! (event loop, pause policy, drawing), `idle` (the X server's idle clock), `outputs` (monitor selection). The pass
-//! thread, the mailbox and the pause policy are the ones of the other frontends.
+//! (event loop, windows, monitors), `idle` (the X server's idle clock), `outputs` (monitor selection). The pass thread,
+//! the frame cap, the pause and drawing are `presentation` and `throttle`, shared with the Windows frontend.
 mod app;
 mod idle;
 mod outputs;

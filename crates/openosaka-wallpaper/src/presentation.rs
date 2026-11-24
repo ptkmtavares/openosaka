@@ -39,6 +39,7 @@ pub(crate) enum Event<N> {
     Failed(String),
     /// The user quit, or asked to switch to the game window.
     Stop { switch: bool },
+    /// A notice of the frontend's own window system.
     #[cfg_attr(not(windows), expect(dead_code, reason = "only the Windows frontend sends notices"))]
     Notice(N),
 }
@@ -93,9 +94,9 @@ pub(crate) struct Presentation<'a, 's, N: 'static> {
     /// The pause and the frame cap; the frontend writes the conditions it observes into `throttle.conditions`.
     pub(crate) throttle: Throttle,
     /// A pause can begin only after a frame has been presented: the frontend clears this when it rebuilds its outputs.
-    pub(crate) warm: bool,
+    warm: bool,
     /// A redraw of `frame` is needed even without a new frame (resize, resume).
-    pub(crate) dirty: bool,
+    dirty: bool,
     display: OwnedDisplayHandle,
     assets: &'s SceneAssets,
     shared: &'a Shared<'s>,
@@ -164,11 +165,13 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         viewport: (u32, u32),
         tray_config: Option<TrayConfig<N>>,
     ) -> Self {
+        let throttle = Throttle::new(&run.settings);
+        let pacer = Pacer::new(throttle.interval());
         Self {
             tray: None,
             tray_config,
             pool: GpuPool::new(),
-            throttle: Throttle::new(&run.settings),
+            throttle,
             warm: false,
             dirty: false,
             display,
@@ -192,7 +195,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     share_scene: run.settings.wallpaper_share_scene,
                 },
             },
-            pacer: Pacer::new(run.min_interval()),
+            pacer,
             redraw_due: None,
             stats: Stats::new(),
             failure: None,
@@ -200,9 +203,10 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
     }
 
-    /// What `frontend` returns to `host` once the event loop ended.
-    pub(crate) fn into_outcome(self) -> Outcome {
-        Outcome { failure: self.failure, switch: self.switch_requested }
+    /// What `frontend` returns to `host` once the event loop ended. Takes `&mut self` so the frontend, and the outputs
+    /// it owns, drop in field order afterwards: every presenter before the GPU pool.
+    pub(crate) fn outcome(&mut self) -> Outcome {
+        Outcome { failure: self.failure.take(), switch: self.switch_requested }
     }
 
     /// Ends the event loop on a failure, which `host` returns after the pass thread is joined.
@@ -257,8 +261,25 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         self.dirty = true;
     }
 
+    /// The frontend rebuilt its outputs: nothing is on screen yet, so nothing may pause, and a frame is due.
+    pub(crate) fn outputs_rebuilt(&mut self) {
+        self.warm = false;
+        self.dirty = true;
+    }
+
+    /// An output lost its window or its presenter: nothing may pause until a frame is on screen again.
+    #[cfg(windows)]
+    pub(crate) fn cool(&mut self) {
+        self.warm = false;
+    }
+
+    /// A redraw of the last frame is needed (a window appeared or was uncovered).
+    pub(crate) fn want_redraw(&mut self) {
+        self.dirty = true;
+    }
+
     /// Why presentation is paused right now. Nothing pauses before the first frame is on screen.
-    pub(crate) fn paused(&self) -> Option<PauseReason> {
+    fn paused(&self) -> Option<PauseReason> {
         self.throttle.reason(self.warm)
     }
 
@@ -273,16 +294,15 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
 
     /// One turn of the loop, after the frontend observed what it observes and rebuilt its outputs: applies the pause and
     /// the frame cap, draws when a frame is due, prints the statistics and tells the pass thread when the next frame is
-    /// due. `drawable` says an output has a window. The loop wakes at the earliest of `wake_at` (the frontend's own
-    /// deadlines) and the next redraw.
+    /// due. The loop wakes at the earliest of `wake_at` (the frontend's own deadlines) and the next redraw.
     pub(crate) fn cycle<O: AsMut<Surface>>(
         &mut self,
         event_loop: &ActiveEventLoop,
         now: Instant,
         outputs: &mut [O],
-        drawable: bool,
         wake_at: impl IntoIterator<Item = Option<Instant>>,
     ) {
+        let drawable = outputs.iter_mut().any(|output| output.as_mut().window.is_some());
         self.apply_pause(outputs);
         self.apply_cap();
         if self.redraw_due.is_some_and(|at| at <= now) {
@@ -311,16 +331,15 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
     /// on a software adapter).
     fn apply_pause<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) {
         let Some(change) = self.throttle.update_pause(self.warm, self.pool.has_software_adapter()) else { return };
+        eprintln!("{change}");
         match change {
-            PauseChange::Paused { reason, release_gpu } => {
+            PauseChange::Paused { release_gpu, .. } => {
                 if release_gpu {
                     self.release_gpu(outputs);
                 }
-                eprintln!("presentation paused: {reason} (simulation keeps running)");
                 self.shared.set_present_due_us(u64::MAX);
             }
             PauseChange::Resumed => {
-                eprintln!("presentation resumed");
                 self.shared.set_present_due_us(0);
                 self.dirty = true;
             }
@@ -337,14 +356,11 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         if change.lifted {
             self.shared.set_present_due_us(0);
         }
-        match change.interval {
-            Some(interval) => eprintln!("frame cap: {:.0} fps", 1.0 / interval.as_secs_f64()),
-            None => eprintln!("frame cap: the display rate"),
-        }
+        eprintln!("{change}");
     }
 
     /// Requests a present of the newest frame, at most one per grid step of the `wallpaper.fps` cap.
-    pub(crate) fn request_present<O: AsMut<Surface>>(&mut self, event_loop: &ActiveEventLoop, outputs: &mut [O]) {
+    fn request_present<O: AsMut<Surface>>(&mut self, event_loop: &ActiveEventLoop, outputs: &mut [O]) {
         if self.paused().is_some() || self.redraw_due.is_some() {
             return;
         }

@@ -105,7 +105,8 @@ Policy details live where they run:
 - [Frame cadence and hidden batches](crates/openosaka-runtime/src/world/passes.rs),
   [power caps](crates/openosaka-runtime/src/power.rs) and [background scheduling](crates/openosaka-runtime/src/background.rs).
 - [Idle output and device lifetime](crates/openosaka-audio/src/output.rs), and
-  [wallpaper pause and GPU release](crates/openosaka-wallpaper/src/pause.rs).
+  [wallpaper pause policy](crates/openosaka-wallpaper/src/pause.rs) and
+  [its pause and frame-cap decisions](crates/openosaka-wallpaper/src/throttle.rs).
 - [Render scale and UI composition](crates/openosaka-render/src/frame.rs),
   [shared scene targets](crates/openosaka-render/src/group.rs), and
   [compressed texture upload](crates/openosaka-render/src/transcode.rs).

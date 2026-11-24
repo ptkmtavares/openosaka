@@ -40,7 +40,7 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<bool, Box<dy
     host(run, input, event_loop, proxy, |presentation, event_loop| {
         let mut app = App::new(run, presentation);
         event_loop.run_app(&mut app)?;
-        Ok(app.presentation.into_outcome())
+        Ok(app.presentation.outcome())
     })
 }
 
@@ -112,9 +112,7 @@ impl<'a, 's> App<'a, 's> {
             .into_iter()
             .map(|monitor| Output { surface: Surface::new(monitor.name.clone()), monitor })
             .collect();
-        self.presentation.throttle.conditions.fullscreen = false;
-        self.presentation.warm = false;
-        self.presentation.dirty = true;
+        self.presentation.outputs_rebuilt();
     }
 
     /// Creates the window of every output that has none.
@@ -142,7 +140,7 @@ impl<'a, 's> App<'a, 's> {
             );
             output.surface.window = Some(Arc::new(window));
         }
-        self.presentation.dirty = true;
+        self.presentation.want_redraw();
         Ok(())
     }
 
@@ -159,7 +157,6 @@ impl<'a, 's> App<'a, 's> {
                 eprintln!("{error}; waiting for a monitor");
                 self.presentation.release_gpu(&mut self.outputs);
                 self.outputs.clear();
-                self.presentation.throttle.conditions.fullscreen = false;
             }
             Err(_) => {}
         }
@@ -208,8 +205,9 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
         if let Err(error) = self.open_windows(event_loop) {
             return self.presentation.fail(event_loop, error);
         }
-        let drawable = self.outputs.iter().any(|output| output.surface.window.is_some());
-        self.presentation.cycle(event_loop, now, &mut self.outputs, drawable, [Some(self.poll_due)]);
+        // Cached for the pause: `Occluded` events and a changed output list both land here, on the next turn.
+        self.presentation.throttle.conditions.fullscreen = all_covered(&self.outputs);
+        self.presentation.cycle(event_loop, now, &mut self.outputs, [Some(self.poll_due)]);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<Infallible>) {
@@ -226,8 +224,9 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
             WindowEvent::Resized(size) => self.presentation.resized(&mut output.surface, size),
             WindowEvent::Occluded(covered) => {
                 output.surface.covered = covered;
-                self.presentation.dirty |= !covered;
-                self.presentation.throttle.conditions.fullscreen = all_covered(&self.outputs);
+                if !covered {
+                    self.presentation.want_redraw();
+                }
             }
             WindowEvent::ScaleFactorChanged { mut inner_size_writer, .. } => {
                 // The window covers its monitor in physical pixels, whatever the scale factor.

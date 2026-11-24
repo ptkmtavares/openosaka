@@ -50,4 +50,4 @@
 - **Skirt swing** — The modern dress's body-relative motion driven by the pins; see [`physics/cloth/modern`](crates/openosaka-scene/src/physics/cloth/modern.rs).
 - **Transition (policy)** — [`Transition`](crates/openosaka-runtime/src/world/transition.rs) maps the authoritative pose and boundary events to a presented pose, smoothing changes or cutting when necessary.
 - **Update/tick** — An update is one simulation callback (`Simulation::step`). A driver tick may contain zero, one or several updates depending on pause and speed.
-- **Wallpaper pause policy** — [`wallpaper::pause`](crates/openosaka-wallpaper/src/pause.rs) combines observed conditions and settings into one pause reason; it can stop presentation and release GPU storage without pausing simulation.
+- **Wallpaper pause policy** — [`wallpaper::pause`](crates/openosaka-wallpaper/src/pause.rs) combines observed conditions and settings into one pause reason; it can stop presentation and release GPU storage without pausing simulation. [`wallpaper::throttle`](crates/openosaka-wallpaper/src/throttle.rs) applies it, with the frame cap, for every frontend.

@@ -147,20 +147,19 @@ impl Wall {
     pub(super) fn update_pause(&mut self) {
         let (warm, software) = (self.warm(), self.pool.has_software_adapter());
         let Some(change) = self.throttle.update_pause(warm, software) else { return };
+        println!("{change}");
         match change {
-            PauseChange::Paused { reason, release_gpu } => {
+            PauseChange::Paused { release_gpu, .. } => {
                 if release_gpu {
                     self.release_gpu();
                 }
                 self.pacing.pending_due = Some(u64::MAX);
-                println!("presentation paused: {reason} (simulation keeps running)");
             }
             PauseChange::Resumed => {
                 self.pacing.pending_due = Some(0);
                 for out in &mut self.outs {
                     out.ready = true;
                 }
-                println!("presentation resumed");
             }
         }
     }
@@ -185,10 +184,7 @@ impl Wall {
         if change.lifted {
             self.pacing.pending_due = Some(0);
         }
-        match change.interval {
-            Some(interval) => println!("frame cap: {:.0} fps", 1.0 / interval.as_secs_f64()),
-            None => println!("frame cap: the display rate"),
-        }
+        println!("{change}");
     }
 
     /// Tells the pass thread about a change of the pause (`pending_due`) and of the frame cap, so it batches, builds

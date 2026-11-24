@@ -49,7 +49,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<bool, Box<dyn Error>> {
     host(run, input, event_loop, proxy, |presentation, event_loop| {
         let mut app = App::new(run, presentation);
         event_loop.run_app(&mut app)?;
-        Ok(app.presentation.into_outcome())
+        Ok(app.presentation.outcome())
     })
 }
 
@@ -133,8 +133,7 @@ impl<'a, 's> App<'a, 's> {
             .into_iter()
             .map(|monitor| Output { surface: Surface::new(monitor.name.clone()), monitor, hwnd: 0, replaced: 0 })
             .collect();
-        self.presentation.warm = false;
-        self.presentation.dirty = true;
+        self.presentation.outputs_rebuilt();
     }
 
     /// Creates and attaches a window for every output that has none.
@@ -174,7 +173,7 @@ impl<'a, 's> App<'a, 's> {
             output.hwnd = hwnd;
             output.surface.window = Some(Arc::new(window));
         }
-        self.presentation.dirty = true;
+        self.presentation.want_redraw();
         Ok(())
     }
 
@@ -204,7 +203,7 @@ impl<'a, 's> App<'a, 's> {
         for output in &mut self.outputs {
             output.surface.window = None;
         }
-        self.presentation.warm = false;
+        self.presentation.cool();
     }
 
     /// Re-applies the monitor rectangle where winit's DPI/size handling or the shell moved a window.
@@ -291,9 +290,8 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
         if now >= self.pause.poll_due {
             self.poll_state(now);
         }
-        let drawable = self.outputs.iter().any(|output| output.surface.window.is_some());
         let wake_at = [Some(self.pause.poll_due), self.desktop.attach_retry.map(|(at, _)| at)];
-        self.presentation.cycle(event_loop, now, &mut self.outputs, drawable, wake_at);
+        self.presentation.cycle(event_loop, now, &mut self.outputs, wake_at);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<Notice>) {
@@ -336,7 +334,7 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                 // The parent (Explorer) went away and took the child with it; recreate on retry/TaskbarCreated.
                 output.surface.presenter = None;
                 output.surface.window = None;
-                self.presentation.warm = false;
+                self.presentation.cool();
                 self.desktop.attach_retry.get_or_insert((Instant::now() + Duration::from_millis(500), 0));
             }
             _ => {}
