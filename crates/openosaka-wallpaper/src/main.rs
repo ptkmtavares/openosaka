@@ -1,8 +1,9 @@
 //! Optional wallpaper frontend: `openosaka-app` stays free of it.
 //!
-//! Modules: `common` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy all frontends share), `linux` (Wayland layer
-//! shell: `wall`, `handlers`, `idle`, `surface`, `sys`; X11 desktop windows: `x11`), `windows` (`app`, `ffi`, `logic`);
-//! the power state is read through `openosaka_runtime::power` and the frame cap is scheduled by
+//! Modules: `common` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy all frontends share), `throttle` (the pause
+//! and the frame cap, decided once for every frontend), `presentation` (what the winit frontends share), `linux`
+//! (Wayland layer shell: `wall`, `handlers`, `idle`, `surface`, `sys`; X11 desktop windows: `x11`), `windows` (`app`,
+//! `ffi`, `logic`); the power state is read through `openosaka_runtime::power` and the frame cap is scheduled by
 //! `openosaka_runtime::pacer::Pacer`.
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
 //! and to the GPU only through `openosaka-render`.
@@ -12,9 +13,9 @@ mod common;
 mod linux;
 #[cfg(any(target_os = "linux", windows, test))]
 mod pause;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod presentation;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod throttle;
 #[cfg(any(windows, test))]
 mod windows;

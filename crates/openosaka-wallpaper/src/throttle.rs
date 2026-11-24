@@ -57,11 +57,13 @@ impl Throttle {
     }
 
     /// The reason presentation is paused for, as last applied.
+    #[cfg(any(target_os = "linux", test))]
     pub(crate) fn paused(&self) -> Option<PauseReason> {
         self.paused
     }
 
     /// The frame cap, as last applied.
+    #[cfg(target_os = "linux")]
     pub(crate) fn interval(&self) -> Option<Duration> {
         self.interval
     }
@@ -97,13 +99,13 @@ impl Throttle {
     }
 
     /// Whether the power state is read at all: when the policy or the frame cap depends on it.
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn polls_power(&self) -> bool {
         self.policy.on_battery || self.policy.power_saver || self.cap.adapts()
     }
 
     /// Reads the power conditions the policy and the frame cap care about.
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn poll_power(&mut self, power: &openosaka_runtime::power::Power) {
         if self.policy.on_battery || self.cap.adapts() {
             self.conditions.on_battery = power.on_battery();
