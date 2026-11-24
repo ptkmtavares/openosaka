@@ -732,7 +732,12 @@ mod tests {
         assert!(
             toml("[window]\nsplash = \"/elsewhere/s.png\"\n", "/cfg").contains("\nsplash = \"/elsewhere/s.png\"\n")
         );
-        assert!(toml("[window]\nsplash = \"art/s.png\"\n", "/other").contains("\nsplash = \"/cfg/art/s.png\"\n"));
+        // Outside the folder the path is kept whole, so it reads back the same from any folder. Compared as paths: the
+        // separator the settings parser put in the joined path is the platform's, not a `/`.
+        let outside = toml("[window]\nsplash = \"art/s.png\"\n", "/other");
+        let mut back = Settings::default();
+        parse("mine", &outside).unwrap().apply(&mut back, Path::new("/third")).unwrap();
+        assert_eq!(back.splash, SplashSource::Image(Path::new("/cfg").join("art/s.png")));
     }
 
     #[test]
