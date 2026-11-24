@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(balance(&saves, "default"), 5);
         assert!(state.join(PRIMARY).exists(), "neither profile is lost");
 
-        let (_other, empty) = self::saves("saves-adopt-nothing");
+        let empty = Saves::at(&scratch.join("saves-without-a-profile"));
         empty.adopt(&scratch.join("no-such-dir")).expect("nothing to adopt is not an error");
     }
 
