@@ -36,12 +36,18 @@ const REFERENCE_CENTER_Y: f32 = 240.0;
 const OPEN_ROOT_INSET: f32 = 68.0;
 /// Root-unit offset added after the Y placement in `open_root`.
 const OPEN_ROOT_Y_OFFSET: f32 = 50.0;
-/// Root-unit extents of the click region in `hit_test`: X in [HIT_X_MIN, 0), Y in [0, HIT_Y_MAX).
-const HIT_X_MIN: f32 = -32_000.0;
-const HIT_Y_MAX: f32 = 24_000.0;
-/// Root-unit offsets used by `centre_click`, the inverse of the hit region's centre.
-const CENTRE_X_UNITS: f32 = 16_000.0;
-const CENTRE_Y_UNITS: f32 = 12_000.0;
+/// Size of the TV's click region in client pixels: the source bounds `-32000 <= X < 0`, `0 <= Y < 24000` in root units at
+/// 100 units per pixel.
+const REGION_WIDTH: i64 = 320;
+const REGION_HEIGHT: i64 = 240;
+/// Region edges are kept as integers in this many steps per pixel: `0.2625 * w / 2` pixels, the skew of `open_root`, is
+/// `21 * w / 160`.
+const EDGE_STEPS: i64 = 160;
+/// The skew of `open_root` per unit of width, in steps (`TV_SKEW = 21/80`, halved).
+const SKEW_STEPS_PER_PIXEL: i64 = 21;
+/// `OPEN_ROOT_INSET` and `OPEN_ROOT_Y_OFFSET` (50 root units, half a pixel) in steps.
+const INSET_STEPS: i64 = 68 * EDGE_STEPS;
+const HALF_PIXEL_STEPS: i64 = EDGE_STEPS / 2;
 /// Rate assigned to each dial wheel when it is loaded.
 const DIAL_INITIAL_RATE: f32 = 1000.0;
 /// Each dial wheel shows one decimal digit, so its position wraps every ten units.
@@ -359,26 +365,16 @@ impl<'a> Shop<'a> {
         ShopTick::Active
     }
 
-    /// `426860` with `004267e0`/`00426820`: integer client pixel → TV root space (100 units per
-    /// pixel, `dim/2` of the viewport subtracted), then the source bounds `-32000 <= X < 0` and
-    /// `0 <= Y < 24000`. The root word read is the live node root (`tv_root`): the setter capture
-    /// runs in the first `00425ad0` call before its `00425c58` click gate (546 recorded hit calls at 800x600,
-    /// tolerance-free replay of `00426860`).
+    /// `426860` with `004267e0`/`00426820`: whether the client pixel `click` is inside the TV's region at `viewport`, see
+    /// [`TvRegion`]. The replay of 546 recorded hit calls at 800x600 agrees everywhere but the pixel on the right edge, which
+    /// the last bit of the original's reciprocal estimate decided.
     pub fn hit_test(click: (i32, i32), viewport: (u32, u32)) -> bool {
-        let root = tv_root(viewport);
-        let half_width = (viewport.0 / 2) as i32;
-        let half_height = (viewport.1 / 2) as i32;
-        let x = (click.0 - half_width) as f32 * PIXEL_TO_UNIT - root[0];
-        let y = (half_height - click.1) as f32 * PIXEL_TO_UNIT - root[1];
-        (HIT_X_MIN..0.0).contains(&x) && (0.0..HIT_Y_MAX).contains(&y)
+        TvRegion::of(viewport).contains(click)
     }
 
-    /// Client pixel at the centre of the `hit_test` region (inverse of its arithmetic); the autobuy click.
+    /// Client pixel at the centre of the `hit_test` region; the autobuy click.
     pub fn centre_click(viewport: (u32, u32)) -> (i32, i32) {
-        let root = tv_root(viewport);
-        let x = (viewport.0 / 2) as f32 + (root[0] - CENTRE_X_UNITS) / PIXEL_TO_UNIT;
-        let y = (viewport.1 / 2) as f32 - (root[1] + CENTRE_Y_UNITS) / PIXEL_TO_UNIT;
-        (x.round() as i32, y.round() as i32)
+        TvRegion::of(viewport).centre()
     }
 
     /// Presentation state snapshot.
@@ -396,6 +392,39 @@ impl<'a> Shop<'a> {
             tv_clip_time: self.clip.cursor(),
             animate_clip_time: self.animate.cursor(),
         }
+    }
+}
+
+/// The click region of the TV in client pixels, exact: `x` in `[left, left + 320)` and `y` in `(top, top + 240]` (the
+/// source's Y runs up, so its half-open interval is closed at the bottom). The left edge is the `0.2625 w / 2` skew less the
+/// inset of `open_root` (the half viewport cancels), the top edge is half a pixel higher (`OPEN_ROOT_Y_OFFSET`). The edges
+/// are derived from the viewport in integers, not from the `f32` root: an edge on a pixel boundary (every width that is a
+/// multiple of 160) is decided by the same rule on every CPU, where the last bit of the root decided it before. The region
+/// does not depend on the height.
+#[derive(Clone, Copy)]
+struct TvRegion {
+    /// Left edge and top edge, in `EDGE_STEPS` of a pixel.
+    left: i64,
+    top: i64,
+}
+
+impl TvRegion {
+    fn of(viewport: (u32, u32)) -> Self {
+        let edge = SKEW_STEPS_PER_PIXEL * i64::from(viewport.0) - INSET_STEPS;
+        Self { left: edge, top: edge - HALF_PIXEL_STEPS }
+    }
+
+    fn contains(self, (x, y): (i32, i32)) -> bool {
+        let (x, y) = (i64::from(x) * EDGE_STEPS, i64::from(y) * EDGE_STEPS);
+        (self.left..self.left + REGION_WIDTH * EDGE_STEPS).contains(&x)
+            && self.top < y
+            && y <= self.top + REGION_HEIGHT * EDGE_STEPS
+    }
+
+    /// The pixel nearest to the centre of the region (a tie goes away from zero).
+    fn centre(self) -> (i32, i32) {
+        let pixel = |steps: i64| ((steps.abs() + EDGE_STEPS / 2) / EDGE_STEPS * steps.signum()) as i32;
+        (pixel(self.left + REGION_WIDTH * EDGE_STEPS / 2), pixel(self.top + REGION_HEIGHT * EDGE_STEPS / 2))
     }
 }
 

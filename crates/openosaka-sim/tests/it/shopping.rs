@@ -5,11 +5,6 @@ use openosaka_sim::{
 };
 use openosaka_testkit::assert_words_close_to_original;
 
-/// The pixel whose click is decided by the last bits of the live TV root: at 800x600 the root is within two units in
-/// the last place of `-4300.0`, and pixel 357 is `-4300.0` from it. The original's words leave the root closer to zero
-/// than `-4300.0` (357 hits); the exact reciprocal gives exactly `-4300.0` (357 misses).
-const EDGE_PIXEL: ((u32, u32), i32) = ((800, 600), 357);
-
 #[test]
 fn hit_test_matches_the_captured_640x480_client_pixels() {
     assert!(Shop::hit_test((68, 172), (640, 480)));
@@ -23,10 +18,9 @@ fn hit_test_matches_the_captured_640x480_client_pixels() {
     assert!(!Shop::hit_test((335, 15), (640, 480)));
 }
 
-/// Live observations of `00426860` at 800x600 (AL per window pixel, x at y=150,
-/// y at x=200). The x=357 hit is the root word the original reads (`0xc5865ffe`, written by the setter capture at
-/// `0040372a`), not the open writer's `-4300.0`; the region's right edge is 357 or 356 (`EDGE_PIXEL`), so 357 is not
-/// asserted, and 356 hits and 358 misses.
+/// Live observations of `00426860` at 800x600 (AL per window pixel, x at y=150, y at x=200). The pixel x=357 is not among
+/// them: the original read it as a hit through the last bit of its reciprocal estimate, which differs between CPUs; the
+/// region is exact here, so 356 hits and 357 misses.
 #[test]
 fn hit_test_matches_the_captured_800x600_scan() {
     let viewport = (800, 600);
@@ -57,6 +51,7 @@ fn hit_test_matches_the_captured_800x600_scan() {
         ((200, 319), false),
         ((355, 150), true),
         ((356, 150), true),
+        ((357, 150), false),
         ((358, 150), false),
         ((359, 150), false),
         ((400, 300), false),
@@ -91,19 +86,54 @@ fn live_tv_root_is_the_setter_capture_chain_of_the_open_root() {
     assert_eq!(roots.tv(1), tv_root((800, 600)));
 }
 
-/// 640x480 and 800x600 neighbouring pixels of every edge of the hit region (`x 37..=357, y 37..=276` at
-/// 800x600, `x 16..=335, y 16..=255` at 640x480), tolerance-free except the pixel of `EDGE_PIXEL`.
+/// 640x480 and 800x600 neighbouring pixels of every edge of the hit region (`x 37..=356, y 37..=276` at 800x600,
+/// `x 16..=335, y 16..=255` at 640x480).
 #[test]
 fn hit_region_edges_match_the_source_at_640_and_800() {
-    for (viewport, left, right, top, bottom) in [((640, 480), 16, 335, 16, 255), ((800, 600), 37, 357, 37, 276)] {
+    for (viewport, left, right, top, bottom) in [((640, 480), 16, 335, 16, 255), ((800, 600), 37, 356, 37, 276)] {
         let (mid_x, mid_y) = ((left + right) / 2, (top + bottom) / 2);
         for (px, hit) in [(left - 1, false), (left, true), (right, true), (right + 1, false)] {
-            if (viewport, px) != EDGE_PIXEL {
-                assert_eq!(Shop::hit_test((px, mid_y), viewport), hit, "{viewport:?} x={px}");
-            }
+            assert_eq!(Shop::hit_test((px, mid_y), viewport), hit, "{viewport:?} x={px}");
         }
         for (py, hit) in [(top - 1, false), (top, true), (bottom, true), (bottom + 1, false)] {
             assert_eq!(Shop::hit_test((mid_x, py), viewport), hit, "{viewport:?} y={py}");
+        }
+    }
+}
+
+/// The pixels of a viewport the region holds along the row and the column through its centre: `(first, last)` of each.
+fn extent(viewport: (u32, u32)) -> [(i32, i32); 2] {
+    let (cx, cy) = Shop::centre_click(viewport);
+    let span = |hit: &dyn Fn(i32) -> bool, around: i32| {
+        let (mut first, mut last) = (around, around);
+        while hit(first - 1) {
+            first -= 1;
+        }
+        while hit(last + 1) {
+            last += 1;
+        }
+        (first, last)
+    };
+    [span(&|x| Shop::hit_test((x, cy), viewport), cx), span(&|y| Shop::hit_test((cx, y), viewport), cy)]
+}
+
+/// Whatever the window size: the region is 320x240 pixels, holds its centre click, and sits where the TV is drawn
+/// (`tv_root`, in `f32`) to within a hundredth of a pixel. Widths that are multiples of 160 put the left and right edges on
+/// pixel boundaries: the left pixel is in and the right one out, on every CPU.
+#[test]
+fn hit_region_is_the_drawn_tv_at_any_viewport() {
+    use openosaka_sim::shop::tv_root;
+    const TOLERANCE: f64 = 0.01;
+    for width in [320, 640, 641, 800, 801, 960, 1024, 1280, 1366, 1600, 1920, 2560, 3840, 7680] {
+        for height in [240, 480, 600, 768, 1024, 1080, 2160] {
+            let viewport = (width, height);
+            let [(left, right), (top, bottom)] = extent(viewport);
+            assert_eq!((right - left + 1, bottom - top + 1), (320, 240), "{viewport:?} size");
+            let [root_x, root_y] = tv_root(viewport).map(f64::from);
+            let drawn_left = f64::from(width / 2) + root_x / 100.0 - 320.0;
+            let drawn_bottom = f64::from(height / 2) - root_y / 100.0;
+            assert_eq!(left, (drawn_left - TOLERANCE).ceil() as i32, "{viewport:?} left");
+            assert_eq!(bottom, (drawn_bottom + TOLERANCE).floor() as i32, "{viewport:?} bottom");
         }
     }
 }
