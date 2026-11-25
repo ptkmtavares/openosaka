@@ -6,12 +6,17 @@
 //! never asks for SMAA never builds it; each presenter whose look asks for SMAA owns [`SmaaTargets`], made and dropped
 //! with its scene target.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+    cell::Cell,
+    sync::{Arc, Mutex},
+};
 
 use openosaka_config::UpscaleFilter;
 use wgpu::util::DeviceExt;
 
 use crate::{
+    RenderError,
+    context::with_error_scopes,
     look::{PresentLook, Resampling},
     pipelines::{PresentKind, create_present_group},
     stage::present_pass,
@@ -158,7 +163,9 @@ pub(crate) struct SmaaLibrary {
     /// The present pass's bind layout and linear sampler, which the pass that resamples the view reuses.
     present_layout: wgpu::BindGroupLayout,
     present_sampler: wgpu::Sampler,
-    kit: OnceLock<SmaaKit>,
+    /// Made by the first call of [`SmaaLibrary::kit`] that creates it without an error, so a failed creation is
+    /// reported and tried again by the next call.
+    kit: Mutex<Option<Arc<SmaaKit>>>,
 }
 
 impl SmaaLibrary {
@@ -173,12 +180,23 @@ impl SmaaLibrary {
             queue: queue.clone(),
             present_layout: present_layout.clone(),
             present_sampler: present_sampler.clone(),
-            kit: OnceLock::new(),
+            kit: Mutex::new(None),
         })
     }
 
-    fn kit(&self) -> &SmaaKit {
-        self.kit.get_or_init(|| SmaaKit::new(&self.device, &self.queue))
+    fn kit(&self) -> Result<Arc<SmaaKit>, RenderError> {
+        let mut slot = self
+            .kit
+            .lock()
+            .map_err(|_| RenderError("the SMAA passes were left inconsistent by a failed build".into()))?;
+        if let Some(kit) = slot.as_ref() {
+            return Ok(Arc::clone(kit));
+        }
+        let kit = Arc::new(with_error_scopes(&self.device, "creating the SMAA passes", || {
+            Ok(SmaaKit::new(&self.device, &self.queue))
+        })?);
+        *slot = Some(Arc::clone(&kit));
+        Ok(kit)
     }
 }
 
@@ -201,7 +219,7 @@ struct ViewPass {
 /// The targets of SMAA for one content rectangle `size`: the view at that size when the scene target is not (the
 /// scene is resampled first), the edges, the blending weights and the anti-aliased output the present pass reads.
 pub(crate) struct SmaaTargets {
-    library: Arc<SmaaLibrary>,
+    kit: Arc<SmaaKit>,
     size: (u32, u32),
     view: Option<ViewPass>,
     edges: wgpu::TextureView,
@@ -210,14 +228,24 @@ pub(crate) struct SmaaTargets {
     edges_group: wgpu::BindGroup,
     weights_group: wgpu::BindGroup,
     blend_group: wgpu::BindGroup,
+    /// The generation of the scene target (`SceneGroup::generation`) the output was made from; `None` before the first
+    /// frame. Targets are rebuilt with the scene target they read, so a rebuild starts again at `None`.
+    made_from: Cell<Option<u64>>,
+    /// How many times the passes were encoded.
+    #[cfg(test)]
+    encodes: Cell<u32>,
 }
 
 impl SmaaTargets {
     /// The targets for a rectangle of `size` showing `source`. Allocation and validation errors surface through the
     /// device's error scopes, as for the other targets.
-    pub(crate) fn new(library: &Arc<SmaaLibrary>, source: &SmaaSource<'_>, size: (u32, u32)) -> Self {
+    pub(crate) fn new(
+        library: &Arc<SmaaLibrary>,
+        source: &SmaaSource<'_>,
+        size: (u32, u32),
+    ) -> Result<Self, RenderError> {
         let device = &library.device;
-        let kit = library.kit();
+        let kit = library.kit()?;
         let target = |label, format, usage| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -248,7 +276,9 @@ impl SmaaTargets {
         });
         let edges = target("SMAA edges", EDGES_FORMAT, wgpu::TextureUsages::empty());
         let weights = target("SMAA blending weights", COLOR_FORMAT, wgpu::TextureUsages::empty());
-        let output = target("SMAA anti-aliased view", COLOR_FORMAT, wgpu::TextureUsages::COPY_SRC);
+        // Only the tests read the output back.
+        let readable = if cfg!(test) { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() };
+        let output = target("SMAA anti-aliased view", COLOR_FORMAT, readable);
         let color = view.as_ref().map_or(source.view, |view| &view.target);
         let bind = |label, layout, entries: &[wgpu::BindGroupEntry<'_>]| {
             device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries })
@@ -277,8 +307,8 @@ impl SmaaTargets {
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&kit.sampler) },
             ],
         );
-        Self {
-            library: Arc::clone(library),
+        Ok(Self {
+            kit,
             size,
             view,
             edges,
@@ -287,7 +317,10 @@ impl SmaaTargets {
             edges_group,
             weights_group,
             blend_group,
-        }
+            made_from: Cell::new(None),
+            #[cfg(test)]
+            encodes: Cell::new(0),
+        })
     }
 
     /// The anti-aliased view, at the rectangle's size: what the present pass reads in place of the scene target.
@@ -301,18 +334,38 @@ impl SmaaTargets {
         self.view.as_ref().map(|view| view.kind)
     }
 
-    /// Encodes the passes that turn the scene target into [`SmaaTargets::output`]. `view_pipeline` is the present
-    /// pipeline of [`SmaaTargets::view_kind`] for the format of the view's target (RGBA8), `Some` exactly when that is.
-    pub(crate) fn encode(&self, encoder: &mut wgpu::CommandEncoder, view_pipeline: Option<&wgpu::RenderPipeline>) {
+    /// Encodes the passes that turn the scene target into [`SmaaTargets::output`], unless the output was made from the
+    /// scene target as it is now: `held` is the generation the scene target holds when this frame does not draw it
+    /// again (a frame found drawn), `None` when it does. Returns whether the passes were encoded. `view_pipeline` is the
+    /// present pipeline of [`SmaaTargets::view_kind`] for the format of the view's target (RGBA8), `Some` exactly when
+    /// that is.
+    pub(crate) fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view_pipeline: Option<&wgpu::RenderPipeline>,
+        held: Option<u64>,
+    ) -> bool {
+        if held.is_some() && self.made_from.get() == held {
+            return false;
+        }
         let (width, height) = self.size;
         let rect = (0, 0, width, height);
-        let kit = self.library.kit();
+        let kit = &self.kit;
         if let (Some(view), Some(pipeline)) = (&self.view, view_pipeline) {
             present_pass(encoder, &view.target, pipeline, &view.group, rect);
         }
         present_pass(encoder, &self.edges, &kit.edges_pipeline, &self.edges_group, rect);
         present_pass(encoder, &self.weights, &kit.weights_pipeline, &self.weights_group, rect);
         present_pass(encoder, &self.output, &kit.blend_pipeline, &self.blend_group, rect);
+        #[cfg(test)]
+        self.encodes.set(self.encodes.get() + 1);
+        true
+    }
+
+    /// Records that the output was made from the scene target at `generation`, once the frame that encoded it was
+    /// submitted.
+    pub(crate) fn mark_made(&self, generation: u64) {
+        self.made_from.set(Some(generation));
     }
 }
 
@@ -338,5 +391,45 @@ mod tests {
         assert_eq!(&SEARCH_TEXELS[33..35], &[0xfe, 0x7f]);
         assert_eq!(SEARCH_TEXELS[745], 0x7f);
         assert!(SEARCH_TEXELS[746..].iter().all(|&byte| byte == 0));
+    }
+
+    /// 64-bit FNV-1a of a whole lookup file: a change anywhere in them shows.
+    fn fnv1a(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
+    }
+
+    #[test]
+    fn the_lookup_textures_match_their_recorded_checksums() {
+        assert_eq!(fnv1a(AREA_TEXELS), 0x247a_58bb_ba65_292d);
+        assert_eq!(fnv1a(SEARCH_TEXELS), 0x21c1_fcf0_aa63_1065);
+    }
+
+    /// The passes are encoded again only when the scene target holds another frame than the output was made from, or
+    /// the frame is drawn anew; a rebuild starts over.
+    #[test]
+    fn the_passes_run_again_only_when_the_scene_changed() {
+        let (context, _presenter) = crate::tests::headless((8, 8));
+        let texture = openosaka_content::DecodedTexture { width: 8, height: 8, mips: vec![vec![0; 8 * 8 * 4]] };
+        let device = &context.device;
+        let scene =
+            crate::resources::upload_texture(device, &context.queue, &device.limits(), "scene", &texture, false)
+                .unwrap();
+        let source = SmaaSource { view: &scene.view, size: (8, 8), filter: UpscaleFilter::Linear };
+        let encoded = |targets: &SmaaTargets, held| {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            let ran = targets.encode(&mut encoder, None, held);
+            context.queue.submit([encoder.finish()]);
+            ran
+        };
+        let targets = SmaaTargets::new(&context.smaa, &source, (8, 8)).unwrap();
+        assert!(encoded(&targets, Some(3)), "a fresh target has made nothing yet");
+        targets.mark_made(3);
+        assert!(!encoded(&targets, Some(3)), "a frame found drawn, already seen");
+        assert!(encoded(&targets, Some(4)), "another output drew the scene since");
+        assert!(encoded(&targets, None), "a frame drawn anew");
+        assert_eq!(targets.encodes.get(), 3);
+        let rebuilt = SmaaTargets::new(&context.smaa, &source, (8, 8)).unwrap();
+        assert!(encoded(&rebuilt, Some(3)), "rebuilt targets have made nothing yet");
+        assert_eq!(context.take_uncaptured_error(), None);
     }
 }

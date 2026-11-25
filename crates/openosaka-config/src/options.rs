@@ -160,7 +160,8 @@ impl Antialiasing {
     }
 }
 
-/// Post-process anti-aliasing of the 3D view in the present pass (`graphics.post_aa`).
+/// Post-process anti-aliasing of the 3D view (`graphics.post_aa`): FXAA in the present pass, SMAA in passes of its own
+/// before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PostAa {
     /// No post-process: the shipped frames byte for byte.

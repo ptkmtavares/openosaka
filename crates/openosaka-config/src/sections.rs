@@ -58,7 +58,8 @@ pub struct GraphicsSettings {
     pub texture_compression: TextureCompression,
     /// `graphics.antialiasing`: multisampling of the 3D view's edges.
     pub antialiasing: Antialiasing,
-    /// `graphics.post_aa`: post-process anti-aliasing of the 3D view in the present pass.
+    /// `graphics.post_aa`: post-process anti-aliasing of the 3D view (FXAA in the present pass, SMAA in passes of its own
+    /// before it).
     pub post_aa: PostAa,
     /// `graphics.anisotropy`: the scene sampler's anisotropic filtering level, 1 (off) to 16; it applies only with
     /// `mipmaps`.

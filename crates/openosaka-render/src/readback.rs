@@ -1,8 +1,7 @@
 use std::sync::mpsc;
 
 use crate::{
-    OPAQUE_ALPHA, RGBA_BYTES, RenderError, context::GpuContext, group::lock, pipelines::PresentKind,
-    presenter::Presenter, stage::present_pass,
+    OPAQUE_ALPHA, RGBA_BYTES, RenderError, context::GpuContext, group::lock, presenter::Presenter, stage::present_pass,
 };
 
 impl GpuContext {
@@ -18,13 +17,13 @@ impl GpuContext {
         }
         let surface = (presenter.width, presenter.height);
         let shown_generation = presenter.shown_generation;
-        let (rect, source_kind) = presenter
+        let (rect, source_kind, needs_stage) = presenter
             .targets
             .as_ref()
-            .map(|targets| (targets.rect(), targets.scene_kind()))
+            .map(|targets| (targets.rect(), targets.scene_kind(), targets.needs_stage()))
             .ok_or_else(|| RenderError("source image readback is unavailable at zero extent".into()))?;
         let (x, y, width, height) = rect;
-        if presenter.stage_shown || source_kind != PresentKind::Copy {
+        if presenter.stage_shown || needs_stage {
             if !presenter.stage_shown {
                 let targets = presenter
                     .targets

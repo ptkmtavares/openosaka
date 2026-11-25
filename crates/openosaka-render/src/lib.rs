@@ -13,8 +13,8 @@
 //!   `share_scene` a larger one of the same shape);
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
-//! - `look`: the filter, anti-aliasing, sharpening and colour grading the present pass applies to the 3D view, and its
-//!   uniform block;
+//! - `look`: the filter, anti-aliasing, sharpening and colour grading applied to the 3D view (FXAA, sharpening and
+//!   grading in the present pass, SMAA in passes of its own before it), and the present pass's uniform block;
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `uploads`: the buffer writes of a frame, through a staging belt;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents;

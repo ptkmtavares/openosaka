@@ -35,12 +35,11 @@ const MAX_SEARCH_STEPS_DIAG: i32 = 8;
 const CORNER_ROUNDING_NORM: f32 = 0.25;
 // SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR: an edge with a neighbouring edge this many times stronger is dropped.
 const LOCAL_CONTRAST_ADAPTATION_FACTOR: f32 = 2.0;
-// The area texture's metrics: the largest distance it covers (horizontal/vertical and diagonal patterns), its texel
-// size and the height of one of its seven sub-textures, as a fraction of the texture.
+// The area texture's metrics: the largest distance it covers (horizontal/vertical and diagonal patterns) and its texel
+// size, as a fraction of the texture.
 const AREATEX_MAX_DISTANCE: f32 = 16.0;
 const AREATEX_MAX_DISTANCE_DIAG: f32 = 20.0;
 const AREATEX_PIXEL_SIZE: vec2<f32> = vec2<f32>(1.0 / 160.0, 1.0 / 560.0);
-const AREATEX_SUBTEX_SIZE: f32 = 1.0 / 7.0;
 // The search texture as stored (64 by 16) and as the reference addresses it (66 by 33).
 const SEARCHTEX_SIZE: vec2<f32> = vec2<f32>(66.0, 33.0);
 const SEARCHTEX_PACKED_SIZE: vec2<f32> = vec2<f32>(64.0, 16.0);

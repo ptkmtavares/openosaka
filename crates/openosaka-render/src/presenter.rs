@@ -440,10 +440,13 @@ impl Presenter {
                 return Ok(None);
             }
             let scene_view = lock(&group)?.color_view.clone();
-            let smaa = (self.look.post_aa == PostAa::Smaa).then(|| {
-                let source = SmaaSource { view: &scene_view, size: (key.width, key.height), filter: self.look.filter };
-                SmaaTargets::new(&self.smaa, &source, (rect.2, rect.3))
-            });
+            let smaa = (self.look.post_aa == PostAa::Smaa)
+                .then(|| {
+                    let source =
+                        SmaaSource { view: &scene_view, size: (key.width, key.height), filter: self.look.filter };
+                    SmaaTargets::new(&self.smaa, &source, (rect.2, rect.3))
+                })
+                .transpose()?;
             let present_group = create_present_group(
                 &self.device,
                 &self.present_layout,
@@ -540,6 +543,12 @@ impl RenderTargets {
     pub(crate) fn scene_kind(&self) -> crate::pipelines::PresentKind {
         self.look.kind(self.resampling())
     }
+
+    /// Whether the frame is composed in the stage (offscreen draws and readback) rather than read straight from the
+    /// scene target: the present pass changes it, or SMAA made another image of it.
+    pub(crate) fn needs_stage(&self) -> bool {
+        self.smaa.is_some() || self.scene_kind() != crate::pipelines::PresentKind::Copy
+    }
 }
 
 #[cfg(test)]
@@ -619,26 +628,26 @@ mod tests {
         let options = |post_aa, scale_milli| RenderOptions { post_aa, scale_milli, ..FULL };
         let table = [
             ("off", options(PostAa::Off, 1000), (64, 48), (None, None, PresentKind::Copy, false)),
-            ("smaa", options(PostAa::Smaa, 1000), (64, 48), (Some((64, 48)), None, PresentKind::Process, true)),
+            ("smaa", options(PostAa::Smaa, 1000), (64, 48), (Some((64, 48)), None, PresentKind::Copy, true)),
             (
                 "smaa, a smaller scene is stretched first",
                 options(PostAa::Smaa, 500),
                 (64, 48),
-                (Some((64, 48)), Some(PresentKind::Resample), PresentKind::Process, true),
+                (Some((64, 48)), Some(PresentKind::Resample), PresentKind::Copy, true),
             ),
             (
                 "smaa, a larger scene is averaged down first",
                 options(PostAa::Smaa, 2000),
                 (64, 48),
-                (Some((64, 48)), Some(PresentKind::Process), PresentKind::Process, true),
+                (Some((64, 48)), Some(PresentKind::Process), PresentKind::Copy, true),
             ),
             ("fxaa", options(PostAa::Fxaa, 1000), (64, 48), (None, None, PresentKind::Process, true)),
-            ("smaa again", options(PostAa::Smaa, 1000), (64, 48), (Some((64, 48)), None, PresentKind::Process, true)),
+            ("smaa again", options(PostAa::Smaa, 1000), (64, 48), (Some((64, 48)), None, PresentKind::Copy, true)),
             (
                 "smaa in a larger rectangle",
                 options(PostAa::Smaa, 1000),
                 (80, 60),
-                (Some((80, 60)), None, PresentKind::Process, true),
+                (Some((80, 60)), None, PresentKind::Copy, true),
             ),
             ("off again", options(PostAa::Off, 1000), (80, 60), (None, None, PresentKind::Copy, false)),
         ];

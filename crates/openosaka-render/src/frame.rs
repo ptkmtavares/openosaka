@@ -148,7 +148,7 @@ impl GpuContext {
         let has_interface = key.world_only && (interface_start.is_some() || overlay.is_some());
         let world_end = interface_start.unwrap_or(scene.draws.len());
         let group_overlay = overlay.filter(|_| !key.world_only);
-        let staged = has_interface || (presenter.offscreen && source_kind != PresentKind::Copy);
+        let staged = has_interface || (presenter.offscreen && targets.needs_stage());
         let surface_pipeline =
             self.present_pipeline(presenter.surface_format(), if staged { PresentKind::Copy } else { source_kind });
         let stage_pipeline = staged.then(|| self.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, source_kind));
@@ -381,9 +381,10 @@ impl GpuContext {
             }
             encoded?;
         }
-        // SMAA reads the scene target as it is after the scene pass, also when another output drew it (`reuse`).
+        // SMAA reads the scene target as it is after the scene pass, also when another output drew it (`reuse`); an
+        // output already made from the frame the target holds is left as it is.
         if let Some(smaa) = &targets.smaa {
-            smaa.encode(&mut encoder, smaa_view_pipeline.as_ref());
+            smaa.encode(&mut encoder, smaa_view_pipeline.as_ref(), reuse.then_some(group.generation));
         }
         if staged {
             let stage =
@@ -472,6 +473,9 @@ impl GpuContext {
         self.belt.recall();
         if !reuse {
             group.generation += 1;
+        }
+        if let Some(smaa) = &targets.smaa {
+            smaa.mark_made(group.generation);
         }
         if has_interface && let Some(stage) = presenter.stage.as_mut() {
             if interface_start.is_some()

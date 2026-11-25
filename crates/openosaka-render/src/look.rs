@@ -87,15 +87,22 @@ impl PresentLook {
 
     /// The present pipeline kind for a scene target that relates to the content rectangle as `resampling` says. The
     /// exact copy and the linear stretch stay in use whenever the look allows them; a larger target always takes the
-    /// processing shader, which holds the area filter.
+    /// processing shader, which holds the area filter. SMAA runs before the pass and leaves it nothing to do, so a
+    /// look that differs from neutral only by SMAA still copies.
     pub(crate) fn kind(&self, resampling: Resampling) -> PresentKind {
         match resampling {
             Resampling::Reduced => PresentKind::Process,
-            Resampling::Exact if self.processes() => PresentKind::Process,
+            Resampling::Exact if self.differs_beyond_smaa() => PresentKind::Process,
             Resampling::Exact => PresentKind::Copy,
             Resampling::Enlarged if self.processes() || self.filter != UpscaleFilter::Linear => PresentKind::Process,
             Resampling::Enlarged => PresentKind::Resample,
         }
+    }
+
+    /// Whether the look differs from neutral by more than asking for SMAA, which runs before the present pass.
+    fn differs_beyond_smaa(&self) -> bool {
+        let post_aa = if self.post_aa == PostAa::Smaa { PostAa::Off } else { self.post_aa };
+        (Self { post_aa, ..*self }).processes()
     }
 }
 
@@ -170,7 +177,6 @@ mod tests {
         check(|look| look.contrast_percent = 101, true);
         check(|look| look.saturation_percent = 0, true);
         check(|look| look.post_aa = PostAa::Fxaa, true);
-        check(|look| look.post_aa = PostAa::Smaa, true);
     }
 
     #[test]
@@ -403,7 +409,8 @@ mod tests {
             &context.smaa,
             &SmaaSource { view: &texture.view, size: (source.0, source.1), filter },
             size,
-        );
+        )
+        .unwrap();
         let pipeline = targets.view_kind().map(|kind| {
             crate::pipelines::create_present_pipeline(
                 device,
@@ -413,7 +420,7 @@ mod tests {
             )
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        targets.encode(&mut encoder, pipeline.as_ref());
+        targets.encode(&mut encoder, pipeline.as_ref(), None);
         queue.submit([encoder.finish()]);
         let bytes = crate::tests::level_readback(device, queue, targets.output().texture(), 0, size);
         assert_eq!(context.take_uncaptured_error(), None, "the passes are valid");
@@ -674,7 +681,7 @@ mod tests {
                 false,
             ),
             ("fxaa", RenderOptions { post_aa: PostAa::Fxaa, ..RenderOptions::default() }, PresentKind::Process, true),
-            ("smaa", RenderOptions { post_aa: PostAa::Smaa, ..RenderOptions::default() }, PresentKind::Process, true),
+            ("smaa", RenderOptions { post_aa: PostAa::Smaa, ..RenderOptions::default() }, PresentKind::Copy, true),
             ("neutral again", RenderOptions::default(), PresentKind::Copy, false),
         ];
         for (name, options, kind, world_only) in table {
@@ -786,5 +793,36 @@ mod tests {
             u32::from_ne_bytes([bytes[40], bytes[41], bytes[42], bytes[43]])
         };
         assert_eq!([code(PostAa::Off), code(PostAa::Fxaa), code(PostAa::Smaa)], [0, 1, 0]);
+    }
+
+    /// SMAA's output is the rectangle's size and already anti-aliased: a look that differs from neutral only by SMAA
+    /// copies it exactly, as the shader would with every gain neutral; any other change still takes the shader.
+    #[test]
+    fn a_look_that_only_asks_for_smaa_copies_its_output_exactly() {
+        let smaa = PresentLook { post_aa: PostAa::Smaa, ..PresentLook::default() };
+        assert!(smaa.processes(), "the interface is still drawn apart");
+        assert_eq!(smaa.kind(Resampling::Exact), PresentKind::Copy);
+        assert_eq!(PresentLook { sharpen_percent: 1, ..smaa }.kind(Resampling::Exact), PresentKind::Process);
+        assert_eq!(PresentLook { gamma_milli: 1001, ..smaa }.kind(Resampling::Exact), PresentKind::Process);
+        let (context, _presenter) = crate::tests::headless((32, 32));
+        let (targets, _) = smooth(&context, (32, 32, &staircase(32)), (32, 32), UpscaleFilter::Linear);
+        let show = |kind| present_view(&context, targets.output(), (32, 32), &smaa, kind);
+        assert!(show(PresentKind::Copy) == show(PresentKind::Process), "the copy is the shader's identity");
+    }
+
+    /// A one-pixel black and white diagonal at 45 degrees is found by the diagonal searches: both sides of it blend.
+    #[test]
+    fn smaa_blends_both_sides_of_a_one_pixel_diagonal() {
+        let (context, _presenter) = crate::tests::headless((24, 24));
+        let source = image(24, 24, |x, y| if x >= y + 4 { [255; 3] } else { [0; 3] });
+        let (_targets, shown) = smooth(&context, (24, 24, &source), (24, 24), UpscaleFilter::Linear);
+        let at = |x: u32, y: u32| pixel(&shown, 24, (x, y))[0];
+        let rows = 8..16;
+        let dark_side = rows.clone().filter(|&y| at(y + 3, y) > 0).count();
+        let light_side = rows.clone().filter(|&y| at(y + 4, y) < 255).count();
+        assert!(dark_side >= 6 && light_side >= 6, "dark side {dark_side}, light side {light_side} of 8 rows");
+        for y in rows {
+            assert_eq!([at(y, y), at(y + 8, y)], [0, 255], "row {y} keeps its flat sides");
+        }
     }
 }
