@@ -187,7 +187,7 @@ fn settings_check(args: &SettingsArgs, loaded: &io::Result<Settings>) -> Check {
         Ok(settings) => settings,
         Err(error) => {
             return Check::new("settings", Status::Fail, error.to_string()).with_fix(
-                "`openosaka config edit` opens the file; `openosaka config reset` replaces it with the defaults",
+                "`openosaka config edit` opens the file; `openosaka config reset --all` replaces it with the defaults",
             );
         }
     };

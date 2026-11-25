@@ -23,7 +23,7 @@ Edit the file, or use `openosaka config`:
 openosaka config show                      # settings that differ from the defaults, and where each comes from (--all, --json)
 openosaka config set graphics.backend vulkan
 openosaka config get graphics.backend
-openosaka config reset graphics.backend    # one key back to its default (no key, with --yes to skip the question: the whole file)
+openosaka config reset graphics.backend    # one key back to its default (--all --yes: the whole file)
 openosaka config preset list | show NAME | apply NAME  # presets: named groups of settings (see below)
 openosaka config preset create NAME | edit NAME | delete NAME
 openosaka config explain [graphics.backend] # accepted values, default and documentation
