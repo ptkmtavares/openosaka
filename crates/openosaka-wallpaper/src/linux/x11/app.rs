@@ -24,7 +24,7 @@ use super::{
 };
 use crate::common::Run;
 use crate::linux::sys;
-use crate::mouse::{Motion, Mouse, Spot};
+use crate::mouse::{Mouse, Spot};
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
 
 /// How often power, idleness and the monitor layout are read: the only wake-up while presentation is paused. The X
@@ -40,7 +40,7 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPoi
     let proxy = proxy(&event_loop);
     let canvas = input.viewport;
     let mouse = run.settings.wallpaper_mouse.then(|| {
-        let mut mouse = Mouse::new(pointer, run.settings.fit, Motion::Positions);
+        let mut mouse = Mouse::new(pointer, run.settings.fit);
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
         mouse
@@ -257,13 +257,11 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
                 let _ = inner_size_writer.request_inner_size(PhysicalSize::new(width, height));
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if let (Some(mouse), Some(window)) = (self.mouse.as_mut(), &output.surface.window) {
-                    let size = window.inner_size();
-                    mouse.at(Spot {
-                        output: index,
-                        surface: (size.width, size.height),
-                        position: (position.x, position.y),
-                    });
+                if let Some(mouse) = self.mouse.as_mut() {
+                    // The window covers its monitor in physical pixels (see `ScaleFactorChanged`); asking the X
+                    // server for its size would be one blocking request per pointer event.
+                    let PhysicalSize { width, height } = output.monitor.size;
+                    mouse.at(Spot { output: index, surface: (width, height), position: (position.x, position.y) });
                 }
             }
             WindowEvent::CursorLeft { .. } => {
@@ -279,7 +277,8 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
                     }
                 }
             }
-            // Wheel steps only: a touchpad's pixel scroll is not zoom, as in the window.
+            // Line deltas only (smooth scrolling arrives as fractions of a notch and accumulates); a pixel delta
+            // is a touchpad's continuous scroll, which the window does not zoom with either.
             WindowEvent::MouseWheel { delta: MouseScrollDelta::LineDelta(_, notches), .. } => {
                 if let Some(mouse) = self.mouse.as_mut() {
                     mouse.wheel(f64::from(notches));

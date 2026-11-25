@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use super::logic::{Hwnd, Layout, Notice, Probe, Rect, idle_for};
+use super::logic::{Hwnd, Layout, Notice, Probe, Rect, idle_for, is_desktop_class};
 
 #[repr(C)]
 #[derive(Default)]
@@ -382,16 +382,16 @@ pub(super) fn cursor_position() -> Option<(i32, i32)> {
     (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y))
 }
 
-/// The class name of the top-level window that holds the window under `point`, or `None` when there is none.
-pub(super) fn root_class_at(point: (i32, i32)) -> Option<String> {
+/// Whether the top-level window that holds the window under `point` is the desktop (see `is_desktop_class`).
+pub(super) fn root_is_desktop_at(point: (i32, i32)) -> bool {
     // SAFETY: the point is passed by value; the call returns a handle or zero.
-    let under = nonzero(unsafe { WindowFromPoint(POINT { x: point.0, y: point.1 }) })?;
+    let Some(under) = nonzero(unsafe { WindowFromPoint(POINT { x: point.0, y: point.1 }) }) else { return false };
     // SAFETY: both handles are plain values; Win32 rejects a stale one with a zero return.
-    let root = nonzero(unsafe { GetAncestor(under, GA_ROOT) })?;
+    let Some(root) = nonzero(unsafe { GetAncestor(under, GA_ROOT) }) else { return false };
     let mut name = [0u16; CLASS_NAME_UNITS];
     // SAFETY: `name` holds `CLASS_NAME_UNITS` UTF-16 units, which is the length passed.
     let length = unsafe { GetClassNameW(root, name.as_mut_ptr(), name.len() as i32) };
-    usize::try_from(length).ok().filter(|length| *length > 0).map(|length| String::from_utf16_lossy(&name[..length]))
+    usize::try_from(length).is_ok_and(|length| length > 0 && is_desktop_class(&name[..length]))
 }
 
 /// Whether the system swaps the left and right mouse buttons.

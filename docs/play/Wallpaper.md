@@ -77,7 +77,8 @@ It works only where the wallpaper is visible, never through a window: a click on
 goes to that and never turns the camera. A drag that you start on the desktop and end over a window ends there; the
 camera is not left held. While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
 The right-click menu, Shift and the keyboard are not part of it; the tray menu has Settings. Set `wallpaper.mouse = false`
-to leave the desktop to the system.
+to leave the desktop to the system. The drag follows the pointer's position, not the raw device motion the window reads,
+so it follows the system's pointer acceleration and stops where the pointer stops at the edge of the screen.
 
 What it costs and where it differs:
 
@@ -87,11 +88,11 @@ What it costs and where it differs:
   and a touchpad's continuous scroll does not zoom (only wheel steps do), as in the window.
 - **X11.** The window takes clicks where it is the topmost window; a desktop icon manager that draws above it gets them
   first.
-- **Windows.** The wallpaper listens to the mouse system-wide, through the raw input the window system gives it, while it
-  draws, and to nothing while it is paused. A click on a desktop icon also reaches the game, and Explorer's selection
-  rectangle runs while the camera turns, because the wallpaper cannot tell an icon from the empty desktop. A drag from
-  a remote desktop session, a pen or touch does not turn the camera; clicks and the wheel still work. This part was not
-  verified on Windows yet.
+- **Windows.** While it draws, the wallpaper listens to the raw input of every mouse and keyboard through the window
+  system (the keys are ignored, but each event wakes it), and to nothing while it is paused; it prints the rate of those
+  events every 10 seconds. A click on a desktop icon also reaches the game, and Explorer's selection rectangle runs while
+  the camera turns, because the wallpaper cannot tell an icon from the empty desktop. This part was not verified on
+  Windows yet.
 
 ## Lighter drawing
 

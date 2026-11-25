@@ -23,7 +23,7 @@ use smithay_client_toolkit::{
 };
 
 use super::wall::{SCALE_UNITS, Wall, physical_size};
-use crate::mouse::{Motion, Mouse, Spot};
+use crate::mouse::{Mouse, Spot};
 
 /// `wl_pointer.button` carries Linux evdev codes; this is `BTN_LEFT` (`linux/input-event-codes.h`).
 const BTN_LEFT: u32 = 0x110;
@@ -35,6 +35,8 @@ pub(super) struct Pointing {
     /// The surface the cursor image is shown on.
     cursor: wl_surface::WlSurface,
     pointer: Option<ThemedPointer>,
+    /// The seat `pointer` belongs to: another seat losing its pointer says nothing about this one.
+    seat: Option<wl_seat::WlSeat>,
     /// The cursor image could not be set: said once.
     cursor_warned: bool,
     pub(super) mouse: Mouse,
@@ -60,9 +62,15 @@ impl Pointing {
             shm,
             cursor: compositor.create_surface(qh),
             pointer: None,
+            seat: None,
             cursor_warned: false,
-            mouse: Mouse::new(pointer, fit, Motion::Positions),
+            mouse: Mouse::new(pointer, fit),
         })
+    }
+
+    /// Whether a seat's pointer is being followed.
+    pub(super) fn has_pointer(&self) -> bool {
+        self.pointer.is_some()
     }
 }
 
@@ -95,16 +103,26 @@ impl SeatHandler for Wall {
             pointing.cursor.clone(),
             ThemeSpec::System,
         ) {
-            Ok(pointer) => pointing.pointer = Some(pointer),
+            Ok(pointer) => {
+                pointing.pointer = Some(pointer);
+                pointing.seat = Some(seat);
+            }
             Err(error) => eprintln!("warning: wallpaper.mouse: cannot get the seat's pointer: {error}"),
         }
     }
 
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
         if capability == Capability::Pointer
-            && let Some(pointing) = self.pointing.as_mut()
+            && let Some(pointing) = self.pointing.as_mut().filter(|pointing| pointing.seat.as_ref() == Some(&seat))
         {
             pointing.pointer = None;
+            pointing.seat = None;
             pointing.mouse.lost();
         }
     }

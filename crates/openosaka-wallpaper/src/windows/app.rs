@@ -22,12 +22,12 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, is_desktop_class,
-        is_primary_button, locate, retry_delay, select_monitors,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, is_primary_button, locate,
+        retry_delay, select_monitors,
     },
 };
-use crate::common::Run;
-use crate::mouse::{Motion, Mouse, Spot};
+use crate::common::{Run, STATS_PERIOD};
+use crate::mouse::{Mouse, Spot};
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
 
 /// Placement corrections per output before the window is left where the shell put it.
@@ -50,7 +50,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPointer>) -> R
     })?;
     let canvas = input.viewport;
     let mouse = run.settings.wallpaper_mouse.then(|| {
-        let mut mouse = Mouse::new(pointer, run.settings.fit, Motion::Device);
+        let mut mouse = Mouse::new(pointer, run.settings.fit);
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
         mouse
@@ -87,8 +87,12 @@ struct App<'a, 's> {
     desktop: Desktop,
     /// The mouse (`wallpaper.mouse`); `None` leaves the desktop to the system and winit's device events as they were.
     mouse: Option<Mouse>,
-    /// The loop listens to raw mouse input from every device, which it does only while presentation runs.
-    listening: bool,
+    /// What the loop was last told to listen to (`None`: winit's default of the focused window only), so the call is
+    /// made on a change only.
+    listening: Option<bool>,
+    /// Raw device events delivered since `events_since`: each one wakes the loop, so the rate is the cost of the mouse.
+    device_events: u64,
+    events_since: Instant,
 }
 
 /// What the shell and the power notices say, and when it is next read.
@@ -113,7 +117,9 @@ impl<'a, 's> App<'a, 's> {
             outputs: Vec::new(),
             presentation,
             mouse,
-            listening: false,
+            listening: None,
+            device_events: 0,
+            events_since: Instant::now(),
             started: false,
             wanted: run.settings.wallpaper_output.clone(),
             pause: Pause {
@@ -262,26 +268,39 @@ impl<'a, 's> App<'a, 's> {
         self.presentation.throttle.conditions = self.pause.inputs.conditions();
     }
 
-    /// Follows the pause: an unpaused wallpaper takes the mouse and listens to raw mouse input system-wide; a paused one
-    /// listens to nothing, so it wakes for no mouse event.
+    /// Follows the pause: an unpaused wallpaper takes the mouse and listens to raw input system-wide; a paused one
+    /// listens to nothing, so it wakes for no mouse event. Says how many events came in, every `STATS_PERIOD`.
     fn sync_mouse(&mut self, event_loop: &ActiveEventLoop) {
         let Some(mouse) = self.mouse.as_mut() else { return };
         let listen = !self.presentation.is_paused();
         mouse.set_active(listen);
-        if listen != self.listening {
-            self.listening = listen;
+        if self.listening != Some(listen) {
+            self.listening = Some(listen);
+            self.device_events = 0;
+            self.events_since = Instant::now();
             event_loop.listen_device_events(if listen { DeviceEvents::Always } else { DeviceEvents::Never });
+        } else if listen && self.events_since.elapsed() >= STATS_PERIOD {
+            let seconds = self.events_since.elapsed().as_secs_f64();
+            println!("wallpaper mouse: {:.0} device events/s", self.device_events as f64 / seconds);
+            self.device_events = 0;
+            self.events_since = Instant::now();
         }
+    }
+
+    /// The cursor over one of the outputs, with the screen point it is at.
+    fn cursor_spot(&self) -> Option<(Spot, (i32, i32))> {
+        let point = ffi::cursor_position()?;
+        let (index, position) = locate(self.outputs.iter().map(|output| output.monitor.rect), point)?;
+        let output = &self.outputs[index];
+        output.surface.window.as_ref()?;
+        let surface = (output.monitor.rect.width(), output.monitor.rect.height());
+        Some((Spot { output: index, surface, position }, point))
     }
 
     /// The cursor, when it is over the visible desktop of one of the outputs: no application, taskbar or menu on top.
     fn desktop_spot(&self) -> Option<Spot> {
-        let point = ffi::cursor_position()?;
-        let (index, position) = locate(self.outputs.iter().map(|output| output.monitor.rect), point)?;
-        let window = self.outputs[index].surface.window.as_ref()?;
-        ffi::root_class_at(point).filter(|class| is_desktop_class(class))?;
-        let size = window.inner_size();
-        Some(Spot { output: index, surface: (size.width, size.height), position })
+        let (spot, point) = self.cursor_spot()?;
+        ffi::root_is_desktop_at(point).then_some(spot)
     }
 }
 
@@ -363,10 +382,16 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
         if self.mouse.is_none() {
             return;
         }
+        self.device_events += 1;
         match event {
-            DeviceEvent::MouseMotion { delta: (dx, dy) } => {
-                if let Some(mouse) = self.mouse.as_mut() {
-                    mouse.device_motion(dx, dy);
+            // The drag follows the cursor, not the event's delta: a device that reports absolute positions (remote
+            // desktop, tablet) delivers its coordinates as that delta.
+            DeviceEvent::MouseMotion { .. } => {
+                if self.mouse.as_ref().is_some_and(Mouse::dragging)
+                    && let Some((spot, _)) = self.cursor_spot()
+                    && let Some(mouse) = self.mouse.as_mut()
+                {
+                    mouse.at(spot);
                 }
             }
             DeviceEvent::Button { button: button @ (0 | 1), state }

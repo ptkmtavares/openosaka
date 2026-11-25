@@ -3,7 +3,7 @@
 //! Modules: `common` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy all frontends share), `throttle` (the pause
 //! and the frame cap, decided once for every frontend), `mouse` (what the pointer events of every frontend become in the
 //! game's input), `presentation` (what the winit frontends share), `linux`
-//! (Wayland layer shell: `wall`, `handlers`, `idle`, `surface`, `sys`; X11 desktop windows: `x11`), `windows` (`app`,
+//! (Wayland layer shell: `wall`, `handlers`, `pointer`, `idle`, `surface`, `sys`; X11 desktop windows: `x11`), `windows` (`app`,
 //! `ffi`, `logic`); the power state is read through `openosaka_runtime::power` and the frame cap is scheduled by
 //! `openosaka_runtime::pacer::Pacer`.
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox

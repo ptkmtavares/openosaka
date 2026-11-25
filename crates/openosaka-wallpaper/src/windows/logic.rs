@@ -217,9 +217,10 @@ pub(super) fn retry_delay(attempt: u32) -> Option<Duration> {
 /// (an application, the taskbar, a menu) something is on top of it.
 const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 
-/// Whether a top-level window of class `class` is the desktop.
-pub(super) fn is_desktop_class(class: &str) -> bool {
-    DESKTOP_CLASSES.contains(&class)
+/// Whether a top-level window whose class name is the UTF-16 `class` is the desktop. Compared as read from Win32, so a
+/// click or a wheel notch allocates nothing.
+pub(super) fn is_desktop_class(class: &[u16]) -> bool {
+    DESKTOP_CLASSES.iter().any(|desktop| desktop.encode_utf16().eq(class.iter().copied()))
 }
 
 /// Whether the raw `DeviceEvent::Button` index is the primary button. Raw input names the physical buttons (0 left, 1
@@ -350,16 +351,18 @@ mod tests {
     }
 
     #[test]
-    fn the_desktop_is_what_the_pointer_is_over_only_when_nothing_is_on_top() {
+    fn the_desktop_is_the_whole_class_name_and_nothing_longer_or_shorter() {
         for (class, desktop) in [
             ("Progman", true),
             ("WorkerW", true),
             ("Shell_TrayWnd", false),
-            ("#32768", false),
-            ("Chrome_WidgetWin_1", false),
+            ("WorkerWX", false),
+            ("Progma", false),
+            ("progman", false),
             ("", false),
         ] {
-            assert_eq!(is_desktop_class(class), desktop, "{class:?}");
+            let units: Vec<u16> = class.encode_utf16().collect();
+            assert_eq!(is_desktop_class(&units), desktop, "{class:?}");
         }
     }
 

@@ -2,9 +2,10 @@
 
 use super::{
     CompositorHandler, Connection, Dispatch, Instant, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
-    OutputHandler, OutputState, ProvidesRegistryState, QueueHandle, RegistryState, Wall, WpFractionalScaleManagerV1,
-    WpFractionalScaleV1, WpViewport, WpViewporter, delegate_compositor, delegate_layer, delegate_noop, delegate_output,
-    delegate_registry, registry_handlers, wl_output, wl_surface, wp_fractional_scale_v1,
+    OutputHandler, OutputState, ProvidesRegistryState, QueueHandle, RegistryState, SeatState, Wall,
+    WpFractionalScaleManagerV1, WpFractionalScaleV1, WpViewport, WpViewporter, delegate_compositor, delegate_layer,
+    delegate_noop, delegate_output, delegate_registry, registry_handlers, wl_output, wl_surface,
+    wp_fractional_scale_v1,
 };
 
 impl CompositorHandler for Wall {
@@ -146,5 +147,5 @@ impl ProvidesRegistryState for Wall {
         &mut self.registry
     }
 
-    registry_handlers![OutputState];
+    registry_handlers![OutputState, SeatState];
 }
