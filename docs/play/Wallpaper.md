@@ -39,11 +39,12 @@ disable it on the next launch.
 
 ### X11
 
-The wallpaper window has the type `_NET_WM_WINDOW_TYPE_DESKTOP`, the class `openosaka-wallpaper`, and an empty input
-region, so the pointer should pass through it to whatever is under it. Keeping it behind every other window is the window
-manager's job for that window type; the wallpaper also asks for the lowest stacking level. One window covers each monitor
-the X server reports, and the wallpaper reads the monitors again every 2 seconds. It was tried on a bare X server without a
-window manager: how a given window manager places and shows the window has not been verified.
+The wallpaper window has the type `_NET_WM_WINDOW_TYPE_DESKTOP` and the class `openosaka-wallpaper`. With
+[`wallpaper.mouse`](#mouse) off it has an empty input region, so the pointer passes through it to whatever is under it;
+with it on, it hears the pointer where it is the topmost window, which is the visible desktop. Keeping it behind every
+other window is the window manager's job for that window type; the wallpaper also asks for the lowest stacking level. One
+window covers each monitor the X server reports, and the wallpaper reads the monitors again every 2 seconds. It was tried on
+a bare X server without a window manager: how a given window manager places and shows the window has not been verified.
 
 ## Settings
 
@@ -56,12 +57,41 @@ window manager: how a given window manager places and shows the window has not b
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
 | `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes draw one scene at the largest size (see [Lighter drawing](#lighter-drawing)). |
+| `wallpaper.mouse` | `true` | The mouse over the visible desktop turns the camera, zooms and buys from the TV shop (see [Mouse](#mouse)). |
 
 The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden` and
 `frame.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
 paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns a save, so a second one that plays the same save exits as busy: start it with
 `--persistence off` or another save (`--set game.save=NAME`). A handled SIGINT or SIGTERM saves before exiting.
+
+## Mouse
+
+With `wallpaper.mouse` on, which is the default, the mouse works on the wallpaper as it does in the window:
+
+- Hold the left button and drag to turn the camera.
+- Turn the wheel to zoom.
+- Click the TV shop offer to buy it.
+
+It works only where the wallpaper is visible, never through a window: a click on an application, the taskbar or a menu
+goes to that and never turns the camera. A drag that you start on the desktop and end over a window ends there; the
+camera is not left held. While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
+The right-click menu, Shift and the keyboard are not part of it; the tray menu has Settings. Set `wallpaper.mouse = false`
+to leave the desktop to the system.
+
+What it costs and where it differs:
+
+- **Wayland.** The compositor gives the pointer to a background surface only where nothing is above it. With the mouse on,
+  the surface keeps its whole input region, so a click on the visible desktop no longer reaches the compositor's own
+  desktop handling. The cursor image is the theme's default arrow. The first seat that has a pointer is the one followed,
+  and a touchpad's continuous scroll does not zoom (only wheel steps do), as in the window.
+- **X11.** The window takes clicks where it is the topmost window; a desktop icon manager that draws above it gets them
+  first.
+- **Windows.** The wallpaper listens to the mouse system-wide, through the raw input the window system gives it, while it
+  draws, and to nothing while it is paused. A click on a desktop icon also reaches the game, and Explorer's selection
+  rectangle runs while the camera turns, because the wallpaper cannot tell an icon from the empty desktop. A drag from
+  a remote desktop session, a pen or touch does not turn the camera; clicks and the wheel still work. This part was not
+  verified on Windows yet.
 
 ## Lighter drawing
 
