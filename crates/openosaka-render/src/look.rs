@@ -12,6 +12,32 @@ use crate::pipelines::PresentKind;
 /// 16-byte alignment of the block. Keep it in sync with `present.wgsl` and [`present_bytes`].
 pub(crate) const PRESENT_BYTES: usize = std::mem::size_of::<[u32; 12]>();
 
+/// How the size of a scene target relates to the content rectangle the present pass shows it in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Resampling {
+    /// The target is the rectangle's size: its pixels are shown as they are.
+    Exact,
+    /// The target is smaller than the rectangle on each axis it differs on (`graphics.render_scale` below 1): it is
+    /// stretched up with the `graphics.upscale_filter`.
+    Enlarged,
+    /// The target is larger than the rectangle on some axis (`graphics.render_scale` above 1, a shared scene of a larger
+    /// output): it is averaged down with an area filter, whatever the `graphics.upscale_filter` says.
+    Reduced,
+}
+
+impl Resampling {
+    /// How a target of `source` (width, height) is shown in a rectangle of `rect`.
+    pub(crate) fn of(source: (u32, u32), rect: (u32, u32)) -> Self {
+        if source == rect {
+            Self::Exact
+        } else if source.0 > rect.0 || source.1 > rect.1 {
+            Self::Reduced
+        } else {
+            Self::Enlarged
+        }
+    }
+}
+
 /// The filter, sharpening and grading of one presenter's 3D view. The default is neutral: the view is copied or
 /// linearly stretched as it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,15 +81,16 @@ impl PresentLook {
             || self.saturation_percent != neutral.saturation_percent
     }
 
-    /// The present pipeline kind for a scene target that is `resampled` (not the content rectangle's size) or not. The
-    /// exact copy and the linear stretch stay in use whenever the look allows them.
-    pub(crate) fn kind(&self, resampled: bool) -> PresentKind {
-        if self.processes() || (resampled && self.filter != UpscaleFilter::Linear) {
-            PresentKind::Process
-        } else if resampled {
-            PresentKind::Resample
-        } else {
-            PresentKind::Copy
+    /// The present pipeline kind for a scene target that relates to the content rectangle as `resampling` says. The
+    /// exact copy and the linear stretch stay in use whenever the look allows them; a larger target always takes the
+    /// processing shader, which holds the area filter.
+    pub(crate) fn kind(&self, resampling: Resampling) -> PresentKind {
+        match resampling {
+            Resampling::Reduced => PresentKind::Process,
+            Resampling::Exact if self.processes() => PresentKind::Process,
+            Resampling::Exact => PresentKind::Copy,
+            Resampling::Enlarged if self.processes() || self.filter != UpscaleFilter::Linear => PresentKind::Process,
+            Resampling::Enlarged => PresentKind::Resample,
         }
     }
 }
@@ -105,8 +132,9 @@ mod tests {
     fn the_neutral_look_keeps_the_exact_copy_and_the_linear_stretch() {
         let neutral = PresentLook::default();
         assert!(!neutral.processes());
-        assert_eq!(neutral.kind(false), PresentKind::Copy);
-        assert_eq!(neutral.kind(true), PresentKind::Resample);
+        assert_eq!(neutral.kind(Resampling::Exact), PresentKind::Copy);
+        assert_eq!(neutral.kind(Resampling::Enlarged), PresentKind::Resample);
+        assert_eq!(neutral.kind(Resampling::Reduced), PresentKind::Process, "the area filter lives in the uber shader");
     }
 
     fn check(change: fn(&mut PresentLook), processes: bool) {
@@ -115,8 +143,9 @@ mod tests {
         assert_ne!(look, PresentLook::default());
         assert_eq!(look.processes(), processes);
         // A filter alone changes nothing about a view that is not stretched.
-        assert_eq!(look.kind(false) == PresentKind::Process, processes);
-        assert_eq!(look.kind(true), PresentKind::Process);
+        assert_eq!(look.kind(Resampling::Exact) == PresentKind::Process, processes);
+        assert_eq!(look.kind(Resampling::Enlarged), PresentKind::Process);
+        assert_eq!(look.kind(Resampling::Reduced), PresentKind::Process);
     }
 
     #[test]
@@ -230,8 +259,8 @@ mod tests {
         let source = varied();
         let nearest = PresentLook { filter: UpscaleFilter::Nearest, ..PresentLook::default() };
         let table = [
-            ("neutral", PresentLook::default(), PresentLook::default().kind(false)),
-            ("filter only, unstretched", nearest, nearest.kind(false)),
+            ("neutral", PresentLook::default(), PresentLook::default().kind(Resampling::Exact)),
+            ("filter only, unstretched", nearest, nearest.kind(Resampling::Exact)),
             // The processing shader with every gain neutral is an exact copy too.
             ("neutral through the uber shader", PresentLook::default(), PresentKind::Process),
         ];
@@ -239,7 +268,7 @@ mod tests {
             let shown = present(&context, (4, 4, &source), (4, 4), &look, kind);
             assert_eq!(shown, source, "{name}");
         }
-        assert_eq!(PresentLook::default().kind(false), PresentKind::Copy);
+        assert_eq!(PresentLook::default().kind(Resampling::Exact), PresentKind::Copy);
     }
 
     #[test]
@@ -254,8 +283,8 @@ mod tests {
             let source = varied();
             let mut look = PresentLook::default();
             change(&mut look);
-            assert_eq!(look.kind(false), PresentKind::Process, "{name}");
-            let shown = present(context, (4, 4, &source), (4, 4), &look, look.kind(false));
+            assert_eq!(look.kind(Resampling::Exact), PresentKind::Process, "{name}");
+            let shown = present(context, (4, 4, &source), (4, 4), &look, look.kind(Resampling::Exact));
             for (index, (got, from)) in shown.chunks(4).zip(source.chunks(4)).enumerate() {
                 let (got, from) = ([got[0], got[1], got[2], got[3]], [from[0], from[1], from[2], from[3]]);
                 assert!(holds(got, from), "{name}: pixel {index} {from:?} became {got:?}");
@@ -321,7 +350,7 @@ mod tests {
         let (context, _presenter) = crate::tests::headless((8, 4));
         let source = image(8, 4, |x, _| if x < 4 { [64; 3] } else { [192; 3] });
         let look = PresentLook { sharpen_percent: 100, ..PresentLook::default() };
-        let shown = present(&context, (8, 4, &source), (8, 4), &look, look.kind(false));
+        let shown = present(&context, (8, 4, &source), (8, 4), &look, look.kind(Resampling::Exact));
         for y in 0..4 {
             let at = |x| pixel(&shown, 8, (x, y))[0];
             assert!(at(3) < 64 && at(4) > 192, "the edge's two sides move apart: {} {}", at(3), at(4));
@@ -338,7 +367,7 @@ mod tests {
         // Distinct colours: a stretched 4 by 4 image shown at 8 by 8, as `graphics.render_scale` 0.5 does.
         let colours = image(4, 4, |x, y| [(40 + x * 50) as u8, (30 + y * 60) as u8, (200 - x * 20 - y * 30) as u8]);
         let stretch = |look: PresentLook, source: (u32, u32, &[u8]), size: (u32, u32)| {
-            present(&context, source, size, &look, look.kind(true))
+            present(&context, source, size, &look, look.kind(Resampling::Enlarged))
         };
         let nearest = PresentLook { filter: UpscaleFilter::Nearest, ..PresentLook::default() };
         let linear = PresentLook::default();
@@ -370,6 +399,64 @@ mod tests {
         let flat = image(4, 4, |_, _| [90, 140, 200]);
         let shown = stretch(PresentLook { filter: UpscaleFilter::Bicubic, ..linear }, (4, 4, &flat), (8, 8));
         assert!(shown.chunks(4).all(|p| p[0].abs_diff(90) <= 1 && p[1].abs_diff(140) <= 1 && p[2].abs_diff(200) <= 1));
+    }
+
+    #[test]
+    fn a_larger_source_is_averaged_over_each_pixels_footprint_whatever_the_upscale_filter() {
+        let (context, _presenter) = crate::tests::headless((8, 4));
+        let down = |source: (u32, u32, &[u8]), size: (u32, u32), look: PresentLook| {
+            present(&context, source, size, &look, look.kind(Resampling::Reduced))
+        };
+        let linear = PresentLook::default();
+        let nearest = PresentLook { filter: UpscaleFilter::Nearest, ..linear };
+        let bicubic = PresentLook { filter: UpscaleFilter::Bicubic, ..linear };
+
+        // A one-pixel checkerboard at twice the size: each pixel's 2 by 2 block holds two black and two white texels.
+        let checker = image(16, 8, |x, y| if (x + y) % 2 == 0 { [0; 3] } else { [255; 3] });
+        for (name, look) in [("linear", linear), ("nearest", nearest), ("bicubic", bicubic)] {
+            let shown = down((16, 8, &checker), (8, 4), look);
+            assert!(
+                shown.chunks(4).all(|p| p[..3].iter().all(|c| (127..=128).contains(c)) && p[3] == 255),
+                "{name}: uniform mid grey: {:?}",
+                &shown[..8]
+            );
+        }
+
+        // A vertical edge between texel columns 4 and 5: only the pixel whose block straddles it is intermediate.
+        let edge = image(16, 8, |x, _| if x < 5 { [0; 3] } else { [255; 3] });
+        let shown = down((16, 8, &edge), (8, 4), linear);
+        for y in 0..4 {
+            let row: Vec<u8> = (0..8).map(|x| pixel(&shown, 8, (x, y))[0]).collect();
+            assert!(row[..2].iter().all(|&c| c <= 1) && row[3..].iter().all(|&c| c >= 254), "flat sides: {row:?}");
+            assert!((127..=128).contains(&row[2]), "the edge pixel is the mean: {row:?}");
+        }
+
+        // Weights sum to one, at the exact ratio and at fractional ones.
+        let flat = |width, height| image(width, height, |_, _| [90, 140, 200]);
+        for source in [(16, 8), (12, 6), (9, 8)] {
+            let shown = down((source.0, source.1, &flat(source.0, source.1)), (8, 4), linear);
+            assert!(
+                shown.chunks(4).all(|p| p[0].abs_diff(90) <= 1 && p[1].abs_diff(140) <= 1 && p[2].abs_diff(200) <= 1),
+                "a flat {source:?} stays flat"
+            );
+        }
+
+        // At a ratio of 1.5 every texel of the footprint counts: a lone white texel in a black field reaches the pixels
+        // around it, which a single bilinear tap at the pixel's centre would skip for one of them.
+        let lone = image(12, 4, |x, y| if (x, y) == (6, 1) { [255; 3] } else { [0; 3] });
+        let shown = down((12, 4, &lone), (8, 4), linear);
+        let lit = shown.chunks(4).filter(|p| p[0] > 0).count();
+        assert_eq!(lit, 2, "the texel is seen by the two pixels whose footprint holds it");
+    }
+
+    #[test]
+    fn a_smaller_source_keeps_its_stretch_and_is_not_averaged() {
+        let (context, _presenter) = crate::tests::headless((8, 8));
+        let checker = image(4, 4, |x, y| if (x + y) % 2 == 0 { [0; 3] } else { [255; 3] });
+        let linear = PresentLook::default();
+        let shown = present(&context, (4, 4, &checker), (8, 8), &linear, linear.kind(Resampling::Enlarged));
+        let reds: Vec<u8> = shown.chunks(4).map(|p| p[0]).collect();
+        assert!(reds.iter().any(|&c| c < 64) && reds.iter().any(|&c| c > 192), "the contrast stays: {reds:?}");
     }
 
     #[test]

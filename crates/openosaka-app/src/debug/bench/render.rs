@@ -51,6 +51,9 @@ mod on {
             presenter
                 .set_render_options(RenderOptions::from_settings(&setup.resolved))
                 .map_err(|error| SessionError::new(format!("sizing the offscreen scene target: {error}")))?;
+            if let Some(warning) = presenter.scale_warning() {
+                eprintln!("warning: {warning}");
+            }
             Ok(Self { presenter, context, warm: false })
         }
 

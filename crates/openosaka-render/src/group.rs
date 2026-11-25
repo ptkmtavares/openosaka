@@ -176,6 +176,14 @@ pub(crate) fn readback_layout(limits: &wgpu::Limits, width: u32, height: u32) ->
     Ok((padded_bytes_per_row, readback_size))
 }
 
+/// Whether a scene target of `width` by `height` fits the device's limits: its texture dimensions and the buffer its
+/// readback needs. A group of such an extent can be made.
+pub(crate) fn target_fits(limits: &wgpu::Limits, (width, height): (u32, u32)) -> bool {
+    width <= limits.max_texture_dimension_2d
+        && height <= limits.max_texture_dimension_2d
+        && readback_layout(limits, width, height).is_ok()
+}
+
 /// Locks `group`; a poisoned lock means a draw panicked while it held the group, so its target cannot be trusted.
 pub(crate) fn lock(group: &Group) -> Result<MutexGuard<'_, SceneGroup>, RenderError> {
     group.lock().map_err(|_| RenderError("a scene target was left inconsistent by a failed draw".into()))

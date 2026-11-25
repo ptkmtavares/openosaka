@@ -220,6 +220,9 @@ impl App<'_, '_> {
                 eprintln!("warning: {warning}");
             }
             presenter.set_render_options(self.render).map_err(|error| format!("sizing the scene target: {error}"))?;
+            if let Some(warning) = presenter.scale_warning() {
+                eprintln!("warning: {warning}");
+            }
             // Frame-callback throttling is how a hidden window is noticed (see `Visibility`). The request
             // goes out with the commit itself, never before a draw that may commit nothing: winit then withholds
             // every redraw until a callback that no commit asked for. The coupled pacing keeps presenting at the
@@ -248,13 +251,14 @@ impl App<'_, '_> {
                 self.viewport.0,
                 self.viewport.1
             );
-            if self.render.scale_milli < RENDER_SCALE_UNIT
+            let scale_milli = presenter.render_scale_milli();
+            if scale_milli != RENDER_SCALE_UNIT
                 && let Some((rect, _)) = scene_layout(self.viewport, surface, self.fit)
             {
-                let (width, height) = scene_extent((rect.2, rect.3), self.render.scale_milli);
+                let (width, height) = scene_extent((rect.2, rect.3), scale_milli);
                 println!(
                     "render scale {:.3}: scene target {width}x{height}, the 2D interface at the full size",
-                    f64::from(self.render.scale_milli) / f64::from(RENDER_SCALE_UNIT)
+                    f64::from(scale_milli) / f64::from(RENDER_SCALE_UNIT)
                 );
             }
             if let Some(journal) = &self.journal {

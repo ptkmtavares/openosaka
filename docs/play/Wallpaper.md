@@ -68,14 +68,19 @@ Only one running session owns a save, so a second one that plays the same save e
 Two keys make the wallpaper cheaper to draw, for a weak GPU or a software renderer; both change only how the picture is
 presented, never the game:
 
-- `graphics.render_scale` (default `1.0`, down to `0.25`) draws the 3D view at that fraction of the output's size and
-  stretches it (with linear filtering unless `graphics.upscale_filter` says otherwise), so the work per frame falls with the number of pixels and the picture gets softer.
-  The 2D interface of the TV shop and of the ending stays sharp; the ending's fade and credits backdrop are part of the
-  stretched view.
+- `graphics.render_scale` (default `1.0`, from `0.25` to `2.0`) draws the 3D view at that multiple of the output's size.
+  Below `1.0` it stretches the smaller picture (with linear filtering unless `graphics.upscale_filter` says otherwise), so the
+  work per frame falls with the number of pixels and the picture gets softer. Above `1.0` it supersamples: the view is
+  drawn larger and averaged down, which smooths edges and fine textures but costs about the scale squared (`2.0` is four
+  times the pixels), so it suits a strong GPU; a scale the GPU's largest texture cannot hold is lowered with a `warning:`
+  line. The 2D interface of the TV shop and of the ending stays sharp; the ending's fade and credits backdrop are part of
+  the resized view.
 - `wallpaper.share_scene` (default `false`) is for several outputs. Outputs of exactly the same size always share one drawn
   scene. With this key outputs of the same shape and different sizes, such as two 16:9 screens, do too: the largest output
   draws the scene and each smaller one shows it shrunk (at most twice apart; a smaller output keeps the picture a little
-  softer than its own would be, and its 2D interface is shrunk with it unless `graphics.render_scale` is below `1.0`).
+  softer than its own would be, and its 2D interface is shrunk with it unless `graphics.render_scale` is not `1.0`). With
+  `graphics.render_scale` above `1.0` an output shares only a scene of exactly its own size, because a supersampled scene
+  is already larger than the output.
 
 ### Several outputs
 

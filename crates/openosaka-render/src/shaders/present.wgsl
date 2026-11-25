@@ -35,9 +35,9 @@ fn load_pixel(position: vec4<f32>) -> vec4<f32> {
     return textureLoad(source_image, vec2<i32>(position.xy) - presentation.content.xy, 0);
 }
 
-// The source has another size than the rectangle (`graphics.render_scale`, or a scene shared by outputs of another
-// size): it is stretched over the whole rectangle with linear filtering. The fragment position is a pixel centre, so
-// the rectangle's pixel i samples at (i + 0.5) / size, the centre of the source's own sampling grid.
+// The source has another size than the rectangle (`graphics.render_scale` below 1, or a scene shared by outputs of a
+// smaller size): it is stretched over the whole rectangle with linear filtering. The fragment position is a pixel
+// centre, so the rectangle's pixel i samples at (i + 0.5) / size, the centre of the source's own sampling grid.
 fn sample_pixel(position: vec4<f32>) -> vec4<f32> {
     let content = presentation.content;
     let uv = (position.xy - vec2<f32>(content.xy)) / vec2<f32>(content.zw);
@@ -69,8 +69,24 @@ fn sample_bicubic(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return clamp(sum / total, vec4<f32>(0.0), vec4<f32>(1.0));
 }
 
+// A source larger than the rectangle on some axis (`graphics.render_scale` above 1, a shared scene of a larger output):
+// the mean of four linear taps spread over the destination pixel's footprint, at +-1/4 of it on each axis where the
+// source is larger. The footprint of a pixel is 1 / content in uv. At a ratio of exactly 2 the four taps sit on the
+// centres of the four source texels the pixel covers, an exact 2 by 2 box; at other ratios their linear blends overlap
+// into a tent-like filter that still reads every texel of the footprint.
+fn sample_area(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let content = vec2<f32>(presentation.content.zw);
+    let reach = select(vec2<f32>(0.0), vec2<f32>(0.25) / content, size > content);
+    var sum = textureSampleLevel(source_image, source_sampler, uv + vec2<f32>(-reach.x, -reach.y), 0.0);
+    sum += textureSampleLevel(source_image, source_sampler, uv + vec2<f32>(reach.x, -reach.y), 0.0);
+    sum += textureSampleLevel(source_image, source_sampler, uv + vec2<f32>(-reach.x, reach.y), 0.0);
+    sum += textureSampleLevel(source_image, source_sampler, uv + vec2<f32>(reach.x, reach.y), 0.0);
+    return sum * 0.25;
+}
+
 // The 3D view at the surface position `spot` (a pixel centre, possibly outside the rectangle: the edge pixel repeats):
-// copied when the source is the rectangle's size, else stretched with the chosen filter.
+// copied when the source is the rectangle's size, averaged down when it is larger on some axis, else stretched up with
+// the chosen filter.
 fn view_at(spot: vec2<f32>) -> vec4<f32> {
     let content = presentation.content;
     let size = vec2<i32>(textureDimensions(source_image));
@@ -80,6 +96,9 @@ fn view_at(spot: vec2<f32>) -> vec4<f32> {
         return textureLoad(source_image, clamp(vec2<i32>(floor(inside)), vec2<i32>(0), last_texel), 0);
     }
     let uv = inside / vec2<f32>(content.zw);
+    if (any(size > content.zw)) {
+        return sample_area(uv, vec2<f32>(size));
+    }
     if (presentation.upscale == UPSCALE_NEAREST) {
         return textureLoad(source_image, clamp(vec2<i32>(floor(uv * vec2<f32>(size))), vec2<i32>(0), last_texel), 0);
     }

@@ -432,6 +432,9 @@ mod capture {
                     presenter
                         .set_render_options(RenderOptions::from_settings(&self.settings))
                         .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
+                    if let Some(warning) = presenter.scale_warning() {
+                        eprintln!("warning: {warning}");
+                    }
                     slot.insert(Gpu { presenter, context, size })
                 }
             };

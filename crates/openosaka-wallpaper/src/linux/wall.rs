@@ -353,6 +353,9 @@ impl Wall {
                         eprintln!("warning: {warning}");
                     }
                 }
+                if let Some(warning) = pooled.presenter.scale_warning() {
+                    eprintln!("warning: output {}: {warning}", out.name);
+                }
                 println!(
                     "output {}: {}x{} physical (logical {}x{}, scale {:.3}{}), fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}, renderer {:?} on {}",
                     out.name,
@@ -376,14 +379,15 @@ impl Wall {
                     if pooled.shared { "shared" } else { "new" },
                     pooled.context
                 );
-                if (self.output.render.scale_milli < RENDER_SCALE_UNIT || self.output.render.share_scene)
+                let scale_milli = pooled.presenter.render_scale_milli();
+                if (scale_milli != RENDER_SCALE_UNIT || self.output.render.share_scene)
                     && let Some((rect, _)) = scene_layout(self.output.canvas, physical, self.output.fit)
                 {
-                    let (width, height) = scene_extent((rect.2, rect.3), self.output.render.scale_milli);
+                    let (width, height) = scene_extent((rect.2, rect.3), scale_milli);
                     println!(
                         "output {}: render scale {:.3}, scene target {width}x{height}{}",
                         out.name,
-                        f64::from(self.output.render.scale_milli) / f64::from(RENDER_SCALE_UNIT),
+                        f64::from(scale_milli) / f64::from(RENDER_SCALE_UNIT),
                         if self.output.render.share_scene {
                             ", shares a larger output's scene when it has the shape"
                         } else {

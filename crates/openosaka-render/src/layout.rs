@@ -48,17 +48,35 @@ fn expanded_canvas(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Option<
 }
 
 /// The extent of the scene target for a content rectangle of `rect` (width, height) drawn at `scale_milli` thousandths
-/// of it: each side rounded to the nearest pixel, at least one, never more than the rectangle. [`RENDER_SCALE_UNIT`] is
-/// the rectangle itself, so the default setting draws exactly what the rectangle holds.
+/// of it: each side rounded to the nearest pixel and at least one. Above [`RENDER_SCALE_UNIT`] the target is larger than
+/// the rectangle (supersampling). [`RENDER_SCALE_UNIT`] is the rectangle itself, so the default setting draws exactly
+/// what the rectangle holds.
 pub fn scene_extent(rect: (u32, u32), scale_milli: u32) -> (u32, u32) {
     let side = |length: u32| {
-        let scaled = (u64::from(length) * u64::from(scale_milli.min(RENDER_SCALE_UNIT))
-            + u64::from(RENDER_SCALE_UNIT) / 2)
+        let scaled = (u64::from(length) * u64::from(scale_milli) + u64::from(RENDER_SCALE_UNIT) / 2)
             / u64::from(RENDER_SCALE_UNIT);
-        // At most `length`, which is a u32.
-        (scaled as u32).max(1)
+        u32::try_from(scaled).unwrap_or(u32::MAX).max(1)
     };
     (side(rect.0), side(rect.1))
+}
+
+/// The largest scale, in thousandths and at most `requested`, whose [`scene_extent`] for `rect` satisfies `fits`. A scale
+/// of [`RENDER_SCALE_UNIT`] or below is never reduced: its target is no larger than the rectangle, which the surface
+/// already needs. Extents grow with the scale, so the search halves the range.
+pub(crate) fn largest_fitting_scale(rect: (u32, u32), requested: u32, fits: impl Fn((u32, u32)) -> bool) -> u32 {
+    if requested <= RENDER_SCALE_UNIT || fits(scene_extent(rect, requested)) {
+        return requested;
+    }
+    let (mut fitting, mut failing) = (RENDER_SCALE_UNIT, requested);
+    while failing - fitting > 1 {
+        let middle = fitting + (failing - fitting) / 2;
+        if fits(scene_extent(rect, middle)) {
+            fitting = middle;
+        } else {
+            failing = middle;
+        }
+    }
+    fitting
 }
 
 /// The canvas region `(x, y, width, height)` in surface pixels where overlays are laid out and clicks map:
@@ -185,6 +203,34 @@ mod tests {
         assert_eq!(scene_extent((1280, 1024), 333), (426, 341), "to the nearest pixel");
         assert_eq!(scene_extent((3, 2), 250), (1, 1), "at least one pixel");
         assert_eq!(scene_extent((1, 1), 1), (1, 1));
-        assert_eq!(scene_extent((1920, 1080), 5000), (1920, 1080), "never larger than the rectangle");
+        assert_eq!(scene_extent((1920, 1080), 2000), (3840, 2160), "above 1 the target is larger than the rectangle");
+        assert_eq!(scene_extent((1920, 1080), 1500), (2880, 1620));
+        assert_eq!(scene_extent((1281, 1025), 1250), (1601, 1281), "to the nearest pixel");
+        assert_eq!(scene_extent((1, 1), 1400), (1, 1));
+        assert_eq!(scene_extent((u32::MAX, 2), 2000), (u32::MAX, 4), "a side never overflows");
+    }
+
+    #[test]
+    fn the_largest_scale_that_fits_is_the_request_or_the_biggest_below_it() {
+        use super::{largest_fitting_scale, scene_extent};
+        let within = |limit: u32| move |(width, height): (u32, u32)| width <= limit && height <= limit;
+        let rect = (1920, 1080);
+        let table = [
+            ("everything fits", 2000, 16384, 2000),
+            ("exactly the limit", 2000, 3840, 2000),
+            ("one pixel over", 2000, 3839, 1999),
+            ("a limit between 1.5 and 2", 2000, 3000, 1562),
+            ("no room above 1", 2000, 1920, 1000),
+            ("below 1 is never reduced", 500, 1, 500),
+            ("1 is never reduced", 1000, 1, 1000),
+        ];
+        for (name, requested, limit, expected) in table {
+            let scale = largest_fitting_scale(rect, requested, within(limit));
+            assert_eq!(scale, expected, "{name}");
+            if scale > 1000 && scale < requested {
+                assert!(scene_extent(rect, scale).0 <= limit, "{name}: the result fits");
+                assert!(scene_extent(rect, scale + 1).0 > limit, "{name}: one more does not");
+            }
+        }
     }
 }

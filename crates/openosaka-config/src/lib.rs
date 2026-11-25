@@ -39,8 +39,8 @@ pub mod cli;
 pub use defaults::{
     DEFAULT_AUDIO, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_AUTO, DEFAULT_CONTRAST_PERCENT, DEFAULT_FIX_POSITION,
     DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_HIRAHIRA, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT,
-    DEFAULT_TOPMOST, DEFAULT_WINDOW_CONFIG, LOGICAL_VIEWPORT_HEIGHT, MAX_SHARPEN_PERCENT, RENDER_SCALE_UNIT,
-    window_mode_pairs,
+    DEFAULT_TOPMOST, DEFAULT_WINDOW_CONFIG, LOGICAL_VIEWPORT_HEIGHT, MAX_RENDER_SCALE_MILLI, MAX_SHARPEN_PERCENT,
+    RENDER_SCALE_UNIT, window_mode_pairs,
 };
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
@@ -468,6 +468,12 @@ mod tests {
         assert_eq!(parsed("[graphics]\nrender_scale = 0.5\n").graphics.render_scale_milli, 500);
         assert_eq!(parsed("[graphics]\nrender_scale = 0.75\n").graphics.render_scale_milli, 750);
         assert_eq!(
+            parsed("[graphics]\nrender_scale = 1.5\n").graphics.render_scale_milli,
+            1500,
+            "above 1 supersamples"
+        );
+        assert_eq!(parsed("[graphics]\nrender_scale = 2.0\n").graphics.render_scale_milli, 2000, "the highest");
+        assert_eq!(
             parsed("[graphics]\nrender_scale = 1\n").graphics.render_scale_milli,
             1000,
             "an integer is a number"
@@ -475,10 +481,14 @@ mod tests {
         assert_eq!(parsed("[graphics]\nrender_scale = 0.25\n").graphics.render_scale_milli, 250);
         assert_eq!(parsed("[graphics]\nrender_scale = 0.3333\n").graphics.render_scale_milli, 333, "thousandths");
         assert_eq!(
-            refused("[graphics]\nrender_scale = 0.2\n"),
-            "`graphics.render_scale` must be a number 0.25..=1 (found 0.2)"
+            refused("[graphics]\nrender_scale = 0.249\n"),
+            "`graphics.render_scale` must be a number 0.25..=2 (found 0.249)"
         );
-        assert!(refused("[graphics]\nrender_scale = 1.5\n").starts_with("`graphics.render_scale` must be a number"));
+        assert_eq!(
+            refused("[graphics]\nrender_scale = 2.001\n"),
+            "`graphics.render_scale` must be a number 0.25..=2 (found 2.001)"
+        );
+        assert!(refused("[graphics]\nrender_scale = 20\n").starts_with("`graphics.render_scale` must be a number"));
         assert!(refused("[graphics]\nrender_scale = 0\n").starts_with("`graphics.render_scale` must be a number"));
         assert!(refused("[graphics]\nrender_scale = -0.5\n").starts_with("`graphics.render_scale` must be a number"));
         assert!(
@@ -488,7 +498,7 @@ mod tests {
 
         let key = crate::keys::key("graphics.render_scale").unwrap();
         assert_eq!(key.parse_cli("0.5").unwrap().as_float(), Some(0.5));
-        assert!(key.parse_cli("big").is_err() && key.parse_cli("2").is_err());
+        assert!(key.parse_cli("big").is_err() && key.parse_cli("2.001").is_err());
         assert_eq!(key.default_value().unwrap().as_float(), Some(1.0));
     }
 

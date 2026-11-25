@@ -61,6 +61,10 @@ pub const RENDER_SCALE_UNIT: u32 = 1000;
 /// of the pixels. Below that the upscaled image is too coarse to be a picture of the room, and a typo such as `0.025`
 /// is refused instead of drawing a few dozen pixels.
 pub(crate) const MIN_RENDER_SCALE_MILLI: u32 = 250;
+/// Highest `graphics.render_scale`, in thousandths: twice the size in each direction, four times the pixels, past which
+/// the GPU cost grows faster than the visible gain and a typo such as `20` is refused instead of exhausting the GPU's
+/// memory. Source: the present pass's area filter, which averages 2 by 2 source texels per pixel at exactly this ratio.
+pub const MAX_RENDER_SCALE_MILLI: u32 = 2000;
 /// Neutral 3D and UI brightness in percent: colours are shown without adjustment.
 pub const DEFAULT_BRIGHTNESS_PERCENT: u16 = 100;
 /// Highest 3D or UI brightness: twice the RGB intensity.

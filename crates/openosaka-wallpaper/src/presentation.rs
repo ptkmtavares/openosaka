@@ -402,6 +402,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                         eprintln!("warning: {warning}");
                     }
                 }
+                if let Some(warning) = pooled.presenter.scale_warning() {
+                    eprintln!("warning: output {}: {warning}", output.name);
+                }
                 println!(
                     "renderer {:?} on {} for {}: present effective {:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",
                     context.backend(),

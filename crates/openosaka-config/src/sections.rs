@@ -64,10 +64,10 @@ pub struct GraphicsSettings {
     /// `graphics.mipmap_bias` in thousandths of a mip level, added to the level the sampler picks; it applies only
     /// with `mipmaps`.
     pub mipmap_bias_milli: i32,
-    /// `graphics.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
-    /// ([`RENDER_SCALE_UNIT`] = every pixel).
+    /// `graphics.render_scale` in thousandths: the 3D view is drawn at this multiple of the size it is shown at
+    /// ([`RENDER_SCALE_UNIT`] = every pixel, more supersamples).
     pub render_scale_milli: u32,
-    /// `graphics.upscale_filter`: how the 3D view is stretched when it is not drawn at its shown size.
+    /// `graphics.upscale_filter`: how the 3D view is stretched up when it is drawn smaller than it is shown.
     pub upscale_filter: UpscaleFilter,
     /// `graphics.sharpen` in percent: strength of the 3D view's sharpening in the present pass (0 = off).
     pub sharpen_percent: u8,

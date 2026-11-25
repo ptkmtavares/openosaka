@@ -3,15 +3,16 @@ use std::sync::Arc;
 use crate::{
     PresentModeRequest, RenderError,
     context::{ErrorSink, block_on, with_error_scopes},
-    group::{Group, GroupKey, Groups, lock},
-    layout::{SceneLayout, scene_extent, scene_layout},
-    look::PresentLook,
+    group::{Group, GroupKey, Groups, lock, target_fits},
+    layout::{SceneLayout, largest_fitting_scale, scene_extent, scene_layout},
+    look::{PresentLook, Resampling},
     pipelines::create_present_group,
     stage::Stage,
 };
 use openosaka_config::{
     DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CONTRAST_PERCENT, DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI,
-    DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, Fit, RENDER_SCALE_UNIT, Settings, UpscaleFilter,
+    DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, Fit, MAX_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT, Settings,
+    UpscaleFilter,
 };
 
 #[cfg(test)]
@@ -21,16 +22,17 @@ use crate::constants::UniformSlots;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderOptions {
     /// `graphics.render_scale` in thousandths ([`RENDER_SCALE_UNIT`] = 1.0): the 3D view is drawn into a target this
-    /// fraction of the content rectangle's size, which the present pass stretches over the rectangle with the
-    /// `upscale_filter`. The 2D interface stays at the full size. [`RENDER_SCALE_UNIT`] draws exactly what the
-    /// rectangle holds.
+    /// multiple of the content rectangle's size, which the present pass stretches up with the `upscale_filter` (below
+    /// [`RENDER_SCALE_UNIT`]) or averages down with an area filter (above it, supersampling). The 2D interface stays at
+    /// the full size. [`RENDER_SCALE_UNIT`] draws exactly what the rectangle holds. A scale whose target the device
+    /// cannot hold is lowered to the largest that fits ([`Presenter::render_scale_milli`]).
     pub scale_milli: u32,
     /// `color.brightness` in percent: scales the 3D view's RGB before drawing the interface (100 is neutral).
     pub brightness_percent: u16,
     /// `color.ui_brightness` in percent: scales only the in-game interface's RGB (100 is neutral).
     pub ui_brightness_percent: u16,
-    /// `graphics.upscale_filter`: how the present pass stretches a 3D view that is not drawn at its shown size
-    /// (`scale_milli` below [`RENDER_SCALE_UNIT`], or a shared scene of another size).
+    /// `graphics.upscale_filter`: how the present pass stretches up a 3D view that is drawn smaller than it is shown
+    /// (`scale_milli` below [`RENDER_SCALE_UNIT`]). A view drawn larger is always averaged down with an area filter.
     pub upscale_filter: UpscaleFilter,
     /// `graphics.sharpen` in percent: sharpens the 3D view in the present pass, never the 2D interface (0 is off).
     pub sharpen_percent: u8,
@@ -42,7 +44,8 @@ pub struct RenderOptions {
     pub saturation_percent: u16,
     /// `wallpaper.share_scene`: a presenter whose scene would have the same shape as that of a larger presenter of the
     /// same context, and at most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`])
-    /// instead of drawing its own, stretched down with the `graphics.upscale_filter`.
+    /// instead of drawing its own, averaged down. A presenter that supersamples (`scale_milli` above
+    /// [`RENDER_SCALE_UNIT`]) shares only a scene of its own extent.
     pub share_scene: bool,
     /// `frame.latency`: the frames the GPU may queue ahead of the display (surface configuration's
     /// `desired_maximum_frame_latency`), 1 to 3. It applies to a presenter with a surface at its next
@@ -125,7 +128,9 @@ pub struct Presenter {
     pub(crate) targets: Option<RenderTargets>,
     /// The scene targets of the presenter's context: the group of a new content rectangle is found or made here.
     groups: Groups,
-    /// `graphics.render_scale` in thousandths: the scene target's extent is this fraction of the content rectangle's.
+    /// `graphics.render_scale` as asked, in thousandths (at most `MAX_RENDER_SCALE_MILLI`).
+    requested_scale_milli: u32,
+    /// The scale the scene target is drawn at: the request, or the largest below it whose target the device can hold.
     render_scale_milli: u32,
     look: PresentLook,
     pub(crate) ui_brightness_percent: u16,
@@ -171,6 +176,7 @@ impl Presenter {
             depth_format: context.depth_format,
             targets: None,
             groups: context.groups.clone(),
+            requested_scale_milli: RENDER_SCALE_UNIT,
             render_scale_milli: RENDER_SCALE_UNIT,
             look: PresentLook::default(),
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
@@ -213,6 +219,7 @@ impl Presenter {
             depth_format: context.depth_format,
             targets: None,
             groups: context.groups.clone(),
+            requested_scale_milli: RENDER_SCALE_UNIT,
             render_scale_milli: RENDER_SCALE_UNIT,
             look: PresentLook::default(),
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
@@ -248,9 +255,9 @@ impl Presenter {
     /// Changes sizing, the 3D view's look (filter, sharpening, grading), interface brightness and sharing (see
     /// [`RenderOptions`]) for the next draw.
     pub fn set_render_options(&mut self, options: RenderOptions) -> Result<(), RenderError> {
-        let scale = options.scale_milli.clamp(1, RENDER_SCALE_UNIT);
-        if scale != self.render_scale_milli || options.share_scene != self.share_scene {
-            self.render_scale_milli = scale;
+        let scale = options.scale_milli.clamp(1, MAX_RENDER_SCALE_MILLI);
+        if scale != self.requested_scale_milli || options.share_scene != self.share_scene {
+            self.requested_scale_milli = scale;
             self.share_scene = options.share_scene;
             self.has_readable_frame = false;
         }
@@ -268,6 +275,26 @@ impl Presenter {
             }
         }
         self.resize_targets()
+    }
+
+    /// The scale, in thousandths, the 3D view is drawn at ([`RENDER_SCALE_UNIT`] = the content rectangle's size): the
+    /// `scale_milli` of the options, or the largest below it whose scene target the device can hold. It follows the
+    /// content rectangle, so it is final after [`Presenter::set_render_options`] and moves with a resize.
+    pub fn render_scale_milli(&self) -> u32 {
+        self.render_scale_milli
+    }
+
+    /// The warning to show when the device cannot hold the scene target `scale_milli` asks for and the presenter draws
+    /// at [`Presenter::render_scale_milli`] instead; `None` otherwise.
+    pub fn scale_warning(&self) -> Option<String> {
+        let thousandths = |milli: u32| f64::from(milli) / f64::from(RENDER_SCALE_UNIT);
+        (self.render_scale_milli != self.requested_scale_milli).then(|| {
+            format!(
+                "graphics.render_scale {:.3} needs a larger scene target than this GPU can hold; drawing at {:.3}",
+                thousandths(self.requested_scale_milli),
+                thousandths(self.render_scale_milli)
+            )
+        })
     }
 
     /// Sets the surface and render targets to `width` by `height`.
@@ -366,8 +393,11 @@ impl Presenter {
             self.stage_shown = false;
             return Ok(());
         };
+        let limits = self.device.limits();
+        self.render_scale_milli =
+            largest_fitting_scale((rect.2, rect.3), self.requested_scale_milli, |extent| target_fits(&limits, extent));
         let (width, height) = scene_extent((rect.2, rect.3), self.render_scale_milli);
-        let separate_interface = self.render_scale_milli < RENDER_SCALE_UNIT
+        let separate_interface = self.render_scale_milli != RENDER_SCALE_UNIT
             || self.look.processes()
             || self.ui_brightness_percent != DEFAULT_BRIGHTNESS_PERCENT;
         let want = GroupKey::new(width, height, clip_scale, separate_interface);
@@ -378,7 +408,10 @@ impl Presenter {
         }
         let held = held.map(|targets| Arc::clone(&targets.group));
         let target = with_error_scopes(&self.device, "resizing renderer targets", || {
-            let (group, key) = self.groups.acquire(&self.device, self.depth_format, want, self.share_scene)?;
+            // A supersampled scene is already larger than the rectangle: sharing a larger one would average it down by more
+            // than the area filter's two taps an axis cover, so such a presenter shares only a scene of its own extent.
+            let share = self.share_scene && self.render_scale_milli <= RENDER_SCALE_UNIT;
+            let (group, key) = self.groups.acquire(&self.device, self.depth_format, want, share)?;
             if same_look && held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
                 return Ok(None);
             }
@@ -458,13 +491,14 @@ impl RenderTargets {
         self.rect
     }
 
-    /// Whether the scene target is not the size of the content rectangle: the present pass stretches it.
-    pub(crate) fn resampled(&self) -> bool {
-        (self.key.width, self.key.height) != (self.rect.2, self.rect.3)
+    /// How the scene target relates to the content rectangle: the present pass stretches it up, averages it down or
+    /// copies it.
+    pub(crate) fn resampling(&self) -> Resampling {
+        Resampling::of((self.key.width, self.key.height), (self.rect.2, self.rect.3))
     }
 
     pub(crate) fn scene_kind(&self) -> crate::pipelines::PresentKind {
-        self.look.kind(self.resampled())
+        self.look.kind(self.resampling())
     }
 }
 
@@ -496,6 +530,61 @@ mod tests {
 
     fn scaled(scale_milli: u32) -> RenderOptions {
         RenderOptions { scale_milli, ..FULL }
+    }
+
+    /// Above one the scene target is larger than the rectangle and averaged down, with the interface left out of it; the
+    /// presenter reports the scale it draws at.
+    #[test]
+    fn a_scale_above_one_draws_a_larger_target_and_averages_it_down() {
+        use crate::pipelines::PresentKind;
+        let (_context, mut presenter) = headless((64, 48));
+        let table = [
+            (1000, (64, 48), PresentKind::Copy, false),
+            (2000, (128, 96), PresentKind::Process, true),
+            (1500, (96, 72), PresentKind::Process, true),
+            (500, (32, 24), PresentKind::Resample, true),
+            (1001, (64, 48), PresentKind::Copy, true),
+            (1000, (64, 48), PresentKind::Copy, false),
+        ];
+        for (scale, extent, kind, world_only) in table {
+            presenter.set_render_options(scaled(scale)).unwrap();
+            let targets = presenter.targets.as_ref().unwrap();
+            assert_eq!(
+                ((targets.key.width, targets.key.height), targets.scene_kind(), targets.key.world_only),
+                (extent, kind, world_only),
+                "scale {scale}"
+            );
+            assert_eq!(presenter.render_scale_milli(), scale);
+            assert_eq!(presenter.scale_warning(), None);
+        }
+    }
+
+    /// A scale whose scene target the device cannot hold is lowered to the largest that fits and reported; it is back as
+    /// asked once the content rectangle is small enough.
+    #[test]
+    fn a_scale_the_device_cannot_hold_is_lowered_to_the_largest_that_fits() {
+        let (context, mut presenter) = headless((64, 48));
+        let limit = context.device.limits().max_texture_dimension_2d;
+        // A thin rectangle, so that only its width reaches the limit: 2.0 of it does, 1.5 of it does not.
+        let size = (limit * 2 / 3 + 1, 6);
+        presenter.resize(size.0, size.1).unwrap();
+        presenter.set_canvas(size).unwrap();
+        presenter.set_render_options(scaled(2000)).unwrap();
+        let scale = presenter.render_scale_milli();
+        assert!((1000..2000).contains(&scale), "lowered, but still supersampling: {scale}");
+        assert!(scene_extent(size, scale).0 <= limit, "the target fits");
+        assert!(scene_extent(size, scale + 1).0 > limit, "the largest that does");
+        let targets = presenter.targets.as_ref().unwrap();
+        assert_eq!((targets.key.width, targets.key.height), scene_extent(size, scale));
+        let warning = presenter.scale_warning().unwrap();
+        assert!(
+            warning.contains("2.000") && warning.contains(&format!("{:.3}", f64::from(scale) / 1000.0)),
+            "{warning}"
+        );
+
+        presenter.resize(64, 48).unwrap();
+        presenter.set_canvas((64, 48)).unwrap();
+        assert_eq!((presenter.render_scale_milli(), presenter.scale_warning()), (2000, None), "a small rectangle fits");
     }
 
     /// The image a presenter of `size` (surface and canvas) shows with `options`, and the extent of its scene target.

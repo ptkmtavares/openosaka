@@ -4,8 +4,8 @@ use toml::Value;
 
 use super::{Key, Kind, as_float, entry, milli_of, milli_value, mismatch, signed_milli};
 use crate::defaults::{
-    MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI, MIN_RENDER_SCALE_MILLI,
-    RENDER_SCALE_UNIT,
+    MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_RENDER_SCALE_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI,
+    MIN_RENDER_SCALE_MILLI,
 };
 use crate::{Antialiasing, Backend, TextureCompression, UpscaleFilter};
 
@@ -95,10 +95,10 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "graphics.render_scale",
-        Kind::Scale { min_milli: MIN_RENDER_SCALE_MILLI, max_milli: RENDER_SCALE_UNIT },
-        "number 0.25..=1",
+        Kind::Scale { min_milli: MIN_RENDER_SCALE_MILLI, max_milli: MAX_RENDER_SCALE_MILLI },
+        "number 0.25..=2",
         "1.0",
-        "How large the 3D view is drawn, as a fraction of the size it is shown at: 1 draws every pixel, the shipped frames byte for byte; a smaller value draws fewer pixels and the presentation stretches them to the window with graphics.upscale_filter (linear by default: a softer picture for much less GPU or CPU work; 0.5 is a quarter of the pixels). The 2D interface (shop, credits, menu) is drawn at the full size, so it stays sharp; the ending's fade and its credits backdrop are part of the 3D view. Window and wallpaper. The canvas, the clicks and the simulation do not change. Startup-only.",
+        "How large the 3D view is drawn, as a multiple of the size it is shown at: 1 draws every pixel, the shipped frames byte for byte. A smaller value draws fewer pixels and the presentation stretches them to the window with graphics.upscale_filter (linear by default: a softer picture for much less GPU or CPU work; 0.5 is a quarter of the pixels). A larger value (up to 2) supersamples: the 3D view is drawn into a larger target and the presentation averages it down with an area filter, which smooths edges and the shimmer of fine textures at a GPU cost of about the scale squared (2 is four times the pixels). graphics.upscale_filter has no effect above 1. The 2D interface (shop, credits, menu) is drawn at the full size, so it stays sharp; the ending's fade and its credits backdrop are part of the 3D view. A scale the GPU's texture size limit cannot hold is lowered to the largest that fits, with a warning. Window and wallpaper. The canvas, the clicks and the simulation do not change. Startup-only.",
         |s| Some(milli_value(s.graphics.render_scale_milli)),
         |s, value, _| {
             s.graphics.render_scale_milli = milli_of(value)?;
@@ -109,7 +109,7 @@ pub(super) static KEYS: &[Key] = &[
         "graphics.upscale_filter",
         "\"linear\" | \"nearest\" | \"bicubic\"",
         "\"linear\"",
-        "How the 3D view is stretched when it is not drawn at the size it is shown at (graphics.render_scale below 1, or a wallpaper scene shared between outputs of different sizes). linear blends the four nearest pixels (soft); nearest repeats pixels into blocks (crisp, blocky); bicubic is Catmull-Rom interpolation (sharper than linear, a little ringing). The 2D interface is never stretched. Window and wallpaper, startup-only.",
+        "How the 3D view is stretched up when it is drawn smaller than the size it is shown at (graphics.render_scale below 1, or a wallpaper scene shared between outputs of different sizes). linear blends the four nearest pixels (soft); nearest repeats pixels into blocks (crisp, blocky); bicubic is Catmull-Rom interpolation (sharper than linear, a little ringing). A 3D view drawn larger than it is shown (graphics.render_scale above 1, or a larger shared scene) is always averaged down with an area filter, whatever this setting says. The 2D interface is never stretched. Window and wallpaper, startup-only.",
         |s| s.graphics.upscale_filter,
         "linear" => UpscaleFilter::Linear,
         "nearest" => UpscaleFilter::Nearest,
