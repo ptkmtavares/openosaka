@@ -1,6 +1,7 @@
 //! Per-output state and the present scheduler.
 
 use super::cover::Cover;
+use super::pointer::Pointing;
 use super::{
     Anchor, Arc, CompositorState, Display, Duration, Frame, GpuPool, Instant, KeyboardInteractivity, Layer, LayerShell,
     LayerSurface, OutputSettings, OutputState, Pacer, Presenter, QueueHandle, Region, RegistryState, SceneAssets,
@@ -12,16 +13,17 @@ use crate::throttle::{PauseChange, Throttle};
 use openosaka_config::RENDER_SCALE_UNIT;
 use openosaka_render::scene_extent;
 use openosaka_runtime::power::Power;
+use smithay_client_toolkit::seat::SeatState;
 
 /// Fractional-scale units per logical pixel: the `wp_fractional_scale` numerator is over 120.
-const SCALE_UNITS: u32 = 120;
+pub(super) const SCALE_UNITS: u32 = 120;
 
 /// Delay before retrying a draw that produced no frame (surface occluded or acquire timeout).
 const RETRY: Duration = Duration::from_millis(100);
 
 /// Size in physical pixels of a `logical` layer surface at the given scale. `scale120` is the
 /// fractional-scale numerator over 120 (`round(logical * scale / 120)` as in the protocol).
-fn physical_size(logical: (u32, u32), scale120: u32) -> (u32, u32) {
+pub(super) fn physical_size(logical: (u32, u32), scale120: u32) -> (u32, u32) {
     let scale = |v: u32| (u64::from(v) * u64::from(scale120) + u64::from(SCALE_UNITS / 2)) as u32 / SCALE_UNITS;
     (scale(logical.0), scale(logical.1))
 }
@@ -99,6 +101,10 @@ pub(super) struct Wall {
     pub(super) power: Power,
     /// `service` skipped an output whose frame was already shown: wake the loop when a new one is published.
     pub(super) awaiting_frame: bool,
+    /// Every seat; only `pointing` asks any of them for a pointer.
+    pub(super) seat: SeatState,
+    /// The mouse (`wallpaper.mouse`); `None` leaves every surface with an empty input region.
+    pub(super) pointing: Option<Pointing>,
 }
 
 /// What the pass thread has not been told yet.
@@ -150,12 +156,18 @@ impl Wall {
         println!("{change}");
         match change {
             PauseChange::Paused { release_gpu, .. } => {
+                if let Some(pointing) = self.pointing.as_mut() {
+                    pointing.mouse.set_active(false);
+                }
                 if release_gpu {
                     self.release_gpu();
                 }
                 self.pacing.pending_due = Some(u64::MAX);
             }
             PauseChange::Resumed => {
+                if let Some(pointing) = self.pointing.as_mut() {
+                    pointing.mouse.set_active(true);
+                }
                 self.pacing.pending_due = Some(0);
                 for out in &mut self.outs {
                     out.ready = true;
@@ -249,12 +261,14 @@ impl Wall {
         layer.set_size(0, 0);
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        // Non-interactive: an empty input region lets every pointer event through.
-        match Region::new(&self.compositor) {
-            Ok(region) => layer.set_input_region(Some(region.wl_region())),
-            Err(error) => {
-                self.failure.get_or_insert(format!("creating empty input region: {error}"));
-                return;
+        // Without the mouse the surface is non-interactive: an empty input region lets every pointer event through.
+        if self.pointing.is_none() {
+            match Region::new(&self.compositor) {
+                Ok(region) => layer.set_input_region(Some(region.wl_region())),
+                Err(error) => {
+                    self.failure.get_or_insert(format!("creating empty input region: {error}"));
+                    return;
+                }
             }
         }
         let (fractional, viewport) = match (&self.fractional, &self.viewporter) {

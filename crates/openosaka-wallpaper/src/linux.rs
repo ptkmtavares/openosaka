@@ -11,6 +11,7 @@
 mod cover;
 mod handlers;
 mod idle;
+mod pointer;
 mod surface;
 mod sys;
 mod wall;
@@ -54,6 +55,7 @@ use smithay_client_toolkit::{
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
+    seat::SeatState,
     shell::{
         WaylandSurface,
         wlr_layer::{
@@ -112,7 +114,12 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     let display = Display::new(&connection)?;
     let wake = Arc::new(sys::Wake::new()?);
     wake.stop_on_signals();
-    let pointer = CameraPointer::default();
+    let pointer = Arc::new(CameraPointer::default());
+    let pointing = run
+        .settings
+        .wallpaper_mouse
+        .then(|| pointer::Pointing::bind(&globals, &qh, &compositor, Arc::clone(&pointer), run.settings.fit))
+        .flatten();
     let mut wall = Wall {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -142,8 +149,13 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         throttle: Throttle::new(&run.settings),
         power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
         awaiting_frame: false,
+        seat: SeatState::new(&globals, &qh),
+        pointing,
     };
     prepare_outputs(run, &globals, &qh, &mut queue, &mut wall)?;
+    if wall.pointing.is_some() {
+        println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
+    }
     let tray_wake = Arc::clone(&wake);
     let _tray = Tray::start(
         run.settings.tray,
@@ -169,6 +181,9 @@ fn run_world(
     input: WorldInput<'_>,
 ) -> Result<bool, Box<dyn Error>> {
     wall.output.canvas = input.viewport;
+    if let Some(pointing) = wall.pointing.as_mut() {
+        pointing.mouse.set_canvas(input.viewport, run.settings.visual.ui_viewport(input.viewport));
+    }
     let shared = Shared::new(false);
     shared.set_present_interval(run.min_interval());
     shared.set_speed_milli(run.settings.speed_milli);

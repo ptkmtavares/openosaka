@@ -1,0 +1,158 @@
+//! The Wayland pointer: `wl_seat` pointer events on the layer surfaces become the wallpaper's mouse (`crate::mouse`).
+//! Only with `wallpaper.mouse` on; the surfaces then keep the whole input region a layer surface has by default (the
+//! compositor gives the pointer to a background surface only where nothing is above it, which is the visible desktop).
+//! The first seat with a pointer is the one followed.
+
+use std::sync::Arc;
+
+use openosaka_config::Fit;
+use openosaka_runtime::CameraPointer;
+use smithay_client_toolkit::{
+    compositor::{CompositorState, SurfaceData},
+    delegate_pointer, delegate_seat,
+    reexports::client::{
+        Connection, QueueHandle, delegate_noop,
+        globals::GlobalList,
+        protocol::{wl_pointer, wl_seat, wl_shm, wl_surface},
+    },
+    seat::{
+        Capability, SeatHandler, SeatState,
+        pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer},
+    },
+    shell::WaylandSurface,
+};
+
+use super::wall::{SCALE_UNITS, Wall, physical_size};
+use crate::mouse::{Motion, Mouse, Spot};
+
+/// `wl_pointer.button` carries Linux evdev codes; this is `BTN_LEFT` (`linux/input-event-codes.h`).
+const BTN_LEFT: u32 = 0x110;
+
+/// What following the pointer needs besides the seat state `Wall` always holds.
+pub(super) struct Pointing {
+    /// Reads the cursor theme when the compositor has no cursor-shape protocol.
+    shm: wl_shm::WlShm,
+    /// The surface the cursor image is shown on.
+    cursor: wl_surface::WlSurface,
+    pointer: Option<ThemedPointer>,
+    /// The cursor image could not be set: said once.
+    cursor_warned: bool,
+    pub(super) mouse: Mouse,
+}
+
+impl Pointing {
+    /// `None`, with a warning, when the compositor lacks what the pointer needs.
+    pub(super) fn bind(
+        globals: &GlobalList,
+        qh: &QueueHandle<Wall>,
+        compositor: &CompositorState,
+        pointer: Arc<CameraPointer>,
+        fit: Fit,
+    ) -> Option<Self> {
+        let shm = match globals.bind::<wl_shm::WlShm, _, _>(qh, 1..=1, ()) {
+            Ok(shm) => shm,
+            Err(error) => {
+                eprintln!("warning: wallpaper.mouse: the compositor offers no wl_shm ({error}); the mouse stays off");
+                return None;
+            }
+        };
+        Some(Self {
+            shm,
+            cursor: compositor.create_surface(qh),
+            pointer: None,
+            cursor_warned: false,
+            mouse: Mouse::new(pointer, fit, Motion::Positions),
+        })
+    }
+}
+
+delegate_noop!(Wall: ignore wl_shm::WlShm);
+delegate_seat!(Wall);
+delegate_pointer!(Wall);
+
+impl SeatHandler for Wall {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat
+    }
+
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        let Some(pointing) = self.pointing.as_mut().filter(|pointing| pointing.pointer.is_none()) else { return };
+        if capability != Capability::Pointer {
+            return;
+        }
+        match self.seat.get_pointer_with_theme::<Wall, SurfaceData>(
+            qh,
+            &seat,
+            &pointing.shm,
+            pointing.cursor.clone(),
+            ThemeSpec::System,
+        ) {
+            Ok(pointer) => pointing.pointer = Some(pointer),
+            Err(error) => eprintln!("warning: wallpaper.mouse: cannot get the seat's pointer: {error}"),
+        }
+    }
+
+    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
+        if capability == Capability::Pointer
+            && let Some(pointing) = self.pointing.as_mut()
+        {
+            pointing.pointer = None;
+            pointing.mouse.lost();
+        }
+    }
+
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl PointerHandler for Wall {
+    fn pointer_frame(
+        &mut self,
+        conn: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
+        let Some(pointing) = self.pointing.as_mut() else { return };
+        for event in events {
+            let Some((index, out)) =
+                self.outs.iter().enumerate().find(|(_, out)| out.layer.wl_surface() == &event.surface)
+            else {
+                continue;
+            };
+            // Surface-local coordinates are logical; the canvas region is laid out in the presenter's physical pixels.
+            let scale = f64::from(out.scale120()) / f64::from(SCALE_UNITS);
+            let spot = Spot {
+                output: index,
+                surface: physical_size(out.logical, out.scale120()),
+                position: (event.position.0 * scale, event.position.1 * scale),
+            };
+            match event.kind {
+                PointerEventKind::Enter { .. } => {
+                    // The cursor image is the client's to set on every enter, or the compositor may show none.
+                    if let Some(pointer) = &pointing.pointer
+                        && let Err(error) = pointer.set_cursor(conn, CursorIcon::Default)
+                        && !std::mem::replace(&mut pointing.cursor_warned, true)
+                    {
+                        eprintln!("warning: wallpaper.mouse: cannot set the cursor image: {error}");
+                    }
+                    pointing.mouse.at(spot);
+                }
+                PointerEventKind::Leave { .. } => pointing.mouse.lost(),
+                PointerEventKind::Motion { .. } => pointing.mouse.at(spot),
+                PointerEventKind::Press { button: BTN_LEFT, .. } => pointing.mouse.press(spot),
+                PointerEventKind::Release { button: BTN_LEFT, .. } => pointing.mouse.release(),
+                // Wheel steps only: a touchpad's continuous scroll has none, as in the window. Down is positive on the wire.
+                PointerEventKind::Axis { vertical, .. } => pointing.mouse.wheel(-f64::from(vertical.discrete)),
+                PointerEventKind::Press { .. } | PointerEventKind::Release { .. } => {}
+            }
+        }
+    }
+}

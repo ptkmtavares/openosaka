@@ -75,6 +75,9 @@ impl OutputHandler for Wall {
         if let Some(position) = self.outs.iter().position(|out| out.wl_output == output) {
             println!("output {} removed", self.outs[position].name);
             self.outs.remove(position);
+            if let Some(pointing) = self.pointing.as_mut() {
+                pointing.mouse.lost();
+            }
         }
     }
 }
@@ -84,6 +87,9 @@ impl LayerShellHandler for Wall {
         if let Some(position) = self.outs.iter().position(|out| &out.layer == layer) {
             println!("output {}: layer surface closed by the compositor", self.outs[position].name);
             self.outs.remove(position);
+            if let Some(pointing) = self.pointing.as_mut() {
+                pointing.mouse.lost();
+            }
         }
     }
 
