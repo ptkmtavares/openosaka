@@ -45,14 +45,16 @@ impl CameraPointer {
         lock(&self.held, "camera input").position
     }
 
-    /// A press at the last cursor position becomes a shop click when it lies inside the content
-    /// rectangle of `surface`; otherwise it is no shop click. Camera hold is unaffected.
-    pub fn button(&self, pressed: bool, click: impl FnOnce((f64, f64)) -> Option<(i32, i32)>) {
+    /// Records whether the camera button is held.
+    pub fn hold(&self, pressed: bool) {
+        lock(&self.held, "camera input").left = pressed;
+    }
+
+    /// A click at the last cursor position becomes a shop click when `canvas_pixel` maps that position into the
+    /// content rectangle of the surface; otherwise it is no shop click. The camera hold is unaffected.
+    pub fn click(&self, canvas_pixel: impl FnOnce((f64, f64)) -> Option<(i32, i32)>) {
         let mut held = lock(&self.held, "camera input");
-        if pressed && !held.left {
-            held.shop_click = held.position.and_then(click);
-        }
-        held.left = pressed;
+        held.shop_click = held.position.and_then(canvas_pixel);
     }
 
     /// A left click at canvas pixel `(x, y)` from `--click`, taken by the next step.

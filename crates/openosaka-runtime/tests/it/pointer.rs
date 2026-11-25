@@ -6,7 +6,8 @@ use openosaka_runtime::CameraPointer;
 fn menu_focus_consumes_all_gameplay_input() {
     let pointer = CameraPointer::default();
     pointer.position(12.0, 34.0);
-    pointer.button(true, |_| Some((12, 34)));
+    pointer.hold(true);
+    pointer.click(|_| Some((12, 34)));
     pointer.shift(true);
     pointer.motion(20.0, 30.0);
     pointer.wheel(3);

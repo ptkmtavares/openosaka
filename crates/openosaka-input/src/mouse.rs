@@ -93,7 +93,8 @@ impl Mouse {
         self.at(spot);
         self.pressed = true;
         let (ui, canvas, fit) = (self.ui, self.canvas, self.fit);
-        self.pointer.button(true, |position| ui_pixel(ui, canvas, spot.surface, fit, position));
+        self.pointer.hold(true);
+        self.pointer.click(|position| ui_pixel(ui, canvas, spot.surface, fit, position));
     }
 
     /// The left button went down where the cursor last was (a toolkit that reports the button without a position).
@@ -106,7 +107,7 @@ impl Mouse {
     /// The left button went up. Only a taken press has a release; the pointer may be anywhere by now.
     pub fn release(&mut self) {
         if std::mem::take(&mut self.pressed) {
-            self.pointer.button(false, |_| None);
+            self.pointer.hold(false);
         }
     }
 

@@ -256,8 +256,10 @@ impl App<'_, '_> {
         } else {
             self.cursor.rotating = pressed && region == Region::Camera;
             let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
-            self.pointer
-                .button(pressed, |position| ui_pixel(self.ui_viewport, self.viewport, surface, self.fit, position));
+            self.pointer.hold(pressed);
+            if pressed {
+                self.pointer.click(|position| ui_pixel(self.ui_viewport, self.viewport, surface, self.fit, position));
+            }
             self.refresh_cursor();
         }
     }

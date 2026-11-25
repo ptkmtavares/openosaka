@@ -109,7 +109,7 @@ fn a_camera_drag_keeps_consecutive_frames_blendable() {
             world.pass(1, false)?;
         }
         pointer.position(10.0, 10.0);
-        pointer.button(true, |_| None);
+        pointer.hold(true);
         world.pass(1, false)?;
         let mut previous = snapshot(&mut world)?;
         let identity = |draw: &PreparedDraw<'_, '_>| {
