@@ -231,6 +231,7 @@ These improve on the original and change only how the game is presented, not the
 | `wallpaper.pause_on_battery` | `true` | Stop drawing and free GPU memory while on battery. |
 | `wallpaper.pause_on_power_saver` | `true` | Stop drawing and free GPU memory while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Stop drawing while another application is full screen or a window covers the output. |
+| `wallpaper.mouse` | `true` | The mouse over the visible desktop turns the camera (drag), zooms (wheel) and buys from the TV shop (click). `false` leaves the desktop to the system. |
 | `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes, such as two 16:9 screens, draw one scene and the smaller ones show it scaled down. Read at startup. See [Wallpaper](Wallpaper.md#several-outputs). |
 
 ### `[controls]`

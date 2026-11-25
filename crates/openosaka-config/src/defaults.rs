@@ -99,6 +99,9 @@ pub(crate) const DEFAULT_WALLPAPER_FPS: u32 = 60;
 pub(crate) const DEFAULT_WALLPAPER_IDLE_PAUSE_S: u32 = 300;
 /// Wallpaper presentation stops while hidden by fullscreen or while power saving is active, unless disabled.
 pub(crate) const DEFAULT_WALLPAPER_PAUSE: bool = true;
+/// Shipped `wallpaper.mouse`: a drag on the visible desktop turns the camera, the wheel zooms and a click on the TV shop
+/// offer buys, as in the window. A modern setting, not part of the original.
+pub(crate) const DEFAULT_WALLPAPER_MOUSE: bool = true;
 /// Highest `volume` percent, also the shipped volume.
 pub(crate) const MAX_VOLUME: u8 = 100;
 /// Highest function key `F<n>`.

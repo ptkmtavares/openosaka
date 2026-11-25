@@ -4,7 +4,7 @@
 use crate::defaults::{
     DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY,
     DEFAULT_SHARE_SCENE, DEFAULT_SPEED_KEY, DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S,
-    DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
+    DEFAULT_WALLPAPER_MOUSE, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
 use crate::options::{Fit, Mode, Pacing, VisualOptions};
@@ -88,6 +88,8 @@ pub struct Settings {
     pub wallpaper_pause_on_power_saver: bool,
     /// `wallpaper.pause_on_fullscreen`: the wallpaper stops drawing while another application runs full screen.
     pub wallpaper_pause_on_fullscreen: bool,
+    /// `wallpaper.mouse`: the mouse over the visible desktop drives the camera and the TV shop.
+    pub wallpaper_mouse: bool,
     /// File `game.persistence`; `None` = default (on for ordinary runs, off for headless/capture).
     pub persistence: Option<bool>,
     /// File `paths.saves`, resolved against the file's directory; `None` = `saves` in the default state directory.
@@ -139,6 +141,7 @@ impl Default for Settings {
             wallpaper_pause_on_battery: DEFAULT_WALLPAPER_PAUSE,
             wallpaper_pause_on_power_saver: DEFAULT_WALLPAPER_PAUSE,
             wallpaper_pause_on_fullscreen: DEFAULT_WALLPAPER_PAUSE,
+            wallpaper_mouse: DEFAULT_WALLPAPER_MOUSE,
             persistence: None,
             saves: None,
             save: SaveName::default(),

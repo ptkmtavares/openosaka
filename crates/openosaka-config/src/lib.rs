@@ -364,6 +364,14 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_mouse_is_on_unless_the_file_says_otherwise() {
+        assert!(Settings::default().wallpaper_mouse);
+        assert!(parsed("[wallpaper]\nfps = 30\n").wallpaper_mouse);
+        assert!(!parsed("[wallpaper]\nmouse = false\n").wallpaper_mouse);
+        assert!(refused("[wallpaper]\nmouse = 1\n").starts_with("`wallpaper.mouse` must be true or false"));
+    }
+
+    #[test]
     fn wallpaper_keys_reject_invalid_and_duplicate() {
         assert!(refused("[app]\nmode = \"desktop\"\n").starts_with("`app.mode` must be"));
         assert!(refused("[wallpaper]\noutput = \"\"\n").starts_with("`wallpaper.output` must be"));

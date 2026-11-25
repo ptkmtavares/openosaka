@@ -57,6 +57,12 @@ pub(super) static KEYS: &[Key] = &[
         |s| s.wallpaper_pause_on_fullscreen
     ),
     bool_key!(
+        "wallpaper.mouse",
+        "true",
+        "The mouse over the visible desktop turns the camera (drag), zooms (wheel) and buys from the TV shop (click); false leaves the desktop to the system.",
+        |s| s.wallpaper_mouse
+    ),
+    bool_key!(
         "wallpaper.share_scene",
         "false",
         "Draw one scene for outputs of the same shape and different sizes, scaled down for the smaller ones. Startup-only.",
