@@ -590,14 +590,6 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_share_scene_is_off_unless_the_file_says_otherwise() {
-        assert!(!Settings::default().wallpaper_share_scene);
-        assert!(!parsed("[wallpaper]\nidle_pause_s = 30\n").wallpaper_share_scene);
-        assert!(parsed("[wallpaper]\nshare_scene = true\n").wallpaper_share_scene);
-        assert!(refused("[wallpaper]\nshare_scene = 1\n").starts_with("`wallpaper.share_scene` must be true or false"));
-    }
-
-    #[test]
     fn a_hidden_game_is_silent_unless_the_file_says_otherwise() {
         assert!(Settings::default().mute_when_hidden);
         assert!(parsed("[audio]\nvolume = 7\n").mute_when_hidden);

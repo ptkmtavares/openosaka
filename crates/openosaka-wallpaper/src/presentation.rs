@@ -198,10 +198,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 gpu: run.settings.graphics.gpu.clone(),
                 quality: SceneQuality::from_settings(&run.settings),
                 present: PresentModeRequest::Fifo,
-                render: RenderOptions {
-                    share_scene: run.settings.wallpaper_share_scene,
-                    ..RenderOptions::from_settings(&run.settings)
-                },
+                render: RenderOptions::for_wallpaper(&run.settings),
             },
             pacer,
             redraw_due: None,

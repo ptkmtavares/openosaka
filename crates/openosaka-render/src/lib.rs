@@ -10,7 +10,7 @@
 //! - `presenter`: [`Presenter`], surface configuration, resize, the present pass's source;
 //! - `group`: the scene target (multisampled with `graphics.antialiasing`, resolved into a single-sample colour image),
 //!   constants and drawn frame of the presenters that share a scene (the same extent, or with
-//!   `share_scene` a larger one of the same shape);
+//!   `RenderOptions::share_scene` a larger one of the same shape);
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
 //! - `look`: the filter, anti-aliasing, sharpening and colour grading applied to the 3D view (FXAA, sharpening and
@@ -438,6 +438,7 @@ mod tests {
                 latency: 3,
             }
         );
+        assert!(RenderOptions::for_wallpaper(&settings).share_scene);
         settings.graphics.post_aa = PostAa::Smaa;
         assert_eq!(RenderOptions::from_settings(&settings).post_aa, PostAa::Smaa);
     }

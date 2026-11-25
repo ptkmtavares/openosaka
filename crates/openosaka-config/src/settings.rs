@@ -2,7 +2,7 @@
 //! of the file, the parser, and the warning for the old flat format.
 
 use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_SHARE_SCENE,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN,
     DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
@@ -60,8 +60,6 @@ pub struct Settings {
     pub speed_milli: u32,
     /// `game.speed_presets` in thousandths.
     pub speed_presets: Vec<u32>,
-    /// `wallpaper.share_scene`: outputs of the same shape and different sizes draw one scene, at the largest.
-    pub wallpaper_share_scene: bool,
     /// `[controls]`: the bindings of every input.
     pub controls: ControlSettings,
     /// Present interpolated states between game updates (window, modern pacing).
@@ -122,7 +120,6 @@ impl Default for Settings {
             camera_auto: None,
             hirahira: None,
             initialize: false,
-            wallpaper_share_scene: DEFAULT_SHARE_SCENE,
             speed_milli: SPEED_SCALE,
             speed_presets: vec![500, 1000, 2000, 4000, 10000],
             controls: ControlSettings::default(),

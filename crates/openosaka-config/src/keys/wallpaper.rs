@@ -51,11 +51,4 @@ pub(super) static KEYS: &[Key] = &[
         "Stop drawing while another application is full screen or a window covers the output; false keeps drawing.",
         |s| s.wallpaper_pause_on_fullscreen
     ),
-    bool_key!(
-        "wallpaper.share_scene",
-        Scope::Wallpaper,
-        "false",
-        "Draw one scene for outputs of the same shape and different sizes, scaled down for the smaller ones. Startup-only.",
-        |s| s.wallpaper_share_scene
-    ),
 ];

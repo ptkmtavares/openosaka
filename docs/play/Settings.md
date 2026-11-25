@@ -251,7 +251,6 @@ These improve on the original and change only how the game is presented, not the
 | `wallpaper.pause_on_battery` | wallpaper | `true` | Stop drawing and free GPU memory while on battery. |
 | `wallpaper.pause_on_power_saver` | wallpaper | `true` | Stop drawing and free GPU memory while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | wallpaper | `true` | Stop drawing while another application is full screen or a window covers the output. |
-| `wallpaper.share_scene` | wallpaper | `false` | Outputs of the same shape and different sizes, such as two 16:9 screens, draw one scene and the smaller ones show it scaled down. Read at startup. See [Wallpaper](Wallpaper.md#several-outputs). |
 
 ### `[controls]`
 

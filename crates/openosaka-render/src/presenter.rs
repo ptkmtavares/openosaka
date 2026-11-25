@@ -46,10 +46,11 @@ pub struct RenderOptions {
     pub contrast_percent: u16,
     /// `color.saturation` in percent: scales the 3D view's distance from its luma (100 is neutral).
     pub saturation_percent: u16,
-    /// `wallpaper.share_scene`: a presenter whose scene would have the same shape as that of a larger presenter of the
-    /// same context, and at most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`])
-    /// instead of drawing its own, averaged down. A presenter that supersamples (`scale_milli` above
-    /// [`RENDER_SCALE_UNIT`]) shares only a scene of its own extent.
+    /// A presenter whose scene would have the same shape as that of a larger presenter of the same context, and at
+    /// most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`]) instead of
+    /// drawing its own, averaged down. A presenter that supersamples (`scale_milli` above [`RENDER_SCALE_UNIT`])
+    /// shares only a scene of its own extent. The wallpaper sets it ([`RenderOptions::for_wallpaper`]), the window
+    /// never does.
     pub share_scene: bool,
     /// Nothing but this presenter draws into or reads its scene target (the window; a wallpaper output may share its). When
     /// the view is also copied as it is, the target is made a step larger than the rectangle and the sizes of a window
@@ -94,8 +95,7 @@ impl RenderOptions {
         }
     }
 
-    /// The options the `[graphics]` and `[color]` settings ask for. `share_scene` is a wallpaper setting: the wallpaper
-    /// sets it, the window never shares a scene.
+    /// The options the `[graphics]` and `[color]` settings ask for, for a window: it never shares a scene.
     pub fn from_settings(settings: &Settings) -> Self {
         Self {
             scale_milli: settings.graphics.render_scale_milli,
@@ -111,6 +111,12 @@ impl RenderOptions {
             own_scene: false,
             latency: settings.frame.latency,
         }
+    }
+
+    /// [`RenderOptions::from_settings`] for a wallpaper output: outputs of the same shape and different sizes share one
+    /// scene, drawn at the largest.
+    pub fn for_wallpaper(settings: &Settings) -> Self {
+        Self { share_scene: true, ..Self::from_settings(settings) }
     }
 }
 
@@ -149,7 +155,7 @@ pub struct Presenter {
     reported_clamp: Option<(u32, u32)>,
     look: PresentLook,
     pub(crate) ui_brightness_percent: u16,
-    /// `wallpaper.share_scene`: this presenter takes the scene of a larger output of the same shape, when there is one.
+    /// `RenderOptions::share_scene`: this presenter takes the scene of a larger output of the same shape, when there is one.
     share_scene: bool,
     /// `RenderOptions::own_scene`.
     own_scene: bool,

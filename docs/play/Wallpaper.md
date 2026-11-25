@@ -55,7 +55,6 @@ a bare X server without a window manager: how a given window manager places and 
 | `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
-| `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes draw one scene at the largest size (see [Lighter drawing](#lighter-drawing)). |
 
 The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden`, `frame.max_fps` (the
 frame cap; `0` follows the display rate) and `frame.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
@@ -97,7 +96,7 @@ What it costs and where it differs:
 
 ## Lighter drawing
 
-Two keys make the wallpaper cheaper to draw, for a weak GPU or a software renderer; both change only how the picture is
+Two things make the wallpaper cheaper to draw, for a weak GPU or a software renderer; both change only how the picture is
 presented, never the game:
 
 - `graphics.render_scale` (default `1.0`, from `0.25` to `2.0`) draws the 3D view at that multiple of the output's size.
@@ -107,17 +106,17 @@ presented, never the game:
   times the pixels), so it suits a strong GPU; a scale the GPU's largest texture cannot hold is lowered with a `warning:`
   line. The 2D interface of the TV shop and of the ending stays sharp; the ending's fade and credits backdrop are part of
   the resized view.
-- `wallpaper.share_scene` (default `false`) is for several outputs. Outputs of exactly the same size always share one drawn
-  scene. With this key outputs of the same shape and different sizes, such as two 16:9 screens, do too: the largest output
+- Outputs that show the same picture share one drawn scene, with no setting: outputs of exactly the same size, and
+  outputs of the same shape and different sizes, such as two 16:9 screens or two 4:3 ones. The largest output of each shape
   draws the scene and each smaller one shows it shrunk (at most twice apart; a smaller output keeps the picture a little
-  softer than its own would be, and its 2D interface is shrunk with it unless `graphics.render_scale` is not `1.0`). With
-  `graphics.render_scale` above `1.0` an output shares only a scene of exactly its own size, because a supersampled scene
-  is already larger than the output.
+  softer than its own would be, and its 2D interface is shrunk with it unless `graphics.render_scale` is not `1.0`). Four
+  outputs, two 16:9 and two 4:3, draw two scenes. With `graphics.render_scale` above `1.0` an output shares only a scene of
+  exactly its own size, because a supersampled scene is already larger than the output.
 
 ### Several outputs
 
-Without `wallpaper.share_scene` each output of a different size draws its own scene, as before. The first line the
-wallpaper prints for each output says the size of its scene when either key is set. Both keys are read at startup.
+The first line the wallpaper prints for each output says the size of its scene and that it shares a larger output's scene
+when it has the shape. `graphics.render_scale` is read at startup.
 
 ## When it pauses
 

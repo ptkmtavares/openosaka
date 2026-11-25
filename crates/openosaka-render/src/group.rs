@@ -5,7 +5,7 @@
 //! group of its content rectangle (`Groups::acquire` finds or makes it) and its own present pass samples the group's
 //! colour target, so outputs that show the same frame draw it once ([`crate::GpuContext::draw_shared`]).
 //!
-//! `wallpaper.share_scene` also lets outputs with matching projection and shape join a compatible larger group
+//! `RenderOptions::share_scene` also lets outputs with matching projection and shape join a compatible larger group
 //! up to twice their extent, then average it down for their own surfaces (a supersampling output joins only a group of
 //! its own extent). A group's target holds only the latest draw; readback cannot retrieve a frame overwritten by
 //! another member.

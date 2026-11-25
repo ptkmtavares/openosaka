@@ -99,9 +99,6 @@ pub const DEFAULT_CONTRAST_PERCENT: u16 = 100;
 pub const DEFAULT_SATURATION_PERCENT: u16 = 100;
 /// Highest `color.contrast` and `color.saturation`: twice the shipped distance from mid grey or from the luma.
 pub(crate) const MAX_GRADE_PERCENT: u64 = 200;
-/// Shipped `wallpaper.share_scene`: every output draws the scene at its own size, as it always has. A modern setting,
-/// not part of the original.
-pub(crate) const DEFAULT_SHARE_SCENE: bool = false;
 /// Shipped `frame.battery_fps`: while the computer runs on battery or in the power-saving mode the game presents at
 /// most this many frames per second, half the shipped `frame.max_fps`. The simulation keeps its own rate and the
 /// modern interpolation keeps the motion smooth, so what changes is how often a frame is drawn: the cost a battery
