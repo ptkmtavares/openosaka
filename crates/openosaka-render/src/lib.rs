@@ -22,6 +22,7 @@
 //! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
 //! - `stage`: the full-size image of a presenter whose scene target is not the size of its rectangle, where the 2D
 //!   interface is drawn at the full size (`graphics.render_scale`);
+//! - `smaa`: SMAA 1x (`graphics.post_aa = "smaa"`), its three passes and targets, in front of the present pass;
 //! - `splash`: the startup splash window.
 //!
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.
@@ -39,6 +40,7 @@ mod present_mode;
 mod presenter;
 mod readback;
 mod resources;
+mod smaa;
 mod splash;
 mod stage;
 mod transcode;
@@ -435,6 +437,8 @@ mod tests {
                 latency: 3,
             }
         );
+        settings.graphics.post_aa = PostAa::Smaa;
+        assert_eq!(RenderOptions::from_settings(&settings).post_aa, PostAa::Smaa);
     }
 
     /// Level `level` of `texture` read back as tightly packed RGBA8.

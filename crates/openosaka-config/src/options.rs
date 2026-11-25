@@ -167,6 +167,9 @@ pub enum PostAa {
     Off,
     /// FXAA 3.11: blends the edges whose local luma contrast is high, along the edge.
     Fxaa,
+    /// SMAA 1x (quality preset High): finds the edges in the finished picture, estimates the shape of each one and
+    /// blends each pixel with its neighbour by the area the edge covers.
+    Smaa,
 }
 
 /// How a presented frame reaches the display (`frame.present_mode`). A surface that lacks a mode gets the nearest one

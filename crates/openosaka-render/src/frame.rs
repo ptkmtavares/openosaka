@@ -3,7 +3,8 @@
 //! With neutral settings at scale 1.0, presentation uses an exact texel copy. Away from 1.0 the present pass resamples
 //! the scene: below 1.0 with `graphics.upscale_filter` (linear by default), above 1.0 (supersampling) with an area
 //! filter that averages the larger target down. When the view is graded or sharpened (`color.*`, `graphics.sharpen`),
-//! anti-aliased after the draw (`graphics.post_aa`), uses another filter, or is drawn at another resolution than it is
+//! anti-aliased after the draw (`graphics.post_aa`; SMAA first runs its three passes over the view at the rectangle's
+//! size, and the present pass reads their output), uses another filter, or is drawn at another resolution than it is
 //! shown at, the in-game interface is drawn separately at full resolution over the view. The ending fade and credits
 //! backdrop are part of the scene target.
 //!
@@ -25,6 +26,7 @@ use crate::{
     pipelines::PresentKind,
     presenter::Presenter,
     resources::SceneResources,
+    smaa::SmaaTargets,
     stage::present_pass,
     uploads::Uploads,
 };
@@ -150,6 +152,12 @@ impl GpuContext {
         let surface_pipeline =
             self.present_pipeline(presenter.surface_format(), if staged { PresentKind::Copy } else { source_kind });
         let stage_pipeline = staged.then(|| self.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, source_kind));
+        // SMAA first brings a scene target of another size to the rectangle's size, with a present pass of its own.
+        let smaa_view_pipeline = targets
+            .smaa
+            .as_ref()
+            .and_then(SmaaTargets::view_kind)
+            .map(|kind| self.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, kind));
         if staged {
             presenter.ensure_stage(has_interface)?;
         }
@@ -372,6 +380,10 @@ impl GpuContext {
                 })();
             }
             encoded?;
+        }
+        // SMAA reads the scene target as it is after the scene pass, also when another output drew it (`reuse`).
+        if let Some(smaa) = &targets.smaa {
+            smaa.encode(&mut encoder, smaa_view_pipeline.as_ref());
         }
         if staged {
             let stage =

@@ -7,6 +7,7 @@ use crate::{
     layout::{SceneLayout, largest_fitting_scale, scene_extent, scene_layout},
     look::{PresentLook, Resampling},
     pipelines::create_present_group,
+    smaa::{SmaaLibrary, SmaaSource, SmaaTargets},
     stage::Stage,
 };
 use openosaka_config::{
@@ -34,8 +35,8 @@ pub struct RenderOptions {
     /// `graphics.upscale_filter`: how the present pass stretches up a 3D view that is drawn smaller than it is shown
     /// (`scale_milli` below [`RENDER_SCALE_UNIT`]). A view drawn larger is always averaged down with an area filter.
     pub upscale_filter: UpscaleFilter,
-    /// `graphics.post_aa`: post-process anti-aliasing (FXAA) of the 3D view in the present pass, never of the 2D
-    /// interface (`Off` is neutral).
+    /// `graphics.post_aa`: post-process anti-aliasing of the 3D view, never of the 2D interface: FXAA in the present
+    /// pass, or SMAA in passes of its own before it (`Off` is neutral).
     pub post_aa: PostAa,
     /// `graphics.sharpen` in percent: sharpens the 3D view in the present pass, never the 2D interface (0 is off).
     pub sharpen_percent: u8,
@@ -148,6 +149,8 @@ pub struct Presenter {
     seen_groups: u64,
     /// Stretches a scene target of another size over the content rectangle.
     present_sampler: wgpu::Sampler,
+    /// The SMAA passes' shared resources.
+    smaa: Arc<SmaaLibrary>,
     /// The full-size stage, made by the first frame that needs it (see [`crate::stage`]); lives as long as `targets`.
     pub(crate) stage: Option<Stage>,
     /// The stage holds the frame this presenter last presented, interface included.
@@ -192,6 +195,7 @@ impl Presenter {
             share_scene: false,
             seen_groups: 0,
             present_sampler: context.present_sampler.clone(),
+            smaa: Arc::clone(&context.smaa),
             stage: None,
             stage_shown: false,
             shown_generation: 0,
@@ -236,6 +240,7 @@ impl Presenter {
             share_scene: false,
             seen_groups: 0,
             present_sampler: context.present_sampler.clone(),
+            smaa: Arc::clone(&context.smaa),
             stage: None,
             stage_shown: false,
             shown_generation: 0,
@@ -434,15 +439,20 @@ impl Presenter {
             if same_look && held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
                 return Ok(None);
             }
+            let scene_view = lock(&group)?.color_view.clone();
+            let smaa = (self.look.post_aa == PostAa::Smaa).then(|| {
+                let source = SmaaSource { view: &scene_view, size: (key.width, key.height), filter: self.look.filter };
+                SmaaTargets::new(&self.smaa, &source, (rect.2, rect.3))
+            });
             let present_group = create_present_group(
                 &self.device,
                 &self.present_layout,
                 &self.present_sampler,
-                &lock(&group)?.color_view,
+                smaa.as_ref().map_or(&scene_view, SmaaTargets::output),
                 rect,
                 &self.look,
             );
-            Ok(Some(RenderTargets { group, key, want, present_group, rect, look: self.look }))
+            Ok(Some(RenderTargets { group, key, want, present_group, smaa, rect, look: self.look }))
         })?;
         self.seen_groups = self.groups.made();
         if let Some(target) = target {
@@ -463,7 +473,10 @@ impl Presenter {
     pub(crate) fn ensure_stage(&mut self, depth: bool) -> Result<(), RenderError> {
         let targets = self.targets.as_ref().ok_or_else(|| RenderError("a stage needs a scene target".into()))?;
         if self.stage.is_none() {
-            let source = lock(&targets.group)?.color_view.clone();
+            let source = match &targets.smaa {
+                Some(smaa) => smaa.output().clone(),
+                None => lock(&targets.group)?.color_view.clone(),
+            };
             self.stage = Some(Stage::new(
                 &self.device,
                 &self.present_layout,
@@ -500,6 +513,9 @@ pub(crate) struct RenderTargets {
     /// What this presenter asked for; `key` is that, or a larger group it shares ([`GroupKey::serves`]).
     pub(crate) want: GroupKey,
     pub(crate) present_group: wgpu::BindGroup,
+    /// The SMAA passes and targets of the look, when it asks for SMAA: the present pass reads their output in place of
+    /// the scene target.
+    pub(crate) smaa: Option<SmaaTargets>,
     /// Content rectangle within the surface.
     rect: (u32, u32, u32, u32),
     look: PresentLook,
@@ -513,7 +529,12 @@ impl RenderTargets {
     /// How the scene target relates to the content rectangle: the present pass stretches it up, averages it down or
     /// copies it.
     pub(crate) fn resampling(&self) -> Resampling {
-        Resampling::of((self.key.width, self.key.height), (self.rect.2, self.rect.3))
+        // SMAA resamples the view itself: what the present pass reads is the rectangle's size.
+        if self.smaa.is_some() {
+            Resampling::Exact
+        } else {
+            Resampling::of((self.key.width, self.key.height), (self.rect.2, self.rect.3))
+        }
     }
 
     pub(crate) fn scene_kind(&self) -> crate::pipelines::PresentKind {
@@ -577,6 +598,67 @@ mod tests {
             assert_eq!(presenter.render_scale_milli(), scale);
             assert_eq!(presenter.take_scale_warning(), None);
         }
+    }
+
+    /// The SMAA targets exist only while the look asks for SMAA, follow the content rectangle and the render scale, and
+    /// take the interface out of the scene target as every processed look does. Changing the look drops the stage and the
+    /// readable frame of the old one; asking for the same look again keeps them.
+    #[test]
+    fn smaa_targets_live_and_follow_the_look_the_rectangle_and_the_scale() {
+        use crate::pipelines::PresentKind;
+        let (context, mut presenter) = headless((64, 48));
+        let state = |presenter: &Presenter| {
+            let targets = presenter.targets.as_ref().unwrap();
+            let smaa = targets.smaa.as_ref();
+            let output = smaa.map(|smaa| {
+                let size = smaa.output().texture().size();
+                (size.width, size.height)
+            });
+            (output, smaa.and_then(SmaaTargets::view_kind), targets.scene_kind(), targets.key.world_only)
+        };
+        let options = |post_aa, scale_milli| RenderOptions { post_aa, scale_milli, ..FULL };
+        let table = [
+            ("off", options(PostAa::Off, 1000), (64, 48), (None, None, PresentKind::Copy, false)),
+            ("smaa", options(PostAa::Smaa, 1000), (64, 48), (Some((64, 48)), None, PresentKind::Process, true)),
+            (
+                "smaa, a smaller scene is stretched first",
+                options(PostAa::Smaa, 500),
+                (64, 48),
+                (Some((64, 48)), Some(PresentKind::Resample), PresentKind::Process, true),
+            ),
+            (
+                "smaa, a larger scene is averaged down first",
+                options(PostAa::Smaa, 2000),
+                (64, 48),
+                (Some((64, 48)), Some(PresentKind::Process), PresentKind::Process, true),
+            ),
+            ("fxaa", options(PostAa::Fxaa, 1000), (64, 48), (None, None, PresentKind::Process, true)),
+            ("smaa again", options(PostAa::Smaa, 1000), (64, 48), (Some((64, 48)), None, PresentKind::Process, true)),
+            (
+                "smaa in a larger rectangle",
+                options(PostAa::Smaa, 1000),
+                (80, 60),
+                (Some((80, 60)), None, PresentKind::Process, true),
+            ),
+            ("off again", options(PostAa::Off, 1000), (80, 60), (None, None, PresentKind::Copy, false)),
+        ];
+        for (name, options, (width, height), expected) in table {
+            let changes = presenter.look != options.look()
+                || presenter.requested_scale_milli != options.scale_milli.clamp(1, MAX_RENDER_SCALE_MILLI)
+                || (presenter.width, presenter.height) != (width, height);
+            presenter.has_readable_frame = true;
+            presenter.ensure_stage(false).unwrap();
+            presenter.resize(width, height).unwrap();
+            presenter.set_canvas((width, height)).unwrap();
+            presenter.set_render_options(options).unwrap();
+            assert_eq!(state(&presenter), expected, "{name}");
+            assert_eq!(
+                (presenter.has_readable_frame, presenter.stage.is_some()),
+                (!changes, !changes),
+                "{name}: a change of look or rectangle drops the frame and the stage, the same ask keeps them"
+            );
+        }
+        assert_eq!(context.take_uncaptured_error(), None);
     }
 
     /// A scale whose scene target the device cannot hold is lowered to the largest that fits and reported; it is back as
@@ -964,6 +1046,60 @@ mod tests {
                 context.draw_shared(&mut small, assets, scene, None).unwrap().source_draw_count,
             ];
             assert!(drawn.iter().all(|&count| count > 0), "other shapes and sizes draw their own: {drawn:?}");
+        });
+    }
+
+    /// SMAA over the real scene: the same room as without it at every scale, with sharpening, and for a presenter that
+    /// shows a larger output's shared scene; the readback is the anti-aliased frame.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
+    fn smaa_shows_the_scene_anti_aliased_at_any_scale_and_over_a_shared_scene() {
+        with_prepared_scene(false, |assets, scene| {
+            let size = (640, 480);
+            let (plain, _) = shown(size, FULL, assets, scene);
+            let smaa = |scale_milli, sharpen_percent| RenderOptions {
+                post_aa: PostAa::Smaa,
+                scale_milli,
+                sharpen_percent,
+                ..FULL
+            };
+            let (smooth, extent) = shown(size, smaa(1000, 0), assets, scene);
+            let likeness = psnr(&smooth, &plain);
+            eprintln!("SMAA against no anti-aliasing: {likeness:.2} dB");
+            assert_eq!(extent, size, "the scene target is the rectangle's");
+            assert!(smooth != plain && likeness > 25.0, "the same room with its edges changed: {likeness} dB");
+            for (name, options) in [("0.5", smaa(500, 0)), ("2.0", smaa(2000, 0)), ("sharpened", smaa(1000, 40))] {
+                let (image, _) = shown(size, options, assets, scene);
+                assert_eq!(image.len(), plain.len(), "{name}");
+                assert!(image != plain && psnr(&image, &plain) > 20.0, "{name}: {} dB", psnr(&image, &plain));
+            }
+
+            let (mut context, mut small) = headless((320, 240));
+            let mut large = Presenter::offscreen(&context, size).unwrap();
+            large.set_render_options(RenderOptions { share_scene: true, ..smaa(1000, 0) }).unwrap();
+            small.set_render_options(RenderOptions { share_scene: true, ..smaa(1000, 0) }).unwrap();
+            context.draw_shared(&mut large, assets, scene, None).unwrap();
+            let drawn = context.draw_shared(&mut small, assets, scene, None).unwrap();
+            assert_eq!(drawn.source_draw_count, 0, "the smaller output only shows the larger scene");
+            let image = context.readback_rgba(&mut small).unwrap();
+            assert_eq!(image.len(), 320 * 240 * 4);
+            assert!(context.readback_rgba(&mut large).is_ok(), "the larger output still reads its frame");
+            let (mut alone, mut own) = headless((320, 240));
+            own.set_render_options(RenderOptions { share_scene: true, ..smaa(1000, 0) }).unwrap();
+            alone.draw_shared(&mut own, assets, scene, None).unwrap();
+            let own_image = alone.readback_rgba(&mut own).unwrap();
+            assert!(
+                psnr(&image, &own_image) > 20.0,
+                "the shared scene is the same room: {} dB",
+                psnr(&image, &own_image)
+            );
+
+            // Switching the look at run time drops the targets without losing the next frame.
+            small.set_render_options(RenderOptions { share_scene: true, ..FULL }).unwrap();
+            assert!(small.targets.as_ref().is_some_and(|targets| targets.smaa.is_none()));
+            assert!(context.readback_rgba(&mut small).is_err(), "the frame of the old look is not readable");
+            context.draw_shared(&mut small, assets, scene, None).unwrap();
+            assert_eq!(context.readback_rgba(&mut small).unwrap().len(), 320 * 240 * 4);
         });
     }
 

@@ -101,7 +101,8 @@ impl PresentLook {
 
 /// The shader's `Presentation` block: the content rectangle `(x, y, width, height)` of the destination, then the
 /// brightness gain, the exponent of the gamma, the contrast and saturation gains, the sharpening strength in `0..=1`,
-/// the filter code (0 linear, 1 nearest, 2 bicubic) and the anti-aliasing code (0 off, 1 FXAA).
+/// the filter code (0 linear, 1 nearest, 2 bicubic) and the anti-aliasing code the shader runs (0 none, 1 FXAA; SMAA
+/// has its own passes before this one, so the block says none).
 pub(crate) fn present_bytes(rect: (u32, u32, u32, u32), look: &PresentLook) -> [u8; PRESENT_BYTES] {
     let (x, y, width, height) = rect;
     // No coordinate reaches a signed word's limit: the rectangle fits inside a GPU texture.
@@ -113,7 +114,7 @@ pub(crate) fn present_bytes(rect: (u32, u32, u32, u32), look: &PresentLook) -> [
         UpscaleFilter::Bicubic => 2,
     };
     let post_aa: u32 = match look.post_aa {
-        PostAa::Off => 0,
+        PostAa::Off | PostAa::Smaa => 0,
         PostAa::Fxaa => 1,
     };
     let scalars = [
@@ -136,6 +137,8 @@ pub(crate) fn present_bytes(rect: (u32, u32, u32, u32), look: &PresentLook) -> [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::smaa::{SmaaSource, SmaaTargets};
 
     #[test]
     fn the_neutral_look_keeps_the_exact_copy_and_the_linear_stretch() {
@@ -167,6 +170,7 @@ mod tests {
         check(|look| look.contrast_percent = 101, true);
         check(|look| look.saturation_percent = 0, true);
         check(|look| look.post_aa = PostAa::Fxaa, true);
+        check(|look| look.post_aa = PostAa::Smaa, true);
     }
 
     #[test]
@@ -326,6 +330,14 @@ mod tests {
             .collect()
     }
 
+    /// The texture of `source` (`width`, `height`, RGBA texels).
+    fn upload_source(context: &crate::GpuContext, source: (u32, u32, &[u8])) -> crate::resources::GpuTexture {
+        let (device, queue) = (&context.device, &context.queue);
+        let texture =
+            openosaka_content::DecodedTexture { width: source.0, height: source.1, mips: vec![source.2.to_vec()] };
+        crate::resources::upload_texture(device, queue, &device.limits(), "present source", &texture, false).unwrap()
+    }
+
     /// The present pass over `source` (`width`, `height`, RGBA texels) into a target of `size`, with `look` and the
     /// pipeline `kind`; the target's RGBA bytes.
     fn present(
@@ -335,16 +347,23 @@ mod tests {
         look: &PresentLook,
         kind: PresentKind,
     ) -> Vec<u8> {
+        present_view(context, &upload_source(context, source).view, size, look, kind)
+    }
+
+    /// [`present`] over a texture that is already on the GPU.
+    fn present_view(
+        context: &crate::GpuContext,
+        source: &wgpu::TextureView,
+        size: (u32, u32),
+        look: &PresentLook,
+        kind: PresentKind,
+    ) -> Vec<u8> {
         use crate::{
             pipelines::{create_present_group, create_present_pipeline},
-            resources::upload_texture,
             stage::present_pass,
             tests::level_readback,
         };
         let (device, queue) = (&context.device, &context.queue);
-        let texture =
-            openosaka_content::DecodedTexture { width: source.0, height: source.1, mips: vec![source.2.to_vec()] };
-        let source = upload_texture(device, queue, &device.limits(), "present source", &texture, false).unwrap();
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("present test target"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -357,8 +376,7 @@ mod tests {
         });
         let rect = (0, 0, size.0, size.1);
         let pipeline = create_present_pipeline(device, wgpu::TextureFormat::Rgba8Unorm, &context.present_layout, kind);
-        let group =
-            create_present_group(device, &context.present_layout, &context.present_sampler, &source.view, rect, look);
+        let group = create_present_group(device, &context.present_layout, &context.present_sampler, source, rect, look);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         present_pass(
             &mut encoder,
@@ -369,6 +387,37 @@ mod tests {
         );
         queue.submit([encoder.finish()]);
         level_readback(device, queue, &target, 0, size)
+    }
+
+    /// The SMAA passes over `source` shown in a rectangle of `size` with the upscale `filter`: the targets, which hold
+    /// the result, and its RGBA bytes.
+    fn smooth(
+        context: &crate::GpuContext,
+        source: (u32, u32, &[u8]),
+        size: (u32, u32),
+        filter: UpscaleFilter,
+    ) -> (SmaaTargets, Vec<u8>) {
+        let (device, queue) = (&context.device, &context.queue);
+        let texture = upload_source(context, source);
+        let targets = SmaaTargets::new(
+            &context.smaa,
+            &SmaaSource { view: &texture.view, size: (source.0, source.1), filter },
+            size,
+        );
+        let pipeline = targets.view_kind().map(|kind| {
+            crate::pipelines::create_present_pipeline(
+                device,
+                wgpu::TextureFormat::Rgba8Unorm,
+                &context.present_layout,
+                kind,
+            )
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        targets.encode(&mut encoder, pipeline.as_ref());
+        queue.submit([encoder.finish()]);
+        let bytes = crate::tests::level_readback(device, queue, targets.output().texture(), 0, size);
+        assert_eq!(context.take_uncaptured_error(), None, "the passes are valid");
+        (targets, bytes)
     }
 
     /// The pixel `(x, y)` of a tightly packed RGBA image `width` texels wide.
@@ -625,11 +674,117 @@ mod tests {
                 false,
             ),
             ("fxaa", RenderOptions { post_aa: PostAa::Fxaa, ..RenderOptions::default() }, PresentKind::Process, true),
+            ("smaa", RenderOptions { post_aa: PostAa::Smaa, ..RenderOptions::default() }, PresentKind::Process, true),
             ("neutral again", RenderOptions::default(), PresentKind::Copy, false),
         ];
         for (name, options, kind, world_only) in table {
             presenter.set_render_options(options).unwrap();
             assert_eq!(state(&presenter), (kind, world_only), "{name}");
         }
+    }
+
+    /// The grey levels a black and white image holds beyond pure black and pure white.
+    fn intermediate_greys(image: &[u8]) -> usize {
+        image.chunks(4).filter(|p| p[0] != 0 && p[0] != 255).count()
+    }
+
+    #[test]
+    fn smaa_rounds_a_staircase_along_its_edge_and_keeps_pure_black_and_white_away_from_it() {
+        let (context, _presenter) = crate::tests::headless((32, 32));
+        let source = staircase(32);
+        let fxaa = PresentLook { post_aa: PostAa::Fxaa, ..PresentLook::default() };
+        let by_fxaa = present(&context, (32, 32, &source), (32, 32), &fxaa, PresentKind::Process);
+        let (_targets, shown) = smooth(&context, (32, 32, &source), (32, 32), UpscaleFilter::Linear);
+        assert_eq!(shown.len(), source.len());
+        for y in 0..32 {
+            for x in 0..32 {
+                let [r, g, b, a] = pixel(&shown, 32, (x, y));
+                assert!(r == g && g == b && a == 255, "({x}, {y}) stays an opaque grey");
+            }
+            for x in far_from_the_edge(32, y, 3) {
+                assert_eq!(pixel(&shown, 32, (x, y)), pixel(&source, 32, (x, y)), "({x}, {y}) is far from the edge");
+            }
+        }
+        let (grey, by_fxaa) = (intermediate_greys(&shown), intermediate_greys(&by_fxaa));
+        assert!(grey >= 20 && grey * 4 >= by_fxaa, "intermediate greys along the staircase: {grey} (FXAA {by_fxaa})");
+        let at = |x, y| pixel(&shown, 32, (x, y))[0];
+        assert!((0..32).any(|y| at(8 + y / 2 - 1, y) > 0), "a black pixel beside the edge lightens");
+        assert!((0..32).any(|y| at(8 + y / 2, y) < 255), "a white pixel beside the edge darkens");
+    }
+
+    #[test]
+    fn smaa_leaves_straight_edges_flat_areas_and_edges_below_its_threshold_exactly_as_they_are() {
+        fn check(context: &crate::GpuContext, name: &str, source: &[u8]) {
+            let (_targets, shown) = smooth(context, (16, 8, source), (16, 8), UpscaleFilter::Linear);
+            assert!(shown == source, "{name}");
+        }
+        let (context, _presenter) = crate::tests::headless((16, 8));
+        check(&context, "flat", &image(16, 8, |_, _| [90, 140, 200]));
+        check(&context, "vertical edge", &image(16, 8, |x, _| if x >= 8 { [255; 3] } else { [0; 3] }));
+        check(&context, "horizontal edge", &image(16, 8, |_, y| if y >= 4 { [255; 3] } else { [0; 3] }));
+        // A luma step of 3/255 between neighbours, far below the threshold of 1/10.
+        check(&context, "gradient", &image(16, 8, |x, y| [(80 + x * 3 + y) as u8; 3]));
+        // A diagonal step of 20/255 (0.078) is no edge either.
+        check(&context, "faint staircase", &image(16, 8, |x, y| if x >= 4 + y / 2 { [20; 3] } else { [0; 3] }));
+    }
+
+    /// SMAA reads the view at the rectangle's size: a smaller scene is stretched with the upscale filter, a larger one is
+    /// averaged down, exactly as the present pass does it, and the result is the same as for that view given as it is.
+    /// Sharpening and grading then read the anti-aliased view.
+    #[test]
+    fn smaa_composes_with_resampling_sharpening_and_grading() {
+        let (context, _presenter) = crate::tests::headless((16, 16));
+        let off = PresentLook::default();
+        let cases = [
+            (Resampling::Enlarged, 8, UpscaleFilter::Linear),
+            (Resampling::Enlarged, 8, UpscaleFilter::Nearest),
+            (Resampling::Enlarged, 8, UpscaleFilter::Bicubic),
+            (Resampling::Reduced, 32, UpscaleFilter::Linear),
+            (Resampling::Reduced, 32, UpscaleFilter::Nearest),
+        ];
+        for (resampling, size, filter) in cases {
+            let name = format!("{resampling:?} from {size} with {filter:?}");
+            let source = staircase(size);
+            let (targets, shown) = smooth(&context, (size, size, &source), (16, 16), filter);
+            assert!(targets.view_kind().is_some(), "{name}: the scene is resampled first");
+            let look = PresentLook { filter, ..off };
+            let view = present(&context, (size, size, &source), (16, 16), &look, look.kind(resampling));
+            let (_targets, expected) = smooth(&context, (16, 16, &view), (16, 16), filter);
+            assert!(shown == expected, "{name}: SMAA runs on the resampled view");
+            assert!(shown.chunks(4).all(|p| p[3] == 255 && p[0] == p[1] && p[1] == p[2]), "{name}: opaque greys");
+        }
+        let (targets, _) = smooth(&context, (16, 16, &staircase(16)), (16, 16), UpscaleFilter::Linear);
+        assert!(targets.view_kind().is_none(), "a scene of the rectangle's size is read as it is");
+
+        let source = image(32, 32, |x, y| if x >= 8 + y / 2 { [192; 3] } else { [64; 3] });
+        let (targets, smoothed) = smooth(&context, (32, 32, &source), (32, 32), UpscaleFilter::Linear);
+        let smaa = PresentLook { post_aa: PostAa::Smaa, ..off };
+        let show = |look: &PresentLook| present_view(&context, targets.output(), (32, 32), look, PresentKind::Process);
+        assert!(show(&smaa) == smoothed, "the present pass shows the anti-aliased view as it is");
+        let sharp = show(&PresentLook { sharpen_percent: 100, ..smaa });
+        assert!(sharp != smoothed, "sharpening moves the edge pixels");
+        for y in 0..32 {
+            for x in far_from_the_edge(32, y, 4) {
+                assert_eq!(pixel(&sharp, 32, (x, y)), pixel(&smoothed, 32, (x, y)), "({x}, {y}) is flat");
+            }
+        }
+        let raw = PresentLook { sharpen_percent: 100, ..off };
+        let sharp_raw = present(&context, (32, 32, &source), (32, 32), &raw, PresentKind::Process);
+        assert!(sharp != sharp_raw, "sharpening reads the anti-aliased view, not the scene");
+        let graded = show(&PresentLook { contrast_percent: 120, ..smaa });
+        for (at, (smoothed, graded)) in smoothed.chunks(4).zip(graded.chunks(4)).enumerate() {
+            let expected = ((f32::from(smoothed[0]) / 255.0 - 0.5) * 1.2 + 0.5).clamp(0.0, 1.0) * 255.0;
+            assert!((f32::from(graded[0]) - expected).abs() <= 2.0, "pixel {at}: {} from {}", graded[0], smoothed[0]);
+        }
+        assert_eq!(context.take_uncaptured_error(), None);
+    }
+
+    #[test]
+    fn smaa_is_not_a_shader_pass_of_the_present_block() {
+        let code = |post_aa| {
+            let bytes = present_bytes((0, 0, 16, 16), &PresentLook { post_aa, ..PresentLook::default() });
+            u32::from_ne_bytes([bytes[40], bytes[41], bytes[42], bytes[43]])
+        };
+        assert_eq!([code(PostAa::Off), code(PostAa::Fxaa), code(PostAa::Smaa)], [0, 1, 0]);
     }
 }

@@ -73,12 +73,13 @@ pub(super) static KEYS: &[Key] = &[
     ),
     enum_key!(
         "graphics.post_aa",
-        "\"off\" | \"fxaa\"",
+        "\"off\" | \"fxaa\" | \"smaa\"",
         "\"off\"",
-        "Post-process anti-aliasing of the 3D view: fxaa (FXAA 3.11) finds the edges that have real contrast in the finished picture and blends them along their length, which smooths jagged geometry edges (the TV, window frames) for the price of one extra pass over the picture, with no extra GPU memory. It softens edges slightly and never touches the 2D interface; flat areas and low-contrast texture detail stay as they are. It helps most with graphics.antialiasing off and is redundant, but harmless, with msaa or a render_scale above 1. Combined with graphics.sharpen, the sharpening compares each pixel with its unfiltered neighbours and brings back part of the edge fxaa removed: use a low sharpen value with fxaa, or one of the two. off: the shipped frames byte for byte. Window and wallpaper, startup-only.",
+        "Post-process anti-aliasing of the 3D view, applied to the finished picture and never to the 2D interface. fxaa (FXAA 3.11) finds the edges that have real contrast and blends them along their length: one extra shader pass whose cost falls on the edge pixels only, no extra GPU memory; it softens edges slightly. smaa (SMAA 1x, preset High, a port of the MIT-licensed reference by Jimenez et al.) is sharper and more accurate on diagonals and thin lines and does not blur textures: three extra full-rectangle passes and about four rectangle-sized targets of GPU memory; graphics.sharpen then sees the anti-aliased picture. Flat areas and low-contrast detail stay as they are with both. They help most with graphics.antialiasing off and are redundant, but allowed, with msaa or a render_scale other than 1. Combined with fxaa, graphics.sharpen compares each pixel with its unfiltered neighbours and brings back part of the edge fxaa removed: use a low sharpen value with fxaa, or one of the two. off: the shipped frames byte for byte. Window and wallpaper, startup-only.",
         |s| s.graphics.post_aa,
         "off" => PostAa::Off,
         "fxaa" => PostAa::Fxaa,
+        "smaa" => PostAa::Smaa,
     ),
     uint_key!(
         "graphics.anisotropy",
@@ -130,7 +131,7 @@ pub(super) static KEYS: &[Key] = &[
         MAX_SHARPEN_PERCENT as u64,
         "integer 0..=100",
         "0",
-        "Sharpening of the 3D view in percent, a contrast-adaptive filter in the presentation pass that restores the detail a reduced render scale or a soft upscale loses; it works at any render scale, including 1. It compares each pixel with its unfiltered neighbours, so combined with graphics.post_aa fxaa it brings back part of the edge fxaa removed: use a low value with fxaa, or one of the two. 0 is off: the shipped frames byte for byte. The 2D interface is never sharpened. Window and wallpaper, startup-only.",
+        "Sharpening of the 3D view in percent, a contrast-adaptive filter in the presentation pass that restores the detail a reduced render scale or a soft upscale loses; it works at any render scale, including 1. It compares each pixel with its unfiltered neighbours, so combined with graphics.post_aa fxaa it brings back part of the edge fxaa removed: use a low value with fxaa, or one of the two (smaa is applied first, so sharpening sees the anti-aliased picture). 0 is off: the shipped frames byte for byte. The 2D interface is never sharpened. Window and wallpaper, startup-only.",
         u8,
         |s| s.graphics.sharpen_percent
     ),

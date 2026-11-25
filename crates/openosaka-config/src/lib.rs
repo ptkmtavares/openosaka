@@ -289,14 +289,15 @@ mod tests {
     }
 
     #[test]
-    fn post_aa_defaults_to_off_and_takes_off_or_fxaa() {
+    fn post_aa_defaults_to_off_and_takes_off_fxaa_or_smaa() {
         assert_eq!(Settings::default().graphics.post_aa, PostAa::Off);
         assert_eq!(parsed("").graphics.post_aa, PostAa::Off);
         assert_eq!(parsed("[graphics]\npost_aa = \"fxaa\"\n").graphics.post_aa, PostAa::Fxaa);
+        assert_eq!(parsed("[graphics]\npost_aa = \"smaa\"\n").graphics.post_aa, PostAa::Smaa);
         assert_eq!(parsed("[graphics]\npost_aa = \"off\"\n").graphics.post_aa, PostAa::Off);
         assert_eq!(
-            refused("[graphics]\npost_aa = \"smaa\"\n"),
-            "`graphics.post_aa` must be \"off\" or \"fxaa\" (found \"smaa\")"
+            refused("[graphics]\npost_aa = \"taa\"\n"),
+            "`graphics.post_aa` must be \"off\", \"fxaa\" or \"smaa\" (found \"taa\")"
         );
         assert!(parse("[graphics]\npost_aa = true\n", base()).is_err());
     }

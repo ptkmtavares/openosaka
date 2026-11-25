@@ -623,10 +623,11 @@ mod tests {
             "`graphics.antialiasing` must be \"off\", \"msaa2\", \"msaa4\" or \"msaa8\" (found \"msaa16\")"
         );
         assert_eq!(value("graphics.post_aa", "fxaa").unwrap(), Value::String("fxaa".into()));
+        assert_eq!(value("graphics.post_aa", "smaa").unwrap(), Value::String("smaa".into()));
         assert_eq!(value("graphics.post_aa", "off").unwrap(), Value::String("off".into()));
         assert_eq!(
-            value("graphics.post_aa", "smaa").unwrap_err().to_string(),
-            "`graphics.post_aa` must be \"off\" or \"fxaa\" (found \"smaa\")"
+            value("graphics.post_aa", "taa").unwrap_err().to_string(),
+            "`graphics.post_aa` must be \"off\", \"fxaa\" or \"smaa\" (found \"taa\")"
         );
         assert_eq!(value("graphics.sharpen", "100").unwrap(), Value::Integer(100));
         assert_eq!(value("color.gamma", "0.2").unwrap(), Value::Float(0.2));

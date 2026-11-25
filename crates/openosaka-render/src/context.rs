@@ -15,6 +15,7 @@ use crate::{
     pipelines::{PresentKind, create_clamp_sampler, create_present_pipeline, present_bind_layout},
     presenter::{Presenter, SurfaceSetup},
     resources::SceneResources,
+    smaa::SmaaLibrary,
 };
 
 /// What the device is optimised for. Only the adapter choice differs: the scene is static after its upload (about
@@ -192,6 +193,8 @@ pub struct GpuContext {
     pub(crate) present_layout: wgpu::BindGroupLayout,
     /// Stretches a scene target of another size over the content rectangle ([`PresentKind::Resample`]).
     pub(crate) present_sampler: wgpu::Sampler,
+    /// The SMAA passes' shared resources, built when a presenter first asks for SMAA (see [`crate::smaa`]).
+    pub(crate) smaa: Arc<SmaaLibrary>,
     /// Presentation pipelines per surface format and kind, created on first use.
     present_pipelines: Vec<(wgpu::TextureFormat, PresentKind, wgpu::RenderPipeline)>,
     /// Address of the `SceneAssets` the primary resources were built from.
@@ -612,6 +615,7 @@ impl GpuContext {
         }));
         let present_layout = present_bind_layout(&device);
         let present_sampler = create_clamp_sampler(&device);
+        let smaa = SmaaLibrary::new(&device, &queue, &present_layout, &present_sampler);
         let belt = wgpu::util::StagingBelt::new(device.clone(), BELT_CHUNK_BYTES);
         Ok(Self {
             instance,
@@ -624,6 +628,7 @@ impl GpuContext {
             errors,
             present_layout,
             present_sampler,
+            smaa,
             present_pipelines: Vec::new(),
             primary: None,
             overlay: None,
