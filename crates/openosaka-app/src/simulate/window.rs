@@ -142,7 +142,7 @@ pub(in crate::simulate) fn windowed<'s>(
             fullscreen: options.fullscreen,
             fit: options.fit,
             quality: SceneQuality::from_settings(&options.settings),
-            render: RenderOptions::from_settings(&options.settings),
+            render: RenderOptions { live_resize: true, ..RenderOptions::from_settings(&options.settings) },
             present_mode: options.present_mode,
             pacing: WindowPacing { pacer, redraw_due: None, visibility: Visibility::default() },
             power: WindowPower { battery },
@@ -164,6 +164,7 @@ pub(in crate::simulate) fn windowed<'s>(
             config: controls_config,
             clip: options.settings.window.clip,
             clip_mask: None,
+            resize_pending: false,
             shaped: false,
             fixed: None,
             startup_fix: settings.window.fix_position.unwrap_or(cfg_fix),
@@ -252,6 +253,9 @@ pub(super) struct App<'w, 's> {
     pub(super) config: u8,
     pub(super) clip: bool,
     pub(super) clip_mask: Option<ClipMask>,
+    /// The window changed size and neither the presenter nor the window shape followed yet: the next redraw does it once,
+    /// with the size it finds.
+    pub(super) resize_pending: bool,
     pub(super) shaped: bool,
     /// Window position pinned by Fix, and the Fix/Topmost values the settings (or their shipped defaults) request at startup
     /// (window owner state: independent of the optional menu).

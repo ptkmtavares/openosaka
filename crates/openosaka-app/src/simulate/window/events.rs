@@ -261,24 +261,14 @@ impl App<'_, '_> {
         }
     }
 
+    /// A size change only marks the window: the presenter follows once, with the final size, at the next redraw, however
+    /// many size changes a border drag sent since the previous frame.
     fn resize(&mut self, event_loop: &ActiveEventLoop, size: super::PhysicalSize<u32>) {
         if size.width == 0 || size.height == 0 {
             self.pacing.redraw_due = None;
             event_loop.set_control_flow(ControlFlow::Wait);
         } else {
-            if let Some((_, presenter)) = &mut self.renderer {
-                if let Err(error) = presenter.resize(size.width, size.height) {
-                    return self.fail(event_loop, format!("resizing renderer: {error}"));
-                }
-                if let Some(warning) = presenter.take_scale_warning() {
-                    eprintln!("warning: {warning}");
-                }
-            }
-            if self.clip_mask.is_some()
-                && let Err(error) = self.reshape()
-            {
-                self.report(&format!("window shape: {error}"));
-            }
+            self.resize_pending = true;
             if let Some(window) = &self.window {
                 window.request_redraw();
             }

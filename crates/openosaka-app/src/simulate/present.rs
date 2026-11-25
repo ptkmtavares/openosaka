@@ -175,12 +175,32 @@ impl App<'_, '_> {
         }
     }
 
+    /// Brings the presenter and the window shape to the window's size now: once for however many size changes arrived since
+    /// the last redraw ([`App::resize_pending`]).
+    fn follow_resize(&mut self, width: u32, height: u32) -> Result<(), String> {
+        if let Some((_, presenter)) = &mut self.renderer {
+            presenter.resize(width, height).map_err(|error| format!("resizing renderer: {error}"))?;
+            if let Some(warning) = presenter.take_scale_warning() {
+                eprintln!("warning: {warning}");
+            }
+        }
+        if self.clip_mask.is_some()
+            && let Err(error) = self.reshape()
+        {
+            self.report(&format!("window shape: {error}"));
+        }
+        Ok(())
+    }
+
     /// Presents the newest published frame, or the frame drawn last when none is newer.
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
         let Some(window) = self.window.clone() else { return Ok(()) };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(());
+        }
+        if std::mem::take(&mut self.resize_pending) {
+            self.follow_resize(size.width, size.height)?;
         }
         if let Some(mut frame) = self.shared.take() {
             // Blend from the unseen frame published just before this one, else from the frame shown before it.
