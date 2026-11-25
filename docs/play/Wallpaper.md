@@ -136,7 +136,7 @@ still answers once a second, so that costs about a dozen times the wakeups).
 
 ## While it is paused
 
-While it is paused and the sound is off (the wallpaper's default) or silenced, the simulation wakes once a second to run that
+While it is paused and the sound is silenced (`audio.mute_when_hidden`) or off, the simulation wakes once a second to run that
 second's updates instead of once per update, which costs the processor far less.
 
 With `wallpaper.fps` at 48 or less and the sound off, the simulation also wakes once per frame shown instead of once per
