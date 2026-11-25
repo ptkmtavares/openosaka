@@ -4,7 +4,7 @@ use openosaka_scene::scene::{PreparedDraw, PreparedScene, SceneAssets, VertexSou
 use wgpu::util::DeviceExt;
 
 use crate::{
-    RGBA_BYTES, RenderError, SceneTextures, TextureCompression, TextureSampling,
+    RGBA_BYTES, RenderError, SceneQuality, SceneTextures, TextureCompression,
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     pipelines::{
@@ -52,7 +52,12 @@ pub(crate) struct GeometryBuffers {
 pub(crate) struct SceneResources {
     /// Unique per built instance; `UniformSlots` record it so they never outlive the resources they bind.
     pub(crate) id: u64,
+    /// The pipelines of passes with one sample per pixel (the interface's pass over the stage).
     pub(crate) pipelines: Vec<wgpu::RenderPipeline>,
+    /// The same pipelines for the multisampled scene pass; `None` with one sample per pixel, where `pipelines` serve it.
+    multisampled_pipelines: Option<Vec<wgpu::RenderPipeline>>,
+    /// The samples per pixel of the scene pass these resources were built for.
+    pub(crate) samples: u32,
     pub(crate) scene_layout: wgpu::BindGroupLayout,
     pub(crate) frame_layout: wgpu::BindGroupLayout,
     /// Linear repeat sampler of the scene textures, which tile (see `SceneResources::new`).
@@ -80,12 +85,13 @@ impl SceneResources {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         depth_format: wgpu::TextureFormat,
+        samples: u32,
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
     ) -> Result<Self, RenderError> {
         with_error_scopes(device, "creating renderer resources", || {
-            Self::build(device, queue, depth_format, assets, scene, sampling)
+            Self::build(device, queue, depth_format, samples, assets, scene, sampling)
         })
     }
 
@@ -93,9 +99,10 @@ impl SceneResources {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         depth_format: wgpu::TextureFormat,
+        samples: u32,
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
     ) -> Result<Self, RenderError> {
         if scene.draws.is_empty() {
             return Err(RenderError("prepared scene contains no source draws".into()));
@@ -145,7 +152,13 @@ impl SceneResources {
         let scene_layout = scene_bind_layout(device);
         let frame_layout = frame_bind_layout(device);
         let mip_bias = if sampling.mipmaps { sampling.mip_bias_milli } else { 0 };
-        let pipelines = create_scene_pipelines(device, depth_format, &scene_layout, &frame_layout, mip_bias);
+        // The scene pass draws at `samples` per pixel, the interface's pass over the stage at one.
+        let sample_counts: &[u32] = if samples > 1 { &[1, samples] } else { &[1] };
+        let mut sets =
+            create_scene_pipelines(device, depth_format, &scene_layout, &frame_layout, mip_bias, sample_counts)
+                .into_iter();
+        let pipelines = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
+        let multisampled_pipelines = sets.next();
         // CONFIRMED in the original's effective pipeline: every texture is bound with mip count 1, so it samples
         // level 0 only. `mipmaps=off` (default) keeps exactly that: one uploaded level, `lod_max_clamp` 0 and no
         // anisotropy. `mipmaps=on` is opt-in: scene textures upload the content's whole
@@ -226,6 +239,8 @@ impl SceneResources {
         Ok(Self {
             id: NEXT_RESOURCES_ID.fetch_add(1, Ordering::Relaxed),
             pipelines,
+            multisampled_pipelines,
+            samples,
             scene_layout,
             frame_layout,
             sampler,
@@ -241,6 +256,11 @@ impl SceneResources {
             uploaded_cloth_revision: None,
             validated_revision: Some((scene.producer_id, scene.revision)),
         })
+    }
+
+    /// The pipelines for the scene pass, which draws at the context's sample count.
+    pub(crate) fn scene_pass_pipelines(&self) -> &[wgpu::RenderPipeline] {
+        self.multisampled_pipelines.as_deref().unwrap_or(&self.pipelines)
     }
 
     /// What the scene's textures occupy on the GPU.

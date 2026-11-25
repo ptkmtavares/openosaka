@@ -150,7 +150,8 @@ pub(crate) fn create_scene_pipelines(
     scene_layout: &wgpu::BindGroupLayout,
     frame_layout: &wgpu::BindGroupLayout,
     mip_bias_milli: i32,
-) -> Vec<wgpu::RenderPipeline> {
+    sample_counts: &[u32],
+) -> Vec<Vec<wgpu::RenderPipeline>> {
     let layouts = [Some(scene_layout), Some(frame_layout)];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("source scene pipeline layout"),
@@ -180,7 +181,8 @@ pub(crate) fn create_scene_pipelines(
     // Qualified -03 source: the copied 00465a93-00465ac3 initializer sets
     // RS27=1/RS19=5/RS20=6, and all 122 source-cache observations agree.
     // This fixed blend contract is for the selected slice, not every game variant.
-    let mut pipelines = Vec::with_capacity(PIPELINES_PER_TOPOLOGY * 2);
+    let mut pipelines: Vec<Vec<wgpu::RenderPipeline>> =
+        sample_counts.iter().map(|_| Vec::with_capacity(PIPELINES_PER_TOPOLOGY * 2)).collect();
     // Source models are strips; content (mod) models may be triangle lists: each topology gets the full set.
     for list in [false, true] {
         // CONFIRMED source pass table at 0x4715f0: primary draws set RS14=1,
@@ -232,7 +234,7 @@ pub(crate) fn create_scene_pipelines(
                     }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })];
-                pipelines.push(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                let mut descriptor = wgpu::RenderPipelineDescriptor {
                     label: Some(match family {
                         ShaderFamily::Room => {
                             if depth_write {
@@ -333,7 +335,11 @@ pub(crate) fn create_scene_pipelines(
                     }),
                     multiview_mask: None,
                     cache: None,
-                }));
+                };
+                for (set, &count) in pipelines.iter_mut().zip(sample_counts) {
+                    descriptor.multisample.count = count;
+                    set.push(device.create_render_pipeline(&descriptor));
+                }
             }
         }
     }

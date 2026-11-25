@@ -508,7 +508,7 @@ const PROBE_SIZE: u32 = 64;
 /// for the settings' backend. `None` when this build has no renderer or no adapter opens.
 #[cfg(feature = "window")]
 fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
-    use openosaka_render::{GpuContext, GpuProfile, TextureSampling};
+    use openosaka_render::{GpuContext, GpuProfile, SceneQuality};
     let settings = settings.load_existing().ok()?;
     let profile = if wallpaper { GpuProfile::Wallpaper } else { GpuProfile::Interactive };
     // The presenter is bound last so it drops before its context.
@@ -517,10 +517,10 @@ fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
         settings.graphics.backend,
         profile,
         &settings.graphics.gpu,
-        TextureSampling::from_settings(&settings),
+        SceneQuality::from_settings(&settings),
     )
     .ok()?;
-    if let Some(warning) = context.adapter_warning() {
+    for warning in context.warnings() {
         eprintln!("warning: {warning}");
     }
     Some(Adapter::of(&context))

@@ -12,7 +12,7 @@ use std::{
 
 use openosaka_config::{Backend, Fit};
 use openosaka_content::ContentStore;
-use openosaka_render::{GpuContext, GpuProfile, Presenter, TextureSampling};
+use openosaka_render::{GpuContext, GpuProfile, Presenter, SceneQuality};
 use openosaka_scene::debug::{ReferenceInputs, SceneState, load_reference_clips, prepare_reference};
 use openosaka_scene::scene::{SELECTED_MODELS, SceneAssets};
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
@@ -151,7 +151,7 @@ impl NativeApp<'_, '_> {
             // The fixture replay does not read the user's settings (see the sampling below): the default adapter.
             &openosaka_config::Gpu::Auto,
             // The fixture replay compares with the original's captures: always level 0.
-            TextureSampling::LEVEL_ZERO,
+            SceneQuality::LEVEL_ZERO,
         )?;
         self.actual_backend = Some(format!("{:?}", context.backend()));
         self.device_name = Some(context.device_name().to_owned());

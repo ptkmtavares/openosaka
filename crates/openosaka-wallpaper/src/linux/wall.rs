@@ -348,10 +348,10 @@ impl Wall {
                     .attach(surface, self.display.clone(), physical, &self.output)
                     .map_err(|error| format!("{}: {error}", out.name))?;
                 let context = self.pool.context(pooled.context);
-                if !pooled.shared
-                    && let Some(warning) = context.adapter_warning()
-                {
-                    eprintln!("warning: {warning}");
+                if !pooled.shared {
+                    for warning in context.warnings() {
+                        eprintln!("warning: {warning}");
+                    }
                 }
                 println!(
                     "output {}: {}x{} physical (logical {}x{}, scale {:.3}{}), fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}, renderer {:?} on {}",

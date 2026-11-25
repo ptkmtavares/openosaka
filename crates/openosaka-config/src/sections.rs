@@ -7,7 +7,7 @@ use crate::defaults::{
     DEFAULT_GAMMA_MILLI, DEFAULT_MAX_FPS, DEFAULT_MIPMAP_BIAS_MILLI, DEFAULT_SATURATION_PERCENT,
     DEFAULT_SHARPEN_PERCENT, DEFAULT_STARTUP_HUD_MS, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
 };
-use crate::{Backend, Fullscreen, PresentMode, SplashSource, TextureCompression, UpscaleFilter};
+use crate::{Antialiasing, Backend, Fullscreen, PresentMode, SplashSource, TextureCompression, UpscaleFilter};
 
 /// `[window]`: the startup window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +56,8 @@ pub struct GraphicsSettings {
     pub mipmaps: bool,
     /// `graphics.texture_compression`: whether scene textures may be kept compressed on the GPU (BC7).
     pub texture_compression: TextureCompression,
+    /// `graphics.antialiasing`: multisampling of the 3D view's edges.
+    pub antialiasing: Antialiasing,
     /// `graphics.anisotropy`: the scene sampler's anisotropic filtering level, `1..=`[`MAX_ANISOTROPY`]; it applies
     /// only with `mipmaps`.
     pub anisotropy: u8,
@@ -78,6 +80,7 @@ impl Default for GraphicsSettings {
             gpu: crate::Gpu::Auto,
             mipmaps: false,
             texture_compression: TextureCompression::Auto,
+            antialiasing: Antialiasing::Off,
             anisotropy: MAX_ANISOTROPY,
             mipmap_bias_milli: DEFAULT_MIPMAP_BIAS_MILLI,
             render_scale_milli: RENDER_SCALE_UNIT,

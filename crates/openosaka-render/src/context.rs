@@ -10,7 +10,7 @@ use openosaka_config::{Backend, DEFAULT_FRAME_LATENCY, Fit, Gpu, TextureCompress
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    RenderError, TextureSampling,
+    RenderError, SceneQuality,
     group::Groups,
     pipelines::{PresentKind, create_clamp_sampler, create_present_pipeline, present_bind_layout},
     presenter::{Presenter, SurfaceSetup},
@@ -134,6 +134,28 @@ fn wants_bc(compression: TextureCompression, kind: AdapterKind, supported: wgpu:
         && supported.contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
 }
 
+/// The sample counts above one that a scene target can have, highest first. Source: the levels of
+/// `graphics.antialiasing` (`msaa2`, `msaa4`, `msaa8`).
+const MULTISAMPLE_COUNTS: [u32; 3] = [8, 4, 2];
+
+/// The one sample count above one that every device supports for the scene's colour and depth formats without the
+/// adapter's own format features. Source: the WebGPU specification's guaranteed counts for `Rgba8Unorm` and the depth
+/// formats (1 and 4), as wgpu's sample-count validation reports them.
+const GUARANTEED_MULTISAMPLE_COUNT: u32 = 4;
+
+/// The effective sample count for `requested` samples per pixel, and the warning when it is lower: the highest of
+/// [`MULTISAMPLE_COUNTS`] that does not exceed `requested` and that `supported` accepts, 1 when none does.
+fn resolve_samples(requested: u8, supported: impl Fn(u32) -> bool) -> (u32, Option<String>) {
+    let requested = u32::from(requested);
+    let effective = MULTISAMPLE_COUNTS.into_iter().find(|&count| count <= requested && supported(count)).unwrap_or(1);
+    let warning = (effective < requested).then(|| {
+        let instead =
+            if effective > 1 { format!("using {effective}") } else { "drawing without multisampling".to_owned() };
+        format!("graphics.antialiasing asks for {requested} samples, which this adapter cannot give the scene target; {instead}")
+    });
+    (effective, warning)
+}
+
 /// Uncaptured wgpu device errors, shared with every presenter of the device.
 pub(crate) type ErrorSink = Arc<Mutex<Option<String>>>;
 
@@ -163,7 +185,12 @@ pub struct GpuContext {
     /// The scene targets presenters of this context share, by content rectangle (see [`crate::group`]).
     pub(crate) groups: Groups,
     /// Whether scene textures upload their mip chains (`mipmaps` setting).
-    pub(crate) sampling: TextureSampling,
+    pub(crate) sampling: SceneQuality,
+    /// The samples per pixel of the scene targets: the highest count the adapter supports that does not exceed
+    /// `graphics.antialiasing`, 1 when none does.
+    pub(crate) samples: u32,
+    /// Why `samples` is below what `graphics.antialiasing` asked for; `None` when it was honoured.
+    samples_warning: Option<String>,
     /// Whether the primary scene's draw commands are kept as a render bundle between presents (see
     /// [`crate::draws::RetainedDraws`]). Always on: the tests turn it off to compare a bundle's pixels with the direct
     /// encoding's.
@@ -332,7 +359,7 @@ impl GpuContext {
         backend: Backend,
         profile: GpuProfile,
         gpu: &Gpu,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
     ) -> Result<(Self, Presenter), RenderError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
@@ -352,7 +379,7 @@ impl GpuContext {
         selection: Backend,
         profile: GpuProfile,
         gpu: &Gpu,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
         transparent: bool,
     ) -> Result<(Self, Presenter), RenderError>
     where
@@ -385,7 +412,7 @@ impl GpuContext {
         selection: Backend,
         choice: Choice<'_>,
         transparent: bool,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
     ) -> Result<Attempt, PlanError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
@@ -417,7 +444,7 @@ impl GpuContext {
         step: Step,
         transparent: bool,
         choice: Choice<'_>,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
     ) -> Result<Attempt, AttemptError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
@@ -463,7 +490,7 @@ impl GpuContext {
         selection: Backend,
         profile: GpuProfile,
         gpu: &Gpu,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
     ) -> Result<(Self, Presenter), RenderError> {
         let mut warning = None;
         let mut context = match Self::headless_context(selection, profile.choice(gpu), sampling) {
@@ -488,7 +515,7 @@ impl GpuContext {
     }
 
     /// The first step of `plan(selection)` with an adapter for `choice`, hardware before software.
-    fn headless_context(selection: Backend, choice: Choice<'_>, sampling: TextureSampling) -> Result<Self, PlanError> {
+    fn headless_context(selection: Backend, choice: Choice<'_>, sampling: SceneQuality) -> Result<Self, PlanError> {
         let mut failures = Vec::new();
         for step in plan(selection, cfg!(windows)) {
             let instance = wgpu::Instance::new(instance_descriptor(step.backends));
@@ -519,7 +546,7 @@ impl GpuContext {
     fn from_adapter(
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
-        sampling: TextureSampling,
+        sampling: SceneQuality,
     ) -> Result<Self, RenderError> {
         let depth_format = [wgpu::TextureFormat::Depth24PlusStencil8, wgpu::TextureFormat::Depth24Plus]
             .into_iter()
@@ -532,14 +559,31 @@ impl GpuContext {
             .ok_or_else(|| {
                 RenderError("adapter supports neither shared 24-bit depth render-attachment format".into())
             })?;
+        // Only 1 and 4 samples are guaranteed for the scene's formats; the other counts need the device to be created
+        // with the adapter's own format features, which is asked for only when the setting wants multisampling.
+        let format_features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+        let adapter_specific = sampling.antialiasing.samples() > 1 && adapter.features().contains(format_features);
+        let color_features = adapter.get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm);
+        let depth_features = adapter.get_texture_format_features(depth_format);
+        let (samples, samples_warning) = resolve_samples(sampling.antialiasing.samples(), |count| {
+            (count == GUARANTEED_MULTISAMPLE_COUNT || adapter_specific)
+                && color_features.allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+                && color_features.flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
+                && color_features.flags.sample_count_supported(count)
+                && depth_features.flags.sample_count_supported(count)
+        });
 
         let adapter_info = adapter.get_info();
         let bc = wants_bc(sampling.compression, AdapterKind::from(adapter_info.device_type), adapter.features());
+        let mut required_features = wgpu::Features::empty();
+        required_features.set(wgpu::Features::TEXTURE_COMPRESSION_BC, bc);
+        required_features.set(format_features, adapter_specific);
         // This renderer uses no storage/compute features; keep the shared fallback baseline at GLES 3.0,
-        // but take the texture-dimension (surface size) limits from the adapter. BC7 textures are the one feature asked for.
+        // but take the texture-dimension (surface size) limits from the adapter. BC7 textures and the adapter's own
+        // sample counts are the features asked for.
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("osaka shared renderer"),
-            required_features: if bc { wgpu::Features::TEXTURE_COMPRESSION_BC } else { wgpu::Features::empty() },
+            required_features,
             required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
@@ -571,12 +615,14 @@ impl GpuContext {
             present_pipelines: Vec::new(),
             primary: None,
             overlay: None,
-            groups: Groups::default(),
+            groups: Groups::new(samples),
             sampling,
             retain_draws: true,
             belt,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
             adapter_warning: None,
+            samples,
+            samples_warning,
         })
     }
 
@@ -624,6 +670,24 @@ impl GpuContext {
     /// target, and the context runs on the profile's own choice instead; `None` otherwise.
     pub fn adapter_warning(&self) -> Option<&str> {
         self.adapter_warning.as_deref()
+    }
+
+    /// The samples per pixel the scene targets are drawn with: the count `graphics.antialiasing` asks for, or the
+    /// highest below it that the adapter supports (1: no multisampling).
+    pub fn samples(&self) -> u32 {
+        self.samples
+    }
+
+    /// The warning to show when the adapter cannot give the scene target the samples `graphics.antialiasing` asks for
+    /// and the context runs on [`GpuContext::samples`] instead; `None` otherwise.
+    pub fn samples_warning(&self) -> Option<&str> {
+        self.samples_warning.as_deref()
+    }
+
+    /// Every warning the context has for its frontend to show, one per line: [`GpuContext::adapter_warning`], then
+    /// [`GpuContext::samples_warning`].
+    pub fn warnings(&self) -> impl Iterator<Item = &str> {
+        self.adapter_warning().into_iter().chain(self.samples_warning())
     }
 
     /// What the device's allocator holds now; `None` on a backend that does not report it (Vulkan and Direct3D 12 do).
@@ -841,5 +905,40 @@ mod tests {
         check(Gpu::HighPerformance, GpuProfile::Wallpaper, HighPerformance);
         check(Gpu::LowPower, GpuProfile::Interactive, LowPower);
         assert!(matches!(GpuProfile::Interactive.choice(&Gpu::Named("x".into())), Choice::Named("x")));
+    }
+
+    /// The effective sample count is the highest supported count not above the request, 1 when none; a reduced count
+    /// carries a warning naming the request and what is used, a granted one none.
+    #[test]
+    fn the_effective_samples_are_the_highest_supported_count_not_above_the_request() {
+        // (requested, supported counts, effective, the warning says)
+        let table: [(u8, &[u32], u32, Option<&str>); 12] = [
+            (1, &[2, 4, 8], 1, None),
+            (2, &[2, 4, 8], 2, None),
+            (4, &[2, 4, 8], 4, None),
+            (8, &[2, 4, 8], 8, None),
+            (8, &[2, 4], 4, Some("using 4")),
+            (8, &[4], 4, Some("using 4")),
+            (8, &[2], 2, Some("using 2")),
+            (4, &[2, 8], 2, Some("using 2")),
+            (4, &[8], 1, Some("without multisampling")),
+            (2, &[4, 8], 1, Some("without multisampling")),
+            (4, &[], 1, Some("without multisampling")),
+            (1, &[], 1, None),
+        ];
+        for (requested, supported, effective, warning) in table {
+            let (got, text) = resolve_samples(requested, |count| supported.contains(&count));
+            assert_eq!(got, effective, "{requested} requested, {supported:?} supported");
+            match (text, warning) {
+                (None, None) => {}
+                (Some(text), Some(expected)) => {
+                    assert!(text.contains(expected) && text.contains("graphics.antialiasing"), "{text}");
+                    assert!(text.contains(&format!("asks for {requested} samples")), "{text}");
+                }
+                (text, expected) => {
+                    panic!("{requested} requested, {supported:?}: warning {text:?}, expected {expected:?}")
+                }
+            }
+        }
     }
 }

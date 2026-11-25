@@ -60,10 +60,10 @@ const HEIGHT_KEY: &str = "window.height";
 /// start with a speed other than 1, so `game.speed` is set too. `game.autobuy` and `modern.interpolation` are off
 /// because the original had neither; interpolation only matters under modern pacing, and the preset leaves every
 /// `modern.*` key off together. The
-/// brightness, grading, upscale-filter and sharpen keys return the picture to the original's unadjusted frames.
+/// brightness, grading, upscale-filter, sharpen and antialiasing keys return the picture to the original's unadjusted frames.
 /// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
 /// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
-/// `graphics.texture_compression`, `graphics.upscale_filter`, `graphics.sharpen`, `color.brightness`, `color.gamma`,
+/// `graphics.texture_compression`, `graphics.antialiasing`, `graphics.upscale_filter`, `graphics.sharpen`, `color.brightness`, `color.gamma`,
 /// `color.contrast`, `color.saturation` and `window.splash`.
 const ORIGINAL_TEXT: &str = r#"
 [game]
@@ -78,6 +78,7 @@ ui_scale = "original"
 [graphics]
 mipmaps = false
 texture_compression = "off"
+antialiasing = "off"
 render_scale = 1.0
 upscale_filter = "linear"
 sharpen = 0

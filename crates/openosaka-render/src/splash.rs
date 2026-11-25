@@ -3,7 +3,7 @@ use std::sync::Arc;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    RenderError, TextureSampling,
+    RenderError, SceneQuality,
     context::{GpuContext, GpuProfile, block_on},
     presenter::Presenter,
 };
@@ -72,7 +72,7 @@ impl Splash {
             backend,
             GpuProfile::Interactive,
             gpu,
-            TextureSampling::LEVEL_ZERO,
+            SceneQuality::LEVEL_ZERO,
             true,
         )?;
         let device = &context.device;

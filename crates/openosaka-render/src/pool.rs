@@ -5,7 +5,7 @@ use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
     EffectivePresentMode, GpuContext, GpuProfile, PresentModeRequest, Presenter, RenderError, RenderOptions,
-    TextureSampling,
+    SceneQuality,
 };
 
 /// What every output of one wallpaper run has in common.
@@ -20,7 +20,7 @@ pub struct OutputSettings {
     /// Which GPU the pool's contexts run on (`graphics.gpu`), applied when the pool has to create a context.
     pub gpu: Gpu,
     /// How scene textures are uploaded, applied when the pool has to create a context.
-    pub sampling: TextureSampling,
+    pub sampling: SceneQuality,
     /// The present mode every new presenter asks for.
     pub present: PresentModeRequest,
     /// How each new presenter draws the 3D view: size, filter, sharpening, grading and scene sharing.

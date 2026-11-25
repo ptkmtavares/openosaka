@@ -134,6 +134,32 @@ pub enum TextureCompression {
     Off,
 }
 
+/// How many samples per pixel the 3D view is drawn with (`graphics.antialiasing`): multisample anti-aliasing smooths the
+/// edges of the geometry, not the detail inside a texture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Antialiasing {
+    /// One sample per pixel: the shipped frames byte for byte.
+    Off,
+    /// Two samples per pixel.
+    Msaa2,
+    /// Four samples per pixel.
+    Msaa4,
+    /// Eight samples per pixel.
+    Msaa8,
+}
+
+impl Antialiasing {
+    /// The samples per pixel this level asks for.
+    pub const fn samples(self) -> u8 {
+        match self {
+            Self::Off => 1,
+            Self::Msaa2 => 2,
+            Self::Msaa4 => 4,
+            Self::Msaa8 => 8,
+        }
+    }
+}
+
 /// How a presented frame reaches the display (`frame.present_mode`). A surface that lacks a mode gets the nearest one
 /// below it: immediate, mailbox, fifo. Under original pacing the frame rate is the game speed, hence the `original`
 /// preset avoids the modes that wait for the display.

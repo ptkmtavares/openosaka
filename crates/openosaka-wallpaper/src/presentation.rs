@@ -15,7 +15,7 @@ use std::{
 
 use openosaka_desktop::tray::{Action, Frontend, Tray};
 use openosaka_render::{
-    GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
+    GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
 };
 use openosaka_runtime::background::Level;
 use openosaka_runtime::{FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, pacer::Pacer, spawn_passes};
@@ -184,7 +184,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 fit: run.settings.fit,
                 backend: run.settings.graphics.backend,
                 gpu: run.settings.graphics.gpu.clone(),
-                sampling: TextureSampling::from_settings(&run.settings),
+                sampling: SceneQuality::from_settings(&run.settings),
                 present: PresentModeRequest::Fifo,
                 render: RenderOptions {
                     share_scene: run.settings.wallpaper_share_scene,
@@ -397,10 +397,10 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     .attach(window, self.display.clone(), surface, &self.output)
                     .map_err(|error| error.to_string())?;
                 let context = self.pool.context(pooled.context);
-                if !pooled.shared
-                    && let Some(warning) = context.adapter_warning()
-                {
-                    eprintln!("warning: {warning}");
+                if !pooled.shared {
+                    for warning in context.warnings() {
+                        eprintln!("warning: {warning}");
+                    }
                 }
                 println!(
                     "renderer {:?} on {} for {}: present effective {:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",

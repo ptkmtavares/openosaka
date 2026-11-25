@@ -5,13 +5,16 @@
 //! `graphics.sharpen`), uses another filter, or is drawn at reduced resolution, the in-game interface is drawn
 //! separately at full resolution over the view. The ending fade and credits backdrop are part of the scene target.
 //!
+//! With `graphics.antialiasing` the scene pass draws into multisampled targets and resolves into the group's colour
+//! target, so everything after it reads one sample per pixel; the interface's pass over the stage never multisamples.
+//!
 //! Readback follows the composed image; hit testing still uses the content rectangle, not the render extent.
 
 use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
 use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
 use crate::{
-    PresentedFrame, RenderError, TextureSampling,
+    PresentedFrame, RenderError, SceneQuality,
     constants::{SceneExtent, UniformSlots},
     context::GpuContext,
     draws::encode_draws,
@@ -42,12 +45,13 @@ fn overlay_resources<'a>(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     depth_format: wgpu::TextureFormat,
+    samples: u32,
     assets: &SceneAssets,
     overlay_scene: &PreparedScene<'_, '_>,
 ) -> Result<&'a mut SceneResources, RenderError> {
     if slot.as_ref().is_none_or(|(producer, _)| *producer != overlay_scene.producer_id) {
         let resources =
-            SceneResources::new(device, queue, depth_format, assets, overlay_scene, TextureSampling::LEVEL_ZERO)?;
+            SceneResources::new(device, queue, depth_format, samples, assets, overlay_scene, SceneQuality::LEVEL_ZERO)?;
         *slot = Some((overlay_scene.producer_id, resources));
     }
     let (_, resources) = slot.as_mut().ok_or_else(|| RenderError("overlay resources missing after build".into()))?;
@@ -115,8 +119,15 @@ impl GpuContext {
             }
             Some(_) => {}
             None => {
-                let resources =
-                    SceneResources::new(&self.device, &self.queue, self.depth_format, assets, scene, self.sampling)?;
+                let resources = SceneResources::new(
+                    &self.device,
+                    &self.queue,
+                    self.depth_format,
+                    self.samples,
+                    assets,
+                    scene,
+                    self.sampling,
+                )?;
                 self.primary = Some((assets_key, resources));
             }
         }
@@ -219,6 +230,7 @@ impl GpuContext {
                     &self.device,
                     &self.queue,
                     self.depth_format,
+                    self.samples,
                     assets,
                     overlay_scene,
                 )?;
@@ -262,6 +274,7 @@ impl GpuContext {
                     &self.device,
                     &self.queue,
                     self.depth_format,
+                    self.samples,
                     assets,
                     overlay_scene,
                 )?;
@@ -291,10 +304,16 @@ impl GpuContext {
                 group.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
             let encoded: Result<(), RenderError>;
             {
+                // Multisampled: the scene is drawn into the multisampled targets, which are never stored, and resolved
+                // into the single-sample colour target everything after this pass reads.
+                let (color_view, resolve_target, store) = match &group.multisampled_color_view {
+                    Some(view) => (view, Some(&group.color_view), wgpu::StoreOp::Discard),
+                    None => (&group.color_view, None, wgpu::StoreOp::Store),
+                };
                 let color_attachments = [Some(wgpu::RenderPassColorAttachment {
-                    view: &group.color_view,
+                    view: color_view,
                     depth_slice: None,
-                    resolve_target: None,
+                    resolve_target,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: f64::from(scene.clear_rgba[0]),
@@ -302,7 +321,7 @@ impl GpuContext {
                             b: f64::from(scene.clear_rgba[2]),
                             a: f64::from(scene.clear_rgba[3]),
                         }),
-                        store: wgpu::StoreOp::Store,
+                        store,
                     },
                 })];
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -310,10 +329,7 @@ impl GpuContext {
                     color_attachments: &color_attachments,
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &group.depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(scene.clear_depth),
-                            store: wgpu::StoreOp::Store,
-                        }),
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(scene.clear_depth), store }),
                         stencil_ops: None,
                     }),
                     timestamp_writes: None,
@@ -329,10 +345,24 @@ impl GpuContext {
                 encoded = (|| {
                     match primary_uniforms.retained_bundle().filter(|_| self.retain_draws) {
                         Some(bundle) => pass.execute_bundles([bundle]),
-                        None => encode_draws(&mut pass, scene, primary, primary_uniforms.bindings(), 0..world_end)?,
+                        None => encode_draws(
+                            &mut pass,
+                            scene,
+                            primary,
+                            primary.scene_pass_pipelines(),
+                            primary_uniforms.bindings(),
+                            0..world_end,
+                        )?,
                     }
                     if let Some((scene, resources, uniforms)) = overlay_draws {
-                        encode_draws(&mut pass, scene, resources, uniforms.bindings(), 0..scene.draws.len())?;
+                        encode_draws(
+                            &mut pass,
+                            scene,
+                            resources,
+                            resources.scene_pass_pipelines(),
+                            uniforms.bindings(),
+                            0..scene.draws.len(),
+                        )?;
                     }
                     Ok(())
                 })();
@@ -386,7 +416,14 @@ impl GpuContext {
                     let slots = stage.primary_ui.as_ref().ok_or_else(|| {
                         RenderError("the interface's uniform slots are missing before encoding".into())
                     })?;
-                    encode_draws(&mut pass, scene, primary, slots.bindings(), start..scene.draws.len())?;
+                    encode_draws(
+                        &mut pass,
+                        scene,
+                        primary,
+                        &primary.pipelines,
+                        slots.bindings(),
+                        start..scene.draws.len(),
+                    )?;
                 }
                 if let Some((_, overlay_scene)) = overlay {
                     let resources = &self
@@ -398,7 +435,14 @@ impl GpuContext {
                         .overlay_ui
                         .as_ref()
                         .ok_or_else(|| RenderError("the overlay's uniform slots are missing before encoding".into()))?;
-                    encode_draws(&mut pass, overlay_scene, resources, slots.bindings(), 0..overlay_scene.draws.len())?;
+                    encode_draws(
+                        &mut pass,
+                        overlay_scene,
+                        resources,
+                        &resources.pipelines,
+                        slots.bindings(),
+                        0..overlay_scene.draws.len(),
+                    )?;
                 }
             }
             if let Some(surface_view) = &surface_view {
@@ -495,5 +539,69 @@ fn skipped_frame(width: u32, height: u32, occluded: bool, timeout: bool) -> Pres
         suboptimal: false,
         source_draw_count: 0,
         presentation_draw_count: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use openosaka_config::{Antialiasing, Backend, Gpu};
+    use openosaka_scene::scene::PreparedScene;
+
+    use super::*;
+    use crate::{GpuProfile, tests::with_prepared_scene};
+
+    /// The samples a context asked for `antialiasing` draws with, and the image it reads back after three draws of
+    /// `scene`, which record the render bundle that retains the draws when `retain` and check that it was.
+    fn drawn(
+        assets: &SceneAssets,
+        scene: &PreparedScene<'_, '_>,
+        antialiasing: Antialiasing,
+        retain: bool,
+    ) -> (u32, Vec<u8>) {
+        let quality = SceneQuality { antialiasing, ..SceneQuality::LEVEL_ZERO };
+        let (mut context, mut presenter) =
+            GpuContext::headless((640, 480), Backend::Vulkan, GpuProfile::Interactive, &Gpu::Auto, quality).unwrap();
+        context.retain_draws = retain;
+        for _ in 0..3 {
+            context.draw(&mut presenter, assets, scene, None).unwrap();
+        }
+        assert_eq!(presenter.with_uniforms(|slots| slots.retained_bundle().is_some()), Some(retain));
+        (context.samples(), context.readback_rgba(&mut presenter).unwrap())
+    }
+
+    /// Four samples give the edges of the 3D view colours between the two surfaces they separate, which the plain frame
+    /// has not; the pixels they leave alone are the plain frame's; `off` is the plain frame, byte for byte.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter that supports 4 samples"]
+    fn multisampling_smooths_the_edges_and_off_is_the_plain_frame() {
+        with_prepared_scene(false, |assets, scene| {
+            let (plain_samples, plain) = drawn(assets, scene, Antialiasing::Off, true);
+            assert_eq!(plain_samples, 1, "off draws one sample per pixel");
+            let (_, again) = drawn(assets, scene, Antialiasing::Off, false);
+            assert!(plain == again, "off draws the same frame every time, retained or not");
+
+            let (samples, smooth) = drawn(assets, scene, Antialiasing::Msaa4, true);
+            assert_eq!(samples, 4, "this adapter must give four samples for the test to mean anything");
+            let (_, direct) = drawn(assets, scene, Antialiasing::Msaa4, false);
+            assert!(smooth == direct, "the retained multisampled bundle draws the pixels of the direct loop");
+            let pixels = |image: &[u8]| -> Vec<[u8; 4]> { image.as_chunks::<4>().0.to_vec() };
+            let (plain, smooth) = (pixels(&plain), pixels(&smooth));
+            let changed = plain.iter().zip(&smooth).filter(|(off, on)| off != on).count();
+            assert!(changed > 0, "the edges are smoothed");
+            assert!(
+                changed * 4 < plain.len(),
+                "only edges change, not the surfaces: {changed} of {} pixels",
+                plain.len()
+            );
+            let colours = |image: &[[u8; 4]]| image.iter().collect::<HashSet<_>>().len();
+            assert!(
+                colours(&smooth) > colours(&plain),
+                "the edges blend: {} colours against {}",
+                colours(&smooth),
+                colours(&plain)
+            );
+        });
     }
 }

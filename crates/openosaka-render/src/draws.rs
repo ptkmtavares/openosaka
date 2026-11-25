@@ -26,12 +26,14 @@ pub(crate) struct DrawBindings<'a> {
 }
 
 /// Encodes the draws `range` of `scene` against `resources` into `encoder`: a render pass, or the render bundle that
-/// retains the same commands ([`RetainedDraws`]). The one place that turns a prepared draw into GPU commands. The
+/// retains the same commands ([`RetainedDraws`]). `pipelines` are the pipelines of the pass the draws land in (their
+/// sample count must be that pass's). The one place that turns a prepared draw into GPU commands. The
 /// constants of draw `i` are the slot `i` of the scene's constant buffer, whichever range is drawn.
 pub(crate) fn encode_draws<'a>(
     encoder: &mut impl RenderEncoder<'a>,
     scene: &PreparedScene<'_, '_>,
     resources: &'a SceneResources,
+    pipelines: &'a [wgpu::RenderPipeline],
     bindings: DrawBindings<'a>,
     range: Range<usize>,
 ) -> Result<(), RenderError> {
@@ -49,7 +51,7 @@ pub(crate) fn encode_draws<'a>(
             bound_window = Some(window);
         }
         let dynamic_offset = (index as u64 * resources.uniform_stride) as u32;
-        encoder.set_pipeline(&resources.pipelines[pipeline_index(draw)]);
+        encoder.set_pipeline(&pipelines[pipeline_index(draw)]);
         encoder.set_bind_group(0, Some(&groups[draw.texture_frame_id]), &[dynamic_offset]);
         encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
@@ -155,10 +157,10 @@ impl RetainedDraws {
                     // The scene pass attaches no stencil operations: its stencil aspect is read-only.
                     stencil_read_only: true,
                 }),
-                sample_count: 1,
+                sample_count: resources.samples,
                 multiview: None,
             });
-            encode_draws(&mut encoder, scene, resources, bindings, range)?;
+            encode_draws(&mut encoder, scene, resources, resources.scene_pass_pipelines(), bindings, range)?;
             self.bundle =
                 Some(encoder.finish(&wgpu::RenderBundleDescriptor { label: Some("retained primary scene draws") }));
         }

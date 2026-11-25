@@ -355,23 +355,30 @@ fn gpu_checks(settings: &Settings) -> Vec<Check> {
 
 #[cfg(feature = "window")]
 fn gpu_check(settings: &Settings) -> Check {
-    use openosaka_render::{GpuContext, GpuProfile, TextureSampling};
+    use openosaka_render::{GpuContext, GpuProfile, SceneQuality};
     // The presenter is bound last so it drops before its context.
     match GpuContext::headless(
         (GPU_PROBE_SIZE, GPU_PROBE_SIZE),
         settings.graphics.backend,
         GpuProfile::Interactive,
         &settings.graphics.gpu,
-        TextureSampling::from_settings(settings),
+        SceneQuality::from_settings(settings),
     ) {
         Ok((context, _presenter)) => {
-            let found = format!("{:?} on {}", context.backend(), context.device_name());
-            match context.adapter_warning() {
-                Some(warning) => Check::new("gpu", Status::Warn, format!("{found}; {warning}")).with_fix(
-                    "write part of the name of an adapter listed below in `graphics.gpu`, or `openosaka config set graphics.gpu auto`",
-                ),
-                None => Check::ok("gpu", found),
+            let found = match context.samples() {
+                1 => format!("{:?} on {}", context.backend(), context.device_name()),
+                samples => format!("{:?} on {}, {samples}x multisampling", context.backend(), context.device_name()),
+            };
+            let warnings: Vec<&str> = context.warnings().collect();
+            if warnings.is_empty() {
+                return Check::ok("gpu", found);
             }
+            let fix = if context.adapter_warning().is_some() {
+                "write part of the name of an adapter listed below in `graphics.gpu`, or `openosaka config set graphics.gpu auto`"
+            } else {
+                "lower `graphics.antialiasing` to a level this adapter supports, or `openosaka config set graphics.antialiasing off`"
+            };
+            Check::new("gpu", Status::Warn, format!("{found}; {}", warnings.join("; "))).with_fix(fix)
         }
         Err(error) => Check::new("gpu", Status::Fail, format!("no usable graphics adapter: {error}")).with_fix(
             "update the graphics driver, or try another backend: `openosaka config set graphics.backend opengl`",

@@ -617,6 +617,11 @@ mod tests {
         assert_eq!(value("controls.speed_key", "q").unwrap(), Value::String("q".into()));
         assert_eq!(value("graphics.mipmap_bias", "-1.5").unwrap(), Value::Float(-1.5));
         assert_eq!(value("graphics.upscale_filter", "bicubic").unwrap(), Value::String("bicubic".into()));
+        assert_eq!(value("graphics.antialiasing", "msaa4").unwrap(), Value::String("msaa4".into()));
+        assert_eq!(
+            value("graphics.antialiasing", "msaa16").unwrap_err().to_string(),
+            "`graphics.antialiasing` must be \"off\", \"msaa2\", \"msaa4\" or \"msaa8\" (found \"msaa16\")"
+        );
         assert_eq!(value("graphics.sharpen", "100").unwrap(), Value::Integer(100));
         assert_eq!(value("color.gamma", "0.2").unwrap(), Value::Float(0.2));
         assert_eq!(value("color.gamma", "3").unwrap(), Value::Float(3.0));

@@ -389,7 +389,7 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
 #[cfg(feature = "window")]
 mod capture {
     use openosaka_config::Settings;
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, TextureSampling};
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality};
     use openosaka_runtime::session::Session;
 
     use super::Setup;
@@ -423,10 +423,10 @@ mod capture {
                         self.settings.graphics.backend,
                         GpuProfile::Interactive,
                         &self.settings.graphics.gpu,
-                        TextureSampling::from_settings(&self.settings),
+                        SceneQuality::from_settings(&self.settings),
                     )
                     .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
-                    if let Some(warning) = context.adapter_warning() {
+                    for warning in context.warnings() {
                         eprintln!("warning: {warning}");
                     }
                     presenter

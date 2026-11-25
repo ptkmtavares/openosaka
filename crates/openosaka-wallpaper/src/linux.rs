@@ -29,7 +29,7 @@ use std::{
 
 use openosaka_desktop::tray::{Action, Frontend, Tray};
 use openosaka_render::{
-    GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, TextureSampling, canvas_region, scene_layout,
+    GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
 };
 use openosaka_runtime::background::{Level, relax_event_loop};
 use openosaka_runtime::{CameraPointer, FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, spawn_passes};
@@ -130,7 +130,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
             fit: run.settings.fit,
             backend: run.settings.graphics.backend,
             gpu: run.settings.graphics.gpu.clone(),
-            sampling: TextureSampling::from_settings(&run.settings),
+            sampling: SceneQuality::from_settings(&run.settings),
             present: PresentModeRequest::Fifo,
             render: RenderOptions {
                 share_scene: run.settings.wallpaper_share_scene,

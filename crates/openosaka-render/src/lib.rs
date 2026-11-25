@@ -8,7 +8,8 @@
 //! - `context`: [`GpuContext`], backend/adapter/device creation, [`GpuProfile`];
 //! - `pool`: [`GpuPool`], the contexts of a wallpaper run shared by its outputs;
 //! - `presenter`: [`Presenter`], surface configuration, resize, the present pass's source;
-//! - `group`: the scene target, constants and drawn frame of the presenters that share a scene (the same extent, or with
+//! - `group`: the scene target (multisampled with `graphics.antialiasing`, resolved into a single-sample colour image),
+//!   constants and drawn frame of the presenters that share a scene (the same extent, or with
 //!   `share_scene` a larger one of the same shape);
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
@@ -48,7 +49,7 @@ pub(crate) const RGBA_BYTES: usize = 4;
 /// Alpha byte of an opaque RGBA8 pixel.
 pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
-use openosaka_config::{Settings, TextureCompression};
+use openosaka_config::{Antialiasing, Settings, TextureCompression};
 
 pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures, adapter_listing};
 pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout};
@@ -60,9 +61,9 @@ pub use splash::Splash;
 /// `raw-window-handle` dependency of their own and can never mismatch the renderer's version.
 pub use wgpu::rwh;
 
-/// How scene textures are uploaded and sampled (`mipmaps` and `texture_compression` settings).
+/// How the scene is uploaded, sampled and multisampled (`mipmaps`, `texture_compression` and `antialiasing` settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TextureSampling {
+pub struct SceneQuality {
     /// Scene textures upload the content's whole mip chain and are sampled trilinearly; UI and mask textures stay
     /// level 0. `false`: every texture is level 0 only, the original's one-level footprint.
     pub mipmaps: bool,
@@ -75,20 +76,29 @@ pub struct TextureSampling {
     /// Whether textures stored as UASTC may be uploaded as BC7 (on a device that supports it and is not a software
     /// rasterizer) instead of the RGBA8 they decode to.
     pub compression: TextureCompression,
+    /// The samples per pixel the scene target is asked for; the context uses the highest count the adapter supports
+    /// that does not exceed it ([`GpuContext::samples`]).
+    pub antialiasing: Antialiasing,
 }
 
-impl TextureSampling {
-    /// The original's sampling: level 0 only, and the pixels the content decodes to.
-    pub const LEVEL_ZERO: Self =
-        Self { mipmaps: false, anisotropy: 1, mip_bias_milli: 0, compression: TextureCompression::Off };
+impl SceneQuality {
+    /// The original's quality: level 0 only, the pixels the content decodes to and one sample per pixel.
+    pub const LEVEL_ZERO: Self = Self {
+        mipmaps: false,
+        anisotropy: 1,
+        mip_bias_milli: 0,
+        compression: TextureCompression::Off,
+        antialiasing: Antialiasing::Off,
+    };
 
-    /// The sampling the `[graphics]` settings ask for.
+    /// The quality the `[graphics]` settings ask for.
     pub fn from_settings(settings: &Settings) -> Self {
         Self {
             mipmaps: settings.graphics.mipmaps,
             anisotropy: settings.graphics.anisotropy,
             mip_bias_milli: settings.graphics.mipmap_bias_milli,
             compression: settings.graphics.texture_compression,
+            antialiasing: settings.graphics.antialiasing,
         }
     }
 }
@@ -380,13 +390,14 @@ mod tests {
     /// Every render input a setting feeds is read from its own field: none is swapped, dropped or left at a default.
     #[test]
     fn render_inputs_are_built_from_their_own_settings() {
-        use crate::{RenderOptions, TextureSampling};
-        use openosaka_config::{Settings, TextureCompression, UpscaleFilter};
+        use crate::{RenderOptions, SceneQuality};
+        use openosaka_config::{Antialiasing, Settings, TextureCompression, UpscaleFilter};
         let mut settings = Settings::default();
         settings.graphics.mipmaps = true;
         settings.graphics.anisotropy = 8;
         settings.graphics.mipmap_bias_milli = -250;
         settings.graphics.texture_compression = TextureCompression::Off;
+        settings.graphics.antialiasing = Antialiasing::Msaa4;
         settings.graphics.render_scale_milli = 640;
         settings.graphics.upscale_filter = UpscaleFilter::Bicubic;
         settings.graphics.sharpen_percent = 35;
@@ -397,12 +408,13 @@ mod tests {
         settings.color.saturation_percent = 70;
         settings.frame.latency = 3;
         assert_eq!(
-            TextureSampling::from_settings(&settings),
-            TextureSampling {
+            SceneQuality::from_settings(&settings),
+            SceneQuality {
                 mipmaps: true,
                 anisotropy: 8,
                 mip_bias_milli: -250,
-                compression: TextureCompression::Off
+                compression: TextureCompression::Off,
+                antialiasing: Antialiasing::Msaa4,
             }
         );
         assert_eq!(
@@ -480,7 +492,7 @@ mod tests {
             openosaka_config::Backend::Auto,
             crate::GpuProfile::Wallpaper,
             &openosaka_config::Gpu::Auto,
-            crate::TextureSampling::LEVEL_ZERO,
+            crate::SceneQuality::LEVEL_ZERO,
         )
         .expect("an adapter, hardware or software");
         let (device, queue) = (context.device.clone(), context.queue.clone());
@@ -522,7 +534,7 @@ mod tests {
             openosaka_config::Backend::Auto,
             crate::GpuProfile::Wallpaper,
             &openosaka_config::Gpu::Auto,
-            crate::TextureSampling::LEVEL_ZERO,
+            crate::SceneQuality::LEVEL_ZERO,
         )
         .expect("an adapter, hardware or software");
         let (device, queue) = (&context.device, &context.queue);
@@ -806,7 +818,7 @@ mod tests {
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
                 &openosaka_config::Gpu::Auto,
-                crate::TextureSampling::LEVEL_ZERO,
+                crate::SceneQuality::LEVEL_ZERO,
             )
             .unwrap();
             assert!(context.retain_draws, "a context retains the draws of the primary scene");
@@ -845,7 +857,7 @@ mod tests {
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
                 &openosaka_config::Gpu::Auto,
-                crate::TextureSampling::LEVEL_ZERO,
+                crate::SceneQuality::LEVEL_ZERO,
             )
             .unwrap();
             context.retain_draws = false;
@@ -903,7 +915,7 @@ mod tests {
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
                 &openosaka_config::Gpu::Auto,
-                crate::TextureSampling::LEVEL_ZERO,
+                crate::SceneQuality::LEVEL_ZERO,
             )
             .unwrap();
             context.retain_draws = true;
@@ -961,16 +973,17 @@ mod tests {
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
                 &openosaka_config::Gpu::Auto,
-                crate::TextureSampling::LEVEL_ZERO,
+                crate::SceneQuality::LEVEL_ZERO,
             )
             .unwrap();
             let resources = crate::resources::SceneResources::new(
                 &context.device,
                 &context.queue,
                 context.depth_format,
+                1,
                 assets,
                 scene,
-                crate::TextureSampling::LEVEL_ZERO,
+                crate::SceneQuality::LEVEL_ZERO,
             )
             .unwrap();
             // The first draw submits what the upload left pending; what is staged is what that submission still holds.
@@ -1005,16 +1018,17 @@ mod tests {
                     openosaka_config::Backend::Vulkan,
                     crate::GpuProfile::Interactive,
                     &openosaka_config::Gpu::Auto,
-                    crate::TextureSampling::LEVEL_ZERO,
+                    crate::SceneQuality::LEVEL_ZERO,
                 )
                 .unwrap();
                 let resources = crate::resources::SceneResources::new(
                     &context.device,
                     &context.queue,
                     context.depth_format,
+                    1,
                     assets,
                     scene,
-                    crate::TextureSampling::LEVEL_ZERO,
+                    crate::SceneQuality::LEVEL_ZERO,
                 )
                 .unwrap();
                 (context, resources)
@@ -1051,7 +1065,7 @@ mod tests {
     fn compression_auto_uploads_the_uastc_textures_as_bc7_and_off_uploads_rgba8() {
         with_prepared_scene(false, |assets, scene| {
             let stats = |compression, mipmaps| {
-                let sampling = crate::TextureSampling { mipmaps, compression, ..crate::TextureSampling::LEVEL_ZERO };
+                let sampling = crate::SceneQuality { mipmaps, compression, ..crate::SceneQuality::LEVEL_ZERO };
                 let (context, _presenter) = crate::GpuContext::headless(
                     (640, 480),
                     openosaka_config::Backend::Vulkan,
@@ -1061,7 +1075,7 @@ mod tests {
                 )
                 .unwrap();
                 assert_ne!(context.adapter_kind(), crate::AdapterKind::Software, "this test needs a hardware adapter");
-                SceneResources::new(&context.device, &context.queue, context.depth_format, assets, scene, sampling)
+                SceneResources::new(&context.device, &context.queue, context.depth_format, 1, assets, scene, sampling)
                     .unwrap()
                     .texture_stats()
             };
@@ -1085,7 +1099,7 @@ mod tests {
             openosaka_config::Backend::Auto,
             crate::GpuProfile::Interactive,
             &openosaka_config::Gpu::Auto,
-            crate::TextureSampling::LEVEL_ZERO,
+            crate::SceneQuality::LEVEL_ZERO,
         )
         .unwrap()
     }

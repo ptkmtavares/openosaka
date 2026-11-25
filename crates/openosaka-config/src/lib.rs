@@ -45,8 +45,8 @@ pub use defaults::{
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
 pub use options::{
-    Backend, Fit, Fullscreen, Gpu, Mode, Pacing, PresentMode, SplashSource, TextureCompression, UiScale, UpscaleFilter,
-    VisualOptions,
+    Antialiasing, Backend, Fit, Fullscreen, Gpu, Mode, Pacing, PresentMode, SplashSource, TextureCompression, UiScale,
+    UpscaleFilter, VisualOptions,
 };
 pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
 pub use sections::{ColorSettings, FrameSettings, GraphicsSettings, WindowSettings};

@@ -14,7 +14,7 @@ pub(super) use on::{Renderer, available};
 mod on {
     use std::hint::black_box;
 
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, TextureSampling};
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality};
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
@@ -36,7 +36,7 @@ mod on {
     impl Renderer {
         /// The renderer for a canvas of `size`, using the configured backend, sampling and presentation options.
         pub(in crate::debug::bench) fn new(size: (u32, u32), setup: &Setup) -> Result<Self, SessionError> {
-            let sampling = TextureSampling::from_settings(&setup.resolved);
+            let sampling = SceneQuality::from_settings(&setup.resolved);
             let (context, mut presenter) = GpuContext::headless(
                 size,
                 setup.resolved.graphics.backend,
@@ -45,7 +45,7 @@ mod on {
                 sampling,
             )
             .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
-            if let Some(warning) = context.adapter_warning() {
+            for warning in context.warnings() {
                 eprintln!("warning: {warning}");
             }
             presenter

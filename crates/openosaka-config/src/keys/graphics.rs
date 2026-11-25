@@ -7,7 +7,7 @@ use crate::defaults::{
     MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI, MIN_RENDER_SCALE_MILLI,
     RENDER_SCALE_UNIT,
 };
-use crate::{Backend, TextureCompression, UpscaleFilter};
+use crate::{Antialiasing, Backend, TextureCompression, UpscaleFilter};
 
 pub(super) static KEYS: &[Key] = &[
     enum_key!(
@@ -59,6 +59,17 @@ pub(super) static KEYS: &[Key] = &[
         |s| s.graphics.texture_compression,
         "auto" => TextureCompression::Auto,
         "off" => TextureCompression::Off,
+    ),
+    enum_key!(
+        "graphics.antialiasing",
+        "\"off\" | \"msaa2\" | \"msaa4\" | \"msaa8\"",
+        "\"off\"",
+        "Multisample anti-aliasing of the 3D view: msaa2, msaa4 and msaa8 draw 2, 4 or 8 samples per pixel and smooth the jagged edges of the geometry (not the detail inside textures), at the price of GPU memory and fill rate roughly times the sample count. off is one sample: the shipped frames byte for byte. A GPU that lacks the count uses the highest one it supports below it (with a warning), or none. The 2D interface is never multisampled. Window and wallpaper, startup-only.",
+        |s| s.graphics.antialiasing,
+        "off" => Antialiasing::Off,
+        "msaa2" => Antialiasing::Msaa2,
+        "msaa4" => Antialiasing::Msaa4,
+        "msaa8" => Antialiasing::Msaa8,
     ),
     uint_key!(
         "graphics.anisotropy",

@@ -216,7 +216,7 @@ impl App<'_, '_> {
                 self.sampling,
             )
             .map_err(|error| format!("initializing renderer: {error}"))?;
-            if let Some(warning) = context.adapter_warning() {
+            for warning in context.warnings() {
                 eprintln!("warning: {warning}");
             }
             presenter.set_render_options(self.render).map_err(|error| format!("sizing the scene target: {error}"))?;

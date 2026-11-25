@@ -57,10 +57,15 @@ impl GroupKey {
 /// The frame a group's target holds: the primary scene's producer and revision, and the overlay's when there is one.
 pub(crate) type FrameKey = ((u64, u64), Option<(u64, u64)>);
 
-/// The scene target of a group, its constant buffers and the frame it holds.
+/// The scene target of a group, its constant buffers and the frame it holds. With more than one sample per pixel the
+/// scene pass draws into `multisampled_color_view` and `depth_view` (both multisampled) and resolves into `color`,
+/// which everything after the scene pass reads.
 pub(crate) struct SceneGroup {
     pub(crate) color: wgpu::Texture,
     pub(crate) color_view: wgpu::TextureView,
+    /// The multisampled colour target the scene pass draws into; `None` with one sample per pixel.
+    pub(crate) multisampled_color_view: Option<wgpu::TextureView>,
+    _multisampled_color: Option<wgpu::Texture>,
     _depth: wgpu::Texture,
     pub(crate) depth_view: wgpu::TextureView,
     /// Constants for the primary resources, rebuilt when those are.
@@ -79,7 +84,12 @@ pub(crate) struct SceneGroup {
 }
 
 impl SceneGroup {
-    fn create(device: &wgpu::Device, depth_format: wgpu::TextureFormat, key: GroupKey) -> Result<Self, RenderError> {
+    fn create(
+        device: &wgpu::Device,
+        depth_format: wgpu::TextureFormat,
+        samples: u32,
+        key: GroupKey,
+    ) -> Result<Self, RenderError> {
         let GroupKey { width, height, .. } = key;
         let limits = device.limits();
         if width > limits.max_texture_dimension_2d || height > limits.max_texture_dimension_2d {
@@ -102,11 +112,25 @@ impl SceneGroup {
             view_formats: &[],
         });
         let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
+        let multisampled_color = (samples > 1).then(|| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("multisampled source RGBA8 UNORM render target"),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+        });
+        let multisampled_color_view =
+            multisampled_color.as_ref().map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()));
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shared at-least-24-bit source depth target"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: depth_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -116,6 +140,8 @@ impl SceneGroup {
         Ok(Self {
             color,
             color_view,
+            multisampled_color_view,
+            _multisampled_color: multisampled_color,
             _depth: depth,
             depth_view,
             uniforms: None,
@@ -156,11 +182,12 @@ pub(crate) fn lock(group: &Group) -> Result<MutexGuard<'_, SceneGroup>, RenderEr
 }
 
 /// The live groups of one context, by key. A group lives as long as a presenter holds it: the registry only finds it.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct Groups(Arc<Registry>);
 
-#[derive(Default)]
 struct Registry {
+    /// The samples per pixel of every group's scene target.
+    samples: u32,
     live: Mutex<Vec<Registered>>,
     /// Groups made so far. A presenter that shares scenes looks for a larger group when this has moved since it looked.
     made: AtomicU64,
@@ -170,6 +197,11 @@ struct Registry {
 type Registered = (GroupKey, Weak<Mutex<SceneGroup>>);
 
 impl Groups {
+    /// The registry of a context whose scene targets have `samples` samples per pixel.
+    pub(crate) fn new(samples: u32) -> Self {
+        Self(Arc::new(Registry { samples, live: Mutex::default(), made: AtomicU64::new(0) }))
+    }
+
     /// The group a presenter that wants `want` holds, with the key it was made for: the live group of exactly `want`, or, with
     /// `share`, the largest live group that serves it ([`GroupKey::serves`]); else a new group of `want`.
     pub(crate) fn acquire(
@@ -190,7 +222,7 @@ impl Groups {
         if let Some((known, group)) = found {
             return Ok((group, known));
         }
-        let group = Arc::new(Mutex::new(SceneGroup::create(device, depth_format, want)?));
+        let group = Arc::new(Mutex::new(SceneGroup::create(device, depth_format, self.0.samples, want)?));
         all.push((want, Arc::downgrade(&group)));
         self.0.made.fetch_add(1, Ordering::Relaxed);
         Ok((group, want))
