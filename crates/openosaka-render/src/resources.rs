@@ -88,10 +88,10 @@ impl SceneResources {
         samples: u32,
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
-        sampling: SceneQuality,
+        quality: SceneQuality,
     ) -> Result<Self, RenderError> {
         with_error_scopes(device, "creating renderer resources", || {
-            Self::build(device, queue, depth_format, samples, assets, scene, sampling)
+            Self::build(device, queue, depth_format, samples, assets, scene, quality)
         })
     }
 
@@ -102,7 +102,7 @@ impl SceneResources {
         samples: u32,
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
-        sampling: SceneQuality,
+        quality: SceneQuality,
     ) -> Result<Self, RenderError> {
         if scene.draws.is_empty() {
             return Err(RenderError("prepared scene contains no source draws".into()));
@@ -151,7 +151,7 @@ impl SceneResources {
 
         let scene_layout = scene_bind_layout(device);
         let frame_layout = frame_bind_layout(device);
-        let mip_bias = if sampling.mipmaps { sampling.mip_bias_milli } else { 0 };
+        let mip_bias = if quality.mipmaps { quality.mip_bias_milli } else { 0 };
         // The scene pass draws at `samples` per pixel, the interface's pass over the stage at one.
         let sample_counts: &[u32] = if samples > 1 { &[1, samples] } else { &[1] };
         let mut sets =
@@ -165,7 +165,7 @@ impl SceneResources {
         // chain and the sampler may reach every level (trilinear, anisotropic up to `sampling.anisotropy`); UI and mask
         // textures stay one level, so the shared sampler still reads their level 0 only.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some(if sampling.mipmaps {
+            label: Some(if quality.mipmaps {
                 "source mip chain linear repeat sampler"
             } else {
                 "source level-0 linear repeat sampler"
@@ -177,15 +177,15 @@ impl SceneResources {
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             lod_min_clamp: 0.0,
-            lod_max_clamp: if sampling.mipmaps { MAX_LOD_CLAMP } else { 0.0 },
+            lod_max_clamp: if quality.mipmaps { MAX_LOD_CLAMP } else { 0.0 },
             compare: None,
-            anisotropy_clamp: if sampling.mipmaps { u16::from(sampling.anisotropy) } else { 1 },
+            anisotropy_clamp: if quality.mipmaps { u16::from(quality.anisotropy) } else { 1 },
             border_color: None,
         });
         let clamp_sampler = create_clamp_sampler(device);
         // The device has the feature only when the context asked for it ([`crate::context::wants_bc`]); a scene sampled
         // with compression off never uses it.
-        let bc7 = sampling.compression == TextureCompression::Auto
+        let bc7 = quality.compression == TextureCompression::Auto
             && device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let mut textures = Vec::with_capacity(assets.textures.len());
         let mut staged = 0usize;
@@ -194,9 +194,9 @@ impl SceneResources {
         // scene's texture files again.
         for_each_ordered(
             &assets.textures,
-            |texture| prepare_texture(texture, bc7, sampling.mipmaps),
+            |texture| prepare_texture(texture, bc7, quality.mipmaps),
             |index, prepared| {
-                let (name, mipmaps) = (&assets.textures[index].name, sampling.mipmaps && !assets.textures[index].ui);
+                let (name, mipmaps) = (&assets.textures[index].name, quality.mipmaps && !assets.textures[index].ui);
                 let (uploaded, written) = match prepared? {
                     Prepared::Bc7(blocks) => (
                         upload_bc7_texture(device, queue, &limits, name, &blocks, mipmaps)?,

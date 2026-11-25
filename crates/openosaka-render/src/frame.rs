@@ -1,12 +1,15 @@
 //! Scene rendering and composition into the presentation target.
 //!
-//! With neutral settings at scale 1.0, presentation uses an exact texel copy. Below 1.0 the present pass resamples the
-//! scene with `graphics.upscale_filter` (linear by default). When the view is graded or sharpened (`color.*`,
-//! `graphics.sharpen`), uses another filter, or is drawn at reduced resolution, the in-game interface is drawn
-//! separately at full resolution over the view. The ending fade and credits backdrop are part of the scene target.
+//! With neutral settings at scale 1.0, presentation uses an exact texel copy. Away from 1.0 the present pass resamples
+//! the scene: below 1.0 with `graphics.upscale_filter` (linear by default), above 1.0 (supersampling) with an area
+//! filter that averages the larger target down. When the view is graded or sharpened (`color.*`, `graphics.sharpen`),
+//! anti-aliased after the draw (`graphics.post_aa`), uses another filter, or is drawn at another resolution than it is
+//! shown at, the in-game interface is drawn separately at full resolution over the view. The ending fade and credits
+//! backdrop are part of the scene target.
 //!
 //! With `graphics.antialiasing` the scene pass draws into multisampled targets and resolves into the group's colour
-//! target, so everything after it reads one sample per pixel; the interface's pass over the stage never multisamples.
+//! target, so everything after it reads one sample per pixel. The interface is multisampled with the view when it is
+//! drawn in the scene pass, and drawn in a single-sample pass of its own over the stage when it is drawn separately.
 //!
 //! Readback follows the composed image; hit testing still uses the content rectangle, not the render extent.
 
@@ -65,9 +68,10 @@ impl GpuContext {
     /// context's lifetime. The scene is always drawn into the presenter's scene target, which the presenters of the
     /// same context and content rectangle share: it replaces the frame the others last drew.
     ///
-    /// A presenter below full render scale draws only the 3D view into the scene target; the 2D interface (the
-    /// scene's draws from [`PreparedScene::interface_start`], and the overlay) is drawn at the full size over the stretched
-    /// view, into the presenter's own stage, when the frame has one.
+    /// A presenter that draws the 3D view alone (a render scale other than 1, a processed view or a graded interface)
+    /// draws only the 3D view into the scene target; the 2D interface (the scene's draws from
+    /// [`PreparedScene::interface_start`], and the overlay) is drawn at the full size over the presented view, into the
+    /// presenter's own stage, when the frame has one.
     pub fn draw(
         &mut self,
         presenter: &mut Presenter,
@@ -126,7 +130,7 @@ impl GpuContext {
                     self.samples,
                     assets,
                     scene,
-                    self.sampling,
+                    self.quality,
                 )?;
                 self.primary = Some((assets_key, resources));
             }
@@ -572,10 +576,10 @@ mod tests {
     }
 
     /// Four samples give the edges of the 3D view colours between the two surfaces they separate, which the plain frame
-    /// has not; the pixels they leave alone are the plain frame's; `off` is the plain frame, byte for byte.
+    /// has not; the pixels they leave alone are the plain frame's; `off` draws the same frame every time.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter that supports 4 samples"]
-    fn multisampling_smooths_the_edges_and_off_is_the_plain_frame() {
+    fn multisampling_smooths_the_edges_and_off_is_stable() {
         with_prepared_scene(false, |assets, scene| {
             let (plain_samples, plain) = drawn(assets, scene, Antialiasing::Off, true);
             assert_eq!(plain_samples, 1, "off draws one sample per pixel");

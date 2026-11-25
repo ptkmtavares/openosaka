@@ -59,12 +59,12 @@ const HEIGHT_KEY: &str = "window.height";
 /// its refresh rate (50 Hz would run the game slow) and only the internal limiter holds a fixed 60. The game refuses to
 /// start with a speed other than 1, so `game.speed` is set too. `game.autobuy` and `modern.interpolation` are off
 /// because the original had neither; interpolation only matters under modern pacing, and the preset leaves every
-/// `modern.*` key off together. The
-/// brightness, grading, upscale-filter, sharpen, antialiasing and post-process anti-aliasing keys return the picture to the original's unadjusted frames.
+/// `modern.*` key off together. The brightness, grading, upscale-filter, sharpen, antialiasing and post-process
+/// anti-aliasing keys return the picture to the original's unadjusted frames.
 /// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
 /// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
-/// `graphics.texture_compression`, `graphics.antialiasing`, `graphics.post_aa`, `graphics.upscale_filter`, `graphics.sharpen`, `color.brightness`, `color.gamma`,
-/// `color.contrast`, `color.saturation` and `window.splash`.
+/// `graphics.texture_compression`, `graphics.antialiasing`, `graphics.post_aa`, `graphics.upscale_filter`,
+/// `graphics.sharpen`, `color.brightness`, `color.gamma`, `color.contrast`, `color.saturation` and `window.splash`.
 const ORIGINAL_TEXT: &str = r#"
 [game]
 pacing = "original"

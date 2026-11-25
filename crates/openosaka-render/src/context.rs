@@ -156,6 +156,22 @@ fn resolve_samples(requested: u8, supported: impl Fn(u32) -> bool) -> (u32, Opti
     (effective, warning)
 }
 
+/// Whether the scene's colour and depth targets can have `count` samples per pixel: the guaranteed count, or any count
+/// when the device was created with the adapter's own format features (`adapter_specific`), and then only if the colour
+/// format can be rendered to and resolved and both formats list the count.
+fn supported_samples(
+    count: u32,
+    adapter_specific: bool,
+    color: &wgpu::TextureFormatFeatures,
+    depth: &wgpu::TextureFormatFeatures,
+) -> bool {
+    (count == GUARANTEED_MULTISAMPLE_COUNT || adapter_specific)
+        && color.allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        && color.flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
+        && color.flags.sample_count_supported(count)
+        && depth.flags.sample_count_supported(count)
+}
+
 /// Uncaptured wgpu device errors, shared with every presenter of the device.
 pub(crate) type ErrorSink = Arc<Mutex<Option<String>>>;
 
@@ -184,8 +200,8 @@ pub struct GpuContext {
     pub(crate) overlay: Option<(u64, SceneResources)>,
     /// The scene targets presenters of this context share, by content rectangle (see [`crate::group`]).
     pub(crate) groups: Groups,
-    /// Whether scene textures upload their mip chains (`mipmaps` setting).
-    pub(crate) sampling: SceneQuality,
+    /// The scene's texture and multisampling quality (mip chains, anisotropy, bias, compression, multisampling).
+    pub(crate) quality: SceneQuality,
     /// The samples per pixel of the scene targets: the highest count the adapter supports that does not exceed
     /// `graphics.antialiasing`, 1 when none does.
     pub(crate) samples: u32,
@@ -359,13 +375,13 @@ impl GpuContext {
         backend: Backend,
         profile: GpuProfile,
         gpu: &Gpu,
-        sampling: SceneQuality,
+        quality: SceneQuality,
     ) -> Result<(Self, Presenter), RenderError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
-        Self::create(window, display, surface, canvas, fit, backend, profile, gpu, sampling, false)
+        Self::create(window, display, surface, canvas, fit, backend, profile, gpu, quality, false)
     }
 
     /// [`GpuContext::new`]; `transparent` asks for an alpha-compositing surface (the startup splash).
@@ -379,14 +395,14 @@ impl GpuContext {
         selection: Backend,
         profile: GpuProfile,
         gpu: &Gpu,
-        sampling: SceneQuality,
+        quality: SceneQuality,
         transparent: bool,
     ) -> Result<(Self, Presenter), RenderError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
-        let run = |choice| Self::run_plan(&window, &display, selection, choice, transparent, sampling);
+        let run = |choice| Self::run_plan(&window, &display, selection, choice, transparent, quality);
         let mut warning = None;
         let mut attempt = match run(profile.choice(gpu)) {
             Ok(attempt) => attempt,
@@ -412,7 +428,7 @@ impl GpuContext {
         selection: Backend,
         choice: Choice<'_>,
         transparent: bool,
-        sampling: SceneQuality,
+        quality: SceneQuality,
     ) -> Result<Attempt, PlanError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
@@ -420,7 +436,7 @@ impl GpuContext {
     {
         let mut failures = Vec::new();
         for step in plan(selection, cfg!(windows)) {
-            match Self::try_step(window, display.clone(), *step, transparent, choice, sampling) {
+            match Self::try_step(window, display.clone(), *step, transparent, choice, quality) {
                 Ok(attempt) => return Ok(attempt),
                 Err(AttemptError::AdapterUnavailable(error)) => {
                     failures.push(format!("no presentation-capable {} adapter ({error})", step.label));
@@ -444,7 +460,7 @@ impl GpuContext {
         step: Step,
         transparent: bool,
         choice: Choice<'_>,
-        sampling: SceneQuality,
+        quality: SceneQuality,
     ) -> Result<Attempt, AttemptError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
@@ -478,7 +494,7 @@ impl GpuContext {
             ));
         }
         let setup = surface_setup(&adapter, &surface, transparent).map_err(AttemptError::Fatal)?;
-        let context = Self::from_adapter(instance, adapter, sampling).map_err(AttemptError::Fatal)?;
+        let context = Self::from_adapter(instance, adapter, quality).map_err(AttemptError::Fatal)?;
         Ok(Attempt { context, surface, setup })
     }
 
@@ -490,15 +506,15 @@ impl GpuContext {
         selection: Backend,
         profile: GpuProfile,
         gpu: &Gpu,
-        sampling: SceneQuality,
+        quality: SceneQuality,
     ) -> Result<(Self, Presenter), RenderError> {
         let mut warning = None;
-        let mut context = match Self::headless_context(selection, profile.choice(gpu), sampling) {
+        let mut context = match Self::headless_context(selection, profile.choice(gpu), quality) {
             Ok(context) => context,
             Err(PlanError::Unavailable(reason)) => match fallback(gpu, profile, &reason) {
                 Some(fallback) => {
                     warning = Some(fallback.warning);
-                    Self::headless_context(selection, fallback.choice, sampling).map_err(|error| match error {
+                    Self::headless_context(selection, fallback.choice, quality).map_err(|error| match error {
                         PlanError::Unavailable(reason) => {
                             RenderError(format!("no adapter for offscreen rendering ({reason})"))
                         }
@@ -515,7 +531,7 @@ impl GpuContext {
     }
 
     /// The first step of `plan(selection)` with an adapter for `choice`, hardware before software.
-    fn headless_context(selection: Backend, choice: Choice<'_>, sampling: SceneQuality) -> Result<Self, PlanError> {
+    fn headless_context(selection: Backend, choice: Choice<'_>, quality: SceneQuality) -> Result<Self, PlanError> {
         let mut failures = Vec::new();
         for step in plan(selection, cfg!(windows)) {
             let instance = wgpu::Instance::new(instance_descriptor(step.backends));
@@ -536,7 +552,7 @@ impl GpuContext {
                     .ok()
             });
             if let Some(adapter) = adapter {
-                return Self::from_adapter(instance, adapter, sampling).map_err(PlanError::Fatal);
+                return Self::from_adapter(instance, adapter, quality).map_err(PlanError::Fatal);
             }
         }
         Err(PlanError::Unavailable(failures.join("; ")))
@@ -546,7 +562,7 @@ impl GpuContext {
     fn from_adapter(
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
-        sampling: SceneQuality,
+        quality: SceneQuality,
     ) -> Result<Self, RenderError> {
         let depth_format = [wgpu::TextureFormat::Depth24PlusStencil8, wgpu::TextureFormat::Depth24Plus]
             .into_iter()
@@ -562,19 +578,15 @@ impl GpuContext {
         // Only 1 and 4 samples are guaranteed for the scene's formats; the other counts need the device to be created
         // with the adapter's own format features, which is asked for only when the setting wants multisampling.
         let format_features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
-        let adapter_specific = sampling.antialiasing.samples() > 1 && adapter.features().contains(format_features);
+        let adapter_specific = quality.antialiasing.samples() > 1 && adapter.features().contains(format_features);
         let color_features = adapter.get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm);
         let depth_features = adapter.get_texture_format_features(depth_format);
-        let (samples, samples_warning) = resolve_samples(sampling.antialiasing.samples(), |count| {
-            (count == GUARANTEED_MULTISAMPLE_COUNT || adapter_specific)
-                && color_features.allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-                && color_features.flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
-                && color_features.flags.sample_count_supported(count)
-                && depth_features.flags.sample_count_supported(count)
+        let (samples, samples_warning) = resolve_samples(quality.antialiasing.samples(), |count| {
+            supported_samples(count, adapter_specific, &color_features, &depth_features)
         });
 
         let adapter_info = adapter.get_info();
-        let bc = wants_bc(sampling.compression, AdapterKind::from(adapter_info.device_type), adapter.features());
+        let bc = wants_bc(quality.compression, AdapterKind::from(adapter_info.device_type), adapter.features());
         let mut required_features = wgpu::Features::empty();
         required_features.set(wgpu::Features::TEXTURE_COMPRESSION_BC, bc);
         required_features.set(format_features, adapter_specific);
@@ -616,7 +628,7 @@ impl GpuContext {
             primary: None,
             overlay: None,
             groups: Groups::new(samples),
-            sampling,
+            quality,
             retain_draws: true,
             belt,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
@@ -940,5 +952,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A sample count is available when the device may use it (the guaranteed 4, or any with the adapter's own format
+    /// features) and the colour format can be rendered to, resolved and sampled that often, and the depth format too.
+    #[test]
+    fn a_sample_count_is_available_only_when_every_requirement_holds() {
+        use wgpu::{TextureFormatFeatureFlags as Flag, TextureFormatFeatures, TextureUsages};
+        let render = TextureUsages::RENDER_ATTACHMENT;
+        let features = |allowed_usages, flags| TextureFormatFeatures { allowed_usages, flags };
+        let all = Flag::MULTISAMPLE_X2 | Flag::MULTISAMPLE_X4 | Flag::MULTISAMPLE_X8;
+        let color = features(render, all | Flag::MULTISAMPLE_RESOLVE);
+        let depth = features(render, all);
+        let check = |what: &str, count, specific, color: &TextureFormatFeatures, depth: &TextureFormatFeatures, ok| {
+            assert_eq!(supported_samples(count, specific, color, depth), ok, "{what}");
+        };
+        check("the guaranteed count needs no feature", 4, false, &color, &depth, true);
+        check("2 needs the adapter's own features", 2, false, &color, &depth, false);
+        check("8 needs the adapter's own features", 8, false, &color, &depth, false);
+        check("2 with the features", 2, true, &color, &depth, true);
+        check("8 with the features", 8, true, &color, &depth, true);
+        check("depth without the count", 8, true, &color, &features(render, Flag::MULTISAMPLE_X4), false);
+        check("depth without any count", 4, false, &color, &features(render, Flag::empty()), false);
+        check(
+            "colour without the count",
+            8,
+            true,
+            &features(render, Flag::MULTISAMPLE_X4 | Flag::MULTISAMPLE_RESOLVE),
+            &depth,
+            false,
+        );
+        check("colour that cannot resolve", 4, false, &features(render, all), &depth, false);
+        check(
+            "colour that cannot be rendered to",
+            4,
+            false,
+            &features(TextureUsages::TEXTURE_BINDING, all | Flag::MULTISAMPLE_RESOLVE),
+            &depth,
+            false,
+        );
     }
 }

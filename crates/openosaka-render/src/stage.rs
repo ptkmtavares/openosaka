@@ -1,8 +1,8 @@
-//! Full-size composition for a filtered, sharpened, graded or resampled 3D view.
+//! Full-size composition for a filtered, anti-aliased, sharpened, graded or resampled 3D view.
 //!
 //! The present pass draws the view into the stage, then the interface is drawn on top. The result is copied to the
 //! surface. A frame with no interface can go straight to the surface; offscreen draws and readback use the stage
-//! when the view needs resampling, filtering, sharpening or grading.
+//! when the view needs resampling, filtering, anti-aliasing, sharpening or grading.
 
 use crate::{
     RenderError, constants::UniformSlots, context::with_error_scopes, group::readback_layout, look::PresentLook,

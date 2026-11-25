@@ -117,7 +117,7 @@ pub(crate) fn create_clamp_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// Binds the source image, destination rectangle and look (filter, sharpening, grading) for a presentation pass.
+/// Binds the source image, destination rectangle and look (filter, anti-aliasing, sharpening, grading) for a pass.
 pub(crate) fn create_present_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -351,11 +351,13 @@ pub(crate) fn create_scene_pipelines(
 pub(crate) enum PresentKind {
     /// The source is as large as the content rectangle: each pixel is copied as it is (`textureLoad`, no filtering).
     Copy,
-    /// The source has another size (`graphics.render_scale`, a scene shared by outputs of other sizes): it is stretched over
-    /// the rectangle with linear filtering.
+    /// The source is smaller than the rectangle (`graphics.render_scale` below 1, a scene shared by outputs of other
+    /// sizes) and the look asks for nothing but the default linear stretch: it is stretched over the rectangle with
+    /// linear filtering.
     Resample,
-    /// The uber shader: the `graphics.upscale_filter` of a stretched source, FXAA, sharpening, then brightness, contrast,
-    /// saturation and gamma, as the [`crate::look::PresentLook`] in the pass's uniform block asks.
+    /// The uber shader: the `graphics.upscale_filter` of a stretched source or the area filter that averages a larger
+    /// one (`graphics.render_scale` above 1), FXAA, sharpening, then brightness, contrast, saturation and gamma, as
+    /// the [`crate::look::PresentLook`] in the pass's uniform block asks.
     Process,
 }
 
@@ -372,7 +374,7 @@ impl PresentKind {
         match self {
             Self::Copy => "fullscreen copy to actual native UNORM surface",
             Self::Resample => "fullscreen linear resample to actual native UNORM surface",
-            Self::Process => "fullscreen filter, sharpen and colour grading",
+            Self::Process => "fullscreen filter, anti-aliasing, sharpen and colour grading",
         }
     }
 }

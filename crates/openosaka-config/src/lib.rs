@@ -278,6 +278,17 @@ mod tests {
     }
 
     #[test]
+    fn antialiasing_defaults_to_off_and_takes_the_msaa_levels() {
+        assert_eq!(Settings::default().graphics.antialiasing, Antialiasing::Off);
+        assert_eq!(parsed("").graphics.antialiasing, Antialiasing::Off);
+        assert_eq!(parsed("[graphics]\nantialiasing = \"msaa2\"\n").graphics.antialiasing, Antialiasing::Msaa2);
+        assert_eq!(parsed("[graphics]\nantialiasing = \"msaa8\"\n").graphics.antialiasing, Antialiasing::Msaa8);
+        assert_eq!(parsed("[graphics]\nantialiasing = \"off\"\n").graphics.antialiasing, Antialiasing::Off);
+        assert!(refused("[graphics]\nantialiasing = \"msaa16\"\n").contains("`graphics.antialiasing` must be"));
+        assert!(parse("[graphics]\nantialiasing = 4\n", base()).is_err());
+    }
+
+    #[test]
     fn post_aa_defaults_to_off_and_takes_off_or_fxaa() {
         assert_eq!(Settings::default().graphics.post_aa, PostAa::Off);
         assert_eq!(parsed("").graphics.post_aa, PostAa::Off);

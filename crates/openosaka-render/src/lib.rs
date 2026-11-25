@@ -13,7 +13,8 @@
 //!   `share_scene` a larger one of the same shape);
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
-//! - `look`: the filter, anti-aliasing, sharpening and colour grading the present pass applies to the 3D view, and its uniform block;
+//! - `look`: the filter, anti-aliasing, sharpening and colour grading the present pass applies to the 3D view, and its
+//!   uniform block;
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `uploads`: the buffer writes of a frame, through a staging belt;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents;
@@ -1067,17 +1068,17 @@ mod tests {
     fn compression_auto_uploads_the_uastc_textures_as_bc7_and_off_uploads_rgba8() {
         with_prepared_scene(false, |assets, scene| {
             let stats = |compression, mipmaps| {
-                let sampling = crate::SceneQuality { mipmaps, compression, ..crate::SceneQuality::LEVEL_ZERO };
+                let quality = crate::SceneQuality { mipmaps, compression, ..crate::SceneQuality::LEVEL_ZERO };
                 let (context, _presenter) = crate::GpuContext::headless(
                     (640, 480),
                     openosaka_config::Backend::Vulkan,
                     crate::GpuProfile::Interactive,
                     &openosaka_config::Gpu::Auto,
-                    sampling,
+                    quality,
                 )
                 .unwrap();
                 assert_ne!(context.adapter_kind(), crate::AdapterKind::Software, "this test needs a hardware adapter");
-                SceneResources::new(&context.device, &context.queue, context.depth_format, 1, assets, scene, sampling)
+                SceneResources::new(&context.device, &context.queue, context.depth_format, 1, assets, scene, quality)
                     .unwrap()
                     .texture_stats()
             };

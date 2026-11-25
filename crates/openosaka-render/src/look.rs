@@ -38,8 +38,8 @@ impl Resampling {
     }
 }
 
-/// The filter, anti-aliasing, sharpening and grading of one presenter's 3D view. The default is neutral: the view is copied or
-/// linearly stretched as it is drawn.
+/// The filter, anti-aliasing, sharpening and grading of one presenter's 3D view. The default is neutral: the view is
+/// copied or linearly stretched as it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PresentLook {
     /// How a scene target of another size is stretched over the content rectangle.
@@ -265,6 +265,51 @@ mod tests {
                 // The corners of the view hold no edge and match the plain stretch.
                 for x in [0, 1, 14, 15] {
                     assert_eq!(pixel(&smooth, 16, (x, y)), pixel(&plain, 16, (x, y)), "{name}: ({x}, {y})");
+                }
+            }
+        }
+    }
+
+    /// FXAA runs first: sharpening moves pixels only around the edge, grading is applied to the anti-aliased pixels,
+    /// and the upscale filters leave the corners and the borders of the view as the plain stretch has them.
+    #[test]
+    fn fxaa_composes_with_sharpening_grading_and_the_upscale_filters() {
+        let (context, _presenter) = crate::tests::headless((32, 32));
+        let source = image(32, 32, |x, y| if x >= 8 + y / 2 { [192; 3] } else { [64; 3] });
+        let fxaa = PresentLook { post_aa: PostAa::Fxaa, ..PresentLook::default() };
+        let show = |look: &PresentLook| present(&context, (32, 32, &source), (32, 32), look, PresentKind::Process);
+        let smooth = show(&fxaa);
+
+        let sharp = show(&PresentLook { sharpen_percent: 100, ..fxaa });
+        assert_ne!(sharp, smooth, "sharpening moves the edge pixels");
+        for y in 0..32 {
+            for x in far_from_the_edge(32, y, 4) {
+                assert_eq!(
+                    pixel(&sharp, 32, (x, y)),
+                    pixel(&smooth, 32, (x, y)),
+                    "({x}, {y}) is flat: sharpening keeps it"
+                );
+            }
+        }
+
+        let graded = show(&PresentLook { contrast_percent: 120, ..fxaa });
+        for (at, (smooth, graded)) in smooth.chunks(4).zip(graded.chunks(4)).enumerate() {
+            let expected = ((f32::from(smooth[0]) / 255.0 - 0.5) * 1.2 + 0.5).clamp(0.0, 1.0) * 255.0;
+            assert!((f32::from(graded[0]) - expected).abs() <= 2.0, "pixel {at}: {} from {}", graded[0], smooth[0]);
+        }
+
+        let (context, _presenter) = crate::tests::headless((16, 16));
+        let small = staircase(8);
+        for filter in [UpscaleFilter::Nearest, UpscaleFilter::Bicubic] {
+            let show =
+                |look: &PresentLook| present(&context, (8, 8, &small), (16, 16), look, look.kind(Resampling::Enlarged));
+            let (plain, smooth) =
+                (show(&PresentLook { filter, ..PresentLook::default() }), show(&PresentLook { filter, ..fxaa }));
+            assert_ne!(plain, smooth, "{filter:?}: the edge changes");
+            assert!(smooth.chunks(4).all(|p| p[3] == 255 && p[0] == p[1] && p[1] == p[2]), "{filter:?}: opaque greys");
+            for y in 0..16 {
+                for x in [0, 1, 14, 15] {
+                    assert_eq!(pixel(&smooth, 16, (x, y)), pixel(&plain, 16, (x, y)), "{filter:?}: ({x}, {y})");
                 }
             }
         }
@@ -528,12 +573,14 @@ mod tests {
             );
         }
 
-        // At a ratio of 1.5 every texel of the footprint counts: a lone white texel in a black field reaches the pixels
-        // around it, which a single bilinear tap at the pixel's centre would skip for one of them.
+        // At a ratio of 1.5 a lone white texel in a black field lights pixel 4, whose footprint [6, 7.5] holds it, and
+        // also pixel 3: the filter is tent-like, so pixel 3's tap at 5.625 reaches the texel with a small weight. A
+        // single bilinear tap at the pixel's centre would skip it for one of them. Only the texel's own row is lit.
         let lone = image(12, 4, |x, y| if (x, y) == (6, 1) { [255; 3] } else { [0; 3] });
         let shown = down((12, 4, &lone), (8, 4), linear);
-        let lit = shown.chunks(4).filter(|p| p[0] > 0).count();
-        assert_eq!(lit, 2, "the texel is seen by the two pixels whose footprint holds it");
+        let lit: Vec<(u32, u32)> =
+            (0..4).flat_map(|y| (0..8).map(move |x| (x, y))).filter(|&at| pixel(&shown, 8, at)[0] > 0).collect();
+        assert_eq!(lit, [(3, 1), (4, 1)], "the texel lights pixel 4, whose footprint holds it, and its left neighbour");
     }
 
     #[test]

@@ -263,7 +263,9 @@ fn fxaa_view(spot: vec2<f32>, middle: vec4<f32>) -> vec4<f32> {
 
 // Contrast-adaptive sharpening (AMD FidelityFX CAS, cross footprint): each channel is pushed away from its four
 // neighbours by a weight that fades as the local range approaches black or white, so flat areas and clipped edges stay
-// put. `presentation.sharpen_strength` picks the weight between -1/8 and -1/5.
+// put. `presentation.sharpen_strength` picks the weight between -1/8 and -1/5. The neighbours are the unfiltered
+// view, not the FXAA output (only the centre pixel is anti-aliased), so after FXAA the sharpening compares each pixel
+// with its aliased neighbours and brings back part of the edge FXAA removed.
 fn sharpen_view(spot: vec2<f32>, middle: vec4<f32>) -> vec4<f32> {
     let north = view_at(spot + vec2<f32>(0.0, -1.0)).rgb;
     let south = view_at(spot + vec2<f32>(0.0, 1.0)).rgb;

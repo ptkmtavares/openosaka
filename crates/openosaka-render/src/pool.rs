@@ -19,11 +19,12 @@ pub struct OutputSettings {
     pub backend: Backend,
     /// Which GPU the pool's contexts run on (`graphics.gpu`), applied when the pool has to create a context.
     pub gpu: Gpu,
-    /// How scene textures are uploaded, applied when the pool has to create a context.
-    pub sampling: SceneQuality,
+    /// The scene's texture and multisampling quality (mip chains, anisotropy, bias, compression, multisampling),
+    /// applied when the pool has to create a context.
+    pub quality: SceneQuality,
     /// The present mode every new presenter asks for.
     pub present: PresentModeRequest,
-    /// How each new presenter draws the 3D view: size, filter, sharpening, grading and scene sharing.
+    /// How each new presenter draws the 3D view: size, filter, anti-aliasing, sharpening, grading and scene sharing.
     pub render: RenderOptions,
 }
 
@@ -131,7 +132,7 @@ impl GpuPool {
                     settings.backend,
                     GpuProfile::Wallpaper,
                     &settings.gpu,
-                    settings.sampling,
+                    settings.quality,
                 )
                 .map_err(PoolError::Create)?;
                 self.contexts.push(context);

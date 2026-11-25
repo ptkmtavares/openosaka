@@ -343,7 +343,7 @@ impl Wall {
             let rebuilt_from = out.presenter.is_none().then(Instant::now);
             if out.presenter.is_none() {
                 let surface = Arc::new(Surface::new(out.layer.wl_surface().clone(), self.display.clone()));
-                let pooled = self
+                let mut pooled = self
                     .pool
                     .attach(surface, self.display.clone(), physical, &self.output)
                     .map_err(|error| format!("{}: {error}", out.name))?;
@@ -353,7 +353,7 @@ impl Wall {
                         eprintln!("warning: {warning}");
                     }
                 }
-                if let Some(warning) = pooled.presenter.scale_warning() {
+                if let Some(warning) = pooled.presenter.take_scale_warning() {
                     eprintln!("warning: output {}: {warning}", out.name);
                 }
                 println!(
@@ -403,6 +403,9 @@ impl Wall {
                 presenter
                     .resize(physical.0, physical.1)
                     .map_err(|error| format!("{}: resizing renderer: {error}", out.name))?;
+                if let Some(warning) = presenter.take_scale_warning() {
+                    eprintln!("warning: output {}: {warning}", out.name);
+                }
             }
             out.applied = physical;
             let Some(presenter) = &mut out.presenter else { continue };

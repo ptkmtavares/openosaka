@@ -138,6 +138,8 @@ pub struct Presenter {
     requested_scale_milli: u32,
     /// The scale the scene target is drawn at: the request, or the largest below it whose target the device can hold.
     render_scale_milli: u32,
+    /// The (requested, drawn) scales of the clamp [`Presenter::take_scale_warning`] last handed out; `None` when none.
+    reported_clamp: Option<(u32, u32)>,
     look: PresentLook,
     pub(crate) ui_brightness_percent: u16,
     /// `wallpaper.share_scene`: this presenter takes the scene of a larger output of the same shape, when there is one.
@@ -182,6 +184,7 @@ impl Presenter {
             depth_format: context.depth_format,
             targets: None,
             groups: context.groups.clone(),
+            reported_clamp: None,
             requested_scale_milli: RENDER_SCALE_UNIT,
             render_scale_milli: RENDER_SCALE_UNIT,
             look: PresentLook::default(),
@@ -225,6 +228,7 @@ impl Presenter {
             depth_format: context.depth_format,
             targets: None,
             groups: context.groups.clone(),
+            reported_clamp: None,
             requested_scale_milli: RENDER_SCALE_UNIT,
             render_scale_milli: RENDER_SCALE_UNIT,
             look: PresentLook::default(),
@@ -258,8 +262,8 @@ impl Presenter {
         drop(self.surface.take());
     }
 
-    /// Changes sizing, the 3D view's look (filter, sharpening, grading), interface brightness and sharing (see
-    /// [`RenderOptions`]) for the next draw.
+    /// Changes sizing, the 3D view's look (filter, anti-aliasing, sharpening, grading), interface brightness and
+    /// sharing (see [`RenderOptions`]) for the next draw.
     pub fn set_render_options(&mut self, options: RenderOptions) -> Result<(), RenderError> {
         let scale = options.scale_milli.clamp(1, MAX_RENDER_SCALE_MILLI);
         if scale != self.requested_scale_milli || options.share_scene != self.share_scene {
@@ -291,14 +295,22 @@ impl Presenter {
     }
 
     /// The warning to show when the device cannot hold the scene target `scale_milli` asks for and the presenter draws
-    /// at [`Presenter::render_scale_milli`] instead; `None` otherwise.
-    pub fn scale_warning(&self) -> Option<String> {
+    /// at [`Presenter::render_scale_milli`] instead, once per change of that state: the same clamp is not reported
+    /// again (a resize may lower or raise it, so frontends call this after every resize or option change), and a
+    /// restored scale reports nothing.
+    pub fn take_scale_warning(&mut self) -> Option<String> {
+        let clamp = (self.render_scale_milli != self.requested_scale_milli)
+            .then_some((self.requested_scale_milli, self.render_scale_milli));
+        if clamp == self.reported_clamp {
+            return None;
+        }
+        self.reported_clamp = clamp;
         let thousandths = |milli: u32| f64::from(milli) / f64::from(RENDER_SCALE_UNIT);
-        (self.render_scale_milli != self.requested_scale_milli).then(|| {
+        clamp.map(|(asked, drawn)| {
             format!(
                 "graphics.render_scale {:.3} needs a larger scene target than this GPU can hold; drawing at {:.3}",
-                thousandths(self.requested_scale_milli),
-                thousandths(self.render_scale_milli)
+                thousandths(asked),
+                thousandths(drawn)
             )
         })
     }
@@ -414,8 +426,9 @@ impl Presenter {
         }
         let held = held.map(|targets| Arc::clone(&targets.group));
         let target = with_error_scopes(&self.device, "resizing renderer targets", || {
-            // A supersampled scene is already larger than the rectangle: sharing a larger one would average it down by more
-            // than the area filter's two taps an axis cover, so such a presenter shares only a scene of its own extent.
+            // A supersampled scene is already larger than the rectangle: sharing a larger one would average it down by
+            // more than the area filter's two taps an axis cover, so such a presenter shares only a scene of its own
+            // extent.
             let share = self.share_scene && self.render_scale_milli <= RENDER_SCALE_UNIT;
             let (group, key) = self.groups.acquire(&self.device, self.depth_format, want, share)?;
             if same_look && held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
@@ -562,7 +575,7 @@ mod tests {
                 "scale {scale}"
             );
             assert_eq!(presenter.render_scale_milli(), scale);
-            assert_eq!(presenter.scale_warning(), None);
+            assert_eq!(presenter.take_scale_warning(), None);
         }
     }
 
@@ -583,15 +596,52 @@ mod tests {
         assert!(scene_extent(size, scale + 1).0 > limit, "the largest that does");
         let targets = presenter.targets.as_ref().unwrap();
         assert_eq!((targets.key.width, targets.key.height), scene_extent(size, scale));
-        let warning = presenter.scale_warning().unwrap();
+        let warning = presenter.take_scale_warning().unwrap();
         assert!(
             warning.contains("2.000") && warning.contains(&format!("{:.3}", f64::from(scale) / 1000.0)),
             "{warning}"
         );
-
+        assert_eq!(presenter.take_scale_warning(), None, "the same clamp is reported once");
         presenter.resize(64, 48).unwrap();
         presenter.set_canvas((64, 48)).unwrap();
-        assert_eq!((presenter.render_scale_milli(), presenter.scale_warning()), (2000, None), "a small rectangle fits");
+        assert_eq!(
+            (presenter.render_scale_milli(), presenter.take_scale_warning()),
+            (2000, None),
+            "a small rectangle fits"
+        );
+        presenter.resize(size.0, 6).unwrap();
+        presenter.set_canvas(size).unwrap();
+        assert!(presenter.take_scale_warning().is_some(), "a clamp after a restore is reported again");
+    }
+
+    /// A presenter that supersamples shares only a scene of its own extent: at a scale above one two outputs of one shape
+    /// each keep their own group, while at full scale the smaller takes the larger one's group.
+    #[test]
+    fn a_supersampling_output_does_not_share_a_larger_scene() {
+        let (context, mut small) = headless((64, 48));
+        let mut large = Presenter::offscreen(&context, (128, 96)).unwrap();
+        let options = |scale_milli| RenderOptions { scale_milli, share_scene: true, sharpen_percent: 10, ..FULL };
+        let table = [(1000, true), (2000, false)];
+        for (scale, shared) in table {
+            large.set_render_options(options(scale)).unwrap();
+            small.set_render_options(options(scale)).unwrap();
+            let (large_targets, small_targets) = (large.targets.as_ref().unwrap(), small.targets.as_ref().unwrap());
+            assert_eq!(
+                Arc::ptr_eq(&large_targets.group, &small_targets.group),
+                shared,
+                "scale {scale}: the smaller output shares the larger scene"
+            );
+            let extent = |targets: &RenderTargets| (targets.key.width, targets.key.height);
+            assert_eq!(
+                extent(small_targets),
+                if shared { extent(large_targets) } else { scene_extent((64, 48), scale) }
+            );
+            assert_eq!(
+                extent(large_targets),
+                scene_extent((128, 96), scale),
+                "scale {scale}: the larger keeps its own"
+            );
+        }
     }
 
     /// The image a presenter of `size` (surface and canvas) shows with `options`, and the extent of its scene target.
@@ -652,23 +702,25 @@ mod tests {
         });
     }
 
-    /// A smaller scale than the content rectangle never leaves the bars: the image is the surface's, black around the rectangle.
+    /// A scale other than one never leaves the bars: the image is the surface's, black around the rectangle.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
     fn a_scaled_view_keeps_the_bars_of_a_surface_of_another_shape() {
         with_prepared_scene(false, |assets, scene| {
-            let (mut context, mut presenter) = headless((1024, 768));
-            // A wider surface than the 4:3 canvas: bars at both sides.
-            presenter.resize(1280, 768).unwrap();
-            presenter.set_render_options(scaled(500)).unwrap();
-            context.draw(&mut presenter, assets, scene, None).unwrap();
-            let image = context.readback_rgba(&mut presenter).unwrap();
-            assert_eq!(image.len(), 1280 * 768 * 4);
-            let pixel = |x: usize, y: usize| &image[(y * 1280 + x) * 4..(y * 1280 + x) * 4 + 4];
-            assert_eq!(pixel(0, 0), [0, 0, 0, 255]);
-            assert_eq!(pixel(1279, 767), [0, 0, 0, 255]);
-            assert_ne!(pixel(640, 384), [0, 0, 0, 255], "the picture is in the middle");
-            assert_eq!(presenter.targets.as_ref().unwrap().rect(), (128, 0, 1024, 768));
+            for scale in [500, 2000] {
+                let (mut context, mut presenter) = headless((1024, 768));
+                // A wider surface than the 4:3 canvas: bars at both sides.
+                presenter.resize(1280, 768).unwrap();
+                presenter.set_render_options(scaled(scale)).unwrap();
+                context.draw(&mut presenter, assets, scene, None).unwrap();
+                let image = context.readback_rgba(&mut presenter).unwrap();
+                assert_eq!(image.len(), 1280 * 768 * 4, "scale {scale}");
+                let pixel = |x: usize, y: usize| &image[(y * 1280 + x) * 4..(y * 1280 + x) * 4 + 4];
+                assert_eq!(pixel(0, 0), [0, 0, 0, 255], "scale {scale}");
+                assert_eq!(pixel(1279, 767), [0, 0, 0, 255], "scale {scale}");
+                assert_ne!(pixel(640, 384), [0, 0, 0, 255], "scale {scale}: the picture is in the middle");
+                assert_eq!(presenter.targets.as_ref().unwrap().rect(), (128, 0, 1024, 768), "scale {scale}");
+            }
         });
     }
 
@@ -705,8 +757,9 @@ mod tests {
         out
     }
 
-    /// The 2D interface is drawn at the full size over the stretched view: where the interface covers the picture the scaled
-    /// image is the full one, and the interface is not the softened picture that drawing it into the small target would make.
+    /// The 2D interface is drawn at the full size over a view drawn smaller or larger than it is shown: where the interface
+    /// covers the picture the scaled image is the full one, and the interface is not the softened picture that drawing it
+    /// into a small target would make.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
     fn the_interface_is_drawn_at_the_full_size_over_a_scaled_view() {
@@ -714,21 +767,32 @@ mod tests {
             let size = (1024, 768);
             let start = scene.interface_start().expect("the shop overlay is up");
             let (full, _) = shown(size, FULL, assets, scene);
-            let (half, extent) = shown(size, scaled(500), assets, scene);
-            assert_eq!(extent, (512, 384));
+            let drawn: Vec<_> = [(500, (512, 384)), (2000, (2048, 1536))]
+                .into_iter()
+                .map(|(scale, expected)| {
+                    let (image, extent) = shown(size, scaled(scale), assets, scene);
+                    assert_eq!(extent, expected, "scale {scale}");
+                    (scale, image)
+                })
+                .collect();
             let draws = scene.draws.len();
             scene.draws.make_mut().truncate(start);
             let (view_only, _) = shown(size, FULL, assets, scene);
             assert!(draws > start && view_only != full, "the interface changes the picture");
 
-            let (covered, sharp) = covered_as(&full, &view_only, &half);
             let (_, soft) = covered_as(&full, &view_only, &softened(&full, size.0 as usize, size.1 as usize));
-            eprintln!(
-                "SCALE interface: {covered} covered pixels, {sharp:.3} of them as at full scale at 0.5, {soft:.3} if softened"
-            );
-            assert!(covered > 10_000, "the shop panel is a large part of the picture");
-            assert!(sharp > 0.99, "the interface is the full-size one, pixel for pixel: {sharp}");
-            assert!(sharp > soft, "which softening the picture would not give: {sharp} against {soft}");
+            for (scale, image) in &drawn {
+                let (covered, sharp) = covered_as(&full, &view_only, image);
+                eprintln!(
+                    "SCALE interface: {covered} covered pixels, {sharp:.3} of them as at full scale at {scale}, {soft:.3} if softened"
+                );
+                assert!(covered > 10_000, "the shop panel is a large part of the picture");
+                assert!(sharp > 0.99, "scale {scale}: the interface is the full-size one, pixel for pixel: {sharp}");
+                assert!(
+                    sharp > soft,
+                    "scale {scale}: which softening the picture would not give: {sharp} against {soft}"
+                );
+            }
         });
     }
 
@@ -804,25 +868,37 @@ mod tests {
     }
 
     /// The stage a frame with an interface was drawn into is the next frame's too: a frame without one, drawn after it, shows
-    /// the stretched view alone, as it does on a presenter that never had an interface.
+    /// the scaled view alone, as it does on a presenter that never had an interface.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
     fn a_stage_that_held_an_interface_does_not_leak_into_the_next_frame() {
         with_prepared_scene(true, |assets, scene| {
-            let (mut context, mut presenter) = headless((640, 480));
-            presenter.set_render_options(scaled(500)).unwrap();
-            let drawn = context.draw(&mut presenter, assets, scene, None).unwrap();
-            assert_eq!(drawn.source_draw_count, scene.draws.len(), "the whole frame is drawn, in two sizes");
-            let with_interface = context.readback_rgba(&mut presenter).unwrap();
-            let start = scene.interface_start().unwrap();
-            scene.draws.make_mut().truncate(start);
-            scene.revision += 1;
-            let drawn = context.draw(&mut presenter, assets, scene, None).unwrap();
-            assert_eq!(drawn.source_draw_count, start);
-            let without = context.readback_rgba(&mut presenter).unwrap();
-            assert!(without != with_interface, "the frame changed");
-            let (fresh, _) = shown((640, 480), scaled(500), assets, scene);
-            assert!(without == fresh, "a stage that held an interface does not leak into the next frame");
+            for scale in [500, 2000] {
+                let (mut context, mut presenter) = headless((640, 480));
+                presenter.set_render_options(scaled(scale)).unwrap();
+                let drawn = context.draw(&mut presenter, assets, scene, None).unwrap();
+                assert_eq!(
+                    drawn.source_draw_count,
+                    scene.draws.len(),
+                    "scale {scale}: the whole frame is drawn, in two sizes"
+                );
+                let with_interface = context.readback_rgba(&mut presenter).unwrap();
+                let start = scene.interface_start().unwrap();
+                let kept = scene.draws.clone();
+                scene.draws.make_mut().truncate(start);
+                scene.revision += 1;
+                let drawn = context.draw(&mut presenter, assets, scene, None).unwrap();
+                assert_eq!(drawn.source_draw_count, start, "scale {scale}");
+                let without = context.readback_rgba(&mut presenter).unwrap();
+                assert!(without != with_interface, "scale {scale}: the frame changed");
+                let (fresh, _) = shown((640, 480), scaled(scale), assets, scene);
+                assert!(
+                    without == fresh,
+                    "scale {scale}: a stage that held an interface does not leak into the next frame"
+                );
+                scene.draws = kept;
+                scene.revision += 1;
+            }
         });
     }
 

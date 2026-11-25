@@ -64,7 +64,7 @@ pub(super) static KEYS: &[Key] = &[
         "graphics.antialiasing",
         "\"off\" | \"msaa2\" | \"msaa4\" | \"msaa8\"",
         "\"off\"",
-        "Multisample anti-aliasing of the 3D view: msaa2, msaa4 and msaa8 draw 2, 4 or 8 samples per pixel and smooth the jagged edges of the geometry (not the detail inside textures), at the price of GPU memory and fill rate roughly times the sample count. off is one sample: the shipped frames byte for byte. A GPU that lacks the count uses the highest one it supports below it (with a warning), or none. The 2D interface is never multisampled. Window and wallpaper, startup-only.",
+        "Multisample anti-aliasing of the 3D view: msaa2, msaa4 and msaa8 draw 2, 4 or 8 samples per pixel and smooth the jagged edges of the geometry (not the detail inside textures), at the price of GPU memory and fill rate roughly times the sample count. With graphics.render_scale above 1 the two compound: the scene targets are larger by the scale squared (about 133 MB per full-size target at 2 on a 4K output) and the multisampled colour and depth targets hold that times the sample count. off is one sample: the shipped frames byte for byte. A GPU that lacks the count uses the highest one it supports below it (with a warning), or none. The 2D interface is multisampled with the 3D view when both are drawn in one pass (the default); when they are drawn separately (a render_scale other than 1, graphics.sharpen, graphics.post_aa, a color grade or color.ui_brightness) it is drawn afterwards in a pass of its own, without multisampling. Window and wallpaper, startup-only.",
         |s| s.graphics.antialiasing,
         "off" => Antialiasing::Off,
         "msaa2" => Antialiasing::Msaa2,
@@ -75,7 +75,7 @@ pub(super) static KEYS: &[Key] = &[
         "graphics.post_aa",
         "\"off\" | \"fxaa\"",
         "\"off\"",
-        "Post-process anti-aliasing of the 3D view: fxaa (FXAA 3.11) finds the edges that have real contrast in the finished picture and blends them along their length, which smooths jagged geometry edges (the TV, window frames) for the price of one extra pass over the picture, with no extra GPU memory. It softens edges slightly and never touches the 2D interface; flat areas and low-contrast texture detail stay as they are. It helps most with graphics.antialiasing off and is redundant, but harmless, with msaa or a render_scale above 1. off: the shipped frames byte for byte. Window and wallpaper, startup-only.",
+        "Post-process anti-aliasing of the 3D view: fxaa (FXAA 3.11) finds the edges that have real contrast in the finished picture and blends them along their length, which smooths jagged geometry edges (the TV, window frames) for the price of one extra pass over the picture, with no extra GPU memory. It softens edges slightly and never touches the 2D interface; flat areas and low-contrast texture detail stay as they are. It helps most with graphics.antialiasing off and is redundant, but harmless, with msaa or a render_scale above 1. Combined with graphics.sharpen, the sharpening compares each pixel with its unfiltered neighbours and brings back part of the edge fxaa removed: use a low sharpen value with fxaa, or one of the two. off: the shipped frames byte for byte. Window and wallpaper, startup-only.",
         |s| s.graphics.post_aa,
         "off" => PostAa::Off,
         "fxaa" => PostAa::Fxaa,
@@ -107,7 +107,7 @@ pub(super) static KEYS: &[Key] = &[
         Kind::Scale { min_milli: MIN_RENDER_SCALE_MILLI, max_milli: MAX_RENDER_SCALE_MILLI },
         "number 0.25..=2",
         "1.0",
-        "How large the 3D view is drawn, as a multiple of the size it is shown at: 1 draws every pixel, the shipped frames byte for byte. A smaller value draws fewer pixels and the presentation stretches them to the window with graphics.upscale_filter (linear by default: a softer picture for much less GPU or CPU work; 0.5 is a quarter of the pixels). A larger value (up to 2) supersamples: the 3D view is drawn into a larger target and the presentation averages it down with an area filter, which smooths edges and the shimmer of fine textures at a GPU cost of about the scale squared (2 is four times the pixels). graphics.upscale_filter has no effect above 1. The 2D interface (shop, credits, menu) is drawn at the full size, so it stays sharp; the ending's fade and its credits backdrop are part of the 3D view. A scale the GPU's texture size limit cannot hold is lowered to the largest that fits, with a warning. Window and wallpaper. The canvas, the clicks and the simulation do not change. Startup-only.",
+        "How large the 3D view is drawn, as a multiple of the size it is shown at: 1 draws every pixel, the shipped frames byte for byte. A smaller value draws fewer pixels and the presentation stretches them to the window with graphics.upscale_filter (linear by default: a softer picture for much less GPU or CPU work; 0.5 is a quarter of the pixels). A larger value (up to 2) supersamples: the 3D view is drawn into a larger target and the presentation averages it down with an area filter, which smooths edges and the shimmer of fine textures at a GPU cost of about the scale squared (2 is four times the pixels) and the same factor of GPU memory (about 133 MB per full-size target at 2 on a 4K output; with graphics.antialiasing the multisampled colour and depth targets hold that times the sample count). graphics.upscale_filter has no effect above 1. The 2D interface (shop, credits, menu) is drawn at the full size, so it stays sharp; the ending's fade and its credits backdrop are part of the 3D view. A scale the GPU's texture size limit cannot hold is lowered to the largest that fits, with a warning. Window and wallpaper. The canvas, the clicks and the simulation do not change. Startup-only.",
         |s| Some(milli_value(s.graphics.render_scale_milli)),
         |s, value, _| {
             s.graphics.render_scale_milli = milli_of(value)?;
@@ -130,7 +130,7 @@ pub(super) static KEYS: &[Key] = &[
         MAX_SHARPEN_PERCENT as u64,
         "integer 0..=100",
         "0",
-        "Sharpening of the 3D view in percent, a contrast-adaptive filter in the presentation pass that restores the detail a reduced render scale or a soft upscale loses; it works at any render scale, including 1. 0 is off: the shipped frames byte for byte. The 2D interface is never sharpened. Window and wallpaper, startup-only.",
+        "Sharpening of the 3D view in percent, a contrast-adaptive filter in the presentation pass that restores the detail a reduced render scale or a soft upscale loses; it works at any render scale, including 1. It compares each pixel with its unfiltered neighbours, so combined with graphics.post_aa fxaa it brings back part of the edge fxaa removed: use a low value with fxaa, or one of the two. 0 is off: the shipped frames byte for byte. The 2D interface is never sharpened. Window and wallpaper, startup-only.",
         u8,
         |s| s.graphics.sharpen_percent
     ),

@@ -266,10 +266,13 @@ impl App<'_, '_> {
             self.pacing.redraw_due = None;
             event_loop.set_control_flow(ControlFlow::Wait);
         } else {
-            if let Some((_, presenter)) = &mut self.renderer
-                && let Err(error) = presenter.resize(size.width, size.height)
-            {
-                return self.fail(event_loop, format!("resizing renderer: {error}"));
+            if let Some((_, presenter)) = &mut self.renderer {
+                if let Err(error) = presenter.resize(size.width, size.height) {
+                    return self.fail(event_loop, format!("resizing renderer: {error}"));
+                }
+                if let Some(warning) = presenter.take_scale_warning() {
+                    eprintln!("warning: {warning}");
+                }
             }
             if self.clip_mask.is_some()
                 && let Err(error) = self.reshape()

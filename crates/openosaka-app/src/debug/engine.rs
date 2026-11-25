@@ -432,7 +432,7 @@ mod capture {
                     presenter
                         .set_render_options(RenderOptions::from_settings(&self.settings))
                         .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
-                    if let Some(warning) = presenter.scale_warning() {
+                    if let Some(warning) = presenter.take_scale_warning() {
                         eprintln!("warning: {warning}");
                     }
                     slot.insert(Gpu { presenter, context, size })
@@ -443,6 +443,9 @@ mod capture {
                     .resize(size.0, size.1)
                     .map_err(|error| format!("resizing the offscreen target: {error}"))?;
                 gpu.presenter.set_canvas(size).map_err(|error| format!("changing the offscreen canvas: {error}"))?;
+                if let Some(warning) = gpu.presenter.take_scale_warning() {
+                    eprintln!("warning: {warning}");
+                }
                 gpu.size = size;
             }
             let drawn = gpu

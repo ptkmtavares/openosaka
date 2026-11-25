@@ -34,15 +34,15 @@ mod on {
     }
 
     impl Renderer {
-        /// The renderer for a canvas of `size`, using the configured backend, sampling and presentation options.
+        /// The renderer for a canvas of `size`, using the configured backend, scene quality and presentation options.
         pub(in crate::debug::bench) fn new(size: (u32, u32), setup: &Setup) -> Result<Self, SessionError> {
-            let sampling = SceneQuality::from_settings(&setup.resolved);
+            let quality = SceneQuality::from_settings(&setup.resolved);
             let (context, mut presenter) = GpuContext::headless(
                 size,
                 setup.resolved.graphics.backend,
                 GpuProfile::Interactive,
                 &setup.resolved.graphics.gpu,
-                sampling,
+                quality,
             )
             .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
             for warning in context.warnings() {
@@ -51,7 +51,7 @@ mod on {
             presenter
                 .set_render_options(RenderOptions::from_settings(&setup.resolved))
                 .map_err(|error| SessionError::new(format!("sizing the offscreen scene target: {error}")))?;
-            if let Some(warning) = presenter.scale_warning() {
+            if let Some(warning) = presenter.take_scale_warning() {
                 eprintln!("warning: {warning}");
             }
             Ok(Self { presenter, context, warm: false })

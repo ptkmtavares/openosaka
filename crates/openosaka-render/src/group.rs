@@ -6,8 +6,9 @@
 //! colour target, so outputs that show the same frame draw it once ([`crate::GpuContext::draw_shared`]).
 //!
 //! `wallpaper.share_scene` also lets outputs with matching projection and shape join a compatible larger group
-//! up to twice their extent, then resample for their own surfaces. A group's target holds only the latest draw;
-//! readback cannot retrieve a frame overwritten by another member.
+//! up to twice their extent, then average it down for their own surfaces (a supersampling output joins only a group of
+//! its own extent). A group's target holds only the latest draw; readback cannot retrieve a frame overwritten by
+//! another member.
 
 use std::sync::{
     Arc, Mutex, MutexGuard, Weak,
@@ -27,7 +28,8 @@ pub(crate) struct GroupKey {
     pub(crate) width: u32,
     pub(crate) height: u32,
     clip_scale: [u32; 2],
-    /// The target holds the 3D view only: each presenter draws the 2D interface after resampling, sharpening or grading it.
+    /// The target holds the 3D view only: each presenter draws the 2D interface after resampling, anti-aliasing,
+    /// sharpening or grading it.
     pub(crate) world_only: bool,
 }
 
@@ -37,9 +39,9 @@ impl GroupKey {
     }
 
     /// Whether a group made for `self` can show what a presenter that wants `want` would draw: the same projection and
-    /// the same picture, at the same size or a larger one (the presenter's present pass stretches it, so a scene is never
-    /// enlarged beyond what was drawn), up to twice the size, which a linear filter shrinks without skipping pixels. The
-    /// two extents have the same shape up to the rounding of a pixel in each direction.
+    /// the same picture, at the same size or a larger one (the presenter's present pass stretches it, so a scene is
+    /// never enlarged beyond what was drawn), up to twice the size, which the present pass's area filter averages down
+    /// without skipping texels. The two extents have the same shape up to the rounding of a pixel in each direction.
     pub(crate) fn serves(self, want: Self) -> bool {
         let (width, height) = (u64::from(self.width), u64::from(self.height));
         let (want_width, want_height) = (u64::from(want.width), u64::from(want.height));
@@ -256,7 +258,7 @@ mod tests {
         assert!(key(2560, 1440).serves(key(1920, 1080)), "a larger scene is shown smaller");
         assert!(key(1920, 1080).serves(key(1280, 720)));
         assert!(key(1920, 1080).serves(key(960, 540)), "up to twice the size");
-        assert!(!key(1920, 1080).serves(key(959, 539)), "bilinear filtering holds up to a halving");
+        assert!(!key(1920, 1080).serves(key(959, 539)), "the area filter averages down to a halving, no further");
         assert!(!key(1920, 1080).serves(key(2560, 1440)), "a smaller scene is never stretched");
     }
 

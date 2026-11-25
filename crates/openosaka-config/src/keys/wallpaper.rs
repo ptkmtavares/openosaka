@@ -59,7 +59,7 @@ pub(super) static KEYS: &[Key] = &[
     bool_key!(
         "wallpaper.share_scene",
         "false",
-        "Draw the scene once for outputs of the same shape and different sizes: it is drawn at the largest of them (if that is at most twice the size of the others) and the smaller outputs show it resampled with linear filtering, a filtered downscale instead of native rendering. It saves one drawn scene per frame for each such output. false draws every size itself, as it always has; outputs of exactly the same size share one scene either way. Startup-only.",
+        "Draw the scene once for outputs of the same shape and different sizes: it is drawn at the largest of them (if that is at most twice the size of the others) and the smaller outputs show it averaged down with an area filter, a filtered downscale instead of native rendering. It saves one drawn scene per frame for each such output. An output that supersamples (graphics.render_scale above 1) shares only a scene of its own extent. false draws every size itself, as it always has; outputs of exactly the same size share one scene either way. Startup-only.",
         |s| s.wallpaper_share_scene
     ),
 ];

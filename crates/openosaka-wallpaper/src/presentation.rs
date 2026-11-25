@@ -184,7 +184,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 fit: run.settings.fit,
                 backend: run.settings.graphics.backend,
                 gpu: run.settings.graphics.gpu.clone(),
-                sampling: SceneQuality::from_settings(&run.settings),
+                quality: SceneQuality::from_settings(&run.settings),
                 present: PresentModeRequest::Fifo,
                 render: RenderOptions {
                     share_scene: run.settings.wallpaper_share_scene,
@@ -250,9 +250,12 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         if size.width == 0 || size.height == 0 {
             return;
         }
-        if let Some(Err(error)) = surface.presenter.as_mut().map(|presenter| presenter.resize(size.width, size.height))
-        {
-            eprintln!("resizing renderer: {error}");
+        if let Some(presenter) = surface.presenter.as_mut() {
+            if let Err(error) = presenter.resize(size.width, size.height) {
+                eprintln!("resizing renderer: {error}");
+            } else if let Some(warning) = presenter.take_scale_warning() {
+                eprintln!("warning: output {}: {warning}", surface.name);
+            }
         }
         self.dirty = true;
     }
@@ -392,7 +395,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             }
             if output.presenter.is_none() {
                 let surface = (size.width, size.height);
-                let pooled = self
+                let mut pooled = self
                     .pool
                     .attach(window, self.display.clone(), surface, &self.output)
                     .map_err(|error| error.to_string())?;
@@ -402,7 +405,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                         eprintln!("warning: {warning}");
                     }
                 }
-                if let Some(warning) = pooled.presenter.scale_warning() {
+                if let Some(warning) = pooled.presenter.take_scale_warning() {
                     eprintln!("warning: output {}: {warning}", output.name);
                 }
                 println!(

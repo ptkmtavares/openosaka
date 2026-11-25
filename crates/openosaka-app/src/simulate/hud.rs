@@ -262,6 +262,9 @@ impl App<'_, '_> {
         self.ui_viewport = self.visual.ui_viewport(canvas);
         if let Some((_, presenter)) = self.renderer.as_mut() {
             presenter.set_canvas(canvas).map_err(|error| format!("canvas {}x{}: {error}", canvas.0, canvas.1))?;
+            if let Some(warning) = presenter.take_scale_warning() {
+                eprintln!("warning: {warning}");
+            }
         }
         // Apply decoration and shape changes before requesting the final client size.
         self.apply_clip()?;

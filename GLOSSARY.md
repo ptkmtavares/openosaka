@@ -38,7 +38,7 @@
 - **Profile/save** — `openosaka_runtime::persistence::ProfileStore`, the validated progression image and its durable writer.
 - **Reach** — The maximum garment distance from the pinned centroid (dress) or from the head (hair), in world units.
 - **Registry** — `openosaka_sim::registry::Registry` and its ordered `ENTRIES` build the actor's action objects from content.
-- **Render scale** — `graphics.render_scale`, the fraction of the content rectangle used for the 3D target. The interface stays full resolution; see [`render/frame`](crates/openosaka-render/src/frame.rs).
+- **Render scale** — `graphics.render_scale`, the size of the 3D target as a multiple of the content rectangle: below 1 it is stretched up, above 1 (supersampling) it is averaged down. The interface stays full resolution; see [`render/frame`](crates/openosaka-render/src/frame.rs).
 - **Replay** — `openosaka debug replay` and `world_replay` rebuild a session from a recording, replay inputs, and compare RNG and pose digests.
 - **Save** — A named profile: one folder of the saves directory (`paths.saves`), made and managed by `openosaka save`; `game.save` names the one that plays (`default` unless set). [`runtime::saves`](crates/openosaka-runtime/src/saves.rs) lists, copies, renames, deletes, exports and imports them.
 - **Scene group** — Compatible presenters on one `GpuContext` that share a scene target, described by [`render/group`](crates/openosaka-render/src/group.rs).

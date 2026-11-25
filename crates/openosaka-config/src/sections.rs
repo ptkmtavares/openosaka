@@ -60,8 +60,8 @@ pub struct GraphicsSettings {
     pub antialiasing: Antialiasing,
     /// `graphics.post_aa`: post-process anti-aliasing of the 3D view in the present pass.
     pub post_aa: PostAa,
-    /// `graphics.anisotropy`: the scene sampler's anisotropic filtering level, `1..=`[`MAX_ANISOTROPY`]; it applies
-    /// only with `mipmaps`.
+    /// `graphics.anisotropy`: the scene sampler's anisotropic filtering level, 1 (off) to 16; it applies only with
+    /// `mipmaps`.
     pub anisotropy: u8,
     /// `graphics.mipmap_bias` in thousandths of a mip level, added to the level the sampler picks; it applies only
     /// with `mipmaps`.

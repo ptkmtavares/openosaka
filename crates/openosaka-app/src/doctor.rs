@@ -373,12 +373,18 @@ fn gpu_check(settings: &Settings) -> Check {
             if warnings.is_empty() {
                 return Check::ok("gpu", found);
             }
-            let fix = if context.adapter_warning().is_some() {
-                "write part of the name of an adapter listed below in `graphics.gpu`, or `openosaka config set graphics.gpu auto`"
-            } else {
-                "lower `graphics.antialiasing` to a level this adapter supports, or `openosaka config set graphics.antialiasing off`"
-            };
-            Check::new("gpu", Status::Warn, format!("{found}; {}", warnings.join("; "))).with_fix(fix)
+            let mut fixes = Vec::new();
+            if context.adapter_warning().is_some() {
+                fixes.push(
+                    "write part of the name of an adapter listed below in `graphics.gpu`, or `openosaka config set graphics.gpu auto`",
+                );
+            }
+            if context.samples_warning().is_some() {
+                fixes.push(
+                    "lower `graphics.antialiasing` to a level this adapter supports, or `openosaka config set graphics.antialiasing off`",
+                );
+            }
+            Check::new("gpu", Status::Warn, format!("{found}; {}", warnings.join("; "))).with_fix(fixes.join("; "))
         }
         Err(error) => Check::new("gpu", Status::Fail, format!("no usable graphics adapter: {error}")).with_fix(
             "update the graphics driver, or try another backend: `openosaka config set graphics.backend opengl`",

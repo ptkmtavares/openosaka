@@ -7,10 +7,11 @@ use crate::{
 
 impl GpuContext {
     /// Returns the last presented image as RGBA8 at exactly the surface extent (`PresentedFrame::width` ×
-    /// `height`): the content rectangle, centered, on opaque black bars. Resampling, filtering, sharpening and colour
-    /// grading are included, with the 2D interface drawn on top. When such a frame went straight to the surface, readback rebuilds
-    /// it in the stage. A presenter of a shared group can no longer read directly from that group once another
-    /// presenter drew another frame into it. The staging buffer is created by the first readback at a target size.
+    /// `height`): the content rectangle, centered, on opaque black bars. Resampling, filtering, anti-aliasing,
+    /// sharpening and colour grading are included, with the 2D interface drawn on top. When such a frame went straight
+    /// to the surface, readback rebuilds it in the stage. A presenter of a shared group can no longer read directly
+    /// from that group once another presenter drew another frame into it. The staging buffer is created by the first
+    /// readback at a target size.
     pub fn readback_rgba(&mut self, presenter: &mut Presenter) -> Result<Vec<u8>, RenderError> {
         if !presenter.has_readable_frame {
             return Err(RenderError("no successful source image is available for readback".into()));

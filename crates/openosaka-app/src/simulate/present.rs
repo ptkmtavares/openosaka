@@ -213,14 +213,14 @@ impl App<'_, '_> {
                 self.backend,
                 GpuProfile::Interactive,
                 &self.settings.graphics.gpu,
-                self.sampling,
+                self.quality,
             )
             .map_err(|error| format!("initializing renderer: {error}"))?;
             for warning in context.warnings() {
                 eprintln!("warning: {warning}");
             }
             presenter.set_render_options(self.render).map_err(|error| format!("sizing the scene target: {error}"))?;
-            if let Some(warning) = presenter.scale_warning() {
+            if let Some(warning) = presenter.take_scale_warning() {
                 eprintln!("warning: {warning}");
             }
             // Frame-callback throttling is how a hidden window is noticed (see `Visibility`). The request

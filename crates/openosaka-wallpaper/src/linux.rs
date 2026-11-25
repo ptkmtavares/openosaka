@@ -130,7 +130,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
             fit: run.settings.fit,
             backend: run.settings.graphics.backend,
             gpu: run.settings.graphics.gpu.clone(),
-            sampling: SceneQuality::from_settings(&run.settings),
+            quality: SceneQuality::from_settings(&run.settings),
             present: PresentModeRequest::Fifo,
             render: RenderOptions {
                 share_scene: run.settings.wallpaper_share_scene,
