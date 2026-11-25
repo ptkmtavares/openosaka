@@ -129,6 +129,7 @@ unsafe extern "system" {
     fn GetLastInputInfo(info: *mut LASTINPUTINFO) -> i32;
     fn GetCursorPos(point: *mut POINT) -> i32;
     fn WindowFromPoint(point: POINT) -> Hwnd;
+    fn GetForegroundWindow() -> Hwnd;
     fn GetClassNameW(hwnd: Hwnd, buffer: *mut u16, max: i32) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
 }
@@ -287,6 +288,20 @@ pub(super) fn window_rect(hwnd: Hwnd) -> Option<Rect> {
         right: rect.right,
         bottom: rect.bottom,
     })
+}
+
+/// The rectangle of the window in front, unless it is the desktop (the shell's own windows span the screen), or `None`.
+pub(super) fn foreground_rect() -> Option<Rect> {
+    // SAFETY: no arguments; the call returns a window handle or zero.
+    let hwnd = nonzero(unsafe { GetForegroundWindow() })?;
+    let mut name = [0u16; CLASS_NAME_UNITS];
+    // SAFETY: `name` holds `CLASS_NAME_UNITS` UTF-16 units, which is the length passed.
+    let length = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
+    let length = usize::try_from(length).ok()?;
+    if is_desktop_class(&name[..length]) {
+        return None;
+    }
+    window_rect(hwnd)
 }
 
 /// Moves and sizes the child to `screen` (screen coordinates), converting to the parent's client

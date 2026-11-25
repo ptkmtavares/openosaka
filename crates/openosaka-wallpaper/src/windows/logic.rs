@@ -54,6 +54,11 @@ impl Rect {
             bottom: self.bottom - origin.1,
         }
     }
+
+    /// Whether this rectangle covers all of `other`.
+    pub(super) fn covers(&self, other: Rect) -> bool {
+        self.left <= other.left && self.top <= other.top && self.right >= other.right && self.bottom >= other.bottom
+    }
 }
 
 /// A display and its rectangle in virtual-desktop pixels.
@@ -160,12 +165,32 @@ pub(super) fn session_lock(wparam: usize) -> Option<bool> {
 /// fast-user-switching session is not active.
 const SHELL_NOT_PRESENT: i32 = 1;
 
+/// Whether `SHQueryUserNotificationState` says a full-screen application runs: 2 busy, 3 D3D full screen, 4
+/// presentation mode. The state is for the whole session: it does not say on which monitor.
+pub(super) fn is_fullscreen_state(shell: Option<i32>) -> bool {
+    matches!(shell, Some(2..=4))
+}
+
+/// Whether a full-screen application hides every one of the wallpaper's monitors: the window in front covers all of
+/// them. A wallpaper on two monitors keeps drawing for the one that nothing covers, as on Linux, where the wallpaper
+/// pauses only when every output is covered. `foreground` is the window in front while a full-screen application runs
+/// (`is_fullscreen_state`), else `None`. A full-screen window that is not in front is not seen, so the wallpaper keeps
+/// drawing under it.
+pub(super) fn fullscreen_hides_all(foreground: Option<Rect>, monitors: impl IntoIterator<Item = Rect>) -> bool {
+    let Some(window) = foreground else { return false };
+    let mut monitors = monitors.into_iter().peekable();
+    monitors.peek().is_some() && monitors.all(|monitor| window.covers(monitor))
+}
+
 /// What the shell and the power notices report. `conditions` maps them onto what the pause policy (`crate::pause`)
 /// decides over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct PauseInputs {
     /// `SHQueryUserNotificationState`: 1 not present, 2 busy (full-screen app), 3 D3D full screen, 4 presentation mode.
     pub shell: Option<i32>,
+    /// A full-screen application hides every wallpaper monitor (`fullscreen_hides_all`); the shell state alone does
+    /// not say on which monitor the application runs.
+    pub fullscreen: bool,
     pub locked: bool,
     pub display_off: bool,
     pub idle: bool,
@@ -180,7 +205,7 @@ impl PauseInputs {
             locked: self.locked || self.shell == Some(SHELL_NOT_PRESENT),
             display_off: self.display_off,
             idle: self.idle,
-            fullscreen: matches!(self.shell, Some(2..=4)),
+            fullscreen: self.fullscreen,
             on_battery: self.on_battery,
             power_saver: self.battery_saver || self.energy_saver,
         }
@@ -291,6 +316,31 @@ mod tests {
         assert!(!choose_layout(&classic_only, 26100).unwrap().layered());
     }
 
+    /// A full-screen application on one of two monitors does not hide the wallpaper of the other one.
+    #[test]
+    fn a_full_screen_window_pauses_the_wallpaper_only_when_it_hides_every_monitor() {
+        let (left, right) = (Rect::at(0, 0, 1920, 1080), Rect::at(1920, 0, 1920, 1080));
+        let both = Rect::at(0, 0, 3840, 1080);
+        for (foreground, monitors, hides) in [
+            (Some(left), vec![left, right], false),
+            (Some(right), vec![left, right], false),
+            (Some(left), vec![left], true),
+            (Some(left), vec![right], false),
+            (Some(both), vec![left, right], true),
+            (Some(both), vec![right], true),
+            (None, vec![left, right], false),
+            (Some(both), vec![], false),
+        ] {
+            assert_eq!(
+                fullscreen_hides_all(foreground, monitors.iter().copied()),
+                hides,
+                "{foreground:?} {monitors:?}"
+            );
+        }
+        assert!(is_fullscreen_state(Some(2)) && is_fullscreen_state(Some(4)));
+        assert!(!is_fullscreen_state(Some(1)) && !is_fullscreen_state(Some(5)) && !is_fullscreen_state(None));
+    }
+
     #[test]
     fn shell_states_and_notices_map_onto_the_pause_conditions() {
         let all = Policy { fullscreen: true, on_battery: true, power_saver: true };
@@ -307,9 +357,12 @@ mod tests {
         assert_eq!(none.reason(&inputs.conditions()), Some(PauseReason::SessionLocked));
         for state in 2..=4 {
             inputs.shell = Some(state);
-            assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::Fullscreen), "state {state}");
-            assert_eq!(none.reason(&inputs.conditions()), None, "state {state}");
+            assert_eq!(all.reason(&inputs.conditions()), None, "state {state}: the shell does not say which monitor");
         }
+        inputs.fullscreen = true;
+        assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::Fullscreen));
+        assert_eq!(none.reason(&inputs.conditions()), None);
+        inputs.fullscreen = false;
         inputs.shell = None;
         for (on, off, reason) in [
             (Notice::OnBattery(true), Notice::OnBattery(false), PauseReason::OnBattery),

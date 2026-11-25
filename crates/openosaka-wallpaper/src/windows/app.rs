@@ -22,8 +22,8 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, button_of, choose_layout, locate, retry_delay,
-        select_monitors,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, button_of, choose_layout,
+        fullscreen_hides_all, is_fullscreen_state, locate, retry_delay, select_monitors,
     },
 };
 use crate::common::{Run, STATS_PERIOD};
@@ -256,7 +256,11 @@ impl<'a, 's> App<'a, 's> {
 
     fn poll_state(&mut self, now: Instant) {
         self.pause.poll_due = now + POLL_INTERVAL;
-        self.pause.inputs.shell = ffi::shell_notification_state();
+        let shell = ffi::shell_notification_state();
+        self.pause.inputs.shell = shell;
+        let foreground = is_fullscreen_state(shell).then(ffi::foreground_rect).flatten();
+        self.pause.inputs.fullscreen =
+            fullscreen_hides_all(foreground, self.outputs.iter().map(|output| output.monitor.rect));
         self.pause.inputs.idle =
             self.pause.idle_after.is_some_and(|after| ffi::last_input_age().is_some_and(|age| age >= after));
         self.desktop.rescan |= self.started && self.outputs.is_empty();
