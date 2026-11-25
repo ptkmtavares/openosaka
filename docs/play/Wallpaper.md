@@ -67,16 +67,18 @@ Only one running session owns a save, so a second one that plays the same save e
 
 ## Mouse
 
-With `wallpaper.mouse` on, which is the default, the mouse works on the wallpaper as it does in the window:
+With `wallpaper.mouse` on, which is the default, the mouse works on the wallpaper as it does in the window, by the
+bindings of [`[controls]`](Settings.md#controls):
 
-- Hold the left button and drag to turn the camera.
-- Turn the wheel to zoom.
-- Click the TV shop offer to buy it.
+- Hold the left button (`controls.camera_key`) and drag to turn the camera.
+- Turn the wheel (`controls.zoom_key`) to zoom.
+- Click the TV shop offer (`controls.shop_key`) to buy it.
 
 It works only where the wallpaper is visible, never through a window: a click on an application, the taskbar or a menu
 goes to that and never turns the camera. A drag that you start on the desktop and end over a window ends there; the
 camera is not left held. While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
-The right-click menu, Shift and the keyboard are not part of it; the tray menu has Settings. Set `wallpaper.mouse = false`
+The wallpaper has no keyboard, so a binding with `ctrl+`, `alt+` or `shift+` never fires there, and the menu, exit,
+shift, speed and report bindings are the window's. The tray menu has Settings. Set `wallpaper.mouse = false`
 to leave the desktop to the system. The drag follows the pointer's position, not the raw device motion the window reads,
 so it follows the system's pointer acceleration and stops where the pointer stops at the edge of the screen.
 

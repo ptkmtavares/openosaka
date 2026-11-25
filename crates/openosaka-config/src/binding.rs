@@ -112,6 +112,16 @@ impl Modifiers {
         self
     }
 
+    /// How many modifiers are set.
+    pub fn count(self) -> usize {
+        usize::from(self.shift) + usize::from(self.ctrl) + usize::from(self.alt)
+    }
+
+    /// Whether every modifier set here is also held in `held` (a modifier that is held and not set here is allowed).
+    pub fn within(self, held: Self) -> bool {
+        (!self.shift || held.shift) && (!self.ctrl || held.ctrl) && (!self.alt || held.alt)
+    }
+
     fn contains(self, modifier: Modifier) -> bool {
         match modifier {
             Modifier::Shift => self.shift,

@@ -4,6 +4,8 @@
 //! assume is UNKNOWN until a native Windows run.
 use std::time::Duration;
 
+use openosaka_config::MouseButton;
+
 use crate::pause::Conditions;
 
 /// A native window handle value.
@@ -223,11 +225,16 @@ pub(super) fn is_desktop_class(class: &[u16]) -> bool {
     DESKTOP_CLASSES.iter().any(|desktop| desktop.encode_utf16().eq(class.iter().copied()))
 }
 
-/// Whether the raw `DeviceEvent::Button` index is the primary button. Raw input names the physical buttons (0 left, 1
-/// right); with the system's swapped-buttons setting the physical right one is the primary, which the window's own
-/// mouse messages already account for.
-pub(super) fn is_primary_button(index: u32, swapped: bool) -> bool {
-    index == u32::from(swapped)
+/// The button the raw `DeviceEvent::Button` index is. Raw input names the physical buttons (0 left, 1 right, 2 middle);
+/// with the system's swapped-buttons setting the physical right one is the primary, "left" to the window's own mouse
+/// messages and so to the bindings. Other buttons are no binding's.
+pub(super) fn button_of(index: u32, swapped: bool) -> Option<MouseButton> {
+    match (index, swapped) {
+        (0, false) | (1, true) => Some(MouseButton::Left),
+        (1, false) | (0, true) => Some(MouseButton::Right),
+        (2, _) => Some(MouseButton::Middle),
+        _ => None,
+    }
 }
 
 /// The output whose rectangle holds `point` (virtual-desktop pixels), and the point in that output's own pixels.
@@ -367,16 +374,19 @@ mod tests {
     }
 
     #[test]
-    fn the_primary_button_follows_the_swapped_buttons_setting() {
-        for (index, swapped, primary) in [
-            (0, false, true),
-            (1, false, false),
-            (0, true, false),
-            (1, true, true),
-            (2, false, false),
-            (2, true, false),
+    fn the_raw_buttons_follow_the_swapped_buttons_setting() {
+        use MouseButton::{Left, Middle, Right};
+        for (index, swapped, button) in [
+            (0, false, Some(Left)),
+            (1, false, Some(Right)),
+            (0, true, Some(Right)),
+            (1, true, Some(Left)),
+            (2, false, Some(Middle)),
+            (2, true, Some(Middle)),
+            (3, false, None),
+            (4, true, None),
         ] {
-            assert_eq!(is_primary_button(index, swapped), primary, "button {index}, swapped {swapped}");
+            assert_eq!(button_of(index, swapped), button, "button {index}, swapped {swapped}");
         }
     }
 

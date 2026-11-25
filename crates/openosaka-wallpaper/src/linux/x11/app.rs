@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use openosaka_config::MouseButton as Button;
 use openosaka_runtime::{CameraPointer, WorldInput, power::Power};
 use winit::{
     application::ApplicationHandler,
@@ -40,7 +41,7 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPoi
     let proxy = proxy(&event_loop);
     let canvas = input.viewport;
     let mouse = run.settings.wallpaper_mouse.then(|| {
-        let mut mouse = Mouse::new(pointer, run.settings.fit);
+        let mut mouse = Mouse::new(pointer, run.settings.fit, run.settings.controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
         mouse
@@ -269,11 +270,17 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
                     mouse.lost();
                 }
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    MouseButton::Left => Button::Left,
+                    MouseButton::Right => Button::Right,
+                    MouseButton::Middle => Button::Middle,
+                    _ => return,
+                };
                 if let Some(mouse) = self.mouse.as_mut() {
                     match state {
-                        ElementState::Pressed => mouse.press_at_cursor(),
-                        ElementState::Released => mouse.release(),
+                        ElementState::Pressed => mouse.press_at_cursor(button),
+                        ElementState::Released => mouse.release(button),
                     }
                 }
             }

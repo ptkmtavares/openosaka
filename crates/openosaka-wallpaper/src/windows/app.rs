@@ -22,8 +22,8 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, is_primary_button, locate,
-        retry_delay, select_monitors,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, button_of, choose_layout, locate, retry_delay,
+        select_monitors,
     },
 };
 use crate::common::{Run, STATS_PERIOD};
@@ -50,7 +50,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPointer>) -> R
     })?;
     let canvas = input.viewport;
     let mouse = run.settings.wallpaper_mouse.then(|| {
-        let mut mouse = Mouse::new(pointer, run.settings.fit);
+        let mut mouse = Mouse::new(pointer, run.settings.fit, run.settings.controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
         mouse
@@ -394,21 +394,20 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                     mouse.at(spot);
                 }
             }
-            DeviceEvent::Button { button: button @ (0 | 1), state }
-                if is_primary_button(button, ffi::buttons_swapped()) =>
-            {
+            DeviceEvent::Button { button, state } => {
+                let Some(button) = button_of(button, ffi::buttons_swapped()) else { return };
                 match state {
                     ElementState::Pressed => {
                         if let Some(spot) = self.desktop_spot()
                             && let Some(mouse) = self.mouse.as_mut()
                         {
-                            mouse.press(spot);
+                            mouse.press(button, spot);
                         }
                     }
                     // The release of a taken press counts wherever the cursor is by now.
                     ElementState::Released => {
                         if let Some(mouse) = self.mouse.as_mut() {
-                            mouse.release();
+                            mouse.release(button);
                         }
                     }
                 }

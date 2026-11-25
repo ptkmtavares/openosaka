@@ -242,8 +242,10 @@ button (`mouse:left`, `mouse:right`, `mouse:middle`) or `wheel`, optionally afte
 (`shift+mouse:left`), or `off` to switch that input off. Names are not case-sensitive. Keys are physical positions: `Q`
 is the key that is `Q` on a QWERTY keyboard, whatever the layout prints on it. No two inputs may share a binding, except
 the camera and the shop, which share the left button because where the cursor is decides which one a press means; the
-wheel is only for `controls.zoom_key`. Closing the window with its title bar, the tray menu and the exit signals are not
-bindings and always work.
+wheel is only for `controls.zoom_key`. A binding is held with the modifiers it lists, and others may be held too
+(`mouse:left` still turns the camera with Shift held); when several match one press, the one that lists the most
+modifiers wins. Closing the window with its title bar, the tray menu and the exit signals are not bindings and always
+work.
 
 | Key | Default | Meaning |
 |---|---|---|

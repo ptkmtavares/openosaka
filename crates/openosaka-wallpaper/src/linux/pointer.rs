@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use openosaka_config::Fit;
+use openosaka_config::{ControlSettings, Fit, MouseButton};
 use openosaka_runtime::CameraPointer;
 use smithay_client_toolkit::{
     compositor::{CompositorState, SurfaceData},
@@ -25,8 +25,20 @@ use smithay_client_toolkit::{
 use super::wall::{SCALE_UNITS, Wall, physical_size};
 use openosaka_input::{Mouse, Spot};
 
-/// `wl_pointer.button` carries Linux evdev codes; this is `BTN_LEFT` (`linux/input-event-codes.h`).
+/// `wl_pointer.button` carries Linux evdev codes (`linux/input-event-codes.h`).
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+const BTN_MIDDLE: u32 = 0x112;
+
+/// The button an evdev code is; other buttons are no binding's.
+fn button_of(code: u32) -> Option<MouseButton> {
+    match code {
+        BTN_LEFT => Some(MouseButton::Left),
+        BTN_RIGHT => Some(MouseButton::Right),
+        BTN_MIDDLE => Some(MouseButton::Middle),
+        _ => None,
+    }
+}
 
 /// What following the pointer needs besides the seat state `Wall` always holds.
 pub(super) struct Pointing {
@@ -50,6 +62,7 @@ impl Pointing {
         compositor: &CompositorState,
         pointer: Arc<CameraPointer>,
         fit: Fit,
+        controls: ControlSettings,
     ) -> Option<Self> {
         let shm = match globals.bind::<wl_shm::WlShm, _, _>(qh, 1..=1, ()) {
             Ok(shm) => shm,
@@ -64,7 +77,7 @@ impl Pointing {
             pointer: None,
             seat: None,
             cursor_warned: false,
-            mouse: Mouse::new(pointer, fit),
+            mouse: Mouse::new(pointer, fit, controls),
         })
     }
 
@@ -165,11 +178,18 @@ impl PointerHandler for Wall {
                 }
                 PointerEventKind::Leave { .. } => pointing.mouse.lost(),
                 PointerEventKind::Motion { .. } => pointing.mouse.at(spot),
-                PointerEventKind::Press { button: BTN_LEFT, .. } => pointing.mouse.press(spot),
-                PointerEventKind::Release { button: BTN_LEFT, .. } => pointing.mouse.release(),
+                PointerEventKind::Press { button, .. } => {
+                    if let Some(button) = button_of(button) {
+                        pointing.mouse.press(button, spot);
+                    }
+                }
+                PointerEventKind::Release { button, .. } => {
+                    if let Some(button) = button_of(button) {
+                        pointing.mouse.release(button);
+                    }
+                }
                 // Wheel steps only: a touchpad's continuous scroll has none, as in the window. Down is positive on the wire.
                 PointerEventKind::Axis { vertical, .. } => pointing.mouse.wheel(-f64::from(vertical.discrete)),
-                PointerEventKind::Press { .. } | PointerEventKind::Release { .. } => {}
             }
         }
     }

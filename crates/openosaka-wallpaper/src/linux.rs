@@ -118,7 +118,10 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     let pointing = run
         .settings
         .wallpaper_mouse
-        .then(|| pointer::Pointing::bind(&globals, &qh, &compositor, Arc::clone(&pointer), run.settings.fit))
+        .then(|| {
+            let controls = run.settings.controls.clone();
+            pointer::Pointing::bind(&globals, &qh, &compositor, Arc::clone(&pointer), run.settings.fit, controls)
+        })
         .flatten();
     let mut wall = Wall {
         registry: RegistryState::new(&globals),
