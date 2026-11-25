@@ -2301,6 +2301,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openosaka-input"
+version = "0.1.0"
+dependencies = [
+ "openosaka-config",
+ "openosaka-render",
+ "openosaka-runtime",
+]
+
+[[package]]
 name = "openosaka-render"
 version = "0.1.0"
 dependencies = [
@@ -2368,6 +2377,7 @@ dependencies = [
  "openosaka-config",
  "openosaka-content",
  "openosaka-desktop",
+ "openosaka-input",
  "openosaka-render",
  "openosaka-runtime",
  "openosaka-scene",

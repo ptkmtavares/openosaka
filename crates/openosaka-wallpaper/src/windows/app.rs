@@ -27,8 +27,8 @@ use super::{
     },
 };
 use crate::common::{Run, STATS_PERIOD};
-use crate::mouse::{Mouse, Spot};
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
+use openosaka_input::{Mouse, Spot};
 
 /// Placement corrections per output before the window is left where the shell put it.
 const MAX_PLACEMENT_CORRECTIONS: u8 = 4;

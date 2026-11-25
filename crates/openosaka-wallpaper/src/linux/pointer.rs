@@ -23,7 +23,7 @@ use smithay_client_toolkit::{
 };
 
 use super::wall::{SCALE_UNITS, Wall, physical_size};
-use crate::mouse::{Mouse, Spot};
+use openosaka_input::{Mouse, Spot};
 
 /// `wl_pointer.button` carries Linux evdev codes; this is `BTN_LEFT` (`linux/input-event-codes.h`).
 const BTN_LEFT: u32 = 0x110;

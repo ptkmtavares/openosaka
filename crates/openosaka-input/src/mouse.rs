@@ -1,8 +1,7 @@
-//! What the wallpaper's pointer events become in the game's input. A frontend reports the cursor over one of its outputs
-//! (`Spot`), the left button, the wheel and the loss of the pointer; this writes them into the `CameraPointer` the
-//! world reads, as the window does: a left press is the camera hold and, inside the canvas, the TV shop click; motion
-//! counts only while the press lasts (`camera/manual.rs` reads it only then); the wheel zooms. No platform types, so
-//! the rules are tested on every system.
+//! The mouse state machine. A frontend reports the cursor over one of its outputs (`Spot`), the left button, the wheel
+//! and the loss of the pointer; this writes them into the `CameraPointer` the world reads, as the window does: a left
+//! press is the camera hold and, inside the canvas, the TV shop click; motion counts only while the press lasts
+//! (`camera/manual.rs` reads it only then); the wheel zooms.
 //!
 //! The drag's motion is the difference between two cursor positions on the same output, not the raw device motion the
 //! window reads: it follows the pointer's acceleration and stops at the edge of the screen, but it is the same on every
@@ -11,7 +10,7 @@
 //! The rules the frontends rely on:
 //! - A release follows the press that was taken, wherever the pointer is by then, and is never sent without one.
 //!   A drag that ends over a window must not leave the camera held.
-//! - Nothing is taken while the wallpaper is inactive (presentation paused), and going inactive lets go of the drag.
+//! - Nothing is taken while the mouse is inactive (a paused wallpaper), and going inactive lets go of the drag.
 use std::sync::Arc;
 
 use openosaka_config::Fit;
@@ -20,15 +19,17 @@ use openosaka_runtime::CameraPointer;
 
 /// The cursor over one output: which output, how big its surface is, and where the cursor is on it, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Spot {
+pub struct Spot {
     /// The frontend's name for the output; motion is taken between two spots of the same output only.
     pub output: usize,
     /// Size in pixels of the output's surface, the one the canvas region is laid out in.
     pub surface: (u32, u32),
+    /// Where the cursor is on the surface, in physical pixels from its top-left corner.
     pub position: (f64, f64),
 }
 
-pub(crate) struct Mouse {
+/// The mouse of one frontend: its press, its drag, its wheel fraction and the last cursor spot.
+pub struct Mouse {
     pointer: Arc<CameraPointer>,
     fit: Fit,
     /// The canvas the world draws and its UI viewport; empty until the world is loaded, which maps no click.
@@ -43,18 +44,19 @@ pub(crate) struct Mouse {
 }
 
 impl Mouse {
-    pub(crate) fn new(pointer: Arc<CameraPointer>, fit: Fit) -> Self {
+    /// A mouse that writes into `pointer`, with the canvas fitted to a surface by `fit`; the canvas is set by `set_canvas`.
+    pub fn new(pointer: Arc<CameraPointer>, fit: Fit) -> Self {
         Self { pointer, fit, canvas: (0, 0), ui: (0, 0), active: true, pressed: false, last: None, wheel: 0.0 }
     }
 
     /// The canvas the world draws and the UI viewport the TV shop is laid out in.
-    pub(crate) fn set_canvas(&mut self, canvas: (u32, u32), ui: (u32, u32)) {
+    pub fn set_canvas(&mut self, canvas: (u32, u32), ui: (u32, u32)) {
         self.canvas = canvas;
         self.ui = ui;
     }
 
     /// Takes the pointer again or lets go of it: an inactive mouse drops every event, and going inactive ends a drag.
-    pub(crate) fn set_active(&mut self, active: bool) {
+    pub fn set_active(&mut self, active: bool) {
         if self.active == active {
             return;
         }
@@ -65,13 +67,12 @@ impl Mouse {
     }
 
     /// Whether a press was taken and not yet released: the only time motion matters.
-    #[cfg(windows)]
-    pub(crate) fn dragging(&self) -> bool {
+    pub fn dragging(&self) -> bool {
         self.pressed
     }
 
     /// The cursor moved to `spot`.
-    pub(crate) fn at(&mut self, spot: Spot) {
+    pub fn at(&mut self, spot: Spot) {
         if !self.active {
             return;
         }
@@ -84,8 +85,8 @@ impl Mouse {
         self.last = Some(spot);
     }
 
-    /// The left button went down over the visible wallpaper at `spot`.
-    pub(crate) fn press(&mut self, spot: Spot) {
+    /// The left button went down at `spot`, over a surface that shows the world (not under a window).
+    pub fn press(&mut self, spot: Spot) {
         if !self.active || self.pressed {
             return;
         }
@@ -95,24 +96,22 @@ impl Mouse {
         self.pointer.button(true, |position| ui_pixel(ui, canvas, spot.surface, fit, position));
     }
 
-    /// The left button went down over the visible wallpaper where the cursor last was (a toolkit that reports the
-    /// button without a position).
-    #[cfg(target_os = "linux")]
-    pub(crate) fn press_at_cursor(&mut self) {
+    /// The left button went down where the cursor last was (a toolkit that reports the button without a position).
+    pub fn press_at_cursor(&mut self) {
         if let Some(spot) = self.last {
             self.press(spot);
         }
     }
 
     /// The left button went up. Only a taken press has a release; the pointer may be anywhere by now.
-    pub(crate) fn release(&mut self) {
+    pub fn release(&mut self) {
         if std::mem::take(&mut self.pressed) {
             self.pointer.button(false, |_| None);
         }
     }
 
     /// The wheel turned by `notches` (positive is up); a fraction waits for the rest of its notch.
-    pub(crate) fn wheel(&mut self, notches: f64) {
+    pub fn wheel(&mut self, notches: f64) {
         if !self.active {
             return;
         }
@@ -124,8 +123,8 @@ impl Mouse {
         }
     }
 
-    /// The pointer left the wallpaper or the output went away: a drag in progress ends.
-    pub(crate) fn lost(&mut self) {
+    /// The pointer left the surface or the output went away: a drag in progress ends.
+    pub fn lost(&mut self) {
         self.pointer.release();
         self.pressed = false;
         self.last = None;
@@ -246,7 +245,6 @@ mod tests {
     }
 
     /// A toolkit that reports the button without a position (winit on X11) presses where the cursor last was.
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_press_without_a_position_uses_the_last_cursor_spot() {
         let (mut mouse, pointer) = rig();

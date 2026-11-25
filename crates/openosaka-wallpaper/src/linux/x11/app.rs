@@ -24,8 +24,8 @@ use super::{
 };
 use crate::common::Run;
 use crate::linux::sys;
-use crate::mouse::{Mouse, Spot};
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
+use openosaka_input::{Mouse, Spot};
 
 /// How often power, idleness and the monitor layout are read: the only wake-up while presentation is paused. The X
 /// server sends no event for any of them.

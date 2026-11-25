@@ -15,6 +15,7 @@ clap.workspace = true
 openosaka-config.workspace = true
 openosaka-content.workspace = true
 openosaka-desktop.workspace = true
+openosaka-input.workspace = true
 openosaka-render.workspace = true
 openosaka-runtime.workspace = true
 openosaka-scene.workspace = true

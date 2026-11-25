@@ -23,6 +23,7 @@ openosaka-content = { path = "crates/openosaka-content" }
 openosaka-core = { path = "crates/openosaka-core" }
 openosaka-desktop = { path = "crates/openosaka-desktop" }
 openosaka-import = { path = "crates/openosaka-import", default-features = false }
+openosaka-input = { path = "crates/openosaka-input" }
 openosaka-render = { path = "crates/openosaka-render" }
 openosaka-runtime = { path = "crates/openosaka-runtime", default-features = false }
 openosaka-scene = { path = "crates/openosaka-scene", default-features = false }

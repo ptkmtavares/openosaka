@@ -22,7 +22,8 @@ graph TD
     app -. import .-> import
     app -. window .-> desktop & render & scene & sim
     app -. debug .-> scene
-    wallpaper --> config & content & desktop & render & runtime & scene
+    wallpaper --> config & content & desktop & input & render & runtime & scene
+    input --> config & render & runtime
     runtime --> config & content & core & scene & sim
     runtime -. audio .-> audio
     render --> config & content & core & scene
@@ -43,6 +44,7 @@ graph TD
 | `scene` | Animation, camera, overlays, secondary physics and immutable presentation snapshots | Simulation, runtime, importer or GPU/windowing |
 | `audio` | Content sound loading and audio-device playback | Simulation, scene, runtime or importer |
 | `render` | GPU devices, resources, shaders and presentation targets | Simulation, runtime or importer |
+| `input` | What the pointer events of every frontend become in the game's input: one set of press, drag, wheel and lost-pointer rules over neutral types | Simulation, importer, windowing or platform code |
 | `runtime` | World composition, pass scheduling, session commands, persistence, records and audits | Importer, renderer or frontend crates |
 | `import` | Original file parsers, import conversions and mod builds | Runtime, renderer, platform code or scene at runtime |
 | `app` | Public CLI, gameplay window, headless runs and debug adapter | Wallpaper as a library; it launches the executable |
@@ -67,6 +69,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `runtime` | `world` (build, shared mailbox, passes, transitions, session); `pacer`, `background`, `power`; `persistence`, `journal`, `build_info`, `debug` (transition and dress audits) |
 | `import` | `original`, `source` (corpus readers); `game`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |
 | `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
+| `input` | `mouse` |
 | `wallpaper` | `common`, `pause`, `linux`, `windows` |
 | `testkit` | `fixtures`, `scratch` |
 | `tidy` | `tests/it/{graph,layout,fixtures,errors,names,support}.rs` |
@@ -107,7 +110,7 @@ Policy details live where they run:
 - [Idle output and device lifetime](crates/openosaka-audio/src/output.rs), and
   [wallpaper pause policy](crates/openosaka-wallpaper/src/pause.rs) and
   [its pause and frame-cap decisions](crates/openosaka-wallpaper/src/throttle.rs), and
-  [what the wallpaper's pointer events become in the game's input](crates/openosaka-wallpaper/src/mouse.rs).
+  [what pointer events become in the game's input](crates/openosaka-input/src/mouse.rs).
 - [Render scale and UI composition](crates/openosaka-render/src/frame.rs),
   [shared scene targets](crates/openosaka-render/src/group.rs), and
   [compressed texture upload](crates/openosaka-render/src/transcode.rs).
