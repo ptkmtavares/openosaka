@@ -317,7 +317,8 @@ impl GpuContext {
             let encoded: Result<(), RenderError>;
             {
                 // Multisampled: the scene is drawn into the multisampled targets, which are never stored, and resolved
-                // into the single-sample colour target everything after this pass reads.
+                // into the single-sample colour target everything after this pass reads. Nothing reads the scene's depth
+                // after the pass (the interface has a depth target of its own), so it is never stored either.
                 let (color_view, resolve_target, store) = match &group.multisampled_color_view {
                     Some(view) => (view, Some(&group.color_view), wgpu::StoreOp::Discard),
                     None => (&group.color_view, None, wgpu::StoreOp::Store),
@@ -341,7 +342,10 @@ impl GpuContext {
                     color_attachments: &color_attachments,
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &group.depth_view,
-                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(scene.clear_depth), store }),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(scene.clear_depth),
+                            store: wgpu::StoreOp::Discard,
+                        }),
                         stencil_ops: None,
                     }),
                     timestamp_writes: None,
