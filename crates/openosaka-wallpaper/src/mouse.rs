@@ -65,6 +65,9 @@ impl Mouse {
 
     /// Takes the pointer again or lets go of it: an inactive mouse drops every event, and going inactive ends a drag.
     pub(crate) fn set_active(&mut self, active: bool) {
+        if self.active == active {
+            return;
+        }
         if !active {
             self.lost();
         }
@@ -106,6 +109,15 @@ impl Mouse {
         self.pressed = true;
         let (ui, canvas, fit) = (self.ui, self.canvas, self.fit);
         self.pointer.button(true, |position| ui_pixel(ui, canvas, spot.surface, fit, position));
+    }
+
+    /// The left button went down over the visible wallpaper where the cursor last was (a toolkit that reports the
+    /// button without a position).
+    #[cfg(target_os = "linux")]
+    pub(crate) fn press_at_cursor(&mut self) {
+        if let Some(spot) = self.last {
+            self.press(spot);
+        }
     }
 
     /// The left button went up. Only a taken press has a release; the pointer may be anywhere by now.
@@ -262,5 +274,18 @@ mod tests {
         let input = pointer.take();
         assert!(!input.left_button);
         assert_eq!(input.wheel, 0, "the half notch from before is gone");
+    }
+
+    /// A toolkit that reports the button without a position (winit on X11) presses where the cursor last was.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_press_without_a_position_uses_the_last_cursor_spot() {
+        let (mut mouse, pointer) = rig(Motion::Positions);
+        mouse.press_at_cursor();
+        assert!(!pointer.take().left_button, "no cursor seen yet: nothing to press");
+        mouse.at(spot(0, WIDE, 960.0, 540.0));
+        mouse.press_at_cursor();
+        assert_eq!(click(&pointer), Some((640, 512)));
+        assert!(pointer.take().left_button);
     }
 }

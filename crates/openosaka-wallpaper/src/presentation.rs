@@ -295,6 +295,11 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         self.throttle.reason(self.warm)
     }
 
+    /// Whether presentation is paused right now: what the mouse over the wallpaper follows.
+    pub(crate) fn is_paused(&self) -> bool {
+        self.paused().is_some()
+    }
+
     /// Drops every presenter and the GPU context, keeping the windows. The window keeps its last frame; the first
     /// present after the pause builds a context and presenters again.
     pub(crate) fn release_gpu<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) {
