@@ -244,8 +244,8 @@ is the key that is `Q` on a QWERTY keyboard, whatever the layout prints on it. N
 the camera and the shop, which share the left button because where the cursor is decides which one a press means; the
 wheel is only for `controls.zoom_key`. A binding is held with the modifiers it lists, and others may be held too
 (`mouse:left` still turns the camera with Shift held); when several match one press, the one that lists the most
-modifiers wins. Closing the window with its title bar, the tray menu and the exit signals are not bindings and always
-work.
+modifiers wins. The exit cannot be Tab, Enter, Space or an arrow key: the menu panel navigates with them. Closing the
+window with its title bar, the tray menu and the exit signals are not bindings and always work.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -254,6 +254,7 @@ work.
 | `controls.camera_key` | `mouse:left` | Held, a drag orbits the camera, and in the window's move area moves the window. Also the wallpaper's. |
 | `controls.shop_key` | `mouse:left` | Buys the TV shop offer under the cursor. Also the wallpaper's. |
 | `controls.zoom_key` | `wheel` | Zooms the camera; `off`, or `ctrl+wheel` and the like. Also the wallpaper's. |
+| `controls.zoom_invert` | `false` | Reverses the wheel: it zooms the other way (window and wallpaper). |
 | `controls.shift_key` | `Shift` | While held, the camera's shift state (window). |
 | `controls.speed_key` | `F9` | Next speed preset (window, modern pacing). |
 | `controls.report_key` | `F12` | Marks a bug moment with a screenshot (window). |

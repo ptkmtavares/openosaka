@@ -9,7 +9,7 @@ use super::lock;
 const WHEEL_NOTCH: i32 = 120;
 /// Pointer state shared by camera and shop updates. Cursor positions are window-local physical pixels;
 /// shop clicks are taken in canvas pixels; the frontend maps cursor to canvas in the `click` closure
-/// of [`CameraPointer::button`].
+/// of [`CameraPointer::click`].
 #[derive(Default)]
 pub struct CameraPointer {
     held: Mutex<PointerState>,

@@ -43,7 +43,7 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPoi
     let mouse = run.settings.wallpaper_mouse.then(|| {
         let mut mouse = Mouse::new(pointer, run.settings.fit, run.settings.controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
-        println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
+        println!("{}", crate::common::mouse_banner(&run.settings.controls));
         mouse
     });
     host(run, input, event_loop, proxy, |presentation, event_loop| {

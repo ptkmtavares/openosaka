@@ -8,8 +8,11 @@ use crate::defaults::{
     DEFAULT_REPORT_KEY, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, DEFAULT_SHIFT_KEY, DEFAULT_SHOP_KEY,
     DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
 };
-use crate::{Antialiasing, Backend, Fullscreen, PostAa, PresentMode, SplashSource, TextureCompression, UpscaleFilter};
-use crate::{Binding, Trigger};
+use crate::error::SettingsError;
+use crate::{
+    Antialiasing, Backend, Binding, BoundKey, Fullscreen, PostAa, PresentMode, SplashSource, TextureCompression,
+    Trigger, UpscaleFilter,
+};
 
 /// `[window]`: the startup window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,8 +161,10 @@ pub struct ControlSettings {
     pub camera: Option<Binding>,
     /// `controls.shop_key`: buys the TV shop offer under the cursor.
     pub shop: Option<Binding>,
-    /// `controls.zoom_key`: zooms the camera; the wheel or a button.
+    /// `controls.zoom_key`: zooms the camera; always the wheel, optionally with modifiers.
     pub zoom: Option<Binding>,
+    /// `controls.zoom_invert`: the wheel zooms the other way.
+    pub zoom_inverted: bool,
     /// `controls.shift_key`: while held, the camera's shift state.
     pub shift: Option<Binding>,
     /// `controls.speed_key`: jumps to the next speed preset (window mode, modern pacing only).
@@ -176,6 +181,7 @@ impl Default for ControlSettings {
             camera: Some(DEFAULT_CAMERA_KEY),
             shop: Some(DEFAULT_SHOP_KEY),
             zoom: Some(DEFAULT_ZOOM_KEY),
+            zoom_inverted: false,
             shift: Some(DEFAULT_SHIFT_KEY),
             speed: Some(DEFAULT_SPEED_KEY),
             report: Some(DEFAULT_REPORT_KEY),
@@ -183,36 +189,21 @@ impl Default for ControlSettings {
     }
 }
 
-impl ControlSettings {
-    /// The first two settings that act together and name the same binding, as their `controls.*` keys. The camera and
-    /// the shop may share a button: which of them a press means is decided by where the cursor is.
-    pub fn collision(&self) -> Option<(&'static str, &'static str)> {
-        let bound = [
-            ("controls.camera_key", self.camera),
-            ("controls.exit_key", self.exit),
-            ("controls.menu_key", self.menu),
-            ("controls.report_key", self.report),
-            ("controls.shift_key", self.shift),
-            ("controls.shop_key", self.shop),
-            ("controls.speed_key", self.speed),
-            ("controls.zoom_key", self.zoom),
-        ];
-        let shares = |first: &str, second: &str| first == "controls.camera_key" && second == "controls.shop_key";
-        bound.iter().enumerate().find_map(|(index, (first, binding))| {
-            let binding = (*binding)?;
-            bound[index + 1..]
-                .iter()
-                .find(|(second, other)| *other == Some(binding) && !shares(first, second))
-                .map(|(second, _)| (*first, *second))
-        })
-    }
+/// The keys of the menu panel's fixed navigation (`openosaka-app`'s `menu_key_pressed`): the exit binding may not take
+/// one, or it would shadow the panel's own use of it.
+const MENU_NAVIGATION_KEYS: [BoundKey; 7] = [
+    BoundKey::Tab,
+    BoundKey::Enter,
+    BoundKey::Space,
+    BoundKey::ArrowUp,
+    BoundKey::ArrowDown,
+    BoundKey::ArrowLeft,
+    BoundKey::ArrowRight,
+];
 
-    /// The first `controls.*` key whose binding cannot work: the zoom is the wheel and only the zoom is.
-    pub fn misplaced_wheel(&self) -> Option<&'static str> {
-        let is_wheel = |binding: Option<Binding>| binding.is_some_and(|binding| binding.trigger == Trigger::Wheel);
-        if self.zoom.is_some() && !is_wheel(self.zoom) {
-            return Some("controls.zoom_key");
-        }
+impl ControlSettings {
+    /// Every binding with its `controls.*` key, the zoom last.
+    fn bindings(&self) -> [(&'static str, Option<Binding>); 8] {
         [
             ("controls.camera_key", self.camera),
             ("controls.exit_key", self.exit),
@@ -221,8 +212,37 @@ impl ControlSettings {
             ("controls.shift_key", self.shift),
             ("controls.shop_key", self.shop),
             ("controls.speed_key", self.speed),
+            ("controls.zoom_key", self.zoom),
         ]
-        .into_iter()
-        .find_map(|(key, binding)| is_wheel(binding).then_some(key))
+    }
+
+    /// The rules between the bindings: the zoom is the wheel and only the zoom is; the exit does not take a key of the
+    /// menu panel's navigation; no two inputs share a binding, except the camera and the shop, which may share a button
+    /// because where the cursor is decides which of them a press means.
+    pub(crate) fn check(&self) -> Result<(), SettingsError> {
+        let bound = self.bindings();
+        let is_wheel = |binding: Option<Binding>| binding.is_some_and(|binding| binding.trigger == Trigger::Wheel);
+        if self.zoom.is_some() && !is_wheel(self.zoom) {
+            return Err(SettingsError::ZoomNotWheel);
+        }
+        if let Some((key, _)) = bound.iter().find(|(key, binding)| *key != "controls.zoom_key" && is_wheel(*binding)) {
+            return Err(SettingsError::WheelNotZoom { key });
+        }
+        if self
+            .exit
+            .is_some_and(|exit| matches!(exit.trigger, Trigger::Key(key) if MENU_NAVIGATION_KEYS.contains(&key)))
+        {
+            return Err(SettingsError::ExitOnMenuKey);
+        }
+        let shares = |first: &str, second: &str| first == "controls.camera_key" && second == "controls.shop_key";
+        for (index, (first, binding)) in bound.iter().enumerate() {
+            let Some(binding) = binding else { continue };
+            if let Some((second, _)) =
+                bound[index + 1..].iter().find(|(second, other)| *other == Some(*binding) && !shares(first, second))
+            {
+                return Err(SettingsError::BindingsCollide { first, second });
+            }
+        }
+        Ok(())
     }
 }

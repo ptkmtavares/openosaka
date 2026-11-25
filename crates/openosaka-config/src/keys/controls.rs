@@ -33,6 +33,12 @@ pub(super) static KEYS: &[Key] = &[
         "Jumps to the next speed preset above the current speed, wrapping to the first (window mode, modern pacing only).",
         |s| s.controls.speed
     ),
+    bool_key!(
+        "controls.zoom_invert",
+        "false",
+        "Reverses the wheel: it zooms the other way (window and wallpaper).",
+        |s| s.controls.zoom_inverted
+    ),
     binding_key!(
         "controls.report_key",
         "\"F12\"",

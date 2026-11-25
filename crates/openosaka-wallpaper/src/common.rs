@@ -11,7 +11,7 @@ use std::{
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use openosaka_config::{
-    Pacing, Persistence, Settings,
+    Binding, ControlSettings, Pacing, Persistence, Settings,
     cli::{PersistenceArgs, SettingsArgs},
     default_path, old_format_warning,
 };
@@ -36,7 +36,7 @@ fn print_line(line: std::fmt::Arguments<'_>) {
     about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
     after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; a software renderer keeps its context; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context, except a software renderer's), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), frame.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above wallpaper.fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused).\n\
 The wallpaper also reads display.fit (see `openosaka config explain display.fit`).\n\
-wallpaper.mouse (true default): a drag on the visible desktop turns the camera, the wheel zooms and a click on the TV shop offer buys; false leaves the desktop to the system.\n\
+wallpaper.mouse (true default): the mouse over the visible desktop does what controls.camera_key, controls.zoom_key and controls.shop_key bind (a drag turns the camera, the wheel zooms, a click on the TV shop offer buys); false leaves the desktop to the system.\n\
 Audio follows audio.enabled (on by default, as in the window) and is silent while the wallpaper is paused (audio.mute_when_hidden).\n\
 Progress persists in the shared native save (settings game.persistence, game.save and paths.saves); one session owns a save, so a second one on the same save exits busy: use --persistence off or another save (--set game.save=NAME). A handled SIGINT/SIGTERM saves before exiting."
 )]
@@ -233,6 +233,18 @@ impl FrameCap {
 #[cfg(target_os = "linux")]
 pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
     filter.is_none_or(|wanted| wanted == name)
+}
+
+/// The line that says the wallpaper's mouse is on and what the control bindings make of it.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn mouse_banner(controls: &ControlSettings) -> String {
+    let named = |binding: Option<Binding>| binding.map_or_else(|| "off".to_owned(), |binding| binding.to_string());
+    format!(
+        "wallpaper mouse: on (camera drag {}, zoom {}, TV shop click {})",
+        named(controls.camera),
+        named(controls.zoom),
+        named(controls.shop)
+    )
 }
 
 /// Interval between `Stats` lines.

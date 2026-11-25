@@ -122,11 +122,15 @@ pub enum SettingsError {
         /// The key of the second binding.
         second: &'static str,
     },
-    /// A `controls.*` key that is the wheel, or the zoom that is not the wheel.
-    WheelMisplaced {
-        /// The key that cannot take its binding.
+    /// `controls.zoom_key` names something other than the wheel.
+    ZoomNotWheel,
+    /// A `controls.*` key other than the zoom names the wheel.
+    WheelNotZoom {
+        /// The key that cannot take the wheel.
         key: &'static str,
     },
+    /// `controls.exit_key` names a key the menu panel navigates with (Tab, Enter, Space, an arrow).
+    ExitOnMenuKey,
     /// `--recover-backup` without a profile.
     RecoverNeedsProfile,
     /// A headless or capture run asked for a profile without both explicit command-line options.
@@ -242,10 +246,13 @@ impl fmt::Display for SettingsError {
             Self::NotOnOff => f.write_str("expected on or off"),
             Self::SizeNotPaired => f.write_str("window.width and window.height must be set together"),
             Self::BindingsCollide { first, second } => write!(f, "{first} and {second} must differ"),
-            Self::WheelMisplaced { key: "controls.zoom_key" } => {
+            Self::ZoomNotWheel => {
                 f.write_str("controls.zoom_key must be the wheel (optionally with ctrl+, alt+ or shift+) or off")
             }
-            Self::WheelMisplaced { key } => write!(f, "{key} cannot be the wheel: only controls.zoom_key takes it"),
+            Self::WheelNotZoom { key } => write!(f, "{key} cannot be the wheel: only controls.zoom_key takes it"),
+            Self::ExitOnMenuKey => f.write_str(
+                "controls.exit_key cannot be Tab, Enter, Space or an arrow key: the menu panel navigates with them",
+            ),
             Self::RecoverNeedsProfile => f.write_str("--recover-backup requires persistence on"),
             Self::StatelessProfile => f.write_str(
                 "headless and capture runs write a profile only with an explicit `--persistence on` and `--saves-dir PATH` on the command line",

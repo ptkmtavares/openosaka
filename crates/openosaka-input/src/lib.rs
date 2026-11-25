@@ -10,4 +10,4 @@ mod router;
 
 pub use mouse::{Mouse, Spot};
 pub use notches::Notches;
-pub use router::{Action, Router};
+pub use router::{Action, Inputs, Router};

@@ -25,9 +25,12 @@ use smithay_client_toolkit::{
 use super::wall::{SCALE_UNITS, Wall, physical_size};
 use openosaka_input::{Mouse, Spot};
 
-/// `wl_pointer.button` carries Linux evdev codes (`linux/input-event-codes.h`).
+/// `wl_pointer.button` carries Linux evdev codes; these are `BTN_LEFT`, `BTN_RIGHT` and `BTN_MIDDLE` of
+/// `linux/input-event-codes.h`.
 const BTN_LEFT: u32 = 0x110;
+/// See [`BTN_LEFT`].
 const BTN_RIGHT: u32 = 0x111;
+/// See [`BTN_LEFT`].
 const BTN_MIDDLE: u32 = 0x112;
 
 /// The button an evdev code is; other buttons are no binding's.

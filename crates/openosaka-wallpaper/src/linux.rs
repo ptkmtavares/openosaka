@@ -158,7 +158,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     prepare_outputs(run, &globals, &qh, &mut queue, &mut wall)?;
     match &wall.pointing {
         Some(pointing) if pointing.has_pointer() => {
-            println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
+            println!("{}", crate::common::mouse_banner(&run.settings.controls));
         }
         Some(_) => eprintln!("warning: wallpaper.mouse: no seat has a pointer yet; the mouse works once one appears"),
         None => {}

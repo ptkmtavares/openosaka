@@ -240,12 +240,7 @@ impl Settings {
         if self.window.size.is_some_and(|(width, height)| width == 0 || height == 0) {
             return Err(SettingsError::SizeNotPaired);
         }
-        if let Some(key) = self.controls.misplaced_wheel() {
-            return Err(SettingsError::WheelMisplaced { key });
-        }
-        if let Some((first, second)) = self.controls.collision() {
-            return Err(SettingsError::BindingsCollide { first, second });
-        }
+        self.controls.check()?;
         Ok(())
     }
 

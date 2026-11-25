@@ -151,6 +151,9 @@ pub enum MouseButton {
 }
 
 impl MouseButton {
+    /// Every button a binding can name.
+    pub const ALL: &'static [Self] = &[Self::Left, Self::Right, Self::Middle];
+
     const fn name(self) -> &'static str {
         match self {
             Self::Left => "left",
@@ -174,7 +177,7 @@ pub enum Trigger {
 /// One binding: a trigger and the modifiers that must be held with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
-    /// The modifiers that must be held, exactly (a modifier that is not listed must not be held).
+    /// The modifiers that must be held; others may be held too (see the router of `openosaka-input`).
     pub modifiers: Modifiers,
     /// What is pressed or turned.
     pub trigger: Trigger,
@@ -229,8 +232,9 @@ fn parse_trigger(text: &str) -> Result<Trigger, BindingError> {
     if let Some((scheme, button)) = text.split_once(':')
         && scheme.eq_ignore_ascii_case("mouse")
     {
-        return [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
-            .into_iter()
+        return MouseButton::ALL
+            .iter()
+            .copied()
             .find(|candidate| candidate.name().eq_ignore_ascii_case(button))
             .map(Trigger::Button)
             .ok_or_else(|| BindingError::UnknownTrigger(text.to_owned()));

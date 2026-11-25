@@ -180,10 +180,9 @@ mod tests {
         );
     }
 
-    /// Every input has a binding that defaults to what the window always did, takes a key, a mouse button or the wheel
-    /// with modifiers, can be off, and may not share its trigger with another input but the camera and the shop.
+    /// Every input has a binding that defaults to what the window always did.
     #[test]
-    fn control_bindings_default_parse_and_reject() {
+    fn control_bindings_default_to_what_the_window_did() {
         let d = parsed("").controls;
         for (binding, canonical) in [
             (d.exit, "Escape"),
@@ -197,31 +196,43 @@ mod tests {
         ] {
             assert_eq!(binding.map(|binding| binding.to_string()).as_deref(), Some(canonical));
         }
+        assert!(!d.zoom_inverted);
+    }
+
+    /// A control takes a key, a mouse button or the wheel with modifiers, or is off.
+    #[test]
+    fn a_control_binding_names_a_trigger_with_modifiers_or_is_off() {
         let s = parsed(
-            "[controls]\nexit_key = \"off\"\ncamera_key = \"shift+Mouse:Right\"\nmenu_key = \"mouse:middle\"\nzoom_key = \"ctrl+wheel\"\n",
+            "[controls]\nexit_key = \"off\"\ncamera_key = \"shift+Mouse:Right\"\nmenu_key = \"mouse:middle\"\nzoom_key = \"ctrl+wheel\"\nzoom_invert = true\n",
         );
         assert_eq!(s.controls.exit, None);
         assert_eq!(s.controls.camera.map(|binding| binding.to_string()).as_deref(), Some("shift+mouse:right"));
         assert_eq!(s.controls.zoom.map(|binding| binding.to_string()).as_deref(), Some("ctrl+wheel"));
-        for (text, message) in [
-            ("[controls]\nexit_key = \"F12\"\n", "controls.exit_key and controls.report_key must differ"),
-            ("[controls]\nmenu_key = \"mouse:left\"\n", "controls.camera_key and controls.menu_key must differ"),
-            (
-                "[controls]\nzoom_key = \"mouse:left\"\n",
-                "controls.zoom_key must be the wheel (optionally with ctrl+, alt+ or shift+) or off",
-            ),
-            (
-                "[controls]\nspeed_key = \"wheel\"\n",
-                "controls.speed_key cannot be the wheel: only controls.zoom_key takes it",
-            ),
+        assert!(s.controls.zoom_inverted);
+        for (name, text) in [
+            ("the camera and the shop share a button", "camera_key = \"mouse:middle\"\nshop_key = \"mouse:middle\""),
+            ("a modified binding is not the plain one", "menu_key = \"shift+mouse:left\""),
+            ("the exit may be a modified letter", "exit_key = \"ctrl+Q\""),
         ] {
-            assert_eq!(refused(text), message, "{text}");
+            assert!(parse(&format!("[controls]\n{text}\n"), base()).is_ok(), "{name}");
         }
-        assert!(refused("[controls]\nshop_key = \"meta+x\"\n").starts_with("`controls.shop_key` must be a key ("));
-        // The camera and the shop share the left button by default, and may share another one.
-        assert!(parse("[controls]\ncamera_key = \"mouse:middle\"\nshop_key = \"mouse:middle\"\n", base()).is_ok());
-        // A modified binding is not the plain one: the left button with shift does not collide with the left button.
-        assert!(parse("[controls]\nmenu_key = \"shift+mouse:left\"\n", base()).is_ok());
+    }
+
+    /// Bindings that cannot work together are refused, naming the keys.
+    #[test]
+    fn control_bindings_that_cannot_work_together_are_refused() {
+        for (text, message_starts) in [
+            ("exit_key = \"F12\"", "controls.exit_key and controls.report_key must differ"),
+            ("menu_key = \"mouse:left\"", "controls.camera_key and controls.menu_key must differ"),
+            ("zoom_key = \"mouse:left\"", "controls.zoom_key must be the wheel"),
+            ("speed_key = \"wheel\"", "controls.speed_key cannot be the wheel"),
+            ("exit_key = \"Enter\"", "controls.exit_key cannot be"),
+            ("exit_key = \"shift+ArrowUp\"", "controls.exit_key cannot be"),
+            ("shop_key = \"meta+x\"", "`controls.shop_key` must be a key ("),
+        ] {
+            let message = refused(&format!("[controls]\n{text}\n"));
+            assert!(message.starts_with(message_starts), "{text}: {message}");
+        }
     }
 
     /// The modern secondary motion is on by default and off in `original()`; invalid values are refused and the

@@ -163,8 +163,8 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 self.trigger(event_loop, Trigger::Button(button), state == ElementState::Pressed, false, menu_visible);
             }
             WindowEvent::MouseWheel { delta: MouseScrollDelta::LineDelta(_, lines), .. } if !menu_visible => {
-                if self.router.zooms() {
-                    let whole = self.notches.push(f64::from(lines));
+                if let Some(direction) = self.router.zoom() {
+                    let whole = self.notches.push(direction * f64::from(lines));
                     if whole != 0 {
                         self.pointer.wheel(whole);
                     }
@@ -261,14 +261,14 @@ impl App<'_, '_> {
             // The release of the press that closed the panel belongs to the panel, and so does one while it is open.
             let swallowed = left && self.hud.as_mut().is_some_and(|hud| std::mem::take(&mut hud.swallow_release));
             if !swallowed && !menu_visible {
-                for input in self.router.released(trigger).collect::<Vec<_>>() {
+                for input in self.router.released(trigger).iter() {
                     self.end(input);
                 }
             }
             return;
         }
-        let inputs: Vec<Input> = self.router.pressed(trigger).collect();
-        if inputs.contains(&Input::Exit) {
+        let inputs = self.router.pressed(trigger);
+        if inputs.contains(Input::Exit) {
             return event_loop.exit();
         }
         if menu_visible {
@@ -276,7 +276,7 @@ impl App<'_, '_> {
                 self.panel_press();
             }
         } else if !repeat {
-            for input in inputs {
+            for input in inputs.iter() {
                 self.start(input);
             }
         }
