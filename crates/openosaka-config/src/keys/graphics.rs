@@ -7,7 +7,7 @@ use crate::defaults::{
     MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_RENDER_SCALE_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI,
     MIN_RENDER_SCALE_MILLI,
 };
-use crate::{Antialiasing, Backend, TextureCompression, UpscaleFilter};
+use crate::{Antialiasing, Backend, PostAa, TextureCompression, UpscaleFilter};
 
 pub(super) static KEYS: &[Key] = &[
     enum_key!(
@@ -70,6 +70,15 @@ pub(super) static KEYS: &[Key] = &[
         "msaa2" => Antialiasing::Msaa2,
         "msaa4" => Antialiasing::Msaa4,
         "msaa8" => Antialiasing::Msaa8,
+    ),
+    enum_key!(
+        "graphics.post_aa",
+        "\"off\" | \"fxaa\"",
+        "\"off\"",
+        "Post-process anti-aliasing of the 3D view: fxaa (FXAA 3.11) finds the edges that have real contrast in the finished picture and blends them along their length, which smooths jagged geometry edges (the TV, window frames) for the price of one extra pass over the picture, with no extra GPU memory. It softens edges slightly and never touches the 2D interface; flat areas and low-contrast texture detail stay as they are. It helps most with graphics.antialiasing off and is redundant, but harmless, with msaa or a render_scale above 1. off: the shipped frames byte for byte. Window and wallpaper, startup-only.",
+        |s| s.graphics.post_aa,
+        "off" => PostAa::Off,
+        "fxaa" => PostAa::Fxaa,
     ),
     uint_key!(
         "graphics.anisotropy",

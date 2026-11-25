@@ -13,7 +13,7 @@
 //!   `share_scene` a larger one of the same shape);
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
-//! - `look`: the filter, sharpening and colour grading the present pass applies to the 3D view, and its uniform block;
+//! - `look`: the filter, anti-aliasing, sharpening and colour grading the present pass applies to the 3D view, and its uniform block;
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `uploads`: the buffer writes of a frame, through a staging belt;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents;
@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn render_inputs_are_built_from_their_own_settings() {
         use crate::{RenderOptions, SceneQuality};
-        use openosaka_config::{Antialiasing, Settings, TextureCompression, UpscaleFilter};
+        use openosaka_config::{Antialiasing, PostAa, Settings, TextureCompression, UpscaleFilter};
         let mut settings = Settings::default();
         settings.graphics.mipmaps = true;
         settings.graphics.anisotropy = 8;
@@ -400,6 +400,7 @@ mod tests {
         settings.graphics.antialiasing = Antialiasing::Msaa4;
         settings.graphics.render_scale_milli = 640;
         settings.graphics.upscale_filter = UpscaleFilter::Bicubic;
+        settings.graphics.post_aa = PostAa::Fxaa;
         settings.graphics.sharpen_percent = 35;
         settings.color.brightness_percent = 90;
         settings.color.ui_brightness_percent = 80;
@@ -424,6 +425,7 @@ mod tests {
                 brightness_percent: 90,
                 ui_brightness_percent: 80,
                 upscale_filter: UpscaleFilter::Bicubic,
+                post_aa: PostAa::Fxaa,
                 sharpen_percent: 35,
                 gamma_milli: 1800,
                 contrast_percent: 120,

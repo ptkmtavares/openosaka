@@ -1,14 +1,14 @@
-//! What the present pass does to the 3D view besides copying it: the upscale filter, sharpening and colour grading of
-//! the settings, in the form the shader's uniform block takes.
+//! What the present pass does to the 3D view besides copying it: the upscale filter, post-process anti-aliasing,
+//! sharpening and colour grading of the settings, in the form the shader's uniform block takes.
 
 use openosaka_config::{
     DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CONTRAST_PERCENT, DEFAULT_GAMMA_MILLI, DEFAULT_SATURATION_PERCENT,
-    DEFAULT_SHARPEN_PERCENT, MAX_SHARPEN_PERCENT, UpscaleFilter,
+    DEFAULT_SHARPEN_PERCENT, MAX_SHARPEN_PERCENT, PostAa, UpscaleFilter,
 };
 
 use crate::pipelines::PresentKind;
 
-/// Size of the shader's `Presentation` block: a `vec4<i32>` content rectangle, six 4-byte scalars and padding to the
+/// Size of the shader's `Presentation` block: a `vec4<i32>` content rectangle, seven 4-byte scalars and padding to the
 /// 16-byte alignment of the block. Keep it in sync with `present.wgsl` and [`present_bytes`].
 pub(crate) const PRESENT_BYTES: usize = std::mem::size_of::<[u32; 12]>();
 
@@ -38,12 +38,14 @@ impl Resampling {
     }
 }
 
-/// The filter, sharpening and grading of one presenter's 3D view. The default is neutral: the view is copied or
+/// The filter, anti-aliasing, sharpening and grading of one presenter's 3D view. The default is neutral: the view is copied or
 /// linearly stretched as it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PresentLook {
     /// How a scene target of another size is stretched over the content rectangle.
     pub(crate) filter: UpscaleFilter,
+    /// `graphics.post_aa`: the post-process anti-aliasing of the view.
+    pub(crate) post_aa: PostAa,
     /// `graphics.sharpen` in percent (0 = off).
     pub(crate) sharpen_percent: u8,
     /// `color.brightness` in percent (100 = neutral).
@@ -60,6 +62,7 @@ impl Default for PresentLook {
     fn default() -> Self {
         Self {
             filter: UpscaleFilter::Linear,
+            post_aa: PostAa::Off,
             sharpen_percent: DEFAULT_SHARPEN_PERCENT,
             brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             gamma_milli: DEFAULT_GAMMA_MILLI,
@@ -70,11 +73,12 @@ impl Default for PresentLook {
 }
 
 impl PresentLook {
-    /// Whether the pass changes the colours of the pixels it reads (sharpening or grading), as opposed to only
-    /// choosing how a differently sized scene target is stretched.
+    /// Whether the pass changes the colours of the pixels it reads (anti-aliasing, sharpening or grading), as opposed
+    /// to only choosing how a differently sized scene target is stretched.
     pub(crate) fn processes(&self) -> bool {
         let neutral = Self::default();
-        self.sharpen_percent != neutral.sharpen_percent
+        self.post_aa != neutral.post_aa
+            || self.sharpen_percent != neutral.sharpen_percent
             || self.brightness_percent != neutral.brightness_percent
             || self.gamma_milli != neutral.gamma_milli
             || self.contrast_percent != neutral.contrast_percent
@@ -96,8 +100,8 @@ impl PresentLook {
 }
 
 /// The shader's `Presentation` block: the content rectangle `(x, y, width, height)` of the destination, then the
-/// brightness gain, the exponent of the gamma, the contrast and saturation gains, the sharpening strength in `0..=1` and
-/// the filter code (0 linear, 1 nearest, 2 bicubic).
+/// brightness gain, the exponent of the gamma, the contrast and saturation gains, the sharpening strength in `0..=1`,
+/// the filter code (0 linear, 1 nearest, 2 bicubic) and the anti-aliasing code (0 off, 1 FXAA).
 pub(crate) fn present_bytes(rect: (u32, u32, u32, u32), look: &PresentLook) -> [u8; PRESENT_BYTES] {
     let (x, y, width, height) = rect;
     // No coordinate reaches a signed word's limit: the rectangle fits inside a GPU texture.
@@ -108,6 +112,10 @@ pub(crate) fn present_bytes(rect: (u32, u32, u32, u32), look: &PresentLook) -> [
         UpscaleFilter::Nearest => 1,
         UpscaleFilter::Bicubic => 2,
     };
+    let post_aa: u32 = match look.post_aa {
+        PostAa::Off => 0,
+        PostAa::Fxaa => 1,
+    };
     let scalars = [
         gain(look.brightness_percent, DEFAULT_BRIGHTNESS_PERCENT),
         // The shader raises the colour to this exponent, `1 / gamma`; the setting's range keeps `gamma_milli` above 0.
@@ -116,6 +124,7 @@ pub(crate) fn present_bytes(rect: (u32, u32, u32, u32), look: &PresentLook) -> [
         gain(look.saturation_percent, DEFAULT_SATURATION_PERCENT),
         (f32::from(look.sharpen_percent) / f32::from(MAX_SHARPEN_PERCENT)).to_ne_bytes(),
         filter.to_ne_bytes(),
+        post_aa.to_ne_bytes(),
     ];
     let mut bytes = [0u8; PRESENT_BYTES];
     for (slot, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(corner.into_iter().chain(scalars)) {
@@ -157,12 +166,14 @@ mod tests {
         check(|look| look.gamma_milli = 1001, true);
         check(|look| look.contrast_percent = 101, true);
         check(|look| look.saturation_percent = 0, true);
+        check(|look| look.post_aa = PostAa::Fxaa, true);
     }
 
     #[test]
     fn the_block_packs_the_rectangle_then_the_gains_in_the_shaders_order() {
         let look = PresentLook {
             filter: UpscaleFilter::Bicubic,
+            post_aa: PostAa::Fxaa,
             sharpen_percent: 50,
             brightness_percent: 150,
             gamma_milli: 2000,
@@ -180,7 +191,83 @@ mod tests {
         let gains: Vec<f32> = (4..9).map(|index| f32::from_ne_bytes(word(index))).collect();
         assert_eq!(gains, [1.5, 0.5, 2.0, 0.0, 0.5]);
         assert_eq!(u32::from_ne_bytes(word(9)), 2);
-        assert_eq!(&bytes[40..], &[0u8; 8]);
+        assert_eq!(u32::from_ne_bytes(word(10)), 1);
+        assert_eq!(&bytes[44..], &[0u8; 4]);
+    }
+
+    /// A black and white staircase whose edge runs down and to the right by one pixel every two rows.
+    fn staircase(size: u32) -> Vec<u8> {
+        image(size, size, |x, y| if x >= size / 4 + y / 2 { [255; 3] } else { [0; 3] })
+    }
+
+    /// The columns of row `y` that lie at least `margin` pixels from the staircase's edge.
+    fn far_from_the_edge(size: u32, y: u32, margin: u32) -> impl Iterator<Item = u32> {
+        let edge = size / 4 + y / 2;
+        (0..size).filter(move |&x| x + margin <= edge || x >= edge + margin)
+    }
+
+    #[test]
+    fn without_post_aa_the_exact_view_is_the_copy_and_fxaa_blends_only_the_edge() {
+        let (context, _presenter) = crate::tests::headless((32, 32));
+        let source = staircase(32);
+        let off = PresentLook::default();
+        let fxaa = PresentLook { post_aa: PostAa::Fxaa, ..off };
+        assert_eq!(present(&context, (32, 32, &source), (32, 32), &off, off.kind(Resampling::Exact)), source);
+        assert_eq!(present(&context, (32, 32, &source), (32, 32), &off, PresentKind::Process), source, "uber shader");
+
+        let shown = present(&context, (32, 32, &source), (32, 32), &fxaa, fxaa.kind(Resampling::Exact));
+        assert_eq!(fxaa.kind(Resampling::Exact), PresentKind::Process);
+        let mut grey = 0;
+        for y in 0..32 {
+            for x in 0..32 {
+                let [r, g, b, a] = pixel(&shown, 32, (x, y));
+                assert!(r == g && g == b && a == 255, "({x}, {y}) stays an opaque grey");
+                grey += usize::from(r != 0 && r != 255);
+            }
+            for x in far_from_the_edge(32, y, 4) {
+                assert_eq!(pixel(&shown, 32, (x, y)), pixel(&source, 32, (x, y)), "({x}, {y}) is far from the edge");
+            }
+        }
+        assert!(grey >= 20, "the staircase gains intermediate greys along its length: {grey}");
+        // The black side next to the edge lightens, the white side darkens: the stairs round off.
+        let at = |x, y| pixel(&shown, 32, (x, y))[0];
+        assert!((0..32).any(|y| at(8 + y / 2 - 1, y) > 0), "a black pixel beside the edge lightens");
+        assert!((0..32).any(|y| at(8 + y / 2, y) < 255), "a white pixel beside the edge darkens");
+    }
+
+    #[test]
+    fn fxaa_leaves_flat_areas_and_gentle_gradients_exactly_as_they_are() {
+        let (context, _presenter) = crate::tests::headless((16, 8));
+        let fxaa = PresentLook { post_aa: PostAa::Fxaa, ..PresentLook::default() };
+        let flat = image(16, 8, |_, _| [90, 140, 200]);
+        // Three levels per pixel: a luma step of 3/255 between neighbours, far below the edge threshold.
+        let ramp = image(16, 8, |x, y| [(80 + x * 3 + y) as u8; 3]);
+        for (name, source) in [("flat", flat), ("gradient", ramp)] {
+            let shown = present(&context, (16, 8, &source), (16, 8), &fxaa, PresentKind::Process);
+            assert_eq!(shown, source, "{name}");
+        }
+    }
+
+    #[test]
+    fn fxaa_works_on_an_enlarged_and_on_a_reduced_view() {
+        let (context, _presenter) = crate::tests::headless((16, 16));
+        let off = PresentLook::default();
+        let fxaa = PresentLook { post_aa: PostAa::Fxaa, ..off };
+        for (name, resampling, size) in [("enlarged", Resampling::Enlarged, 8), ("reduced", Resampling::Reduced, 32)] {
+            let source = staircase(size);
+            let show =
+                |look: &PresentLook| present(&context, (size, size, &source), (16, 16), look, look.kind(resampling));
+            let (plain, smooth) = (show(&off), show(&fxaa));
+            assert_eq!(smooth.len(), 16 * 16 * 4, "{name}");
+            assert_ne!(plain, smooth, "{name}: the edge changes");
+            assert!(smooth.chunks(4).all(|p| p[3] == 255 && p[0] == p[1] && p[1] == p[2]), "{name}: opaque greys");
+            for y in 0..16 {
+                // The corners of the view hold no edge and match the plain stretch.
+                for x in [0, 1, 14, 15] {
+                    assert_eq!(pixel(&smooth, 16, (x, y)), pixel(&plain, 16, (x, y)), "{name}: ({x}, {y})");
+                }
+            }
+        }
     }
 
     /// An opaque RGBA image of `width` by `height` texels built by `texel(x, y)`.
@@ -490,6 +577,7 @@ mod tests {
                 PresentKind::Copy,
                 false,
             ),
+            ("fxaa", RenderOptions { post_aa: PostAa::Fxaa, ..RenderOptions::default() }, PresentKind::Process, true),
             ("neutral again", RenderOptions::default(), PresentKind::Copy, false),
         ];
         for (name, options, kind, world_only) in table {

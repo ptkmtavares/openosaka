@@ -45,8 +45,8 @@ pub use defaults::{
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
 pub use options::{
-    Antialiasing, Backend, Fit, Fullscreen, Gpu, Mode, Pacing, PresentMode, SplashSource, TextureCompression, UiScale,
-    UpscaleFilter, VisualOptions,
+    Antialiasing, Backend, Fit, Fullscreen, Gpu, Mode, Pacing, PostAa, PresentMode, SplashSource, TextureCompression,
+    UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
 pub use sections::{ColorSettings, FrameSettings, GraphicsSettings, WindowSettings};
@@ -275,6 +275,19 @@ mod tests {
             "`graphics.texture_compression` must be \"auto\" or \"off\" (found \"bc7\")"
         );
         assert!(parse("[graphics]\ntexture_compression = true\n", base()).is_err());
+    }
+
+    #[test]
+    fn post_aa_defaults_to_off_and_takes_off_or_fxaa() {
+        assert_eq!(Settings::default().graphics.post_aa, PostAa::Off);
+        assert_eq!(parsed("").graphics.post_aa, PostAa::Off);
+        assert_eq!(parsed("[graphics]\npost_aa = \"fxaa\"\n").graphics.post_aa, PostAa::Fxaa);
+        assert_eq!(parsed("[graphics]\npost_aa = \"off\"\n").graphics.post_aa, PostAa::Off);
+        assert_eq!(
+            refused("[graphics]\npost_aa = \"smaa\"\n"),
+            "`graphics.post_aa` must be \"off\" or \"fxaa\" (found \"smaa\")"
+        );
+        assert!(parse("[graphics]\npost_aa = true\n", base()).is_err());
     }
 
     /// The proportional UI viewport is 480 high at the canvas aspect, so every `WindowConfig` canvas of the same

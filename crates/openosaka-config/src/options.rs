@@ -160,6 +160,15 @@ impl Antialiasing {
     }
 }
 
+/// Post-process anti-aliasing of the 3D view in the present pass (`graphics.post_aa`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostAa {
+    /// No post-process: the shipped frames byte for byte.
+    Off,
+    /// FXAA 3.11: blends the edges whose local luma contrast is high, along the edge.
+    Fxaa,
+}
+
 /// How a presented frame reaches the display (`frame.present_mode`). A surface that lacks a mode gets the nearest one
 /// below it: immediate, mailbox, fifo. Under original pacing the frame rate is the game speed, hence the `original`
 /// preset avoids the modes that wait for the display.

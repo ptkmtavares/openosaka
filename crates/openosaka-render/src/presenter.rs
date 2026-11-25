@@ -11,8 +11,8 @@ use crate::{
 };
 use openosaka_config::{
     DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CONTRAST_PERCENT, DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI,
-    DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, Fit, MAX_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT, Settings,
-    UpscaleFilter,
+    DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, Fit, MAX_RENDER_SCALE_MILLI, PostAa, RENDER_SCALE_UNIT,
+    Settings, UpscaleFilter,
 };
 
 #[cfg(test)]
@@ -34,6 +34,9 @@ pub struct RenderOptions {
     /// `graphics.upscale_filter`: how the present pass stretches up a 3D view that is drawn smaller than it is shown
     /// (`scale_milli` below [`RENDER_SCALE_UNIT`]). A view drawn larger is always averaged down with an area filter.
     pub upscale_filter: UpscaleFilter,
+    /// `graphics.post_aa`: post-process anti-aliasing (FXAA) of the 3D view in the present pass, never of the 2D
+    /// interface (`Off` is neutral).
+    pub post_aa: PostAa,
     /// `graphics.sharpen` in percent: sharpens the 3D view in the present pass, never the 2D interface (0 is off).
     pub sharpen_percent: u8,
     /// `color.gamma` in thousandths: raises the 3D view's RGB to `1 / gamma` (1000 is neutral).
@@ -60,6 +63,7 @@ impl Default for RenderOptions {
             brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             upscale_filter: UpscaleFilter::Linear,
+            post_aa: PostAa::Off,
             sharpen_percent: DEFAULT_SHARPEN_PERCENT,
             gamma_milli: DEFAULT_GAMMA_MILLI,
             contrast_percent: DEFAULT_CONTRAST_PERCENT,
@@ -75,6 +79,7 @@ impl RenderOptions {
     pub(crate) fn look(&self) -> PresentLook {
         PresentLook {
             filter: self.upscale_filter,
+            post_aa: self.post_aa,
             sharpen_percent: self.sharpen_percent,
             brightness_percent: self.brightness_percent,
             gamma_milli: self.gamma_milli,
@@ -91,6 +96,7 @@ impl RenderOptions {
             brightness_percent: settings.color.brightness_percent,
             ui_brightness_percent: settings.color.ui_brightness_percent,
             upscale_filter: settings.graphics.upscale_filter,
+            post_aa: settings.graphics.post_aa,
             sharpen_percent: settings.graphics.sharpen_percent,
             gamma_milli: settings.color.gamma_milli,
             contrast_percent: settings.color.contrast_percent,
@@ -520,6 +526,7 @@ mod tests {
         brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
         ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
         upscale_filter: UpscaleFilter::Linear,
+        post_aa: PostAa::Off,
         sharpen_percent: DEFAULT_SHARPEN_PERCENT,
         gamma_milli: DEFAULT_GAMMA_MILLI,
         contrast_percent: DEFAULT_CONTRAST_PERCENT,

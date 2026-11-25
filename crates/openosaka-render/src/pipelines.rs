@@ -354,7 +354,7 @@ pub(crate) enum PresentKind {
     /// The source has another size (`graphics.render_scale`, a scene shared by outputs of other sizes): it is stretched over
     /// the rectangle with linear filtering.
     Resample,
-    /// The uber shader: the `graphics.upscale_filter` of a stretched source, sharpening, then brightness, contrast,
+    /// The uber shader: the `graphics.upscale_filter` of a stretched source, FXAA, sharpening, then brightness, contrast,
     /// saturation and gamma, as the [`crate::look::PresentLook`] in the pass's uniform block asks.
     Process,
 }
