@@ -351,7 +351,7 @@ fn gpu_check(settings: &Settings) -> Check {
         (GPU_PROBE_SIZE, GPU_PROBE_SIZE),
         settings.graphics.backend,
         GpuProfile::Interactive,
-        TextureSampling { mipmaps: settings.graphics.mipmaps, compression: settings.graphics.texture_compression },
+        TextureSampling::from_settings(settings),
     ) {
         Ok((context, _presenter)) => Check::ok("gpu", format!("{:?} on {}", context.backend(), context.device_name())),
         Err(error) => Check::new("gpu", Status::Fail, format!("no usable graphics adapter: {error}")).with_fix(

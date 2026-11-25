@@ -516,7 +516,7 @@ fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
         (PROBE_SIZE, PROBE_SIZE),
         settings.graphics.backend,
         profile,
-        TextureSampling { mipmaps: settings.graphics.mipmaps, compression: settings.graphics.texture_compression },
+        TextureSampling::from_settings(&settings),
     )
     .ok()?;
     Some(Adapter::of(&context))

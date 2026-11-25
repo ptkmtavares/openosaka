@@ -27,6 +27,13 @@ pub enum Expectation {
         /// Highest accepted value, in thousandths.
         max_milli: u32,
     },
+    /// A number within the inclusive limits that may be negative, in thousandths (resolution 0.001).
+    SignedScale {
+        /// Lowest accepted value, in thousandths.
+        min_milli: i32,
+        /// Highest accepted value, in thousandths.
+        max_milli: i32,
+    },
     /// A non-empty array of numbers > 0.
     NumberList,
     /// One of the listed strings.
@@ -44,6 +51,9 @@ impl fmt::Display for Expectation {
             Self::UInt { min, max } => write!(f, "an integer {min}..={max}"),
             Self::Number => f.write_str("a number > 0"),
             Self::Scale { min_milli, max_milli } => {
+                write!(f, "a number {}..={}", f64::from(*min_milli) / 1000.0, f64::from(*max_milli) / 1000.0)
+            }
+            Self::SignedScale { min_milli, max_milli } => {
                 write!(f, "a number {}..={}", f64::from(*min_milli) / 1000.0, f64::from(*max_milli) / 1000.0)
             }
             Self::NumberList => f.write_str("a non-empty array of numbers > 0"),

@@ -45,7 +45,7 @@ pub(crate) const RGBA_BYTES: usize = 4;
 /// Alpha byte of an opaque RGBA8 pixel.
 pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
-use openosaka_config::TextureCompression;
+use openosaka_config::{Settings, TextureCompression};
 
 pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures};
 pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout};
@@ -62,6 +62,12 @@ pub struct TextureSampling {
     /// Scene textures upload the content's whole mip chain and are sampled trilinearly; UI and mask textures stay
     /// level 0. `false`: every texture is level 0 only, the original's one-level footprint.
     pub mipmaps: bool,
+    /// The anisotropic filtering level of the scene sampler, 1 (off) to 16; it applies only with `mipmaps`, because
+    /// anisotropy follows the mip chain.
+    pub anisotropy: u8,
+    /// Thousandths of a mip level added to the level the scene sampler picks (negative is sharper); it applies only
+    /// with `mipmaps`.
+    pub mip_bias_milli: i32,
     /// Whether textures stored as UASTC may be uploaded as BC7 (on a device that supports it and is not a software
     /// rasterizer) instead of the RGBA8 they decode to.
     pub compression: TextureCompression,
@@ -69,7 +75,18 @@ pub struct TextureSampling {
 
 impl TextureSampling {
     /// The original's sampling: level 0 only, and the pixels the content decodes to.
-    pub const LEVEL_ZERO: Self = Self { mipmaps: false, compression: TextureCompression::Off };
+    pub const LEVEL_ZERO: Self =
+        Self { mipmaps: false, anisotropy: 1, mip_bias_milli: 0, compression: TextureCompression::Off };
+
+    /// The sampling the `[graphics]` settings ask for.
+    pub fn from_settings(settings: &Settings) -> Self {
+        Self {
+            mipmaps: settings.graphics.mipmaps,
+            anisotropy: settings.graphics.anisotropy,
+            mip_bias_milli: settings.graphics.mipmap_bias_milli,
+            compression: settings.graphics.texture_compression,
+        }
+    }
 }
 
 /// What one `GpuContext::draw` call did: what reached the GPU, and why a frame was skipped.
@@ -981,7 +998,7 @@ mod tests {
     fn compression_auto_uploads_the_uastc_textures_as_bc7_and_off_uploads_rgba8() {
         with_prepared_scene(false, |assets, scene| {
             let stats = |compression, mipmaps| {
-                let sampling = crate::TextureSampling { mipmaps, compression };
+                let sampling = crate::TextureSampling { mipmaps, compression, ..crate::TextureSampling::LEVEL_ZERO };
                 let (context, _presenter) = crate::GpuContext::headless(
                     (640, 480),
                     openosaka_config::Backend::Vulkan,

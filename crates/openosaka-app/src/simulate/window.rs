@@ -141,16 +141,8 @@ pub(in crate::simulate) fn windowed<'s>(
             initial_size: PhysicalSize::from(options.size.unwrap_or(viewport)),
             fullscreen: options.fullscreen,
             fit: options.fit,
-            sampling: TextureSampling {
-                mipmaps: options.settings.graphics.mipmaps,
-                compression: options.settings.graphics.texture_compression,
-            },
-            render: RenderOptions {
-                scale_milli: options.settings.graphics.render_scale_milli,
-                brightness_percent: options.settings.color.brightness_percent,
-                ui_brightness_percent: options.settings.color.ui_brightness_percent,
-                share_scene: false,
-            },
+            sampling: TextureSampling::from_settings(&options.settings),
+            render: RenderOptions::from_settings(&options.settings),
             vsync: options.vsync,
             pacing: WindowPacing { pacer, redraw_due: None, visibility: Visibility::default() },
             power: WindowPower { battery },

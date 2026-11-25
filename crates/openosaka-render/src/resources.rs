@@ -144,12 +144,13 @@ impl SceneResources {
 
         let scene_layout = scene_bind_layout(device);
         let frame_layout = frame_bind_layout(device);
-        let pipelines = create_scene_pipelines(device, depth_format, &scene_layout, &frame_layout);
+        let mip_bias = if sampling.mipmaps { sampling.mip_bias_milli } else { 0 };
+        let pipelines = create_scene_pipelines(device, depth_format, &scene_layout, &frame_layout, mip_bias);
         // CONFIRMED in the original's effective pipeline: every texture is bound with mip count 1, so it samples
-        // level 0 only. `mipmaps=off` (default) keeps exactly that: one uploaded level and
-        // `lod_max_clamp` 0. `mipmaps=on` is opt-in: scene textures upload the content's whole
-        // chain and the sampler may reach every level (trilinear); UI and mask textures stay one level, so the
-        // shared sampler still reads their level 0 only.
+        // level 0 only. `mipmaps=off` (default) keeps exactly that: one uploaded level, `lod_max_clamp` 0 and no
+        // anisotropy. `mipmaps=on` is opt-in: scene textures upload the content's whole
+        // chain and the sampler may reach every level (trilinear, anisotropic up to `sampling.anisotropy`); UI and mask
+        // textures stay one level, so the shared sampler still reads their level 0 only.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some(if sampling.mipmaps {
                 "source mip chain linear repeat sampler"
@@ -165,7 +166,7 @@ impl SceneResources {
             lod_min_clamp: 0.0,
             lod_max_clamp: if sampling.mipmaps { MAX_LOD_CLAMP } else { 0.0 },
             compare: None,
-            anisotropy_clamp: 1,
+            anisotropy_clamp: if sampling.mipmaps { u16::from(sampling.anisotropy) } else { 1 },
             border_color: None,
         });
         let clamp_sampler = create_clamp_sampler(device);

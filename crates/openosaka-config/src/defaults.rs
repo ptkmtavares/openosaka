@@ -37,6 +37,20 @@ pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 5000;
 pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 3000;
 /// Shipped `frame.max_fps`.
 pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
+/// Highest `graphics.anisotropy`, and its default: the largest level wgpu accepts (`SamplerDescriptor::anisotropy_clamp`
+/// is 1 to 16). The level only applies with `graphics.mipmaps`, so the shipped frames do not change.
+pub(crate) const MAX_ANISOTROPY: u8 = 16;
+/// Shipped `graphics.mipmap_bias`, in thousandths of a mip level: one level sharper than the sampler's own choice. The
+/// room's walls minify the textures by about two to one at the canvas size, so the chain's own choice (bias 0) shows
+/// the wallpaper's pattern as a blur; one level back reads the sharper level the original's level-0 sampling read, and
+/// still averages what is minified more. Source: frames of the shipped content at the big canvas, updates 600 and 1800,
+/// against their level-0 frames: PSNR 38.3 and 38.1 dB at bias 0, 40.5 and 40.2 at -0.5, 44.0 and 43.7 at -1; the
+/// wallpaper's Laplacian variance 1363 at 0, 1649 at -0.5, 2973 at -1, 3403 at level 0.
+pub(crate) const DEFAULT_MIPMAP_BIAS_MILLI: i32 = -1000;
+/// Lowest and highest `graphics.mipmap_bias`, in thousandths: two levels either way, past which the textures are
+/// either mosaic or mush.
+pub(crate) const MIN_MIPMAP_BIAS_MILLI: i32 = -2000;
+pub(crate) const MAX_MIPMAP_BIAS_MILLI: i32 = 2000;
 /// Thousandths in a scale of `1.0`: `graphics.render_scale` is stored in them, as the game speed is.
 pub const RENDER_SCALE_UNIT: u32 = 1000;
 /// Lowest `graphics.render_scale`, in thousandths: a quarter of the size in each direction, the 3D view at one sixteenth

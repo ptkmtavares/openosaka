@@ -250,5 +250,5 @@ struct FlatInput {
 
 @fragment fn fs_modulate(input: VertexOutput) -> @location(0) vec4<f32> {
     // Measured stage0 color AND alpha MODULATE, linear UNORM source pixels.
-    return textureSample(source_texture, source_sampler, input.uv) * input.diffuse;
+    return __SAMPLE_SOURCE__ * input.diffuse;
 }

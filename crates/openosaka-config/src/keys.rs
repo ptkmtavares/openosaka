@@ -22,6 +22,8 @@ enum Kind {
     Bool,
     /// A number within the inclusive limits, in thousandths (resolution 0.001).
     Scale { min_milli: u32, max_milli: u32 },
+    /// A number within the inclusive limits that may be negative, in thousandths (resolution 0.001).
+    SignedScale { min_milli: i32, max_milli: i32 },
     /// An integer within the inclusive limits.
     UInt { min: u64, max: u64 },
     /// A number > 0 (a speed multiplier, resolution 0.001).
@@ -113,7 +115,7 @@ impl Key {
             },
             Kind::UInt { .. } => text.parse::<i64>().ok().map(Value::Integer),
             Kind::Float => text.parse::<f64>().ok().map(Value::Float),
-            Kind::Scale { .. } => text.parse::<f64>().ok().map(Value::Float),
+            Kind::Scale { .. } | Kind::SignedScale { .. } => text.parse::<f64>().ok().map(Value::Float),
             Kind::FloatList => parse_list(text),
             Kind::Enum(_) | Kind::Path | Kind::Text | Kind::KeyName => None,
         };
@@ -157,6 +159,17 @@ impl Kind {
                     fail(Expectation::Scale { min_milli, max_milli })
                 }
             }
+            Kind::SignedScale { min_milli, max_milli } => {
+                if as_float(value)
+                    .ok()
+                    .and_then(signed_milli)
+                    .is_some_and(|milli| (min_milli..=max_milli).contains(&milli))
+                {
+                    Ok(())
+                } else {
+                    fail(Expectation::SignedScale { min_milli, max_milli })
+                }
+            }
             Kind::FloatList => match value.as_array() {
                 Some(items)
                     if !items.is_empty()
@@ -197,6 +210,12 @@ fn parse_list(text: &str) -> Option<Value> {
         .map(|part| part.trim().parse::<f64>().ok().map(Value::Float))
         .collect::<Option<Vec<_>>>()
         .map(Value::Array)
+}
+
+/// A number that may be negative in thousandths (resolution 0.001); `None` when it does not fit.
+pub(crate) fn signed_milli(value: f64) -> Option<i32> {
+    let milli = (value * f64::from(SPEED_SCALE)).round();
+    (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&milli).then_some(milli as i32)
 }
 
 /// A multiplier > 0 in thousandths (resolution 0.001).
@@ -595,6 +614,11 @@ mod tests {
             Value::Array(vec![Value::Float(1.0), Value::Float(2.5)])
         );
         assert_eq!(value("controls.speed_key", "q").unwrap(), Value::String("q".into()));
+        assert_eq!(value("graphics.mipmap_bias", "-1.5").unwrap(), Value::Float(-1.5));
+        assert_eq!(
+            value("graphics.mipmap_bias", "2.5").unwrap_err().to_string(),
+            "`graphics.mipmap_bias` must be a number -2..=2 (found 2.5)"
+        );
         assert_eq!(
             value("frame.vsync", "maybe").unwrap_err().to_string(),
             "`frame.vsync` must be true or false (found \"maybe\")"
@@ -624,6 +648,10 @@ mod tests {
             ("game.seed", "-1"),
             ("paths.content", ""),
             ("wallpaper.output", ""),
+            ("graphics.mipmap_bias", "-2.001"),
+            ("graphics.mipmap_bias", "nan"),
+            ("graphics.anisotropy", "0"),
+            ("graphics.anisotropy", "17"),
         ] {
             assert!(value(name, text).is_err(), "{name}={text}");
         }

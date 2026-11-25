@@ -3,7 +3,8 @@
 //! setting of a section is one field here, one entry in `keys/<section>.rs` and nothing else in the registry.
 
 use crate::defaults::{
-    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_MAX_FPS, DEFAULT_STARTUP_HUD_MS, RENDER_SCALE_UNIT,
+    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_MAX_FPS, DEFAULT_MIPMAP_BIAS_MILLI,
+    DEFAULT_STARTUP_HUD_MS, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
 };
 use crate::{Backend, Fullscreen, SplashSource, TextureCompression};
 
@@ -52,6 +53,12 @@ pub struct GraphicsSettings {
     pub mipmaps: bool,
     /// `graphics.texture_compression`: whether scene textures may be kept compressed on the GPU (BC7).
     pub texture_compression: TextureCompression,
+    /// `graphics.anisotropy`: the scene sampler's anisotropic filtering level, `1..=`[`MAX_ANISOTROPY`]; it applies
+    /// only with `mipmaps`.
+    pub anisotropy: u8,
+    /// `graphics.mipmap_bias` in thousandths of a mip level, added to the level the sampler picks; it applies only
+    /// with `mipmaps`.
+    pub mipmap_bias_milli: i32,
     /// `graphics.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
     /// ([`RENDER_SCALE_UNIT`] = every pixel).
     pub render_scale_milli: u32,
@@ -63,6 +70,8 @@ impl Default for GraphicsSettings {
             backend: Backend::Auto,
             mipmaps: false,
             texture_compression: TextureCompression::Auto,
+            anisotropy: MAX_ANISOTROPY,
+            mipmap_bias_milli: DEFAULT_MIPMAP_BIAS_MILLI,
             render_scale_milli: RENDER_SCALE_UNIT,
         }
     }

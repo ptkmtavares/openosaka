@@ -8,7 +8,7 @@ use crate::{
     pipelines::create_present_group,
     stage::Stage,
 };
-use openosaka_config::{DEFAULT_BRIGHTNESS_PERCENT, Fit, RENDER_SCALE_UNIT};
+use openosaka_config::{DEFAULT_BRIGHTNESS_PERCENT, Fit, RENDER_SCALE_UNIT, Settings};
 
 #[cfg(test)]
 use crate::constants::UniformSlots;
@@ -36,6 +36,19 @@ impl Default for RenderOptions {
             scale_milli: RENDER_SCALE_UNIT,
             brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            share_scene: false,
+        }
+    }
+}
+
+impl RenderOptions {
+    /// The options the `[graphics]` and `[color]` settings ask for. `share_scene` is a wallpaper setting: the wallpaper
+    /// sets it, the window never shares a scene.
+    pub fn from_settings(settings: &Settings) -> Self {
+        Self {
+            scale_milli: settings.graphics.render_scale_milli,
+            brightness_percent: settings.color.brightness_percent,
+            ui_brightness_percent: settings.color.ui_brightness_percent,
             share_scene: false,
         }
     }

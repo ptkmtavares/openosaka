@@ -11,7 +11,7 @@ use std::{
     sync::mpsc::{Receiver, Sender},
 };
 
-use openosaka_config::{Backend, Persistence, SaveName, Settings, TextureCompression, VisualOptions};
+use openosaka_config::{Persistence, SaveName, Settings, VisualOptions};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
     BuildInfo,
@@ -46,15 +46,8 @@ pub(super) struct Setup {
     pub content: Result<PathBuf, String>,
     pub mods: PathBuf,
     pub visual: VisualOptions,
-    pub backend: Backend,
-    pub mipmaps: bool,
-    pub texture_compression: TextureCompression,
-    /// `graphics.render_scale` in thousandths, for `frame_capture`.
-    pub render_scale_milli: u32,
-    /// Brightness of the 3D view in percent, for `frame_capture`.
-    pub brightness_percent: u16,
-    /// Brightness of the in-game interface in percent, for `frame_capture`.
-    pub ui_brightness_percent: u16,
+    /// The settings the run was started with, for the offscreen renderer of `frame_capture` and `debug bench --render`.
+    pub resolved: Settings,
     pub config_file: Option<PathBuf>,
     /// Every registry key with its effective value (what `config_get` reports as `settings`).
     pub settings: BTreeMap<String, String>,
@@ -69,12 +62,7 @@ impl Setup {
             content: settings.content_dir().map_err(|error| error.to_string()),
             mods: settings.mods_dir(),
             visual: settings.visual,
-            backend: settings.graphics.backend,
-            mipmaps: settings.graphics.mipmaps,
-            texture_compression: settings.graphics.texture_compression,
-            render_scale_milli: settings.graphics.render_scale_milli,
-            brightness_percent: settings.color.brightness_percent,
-            ui_brightness_percent: settings.color.ui_brightness_percent,
+            resolved: settings.clone(),
             config_file,
             settings: settings_map(settings),
             build: crate::build_info(),
@@ -400,6 +388,7 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
 /// Offscreen frame rendering, which needs the window feature's renderer.
 #[cfg(feature = "window")]
 mod capture {
+    use openosaka_config::Settings;
     use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, TextureSampling};
     use openosaka_runtime::session::Session;
 
@@ -414,25 +403,12 @@ mod capture {
 
     pub(super) struct Capture {
         gpu: Option<Gpu>,
-        backend: openosaka_config::Backend,
-        mipmaps: bool,
-        texture_compression: openosaka_config::TextureCompression,
-        render_scale_milli: u32,
-        brightness_percent: u16,
-        ui_brightness_percent: u16,
+        settings: Settings,
     }
 
     impl Capture {
         pub(super) fn new(setup: &Setup) -> Self {
-            Self {
-                gpu: None,
-                backend: setup.backend,
-                mipmaps: setup.mipmaps,
-                texture_compression: setup.texture_compression,
-                render_scale_milli: setup.render_scale_milli,
-                brightness_percent: setup.brightness_percent,
-                ui_brightness_percent: setup.ui_brightness_percent,
-            }
+            Self { gpu: None, settings: setup.resolved.clone() }
         }
 
         /// The current state as a PNG at the canvas size; nothing advances.
@@ -444,18 +420,13 @@ mod capture {
                 slot => {
                     let (context, mut presenter) = GpuContext::headless(
                         size,
-                        self.backend,
+                        self.settings.graphics.backend,
                         GpuProfile::Interactive,
-                        TextureSampling { mipmaps: self.mipmaps, compression: self.texture_compression },
+                        TextureSampling::from_settings(&self.settings),
                     )
                     .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
                     presenter
-                        .set_render_options(RenderOptions {
-                            scale_milli: self.render_scale_milli,
-                            brightness_percent: self.brightness_percent,
-                            ui_brightness_percent: self.ui_brightness_percent,
-                            share_scene: false,
-                        })
+                        .set_render_options(RenderOptions::from_settings(&self.settings))
                         .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
                     slot.insert(Gpu { presenter, context, size })
                 }

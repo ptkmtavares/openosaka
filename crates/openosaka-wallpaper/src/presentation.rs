@@ -183,16 +183,11 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 canvas: viewport,
                 fit: run.settings.fit,
                 backend: run.settings.graphics.backend,
-                sampling: TextureSampling {
-                    mipmaps: run.settings.graphics.mipmaps,
-                    compression: run.settings.graphics.texture_compression,
-                },
+                sampling: TextureSampling::from_settings(&run.settings),
                 present: PresentModeRequest::Vsync,
                 render: RenderOptions {
-                    scale_milli: run.settings.graphics.render_scale_milli,
-                    brightness_percent: run.settings.color.brightness_percent,
-                    ui_brightness_percent: run.settings.color.ui_brightness_percent,
                     share_scene: run.settings.wallpaper_share_scene,
+                    ..RenderOptions::from_settings(&run.settings)
                 },
             },
             pacer,

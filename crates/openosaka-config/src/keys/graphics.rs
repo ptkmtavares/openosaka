@@ -1,7 +1,11 @@
 //! The `[graphics]` section of the registry: the renderer backend and the quality of the picture.
 
-use super::{Key, Kind, entry, milli_of, milli_value};
-use crate::defaults::{MIN_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT};
+use toml::Value;
+
+use super::{Key, Kind, as_float, entry, milli_of, milli_value, mismatch, signed_milli};
+use crate::defaults::{
+    MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MIN_MIPMAP_BIAS_MILLI, MIN_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT,
+};
 use crate::{Backend, TextureCompression};
 
 pub(super) static KEYS: &[Key] = &[
@@ -30,6 +34,28 @@ pub(super) static KEYS: &[Key] = &[
         |s| s.graphics.texture_compression,
         "auto" => TextureCompression::Auto,
         "off" => TextureCompression::Off,
+    ),
+    uint_key!(
+        "graphics.anisotropy",
+        1,
+        MAX_ANISOTROPY as u64,
+        "integer 1..=16",
+        "16",
+        "Anisotropic filtering of the scene textures, in samples along the stretched axis: it keeps floors and walls seen at a slant sharp where plain trilinear filtering blurs them. It applies only with graphics.mipmaps (without them the textures are sampled at level 0, the original's way, byte for byte); 1 turns it off. Costs texture bandwidth, little on any GPU made this decade. Startup-only.",
+        u8,
+        |s| s.graphics.anisotropy
+    ),
+    entry(
+        "graphics.mipmap_bias",
+        Kind::SignedScale { min_milli: MIN_MIPMAP_BIAS_MILLI, max_milli: MAX_MIPMAP_BIAS_MILLI },
+        "number -2..=2",
+        "-1.0",
+        "Mip levels added to the level the sampler picks for the scene textures: negative reads a sharper (larger) level, at the price of some shimmer on fine patterns; positive is softer; 0 is the sampler's own choice. It applies only with graphics.mipmaps. Startup-only.",
+        |s| Some(Value::Float(f64::from(s.graphics.mipmap_bias_milli) / 1000.0)),
+        |s, value, _| {
+            s.graphics.mipmap_bias_milli = signed_milli(as_float(value)?).ok_or_else(|| mismatch(value))?;
+            Ok(())
+        },
     ),
     entry(
         "graphics.render_scale",

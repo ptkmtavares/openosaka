@@ -159,6 +159,7 @@ pub(crate) fn create_scene_pipelines(
     depth_format: wgpu::TextureFormat,
     scene_layout: &wgpu::BindGroupLayout,
     frame_layout: &wgpu::BindGroupLayout,
+    mip_bias_milli: i32,
 ) -> Vec<wgpu::RenderPipeline> {
     let layouts = [Some(scene_layout), Some(frame_layout)];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -166,10 +167,20 @@ pub(crate) fn create_scene_pipelines(
         bind_group_layouts: &layouts,
         immediate_size: 0,
     });
-    // The array sizes of the shader are the Rust constants that size the buffers: substituted, never copied.
+    // The array sizes of the shader are the Rust constants that size the buffers: substituted, never copied. A scene
+    // sampled with a mip bias reads `textureSampleBias`; without one it keeps the plain `textureSample`.
+    let sample = if mip_bias_milli == 0 {
+        "textureSample(source_texture, source_sampler, input.uv)".to_owned()
+    } else {
+        format!(
+            "textureSampleBias(source_texture, source_sampler, input.uv, {:.3})",
+            f64::from(mip_bias_milli) / 1000.0
+        )
+    };
     let source = include_str!("shaders/scene.wgsl")
         .replace("__MAX_LIGHTS__", &MAX_LIGHTS.to_string())
-        .replace("__PALETTE_BINDING_ROWS__", &PALETTE_BINDING_ROWS.to_string());
+        .replace("__PALETTE_BINDING_ROWS__", &PALETTE_BINDING_ROWS.to_string())
+        .replace("__SAMPLE_SOURCE__", &sample);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("five measured source vertex programs"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
