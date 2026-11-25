@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, atomic::Ordering},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use openosaka_desktop::tray::{Action, Frontend, Tray};
@@ -30,6 +30,16 @@ use winit::{
 use crate::common::{Run, Stats};
 use crate::pause::PauseReason;
 use crate::throttle::{PauseChange, Throttle};
+
+/// How long past its due time the presenter may be before the pass thread is told to build a frame at every pass again.
+/// The pass thread stops building frames for a presenter silent for 250 ms (`STALE_PRESENT_US`) and only the presenter's
+/// due time wakes it; this is below that and above the jitter of a timer wake (Windows rounds waits to about 16 ms).
+const STALL_GRACE: Duration = Duration::from_millis(100);
+
+/// Whether a presenter whose next present was due at `due` has stalled at `now`.
+fn stalled(due: Option<Instant>, now: Instant) -> bool {
+    due.is_some_and(|due| now.saturating_duration_since(due) >= STALL_GRACE)
+}
 
 /// Everything that wakes the event loop. `N` is what a frontend adds: the Windows shell notices.
 pub(crate) enum Event<N> {
@@ -110,6 +120,8 @@ pub(crate) struct Presentation<'a, 's, N: 'static> {
     stats: Stats,
     failure: Option<String>,
     switch_requested: bool,
+    /// The presenter stalled and the pass thread was told to build every frame again; cleared by the next present.
+    recovering: bool,
 }
 
 /// Runs the world's pass thread beside the event loop. `frontend` builds the frontend's app around the `Presentation` it
@@ -196,6 +208,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             stats: Stats::new(),
             failure: None,
             switch_requested: false,
+            recovering: false,
         }
     }
 
@@ -316,14 +329,34 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             println!("{line}");
         }
         // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there.
-        if let Some(due) = self.pacer.due().filter(|due| *due > now)
-            && self.paused().is_none()
-        {
-            let micros = due.saturating_duration_since(self.start).as_micros();
-            self.shared.set_present_due_us(u64::try_from(micros).unwrap_or(u64::MAX));
+        let mut stall_check = None;
+        if self.paused().is_none() {
+            match self.pacer.due() {
+                Some(due) if due > now => {
+                    let micros = due.saturating_duration_since(self.start).as_micros();
+                    self.shared.set_present_due_us(u64::try_from(micros).unwrap_or(u64::MAX));
+                }
+                due if stalled(due, now) => self.recover_stall(now),
+                _ => {}
+            }
+            stall_check = self.pacer.due().map(|due| due + STALL_GRACE).filter(|at| *at > now);
         }
-        let next = wake_at.into_iter().chain([self.redraw_due]).flatten().min();
+        let next = wake_at.into_iter().chain([self.redraw_due, stall_check]).flatten().min();
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+
+    /// The presenter missed its due time by `STALL_GRACE` (a blocked loop, a swapchain that did not hand out an image):
+    /// the pass thread has stopped building frames for it and nothing else would wake it. Asks for a frame at every
+    /// pass again; the next present re-arms the due time.
+    fn recover_stall(&mut self, now: Instant) {
+        if !self.recovering {
+            self.recovering = true;
+            let late = self.pacer.due().map_or(Duration::ZERO, |due| now.saturating_duration_since(due));
+            eprintln!(
+                "warning: wallpaper presentation stalled for {late:?}; building every frame until it presents again"
+            );
+        }
+        self.shared.set_present_due_us(0);
     }
 
     /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it (not
@@ -449,10 +482,36 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         self.dirty = false;
         if presented {
             self.warm = true;
+            self.recovering = false;
             self.pacer.presented(Instant::now());
             self.shared.presented.fetch_add(1, Ordering::Relaxed);
             self.stats.present();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(due_ago: Option<Duration>, stall: bool) {
+        let now = Instant::now();
+        assert_eq!(stalled(due_ago.map(|ago| now - ago), now), stall, "due {due_ago:?} ago");
+    }
+
+    #[test]
+    fn a_presenter_stalls_once_its_due_time_is_missed_by_the_grace() {
+        check(None, false);
+        check(Some(Duration::ZERO), false);
+        check(Some(STALL_GRACE - Duration::from_millis(1)), false);
+        check(Some(STALL_GRACE), true);
+        check(Some(Duration::from_secs(5)), true);
+    }
+
+    #[test]
+    fn a_due_time_in_the_future_is_not_a_stall() {
+        let now = Instant::now();
+        assert!(!stalled(Some(now + Duration::from_secs(1)), now));
     }
 }
