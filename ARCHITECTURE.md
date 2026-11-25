@@ -60,7 +60,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 |---|---|
 | `core` | `bytes`, `curve`, `fs`, `math`, `text` |
 | `content` | `store`, `layers` (resource resolution); `model`, `anim`, `texture`, `sound`, `ui`, `vertex`, `cue` (assets); `contract`, `physics`, `patch` (validation and overlays); `save`, `native_save`, `error` |
-| `config` | `keys` (the registry: `keys/` has one module per settings section), `defaults`, `options`, `settings`, `sections` (the grouped `window`, `graphics`, `color` and `frame` structs of `Settings`), `paths`, `write`, `cli`, `error` |
+| `config` | `keys` (the registry: `keys/` has one module per settings section), `defaults`, `options`, `settings`, `sections` (the grouped `window`, `graphics`, `color`, `frame` and `controls` structs of `Settings`), `binding` (keys, buttons, the wheel and modifiers a control names), `paths`, `write`, `cli`, `error` |
 | `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area) |
 | `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
 | `scene` | `scene` (assembly and preparation), `animation`, `camera`, `overlay`, `physics`, `debug` (reference replay), `error` |
@@ -69,7 +69,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `runtime` | `world` (build, shared mailbox, passes, transitions, session); `pacer`, `background`, `power`; `persistence`, `journal`, `build_info`, `debug` (transition and dress audits) |
 | `import` | `original`, `source` (corpus readers); `game`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |
 | `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
-| `input` | `mouse` |
+| `input` | `router` (which input a trigger is), `notches` (wheel fractions), `mouse` (the whole mouse of a surface frontend) |
 | `wallpaper` | `common`, `pause`, `linux`, `windows` |
 | `testkit` | `fixtures`, `scratch` |
 | `tidy` | `tests/it/{graph,layout,fixtures,errors,names,support}.rs` |
@@ -110,7 +110,7 @@ Policy details live where they run:
 - [Idle output and device lifetime](crates/openosaka-audio/src/output.rs), and
   [wallpaper pause policy](crates/openosaka-wallpaper/src/pause.rs) and
   [its pause and frame-cap decisions](crates/openosaka-wallpaper/src/throttle.rs), and
-  [what pointer events become in the game's input](crates/openosaka-input/src/mouse.rs).
+  [which input a key or button is, and what the wallpaper's pointer events become](crates/openosaka-input/src/router.rs).
 - [Render scale and UI composition](crates/openosaka-render/src/frame.rs),
   [shared scene targets](crates/openosaka-render/src/group.rs), and
   [compressed texture upload](crates/openosaka-render/src/transcode.rs).
