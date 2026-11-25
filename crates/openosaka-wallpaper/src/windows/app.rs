@@ -8,12 +8,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_runtime::WorldInput;
+use openosaka_runtime::{CameraPointer, WorldInput};
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
+    event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent},
+    event_loop::{ActiveEventLoop, DeviceEvents, EventLoop},
     platform::windows::WindowAttributesExtWindows,
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::{Window, WindowId},
@@ -22,10 +22,12 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, retry_delay, select_monitors,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, choose_layout, is_desktop_class,
+        is_primary_button, locate, retry_delay, select_monitors,
     },
 };
 use crate::common::Run;
+use crate::mouse::{Motion, Mouse, Spot};
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
 
 /// Placement corrections per output before the window is left where the shell put it.
@@ -33,11 +35,11 @@ const MAX_PLACEMENT_CORRECTIONS: u8 = 4;
 
 pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     crate::common::check_mode(&run.settings)?;
-    let pointer = openosaka_runtime::CameraPointer::default();
-    run.with_world(&pointer, |input| wallpaper(run, input))
+    let pointer = Arc::new(CameraPointer::default());
+    run.with_world(&pointer, |input| wallpaper(run, input, Arc::clone(&pointer)))
 }
 
-fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<bool, Box<dyn Error>> {
+fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPointer>) -> Result<bool, Box<dyn Error>> {
     let event_loop = EventLoop::<Event<Notice>>::with_user_event().build()?;
     let proxy = proxy(&event_loop);
     let notice_proxy = proxy.clone();
@@ -46,8 +48,15 @@ fn wallpaper(run: &Run, input: WorldInput<'_>) -> Result<bool, Box<dyn Error>> {
             let _ = proxy.send_event(Event::Notice(notice));
         }
     })?;
+    let canvas = input.viewport;
+    let mouse = run.settings.wallpaper_mouse.then(|| {
+        let mut mouse = Mouse::new(pointer, run.settings.fit, Motion::Device);
+        mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
+        println!("wallpaper mouse: on (drag turns the camera, wheel zooms, a click on the TV shop offer buys)");
+        mouse
+    });
     host(run, input, event_loop, proxy, |presentation, event_loop| {
-        let mut app = App::new(run, presentation);
+        let mut app = App::new(run, presentation, mouse);
         event_loop.run_app(&mut app)?;
         Ok(app.presentation.outcome())
     })
@@ -76,6 +85,10 @@ struct App<'a, 's> {
     wanted: Option<String>,
     pause: Pause,
     desktop: Desktop,
+    /// The mouse (`wallpaper.mouse`); `None` leaves the desktop to the system and winit's device events as they were.
+    mouse: Option<Mouse>,
+    /// The loop listens to raw mouse input from every device, which it does only while presentation runs.
+    listening: bool,
 }
 
 /// What the shell and the power notices say, and when it is next read.
@@ -95,10 +108,12 @@ struct Desktop {
 }
 
 impl<'a, 's> App<'a, 's> {
-    fn new(run: &Run, presentation: Presentation<'a, 's, Notice>) -> Self {
+    fn new(run: &Run, presentation: Presentation<'a, 's, Notice>, mouse: Option<Mouse>) -> Self {
         Self {
             outputs: Vec::new(),
             presentation,
+            mouse,
+            listening: false,
             started: false,
             wanted: run.settings.wallpaper_output.clone(),
             pause: Pause {
@@ -133,6 +148,9 @@ impl<'a, 's> App<'a, 's> {
             .into_iter()
             .map(|monitor| Output { surface: Surface::new(monitor.name.clone()), monitor, hwnd: 0, replaced: 0 })
             .collect();
+        if let Some(mouse) = self.mouse.as_mut() {
+            mouse.lost();
+        }
         self.presentation.outputs_rebuilt();
     }
 
@@ -200,6 +218,9 @@ impl<'a, 's> App<'a, 's> {
 
     fn drop_windows(&mut self) {
         self.presentation.release_gpu(&mut self.outputs);
+        if let Some(mouse) = self.mouse.as_mut() {
+            mouse.lost();
+        }
         for output in &mut self.outputs {
             output.surface.window = None;
         }
@@ -239,6 +260,28 @@ impl<'a, 's> App<'a, 's> {
     /// Hands what the shell and the power notices say to the pause and the frame cap.
     fn sync_conditions(&mut self) {
         self.presentation.throttle.conditions = self.pause.inputs.conditions();
+    }
+
+    /// Follows the pause: an unpaused wallpaper takes the mouse and listens to raw mouse input system-wide; a paused one
+    /// listens to nothing, so it wakes for no mouse event.
+    fn sync_mouse(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(mouse) = self.mouse.as_mut() else { return };
+        let listen = !self.presentation.is_paused();
+        mouse.set_active(listen);
+        if listen != self.listening {
+            self.listening = listen;
+            event_loop.listen_device_events(if listen { DeviceEvents::Always } else { DeviceEvents::Never });
+        }
+    }
+
+    /// The cursor, when it is over the visible desktop of one of the outputs: no application, taskbar or menu on top.
+    fn desktop_spot(&self) -> Option<Spot> {
+        let point = ffi::cursor_position()?;
+        let (index, position) = locate(self.outputs.iter().map(|output| output.monitor.rect), point)?;
+        let window = self.outputs[index].surface.window.as_ref()?;
+        ffi::root_class_at(point).filter(|class| is_desktop_class(class))?;
+        let size = window.inner_size();
+        Some(Spot { output: index, surface: (size.width, size.height), position })
     }
 }
 
@@ -292,6 +335,7 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
         }
         let wake_at = [Some(self.pause.poll_due), self.desktop.attach_retry.map(|(at, _)| at)];
         self.presentation.cycle(event_loop, now, &mut self.outputs, wake_at);
+        self.sync_mouse(event_loop);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<Notice>) {
@@ -308,6 +352,49 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                 self.desktop.attach_retry = None;
             }
             Notice::DisplayChange => self.desktop.rescan = true,
+            _ => {}
+        }
+    }
+
+    /// Raw mouse input, while `sync_mouse` listens to it: the desktop gets no mouse message of its own for a wallpaper
+    /// behind the icons. Only state is written, never a message into a window, so nothing here can hold the mouse
+    /// capture of the desktop.
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _device: DeviceId, event: DeviceEvent) {
+        if self.mouse.is_none() {
+            return;
+        }
+        match event {
+            DeviceEvent::MouseMotion { delta: (dx, dy) } => {
+                if let Some(mouse) = self.mouse.as_mut() {
+                    mouse.device_motion(dx, dy);
+                }
+            }
+            DeviceEvent::Button { button: button @ (0 | 1), state }
+                if is_primary_button(button, ffi::buttons_swapped()) =>
+            {
+                match state {
+                    ElementState::Pressed => {
+                        if let Some(spot) = self.desktop_spot()
+                            && let Some(mouse) = self.mouse.as_mut()
+                        {
+                            mouse.press(spot);
+                        }
+                    }
+                    // The release of a taken press counts wherever the cursor is by now.
+                    ElementState::Released => {
+                        if let Some(mouse) = self.mouse.as_mut() {
+                            mouse.release();
+                        }
+                    }
+                }
+            }
+            DeviceEvent::MouseWheel { delta: MouseScrollDelta::LineDelta(_, notches) } => {
+                if self.desktop_spot().is_some()
+                    && let Some(mouse) = self.mouse.as_mut()
+                {
+                    mouse.wheel(f64::from(notches));
+                }
+            }
             _ => {}
         }
     }
@@ -335,6 +422,9 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                 output.surface.presenter = None;
                 output.surface.window = None;
                 self.presentation.cool();
+                if let Some(mouse) = self.mouse.as_mut() {
+                    mouse.lost();
+                }
                 self.desktop.attach_retry.get_or_insert((Instant::now() + Duration::from_millis(500), 0));
             }
             _ => {}

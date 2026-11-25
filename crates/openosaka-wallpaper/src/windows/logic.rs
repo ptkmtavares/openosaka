@@ -37,6 +37,11 @@ impl Rect {
         self.bottom.saturating_sub(self.top).max(0) as u32
     }
 
+    /// Whether `point` lies inside, `right` and `bottom` excluded.
+    pub(super) fn contains(&self, (x, y): (i32, i32)) -> bool {
+        (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+
     /// The same rectangle in a coordinate system whose origin is `origin` (screen coordinates),
     /// e.g. a child window's position inside its parent's client area.
     pub(super) fn relative_to(self, origin: (i32, i32)) -> Self {
@@ -207,6 +212,29 @@ pub(super) fn retry_delay(attempt: u32) -> Option<Duration> {
     (attempt < MAX_ATTEMPTS).then(|| Duration::from_millis(RETRY_BASE_MS << attempt.min(MAX_BACKOFF_SHIFT)))
 }
 
+/// The top-level window classes of the desktop: the shell window and the helper that holds the icons or the wallpaper.
+/// A pointer over a window whose top-level ancestor has one of these is over the visible desktop; over anything else
+/// (an application, the taskbar, a menu) something is on top of it.
+const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
+
+/// Whether a top-level window of class `class` is the desktop.
+pub(super) fn is_desktop_class(class: &str) -> bool {
+    DESKTOP_CLASSES.contains(&class)
+}
+
+/// Whether the raw `DeviceEvent::Button` index is the primary button. Raw input names the physical buttons (0 left, 1
+/// right); with the system's swapped-buttons setting the physical right one is the primary, which the window's own
+/// mouse messages already account for.
+pub(super) fn is_primary_button(index: u32, swapped: bool) -> bool {
+    index == u32::from(swapped)
+}
+
+/// The output whose rectangle holds `point` (virtual-desktop pixels), and the point in that output's own pixels.
+pub(super) fn locate(rects: impl IntoIterator<Item = Rect>, point: (i32, i32)) -> Option<(usize, (f64, f64))> {
+    let (index, rect) = rects.into_iter().enumerate().find(|(_, rect)| rect.contains(point))?;
+    Some((index, (f64::from(point.0 - rect.left), f64::from(point.1 - rect.top))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,5 +347,49 @@ mod tests {
         assert_eq!(retry_delay(3), Some(Duration::from_secs(4)));
         assert_eq!(retry_delay(11), Some(Duration::from_secs(4)));
         assert_eq!(retry_delay(12), None);
+    }
+
+    #[test]
+    fn the_desktop_is_what_the_pointer_is_over_only_when_nothing_is_on_top() {
+        for (class, desktop) in [
+            ("Progman", true),
+            ("WorkerW", true),
+            ("Shell_TrayWnd", false),
+            ("#32768", false),
+            ("Chrome_WidgetWin_1", false),
+            ("", false),
+        ] {
+            assert_eq!(is_desktop_class(class), desktop, "{class:?}");
+        }
+    }
+
+    #[test]
+    fn the_primary_button_follows_the_swapped_buttons_setting() {
+        for (index, swapped, primary) in [
+            (0, false, true),
+            (1, false, false),
+            (0, true, false),
+            (1, true, true),
+            (2, false, false),
+            (2, true, false),
+        ] {
+            assert_eq!(is_primary_button(index, swapped), primary, "button {index}, swapped {swapped}");
+        }
+    }
+
+    #[test]
+    fn the_cursor_is_located_on_the_output_that_holds_it_in_that_outputs_pixels() {
+        let rects = [Rect::at(0, 0, 1920, 1080), Rect::at(-1920, 0, 1920, 1080)];
+        for (point, expected) in [
+            ((10, 20), Some((0, (10.0, 20.0)))),
+            ((-1, 5), Some((1, (1919.0, 5.0)))),
+            ((-1920, 0), Some((1, (0.0, 0.0)))),
+            ((1919, 1079), Some((0, (1919.0, 1079.0)))),
+            ((1920, 10), None),
+            ((10, 1080), None),
+            ((-1921, 10), None),
+        ] {
+            assert_eq!(locate(rects, point), expected, "{point:?}");
+        }
     }
 }

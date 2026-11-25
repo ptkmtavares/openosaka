@@ -29,6 +29,14 @@ struct RECT {
     bottom: i32,
 }
 
+/// `POINT`: passed by value to `WindowFromPoint`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct POINT {
+    x: i32,
+    y: i32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct GUID {
@@ -119,6 +127,10 @@ unsafe extern "system" {
     fn RegisterPowerSettingNotification(recipient: isize, guid: *const GUID, flags: u32) -> isize;
     fn UnregisterPowerSettingNotification(handle: isize) -> i32;
     fn GetLastInputInfo(info: *mut LASTINPUTINFO) -> i32;
+    fn GetCursorPos(point: *mut POINT) -> i32;
+    fn WindowFromPoint(point: POINT) -> Hwnd;
+    fn GetClassNameW(hwnd: Hwnd, buffer: *mut u16, max: i32) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -148,6 +160,12 @@ unsafe extern "system" {
 const PROGMAN_SPAWN_WORKER: u32 = 0x052C;
 const SMTO_ABORTIFHUNG: u32 = 0x0002;
 const GA_PARENT: u32 = 1;
+/// `GetAncestor` flag for the root window: the top-level window that holds the given one.
+const GA_ROOT: u32 = 2;
+/// `GetSystemMetrics` index: nonzero when the left and right mouse buttons are swapped.
+const SM_SWAPBUTTON: i32 = 23;
+/// UTF-16 units read of a window class name: the desktop classes are far shorter, and a longer one is no desktop.
+const CLASS_NAME_UNITS: usize = 64;
 const GWL_STYLE: i32 = -16;
 const GWL_EXSTYLE: i32 = -20;
 const WS_POPUP: u32 = 0x8000_0000;
@@ -355,6 +373,31 @@ pub(super) fn shell_notification_state() -> Option<i32> {
     let mut state = 0;
     // SAFETY: `state` is a valid out pointer; an HRESULT >= 0 means it was written.
     (unsafe { SHQueryUserNotificationState(&mut state) } >= 0).then_some(state)
+}
+
+/// The cursor position in virtual-desktop pixels, or `None` if the call fails.
+pub(super) fn cursor_position() -> Option<(i32, i32)> {
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: `point` is a valid out pointer.
+    (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y))
+}
+
+/// The class name of the top-level window that holds the window under `point`, or `None` when there is none.
+pub(super) fn root_class_at(point: (i32, i32)) -> Option<String> {
+    // SAFETY: the point is passed by value; the call returns a handle or zero.
+    let under = nonzero(unsafe { WindowFromPoint(POINT { x: point.0, y: point.1 }) })?;
+    // SAFETY: both handles are plain values; Win32 rejects a stale one with a zero return.
+    let root = nonzero(unsafe { GetAncestor(under, GA_ROOT) })?;
+    let mut name = [0u16; CLASS_NAME_UNITS];
+    // SAFETY: `name` holds `CLASS_NAME_UNITS` UTF-16 units, which is the length passed.
+    let length = unsafe { GetClassNameW(root, name.as_mut_ptr(), name.len() as i32) };
+    usize::try_from(length).ok().filter(|length| *length > 0).map(|length| String::from_utf16_lossy(&name[..length]))
+}
+
+/// Whether the system swaps the left and right mouse buttons.
+pub(super) fn buttons_swapped() -> bool {
+    // SAFETY: `GetSystemMetrics` has no preconditions.
+    unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 }
 }
 
 /// How long ago the last input of this session was, or `None` if the call fails.
