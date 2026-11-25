@@ -24,6 +24,7 @@
 //! [`default_settings_text`], every key commented out with its default, to a file that does not exist yet, and never
 //! overwrites one. A `settings.conf` of the old flat format is not read: it only produces a warning.
 
+mod binding;
 mod defaults;
 mod error;
 pub mod keys;
@@ -36,6 +37,7 @@ mod settings;
 mod write;
 
 pub mod cli;
+pub use binding::{Binding, BindingError, BoundKey, Modifier, Modifiers, MouseButton, Trigger};
 pub use defaults::{
     DEFAULT_AUDIO, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_AUTO, DEFAULT_CONTRAST_PERCENT, DEFAULT_FIX_POSITION,
     DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_HIRAHIRA, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT,
@@ -49,7 +51,7 @@ pub use options::{
     UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
-pub use sections::{ColorSettings, FrameSettings, GraphicsSettings, WindowSettings};
+pub use sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};
 
@@ -121,8 +123,8 @@ mod tests {
     fn speed_and_autobuy_keys_parse_and_reject() {
         let d = parsed("");
         assert_eq!(
-            (d.speed_milli, d.speed_key.as_deref(), d.autobuy, d.autobuy_windup_ms),
-            (1000, Some("F9"), false, 5000)
+            (d.speed_milli, d.controls.speed, d.autobuy, d.autobuy_windup_ms),
+            (1000, Some(Binding::key(BoundKey::F9)), false, 5000)
         );
         assert!(d.interpolation && !parsed("[modern]\ninterpolation = false\n").interpolation);
         assert!(parse("[modern]\ninterpolation = \"maybe\"\n", base()).is_err());
@@ -130,11 +132,11 @@ mod tests {
             "[game]\nspeed = 1.5\nspeed_presets = [0.5, 3, 10000]\nautobuy = true\nautobuy_windup_ms = 0\n[controls]\nspeed_key = \"q\"\n",
         );
         assert_eq!(
-            (s.speed_milli, s.speed_presets.as_slice(), s.speed_key.as_deref()),
-            (1500, &[500, 3000, 10_000_000][..], Some("Q"))
+            (s.speed_milli, s.speed_presets.as_slice(), s.controls.speed),
+            (1500, &[500, 3000, 10_000_000][..], Some(Binding::key(BoundKey::Q)))
         );
         assert!(s.autobuy && s.autobuy_windup_ms == 0);
-        assert_eq!(parsed("[controls]\nspeed_key = \"off\"\n").speed_key, None);
+        assert_eq!(parsed("[controls]\nspeed_key = \"off\"\n").controls.speed, None);
         for bad in [
             "[game]\nspeed = 0",
             "[game]\nspeed = -1",
@@ -153,17 +155,17 @@ mod tests {
         ] {
             assert!(parse(&format!("{bad}\n"), base()).is_err(), "{bad}");
         }
-        assert_eq!(parsed("[controls]\nspeed_key = \"f11\"\n").speed_key.as_deref(), Some("F11"));
+        assert_eq!(parsed("[controls]\nspeed_key = \"f11\"\n").controls.speed, Some(Binding::key(BoundKey::F11)));
     }
 
     /// The report key defaults to F12, can be switched off, and may not share the speed key.
     #[test]
     fn report_key_and_journal_keys_default_parse_and_reject() {
         let d = parsed("");
-        assert_eq!((d.report_key.as_deref(), d.journal, d.journal_keep), (Some("F12"), true, 10));
+        assert_eq!((d.controls.report, d.journal, d.journal_keep), (Some(Binding::key(BoundKey::F12)), true, 10));
         let s = parsed("[controls]\nreport_key = \"f10\"\n[debug]\njournal = false\njournal_keep = 3\n");
-        assert_eq!((s.report_key.as_deref(), s.journal, s.journal_keep), (Some("F10"), false, 3));
-        assert_eq!(parsed("[controls]\nreport_key = \"off\"\n").report_key, None);
+        assert_eq!((s.controls.report, s.journal, s.journal_keep), (Some(Binding::key(BoundKey::F10)), false, 3));
+        assert_eq!(parsed("[controls]\nreport_key = \"off\"\n").controls.report, None);
         for bad in ["[debug]\njournal_keep = 0", "[debug]\njournal_keep = 1001", "[debug]\njournal = \"on\""] {
             assert!(parse(&format!("{bad}\n"), base()).is_err(), "{bad}");
         }
@@ -172,7 +174,54 @@ mod tests {
             "controls.report_key and controls.speed_key must differ"
         );
         let moved = parsed("[controls]\nspeed_key = \"F12\"\nreport_key = \"F9\"\n");
-        assert_eq!((moved.speed_key.as_deref(), moved.report_key.as_deref()), (Some("F12"), Some("F9")));
+        assert_eq!(
+            (moved.controls.speed, moved.controls.report),
+            (Some(Binding::key(BoundKey::F12)), Some(Binding::key(BoundKey::F9)))
+        );
+    }
+
+    /// Every input has a binding that defaults to what the window always did, takes a key, a mouse button or the wheel
+    /// with modifiers, can be off, and may not share its trigger with another input but the camera and the shop.
+    #[test]
+    fn control_bindings_default_parse_and_reject() {
+        let d = parsed("").controls;
+        for (binding, canonical) in [
+            (d.exit, "Escape"),
+            (d.menu, "mouse:right"),
+            (d.camera, "mouse:left"),
+            (d.shop, "mouse:left"),
+            (d.zoom, "wheel"),
+            (d.shift, "Shift"),
+            (d.speed, "F9"),
+            (d.report, "F12"),
+        ] {
+            assert_eq!(binding.map(|binding| binding.to_string()).as_deref(), Some(canonical));
+        }
+        let s = parsed(
+            "[controls]\nexit_key = \"off\"\ncamera_key = \"shift+Mouse:Right\"\nmenu_key = \"mouse:middle\"\nzoom_key = \"ctrl+wheel\"\n",
+        );
+        assert_eq!(s.controls.exit, None);
+        assert_eq!(s.controls.camera.map(|binding| binding.to_string()).as_deref(), Some("shift+mouse:right"));
+        assert_eq!(s.controls.zoom.map(|binding| binding.to_string()).as_deref(), Some("ctrl+wheel"));
+        for (text, message) in [
+            ("[controls]\nexit_key = \"F12\"\n", "controls.exit_key and controls.report_key must differ"),
+            ("[controls]\nmenu_key = \"mouse:left\"\n", "controls.camera_key and controls.menu_key must differ"),
+            (
+                "[controls]\nzoom_key = \"mouse:left\"\n",
+                "controls.zoom_key must be the wheel (optionally with ctrl+, alt+ or shift+) or off",
+            ),
+            (
+                "[controls]\nspeed_key = \"wheel\"\n",
+                "controls.speed_key cannot be the wheel: only controls.zoom_key takes it",
+            ),
+        ] {
+            assert_eq!(refused(text), message, "{text}");
+        }
+        assert!(refused("[controls]\nshop_key = \"meta+x\"\n").starts_with("`controls.shop_key` must be a key ("));
+        // The camera and the shop share the left button by default, and may share another one.
+        assert!(parse("[controls]\ncamera_key = \"mouse:middle\"\nshop_key = \"mouse:middle\"\n", base()).is_ok());
+        // A modified binding is not the plain one: the left button with shift does not collide with the left button.
+        assert!(parse("[controls]\nmenu_key = \"shift+mouse:left\"\n", base()).is_ok());
     }
 
     /// The modern secondary motion is on by default and off in `original()`; invalid values are refused and the

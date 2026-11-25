@@ -1,3 +1,4 @@
+use openosaka_config::{Binding, BoundKey};
 use openosaka_scene::overlay::menu::panel_contains;
 use openosaka_sim::shop::Shop;
 use winit::keyboard::KeyCode;
@@ -63,9 +64,9 @@ impl App<'_, '_> {
             }
         } else if repeat {
             // The speed key and the bug-mark key act once per press.
-        } else if self.world.is_none() && self.settings.speed_key.as_deref().and_then(key_code) == Some(code) {
+        } else if self.world.is_none() && is_bound(self.settings.controls.speed, code) {
             self.cycle_speed();
-        } else if self.journal.is_some() && self.settings.report_key.as_deref().and_then(key_code) == Some(code) {
+        } else if self.journal.is_some() && is_bound(self.settings.controls.report, code) {
             self.pending_mark = true;
             // The mark is taken by the next present, which must not wait for the next game update.
             self.redraw_now();
@@ -84,67 +85,83 @@ impl App<'_, '_> {
     }
 }
 
-/// Settings key name (`F1`..`F12`, `A`..`Z`, `0`..`9`) to its physical key.
-pub(super) fn key_code(name: &str) -> Option<KeyCode> {
-    const FUNCTION: [KeyCode; 12] = [
-        KeyCode::F1,
-        KeyCode::F2,
-        KeyCode::F3,
-        KeyCode::F4,
-        KeyCode::F5,
-        KeyCode::F6,
-        KeyCode::F7,
-        KeyCode::F8,
-        KeyCode::F9,
-        KeyCode::F10,
-        KeyCode::F11,
-        KeyCode::F12,
+/// Whether the key `code` is the plain key `binding` names (no modifier is held by this check yet).
+fn is_bound(binding: Option<Binding>, code: KeyCode) -> bool {
+    binding.is_some() && binding == bound_key(code).map(Binding::key)
+}
+
+/// The key a binding names for the physical key `code`; `None` for a key no binding can name.
+pub(super) fn bound_key(code: KeyCode) -> Option<BoundKey> {
+    const KEYS: [(KeyCode, BoundKey); 69] = [
+        (KeyCode::F1, BoundKey::F1),
+        (KeyCode::F2, BoundKey::F2),
+        (KeyCode::F3, BoundKey::F3),
+        (KeyCode::F4, BoundKey::F4),
+        (KeyCode::F5, BoundKey::F5),
+        (KeyCode::F6, BoundKey::F6),
+        (KeyCode::F7, BoundKey::F7),
+        (KeyCode::F8, BoundKey::F8),
+        (KeyCode::F9, BoundKey::F9),
+        (KeyCode::F10, BoundKey::F10),
+        (KeyCode::F11, BoundKey::F11),
+        (KeyCode::F12, BoundKey::F12),
+        (KeyCode::KeyA, BoundKey::A),
+        (KeyCode::KeyB, BoundKey::B),
+        (KeyCode::KeyC, BoundKey::C),
+        (KeyCode::KeyD, BoundKey::D),
+        (KeyCode::KeyE, BoundKey::E),
+        (KeyCode::KeyF, BoundKey::F),
+        (KeyCode::KeyG, BoundKey::G),
+        (KeyCode::KeyH, BoundKey::H),
+        (KeyCode::KeyI, BoundKey::I),
+        (KeyCode::KeyJ, BoundKey::J),
+        (KeyCode::KeyK, BoundKey::K),
+        (KeyCode::KeyL, BoundKey::L),
+        (KeyCode::KeyM, BoundKey::M),
+        (KeyCode::KeyN, BoundKey::N),
+        (KeyCode::KeyO, BoundKey::O),
+        (KeyCode::KeyP, BoundKey::P),
+        (KeyCode::KeyQ, BoundKey::Q),
+        (KeyCode::KeyR, BoundKey::R),
+        (KeyCode::KeyS, BoundKey::S),
+        (KeyCode::KeyT, BoundKey::T),
+        (KeyCode::KeyU, BoundKey::U),
+        (KeyCode::KeyV, BoundKey::V),
+        (KeyCode::KeyW, BoundKey::W),
+        (KeyCode::KeyX, BoundKey::X),
+        (KeyCode::KeyY, BoundKey::Y),
+        (KeyCode::KeyZ, BoundKey::Z),
+        (KeyCode::Digit0, BoundKey::Digit0),
+        (KeyCode::Digit1, BoundKey::Digit1),
+        (KeyCode::Digit2, BoundKey::Digit2),
+        (KeyCode::Digit3, BoundKey::Digit3),
+        (KeyCode::Digit4, BoundKey::Digit4),
+        (KeyCode::Digit5, BoundKey::Digit5),
+        (KeyCode::Digit6, BoundKey::Digit6),
+        (KeyCode::Digit7, BoundKey::Digit7),
+        (KeyCode::Digit8, BoundKey::Digit8),
+        (KeyCode::Digit9, BoundKey::Digit9),
+        (KeyCode::Escape, BoundKey::Escape),
+        (KeyCode::Space, BoundKey::Space),
+        (KeyCode::Enter, BoundKey::Enter),
+        (KeyCode::Tab, BoundKey::Tab),
+        (KeyCode::Backspace, BoundKey::Backspace),
+        (KeyCode::Insert, BoundKey::Insert),
+        (KeyCode::Delete, BoundKey::Delete),
+        (KeyCode::Home, BoundKey::Home),
+        (KeyCode::End, BoundKey::End),
+        (KeyCode::PageUp, BoundKey::PageUp),
+        (KeyCode::PageDown, BoundKey::PageDown),
+        (KeyCode::ArrowUp, BoundKey::ArrowUp),
+        (KeyCode::ArrowDown, BoundKey::ArrowDown),
+        (KeyCode::ArrowLeft, BoundKey::ArrowLeft),
+        (KeyCode::ArrowRight, BoundKey::ArrowRight),
+        (KeyCode::ShiftLeft, BoundKey::Shift),
+        (KeyCode::ShiftRight, BoundKey::Shift),
+        (KeyCode::ControlLeft, BoundKey::Ctrl),
+        (KeyCode::ControlRight, BoundKey::Ctrl),
+        (KeyCode::AltLeft, BoundKey::Alt),
+        (KeyCode::AltRight, BoundKey::Alt),
     ];
-    const LETTERS: [KeyCode; 26] = [
-        KeyCode::KeyA,
-        KeyCode::KeyB,
-        KeyCode::KeyC,
-        KeyCode::KeyD,
-        KeyCode::KeyE,
-        KeyCode::KeyF,
-        KeyCode::KeyG,
-        KeyCode::KeyH,
-        KeyCode::KeyI,
-        KeyCode::KeyJ,
-        KeyCode::KeyK,
-        KeyCode::KeyL,
-        KeyCode::KeyM,
-        KeyCode::KeyN,
-        KeyCode::KeyO,
-        KeyCode::KeyP,
-        KeyCode::KeyQ,
-        KeyCode::KeyR,
-        KeyCode::KeyS,
-        KeyCode::KeyT,
-        KeyCode::KeyU,
-        KeyCode::KeyV,
-        KeyCode::KeyW,
-        KeyCode::KeyX,
-        KeyCode::KeyY,
-        KeyCode::KeyZ,
-    ];
-    const DIGITS: [KeyCode; 10] = [
-        KeyCode::Digit0,
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-    ];
-    let bytes = name.as_bytes();
-    match bytes {
-        [b'F', _, ..] => FUNCTION.get(name[1..].parse::<usize>().ok()?.checked_sub(1)?).copied(),
-        [c @ b'A'..=b'Z'] => Some(LETTERS[usize::from(c - b'A')]),
-        [c @ b'0'..=b'9'] => Some(DIGITS[usize::from(c - b'0')]),
-        _ => None,
-    }
+    KEYS.iter().find(|(candidate, _)| *candidate == code).map(|(_, key)| *key)
 }

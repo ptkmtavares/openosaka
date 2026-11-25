@@ -236,10 +236,25 @@ These improve on the original and change only how the game is presented, not the
 
 ### `[controls]`
 
+Each key takes a **binding**: a keyboard key (`F1` to `F12`, `A` to `Z`, `0` to `9`, `Escape`, `Space`, `Enter`, `Tab`,
+`Backspace`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, the arrows, `Shift`, `Ctrl`, `Alt`), a mouse
+button (`mouse:left`, `mouse:right`, `mouse:middle`) or `wheel`, optionally after `ctrl+`, `alt+` and `shift+`
+(`shift+mouse:left`), or `off` to switch that input off. Names are not case-sensitive. Keys are physical positions: `Q`
+is the key that is `Q` on a QWERTY keyboard, whatever the layout prints on it. No two inputs may share a binding, except
+the camera and the shop, which share the left button because where the cursor is decides which one a press means; the
+wheel is only for `controls.zoom_key`. Closing the window with its title bar, the tray menu and the exit signals are not
+bindings and always work.
+
 | Key | Default | Meaning |
 |---|---|---|
-| `controls.speed_key` | `F9` | Next speed preset. `F1` to `F12`, `A` to `Z`, `0` to `9`, or `off`. |
-| `controls.report_key` | `F12` | Mark a bug moment with a screenshot. Same values. |
+| `controls.exit_key` | `Escape` | Saves and exits, even with the menu or a dialog open (window). |
+| `controls.menu_key` | `mouse:right` | Opens the in-game menu (window). |
+| `controls.camera_key` | `mouse:left` | Held, a drag orbits the camera, and in the window's move area moves the window. Also the wallpaper's. |
+| `controls.shop_key` | `mouse:left` | Buys the TV shop offer under the cursor. Also the wallpaper's. |
+| `controls.zoom_key` | `wheel` | Zooms the camera; `off`, or `ctrl+wheel` and the like. Also the wallpaper's. |
+| `controls.shift_key` | `Shift` | While held, the camera's shift state (window). |
+| `controls.speed_key` | `F9` | Next speed preset (window, modern pacing). |
+| `controls.report_key` | `F12` | Marks a bug moment with a screenshot (window). |
 
 ### `[debug]`
 

@@ -1,30 +1,42 @@
-//! The `[controls]` section of the registry: keyboard shortcuts.
+//! The `[controls]` section of the registry: what drives each input. Every key takes a binding (a key, a mouse button
+//! or the wheel, after optional `ctrl+`, `alt+`, `shift+`) or `off`.
 
-use super::{Key, Kind, as_text, entry, key_name, key_value, mismatch};
+use super::Key;
 
 pub(super) static KEYS: &[Key] = &[
-    entry(
-        "controls.speed_key",
-        Kind::KeyName,
-        "\"F1\"..\"F12\", \"A\"..\"Z\", \"0\"..\"9\" or \"off\"",
-        "\"F9\"",
-        "Key that jumps to the next speed preset above the current speed, wrapping to the first (window mode, modern pacing only).",
-        |s| key_value(&s.speed_key),
-        |s, value, _| {
-            s.speed_key = key_name(as_text(value)?).ok_or_else(|| mismatch(value))?;
-            Ok(())
-        },
+    binding_key!("controls.exit_key", "\"Escape\"", "Closes the window and saves (window mode).", |s| s.controls.exit),
+    binding_key!("controls.menu_key", "\"mouse:right\"", "Opens the in-game menu (window mode).", |s| s.controls.menu),
+    binding_key!(
+        "controls.camera_key",
+        "\"mouse:left\"",
+        "Held, a drag turns the camera; in the window's move area the same drag moves the window. Also the wallpaper's.",
+        |s| s.controls.camera
     ),
-    entry(
+    binding_key!(
+        "controls.shop_key",
+        "\"mouse:left\"",
+        "Buys the TV shop offer under the cursor. May equal controls.camera_key. Also the wallpaper's.",
+        |s| s.controls.shop
+    ),
+    binding_key!(
+        "controls.zoom_key",
+        "\"wheel\"",
+        "Zooms the camera: the wheel, a notch being a step, optionally with ctrl+, alt+ or shift+. Also the wallpaper's.",
+        |s| s.controls.zoom
+    ),
+    binding_key!("controls.shift_key", "\"Shift\"", "While held, the camera's shift state (window mode).", |s| s
+        .controls
+        .shift),
+    binding_key!(
+        "controls.speed_key",
+        "\"F9\"",
+        "Jumps to the next speed preset above the current speed, wrapping to the first (window mode, modern pacing only).",
+        |s| s.controls.speed
+    ),
+    binding_key!(
         "controls.report_key",
-        Kind::KeyName,
-        "\"F1\"..\"F12\", \"A\"..\"Z\", \"0\"..\"9\" or \"off\"",
         "\"F12\"",
-        "Key that marks a bug moment in the session journal with a screenshot, for `openosaka report` (window mode). It must differ from controls.speed_key.",
-        |s| key_value(&s.report_key),
-        |s, value, _| {
-            s.report_key = key_name(as_text(value)?).ok_or_else(|| mismatch(value))?;
-            Ok(())
-        },
+        "Marks a bug moment in the session journal with a screenshot, for `openosaka report` (window mode).",
+        |s| s.controls.report
     ),
 ];

@@ -40,8 +40,8 @@ pub enum Expectation {
     OneOf(&'static [&'static str]),
     /// A non-empty string.
     NonEmptyString,
-    /// `F1`..`F12`, `A`..`Z`, `0`..`9` or `off`.
-    KeyName,
+    /// A binding: a key, `mouse:left|right|middle` or `wheel`, with modifiers, or `off`.
+    Binding,
 }
 
 impl fmt::Display for Expectation {
@@ -65,7 +65,9 @@ impl fmt::Display for Expectation {
                 }
             }
             Self::NonEmptyString => f.write_str("a non-empty string"),
-            Self::KeyName => f.write_str("\"F1\"..\"F12\", \"A\"..\"Z\", \"0\"..\"9\" or \"off\""),
+            Self::Binding => f.write_str(
+                "a key (\"F9\", \"Escape\", \"Q\", \"5\"), \"mouse:left\", \"mouse:right\", \"mouse:middle\" or \"wheel\", optionally after \"ctrl+\", \"alt+\" or \"shift+\", or \"off\"",
+            ),
         }
     }
 }
@@ -113,8 +115,18 @@ pub enum SettingsError {
     NotOnOff,
     /// Only one of `window.width` and `window.height` is set.
     SizeNotPaired,
-    /// `controls.report_key` and `controls.speed_key` name the same key.
-    KeysCollide,
+    /// Two bindings of `[controls]` that act together name the same trigger.
+    BindingsCollide {
+        /// The key of the first binding.
+        first: &'static str,
+        /// The key of the second binding.
+        second: &'static str,
+    },
+    /// A `controls.*` key that is the wheel, or the zoom that is not the wheel.
+    WheelMisplaced {
+        /// The key that cannot take its binding.
+        key: &'static str,
+    },
     /// `--recover-backup` without a profile.
     RecoverNeedsProfile,
     /// A headless or capture run asked for a profile without both explicit command-line options.
@@ -229,7 +241,11 @@ impl fmt::Display for SettingsError {
             Self::NotKeyValue { text } => write!(f, "`{text}` is not KEY=VALUE, e.g. frame.present_mode=immediate"),
             Self::NotOnOff => f.write_str("expected on or off"),
             Self::SizeNotPaired => f.write_str("window.width and window.height must be set together"),
-            Self::KeysCollide => f.write_str("controls.report_key and controls.speed_key must differ"),
+            Self::BindingsCollide { first, second } => write!(f, "{first} and {second} must differ"),
+            Self::WheelMisplaced { key: "controls.zoom_key" } => {
+                f.write_str("controls.zoom_key must be the wheel (optionally with ctrl+, alt+ or shift+) or off")
+            }
+            Self::WheelMisplaced { key } => write!(f, "{key} cannot be the wheel: only controls.zoom_key takes it"),
             Self::RecoverNeedsProfile => f.write_str("--recover-backup requires persistence on"),
             Self::StatelessProfile => f.write_str(
                 "headless and capture runs write a profile only with an explicit `--persistence on` and `--saves-dir PATH` on the command line",

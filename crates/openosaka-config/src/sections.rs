@@ -3,11 +3,13 @@
 //! setting of a section is one field here, one entry in `keys/<section>.rs` and nothing else in the registry.
 
 use crate::defaults::{
-    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CONTRAST_PERCENT, DEFAULT_FRAME_LATENCY,
-    DEFAULT_GAMMA_MILLI, DEFAULT_MAX_FPS, DEFAULT_MIPMAP_BIAS_MILLI, DEFAULT_SATURATION_PERCENT,
-    DEFAULT_SHARPEN_PERCENT, DEFAULT_STARTUP_HUD_MS, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
+    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_KEY, DEFAULT_CONTRAST_PERCENT, DEFAULT_EXIT_KEY,
+    DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_MAX_FPS, DEFAULT_MENU_KEY, DEFAULT_MIPMAP_BIAS_MILLI,
+    DEFAULT_REPORT_KEY, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, DEFAULT_SHIFT_KEY, DEFAULT_SHOP_KEY,
+    DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
 };
 use crate::{Antialiasing, Backend, Fullscreen, PostAa, PresentMode, SplashSource, TextureCompression, UpscaleFilter};
+use crate::{Binding, Trigger};
 
 /// `[window]`: the startup window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,5 +144,85 @@ impl Default for FrameSettings {
             max_fps: DEFAULT_MAX_FPS.into(),
             battery_fps: DEFAULT_BATTERY_FPS,
         }
+    }
+}
+
+/// `[controls]`: what drives each input of the game. `None` is `off`: the input does nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlSettings {
+    /// `controls.exit_key`: closes the window and saves.
+    pub exit: Option<Binding>,
+    /// `controls.menu_key`: opens the in-game menu (window mode).
+    pub menu: Option<Binding>,
+    /// `controls.camera_key`: held, a drag turns the camera (and moves the window in its move area).
+    pub camera: Option<Binding>,
+    /// `controls.shop_key`: buys the TV shop offer under the cursor.
+    pub shop: Option<Binding>,
+    /// `controls.zoom_key`: zooms the camera; the wheel or a button.
+    pub zoom: Option<Binding>,
+    /// `controls.shift_key`: while held, the camera's shift state.
+    pub shift: Option<Binding>,
+    /// `controls.speed_key`: jumps to the next speed preset (window mode, modern pacing only).
+    pub speed: Option<Binding>,
+    /// `controls.report_key`: marks a bug moment in the session journal (window mode).
+    pub report: Option<Binding>,
+}
+
+impl Default for ControlSettings {
+    fn default() -> Self {
+        Self {
+            exit: Some(DEFAULT_EXIT_KEY),
+            menu: Some(DEFAULT_MENU_KEY),
+            camera: Some(DEFAULT_CAMERA_KEY),
+            shop: Some(DEFAULT_SHOP_KEY),
+            zoom: Some(DEFAULT_ZOOM_KEY),
+            shift: Some(DEFAULT_SHIFT_KEY),
+            speed: Some(DEFAULT_SPEED_KEY),
+            report: Some(DEFAULT_REPORT_KEY),
+        }
+    }
+}
+
+impl ControlSettings {
+    /// The first two settings that act together and name the same binding, as their `controls.*` keys. The camera and
+    /// the shop may share a button: which of them a press means is decided by where the cursor is.
+    pub fn collision(&self) -> Option<(&'static str, &'static str)> {
+        let bound = [
+            ("controls.camera_key", self.camera),
+            ("controls.exit_key", self.exit),
+            ("controls.menu_key", self.menu),
+            ("controls.report_key", self.report),
+            ("controls.shift_key", self.shift),
+            ("controls.shop_key", self.shop),
+            ("controls.speed_key", self.speed),
+            ("controls.zoom_key", self.zoom),
+        ];
+        let shares = |first: &str, second: &str| first == "controls.camera_key" && second == "controls.shop_key";
+        bound.iter().enumerate().find_map(|(index, (first, binding))| {
+            let binding = (*binding)?;
+            bound[index + 1..]
+                .iter()
+                .find(|(second, other)| *other == Some(binding) && !shares(first, second))
+                .map(|(second, _)| (*first, *second))
+        })
+    }
+
+    /// The first `controls.*` key whose binding cannot work: the zoom is the wheel and only the zoom is.
+    pub fn misplaced_wheel(&self) -> Option<&'static str> {
+        let is_wheel = |binding: Option<Binding>| binding.is_some_and(|binding| binding.trigger == Trigger::Wheel);
+        if self.zoom.is_some() && !is_wheel(self.zoom) {
+            return Some("controls.zoom_key");
+        }
+        [
+            ("controls.camera_key", self.camera),
+            ("controls.exit_key", self.exit),
+            ("controls.menu_key", self.menu),
+            ("controls.report_key", self.report),
+            ("controls.shift_key", self.shift),
+            ("controls.shop_key", self.shop),
+            ("controls.speed_key", self.speed),
+        ]
+        .into_iter()
+        .find_map(|(key, binding)| is_wheel(binding).then_some(key))
     }
 }

@@ -8,9 +8,9 @@ use std::path::Path;
 
 use toml::Value;
 
-use crate::Settings;
-use crate::defaults::{MAX_FUNCTION_KEY, SPEED_SCALE};
+use crate::defaults::SPEED_SCALE;
 use crate::error::{Expectation, SettingsError};
+use crate::{Binding, Settings};
 
 /// Width of the comment lines of the generated default file.
 const WRAP_COLUMNS: usize = 100;
@@ -36,8 +36,8 @@ enum Kind {
     Path,
     /// A non-empty string.
     Text,
-    /// `F1`..`F12`, `A`..`Z`, `0`..`9` (case-insensitive) or `off`.
-    KeyName,
+    /// A binding (`F9`, `mouse:left`, `shift+wheel`, ...; see `binding`) or `off`.
+    Binding,
 }
 
 /// One setting of `settings.toml`.
@@ -117,7 +117,7 @@ impl Key {
             Kind::Float => text.parse::<f64>().ok().map(Value::Float),
             Kind::Scale { .. } | Kind::SignedScale { .. } => text.parse::<f64>().ok().map(Value::Float),
             Kind::FloatList => parse_list(text),
-            Kind::Enum(_) | Kind::Path | Kind::Text | Kind::KeyName => None,
+            Kind::Enum(_) | Kind::Path | Kind::Text | Kind::Binding => None,
         };
         // Text that does not have the key's type stays a string, so `check` reports the type error.
         let value = typed.unwrap_or_else(|| Value::String(text.to_owned()));
@@ -187,9 +187,9 @@ impl Kind {
                 Some(text) if !text.is_empty() => Ok(()),
                 _ => fail(Expectation::NonEmptyString),
             },
-            Kind::KeyName => match value.as_str() {
-                Some(text) if key_name(text).is_some() => Ok(()),
-                _ => fail(Expectation::KeyName),
+            Kind::Binding => match value.as_str() {
+                Some(text) if Binding::parse(text).is_ok() => Ok(()),
+                _ => fail(Expectation::Binding),
             },
         }
     }
@@ -224,25 +224,9 @@ pub(crate) fn speed_milli(value: f64) -> Option<u32> {
     (1.0..=f64::from(u32::MAX)).contains(&milli).then_some(milli as u32)
 }
 
-/// `F1`..`F12`, `A`..`Z`, `0`..`9`.
-fn valid_key(key: &str) -> bool {
-    match key.strip_prefix('F') {
-        Some(n) if !n.is_empty() => {
-            n.bytes().all(|b| b.is_ascii_digit())
-                && !n.starts_with('0')
-                && n.parse::<u8>().is_ok_and(|n| n <= MAX_FUNCTION_KEY)
-        }
-        _ => key.len() == 1 && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()),
-    }
-}
-
-/// The canonical key a `KeyName` text names: `Some(None)` = `off`, `Some(Some("F9"))`, `None` = invalid.
-fn key_name(text: &str) -> Option<Option<String>> {
-    let upper = text.to_ascii_uppercase();
-    if upper == "OFF" {
-        return Some(None);
-    }
-    valid_key(&upper).then_some(Some(upper))
+/// The binding a `Binding` setting holds; `None` is `off`.
+fn binding_of(value: &Value) -> Result<Option<Binding>, SettingsError> {
+    Binding::parse(as_text(value)?).map_err(|_| mismatch(value))
 }
 
 fn mismatch(value: &Value) -> SettingsError {
@@ -289,8 +273,8 @@ fn path_value(path: &Option<std::path::PathBuf>) -> Option<Value> {
     path.as_ref().map(|path| Value::String(path.to_string_lossy().into_owned()))
 }
 
-fn key_value(key: &Option<String>) -> Option<Value> {
-    Some(text_value(key.as_deref().unwrap_or("off")))
+fn binding_value(binding: &Option<Binding>) -> Option<Value> {
+    Some(text_value(&binding.map_or_else(|| "off".to_owned(), |binding| binding.to_string())))
 }
 
 macro_rules! bool_key {
@@ -304,6 +288,24 @@ macro_rules! bool_key {
             |$s| Some(toml::Value::Boolean($place)),
             |$s, value, _| {
                 $place = $crate::keys::as_bool(value)?;
+                Ok(())
+            },
+        )
+    };
+}
+
+/// A `Binding` key: `$place` is an `Option<Binding>` of the settings, `off` is `None`.
+macro_rules! binding_key {
+    ($name:literal, $default:literal, $doc:literal, |$s:ident| $place:expr) => {
+        $crate::keys::entry(
+            $name,
+            $crate::keys::Kind::Binding,
+            "a key (F9, Escape, Q), mouse:left|right|middle or wheel, with ctrl+, alt+, shift+; or off",
+            $default,
+            $doc,
+            |$s| $crate::keys::binding_value(&$place),
+            |$s, value, _| {
+                $place = $crate::keys::binding_of(value)?;
                 Ok(())
             },
         )
@@ -480,7 +482,7 @@ mod tests {
     const MAX_DOC_CHARS: usize = 160;
 
     use crate::WindowSettings;
-    use crate::defaults::{DEFAULT_JOURNAL_KEEP, DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY, RESOLUTION_BIG};
+    use crate::defaults::{DEFAULT_JOURNAL_KEEP, RESOLUTION_BIG};
 
     use super::*;
 
@@ -580,8 +582,6 @@ mod tests {
             let documented: toml::Table = format!("v = {}", key.default).parse().unwrap();
             assert_eq!(key.get(&explicit).as_ref(), documented.get("v"), "{}", key.name);
         }
-        assert_eq!(DEFAULT_SPEED_KEY, "F9");
-        assert_eq!(DEFAULT_REPORT_KEY, "F12");
         assert_eq!(Settings::default().journal_keep, DEFAULT_JOURNAL_KEEP);
     }
 

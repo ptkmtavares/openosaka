@@ -528,7 +528,7 @@ pub(crate) fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), E>
 mod tests {
     use super::*;
 
-    use crate::Backend;
+    use crate::{Backend, Binding, BoundKey};
     use openosaka_testkit::Scratch as Shared;
 
     /// A scratch directory with the file helpers of these tests.
@@ -654,7 +654,7 @@ mod tests {
             .unwrap();
         assert_eq!(out.speed_presets, [500, 1000, 2000]);
         assert!(out.autobuy);
-        assert_eq!(out.speed_key.as_deref(), Some("Q"));
+        assert_eq!(out.controls.speed, Some(Binding::key(BoundKey::Q)));
         let text = fs::read_to_string(&f).unwrap();
         assert!(text.contains("speed_presets = [0.5, 1.0, 2.0]\n"), "{text}");
         assert!(text.contains("content = \"my content\"\n") && text.contains("autobuy = true\n"), "{text}");

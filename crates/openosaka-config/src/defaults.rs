@@ -1,6 +1,8 @@
 //! The shipped defaults of the settings (the values of the original's `tsu_han.cfg` where it had one) and the in-game
 //! menu's mapping of a window mode onto settings keys.
 
+use crate::{Binding, BoundKey, MouseButton};
+
 /// Shipped `WindowConfig`, with matching defaults for topmost, fix, sound, camera, and hirahira.
 /// Source: the distributed `tsu_han.cfg` (`2, 0, 0, 1, 1, 1` for those settings).
 pub const DEFAULT_WINDOW_CONFIG: u8 = RESOLUTION_BIG;
@@ -29,8 +31,20 @@ const WINDOW_MODE_BORDERLESS: u8 = 2;
 pub const LOGICAL_VIEWPORT_HEIGHT: u32 = 480;
 /// Speed multipliers are stored in thousandths: `1000` is the original rate.
 pub(crate) const SPEED_SCALE: u32 = 1000;
+/// Shipped `controls.exit_key`: the window closes, saving, on Escape.
+pub(crate) const DEFAULT_EXIT_KEY: Binding = Binding::key(BoundKey::Escape);
+/// Shipped `controls.menu_key`: the right button opens the in-game menu.
+pub(crate) const DEFAULT_MENU_KEY: Binding = Binding::button(MouseButton::Right);
+/// Shipped `controls.camera_key`: the left button turns the camera (and, in the window's move area, moves the window).
+pub(crate) const DEFAULT_CAMERA_KEY: Binding = Binding::button(MouseButton::Left);
+/// Shipped `controls.shop_key`: the left button buys the TV shop offer under the cursor.
+pub(crate) const DEFAULT_SHOP_KEY: Binding = Binding::button(MouseButton::Left);
+/// Shipped `controls.zoom_key`: the wheel zooms the camera.
+pub(crate) const DEFAULT_ZOOM_KEY: Binding = Binding::wheel();
+/// Shipped `controls.shift_key`: holding Shift is the camera's shift state.
+pub(crate) const DEFAULT_SHIFT_KEY: Binding = Binding::key(BoundKey::Shift);
 /// Shipped `controls.speed_key`.
-pub(crate) const DEFAULT_SPEED_KEY: &str = "F9";
+pub(crate) const DEFAULT_SPEED_KEY: Binding = Binding::key(BoundKey::F9);
 /// Shipped `window.startup_hud_ms`: long enough to see the startup window without holding the game back. The `original`
 /// preset restores the original's 5000 ms. Source: the original's `00458a40(0x1388)` call.
 pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 1500;
@@ -104,10 +118,8 @@ pub(crate) const DEFAULT_WALLPAPER_PAUSE: bool = true;
 pub(crate) const DEFAULT_WALLPAPER_MOUSE: bool = true;
 /// Highest `volume` percent, also the shipped volume.
 pub(crate) const MAX_VOLUME: u8 = 100;
-/// Highest function key `F<n>`.
-pub(crate) const MAX_FUNCTION_KEY: u8 = 12;
 /// Shipped `controls.report_key`: marks a bug moment in the session journal.
-pub(crate) const DEFAULT_REPORT_KEY: &str = "F12";
+pub(crate) const DEFAULT_REPORT_KEY: Binding = Binding::key(BoundKey::F12);
 /// Shipped `debug.journal`: every play session is recorded.
 pub(crate) const DEFAULT_JOURNAL: bool = true;
 /// Shipped `debug.journal_keep`: the number of recent session journals kept.

@@ -40,19 +40,19 @@ default) have passed and the balance covers it.
 
 | Input | What it does |
 |---|---|
-| Left click on the buy box | Buys the open shop offer. |
-| Left drag inside the central circle (radius 0.35 of the shorter window side) | Orbits the camera. The cursor shows the rotate arrow. |
+| Left click on the buy box (`controls.shop_key`) | Buys the open shop offer. |
+| Left drag inside the central circle (`controls.camera_key`; radius 0.35 of the shorter window side) | Orbits the camera. The cursor shows the rotate arrow. |
 | Left drag anywhere else in the window | Moves the window (the cursor shows the move arrows). Not while **Fix** is on. |
-| Mouse wheel, or Shift and left drag | Adjusts the camera. |
-| Right click | Opens the menu. |
-| `Esc` | Saves and exits, even with the menu or a confirmation dialog open. |
+| Mouse wheel (`controls.zoom_key`), or Shift (`controls.shift_key`) and left drag | Adjusts the camera. |
+| Right click (`controls.menu_key`) | Opens the menu. |
+| `Esc` (`controls.exit_key`) | Saves and exits, even with the menu or a confirmation dialog open. |
 | `F9` (`controls.speed_key`) | Next speed preset, wrapping around; the speed is printed in the terminal. Modern pacing only. |
 | `F12` (`controls.report_key`) | Marks the moment with a screenshot for a [bug report](Troubleshooting.md). |
 
 With the automatic camera (`game.camera = "auto"`, the default), the camera returns to its own work a short while
 after you stop touching it. With `"manual"` it stays where you leave it.
 
-You can change the speed and report keys, or set either to `off`.
+Every one of these is a binding you can change or set to `off`; see [`[controls]`](Settings.md#controls).
 
 ## The menu
 

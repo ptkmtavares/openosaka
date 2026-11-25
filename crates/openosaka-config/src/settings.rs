@@ -2,14 +2,14 @@
 //! of the file, the parser, and the warning for the old flat format.
 
 use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY,
-    DEFAULT_SHARE_SCENE, DEFAULT_SPEED_KEY, DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S,
-    DEFAULT_WALLPAPER_MOUSE, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_SHARE_SCENE,
+    DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_MOUSE, DEFAULT_WALLPAPER_PAUSE,
+    MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
 use crate::options::{Fit, Mode, Pacing, VisualOptions};
 use crate::paths::{SaveName, default_path};
-use crate::sections::{ColorSettings, FrameSettings, GraphicsSettings, WindowSettings};
+use crate::sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};
 use crate::{keys, presets, write};
 use std::collections::BTreeSet;
 use std::io;
@@ -59,8 +59,8 @@ pub struct Settings {
     pub speed_presets: Vec<u32>,
     /// `wallpaper.share_scene`: outputs of the same shape and different sizes draw one scene, at the largest.
     pub wallpaper_share_scene: bool,
-    /// Canonical key name (`F9`, `Q`, `5`); `None` = no keybind.
-    pub speed_key: Option<String>,
+    /// `[controls]`: the bindings of every input.
+    pub controls: ControlSettings,
     /// Present interpolated states between game updates (window, modern pacing).
     pub interpolation: bool,
     /// Buy the shop offer automatically once the windup elapses.
@@ -98,8 +98,6 @@ pub struct Settings {
     pub save: SaveName,
     /// File `seed`; `None` = a fresh random seed per launch.
     pub seed: Option<u32>,
-    /// `controls.report_key`: the key that marks a bug moment; `None` = no keybind.
-    pub report_key: Option<String>,
     /// `debug.journal`: record every play session.
     pub journal: bool,
     /// `debug.journal_keep`: how many recent session journals to keep.
@@ -127,7 +125,7 @@ impl Default for Settings {
             wallpaper_share_scene: DEFAULT_SHARE_SCENE,
             speed_milli: SPEED_SCALE,
             speed_presets: vec![500, 1000, 2000, 4000, 10000],
-            speed_key: Some(DEFAULT_SPEED_KEY.to_owned()),
+            controls: ControlSettings::default(),
             interpolation: true,
             autobuy: false,
             autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
@@ -146,7 +144,6 @@ impl Default for Settings {
             saves: None,
             save: SaveName::default(),
             seed: None,
-            report_key: Some(DEFAULT_REPORT_KEY.to_owned()),
             journal: DEFAULT_JOURNAL,
             journal_keep: DEFAULT_JOURNAL_KEEP,
         }
@@ -243,8 +240,11 @@ impl Settings {
         if self.window.size.is_some_and(|(width, height)| width == 0 || height == 0) {
             return Err(SettingsError::SizeNotPaired);
         }
-        if self.speed_key.is_some() && self.speed_key == self.report_key {
-            return Err(SettingsError::KeysCollide);
+        if let Some(key) = self.controls.misplaced_wheel() {
+            return Err(SettingsError::WheelMisplaced { key });
+        }
+        if let Some((first, second)) = self.controls.collision() {
+            return Err(SettingsError::BindingsCollide { first, second });
         }
         Ok(())
     }
