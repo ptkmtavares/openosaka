@@ -171,7 +171,7 @@ impl Wall {
         self.apply_cap();
     }
 
-    /// Applies the frame cap the power conditions ask for: `wallpaper.fps` on mains, lowered to `display.battery_fps` on
+    /// Applies the frame cap the power conditions ask for: `wallpaper.fps` on mains, lowered to `frame.battery_fps` on
     /// battery or in the power-saving mode. A wallpaper whose pause for the condition is on is paused then and never
     /// draws at the lowered rate. The pacers change at once, the pass thread learns it in `hand_over`; lifting the cap
     /// asks the pass thread for a frame at every pass again.

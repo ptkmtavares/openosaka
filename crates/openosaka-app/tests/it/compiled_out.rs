@@ -71,14 +71,14 @@ fn a_window_run_warns_and_has_nothing_to_run() -> TestResult {
     Ok(())
 }
 
-/// `display.mode = "wallpaper"` without the `wallpaper` feature warns and runs as an ordinary run: it goes on to build the world
+/// `app.mode = "wallpaper"` without the `wallpaper` feature warns and runs as an ordinary run: it goes on to build the world
 /// (which fails on the empty content here), so it ends with that error and not with `nothing to run`.
 #[test]
 #[cfg(not(feature = "wallpaper"))]
 fn wallpaper_mode_warns_and_continues_as_an_ordinary_run() -> TestResult {
     let scratch = Scratch::new("wallpaper")?;
     let config = scratch.path().join("settings.toml");
-    std::fs::write(&config, "[display]\nmode = \"wallpaper\"\n")?;
+    std::fs::write(&config, "[app]\nmode = \"wallpaper\"\n")?;
     let content = scratch.empty_content()?.to_string_lossy().into_owned();
     let output = run(
         &scratch,
@@ -95,7 +95,7 @@ fn wallpaper_mode_warns_and_continues_as_an_ordinary_run() -> TestResult {
         ],
     )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let warning = "warning: display.mode = \"wallpaper\" (running as an ordinary window instead) is unavailable: this build has no `wallpaper` feature";
+    let warning = "warning: app.mode = \"wallpaper\" (running as an ordinary window instead) is unavailable: this build has no `wallpaper` feature";
     assert!(!output.status.success(), "{stderr}");
     assert!(stderr.contains(warning), "{stderr}");
     assert!(!stderr.contains("nothing to run"), "the run went on past the warning: {stderr}");

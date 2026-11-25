@@ -176,7 +176,6 @@ impl Header {
 /// Every registry key with its effective value in `settings`, as a TOML literal, or [`UNSET`].
 pub fn settings_map(settings: &Settings) -> BTreeMap<String, String> {
     keys::keys()
-        .iter()
         .map(|key| (key.name.to_owned(), key.get(settings).map_or_else(|| UNSET.to_owned(), |value| value.to_string())))
         .collect()
 }

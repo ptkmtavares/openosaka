@@ -13,11 +13,11 @@
 //!
 //! Cargo features (all on by default): `window` (winit/wgpu window, menu, cursor, shape; off = `play --headless` runs
 //! only), `import` (the `import` subcommand), `mods` (the `mod` subcommand; needs `import`), `wallpaper` (the
-//! `display.mode = "wallpaper"` plugin launcher),
+//! `app.mode = "wallpaper"` plugin launcher),
 //! `audio` (sound, in `openosaka-runtime`), `debug` (the `debug` suite: the MCP server over stdio, whose `frame_capture`
 //! tool and `debug reference` also need `window`). The `report` subcommand and the crash report are always built.
 //! A request for a module the build left out prints a `warning:` line (`compiled_out`); it then continues without
-//! the module when it can (`audio.enabled`, `display.mode = "wallpaper"`) and ends with an error when there is nothing to run.
+//! the module when it can (`audio.enabled`, `app.mode = "wallpaper"`) and ends with an error when there is nothing to run.
 #![expect(
     clippy::print_stdout,
     reason = "a command-line binary: stdout is its output; `debug mcp` writes only JSON-RPC there, checked by tests/it/mcp.rs"
@@ -280,7 +280,7 @@ fn reference_command(settings: &SettingsArgs, args: debug_args::ReferenceArgs) -
     #[cfg(feature = "window")]
     {
         let settings = settings.load_existing()?;
-        let (content, backend) = (settings.content_path(), settings.backend);
+        let (content, backend) = (settings.content_path(), settings.graphics.backend);
         let sample = debug::reference::Sample::parse(&args.sample)?;
         match std::fs::symlink_metadata(&args.capture_dir) {
             Ok(_) => {
@@ -345,7 +345,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
         #[cfg(feature = "wallpaper")]
         {
             if developer.any() || world_seconds.is_some() {
-                return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with display.mode = \"wallpaper\"".into());
+                return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with app.mode = \"wallpaper\"".into());
             }
             content_dir(settings_args, &mut settings)?;
             return run_wallpaper_plugin(&openosaka_config::cli::frontend_args(
@@ -356,7 +356,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
             ));
         }
         #[cfg(not(feature = "wallpaper"))]
-        compiled_out("wallpaper", "display.mode = \"wallpaper\" (running as an ordinary window instead)");
+        compiled_out("wallpaper", "app.mode = \"wallpaper\" (running as an ordinary window instead)");
     }
     let content = content_dir(settings_args, &mut settings)?;
     let overrides: Overrides = settings_args.overrides();
@@ -395,7 +395,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
     let options = simulate::Options {
         content,
         seed: seed.or(settings.seed),
-        backend: settings.backend,
+        backend: settings.graphics.backend,
         fit: settings.fit,
         headless_passes,
         capture,
@@ -403,10 +403,10 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
         pacing: settings.pacing,
         visual: settings.visual,
         clicks,
-        size: settings.size,
-        fullscreen: settings.fullscreen,
-        vsync: settings.vsync,
-        max_fps: settings.max_fps,
+        size: settings.window.size,
+        fullscreen: settings.window.fullscreen,
+        vsync: settings.frame.vsync,
+        max_fps: settings.frame.max_fps,
         sysfs_root,
         audio: settings.audio,
         volume: settings.volume,
@@ -443,7 +443,7 @@ fn crash_test(settings_args: &SettingsArgs) -> Result<(), AppError> {
     panic!("crash-test: deliberate panic");
 }
 
-/// `display.mode = "wallpaper"`: the wallpaper frontend is the optional `openosaka-wallpaper` executable installed
+/// `app.mode = "wallpaper"`: the wallpaper frontend is the optional `openosaka-wallpaper` executable installed
 /// next to this one. It receives the same settings and profile options. On Unix the plugin replaces this
 /// process (native PID, signals and exit status); on Windows it is spawned and its status is ours.
 #[cfg(feature = "wallpaper")]

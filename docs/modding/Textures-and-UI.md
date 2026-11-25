@@ -46,21 +46,21 @@ A mask named `clip_<n>` must be exactly `<n>` x `<n>` pixels. Any other `ui/` na
 Provide a PNG: its luminance (0.299 R + 0.587 G + 0.114 B) becomes the mask value of each pixel. A KTX2 for a mask must
 be an `R8_UNORM` image of the right size.
 
-## Mipmaps and the `display.mipmaps` setting
+## Mipmaps and the `graphics.mipmaps` setting
 
-Mods always carry their mipmaps for `textures/`. Whether the game uses them is the setting `display.mipmaps`
-(`openosaka config explain display.mipmaps`):
+Mods always carry their mipmaps for `textures/`. Whether the game uses them is the setting `graphics.mipmaps`
+(`openosaka config explain graphics.mipmaps`):
 
 - `false` (the default): the game samples only the base level of every texture, as the original does.
 - `true`: the game samples the mip chains of scene textures (models) with trilinear filtering, which removes
   shimmer when a texture is minified. UI images, cursors, the splash screen, overlays and masks always stay at level 0.
 
-The setting only takes effect at startup. Change it with `openosaka config set display.mipmaps true`, or for one run
-with `--set display.mipmaps=true`. It is a visual option and does not change gameplay.
+The setting only takes effect at startup. Change it with `openosaka config set graphics.mipmaps true`, or for one run
+with `--set graphics.mipmaps=true`. It is a visual option and does not change gameplay.
 
 ## Compression on the graphics card
 
-The setting `display.texture_compression` (`auto` by default, `openosaka config explain display.texture_compression`) lets
+The setting `graphics.texture_compression` (`auto` by default, `openosaka config explain graphics.texture_compression`) lets
 the game keep textures compressed on the graphics card. Only a UASTC texture whose width and height are both multiples
 of 4 qualifies: it is uploaded as BC7 (a quarter of the memory, and visually the same), on a card that supports BC7 and
 never on a software renderer. A texture stored lossless (any pixel with alpha, or a very noisy image) or with another

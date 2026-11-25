@@ -21,7 +21,7 @@ window = ["dep:openosaka-desktop", "dep:openosaka-render", "dep:openosaka-scene"
 import = ["dep:openosaka-import"]
 # `openosaka-app mod add|build|list`.
 mods = ["import", "openosaka-import/mods"]
-# `display.mode = "wallpaper"`: launches the optional `openosaka-wallpaper` executable installed next to this one.
+# `app.mode = "wallpaper"`: launches the optional `openosaka-wallpaper` executable installed next to this one.
 wallpaper = []
 # `openosaka-app debug`: the debug suite (the MCP server over stdio with rmcp and a current-thread tokio runtime, scenarios,
 # replay, trace, capture, compare, bench, audits). `frame_capture` also needs `window`; the bench's menu overlay needs the scene.

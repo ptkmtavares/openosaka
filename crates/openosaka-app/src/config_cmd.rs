@@ -159,7 +159,6 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
     let file = settings.source.as_ref().map(|path| path.display().to_string());
     if json {
         let entries: Vec<Json> = keys::keys()
-            .iter()
             .map(|key| {
                 json!({
                     "key": key.name,
@@ -361,7 +360,7 @@ fn preset_create(args: &SettingsArgs, create: &CreatePresetArgs) -> Result<(), A
             let settings = args.load_existing()?;
             let origins = origins(args, &settings)?;
             let changed: Vec<&Key> =
-                keys::keys().iter().filter(|key| source_of(key, args, &origins) != Source::Default).collect();
+                keys::keys().filter(|key| source_of(key, args, &origins) != Source::Default).collect();
             let (preset, left_out) = Preset::from_changed(&create.name, &settings, &changed)?;
             (preset, left_out, settings)
         }
@@ -492,16 +491,16 @@ mod tests {
 
     #[test]
     fn a_set_on_the_command_line_wins_the_source() {
-        let key = keys::key("display.vsync").expect("display.vsync exists");
-        let args = SettingsArgs { set: vec![("display.vsync".into(), "off".into())], ..SettingsArgs::default() };
+        let key = keys::key("frame.vsync").expect("frame.vsync exists");
+        let args = SettingsArgs { set: vec![("frame.vsync".into(), "off".into())], ..SettingsArgs::default() };
         let origins = |defined: &[&str], preset: &[&'static str]| Origins {
             defined: defined.iter().map(|name| (*name).to_owned()).collect(),
             preset: preset.iter().copied().collect(),
         };
-        let both = origins(&["display.vsync"], &["display.vsync"]);
+        let both = origins(&["frame.vsync"], &["frame.vsync"]);
         assert_eq!(source_of(key, &args, &both), Source::Set);
         assert_eq!(source_of(key, &SettingsArgs::default(), &both), Source::Preset);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&["display.vsync"], &[])), Source::File);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&["frame.vsync"], &[])), Source::File);
         assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&[], &[])), Source::Default);
     }
 }

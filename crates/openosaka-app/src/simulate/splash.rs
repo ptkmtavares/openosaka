@@ -204,7 +204,7 @@ impl App<'_, '_> {
         if self.clip
             && let Err(error) = self.apply_clip()
         {
-            return self.fail(event_loop, format!("window_clip=on: {error}"));
+            return self.fail(event_loop, format!("window.clip = true: {error}"));
         }
         self.apply_startup_window_settings();
         match Cursors::load(event_loop, self.content) {

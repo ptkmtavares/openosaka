@@ -80,7 +80,7 @@ fn cfg_changes(values: &[i32], defined: &BTreeSet<String>) -> (Vec<(&'static str
         other => warnings.push(format!("tsu_han.cfg WindowConfig={other} is not 0/1/2; resolution not written")),
     }
     all.push(("audio.enabled", on(values[7] == 1)));
-    all.push(("display.camera", if values[8] != 0 { "auto" } else { "manual" }));
+    all.push(("game.camera", if values[8] != 0 { "auto" } else { "manual" }));
     all.push(("game.hirahira", on(values[9] == 1)));
     all.push(("window.fix_position", on(values[4] != 0)));
     all.push(("window.topmost", on(values[3] != 0)));
@@ -88,10 +88,10 @@ fn cfg_changes(values: &[i32], defined: &BTreeSet<String>) -> (Vec<(&'static str
         Ok(mode @ 0..=2) => all.extend(window_mode_pairs(mode)),
         _ => warnings.push(format!("tsu_han.cfg WindowMode={} is not 0/1/2; fullscreen/clip not written", values[2])),
     }
-    // The window shape is one setting (display.fullscreen + window.clip): a user-set half keeps both halves untouched.
-    let shape_defined = defined.contains("display.fullscreen") || defined.contains("window.clip");
+    // The window shape is one setting (window.fullscreen + window.clip): a user-set half keeps both halves untouched.
+    let shape_defined = defined.contains("window.fullscreen") || defined.contains("window.clip");
     all.retain(|(key, _)| {
-        !(defined.contains(*key) || shape_defined && matches!(*key, "display.fullscreen" | "window.clip"))
+        !(defined.contains(*key) || shape_defined && matches!(*key, "window.fullscreen" | "window.clip"))
     });
     (all, warnings)
 }
@@ -384,6 +384,6 @@ mod tests {
         assert!(!text.contains("InitX") && !text.contains("shader"));
         let (pairs, warnings) = cfg_changes(&[0, 7, 9, 0, 0, 0, 0, 0, 1, 0, 0], &BTreeSet::new());
         assert_eq!(warnings.len(), 2);
-        assert!(!pairs.iter().any(|(k, _)| matches!(*k, "display.resolution" | "display.fullscreen" | "window.clip")));
+        assert!(!pairs.iter().any(|(k, _)| matches!(*k, "display.resolution" | "window.fullscreen" | "window.clip")));
     }
 }

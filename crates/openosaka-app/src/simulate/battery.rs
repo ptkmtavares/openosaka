@@ -1,5 +1,5 @@
-//! The window's frame cap on battery (`display.battery_fps`): the power state is read every [`POLL`], and the cap in force
-//! is `display.max_fps` lowered to the battery cap while the computer runs on battery or in the power-saving mode.
+//! The window's frame cap on battery (`frame.battery_fps`): the power state is read every [`POLL`], and the cap in force
+//! is `frame.max_fps` lowered to the battery cap while the computer runs on battery or in the power-saving mode.
 //! Original pacing and capture runs never follow it: the first ties the game speed to the frame rate, the second must
 //! produce the frame the simulation asks for.
 use std::time::Instant;

@@ -69,7 +69,7 @@ pub(crate) struct Conditions {
 }
 
 impl Conditions {
-    /// Whether power is being saved: on battery or in the power-saving mode. The frame cap of `display.battery_fps`
+    /// Whether power is being saved: on battery or in the power-saving mode. The frame cap of `frame.battery_fps`
     /// follows it.
     pub(crate) fn saving_power(&self) -> bool {
         self.on_battery || self.power_saver
@@ -200,7 +200,7 @@ mod tests {
     }
 
     /// Power conditions either pause the wallpaper (their pause is on) or, with it turned off, lower its frame rate to
-    /// `display.battery_fps`; they never leave it drawing at the full rate, and mains never lowers it.
+    /// `frame.battery_fps`; they never leave it drawing at the full rate, and mains never lowers it.
     #[test]
     fn a_power_condition_pauses_or_caps_the_wallpaper_and_mains_does_neither() {
         let cap = crate::common::FrameCap::from_settings(&Settings::default());

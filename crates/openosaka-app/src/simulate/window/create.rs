@@ -8,7 +8,7 @@ use super::{
 pub(super) fn controls(input: &WorldInput<'_>, options: &Options) -> Controls {
     Controls {
         resolution: input.window_config as u8,
-        shape: if options.settings.window_clip {
+        shape: if options.settings.window.clip {
             0
         } else if options.fullscreen == Fullscreen::Borderless {
             2

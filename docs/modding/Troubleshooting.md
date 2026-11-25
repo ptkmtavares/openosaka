@@ -15,7 +15,7 @@ Mods are read when the game starts. After `mod add` or `mod build`, start the ga
 | The resource has no `(replaces base)` | The name does not match a base resource, so it was added as a new one that nothing uses. Check the spelling against `<content>/base` ([Mod-Layout](Mod-Layout.md)). |
 | The resource is listed under Conflicts | Another mod later in `order.txt` provides the same resource and wins. Reorder `order.txt` or remove one of them. |
 | You edited the folder you passed to `mod add` | `mod build` reads the copy in the mods directory. Edit `mods/<id>/` instead, or remove the installed copy and add again. |
-| You changed `display.mipmaps` | It only takes effect at startup, and only for model textures ([Textures-and-UI](Textures-and-UI.md)). |
+| You changed `graphics.mipmaps` | It only takes effect at startup, and only for model textures ([Textures-and-UI](Textures-and-UI.md)). |
 
 ## A mod is skipped when the game starts
 

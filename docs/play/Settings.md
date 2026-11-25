@@ -8,8 +8,10 @@ default, and OpenOsaka never overwrites an existing file.
 | Linux | `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `~/.config/openosaka/settings.toml` |
 | Windows | `%APPDATA%\OpenOsaka\settings.toml` |
 
-The file has sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`,
-`[debug]`). Every setting is a `section.key`, for example `display.vsync = false`. Unknown sections, unknown keys and
+The file is organised in sections, each with one purpose: `[paths]` (where things live), `[app]` (how the program runs),
+`[game]` (the simulation), `[window]` (the game window), `[display]` (the picture's size and fit), `[graphics]` (how it
+is drawn), `[color]` (brightness), `[frame]` (frame pacing), `[audio]`, `[modern]`, `[wallpaper]`, `[controls]` and
+`[debug]`. Every setting is a `section.key`, for example `frame.vsync = false`. Unknown sections, unknown keys and
 values of the wrong type are errors that name the key. A `settings.conf` of the old flat format is not read; the
 program only warns about it.
 
@@ -19,12 +21,12 @@ Edit the file, or use `openosaka config`:
 
 ```sh
 openosaka config show                      # settings that differ from the defaults, and where each comes from (--all, --json)
-openosaka config set display.backend vulkan
-openosaka config get display.backend
-openosaka config reset display.backend     # one key back to its default (--all --yes: the whole file)
+openosaka config set graphics.backend vulkan
+openosaka config get graphics.backend
+openosaka config reset graphics.backend    # one key back to its default (--all --yes: the whole file)
 openosaka config preset list | show NAME | apply NAME  # presets: named groups of settings (see below)
 openosaka config preset create NAME | edit NAME | delete NAME
-openosaka config explain [display.backend] # accepted values, default and documentation
+openosaka config explain [graphics.backend] # accepted values, default and documentation
 openosaka config path | edit               # print the file; open it in $VISUAL/$EDITOR and check it afterwards
 ```
 
@@ -40,7 +42,7 @@ Every command accepts these global options:
 | `--config FILE` | Use this settings file instead of the default one. |
 | `--content DIR` | Use this imported content directory. |
 | `--preset NAME` | Apply a [preset](#presets) for this run. |
-| `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set display.vsync=off`. Repeatable. |
+| `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set frame.vsync=off`. Repeatable. |
 
 The precedence is: defaults, then the file, then `--preset`, then `--set`, then `--content`. `openosaka-wallpaper` accepts the same options.
 
@@ -50,7 +52,7 @@ A preset is a named group of settings applied together. Two are built in:
 
 | Preset | What it sets |
 |---|---|
-| `original` | The original game's pacing and presentation: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `display.mipmaps = false`, `display.texture_compression = "off"`, `display.render_scale = 1.0`, `display.brightness = 100`, `display.ui_brightness = 100`, `display.max_fps = 60`, `display.vsync = false`, `window.splash = "original"` and every `modern.*` setting `false`. With original pacing the frame rate is the game speed, so the preset holds it at 60 fps on any display: the limiter does it, and vsync would follow the display's refresh rate instead (a 50 Hz display would run the game slow), at the cost of possible tearing. Paths, graphics backend, window, sound, controls and the menu choices of the original stay yours. |
+| `original` | The original game's pacing and presentation: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `graphics.mipmaps = false`, `graphics.texture_compression = "off"`, `graphics.render_scale = 1.0`, `color.brightness = 100`, `color.ui_brightness = 100`, `frame.max_fps = 60`, `frame.vsync = false`, `window.splash = "original"` and every `modern.*` setting `false`. With original pacing the frame rate is the game speed, so the preset holds it at 60 fps on any display: the limiter does it, and vsync would follow the display's refresh rate instead (a 50 Hz display would run the game slow), at the cost of possible tearing. Paths, graphics backend, window, sound, controls and the menu choices of the original stay yours. |
 | `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
 
 ```sh
@@ -93,9 +95,9 @@ openosaka config preset delete mine                    # asks first; --yes skips
 ```
 
 Without settings, `create` takes what `config show` lists as changed: your settings file together with the `--set`
-and `--preset` of the same command, so `openosaka --preset original --set display.max_fps=30 config preset create
+and `--preset` of the same command, so `openosaka --preset original --set frame.max_fps=30 config preset create
 slow` makes a variant of `original`. Settings that belong to this computer are left out, and the command says which:
-`paths.*`, `game.seed`, `game.initialize`, `game.save`, `display.mode` and `wallpaper.output`. Name them to include them. A
+`paths.*`, `game.seed`, `game.initialize`, `game.save`, `app.mode` and `wallpaper.output`. Name them to include them. A
 preset that already exists is replaced only with `--force`, and `default` and `original` can be neither created nor
 edited nor deleted. `delete` removes only the preset's file: lines that `apply` already wrote into the settings file
 stay.
@@ -109,6 +111,15 @@ stay.
 | `paths.content` | `content` | Directory with the imported content. A relative path resolves against the settings file. |
 | `paths.mods` | `mods` | Directory with the installed [mods](../modding/Overview.md). A missing directory means no mods. |
 | `paths.saves` | unset | The directory that holds your [saves](Saves.md), one folder per save. Unset uses `saves` in the user state directory. |
+
+### `[app]`
+
+How the program runs.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `app.mode` | `window` | `window`, or `wallpaper` (see [Wallpaper](Wallpaper.md)). |
+| `app.tray` | `true` | Show a system tray icon for the game and wallpaper on Windows or a Linux desktop with StatusNotifierItem support. Set `false` to disable it on the next launch. |
 
 ### `[game]`
 
@@ -124,38 +135,61 @@ stay.
 | `game.hirahira` | `true` | The original Hirahira menu setting. |
 | `game.persistence` | `true` | Keep progress in the save that plays. |
 | `game.save` | `"default"` | The save that plays: a name from `openosaka save list`. `openosaka save use NAME` sets it. See [Saves](Saves.md). |
-
-### `[display]`
-
-| Key | Default | Meaning |
-|---|---|---|
-| `display.backend` | `auto` | `auto`, `vulkan`, `dx12` or `opengl`. `auto` tries Vulkan then OpenGL; on Windows Vulkan, `dx12`, OpenGL, then Windows' software renderer (WARP, through `dx12`). `dx12` is Windows only and also takes WARP when there is no GPU driver. |
-| `display.resolution` | `big` | Canvas of the original: `small` 640x480, `medium` 800x600, `big` 1280x1024. |
-| `display.fit` | `expand-both` | `letterbox` adds black bars as needed. `expand-horizontal` reveals more of the 3D scene on wider surfaces; `expand-vertical` does so on taller ones. Each keeps bars on the other axis. `expand-both` fills either shape without stretching or cropping. The interface and its click region stay centred at the original aspect. Applies to the window and wallpaper. |
-| `display.width`, `display.height` | `800`, `600` | Initial window size in physical pixels. Set both or neither. |
-| `display.fullscreen` | `windowed` | `windowed` or `borderless`. |
-| `display.vsync` | `true` | Wait for the vertical blank before presenting. |
-| `display.max_fps` | `60` | Frame cap; `0` is uncapped. |
-| `display.battery_fps` | `30` | Frame cap while the computer runs on battery or in the system's power-saving mode, never above `display.max_fps`; `0` is no cap. Modern pacing only. The wallpaper applies it when its pause for that condition is turned off. See [Playing](Playing.md#on-battery). |
-| `display.ui_scale` | `proportional` | `proportional` lays the 2D interface out in a logical 480-high viewport; `original` uses canvas pixels. |
-| `display.mipmaps` | `false` | Smoother textures at a distance; `false` is the original's sampling. |
-| `display.texture_compression` | `auto` | `auto` or `off`. `auto` keeps the textures the game stores as UASTC (about half of the texture memory) compressed as BC7 on the graphics card, a quarter of the size of the plain pixels, which cuts the GPU memory of the scene by about 40 %; it needs a card that supports BC7 and is never used by a software renderer. The picture differs from the original's by at most 7 of 255 on a colour channel, which is not visible. `off` uses the plain pixels everywhere, byte for byte what the game ships. Applies to the window and the wallpaper, read at startup. |
-| `display.camera` | `auto` | The automatic or the `manual` camera. |
-| `display.render_scale` | `1.0` | The 3D view is drawn at this fraction of its size (0.25 to 1.0) and stretched over the window or output with linear filtering. Smaller means less GPU or processor work and a softer picture; the 2D interface (the TV shop, the credits, the menu) stays sharp. Clicks are unchanged. Applies to the window and the wallpaper, read at startup. `1.0` is the original picture, pixel for pixel. |
-| `display.brightness` | `100` | Brightness of the 3D view, from `0` to `200` percent. `0` makes the view black; `100` leaves it unchanged. The interface and monitor brightness are unaffected. Applies to the window and wallpaper, read at startup. |
-| `display.ui_brightness` | `100` | Brightness of the in-game interface (menu, shop and credits indicator), from `0` to `200` percent. `0` makes its colours black without changing transparency or clicks; `100` leaves it unchanged. The loading screen is unaffected. Applies to the window and wallpaper, read at startup. |
-| `display.mode` | `window` | `window`, or `wallpaper` (see [Wallpaper](Wallpaper.md)). |
-| `display.tray` | `true` | Show a system tray icon for the game and wallpaper on Windows or a Linux desktop with StatusNotifierItem support. Set `false` to disable it on the next launch. |
+| `game.camera` | `auto` | The automatic or the `manual` camera. |
 
 ### `[window]`
 
+The game window.
+
 | Key | Default | Meaning |
 |---|---|---|
+| `window.width`, `window.height` | `800`, `600` | Initial window size in physical pixels. Set both or neither. |
+| `window.fullscreen` | `windowed` | `windowed` or `borderless`. |
 | `window.clip` | `false` | The speech-bubble window, shaped by the original mask (X11 only). |
 | `window.fix_position` | `false` | Keep the window where it is (X11 and Windows only). |
 | `window.topmost` | `false` | Keep the window above others (X11 and Windows only). |
 | `window.splash` | `"openosaka"` | What the startup window shows: `"openosaka"` (the shipped splash), `"original"` (the game's own startup bitmap from your import), `"off"`, or the path of a PNG file, relative to the settings file. Your own PNG keeps its transparency and is drawn at its pixel size in logical pixels, or at half of it when the file name ends in `@2x` (`splash@2x.png`: draw it at twice the pixels for a sharp picture on a high-density screen); it is shrunk to fit 80% of the screen. Name a file like a keyword as `./original`. A file that cannot be read, is not a PNG, or holds more than 16 million pixels (4096 × 4096) prints a `warning:` line and shows `"openosaka"` instead; a PNG wider or taller than your graphics card's texture limit prints a `warning:` line and starts without a startup window. |
 | `window.startup_hud_ms` | `5000` | How long the startup window stays up, counted from the start of loading; `0` shows none, whatever `window.splash` is. |
+
+### `[display]`
+
+The size and fit of the picture, for the window and the wallpaper.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `display.resolution` | `big` | Canvas of the original: `small` 640x480, `medium` 800x600, `big` 1280x1024. |
+| `display.fit` | `expand-both` | `letterbox` adds black bars as needed. `expand-horizontal` reveals more of the 3D scene on wider surfaces; `expand-vertical` does so on taller ones. Each keeps bars on the other axis. `expand-both` fills either shape without stretching or cropping. The interface and its click region stay centred at the original aspect. Applies to the window and wallpaper. |
+| `display.ui_scale` | `proportional` | `proportional` lays the 2D interface out in a logical 480-high viewport; `original` uses canvas pixels. |
+
+### `[graphics]`
+
+How the scene is drawn.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `graphics.backend` | `auto` | `auto`, `vulkan`, `dx12` or `opengl`. `auto` tries Vulkan then OpenGL; on Windows Vulkan, `dx12`, OpenGL, then Windows' software renderer (WARP, through `dx12`). `dx12` is Windows only and also takes WARP when there is no GPU driver. |
+| `graphics.mipmaps` | `false` | Smoother textures at a distance; `false` is the original's sampling. |
+| `graphics.texture_compression` | `auto` | `auto` or `off`. `auto` keeps the textures the game stores as UASTC (about half of the texture memory) compressed as BC7 on the graphics card, a quarter of the size of the plain pixels, which cuts the GPU memory of the scene by about 40 %; it needs a card that supports BC7 and is never used by a software renderer. The picture differs from the original's by at most 7 of 255 on a colour channel, which is not visible. `off` uses the plain pixels everywhere, byte for byte what the game ships. Applies to the window and the wallpaper, read at startup. |
+| `graphics.render_scale` | `1.0` | The 3D view is drawn at this fraction of its size (0.25 to 1.0) and stretched over the window or output with linear filtering. Smaller means less GPU or processor work and a softer picture; the 2D interface (the TV shop, the credits, the menu) stays sharp. Clicks are unchanged. Applies to the window and the wallpaper, read at startup. `1.0` is the original picture, pixel for pixel. |
+
+### `[color]`
+
+Brightness of the picture.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `color.brightness` | `100` | Brightness of the 3D view, from `0` to `200` percent. `0` makes the view black; `100` leaves it unchanged. The interface and monitor brightness are unaffected. Applies to the window and wallpaper, read at startup. |
+| `color.ui_brightness` | `100` | Brightness of the in-game interface (menu, shop and credits indicator), from `0` to `200` percent. `0` makes its colours black without changing transparency or clicks; `100` leaves it unchanged. The loading screen is unaffected. Applies to the window and wallpaper, read at startup. |
+
+### `[frame]`
+
+Frame pacing and caps.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `frame.vsync` | `true` | Wait for the vertical blank before presenting. |
+| `frame.max_fps` | `60` | Frame cap; `0` is uncapped. |
+| `frame.battery_fps` | `30` | Frame cap while the computer runs on battery or in the system's power-saving mode, never above `frame.max_fps`; `0` is no cap. Modern pacing only. The wallpaper applies it when its pause for that condition is turned off. See [Playing](Playing.md#on-battery). |
 
 ### `[audio]`
 

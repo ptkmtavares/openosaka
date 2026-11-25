@@ -77,7 +77,8 @@ pub(in crate::simulate) fn windowed<'s>(
         switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
     };
     // The deadline counts from before loading, even if the splash has not opened yet.
-    let splash = (settings.startup_hud_ms > 0).then(|| load_splash(&settings.splash, input.content)).flatten();
+    let splash =
+        (settings.window.startup_hud_ms > 0).then(|| load_splash(&settings.window.splash, input.content)).flatten();
     let startup = splash.is_some();
     let shared = Shared::new(startup);
     shared.set_speed_milli(options.settings.speed_milli);
@@ -141,13 +142,13 @@ pub(in crate::simulate) fn windowed<'s>(
             fullscreen: options.fullscreen,
             fit: options.fit,
             sampling: TextureSampling {
-                mipmaps: options.settings.mipmaps,
-                compression: options.settings.texture_compression,
+                mipmaps: options.settings.graphics.mipmaps,
+                compression: options.settings.graphics.texture_compression,
             },
             render: RenderOptions {
-                scale_milli: options.settings.render_scale_milli,
-                brightness_percent: options.settings.brightness_percent,
-                ui_brightness_percent: options.settings.ui_brightness_percent,
+                scale_milli: options.settings.graphics.render_scale_milli,
+                brightness_percent: options.settings.color.brightness_percent,
+                ui_brightness_percent: options.settings.color.ui_brightness_percent,
                 share_scene: false,
             },
             vsync: options.vsync,
@@ -157,7 +158,7 @@ pub(in crate::simulate) fn windowed<'s>(
             hud,
             splash: Splash {
                 active: splash.map(|image| {
-                    StartupSplash::new(image, began + Duration::from_millis(settings.startup_hud_ms.into()))
+                    StartupSplash::new(image, began + Duration::from_millis(settings.window.startup_hud_ms.into()))
                 }),
                 startup_pause: startup,
             },
@@ -169,12 +170,12 @@ pub(in crate::simulate) fn windowed<'s>(
             clear_initialize: settings.initialize,
             shift: false,
             config: controls_config,
-            clip: options.settings.window_clip,
+            clip: options.settings.window.clip,
             clip_mask: None,
             shaped: false,
             fixed: None,
-            startup_fix: settings.fix_position.unwrap_or(cfg_fix),
-            startup_topmost: settings.topmost.unwrap_or(cfg_topmost),
+            startup_fix: settings.window.fix_position.unwrap_or(cfg_fix),
+            startup_topmost: settings.window.topmost.unwrap_or(cfg_topmost),
             journal,
             pending_mark: false,
             marks: 0,

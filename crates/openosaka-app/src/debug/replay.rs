@@ -72,7 +72,7 @@ pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfi
         1 => Canvas::Medium,
         _ => Canvas::Big,
     };
-    config.clip = windowed && settings.window_clip;
+    config.clip = windowed && settings.window.clip;
     config.hirahira = settings.hirahira;
     config.camera_auto = settings.camera_auto;
     config.visual = settings.visual;

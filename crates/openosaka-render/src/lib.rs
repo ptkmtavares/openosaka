@@ -18,7 +18,7 @@
 //! - `validate`: draw validation against the source contract;
 //! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
 //! - `stage`: the full-size image of a presenter whose scene target is smaller than its rectangle, where the 2D interface
-//!   is drawn at the full size (`display.render_scale`);
+//!   is drawn at the full size (`graphics.render_scale`);
 //! - `splash`: the startup splash window.
 //!
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.

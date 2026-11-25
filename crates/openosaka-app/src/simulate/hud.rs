@@ -341,7 +341,7 @@ impl App<'_, '_> {
             MenuSetting::Shape(mode) => openosaka_config::window_mode_pairs(mode).to_vec(),
             MenuSetting::Fix(value) => vec![("window.fix_position", on(value))],
             MenuSetting::Topmost(value) => vec![("window.topmost", on(value))],
-            MenuSetting::Camera(value) => vec![("display.camera", if value { "auto" } else { "manual" })],
+            MenuSetting::Camera(value) => vec![("game.camera", if value { "auto" } else { "manual" })],
             MenuSetting::Hirahira(value) => vec![("game.hirahira", on(value))],
             MenuSetting::Sound(value) => vec![("audio.enabled", on(value))],
         };

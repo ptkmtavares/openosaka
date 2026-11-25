@@ -49,7 +49,7 @@ pub(super) struct Setup {
     pub backend: Backend,
     pub mipmaps: bool,
     pub texture_compression: TextureCompression,
-    /// `display.render_scale` in thousandths, for `frame_capture`.
+    /// `graphics.render_scale` in thousandths, for `frame_capture`.
     pub render_scale_milli: u32,
     /// Brightness of the 3D view in percent, for `frame_capture`.
     pub brightness_percent: u16,
@@ -69,12 +69,12 @@ impl Setup {
             content: settings.content_dir().map_err(|error| error.to_string()),
             mods: settings.mods_dir(),
             visual: settings.visual,
-            backend: settings.backend,
-            mipmaps: settings.mipmaps,
-            texture_compression: settings.texture_compression,
-            render_scale_milli: settings.render_scale_milli,
-            brightness_percent: settings.brightness_percent,
-            ui_brightness_percent: settings.ui_brightness_percent,
+            backend: settings.graphics.backend,
+            mipmaps: settings.graphics.mipmaps,
+            texture_compression: settings.graphics.texture_compression,
+            render_scale_milli: settings.graphics.render_scale_milli,
+            brightness_percent: settings.color.brightness_percent,
+            ui_brightness_percent: settings.color.ui_brightness_percent,
             config_file,
             settings: settings_map(settings),
             build: crate::build_info(),

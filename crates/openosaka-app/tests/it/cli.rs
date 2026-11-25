@@ -23,31 +23,31 @@ fn shown(output: &Output, key: &str) -> Result<Value, Box<dyn Error>> {
 #[test]
 fn config_set_get_show_and_reset_round_trip() -> TestResult {
     let scratch = Scratch::new("round-trip")?;
-    let set = scratch.run(&["config", "set", "display.backend", "vulkan"])?;
+    let set = scratch.run(&["config", "set", "graphics.backend", "vulkan"])?;
     assert!(set.status.success(), "{}", stderr(&set));
-    assert!(stdout(&set).contains("display.backend = \"vulkan\" written to"), "{}", stdout(&set));
+    assert!(stdout(&set).contains("graphics.backend = \"vulkan\" written to"), "{}", stdout(&set));
     assert!(std::fs::read_to_string(scratch.settings())?.contains("backend = \"vulkan\""));
 
-    let get = scratch.run(&["config", "get", "display.backend"])?;
+    let get = scratch.run(&["config", "get", "graphics.backend"])?;
     assert_eq!(stdout(&get).trim(), "\"vulkan\"");
     let unset = scratch.run(&["config", "get", "game.seed"])?;
     assert_eq!(stdout(&unset).trim(), "unset");
 
     let show = scratch.run(&["config", "show", "--json"])?;
-    let entry = shown(&show, "display.backend")?;
+    let entry = shown(&show, "graphics.backend")?;
     assert_eq!((entry["source"].as_str(), entry["value"].as_str()), (Some("file"), Some("vulkan")));
     assert_eq!(entry["default"].as_str(), Some("auto"));
-    let untouched = shown(&show, "display.vsync")?;
+    let untouched = shown(&show, "frame.vsync")?;
     assert_eq!(untouched["source"].as_str(), Some("default"));
 
     let human = scratch.run(&["config", "show"])?;
     assert!(stdout(&human).contains("backend = \"vulkan\"   (file)"), "{}", stdout(&human));
     assert!(!stdout(&human).contains("vsync"), "{}", stdout(&human));
 
-    let reset = scratch.run(&["config", "reset", "display.backend"])?;
+    let reset = scratch.run(&["config", "reset", "graphics.backend"])?;
     assert!(reset.status.success(), "{}", stderr(&reset));
     let after = scratch.run(&["config", "show", "--json"])?;
-    assert_eq!(shown(&after, "display.backend")?["source"].as_str(), Some("default"));
+    assert_eq!(shown(&after, "graphics.backend")?["source"].as_str(), Some("default"));
     Ok(())
 }
 
@@ -64,19 +64,19 @@ fn a_set_on_the_command_line_shows_as_set_and_is_not_written() -> TestResult {
 #[test]
 fn config_set_refuses_a_bad_value_and_an_unknown_key() -> TestResult {
     let scratch = Scratch::new("refuse")?;
-    let bad = scratch.run(&["config", "set", "display.vsync", "maybe"])?;
+    let bad = scratch.run(&["config", "set", "frame.vsync", "maybe"])?;
     assert_eq!(bad.status.code(), Some(1));
-    assert!(stderr(&bad).contains("`display.vsync` must be true or false"), "{}", stderr(&bad));
+    assert!(stderr(&bad).contains("`frame.vsync` must be true or false"), "{}", stderr(&bad));
     let unknown = scratch.run(&["config", "set", "display.nope", "1"])?;
     assert_eq!(unknown.status.code(), Some(1));
     assert!(
-        stderr(&unknown).contains("unknown key `display.nope`; keys of [display]: backend"),
+        stderr(&unknown).contains("unknown key `display.nope`; keys of [display]: resolution, fit, ui_scale"),
         "{}",
         stderr(&unknown)
     );
     let get = scratch.run(&["config", "get", "nope"])?;
     assert_eq!(get.status.code(), Some(1));
-    assert!(stderr(&get).contains("sections: paths, game, display"), "{}", stderr(&get));
+    assert!(stderr(&get).contains("sections: paths, app, game, window, display"), "{}", stderr(&get));
     Ok(())
 }
 
@@ -89,7 +89,7 @@ fn config_reset_all_needs_a_confirmation_without_a_terminal() -> TestResult {
     assert!(stderr(&refused).contains("pass --yes to confirm"), "{}", stderr(&refused));
     assert!(std::fs::read_to_string(scratch.settings())?.contains("\nvolume = 5"));
     // A file that no longer parses is replaced too.
-    std::fs::write(scratch.settings(), "[display]\nvsync = \"on\"\n")?;
+    std::fs::write(scratch.settings(), "[frame]\nvsync = \"on\"\n")?;
     let reset = scratch.run(&["config", "reset", "--all", "--yes"])?;
     assert!(reset.status.success(), "{}", stderr(&reset));
     assert!(!std::fs::read_to_string(scratch.settings())?.contains("\nvsync = "));
@@ -146,7 +146,7 @@ fn a_preset_on_the_command_line_shows_as_preset_loses_to_set_and_is_not_written(
     assert_eq!((pacing["source"].as_str(), pacing["value"].as_str()), (Some("set"), Some("modern")));
     let scale = shown(&show, "display.ui_scale")?;
     assert_eq!((scale["source"].as_str(), scale["value"].as_str()), (Some("preset"), Some("original")));
-    assert_eq!(shown(&show, "display.fullscreen")?["source"].as_str(), Some("default"));
+    assert_eq!(shown(&show, "window.fullscreen")?["source"].as_str(), Some("default"));
     assert!(!scratch.settings().exists(), "`--preset` is never written");
     Ok(())
 }
@@ -179,7 +179,7 @@ fn config_preset_create_snapshots_what_changed_without_the_machines_settings() -
 
     // What `config show` lists as changed: the file, `--set` and `--preset` of the command.
     let created =
-        scratch.run(&["--preset", "original", "--set", "display.max_fps=30", "config", "preset", "create", "low"])?;
+        scratch.run(&["--preset", "original", "--set", "frame.max_fps=30", "config", "preset", "create", "low"])?;
     assert!(created.status.success(), "{}", stderr(&created));
     assert!(stdout(&created).contains("paths.saves"), "the settings left out are named: {}", stdout(&created));
     let text = std::fs::read_to_string(&file)?;
@@ -190,7 +190,7 @@ fn config_preset_create_snapshots_what_changed_without_the_machines_settings() -
 
     // The new preset is a preset like any other.
     let used = scratch.run(&["--preset", "low", "config", "show", "--json"])?;
-    let (volume, fps) = (shown(&used, "audio.volume")?, shown(&used, "display.max_fps")?);
+    let (volume, fps) = (shown(&used, "audio.volume")?, shown(&used, "frame.max_fps")?);
     assert_eq!((volume["source"].as_str(), volume["value"].as_u64()), (Some("preset"), Some(30)));
     assert_eq!(fps["value"].as_u64(), Some(30));
 
@@ -261,7 +261,7 @@ fn config_preset_delete_removes_only_your_preset_and_asks_first() -> TestResult 
     assert!(file.exists());
 
     // The settings file is not needed to remove a file, or to copy one preset into another.
-    std::fs::write(scratch.settings(), "[display]\nvsync = \"not a boolean\"\n")?;
+    std::fs::write(scratch.settings(), "[frame]\nvsync = \"not a boolean\"\n")?;
     let copy = scratch.run(&["config", "preset", "create", "kept", "--from", "mine"])?;
     assert!(copy.status.success(), "{}", stderr(&copy));
     let deleted = scratch.run(&["config", "preset", "delete", "mine", "--yes"])?;
@@ -346,7 +346,7 @@ fn config_path_and_explain_work_without_a_file() -> TestResult {
     let scratch = Scratch::new("path-explain")?;
     let path = scratch.run(&["config", "path"])?;
     assert_eq!(Path::new(stdout(&path).trim()), scratch.settings());
-    let one = scratch.run(&["config", "explain", "display.backend"])?;
+    let one = scratch.run(&["config", "explain", "graphics.backend"])?;
     assert!(stdout(&one).contains("values:  \"auto\" | \"vulkan\" | \"dx12\" | \"opengl\""), "{}", stdout(&one));
     let all = scratch.run(&["config", "explain"])?;
     assert!(stdout(&all).contains("[modern]") && stdout(&all).contains("controls.report_key"), "{}", stdout(&all));
@@ -420,11 +420,11 @@ fn doctor_fails_without_content_and_names_the_fix() -> TestResult {
 fn doctor_reports_a_settings_file_that_does_not_parse() -> TestResult {
     let scratch = Scratch::new("doctor-bad-settings")?;
     std::fs::create_dir_all(scratch.settings().parent().ok_or("no parent")?)?;
-    std::fs::write(scratch.settings(), "[display]\nvsync = \"on\"\n")?;
+    std::fs::write(scratch.settings(), "[frame]\nvsync = \"on\"\n")?;
     let output = scratch.run(&["doctor", "--no-gpu"])?;
     assert_eq!(output.status.code(), Some(1));
     assert!(stdout(&output).contains("[FAIL] settings:"), "{}", stdout(&output));
-    assert!(stdout(&output).contains("`display.vsync` must be true or false"), "{}", stdout(&output));
+    assert!(stdout(&output).contains("`frame.vsync` must be true or false"), "{}", stdout(&output));
     assert!(stdout(&output).contains("[ ok ] journal:"), "the checks that need no settings still run");
     Ok(())
 }

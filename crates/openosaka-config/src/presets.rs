@@ -42,27 +42,27 @@ const BUILT_IN: [&str; 2] = [DEFAULT, ORIGINAL];
 /// `paths.mods` and `paths.saves`.
 const MACHINE_SECTION: &str = "paths";
 /// The other settings that [`from_changed`](Preset::from_changed) never captures: `game.seed` repeats one run,
-/// `game.initialize` reverts itself after one start, `game.save` names the one save the player plays, `display.mode`
+/// `game.initialize` reverts itself after one start, `game.save` names the one save the player plays, `app.mode`
 /// picks the frontend of one run and `wallpaper.output` names an output of one computer. Source: the registry
-/// documentation of `game.seed`, `game.initialize`, `game.save`, `display.mode` and `wallpaper.output`.
-const MACHINE_KEYS: [&str; 5] = ["game.seed", "game.initialize", "game.save", "display.mode", "wallpaper.output"];
+/// documentation of `game.seed`, `game.initialize`, `game.save`, `app.mode` and `wallpaper.output`.
+const MACHINE_KEYS: [&str; 5] = ["game.seed", "game.initialize", "game.save", "app.mode", "wallpaper.output"];
 /// The key of the startup image, whose value is a path.
 const SPLASH_KEY: &str = "window.splash";
 /// The two keys of the window size, which are set together or not at all.
-const WIDTH_KEY: &str = "display.width";
-const HEIGHT_KEY: &str = "display.height";
+const WIDTH_KEY: &str = "window.width";
+const HEIGHT_KEY: &str = "window.height";
 
 /// The keys of the `original` preset. It sets only what changes how the game is paced and drawn; machine settings
 /// (paths, backend, window, audio, controls) and the original's own menu choices stay the player's. Original pacing
 /// binds the game speed to the frame rate, so the frame rate must be the original's 60 updates per second on any display:
-/// `display.max_fps` is 60 and vsync is off, because a vsync'd window follows the display's refresh rate (50 Hz would
+/// `frame.max_fps` is 60 and vsync is off, because a vsync'd window follows the display's refresh rate (50 Hz would
 /// run the game slow) and only the internal limiter holds a fixed 60. The game refuses to start with a speed other than
 /// 1, so `game.speed` is set too. `game.autobuy` and `modern.interpolation` are off because the original had neither;
 /// interpolation only matters under modern pacing, and the preset leaves every `modern.*` key off together. The
 /// brightness keys return the picture to the original's unadjusted colours.
 /// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
-/// of `game.pacing`, `display.max_fps`, `display.fit`, `display.ui_scale`, `display.render_scale`, `display.mipmaps`,
-/// `display.texture_compression`, `display.brightness` and `window.splash`.
+/// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
+/// `graphics.texture_compression`, `color.brightness` and `window.splash`.
 const ORIGINAL_TEXT: &str = r#"
 [game]
 pacing = "original"
@@ -72,11 +72,17 @@ autobuy = false
 [display]
 fit = "letterbox"
 ui_scale = "original"
+
+[graphics]
 mipmaps = false
 texture_compression = "off"
 render_scale = 1.0
+
+[color]
 brightness = 100
 ui_brightness = 100
+
+[frame]
 max_fps = 60
 vsync = false
 
@@ -316,7 +322,7 @@ fn file_path(dir: &Path, name: &str) -> PathBuf {
 
 /// Entries in the order of the registry, which is the order of the settings file.
 fn registry_order(entries: &mut [Entry]) {
-    entries.sort_by_key(|entry| keys::keys().iter().position(|key| std::ptr::eq(key, entry.key)));
+    entries.sort_by_key(|entry| keys::keys().position(|key| std::ptr::eq(key, entry.key)));
 }
 
 /// The names an "unknown preset" message lists. A directory that cannot be read only shortens the list; `list`
@@ -506,12 +512,20 @@ mod tests {
         let none = Path::new("/no/presets");
         let original = applied(ORIGINAL, none);
         assert_eq!(
-            (original.pacing, original.visual.ui_scale, original.fit, original.splash.clone(), original.interpolation),
+            (
+                original.pacing,
+                original.visual.ui_scale,
+                original.fit,
+                original.window.splash.clone(),
+                original.interpolation
+            ),
             (Pacing::Original, UiScale::Original, Fit::Letterbox, SplashSource::Original, false)
         );
-        assert!(!original.visual.smooth_transitions && !original.visual.secondary_physics && !original.mipmaps);
+        assert!(
+            !original.visual.smooth_transitions && !original.visual.secondary_physics && !original.graphics.mipmaps
+        );
         assert_eq!(
-            (original.max_fps, original.vsync),
+            (original.frame.max_fps, original.frame.vsync),
             (Some(60), false),
             "original pacing needs the 60 fps limiter, not the display's refresh rate"
         );
@@ -576,7 +590,7 @@ mod tests {
         assert_eq!(refused("nope"), "unknown preset `nope`; presets: default, original, mine");
         assert!(refused("../x").contains("is not a preset name"));
         for (text, message) in [
-            ("[display]\nbackend = \"metal\"\n", "`display.backend` must be"),
+            ("[graphics]\nbackend = \"metal\"\n", "`graphics.backend` must be"),
             ("[display]\nnope = 1\n", "unknown key `display.nope`"),
             ("[nowhere]\nx = 1\n", "unknown section [nowhere]"),
             ("volume = 1\n", "top-level key `volume`"),
@@ -599,7 +613,7 @@ mod tests {
         let config = scratch.join("settings.toml");
         std::fs::write(
             &config,
-            "[display]\nui_scale = \"proportional\"\nfit = \"letterbox\"\nvsync = false\n[audio]\nvolume = 20\n[game]\nspeed = 2\n",
+            "[display]\nui_scale = \"proportional\"\nfit = \"letterbox\"\n[frame]\nvsync = false\n[audio]\nvolume = 20\n[game]\nspeed = 2\n",
         )
         .unwrap();
         std::fs::create_dir(scratch.join("presets")).unwrap();
@@ -618,10 +632,14 @@ mod tests {
         let original = with(ORIGINAL, &[("game.pacing", "modern")]);
         assert_eq!(original.visual.ui_scale, UiScale::Original, "the preset wins over the file");
         assert_eq!(original.pacing, Pacing::Modern, "--set wins over the preset");
-        assert_eq!((original.volume, original.vsync), (20, false), "keys the preset does not name stay the file's");
+        assert_eq!(
+            (original.volume, original.frame.vsync),
+            (20, false),
+            "keys the preset does not name stay the file's"
+        );
         assert_eq!(original.speed_milli, 1000, "a speed other than 1 would stop the original pacing from starting");
         assert_eq!(with(DEFAULT, &[]).fit, Fit::ExpandBoth, "default wins over the file like any preset");
-        assert_eq!(with("art", &[]).splash, SplashSource::Image(scratch.join("art/s.png")));
+        assert_eq!(with("art", &[]).window.splash, SplashSource::Image(scratch.join("art/s.png")));
     }
 
     /// `config preset apply`: the keys land in the file, `default` takes them out again, and a preset the registry
@@ -647,7 +665,7 @@ mod tests {
 
         let dir = scratch.join("presets");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join("split.toml"), "[display]\nwidth = 640\n").unwrap();
+        std::fs::write(dir.join("split.toml"), "[window]\nwidth = 640\n").unwrap();
         assert!(load("split", &dir).unwrap().write(&reset, &[]).is_err(), "width without height");
         assert_eq!(std::fs::read_to_string(&config).unwrap(), default_settings_text());
     }
@@ -669,23 +687,23 @@ mod tests {
     #[test]
     fn a_snapshot_leaves_machine_keys_out_and_loads_back_to_the_same_settings() {
         let current = settings(
-            "[paths]\ncontent = \"c\"\n[game]\nseed = 5\nsave = \"second\"\npacing = \"original\"\n[display]\nvsync = false\nmode = \"window\"\n[audio]\nvolume = 30\n",
+            "[paths]\ncontent = \"c\"\n[game]\nseed = 5\nsave = \"second\"\npacing = \"original\"\n[frame]\nvsync = false\n[app]\nmode = \"window\"\n[audio]\nvolume = 30\n",
         );
         let changed: Vec<&Key> =
-            ["audio.volume", "paths.content", "game.pacing", "game.seed", "game.save", "display.vsync", "display.mode"]
+            ["audio.volume", "paths.content", "game.pacing", "game.seed", "game.save", "frame.vsync", "app.mode"]
                 .into_iter()
                 .map(key)
                 .collect();
         let (preset, left_out) = Preset::from_changed("mine", &current, &changed).unwrap();
         assert_eq!(
             left_out.iter().map(|key| key.name).collect::<Vec<_>>(),
-            ["paths.content", "game.seed", "game.save", "display.mode"]
+            ["paths.content", "game.seed", "game.save", "app.mode"]
         );
-        assert_eq!(names(&preset), ["game.pacing", "display.vsync", "audio.volume"], "in the order of the file");
+        assert_eq!(names(&preset), ["game.pacing", "frame.vsync", "audio.volume"], "in the order of the file");
 
         let mut back = Settings::default();
         parse("mine", &preset.to_toml()).unwrap().apply(&mut back, Path::new("/cfg")).unwrap();
-        assert_eq!((back.pacing, back.vsync, back.volume), (Pacing::Original, false, 30));
+        assert_eq!((back.pacing, back.frame.vsync, back.volume), (Pacing::Original, false, 30));
         assert_eq!(back.seed, None, "the machine's keys did not travel");
     }
 
@@ -702,11 +720,11 @@ mod tests {
                 vec!["controls.speed_key", "controls.report_key"],
             ),
             (
-                "[display]\nmax_fps = 0\nfit = \"letterbox\"\nrender_scale = 0.5\n",
-                vec!["display.max_fps", "display.fit", "display.render_scale"],
+                "[frame]\nmax_fps = 0\n[display]\nfit = \"letterbox\"\n[graphics]\nrender_scale = 0.5\n",
+                vec!["frame.max_fps", "display.fit", "graphics.render_scale"],
             ),
             ("[audio]\nenabled = false\n[wallpaper]\noutput = \"DP-1\"\n", vec!["audio.enabled", "wallpaper.output"]),
-            ("[display]\nwidth = 640\nheight = 480\n", vec!["display.width", "display.height"]),
+            ("[window]\nwidth = 640\nheight = 480\n", vec!["window.width", "window.height"]),
             ("[window]\nsplash = \"art/s.png\"\n", vec!["window.splash"]),
             ("[window]\nsplash = \"original\"\n[paths]\nsaves = \"saves\"\n", vec!["window.splash", "paths.saves"]),
         ] {
@@ -738,13 +756,12 @@ mod tests {
         let outside = toml("[window]\nsplash = \"art/s.png\"\n", "/other");
         let mut back = Settings::default();
         parse("mine", &outside).unwrap().apply(&mut back, Path::new("/third")).unwrap();
-        assert_eq!(back.splash, SplashSource::Image(Path::new("/cfg").join("art/s.png")));
+        assert_eq!(back.window.splash, SplashSource::Image(Path::new("/cfg").join("art/s.png")));
     }
 
     #[test]
     fn a_preset_is_refused_when_it_cannot_be_one() {
-        let current =
-            settings("[paths]\ncontent = \"c\"\n[display]\nwidth = 640\nheight = 480\n[audio]\nvolume = 30\n");
+        let current = settings("[paths]\ncontent = \"c\"\n[window]\nwidth = 640\nheight = 480\n[audio]\nvolume = 30\n");
         let volume = [key("audio.volume")];
         let named =
             Preset::from_keys("mine", &current, &[key("paths.content"), key("audio.volume"), key("paths.content")]);
@@ -753,7 +770,7 @@ mod tests {
             ["paths.content", "audio.volume"],
             "machine keys can be named; twice counts once"
         );
-        assert!(Preset::from_keys("mine", &current, &[key("display.width"), key("display.height")]).is_ok());
+        assert!(Preset::from_keys("mine", &current, &[key("window.width"), key("window.height")]).is_ok());
 
         let refused = |name: &str, keys: &[&'static Key]| Preset::from_keys(name, &current, keys).unwrap_err();
         assert!(matches!(refused("mine", &[key("game.seed")]), SettingsError::PresetKeyUnset { key: "game.seed" }));
@@ -761,7 +778,7 @@ mod tests {
         assert!(matches!(refused("original", &volume), SettingsError::BuiltInPreset { .. }));
         assert!(matches!(refused("default", &volume), SettingsError::BuiltInPreset { .. }));
         assert!(matches!(refused("Mine", &volume), SettingsError::BadPresetName { .. }));
-        assert!(matches!(refused("mine", &[key("display.width")]), SettingsError::SizeNotPaired));
+        assert!(matches!(refused("mine", &[key("window.width")]), SettingsError::SizeNotPaired));
         assert!(
             matches!(
                 Preset::from_changed("mine", &current, &[key("paths.content")]).unwrap_err(),

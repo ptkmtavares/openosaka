@@ -53,7 +53,7 @@ openosaka mod build my-first-mod    # convert again after you edit the mod in th
 
 - [Mod-Manifest](Mod-Manifest.md): the `mod.toml` file.
 - [Mod-Layout](Mod-Layout.md): folders, accepted file types, names, how to find the name of a resource.
-- [Textures-and-UI](Textures-and-UI.md): PNG and KTX2 textures, UI images, clip masks, the `display.mipmaps` setting.
+- [Textures-and-UI](Textures-and-UI.md): PNG and KTX2 textures, UI images, clip masks, the `graphics.mipmaps` setting.
 - [Sounds](Sounds.md): WAV and Opus sounds, the cues the game needs.
 - [Models](Models.md): whole-model replacement, garments, the `OSAKA` actor, glTF rules.
 - [Material-Patches](Material-Patches.md): the `<MODEL>.materials.toml` file.

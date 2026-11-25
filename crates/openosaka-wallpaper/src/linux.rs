@@ -128,13 +128,16 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         output: OutputSettings {
             canvas: (0, 0),
             fit: run.settings.fit,
-            backend: run.settings.backend,
-            sampling: TextureSampling { mipmaps: run.settings.mipmaps, compression: run.settings.texture_compression },
+            backend: run.settings.graphics.backend,
+            sampling: TextureSampling {
+                mipmaps: run.settings.graphics.mipmaps,
+                compression: run.settings.graphics.texture_compression,
+            },
             present: PresentModeRequest::Vsync,
             render: RenderOptions {
-                scale_milli: run.settings.render_scale_milli,
-                brightness_percent: run.settings.brightness_percent,
-                ui_brightness_percent: run.settings.ui_brightness_percent,
+                scale_milli: run.settings.graphics.render_scale_milli,
+                brightness_percent: run.settings.color.brightness_percent,
+                ui_brightness_percent: run.settings.color.ui_brightness_percent,
                 share_scene: run.settings.wallpaper_share_scene,
             },
         },

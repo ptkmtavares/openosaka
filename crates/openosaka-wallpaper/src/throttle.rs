@@ -184,7 +184,7 @@ mod tests {
     fn the_cap_follows_the_power_state_and_reports_when_it_is_lifted_while_running() {
         let capped = settings(|s| {
             s.wallpaper_fps = 60;
-            s.battery_fps = 30;
+            s.frame.battery_fps = 30;
             s.wallpaper_pause_on_battery = false;
         });
         let mut throttle = Throttle::new(&capped);
@@ -198,7 +198,7 @@ mod tests {
 
         let uncapped = settings(|s| {
             s.wallpaper_fps = 0;
-            s.battery_fps = 30;
+            s.frame.battery_fps = 30;
             s.wallpaper_pause_on_battery = false;
         });
         let mut throttle = Throttle::new(&uncapped);
@@ -212,7 +212,7 @@ mod tests {
     fn the_cap_is_not_reported_lifted_while_presentation_is_paused() {
         let mut throttle = Throttle::new(&settings(|s| {
             s.wallpaper_fps = 0;
-            s.battery_fps = 30;
+            s.frame.battery_fps = 30;
             s.wallpaper_pause_on_battery = false;
         }));
         throttle.conditions.on_battery = true;

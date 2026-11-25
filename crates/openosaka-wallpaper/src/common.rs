@@ -29,12 +29,12 @@ fn print_line(line: std::fmt::Arguments<'_>) {
 }
 
 /// The command line of `openosaka-wallpaper`; `openosaka` starts it with the same settings and profile options when
-/// `display.mode = "wallpaper"`.
+/// `app.mode = "wallpaper"`.
 #[derive(Parser, Debug)]
 #[command(
     name = "openosaka-wallpaper",
     about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
-    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; a software renderer keeps its context; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context, except a software renderer's), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), display.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above wallpaper.fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused).\n\
+    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; a software renderer keeps its context; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context, except a software renderer's), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), frame.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above wallpaper.fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused).\n\
 The wallpaper also reads display.fit (see `openosaka config explain display.fit`).\n\
 Audio is off in wallpaper mode unless settings.toml says audio.enabled = true.\n\
 Progress persists in the shared native save (settings game.persistence, game.save and paths.saves); one session owns a save, so a second one on the same save exits busy: use --persistence off or another save (--set game.save=NAME). A handled SIGINT/SIGTERM saves before exiting."
@@ -152,8 +152,9 @@ impl WallpaperCli {
         let sysfs_root = None;
         #[cfg(any(target_os = "linux", windows))]
         let window = if settings.tray
-            && !(settings.window_clip
-                && (cfg!(target_os = "linux") || settings.fullscreen == openosaka_config::Fullscreen::Borderless))
+            && !(settings.window.clip
+                && (cfg!(target_os = "linux")
+                    || settings.window.fullscreen == openosaka_config::Fullscreen::Borderless))
         {
             openosaka_desktop::handoff::companion("openosaka").map(|mut command| {
                 command.arg("play").args(openosaka_config::cli::switch_args(
@@ -189,7 +190,7 @@ fn invalid(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Er
 }
 
 /// Rejects settings the wallpaper frontend cannot honour. `mode` is not checked: openosaka
-/// launches this executable for `display.mode = "wallpaper"`, and starting it directly is equally valid.
+/// launches this executable for `app.mode = "wallpaper"`, and starting it directly is equally valid.
 pub(crate) fn check_mode(settings: &Settings) -> Result<(), io::Error> {
     if settings.pacing != Pacing::Modern {
         return Err(invalid("wallpaper mode requires game.pacing = \"modern\""));
@@ -197,7 +198,7 @@ pub(crate) fn check_mode(settings: &Settings) -> Result<(), io::Error> {
     Ok(())
 }
 
-/// The wallpaper's frame cap: `wallpaper.fps` (0 = the display rate), lowered to `display.battery_fps` while power is
+/// The wallpaper's frame cap: `wallpaper.fps` (0 = the display rate), lowered to `frame.battery_fps` while power is
 /// being saved (on battery or in the power-saving mode). A wallpaper whose pause for that condition is on does not
 /// draw then, so the lowered rate is only ever seen with the pause turned off.
 #[derive(Clone, Copy, Debug)]
@@ -208,7 +209,10 @@ pub(crate) struct FrameCap {
 
 impl FrameCap {
     pub(crate) fn from_settings(settings: &Settings) -> Self {
-        Self { user: (settings.wallpaper_fps != 0).then_some(settings.wallpaper_fps), battery: settings.battery_fps }
+        Self {
+            user: (settings.wallpaper_fps != 0).then_some(settings.wallpaper_fps),
+            battery: settings.frame.battery_fps,
+        }
     }
 
     /// Whether the cap ever differs from `wallpaper.fps`, which is when the power state has to be read (Linux polls it;
@@ -305,11 +309,16 @@ impl fmt::Display for StatsLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_config::FrameSettings;
 
     #[test]
     fn the_wallpaper_cap_is_wallpaper_fps_lowered_to_the_battery_cap_only_while_saving() {
         let cap = |fps: u32, battery: u32| {
-            FrameCap::from_settings(&Settings { wallpaper_fps: fps, battery_fps: battery, ..Settings::default() })
+            FrameCap::from_settings(&Settings {
+                wallpaper_fps: fps,
+                frame: FrameSettings { battery_fps: battery, ..FrameSettings::default() },
+                ..Settings::default()
+            })
         };
         let fps = |interval: Option<Duration>| interval.map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
         let shipped = cap(60, 30);
@@ -350,7 +359,7 @@ mod tests {
         let parse = |args: &[&str]| {
             WallpaperCli::try_parse_from(["openosaka-wallpaper"].into_iter().chain(args.iter().copied()))
         };
-        let cli = parse(&["--seed", "3", "--set", "display.vsync=off", "--persistence", "off"]).unwrap();
+        let cli = parse(&["--seed", "3", "--set", "frame.vsync=off", "--persistence", "off"]).unwrap();
         assert_eq!((cli.seed, cli.persistence.persistence), (Some(3), Some(false)));
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["--seed", "x"]).is_err());

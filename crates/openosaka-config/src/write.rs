@@ -137,7 +137,7 @@ impl Settings {
     /// none was loaded, created if absent) and return the settings parsed from the published text, with `source`
     /// set. CLI overrides are not part of the file: re-apply them with [`Settings::with_overrides`].
     ///
-    /// Contract: keys are the registry names (`display.vsync`, see [`keys`]); values are command-line text; a
+    /// Contract: keys are the registry names (`frame.vsync`, see [`keys`]); values are command-line text; a
     /// change replaces the existing line (or the commented-out default line) of its section, or is inserted; a value
     /// must be exactly its trimmed form without control characters; duplicate keys in `changes` are rejected; the edit
     /// is rolled back (never published) unless the whole resulting file parses. The file is re-read under the lock, so
@@ -528,7 +528,7 @@ pub(crate) fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), E>
 mod tests {
     use super::*;
 
-    use crate::{Backend, Fit};
+    use crate::Backend;
     use openosaka_testkit::Scratch as Shared;
 
     /// A scratch directory with the file helpers of these tests.
@@ -560,17 +560,15 @@ mod tests {
     fn replaces_and_inserts_keeping_comments_order_and_other_keys() {
         let s = Scratch::new("edit");
         let f = s.file("settings.toml");
-        fs::write(&f, "# head\n[audio]\nvolume = 10\n\n[display]\n  vsync = true\r\n# tail").unwrap();
-        let out = at(&f)
-            .update(&[Change::Set("audio.volume", "55"), Change::Set("display.fit", "expand-vertical")], &[])
-            .unwrap();
+        fs::write(&f, "# head\n[audio]\nvolume = 10\n\n[frame]\n  vsync = true\r\n# tail").unwrap();
+        let out = at(&f).update(&[Change::Set("audio.volume", "55"), Change::Set("frame.max_fps", "30")], &[]).unwrap();
         assert_eq!(
-            (out.volume, out.fit, out.vsync, out.source.as_deref()),
-            (55, Fit::ExpandVertical, true, Some(f.as_path()))
+            (out.volume, out.frame.max_fps, out.frame.vsync, out.source.as_deref()),
+            (55, Some(30), true, Some(f.as_path()))
         );
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "# head\n[audio]\nvolume = 55\n\n[display]\n  vsync = true\r\n# tail\r\nfit = \"expand-vertical\"\r\n"
+            "# head\n[audio]\nvolume = 55\n\n[frame]\n  vsync = true\r\n# tail\r\nmax_fps = 30\r\n"
         );
         assert_eq!(Settings::load(Some(&f)).unwrap(), out);
         assert_eq!(s.entries(), ["settings.toml", "settings.toml.lock"], "no stage left behind");
@@ -580,9 +578,9 @@ mod tests {
     fn absent_file_is_created_with_its_directory() {
         let s = Scratch::new("create");
         let f = s.file("new/dir/settings.toml");
-        let out = at(&f).update(&[Change::Set("display.max_fps", "60")], &[]).unwrap();
-        assert_eq!(out.max_fps, Some(60));
-        assert_eq!(fs::read_to_string(&f).unwrap(), "[display]\nmax_fps = 60\n");
+        let out = at(&f).update(&[Change::Set("frame.max_fps", "60")], &[]).unwrap();
+        assert_eq!(out.frame.max_fps, Some(60));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "[frame]\nmax_fps = 60\n");
     }
 
     /// A set replaces the commented-out default line of the generated file in place, and a reset puts it back.
@@ -591,17 +589,18 @@ mod tests {
         let s = Scratch::new("generated");
         let f = s.file("settings.toml");
         fs::write(&f, default_settings_text()).unwrap();
-        let out =
-            at(&f).update(&[Change::Set("display.backend", "vulkan"), Change::Set("audio.volume", "40")], &[]).unwrap();
-        assert_eq!((out.backend, out.volume), (Backend::Vulkan, 40));
+        let out = at(&f)
+            .update(&[Change::Set("graphics.backend", "vulkan"), Change::Set("audio.volume", "40")], &[])
+            .unwrap();
+        assert_eq!((out.graphics.backend, out.volume), (Backend::Vulkan, 40));
         let text = fs::read_to_string(&f).unwrap();
         assert!(text.contains("\nbackend = \"vulkan\"\n") && text.contains("\nvolume = 40\n"), "{text}");
         assert!(!text.contains("# backend =") && !text.contains("# volume ="), "{text}");
-        let back = at(&f).update(&[Change::Reset("display.backend"), Change::Reset("audio.volume")], &[]).unwrap();
-        assert_eq!((back.backend, back.volume), (Backend::Auto, 100));
+        let back = at(&f).update(&[Change::Reset("graphics.backend"), Change::Reset("audio.volume")], &[]).unwrap();
+        assert_eq!((back.graphics.backend, back.volume), (Backend::Auto, 100));
         assert_eq!(fs::read_to_string(&f).unwrap(), default_settings_text());
         // Resetting what is already at its default changes nothing.
-        at(&f).update(&[Change::Reset("display.backend")], &[]).unwrap();
+        at(&f).update(&[Change::Reset("graphics.backend")], &[]).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), default_settings_text());
     }
 
@@ -623,22 +622,19 @@ mod tests {
     fn keys_go_to_the_end_of_their_section_and_missing_sections_are_appended() {
         let s = Scratch::new("sections");
         let f = s.file("settings.toml");
-        fs::write(&f, "[display]\nvsync = true\n\n[audio]\nvolume = 1\n").unwrap();
-        at(&f).update(&[Change::Set("display.fit", "expand-horizontal")], &[]).unwrap();
-        assert_eq!(
-            fs::read_to_string(&f).unwrap(),
-            "[display]\nvsync = true\nfit = \"expand-horizontal\"\n\n[audio]\nvolume = 1\n"
-        );
+        fs::write(&f, "[frame]\nvsync = true\n\n[audio]\nvolume = 1\n").unwrap();
+        at(&f).update(&[Change::Set("frame.max_fps", "30")], &[]).unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "[frame]\nvsync = true\nmax_fps = 30\n\n[audio]\nvolume = 1\n");
         at(&f).update(&[Change::Set("wallpaper.fps", "60")], &[]).unwrap();
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "[display]\nvsync = true\nfit = \"expand-horizontal\"\n\n[audio]\nvolume = 1\n\n[wallpaper]\nfps = 60\n"
+            "[frame]\nvsync = true\nmax_fps = 30\n\n[audio]\nvolume = 1\n\n[wallpaper]\nfps = 60\n"
         );
         // A key of another section with the same short name is left alone.
-        fs::write(&f, "[wallpaper]\nfps = 5\n[display]\nvsync = false\n").unwrap();
-        let out = at(&f).update(&[Change::Set("display.vsync", "on")], &[]).unwrap();
-        assert!(out.vsync && out.wallpaper_fps == 5);
-        assert_eq!(fs::read_to_string(&f).unwrap(), "[wallpaper]\nfps = 5\n[display]\nvsync = true\n");
+        fs::write(&f, "[wallpaper]\nfps = 5\n[frame]\nvsync = false\n").unwrap();
+        let out = at(&f).update(&[Change::Set("frame.vsync", "on")], &[]).unwrap();
+        assert!(out.frame.vsync && out.wallpaper_fps == 5);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "[wallpaper]\nfps = 5\n[frame]\nvsync = true\n");
     }
 
     #[test]
@@ -694,8 +690,8 @@ mod tests {
             &[Change::Set("audio.volume", " 5")],
             &[Change::Set("audio.volume", "5\n[display]")],
             &[Change::Set("audio.vol=ume", "5")],
-            &[Change::Set("display.vsync", "maybe")],
-            &[Change::Set("display.width", "640")], // width needs height
+            &[Change::Set("frame.vsync", "maybe")],
+            &[Change::Set("window.width", "640")], // width needs height
         ] {
             assert!(matches!(at(&f).update(changes, &[]), Err(E::Invalid { .. })), "{changes:?}");
             assert_eq!(fs::read_to_string(&f).unwrap(), before, "{changes:?}");
@@ -708,7 +704,7 @@ mod tests {
         let s = Scratch::new("broken");
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 1\nvolume = 2\n").unwrap();
-        assert!(matches!(at(&f).update(&[Change::Set("display.vsync", "on")], &[]), Err(E::Invalid { .. })));
+        assert!(matches!(at(&f).update(&[Change::Set("frame.vsync", "on")], &[]), Err(E::Invalid { .. })));
         assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\nvolume = 1\nvolume = 2\n");
     }
 
@@ -823,7 +819,7 @@ mod tests {
     fn rejected_update_of_an_absent_file_creates_no_directory_or_lock() {
         let s = Scratch::new("absent-reject");
         let f = s.file("new/settings.toml");
-        assert!(matches!(at(&f).update(&[Change::Set("display.width", "640")], &[]), Err(E::Invalid { .. })));
+        assert!(matches!(at(&f).update(&[Change::Set("window.width", "640")], &[]), Err(E::Invalid { .. })));
         assert!(matches!(at(&f).update(&[Change::Set("audio.volume", "999")], &[]), Err(E::Invalid { .. })));
         assert!(!s.file("new").exists());
     }

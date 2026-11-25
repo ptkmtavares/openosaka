@@ -4,9 +4,9 @@ use super::{
 };
 
 pub(super) fn configure(options: &Options, shared: &Shared<'_>) -> (Option<BatteryCap>, Pacer) {
-    let battery = follows(options.pacing, options.capture.is_some(), options.settings.battery_fps).then(|| {
+    let battery = follows(options.pacing, options.capture.is_some(), options.settings.frame.battery_fps).then(|| {
         let power = options.sysfs_root.clone().map_or_else(Power::system, Power::at);
-        BatteryCap::new(power, options.max_fps, options.settings.battery_fps, Instant::now())
+        BatteryCap::new(power, options.max_fps, options.settings.frame.battery_fps, Instant::now())
     });
     let pacer = Pacer::new(interval(battery.as_ref().map_or(options.max_fps, BatteryCap::cap).unwrap_or(0)));
     if options.pacing == Pacing::Modern {

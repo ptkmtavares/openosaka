@@ -22,19 +22,19 @@ it never falls back to X11 through Xwayland: on a compositor without layer-shell
 2. Set the mode, in the settings file or with the command:
 
    ```sh
-   openosaka config set display.mode wallpaper
+   openosaka config set app.mode wallpaper
    ```
 
 3. Run `openosaka`. On Linux it replaces itself with `openosaka-wallpaper`; on Windows it starts it. You can also run
    `openosaka-wallpaper` directly. It accepts the same `--config`, `--content` and `--set` options as `openosaka`.
 
-Go back to the window with `openosaka config set display.mode window`. `openosaka doctor` checks that the wallpaper
+Go back to the window with `openosaka config set app.mode window`. `openosaka doctor` checks that the wallpaper
 program can be found.
 
 The wallpaper's tray menu has **Switch to Window**, **Open Settings**, and **Stop Wallpaper**. Switching saves and
 closes the wallpaper before opening the game window with the same profile. It requires `openosaka` next to
 `openosaka-wallpaper` and does not change your saved display mode. Stopping also saves if persistence is enabled.
-The icon is on by default where the desktop supports it; set [`display.tray`](Settings.md#display) to `false` to
+The icon is on by default where the desktop supports it; set [`app.tray`](Settings.md#app) to `false` to
 disable it on the next launch.
 
 ### X11
@@ -58,7 +58,7 @@ window manager: how a given window manager places and shows the window has not b
 | `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes draw one scene at the largest size (see [Lighter drawing](#lighter-drawing)). |
 
 The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden` and
-`display.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
+`frame.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
 paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns a save, so a second one that plays the same save exits as busy: start it with
 `--persistence off` or another save (`--set game.save=NAME`). A handled SIGINT or SIGTERM saves before exiting.
@@ -68,14 +68,14 @@ Only one running session owns a save, so a second one that plays the same save e
 Two keys make the wallpaper cheaper to draw, for a weak GPU or a software renderer; both change only how the picture is
 presented, never the game:
 
-- `display.render_scale` (default `1.0`, down to `0.25`) draws the 3D view at that fraction of the output's size and
+- `graphics.render_scale` (default `1.0`, down to `0.25`) draws the 3D view at that fraction of the output's size and
   stretches it with linear filtering, so the work per frame falls with the number of pixels and the picture gets softer.
   The 2D interface of the TV shop and of the ending stays sharp; the ending's fade and credits backdrop are part of the
   stretched view.
 - `wallpaper.share_scene` (default `false`) is for several outputs. Outputs of exactly the same size always share one drawn
   scene. With this key outputs of the same shape and different sizes, such as two 16:9 screens, do too: the largest output
   draws the scene and each smaller one shows it shrunk (at most twice apart; a smaller output keeps the picture a little
-  softer than its own would be, and its 2D interface is shrunk with it unless `display.render_scale` is below `1.0`).
+  softer than its own would be, and its 2D interface is shrunk with it unless `graphics.render_scale` is below `1.0`).
 
 ### Several outputs
 
@@ -114,7 +114,7 @@ shows on the desktop's bus (`power-saver`) is not read, because that needs a D-B
 ## Slower on battery
 
 With `wallpaper.pause_on_battery` or `wallpaper.pause_on_power_saver` turned off, a wallpaper that keeps drawing on battery
-or in the power-saving mode presents at most `display.battery_fps` frames per second (30 by default, never above
+or in the power-saving mode presents at most `frame.battery_fps` frames per second (30 by default, never above
 `wallpaper.fps`; `0` keeps `wallpaper.fps`). The game keeps its rate and the animation stays smooth. On mains it goes back to
 `wallpaper.fps`: at the next check on Wayland (every 10 seconds) and X11 (every 2 seconds), at once on Windows. While the pause for a condition is on, the
 wallpaper does not draw at all in it, so the lower rate is only seen with the pause turned off.

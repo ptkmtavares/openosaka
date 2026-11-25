@@ -18,7 +18,7 @@
 - **Ending** — `openosaka_sim::ending::EndingScene`, which advances the final scene's phases.
 - **Evidence classes** — `CONFIRMED`, `LIKELY`, `HYPOTHESIS`, and `UNKNOWN`; labels for reverse-engineering evidence, not runtime values.
 - **Frame** — A published `openosaka_runtime::Frame`: a prepared scene plus update and interaction data, optionally paired with a preceding frame for interpolation.
-- **Frame cap on battery** — `display.battery_fps` lowers a frontend's presentation cap while saving power, without advancing the simulation more slowly. Original pacing and capture do not follow the battery cap; see [`runtime::power`](crates/openosaka-runtime/src/power.rs).
+- **Frame cap on battery** — `frame.battery_fps` lowers a frontend's presentation cap while saving power, without advancing the simulation more slowly. Original pacing and capture do not follow the battery cap; see [`runtime::power`](crates/openosaka-runtime/src/power.rs).
 - **Garment (collider)** — One hair or dress's candidates, pins and body contacts against the shared `ColliderWorld`; see [`physics/colliders/garment`](crates/openosaka-scene/src/physics/colliders/garment.rs).
 - **GpuContext** — `openosaka_render::GpuContext`, the wgpu device and shared resources used by presentation targets.
 - **Hair physics** — Source or modern motion of the hair guides; the modern solver and contacts live in [`physics/modern_hair`](crates/openosaka-scene/src/physics/modern_hair.rs).
@@ -38,7 +38,7 @@
 - **Profile/save** — `openosaka_runtime::persistence::ProfileStore`, the validated progression image and its durable writer.
 - **Reach** — The maximum garment distance from the pinned centroid (dress) or from the head (hair), in world units.
 - **Registry** — `openosaka_sim::registry::Registry` and its ordered `ENTRIES` build the actor's action objects from content.
-- **Render scale** — `display.render_scale`, the fraction of the content rectangle used for the 3D target. The interface stays full resolution; see [`render/frame`](crates/openosaka-render/src/frame.rs).
+- **Render scale** — `graphics.render_scale`, the fraction of the content rectangle used for the 3D target. The interface stays full resolution; see [`render/frame`](crates/openosaka-render/src/frame.rs).
 - **Replay** — `openosaka debug replay` and `world_replay` rebuild a session from a recording, replay inputs, and compare RNG and pose digests.
 - **Save** — A named profile: one folder of the saves directory (`paths.saves`), made and managed by `openosaka save`; `game.save` names the one that plays (`default` unless set). [`runtime::saves`](crates/openosaka-runtime/src/saves.rs) lists, copies, renames, deletes, exports and imports them.
 - **Scene group** — Compatible presenters on one `GpuContext` that share a scene target, described by [`render/group`](crates/openosaka-render/src/group.rs).

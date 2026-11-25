@@ -4,14 +4,15 @@
 //! settings), `cli` (argument helpers), `write` (the only writer of the modern settings file). Depends on no other
 //! `osaka-*` crate.
 //!
-//! The file is TOML in sections (`[paths]`, `[game]`, `[display]`, `[window]`, `[audio]`, `[modern]`, `[wallpaper]`,
-//! `[controls]`, `[debug]`). Every setting is one [`keys::Key`] of the registry in `keys`: its name (`display.vsync`),
+//! The file is TOML in sections (`[paths]`, `[app]`, `[game]`, `[window]`, `[display]`, `[graphics]`, `[color]`,
+//! `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[debug]`). Every setting is one [`keys::Key`] of the
+//! registry in `keys` (one module per section): its name (`frame.vsync`),
 //! accepted values, default, documentation and the code that validates a value and moves
 //! it between the file and [`Settings`]. The parser, the writer, `--set KEY=VALUE`, the generated default file
 //! ([`default_settings_text`]) and the `config` commands all read that one table. Unknown sections, unknown keys,
 //! duplicate keys and values of the wrong type are errors that name the key.
 //!
-//! `display.width` and `display.height` are set together or not at all. Relative `paths.*` values
+//! `window.width` and `window.height` are set together or not at all. Relative `paths.*` values
 //! resolve against the settings file's parent directory. `openosaka import` writes the original `tsu_han.cfg` values
 //! into the keys; unset keys use the shipped `tsu_han.cfg` defaults.
 //!
@@ -30,6 +31,7 @@ mod names;
 mod options;
 mod paths;
 pub mod presets;
+mod sections;
 mod settings;
 mod write;
 
@@ -42,6 +44,7 @@ pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
 pub use options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, UiScale, VisualOptions};
 pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
+pub use sections::{ColorSettings, FrameSettings, GraphicsSettings, WindowSettings};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};
 
@@ -67,7 +70,7 @@ mod tests {
 
     #[test]
     fn splash_key_picks_a_keyword_or_a_png_path() {
-        assert_eq!(parsed("").splash, SplashSource::Openosaka);
+        assert_eq!(parsed("").window.splash, SplashSource::Openosaka);
         for (text, expected) in [
             ("openosaka", SplashSource::Openosaka),
             ("original", SplashSource::Original),
@@ -76,7 +79,7 @@ mod tests {
             ("./original", SplashSource::Image(base().join("./original"))),
             ("/abs/splash.png", SplashSource::Image(PathBuf::from("/abs/splash.png"))),
         ] {
-            assert_eq!(parsed(&format!("[window]\nsplash = \"{text}\"\n")).splash, expected, "{text}");
+            assert_eq!(parsed(&format!("[window]\nsplash = \"{text}\"\n")).window.splash, expected, "{text}");
         }
         assert!(refused("[window]\nsplash = \"\"\n").starts_with("`window.splash` must be a non-empty string"));
         assert!(parse("[window]\nsplash = 3\n", base()).is_err());
@@ -219,31 +222,37 @@ mod tests {
 
     #[test]
     fn mipmaps_defaults_off_and_parses() {
-        assert!(!Settings::default().mipmaps);
-        assert!(!parsed("").mipmaps);
-        assert!(parsed("[display]\nmipmaps = true\n").mipmaps);
-        assert!(!parsed("[display]\nmipmaps = false\n").mipmaps);
+        assert!(!Settings::default().graphics.mipmaps);
+        assert!(!parsed("").graphics.mipmaps);
+        assert!(parsed("[graphics]\nmipmaps = true\n").graphics.mipmaps);
+        assert!(!parsed("[graphics]\nmipmaps = false\n").graphics.mipmaps);
     }
 
     #[test]
     fn mipmaps_rejects_garbage() {
         for bad in ["\"maybe\"", "\"\"", "1", "\"on\"", "\"true\""] {
-            assert!(parse(&format!("[display]\nmipmaps = {bad}\n"), base()).is_err(), "{bad:?}");
+            assert!(parse(&format!("[graphics]\nmipmaps = {bad}\n"), base()).is_err(), "{bad:?}");
         }
-        assert!(parse("[display]\nmipmaps = true\nmipmaps = false\n", base()).is_err());
+        assert!(parse("[graphics]\nmipmaps = true\nmipmaps = false\n", base()).is_err());
     }
 
     #[test]
     fn texture_compression_defaults_to_auto_and_takes_auto_or_off() {
-        assert_eq!(Settings::default().texture_compression, TextureCompression::Auto);
-        assert_eq!(parsed("").texture_compression, TextureCompression::Auto);
-        assert_eq!(parsed("[display]\ntexture_compression = \"auto\"\n").texture_compression, TextureCompression::Auto);
-        assert_eq!(parsed("[display]\ntexture_compression = \"off\"\n").texture_compression, TextureCompression::Off);
+        assert_eq!(Settings::default().graphics.texture_compression, TextureCompression::Auto);
+        assert_eq!(parsed("").graphics.texture_compression, TextureCompression::Auto);
         assert_eq!(
-            refused("[display]\ntexture_compression = \"bc7\"\n"),
-            "`display.texture_compression` must be \"auto\" or \"off\" (found \"bc7\")"
+            parsed("[graphics]\ntexture_compression = \"auto\"\n").graphics.texture_compression,
+            TextureCompression::Auto
         );
-        assert!(parse("[display]\ntexture_compression = true\n", base()).is_err());
+        assert_eq!(
+            parsed("[graphics]\ntexture_compression = \"off\"\n").graphics.texture_compression,
+            TextureCompression::Off
+        );
+        assert_eq!(
+            refused("[graphics]\ntexture_compression = \"bc7\"\n"),
+            "`graphics.texture_compression` must be \"auto\" or \"off\" (found \"bc7\")"
+        );
+        assert!(parse("[graphics]\ntexture_compression = true\n", base()).is_err());
     }
 
     /// The proportional UI viewport is 480 high at the canvas aspect, so every `WindowConfig` canvas of the same
@@ -265,27 +274,26 @@ mod tests {
     #[test]
     fn comments_blank_lines_and_values() {
         let s = parsed(
-            "# note\n\n[display]\n  backend = \"vulkan\" \nwidth = 1920\nheight = 1080\nfullscreen = \"borderless\"\nvsync = false\nmax_fps = 144\n[game]\npacing = \"original\"\n[audio]\nenabled = false\nvolume = 40\n",
+            "# note\n\n[graphics]\n  backend = \"vulkan\" \n[window]\nwidth = 1920\nheight = 1080\nfullscreen = \"borderless\"\n[frame]\nvsync = false\nmax_fps = 144\n[game]\npacing = \"original\"\n[audio]\nenabled = false\nvolume = 40\n",
         );
-        assert_eq!(s.backend, Backend::Vulkan);
+        assert_eq!(s.graphics.backend, Backend::Vulkan);
         assert_eq!(s.pacing, Pacing::Original);
-        assert_eq!(s.size, Some((1920, 1080)));
-        assert_eq!(s.fullscreen, Fullscreen::Borderless);
-        assert!(!s.vsync && s.audio == Some(false));
-        assert_eq!((s.max_fps, s.volume), (Some(144), 40));
+        assert_eq!(s.window.size, Some((1920, 1080)));
+        assert_eq!(s.window.fullscreen, Fullscreen::Borderless);
+        assert!(!s.frame.vsync && s.audio == Some(false));
+        assert_eq!((s.frame.max_fps, s.volume), (Some(144), 40));
     }
 
     #[test]
     fn wallpaper_keys_default_and_parse() {
         let d = parsed("");
         assert_eq!((d.mode, d.wallpaper_output.as_deref(), d.wallpaper_fps), (Mode::Window, None, 60));
-        let s = parsed("[display]\nmode = \"wallpaper\"\n[wallpaper]\noutput = \"DP-1\"\nfps = 0\n");
+        let s = parsed("[app]\nmode = \"wallpaper\"\n[wallpaper]\noutput = \"DP-1\"\nfps = 0\n");
         assert_eq!((s.mode, s.wallpaper_output.as_deref(), s.wallpaper_fps), (Mode::Wallpaper, Some("DP-1"), 0));
-        let s = parsed("[display]\nmode = \"window\"\n[wallpaper]\noutput = \"all\"\nfps = 60\n");
+        let s = parsed("[app]\nmode = \"window\"\n[wallpaper]\noutput = \"all\"\nfps = 60\n");
         assert_eq!((s.mode, s.wallpaper_output, s.wallpaper_fps), (Mode::Window, None, 60));
         assert!(
-            d.describe()
-                .contains("display.mode=window wallpaper.output=all wallpaper.fps=60 wallpaper.idle_pause_s=300")
+            d.describe().contains("app.mode=window wallpaper.output=all wallpaper.fps=60 wallpaper.idle_pause_s=300")
         );
         assert_eq!(d.wallpaper_idle_pause, 300);
         assert_eq!(parsed("[wallpaper]\nidle_pause_s = 0\n").wallpaper_idle_pause, 0);
@@ -310,7 +318,7 @@ mod tests {
 
     #[test]
     fn wallpaper_keys_reject_invalid_and_duplicate() {
-        assert!(refused("[display]\nmode = \"desktop\"\n").starts_with("`display.mode` must be"));
+        assert!(refused("[app]\nmode = \"desktop\"\n").starts_with("`app.mode` must be"));
         assert!(refused("[wallpaper]\noutput = \"\"\n").starts_with("`wallpaper.output` must be"));
         assert!(refused("[wallpaper]\nfps = -1\n").starts_with("`wallpaper.fps` must be an integer"));
         assert!(parse("[wallpaper]\nfps = \"x\"\n", base()).is_err());
@@ -318,7 +326,7 @@ mod tests {
         assert!(parse("[wallpaper]\nidle_pause_s = \"x\"\n", base()).is_err());
         for duplicate in [
             "[wallpaper]\nidle_pause_s = 1\nidle_pause_s = 2\n",
-            "[display]\nmode = \"window\"\nmode = \"wallpaper\"\n",
+            "[app]\nmode = \"window\"\nmode = \"wallpaper\"\n",
             "[wallpaper]\noutput = \"a\"\noutput = \"b\"\n",
             "[wallpaper]\nfps = 1\nfps = 2\n",
             "[wallpaper]\nfps = 1\n[wallpaper]\nfps = 2\n",
@@ -330,30 +338,30 @@ mod tests {
     /// Errors name the key, the section or the expectation.
     #[test]
     fn errors_name_the_key() {
-        assert_eq!(refused("[display]\nvsync = \"on\"\n"), "`display.vsync` must be true or false (found \"on\")");
+        assert_eq!(refused("[frame]\nvsync = \"on\"\n"), "`frame.vsync` must be true or false (found \"on\")");
         assert_eq!(
-            refused("[display]\nbackend = \"metal\"\n"),
-            "`display.backend` must be \"auto\", \"vulkan\", \"dx12\" or \"opengl\" (found \"metal\")"
+            refused("[graphics]\nbackend = \"metal\"\n"),
+            "`graphics.backend` must be \"auto\", \"vulkan\", \"dx12\" or \"opengl\" (found \"metal\")"
         );
         assert_eq!(refused("[audio]\nvolume = 101\n"), "`audio.volume` must be an integer 0..=100 (found 101)");
         assert_eq!(
             refused("[x]\na = 1\n"),
-            "unknown section [x]; sections: paths, game, display, window, audio, modern, wallpaper, controls, debug"
+            "unknown section [x]; sections: paths, app, game, window, display, graphics, color, frame, audio, modern, wallpaper, controls, debug"
         );
         assert_eq!(
             refused("[display]\nx = 1\n"),
             format!("unknown key `display.x`; keys of [display]: {}", keys::section_keys("display").join(", "))
         );
-        assert!(refused("[display]\nx = 1\n").contains("keys of [display]: backend, resolution, fit"));
+        assert!(refused("[display]\nx = 1\n").contains("keys of [display]: resolution, fit"));
         assert_eq!(refused("x = 1\n"), "top-level key `x`: settings live in sections, e.g. [display]");
         assert_eq!(refused("vsync = true\n"), "top-level key `vsync`: settings live in sections, e.g. [display]");
-        assert!(refused("[display]\nwidth = 0\nheight = 1\n").starts_with("`display.width` must be an integer 1..="));
+        assert!(refused("[window]\nwidth = 0\nheight = 1\n").starts_with("`window.width` must be an integer 1..="));
         assert!(!refused("[game\n").is_empty(), "a malformed file is reported");
     }
 
     #[test]
     fn a_wrong_type_is_refused_with_the_key_even_for_nested_tables() {
-        assert!(refused("[display.vsync]\nx = 1\n").starts_with("`display.vsync` must be true or false"));
+        assert!(refused("[frame.vsync]\nx = 1\n").starts_with("`frame.vsync` must be true or false"));
     }
 
     #[test]
@@ -371,15 +379,15 @@ mod tests {
 
     #[test]
     fn size_needs_both_extents() {
-        assert_eq!(refused("[display]\nwidth = 800\n"), "display.width and display.height must be set together");
-        assert_eq!(refused("[display]\nheight = 600\n"), "display.width and display.height must be set together");
-        assert_eq!(parsed("[display]\nwidth = 800\nheight = 600\n").size, Some((800, 600)));
-        let width_only = Overrides { set: vec![("display.width".into(), "640".into())], ..Overrides::default() };
+        assert_eq!(refused("[window]\nwidth = 800\n"), "window.width and window.height must be set together");
+        assert_eq!(refused("[window]\nheight = 600\n"), "window.width and window.height must be set together");
+        assert_eq!(parsed("[window]\nwidth = 800\nheight = 600\n").window.size, Some((800, 600)));
+        let width_only = Overrides { set: vec![("window.width".into(), "640".into())], ..Overrides::default() };
         assert!(
             Settings::default().with_overrides(&width_only).unwrap_err().to_string().contains("must be set together")
         );
-        let file = parsed("[display]\nwidth = 800\nheight = 600\n");
-        assert_eq!(file.with_overrides(&width_only).unwrap().size, Some((640, 600)));
+        let file = parsed("[window]\nwidth = 800\nheight = 600\n");
+        assert_eq!(file.with_overrides(&width_only).unwrap().window.size, Some((640, 600)));
     }
 
     #[test]
@@ -408,8 +416,8 @@ mod tests {
 
     #[test]
     fn max_fps_zero_is_uncapped_and_volume_is_bounded() {
-        assert_eq!(parsed("[display]\nmax_fps = 0\n").max_fps, None);
-        assert!(parse("[display]\nmax_fps = -1\n", base()).is_err());
+        assert_eq!(parsed("[frame]\nmax_fps = 0\n").frame.max_fps, None);
+        assert!(parse("[frame]\nmax_fps = -1\n", base()).is_err());
         assert_eq!(parsed("[audio]\nvolume = 0\n").volume, 0);
         assert_eq!(parsed("[audio]\nvolume = 100\n").volume, 100);
         assert!(parse("[audio]\nvolume = 101\n", base()).is_err());
@@ -418,36 +426,42 @@ mod tests {
 
     #[test]
     fn battery_fps_defaults_to_30_and_zero_is_no_cap() {
-        assert_eq!(Settings::default().battery_fps, 30);
-        assert_eq!(parsed("[display]\nvsync = true\n").battery_fps, 30);
-        assert_eq!(parsed("[display]\nbattery_fps = 15\n").battery_fps, 15);
-        assert_eq!(parsed("[display]\nbattery_fps = 0\n").battery_fps, 0);
-        assert!(refused("[display]\nbattery_fps = -1\n").starts_with("`display.battery_fps` must be an integer"));
-        assert!(parse("[display]\nbattery_fps = \"x\"\n", base()).is_err());
-        assert!(parse("[display]\nbattery_fps = 30\nbattery_fps = 15\n", base()).is_err());
-        assert!(Settings::default().describe().contains("display.max_fps=60 display.battery_fps=30 audio.enabled"));
+        assert_eq!(Settings::default().frame.battery_fps, 30);
+        assert_eq!(parsed("[frame]\nvsync = true\n").frame.battery_fps, 30);
+        assert_eq!(parsed("[frame]\nbattery_fps = 15\n").frame.battery_fps, 15);
+        assert_eq!(parsed("[frame]\nbattery_fps = 0\n").frame.battery_fps, 0);
+        assert!(refused("[frame]\nbattery_fps = -1\n").starts_with("`frame.battery_fps` must be an integer"));
+        assert!(parse("[frame]\nbattery_fps = \"x\"\n", base()).is_err());
+        assert!(parse("[frame]\nbattery_fps = 30\nbattery_fps = 15\n", base()).is_err());
+        assert!(Settings::default().describe().contains("frame.max_fps=60 frame.battery_fps=30 audio.enabled"));
     }
 
     #[test]
     fn render_scale_defaults_to_one_and_refuses_what_is_out_of_range() {
-        assert_eq!(Settings::default().render_scale_milli, 1000);
-        assert_eq!(parsed("[display]\nvsync = true\n").render_scale_milli, 1000);
-        assert_eq!(parsed("[display]\nrender_scale = 0.5\n").render_scale_milli, 500);
-        assert_eq!(parsed("[display]\nrender_scale = 0.75\n").render_scale_milli, 750);
-        assert_eq!(parsed("[display]\nrender_scale = 1\n").render_scale_milli, 1000, "an integer is a number");
-        assert_eq!(parsed("[display]\nrender_scale = 0.25\n").render_scale_milli, 250);
-        assert_eq!(parsed("[display]\nrender_scale = 0.3333\n").render_scale_milli, 333, "thousandths");
+        assert_eq!(Settings::default().graphics.render_scale_milli, 1000);
+        assert_eq!(parsed("[frame]\nvsync = true\n").graphics.render_scale_milli, 1000);
+        assert_eq!(parsed("[graphics]\nrender_scale = 0.5\n").graphics.render_scale_milli, 500);
+        assert_eq!(parsed("[graphics]\nrender_scale = 0.75\n").graphics.render_scale_milli, 750);
         assert_eq!(
-            refused("[display]\nrender_scale = 0.2\n"),
-            "`display.render_scale` must be a number 0.25..=1 (found 0.2)"
+            parsed("[graphics]\nrender_scale = 1\n").graphics.render_scale_milli,
+            1000,
+            "an integer is a number"
         );
-        assert!(refused("[display]\nrender_scale = 1.5\n").starts_with("`display.render_scale` must be a number"));
-        assert!(refused("[display]\nrender_scale = 0\n").starts_with("`display.render_scale` must be a number"));
-        assert!(refused("[display]\nrender_scale = -0.5\n").starts_with("`display.render_scale` must be a number"));
-        assert!(refused("[display]\nrender_scale = \"half\"\n").starts_with("`display.render_scale` must be a number"));
-        assert!(parse("[display]\nrender_scale = 0.5\nrender_scale = 0.75\n", base()).is_err());
+        assert_eq!(parsed("[graphics]\nrender_scale = 0.25\n").graphics.render_scale_milli, 250);
+        assert_eq!(parsed("[graphics]\nrender_scale = 0.3333\n").graphics.render_scale_milli, 333, "thousandths");
+        assert_eq!(
+            refused("[graphics]\nrender_scale = 0.2\n"),
+            "`graphics.render_scale` must be a number 0.25..=1 (found 0.2)"
+        );
+        assert!(refused("[graphics]\nrender_scale = 1.5\n").starts_with("`graphics.render_scale` must be a number"));
+        assert!(refused("[graphics]\nrender_scale = 0\n").starts_with("`graphics.render_scale` must be a number"));
+        assert!(refused("[graphics]\nrender_scale = -0.5\n").starts_with("`graphics.render_scale` must be a number"));
+        assert!(
+            refused("[graphics]\nrender_scale = \"half\"\n").starts_with("`graphics.render_scale` must be a number")
+        );
+        assert!(parse("[graphics]\nrender_scale = 0.5\nrender_scale = 0.75\n", base()).is_err());
 
-        let key = crate::keys::key("display.render_scale").unwrap();
+        let key = crate::keys::key("graphics.render_scale").unwrap();
         assert_eq!(key.parse_cli("0.5").unwrap().as_float(), Some(0.5));
         assert!(key.parse_cli("big").is_err() && key.parse_cli("2").is_err());
         assert_eq!(key.default_value().unwrap().as_float(), Some(1.0));
@@ -469,7 +483,7 @@ mod tests {
         assert!(
             refused("[audio]\nmute_when_hidden = 1\n").starts_with("`audio.mute_when_hidden` must be true or false")
         );
-        assert!(Settings::default().describe().contains("audio.volume=100 audio.mute_when_hidden=on display.mode"));
+        assert!(Settings::default().describe().contains("audio.volume=100 audio.mute_when_hidden=on app.mode"));
     }
 
     #[test]
@@ -520,11 +534,12 @@ mod tests {
     /// Defaults < file < `--set` < `--content`.
     #[test]
     fn cli_overrides_file() {
-        let file = parsed("[paths]\ncontent = \"a\"\n[display]\nbackend = \"vulkan\"\n[game]\npacing = \"original\"\n");
+        let file =
+            parsed("[paths]\ncontent = \"a\"\n[graphics]\nbackend = \"vulkan\"\n[game]\npacing = \"original\"\n");
         let overrides = Overrides {
             content: Some("cli".into()),
             set: vec![
-                ("display.backend".into(), "opengl".into()),
+                ("graphics.backend".into(), "opengl".into()),
                 ("paths.content".into(), "from-set".into()),
                 ("audio.volume".into(), "40".into()),
             ],
@@ -532,7 +547,7 @@ mod tests {
         };
         let s = file.clone().with_overrides(&overrides).unwrap();
         assert_eq!(s.content, Some(PathBuf::from("cli")));
-        assert_eq!((s.backend, s.pacing, s.volume), (Backend::OpenGl, Pacing::Original, 40));
+        assert_eq!((s.graphics.backend, s.pacing, s.volume), (Backend::OpenGl, Pacing::Original, 40));
         let set_only = Overrides { set: vec![("paths.content".into(), "from-set".into())], ..Overrides::default() };
         assert_eq!(file.with_overrides(&set_only).unwrap().content, Some(PathBuf::from("from-set")));
         assert_eq!(Settings::default().with_overrides(&Overrides::default()).unwrap(), Settings::default());
@@ -546,7 +561,7 @@ mod tests {
                 .unwrap_err()
                 .to_string()
         };
-        assert_eq!(one("display.vsync", "maybe"), "`display.vsync` must be true or false (found \"maybe\")");
+        assert_eq!(one("frame.vsync", "maybe"), "`frame.vsync` must be true or false (found \"maybe\")");
         assert!(one("display.nope", "1").starts_with("unknown key `display.nope`; keys of [display]: "));
         assert!(one("vsync", "on").starts_with("unknown key `vsync`; keys look like `section.key`"));
         assert_eq!(one("controls.speed_key", "F12"), "controls.report_key and controls.speed_key must differ");
@@ -554,9 +569,9 @@ mod tests {
 
     #[test]
     fn defined_keys_lists_the_uncommented_dotted_keys() {
-        let text = "# audio.volume stays a comment\n[audio]\n# volume = 5\nenabled = false\n[display]\nvsync = true\n";
+        let text = "# audio.volume stays a comment\n[audio]\n# volume = 5\nenabled = false\n[frame]\nvsync = true\n";
         let keys: Vec<String> = defined_keys(text).unwrap().into_iter().collect();
-        assert_eq!(keys, ["audio.enabled", "display.vsync"]);
+        assert_eq!(keys, ["audio.enabled", "frame.vsync"]);
         assert!(defined_keys("[audio\n").is_err());
         assert!(defined_keys(&default_settings_text()).unwrap().is_empty());
     }
@@ -589,8 +604,8 @@ mod tests {
 
     #[test]
     fn window_mode_pairs_use_the_dotted_keys() {
-        assert_eq!(window_mode_pairs(0), [("display.fullscreen", "windowed"), ("window.clip", "on")]);
-        assert_eq!(window_mode_pairs(2), [("display.fullscreen", "borderless"), ("window.clip", "off")]);
+        assert_eq!(window_mode_pairs(0), [("window.fullscreen", "windowed"), ("window.clip", "on")]);
+        assert_eq!(window_mode_pairs(2), [("window.fullscreen", "borderless"), ("window.clip", "off")]);
         for mode in 0..=2 {
             for (name, text) in window_mode_pairs(mode) {
                 assert!(keys::key(name).is_some_and(|key| key.parse_cli(text).is_ok()), "{name}={text}");

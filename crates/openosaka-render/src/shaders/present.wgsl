@@ -21,7 +21,7 @@ fn load_pixel(position: vec4<f32>) -> vec4<f32> {
     return textureLoad(source_image, vec2<i32>(position.xy) - presentation.content.xy, 0);
 }
 
-// The source has another size than the rectangle (`display.render_scale`, or a scene shared by outputs of another
+// The source has another size than the rectangle (`graphics.render_scale`, or a scene shared by outputs of another
 // size): it is stretched over the whole rectangle with linear filtering. The fragment position is a pixel centre, so
 // the rectangle's pixel i samples at (i + 0.5) / size, the centre of the source's own sampling grid.
 fn sample_pixel(position: vec4<f32>) -> vec4<f32> {

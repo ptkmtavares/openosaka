@@ -16,13 +16,13 @@ use crate::constants::UniformSlots;
 /// How the presenter draws the scene, beyond the surface it presents to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderOptions {
-    /// `display.render_scale` in thousandths ([`RENDER_SCALE_UNIT`] = 1.0): the 3D view is drawn into a target this
+    /// `graphics.render_scale` in thousandths ([`RENDER_SCALE_UNIT`] = 1.0): the 3D view is drawn into a target this
     /// fraction of the content rectangle's size, which the present pass stretches over the rectangle with linear
     /// filtering. The 2D interface stays at the full size. [`RENDER_SCALE_UNIT`] draws exactly what the rectangle holds.
     pub scale_milli: u32,
-    /// `display.brightness` in percent: scales the 3D view's RGB before drawing the interface (100 is neutral).
+    /// `color.brightness` in percent: scales the 3D view's RGB before drawing the interface (100 is neutral).
     pub brightness_percent: u16,
-    /// `display.ui_brightness` in percent: scales only the in-game interface's RGB (100 is neutral).
+    /// `color.ui_brightness` in percent: scales only the in-game interface's RGB (100 is neutral).
     pub ui_brightness_percent: u16,
     /// `wallpaper.share_scene`: a presenter whose scene would have the same shape as that of a larger presenter of the
     /// same context, and at most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`])
@@ -68,7 +68,7 @@ pub struct Presenter {
     pub(crate) targets: Option<RenderTargets>,
     /// The scene targets of the presenter's context: the group of a new content rectangle is found or made here.
     groups: Groups,
-    /// `display.render_scale` in thousandths: the scene target's extent is this fraction of the content rectangle's.
+    /// `graphics.render_scale` in thousandths: the scene target's extent is this fraction of the content rectangle's.
     render_scale_milli: u32,
     brightness_percent: u16,
     pub(crate) ui_brightness_percent: u16,
@@ -425,7 +425,7 @@ impl RenderTargets {
 
 #[cfg(test)]
 mod tests {
-    //! `display.render_scale` and `wallpaper.share_scene`: what a presenter shows when its scene target is not as large as its
+    //! `graphics.render_scale` and `wallpaper.share_scene`: what a presenter shows when its scene target is not as large as its
     //! content rectangle.
 
     use super::*;

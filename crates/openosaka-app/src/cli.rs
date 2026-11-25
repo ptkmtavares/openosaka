@@ -295,7 +295,7 @@ settings file listing only what the preset sets. `apply` writes a preset into th
 applies one for a single run without writing it.\n\n\
 create: with no settings named, a preset holds what `config show` lists as changed (the file, `--set` and `--preset` \
 of this command), without the settings that belong to this computer or to one run (`paths.*`, `game.seed`, \
-`game.initialize`, `game.save`, `display.mode`, `wallpaper.output`); naming settings puts exactly those in, and `--from` \
+`game.initialize`, `game.save`, `app.mode`, `wallpaper.output`); naming settings puts exactly those in, and `--from` \
 copies another preset.")]
 pub(crate) enum PresetCommand {
     /// List the presets
@@ -425,8 +425,8 @@ mod tests {
     fn no_command_plays_and_global_options_work_after_a_subcommand() {
         let cli = parse_from(&[]).unwrap();
         assert!(cli.command.is_none());
-        let cli = parse_from(&["play", "--set", "display.vsync=off", "--content", "c", "--seed", "7"]).unwrap();
-        assert_eq!(cli.settings.set, vec![("display.vsync".to_owned(), "off".to_owned())]);
+        let cli = parse_from(&["play", "--set", "frame.vsync=off", "--content", "c", "--seed", "7"]).unwrap();
+        assert_eq!(cli.settings.set, vec![("frame.vsync".to_owned(), "off".to_owned())]);
         assert_eq!(cli.settings.content, Some(PathBuf::from("c")));
         assert!(matches!(cli.command, Some(Command::Play(PlayArgs { seed: Some(7), .. }))));
     }
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(play.developer.capture().unwrap(), Some((9, PathBuf::from("out.ppm"))));
         assert!(parse_from(&["play", "--headless", "1", "--capture", "1", "a"]).is_err());
         assert!(parse_from(&["play", "--world-seconds", "86400"]).is_err());
-        assert!(parse_from(&["play", "--backend", "vulkan"]).is_err(), "--backend became --set display.backend");
+        assert!(parse_from(&["play", "--backend", "vulkan"]).is_err(), "--backend became --set graphics.backend");
     }
 
     #[test]
@@ -583,8 +583,8 @@ mod tests {
     #[test]
     fn reset_needs_a_key_or_all() {
         assert!(parse_from(&["config", "reset"]).is_err());
-        assert!(parse_from(&["config", "reset", "display.vsync", "--all"]).is_err());
+        assert!(parse_from(&["config", "reset", "frame.vsync", "--all"]).is_err());
         assert!(parse_from(&["config", "reset", "--all", "--yes"]).is_ok());
-        assert!(parse_from(&["config", "reset", "display.vsync", "--yes"]).is_err());
+        assert!(parse_from(&["config", "reset", "frame.vsync", "--yes"]).is_err());
     }
 }

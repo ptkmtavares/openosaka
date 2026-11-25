@@ -344,7 +344,7 @@ pub(crate) fn create_scene_pipelines(
 pub(crate) enum PresentKind {
     /// The source is as large as the content rectangle: each pixel is copied as it is (`textureLoad`, no filtering).
     Copy,
-    /// The source has another size (`display.render_scale`, a scene shared by outputs of other sizes): it is stretched over
+    /// The source has another size (`graphics.render_scale`, a scene shared by outputs of other sizes): it is stretched over
     /// the rectangle with linear filtering.
     Resample,
     /// Read at native size, then adjust RGB intensity.

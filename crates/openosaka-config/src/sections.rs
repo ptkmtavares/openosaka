@@ -1,0 +1,101 @@
+//! The settings of the sections that group several fields: `[window]`, `[graphics]`, `[color]` and `[frame]`. A
+//! section of the file with more than one field of its own is one struct of [`Settings`](crate::Settings), so a new
+//! setting of a section is one field here, one entry in `keys/<section>.rs` and nothing else in the registry.
+
+use crate::defaults::{
+    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_MAX_FPS, DEFAULT_STARTUP_HUD_MS, RENDER_SCALE_UNIT,
+};
+use crate::{Backend, Fullscreen, SplashSource, TextureCompression};
+
+/// `[window]`: the startup window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowSettings {
+    /// `window.width` and `window.height`: the initial physical client size; `None` = the canvas size.
+    pub size: Option<(u32, u32)>,
+    /// `window.fullscreen`: window or borderless placement.
+    pub fullscreen: Fullscreen,
+    /// `window.clip`: the "speech bubble" shape (`WindowMode` 0, `Window&Clip`), the square canvas shaped by the
+    /// original's clipper mask; X11 only for now. The wallpaper ignores it.
+    pub clip: bool,
+    /// `window.fix_position`: menu "fix window position" (`FixMode`), window mode; X11 or Windows only. `None` = the
+    /// shipped default (off).
+    pub fix_position: Option<bool>,
+    /// `window.topmost`: keep the window above other windows (`TopmostMode`); `None` = the shipped default (off).
+    pub topmost: Option<bool>,
+    /// `window.splash`: what the startup window shows.
+    pub splash: SplashSource,
+    /// `window.startup_hud_ms`: minimum startup-window time in ms from the start of loading; 0 = none.
+    pub startup_hud_ms: u32,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self {
+            size: None,
+            fullscreen: Fullscreen::Windowed,
+            clip: false,
+            fix_position: None,
+            topmost: None,
+            splash: SplashSource::default(),
+            startup_hud_ms: DEFAULT_STARTUP_HUD_MS,
+        }
+    }
+}
+
+/// `[graphics]`: the renderer and the quality of the picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphicsSettings {
+    /// `graphics.backend`: renderer backend preference.
+    pub backend: Backend,
+    /// `graphics.mipmaps`: scene textures upload and sample their whole mip chain (off: level 0 only, the original's
+    /// one-level footprint).
+    pub mipmaps: bool,
+    /// `graphics.texture_compression`: whether scene textures may be kept compressed on the GPU (BC7).
+    pub texture_compression: TextureCompression,
+    /// `graphics.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
+    /// ([`RENDER_SCALE_UNIT`] = every pixel).
+    pub render_scale_milli: u32,
+}
+
+impl Default for GraphicsSettings {
+    fn default() -> Self {
+        Self {
+            backend: Backend::Auto,
+            mipmaps: false,
+            texture_compression: TextureCompression::Auto,
+            render_scale_milli: RENDER_SCALE_UNIT,
+        }
+    }
+}
+
+/// `[color]`: brightness of the picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColorSettings {
+    /// `color.brightness` in percent: scales the 3D picture without changing the 2D interface.
+    pub brightness_percent: u16,
+    /// `color.ui_brightness` in percent: scales only the in-game interface's RGB.
+    pub ui_brightness_percent: u16,
+}
+
+impl Default for ColorSettings {
+    fn default() -> Self {
+        Self { brightness_percent: DEFAULT_BRIGHTNESS_PERCENT, ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT }
+    }
+}
+
+/// `[frame]`: frame pacing and presentation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameSettings {
+    /// `frame.vsync`: wait for the vertical blank before presenting.
+    pub vsync: bool,
+    /// `frame.max_fps`: the presentation frame cap; `None` = uncapped.
+    pub max_fps: Option<u32>,
+    /// `frame.battery_fps`: the frame cap while the computer runs on battery or in the power-saving mode; `0` = none.
+    pub battery_fps: u32,
+}
+
+impl Default for FrameSettings {
+    fn default() -> Self {
+        Self { vsync: true, max_fps: DEFAULT_MAX_FPS.into(), battery_fps: DEFAULT_BATTERY_FPS }
+    }
+}

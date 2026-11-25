@@ -182,16 +182,16 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             output: OutputSettings {
                 canvas: viewport,
                 fit: run.settings.fit,
-                backend: run.settings.backend,
+                backend: run.settings.graphics.backend,
                 sampling: TextureSampling {
-                    mipmaps: run.settings.mipmaps,
-                    compression: run.settings.texture_compression,
+                    mipmaps: run.settings.graphics.mipmaps,
+                    compression: run.settings.graphics.texture_compression,
                 },
                 present: PresentModeRequest::Vsync,
                 render: RenderOptions {
-                    scale_milli: run.settings.render_scale_milli,
-                    brightness_percent: run.settings.brightness_percent,
-                    ui_brightness_percent: run.settings.ui_brightness_percent,
+                    scale_milli: run.settings.graphics.render_scale_milli,
+                    brightness_percent: run.settings.color.brightness_percent,
+                    ui_brightness_percent: run.settings.color.ui_brightness_percent,
                     share_scene: run.settings.wallpaper_share_scene,
                 },
             },
@@ -346,7 +346,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
     }
 
-    /// Applies the frame cap the power state asks for: `wallpaper.fps` on mains, lowered to `display.battery_fps` on
+    /// Applies the frame cap the power state asks for: `wallpaper.fps` on mains, lowered to `frame.battery_fps` on
     /// battery or in the power-saving mode (a wallpaper whose pause for the condition is on is paused then). The pass
     /// thread learns the new cap; lifting it asks for a frame at every pass again.
     fn apply_cap(&mut self) {

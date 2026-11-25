@@ -19,11 +19,11 @@ shop makes an offer.
 Click the OpenOsaka tray icon for **Show Window**, **Open Settings**, or **Quit OpenOsaka**. Show Window asks your desktop
 to bring the game forward; Wayland compositors decide whether to grant focus. Quit uses the same shutdown path as
 closing the window. The tray is on by default on Windows and on Linux desktops that support StatusNotifierItem; set
-[`display.tray`](Settings.md#display) to `false` to turn it off on the next launch. Some Linux panels use right-click
+[`app.tray`](Settings.md#app) to `false` to turn it off on the next launch. Some Linux panels use right-click
 for tray menus.
 
 **Switch to Wallpaper** saves and closes the window, then opens the [wallpaper](Wallpaper.md) with the same content
-and profile. It does not change `display.mode` in your settings. With persistence off, the other mode starts a new
+and profile. It does not change `app.mode` in your settings. With persistence off, the other mode starts a new
 session. The switch needs the wallpaper executable next to the game and modern pacing. On Linux it also needs a
 Wayland session with layer-shell support, or an X11 session.
 
@@ -49,7 +49,7 @@ default) have passed and the balance covers it.
 | `F9` (`controls.speed_key`) | Next speed preset, wrapping around; the speed is printed in the terminal. Modern pacing only. |
 | `F12` (`controls.report_key`) | Marks the moment with a screenshot for a [bug report](Troubleshooting.md). |
 
-With the automatic camera (`display.camera = "auto"`, the default), the camera returns to its own work a short while
+With the automatic camera (`game.camera = "auto"`, the default), the camera returns to its own work a short while
 after you stop touching it. With `"manual"` it stays where you leave it.
 
 You can change the speed and report keys, or set either to `off`.
@@ -91,8 +91,8 @@ focused control. Use **Decide** to resume.
 
 ## On battery
 
-While the computer runs on battery, or in the system's power-saving mode, the window presents at most `display.battery_fps`
-frames per second (30 by default; never above `display.max_fps`; `0` turns this off). The game itself keeps running at its
+While the computer runs on battery, or in the system's power-saving mode, the window presents at most `frame.battery_fps`
+frames per second (30 by default; never above `frame.max_fps`; `0` turns this off). The game itself keeps running at its
 usual rate and `modern.interpolation` keeps the motion smooth, so what you give up is how often a frame is drawn, which is
 the part that costs a battery most. On mains the cap is lifted. `original` pacing is never capped this way: its frame rate
 is the game speed. A capture run (`openosaka play --capture`) is never capped either.

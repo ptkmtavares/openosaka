@@ -514,9 +514,9 @@ fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
     // The presenter is bound last so it drops before its context.
     let (context, _presenter) = GpuContext::headless(
         (PROBE_SIZE, PROBE_SIZE),
-        settings.backend,
+        settings.graphics.backend,
         profile,
-        TextureSampling { mipmaps: settings.mipmaps, compression: settings.texture_compression },
+        TextureSampling { mipmaps: settings.graphics.mipmaps, compression: settings.graphics.texture_compression },
     )
     .ok()?;
     Some(Adapter::of(&context))

@@ -35,11 +35,11 @@ pub(crate) const DEFAULT_SPEED_KEY: &str = "F9";
 pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 5000;
 /// Shipped `autobuy_windup`, in milliseconds.
 pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 3000;
-/// Shipped `display.fps`.
+/// Shipped `frame.max_fps`.
 pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
-/// Thousandths in a scale of `1.0`: `display.render_scale` is stored in them, as the game speed is.
+/// Thousandths in a scale of `1.0`: `graphics.render_scale` is stored in them, as the game speed is.
 pub const RENDER_SCALE_UNIT: u32 = 1000;
-/// Lowest `display.render_scale`, in thousandths: a quarter of the size in each direction, the 3D view at one sixteenth
+/// Lowest `graphics.render_scale`, in thousandths: a quarter of the size in each direction, the 3D view at one sixteenth
 /// of the pixels. Below that the upscaled image is too coarse to be a picture of the room, and a typo such as `0.025`
 /// is refused instead of drawing a few dozen pixels.
 pub(crate) const MIN_RENDER_SCALE_MILLI: u32 = 250;
@@ -50,8 +50,8 @@ pub(crate) const MAX_BRIGHTNESS_PERCENT: u64 = 200;
 /// Shipped `wallpaper.share_scene`: every output draws the scene at its own size, as it always has. A modern setting,
 /// not part of the original.
 pub(crate) const DEFAULT_SHARE_SCENE: bool = false;
-/// Shipped `display.battery_fps`: while the computer runs on battery or in the power-saving mode the game presents at
-/// most this many frames per second, half the shipped `display.max_fps`. The simulation keeps its own rate and the
+/// Shipped `frame.battery_fps`: while the computer runs on battery or in the power-saving mode the game presents at
+/// most this many frames per second, half the shipped `frame.max_fps`. The simulation keeps its own rate and the
 /// modern interpolation keeps the motion smooth, so what changes is how often a frame is drawn: the cost a battery
 /// pays most for. A modern setting, not part of the original.
 pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
@@ -76,7 +76,7 @@ pub(crate) const DEFAULT_JOURNAL_KEEP: u32 = 10;
 /// mapping of the in-game menu's `Shape` row, shared with `openosaka import`.
 pub fn window_mode_pairs(mode: u8) -> [(&'static str, &'static str); 2] {
     [
-        ("display.fullscreen", if mode == WINDOW_MODE_BORDERLESS { "borderless" } else { "windowed" }),
+        ("window.fullscreen", if mode == WINDOW_MODE_BORDERLESS { "borderless" } else { "windowed" }),
         ("window.clip", if mode == WINDOW_MODE_CLIPPED { "on" } else { "off" }),
     ]
 }

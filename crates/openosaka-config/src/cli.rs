@@ -25,7 +25,7 @@ pub struct SettingsArgs {
     /// settings file; wins over the file, loses to `--set` (`openosaka config preset list` shows them)
     #[arg(long, global = true, value_name = "NAME", value_parser = parse_preset_name)]
     pub preset: Option<String>,
-    /// Override one setting for this run, e.g. `--set display.vsync=off`; repeatable (`openosaka config explain` lists the keys)
+    /// Override one setting for this run, e.g. `--set frame.vsync=off`; repeatable (`openosaka config explain` lists the keys)
     #[arg(short = 's', long = "set", global = true, value_name = "KEY=VALUE", value_parser = parse_set)]
     pub set: Vec<(String, String)>,
 }
@@ -139,7 +139,7 @@ fn shared_frontend_args(
         args.extend(["--preset".into(), preset.into()]);
     }
     for (key, value) in &settings.set {
-        if switching && matches!(key.as_str(), "display.mode" | "game.initialize") {
+        if switching && matches!(key.as_str(), "app.mode" | "game.initialize") {
             continue;
         }
         args.extend(["--set".into(), format!("{key}={value}").into()]);
@@ -180,8 +180,8 @@ pub fn switch_args(
         true,
     );
     let mode = match mode {
-        crate::Mode::Window => "display.mode=window",
-        crate::Mode::Wallpaper => "display.mode=wallpaper",
+        crate::Mode::Window => "app.mode=window",
+        crate::Mode::Wallpaper => "app.mode=wallpaper",
     };
     args.extend(["--set".into(), mode.into(), "--set".into(), "game.initialize=false".into()]);
     if let Some(persistence) = persistence {
@@ -211,14 +211,14 @@ mod tests {
 
     #[test]
     fn set_pairs_split_at_the_first_equals_and_check_the_key() {
-        let probe = parse(&["--set", "paths.content=/a=b", "-s", "display.vsync=off"]).unwrap();
+        let probe = parse(&["--set", "paths.content=/a=b", "-s", "frame.vsync=off"]).unwrap();
         assert_eq!(
             probe.settings.overrides().set,
-            vec![("paths.content".to_owned(), "/a=b".to_owned()), ("display.vsync".to_owned(), "off".to_owned())]
+            vec![("paths.content".to_owned(), "/a=b".to_owned()), ("frame.vsync".to_owned(), "off".to_owned())]
         );
         let unknown = parse(&["--set", "display.nope=1"]).err().unwrap().to_string();
         assert!(unknown.contains("unknown key `display.nope`"), "{unknown}");
-        assert!(parse(&["--set", "display.vsync"]).is_err());
+        assert!(parse(&["--set", "frame.vsync"]).is_err());
     }
 
     /// The wallpaper and the window start each other with the command line of the run, so the preset must survive it.

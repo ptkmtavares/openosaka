@@ -349,13 +349,13 @@ fn gpu_check(settings: &Settings) -> Check {
     // The presenter is bound last so it drops before its context.
     match GpuContext::headless(
         (GPU_PROBE_SIZE, GPU_PROBE_SIZE),
-        settings.backend,
+        settings.graphics.backend,
         GpuProfile::Interactive,
-        TextureSampling { mipmaps: settings.mipmaps, compression: settings.texture_compression },
+        TextureSampling { mipmaps: settings.graphics.mipmaps, compression: settings.graphics.texture_compression },
     ) {
         Ok((context, _presenter)) => Check::ok("gpu", format!("{:?} on {}", context.backend(), context.device_name())),
         Err(error) => Check::new("gpu", Status::Fail, format!("no usable graphics adapter: {error}")).with_fix(
-            "update the graphics driver, or try another backend: `openosaka config set display.backend opengl`",
+            "update the graphics driver, or try another backend: `openosaka config set graphics.backend opengl`",
         ),
     }
 }
@@ -379,25 +379,23 @@ fn wallpaper_check() -> Check {
         let plugin = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&name)));
         match plugin {
             Some(path) if path.is_file() => {
-                Check::ok("wallpaper", format!("display.mode = \"wallpaper\"; plugin {}", path.display()))
+                Check::ok("wallpaper", format!("app.mode = \"wallpaper\"; plugin {}", path.display()))
             }
             _ => Check::new(
                 "wallpaper",
                 Status::Fail,
-                format!("display.mode = \"wallpaper\" needs the {name} plugin next to openosaka"),
+                format!("app.mode = \"wallpaper\" needs the {name} plugin next to openosaka"),
             )
-            .with_fix(format!(
-                "install {name} in the folder of openosaka, or `openosaka config set display.mode window`"
-            )),
+            .with_fix(format!("install {name} in the folder of openosaka, or `openosaka config set app.mode window`")),
         }
     }
     #[cfg(not(feature = "wallpaper"))]
     Check::new(
         "wallpaper",
         Status::Warn,
-        "display.mode = \"wallpaper\", but this build has no `wallpaper` feature: the game runs in a window",
+        "app.mode = \"wallpaper\", but this build has no `wallpaper` feature: the game runs in a window",
     )
-    .with_fix("use a build with the wallpaper feature, or `openosaka config set display.mode window`")
+    .with_fix("use a build with the wallpaper feature, or `openosaka config set app.mode window`")
 }
 
 fn journal_check(settings: Option<&Settings>) -> Check {

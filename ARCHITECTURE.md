@@ -58,7 +58,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 |---|---|
 | `core` | `bytes`, `curve`, `fs`, `math`, `text` |
 | `content` | `store`, `layers` (resource resolution); `model`, `anim`, `texture`, `sound`, `ui`, `vertex`, `cue` (assets); `contract`, `physics`, `patch` (validation and overlays); `save`, `native_save`, `error` |
-| `config` | `keys`, `defaults`, `options`, `settings`, `paths`, `write`, `cli`, `error` |
+| `config` | `keys` (the registry: `keys/` has one module per settings section), `defaults`, `options`, `settings`, `sections` (the grouped `window`, `graphics`, `color` and `frame` structs of `Settings`), `paths`, `write`, `cli`, `error` |
 | `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area) |
 | `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
 | `scene` | `scene` (assembly and preparation), `animation`, `camera`, `overlay`, `physics`, `debug` (reference replay), `error` |

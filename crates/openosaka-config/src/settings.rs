@@ -2,14 +2,14 @@
 //! of the file, the parser, and the warning for the old flat format.
 
 use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP,
-    DEFAULT_MAX_FPS, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY, DEFAULT_SHARE_SCENE, DEFAULT_SPEED_KEY,
-    DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME,
-    RENDER_SCALE_UNIT, SPEED_SCALE,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_REPORT_KEY,
+    DEFAULT_SHARE_SCENE, DEFAULT_SPEED_KEY, DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S,
+    DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
-use crate::options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, VisualOptions};
+use crate::options::{Fit, Mode, Pacing, VisualOptions};
 use crate::paths::{SaveName, default_path};
+use crate::sections::{ColorSettings, FrameSettings, GraphicsSettings, WindowSettings};
 use crate::{keys, presets, write};
 use std::collections::BTreeSet;
 use std::io;
@@ -27,8 +27,14 @@ pub struct Settings {
     /// File `mods`, resolved against the file's directory; `None` = `mods` next to the content directory
     /// ([`Settings::mods_dir`]).
     pub mods: Option<PathBuf>,
-    /// Renderer backend preference.
-    pub backend: Backend,
+    /// `[window]`: the startup window.
+    pub window: WindowSettings,
+    /// `[graphics]`: the renderer and the quality of the picture.
+    pub graphics: GraphicsSettings,
+    /// `[color]`: brightness of the picture.
+    pub color: ColorSettings,
+    /// `[frame]`: frame pacing and presentation.
+    pub frame: FrameSettings,
     /// How the canvas fills a surface of another aspect.
     pub fit: Fit,
     /// Register a system tray icon when a desktop frontend starts.
@@ -37,12 +43,6 @@ pub struct Settings {
     pub pacing: Pacing,
     /// Startup-only presentation options.
     pub visual: VisualOptions,
-    /// Minimum startup-window time in ms from the start of loading; 0 = none.
-    pub startup_hud_ms: u32,
-    /// `window.splash`: what the startup window shows.
-    pub splash: SplashSource,
-    /// Initial physical client size (width, height).
-    pub size: Option<(u32, u32)>,
     /// Menu "resolution" = original `WindowConfig` (canvas 640x480 / 800x600 / 1280x1024); `None` = the shipped
     /// default ([`DEFAULT_WINDOW_CONFIG`](crate::DEFAULT_WINDOW_CONFIG)).
     pub resolution: Option<u8>,
@@ -50,31 +50,9 @@ pub struct Settings {
     pub camera_auto: Option<bool>,
     /// Menu "Hirahira" = `HirahiraMode`; `None` = the shipped default (on).
     pub hirahira: Option<bool>,
-    /// Menu "fix window position" / "always on top" (`FixMode`, `TopmostMode`), window mode; X11 or Windows only.
-    /// `None` = the shipped default (off).
-    pub fix_position: Option<bool>,
-    /// Keep the window above other windows (`TopmostMode`).
-    pub topmost: Option<bool>,
     /// Menu Initialize confirmed: the next window startup begins from the original fresh state (the original's
     /// one-shot `ClearMode`, `00459712`) instead of the saved progression, then this key is written back `off`.
     pub initialize: bool,
-    /// Menu Shape "speech bubble" (`WindowMode` 0, `Window&Clip`): the square canvas shaped by the original's clipper
-    /// mask; X11 only for now. The wallpaper ignores it.
-    pub window_clip: bool,
-    /// `mipmaps=on|off`: scene textures upload and sample their whole mip chain (`off`: level 0 only, the original's
-    /// one-level footprint).
-    pub mipmaps: bool,
-    /// `display.texture_compression`: whether scene textures may be kept compressed on the GPU (BC7).
-    pub texture_compression: TextureCompression,
-    /// Window or borderless placement.
-    pub fullscreen: Fullscreen,
-    /// `display.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
-    /// (`RENDER_SCALE_UNIT` = every pixel).
-    pub render_scale_milli: u32,
-    /// `display.brightness` in percent: scales the 3D picture without changing the 2D interface.
-    pub brightness_percent: u16,
-    /// `display.ui_brightness` in percent: scales only the in-game interface's RGB.
-    pub ui_brightness_percent: u16,
     /// `game.speed` in thousandths (modern pacing only).
     pub speed_milli: u32,
     /// `game.speed_presets` in thousandths.
@@ -89,12 +67,6 @@ pub struct Settings {
     pub autobuy: bool,
     /// Milliseconds the offer stays open before autobuy clicks.
     pub autobuy_windup_ms: u32,
-    /// Wait for vertical blank before presenting.
-    pub vsync: bool,
-    /// `None` = uncapped presentation.
-    pub max_fps: Option<u32>,
-    /// `display.battery_fps`: the frame cap while the computer runs on battery or in the power-saving mode; `0` = none.
-    pub battery_fps: u32,
     /// Explicit modern override; `None` = [`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO) (on, the shipped original
     /// `SoundMode` 1).
     pub audio: Option<bool>,
@@ -138,37 +110,25 @@ impl Default for Settings {
             source: None,
             content: None,
             mods: None,
-            backend: Backend::Auto,
+            window: WindowSettings::default(),
+            graphics: GraphicsSettings::default(),
+            color: ColorSettings::default(),
+            frame: FrameSettings::default(),
             fit: Fit::ExpandBoth,
             tray: true,
             pacing: Pacing::Modern,
             visual: VisualOptions::default(),
-            startup_hud_ms: DEFAULT_STARTUP_HUD_MS,
-            splash: SplashSource::default(),
-            size: None,
             resolution: None,
             camera_auto: None,
             hirahira: None,
-            fix_position: None,
-            topmost: None,
-            render_scale_milli: RENDER_SCALE_UNIT,
-            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
-            ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             initialize: false,
             wallpaper_share_scene: DEFAULT_SHARE_SCENE,
-            window_clip: false,
-            mipmaps: false,
-            texture_compression: TextureCompression::Auto,
-            fullscreen: Fullscreen::Windowed,
             speed_milli: SPEED_SCALE,
             speed_presets: vec![500, 1000, 2000, 4000, 10000],
             speed_key: Some(DEFAULT_SPEED_KEY.to_owned()),
             interpolation: true,
             autobuy: false,
             autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
-            vsync: true,
-            max_fps: DEFAULT_MAX_FPS.into(),
-            battery_fps: DEFAULT_BATTERY_FPS,
             audio: None,
             volume: MAX_VOLUME,
             mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN,
@@ -277,7 +237,7 @@ impl Settings {
 
     /// Cross-key rules, checked after every key is applied.
     fn finish(&self) -> Result<(), SettingsError> {
-        if self.size.is_some_and(|(width, height)| width == 0 || height == 0) {
+        if self.window.size.is_some_and(|(width, height)| width == 0 || height == 0) {
             return Err(SettingsError::SizeNotPaired);
         }
         if self.speed_key.is_some() && self.speed_key == self.report_key {
@@ -331,21 +291,21 @@ impl Settings {
     /// Requested (not renderer-resolved) values, one line per group.
     pub fn describe(&self) -> String {
         let path = |p: &Option<PathBuf>| p.as_ref().map_or("unset".to_owned(), |p| p.display().to_string());
-        let size = self.size.map_or("auto".to_owned(), |(w, h)| format!("{w}x{h}"));
-        let fps = self.max_fps.map_or("uncapped".to_owned(), |f| f.to_string());
+        let size = self.window.size.map_or("auto".to_owned(), |(w, h)| format!("{w}x{h}"));
+        let fps = self.frame.max_fps.map_or("uncapped".to_owned(), |f| f.to_string());
         let on = |b: bool| if b { "on" } else { "off" };
         let audio = self.audio.map_or("default", on);
         format!(
-            "settings: {}\nrequested: display.backend={} game.pacing={} display.fit={} display.size={} display.fullscreen={} display.vsync={} display.max_fps={} display.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} display.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
+            "settings: {}\nrequested: graphics.backend={} game.pacing={} display.fit={} window.size={} window.fullscreen={} frame.vsync={} frame.max_fps={} frame.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} app.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
             self.source.as_ref().map_or("defaults".to_owned(), |p| p.display().to_string()),
-            format!("{:?}", self.backend).to_lowercase(),
+            format!("{:?}", self.graphics.backend).to_lowercase(),
             format!("{:?}", self.pacing).to_lowercase(),
             self.fit.as_str(),
             size,
-            format!("{:?}", self.fullscreen).to_lowercase(),
-            on(self.vsync),
+            format!("{:?}", self.window.fullscreen).to_lowercase(),
+            on(self.frame.vsync),
             fps,
-            self.battery_fps,
+            self.frame.battery_fps,
             audio,
             self.volume,
             on(self.mute_when_hidden),
