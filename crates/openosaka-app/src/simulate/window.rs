@@ -142,7 +142,7 @@ pub(in crate::simulate) fn windowed<'s>(
             fullscreen: options.fullscreen,
             fit: options.fit,
             quality: SceneQuality::from_settings(&options.settings),
-            render: RenderOptions { live_resize: true, ..RenderOptions::from_settings(&options.settings) },
+            render: RenderOptions { own_scene: true, ..RenderOptions::from_settings(&options.settings) },
             present_mode: options.present_mode,
             pacing: WindowPacing { pacer, redraw_due: None, visibility: Visibility::default() },
             power: WindowPower { battery },

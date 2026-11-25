@@ -51,11 +51,10 @@ pub struct RenderOptions {
     /// instead of drawing its own, averaged down. A presenter that supersamples (`scale_milli` above
     /// [`RENDER_SCALE_UNIT`]) shares only a scene of its own extent.
     pub share_scene: bool,
-    /// The presenter shows a window the user resizes and nothing else draws into its scene target: when the view is copied
-    /// as it is, the target is made a step larger than the rectangle and the sizes a resize passes through are drawn
-    /// into its corner, instead of a new target for every size. Outputs that share a content rectangle
-    /// ([`crate::GpuContext::draw_shared`]) leave it off.
-    pub live_resize: bool,
+    /// Nothing but this presenter draws into or reads its scene target (the window; a wallpaper output may share its). When
+    /// the view is also copied as it is, the target is made a step larger than the rectangle and the sizes of a window
+    /// resize are drawn into its corner, instead of a new target for every size.
+    pub own_scene: bool,
     /// `frame.latency`: the frames the GPU may queue ahead of the display (surface configuration's
     /// `desired_maximum_frame_latency`), 1 to 3. It applies to a presenter with a surface at its next
     /// [`Presenter::set_render_options`]; a presenter without one ignores it.
@@ -75,7 +74,7 @@ impl Default for RenderOptions {
             contrast_percent: DEFAULT_CONTRAST_PERCENT,
             saturation_percent: DEFAULT_SATURATION_PERCENT,
             share_scene: false,
-            live_resize: false,
+            own_scene: false,
             latency: DEFAULT_FRAME_LATENCY,
         }
     }
@@ -109,7 +108,7 @@ impl RenderOptions {
             contrast_percent: settings.color.contrast_percent,
             saturation_percent: settings.color.saturation_percent,
             share_scene: false,
-            live_resize: false,
+            own_scene: false,
             latency: settings.frame.latency,
         }
     }
@@ -152,8 +151,8 @@ pub struct Presenter {
     pub(crate) ui_brightness_percent: u16,
     /// `wallpaper.share_scene`: this presenter takes the scene of a larger output of the same shape, when there is one.
     share_scene: bool,
-    /// `RenderOptions::live_resize`.
-    live_resize: bool,
+    /// `RenderOptions::own_scene`.
+    own_scene: bool,
     /// How many groups the context had made when this presenter last looked for a group to share.
     seen_groups: u64,
     /// Stretches a scene target of another size over the content rectangle.
@@ -202,7 +201,7 @@ impl Presenter {
             look: PresentLook::default(),
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             share_scene: false,
-            live_resize: false,
+            own_scene: false,
             seen_groups: 0,
             present_sampler: context.present_sampler.clone(),
             smaa: Arc::clone(&context.smaa),
@@ -248,7 +247,7 @@ impl Presenter {
             look: PresentLook::default(),
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             share_scene: false,
-            live_resize: false,
+            own_scene: false,
             seen_groups: 0,
             present_sampler: context.present_sampler.clone(),
             smaa: Arc::clone(&context.smaa),
@@ -282,7 +281,7 @@ impl Presenter {
     /// sharing (see [`RenderOptions`]) for the next draw.
     pub fn set_render_options(&mut self, options: RenderOptions) -> Result<(), RenderError> {
         let scale = options.scale_milli.clamp(1, MAX_RENDER_SCALE_MILLI);
-        self.live_resize = options.live_resize;
+        self.own_scene = options.own_scene;
         if scale != self.requested_scale_milli || options.share_scene != self.share_scene {
             self.requested_scale_milli = scale;
             self.share_scene = options.share_scene;
@@ -420,8 +419,8 @@ impl Presenter {
 
     /// The scene target (and the stage) for the current surface, canvas and options: the group of the extent the view is
     /// drawn at is found or made, and a presenter that shares scenes takes the largest live group that serves it. A
-    /// presenter that nothing is shared with and that copies its view as it is keeps its target through the sizes of a
-    /// live resize ([`RenderTargets::exclusive`]).
+    /// presenter that owns its scene and copies its view as it is keeps its target through the sizes of a window resize
+    /// ([`RenderTargets::exclusive`]).
     fn resize_targets(&mut self) -> Result<(), RenderError> {
         let Some((rect, clip_scale)) = self.layout() else {
             // Zero extent (minimized): free the GPU targets until the next nonzero size.
@@ -440,7 +439,7 @@ impl Presenter {
         let want = GroupKey::new(width, height, clip_scale, separate_interface);
         // Nothing else reads the target and the present pass copies it texel for texel (no SMAA, no processing, no stage):
         // the scene can be drawn into the corner of a larger target, which is what a window the user is resizing needs.
-        let exclusive = self.live_resize
+        let exclusive = self.own_scene
             && !self.share_scene
             && !separate_interface
             && self.look.post_aa != PostAa::Smaa
@@ -644,12 +643,12 @@ mod tests {
         contrast_percent: DEFAULT_CONTRAST_PERCENT,
         saturation_percent: DEFAULT_SATURATION_PERCENT,
         share_scene: false,
-        live_resize: false,
+        own_scene: false,
         latency: DEFAULT_FRAME_LATENCY,
     };
 
-    /// [`FULL`] for a window being resized.
-    const LIVE: RenderOptions = RenderOptions { live_resize: true, ..FULL };
+    /// [`FULL`] for a presenter that owns its scene.
+    const OWN: RenderOptions = RenderOptions { own_scene: true, ..FULL };
 
     fn scaled(scale_milli: u32) -> RenderOptions {
         RenderOptions { scale_milli, ..FULL }
@@ -813,7 +812,7 @@ mod tests {
     #[test]
     fn a_resize_that_the_target_holds_keeps_the_target() {
         let (context, mut presenter) = headless((64, 48));
-        presenter.set_render_options(LIVE).unwrap();
+        presenter.set_render_options(OWN).unwrap();
         // (size of the window and canvas, whether the target is the one before)
         let table = [
             ((80, 60), true),
@@ -851,13 +850,13 @@ mod tests {
     #[test]
     fn a_target_is_larger_than_its_extent_only_for_an_exclusive_copied_view() {
         let table = [
-            ("copied", LIVE, true),
+            ("copied", OWN, true),
             ("not a window being resized", FULL, false),
-            ("shared", RenderOptions { share_scene: true, ..LIVE }, false),
-            ("scaled", RenderOptions { scale_milli: 1500, ..LIVE }, false),
-            ("smaa", RenderOptions { post_aa: PostAa::Smaa, ..LIVE }, false),
-            ("fxaa", RenderOptions { post_aa: PostAa::Fxaa, ..LIVE }, false),
-            ("dimmed interface", RenderOptions { ui_brightness_percent: 50, ..LIVE }, false),
+            ("shared", RenderOptions { share_scene: true, ..OWN }, false),
+            ("scaled", RenderOptions { scale_milli: 1500, ..OWN }, false),
+            ("smaa", RenderOptions { post_aa: PostAa::Smaa, ..OWN }, false),
+            ("fxaa", RenderOptions { post_aa: PostAa::Fxaa, ..OWN }, false),
+            ("dimmed interface", RenderOptions { ui_brightness_percent: 50, ..OWN }, false),
         ];
         for (name, options, exclusive) in table {
             let (_context, mut presenter) = headless((100, 75));
@@ -877,7 +876,7 @@ mod tests {
     fn a_resize_inside_a_larger_target_shows_the_picture_of_a_target_of_that_size() {
         with_prepared_scene(false, |assets, scene| {
             let (mut context, mut presenter) = headless((1000, 750));
-            presenter.set_render_options(LIVE).unwrap();
+            presenter.set_render_options(OWN).unwrap();
             context.draw(&mut presenter, assets, scene, None).unwrap();
             let group = Arc::clone(&presenter.targets.as_ref().unwrap().group);
             for size in [(960, 720), (1024, 768), (800, 600), (1000, 750)] {

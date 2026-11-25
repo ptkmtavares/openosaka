@@ -434,7 +434,7 @@ mod tests {
                 contrast_percent: 120,
                 saturation_percent: 70,
                 share_scene: false,
-                live_resize: false,
+                own_scene: false,
                 latency: 3,
             }
         );
