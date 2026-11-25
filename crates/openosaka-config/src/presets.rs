@@ -20,12 +20,12 @@ use std::path::{Path, PathBuf};
 
 use toml::Value;
 
-use crate::Settings;
 use crate::error::SettingsError;
 use crate::keys::{self, Key};
 use crate::names;
 use crate::settings::keyed_values;
 use crate::write::{self, Change, Publication, SettingsWriteError};
+use crate::{Address, Mode, Settings};
 
 /// The directory of the user's presets, inside the settings file's directory.
 pub const DIR: &str = "presets";
@@ -119,9 +119,17 @@ enum Assignment {
 #[derive(Debug, Clone)]
 struct Entry {
     key: &'static Key,
+    /// The frontend whose table holds the value (`[wallpaper.controls]`); `None` is the shared table.
+    mode: Option<Mode>,
     /// The value the key takes in a run; for a [`Assignment::Reset`] its default.
     value: Value,
     assignment: Assignment,
+}
+
+impl Entry {
+    fn address(&self) -> Address {
+        Address { mode: self.mode, key: self.key }
+    }
 }
 
 /// A named group of settings; [`load`] makes one.
@@ -137,31 +145,31 @@ impl Preset {
         &self.name
     }
 
-    /// The keys the preset sets with their values, in registry order; for a built-in `default`, their defaults.
-    pub fn entries(&self) -> impl Iterator<Item = (&'static Key, &Value)> {
-        self.entries.iter().map(|entry| (entry.key, &entry.value))
+    /// The settings the preset states with their values, in file order (the shared ones, then those of each frontend's
+    /// tables); for a built-in `default`, their defaults.
+    pub fn entries(&self) -> impl Iterator<Item = (Address, &Value)> {
+        self.entries.iter().map(|entry| (entry.address(), &entry.value))
     }
 
-    /// Sets the preset's keys in `settings`; relative paths resolve against `base`. The cross-key rules are checked by
-    /// the caller once every override is in.
+    /// Sets the preset's values in `settings`, the shared ones first and then those of the tables of the frontend of
+    /// `settings`; relative paths resolve against `base`. The cross-key rules are checked by the caller once every
+    /// override is in.
     pub(crate) fn apply(&self, settings: &mut Settings, base: &Path) -> Result<(), SettingsError> {
-        for entry in &self.entries {
-            entry.key.apply(settings, &entry.value, base)?;
-        }
-        Ok(())
+        settings.apply_layer(self.entries.iter().map(|entry| (entry.address(), &entry.value)), base)
     }
 
     /// Writes the preset into the settings file of `settings` in one publication, so a rejected key leaves the file
     /// as it was ([`Settings::update`]): the keys are set, and a built-in `default` comments them out again.
     pub fn write(&self, settings: &Settings, protected: &[PathBuf]) -> Result<Settings, SettingsWriteError> {
+        let names: Vec<String> = self.entries.iter().map(|entry| entry.address().name()).collect();
         let texts: Vec<String> = self.entries.iter().map(|entry| command_line_text(&entry.value)).collect();
         let changes: Vec<Change<'_>> = self
             .entries
             .iter()
-            .zip(&texts)
-            .map(|(entry, text)| match entry.assignment {
-                Assignment::Set => Change::Set(entry.key.name, text),
-                Assignment::Reset => Change::Reset(entry.key.name),
+            .zip(names.iter().zip(&texts))
+            .map(|(entry, (name, text))| match entry.assignment {
+                Assignment::Set => Change::Set(name, text),
+                Assignment::Reset => Change::Reset(name),
             })
             .collect();
         settings.update(&changes, protected)
@@ -177,7 +185,7 @@ impl Preset {
             }
             let value = key.get(settings).ok_or(SettingsError::PresetKeyUnset { key: key.name })?;
             let value = relative_to_settings(key, value, settings);
-            entries.push(Entry { key, value, assignment: Assignment::Set });
+            entries.push(Entry { key, mode: None, value, assignment: Assignment::Set });
         }
         user_preset(name, entries)
     }
@@ -207,11 +215,12 @@ impl Preset {
         let mut text = format!(
             "# Preset `{name}`, made by `openosaka config preset create`.\n# Use it with `--preset {name}` or `openosaka config preset apply {name}`.\n"
         );
-        let mut section = "";
+        let mut table = String::new();
         for entry in &self.entries {
-            if entry.key.section() != section {
-                section = entry.key.section();
-                text.push_str(&format!("\n[{section}]\n"));
+            let address = entry.address();
+            if address.table() != table {
+                table = address.table();
+                text.push_str(&format!("\n[{table}]\n"));
             }
             text.push_str(&format!("{} = {}\n", entry.key.short_name(), entry.value));
         }
@@ -318,9 +327,9 @@ pub fn list(dir: &Path) -> Result<Listing, SettingsError> {
 fn parse(name: &str, text: &str) -> Result<Preset, SettingsError> {
     let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
     let mut entries = Vec::new();
-    for (key, value) in keyed_values(&table)? {
-        key.check(value)?;
-        entries.push(Entry { key, value: value.clone(), assignment: Assignment::Set });
+    for (address, value) in keyed_values(&table)? {
+        address.key.check(value)?;
+        entries.push(Entry { key: address.key, mode: address.mode, value: value.clone(), assignment: Assignment::Set });
     }
     registry_order(&mut entries);
     Ok(Preset { name: name.to_owned(), entries })
@@ -333,7 +342,10 @@ fn file_path(dir: &Path, name: &str) -> PathBuf {
 
 /// Entries in the order of the registry, which is the order of the settings file.
 fn registry_order(entries: &mut [Entry]) {
-    entries.sort_by_key(|entry| keys::keys().position(|key| std::ptr::eq(key, entry.key)));
+    entries.sort_by_key(|entry| {
+        let frontend = entry.mode.and_then(|mode| Mode::ALL.iter().position(|candidate| *candidate == mode));
+        (frontend, keys::keys().position(|key| std::ptr::eq(key, entry.key)))
+    });
 }
 
 /// The names an "unknown preset" message lists. A directory that cannot be read only shortens the list; `list`
@@ -546,8 +558,9 @@ mod tests {
         load(DEFAULT, none).unwrap().apply(&mut back, Path::new("/cfg")).unwrap();
         assert_eq!(back, Settings::default());
 
-        let keys_of =
-            |name: &str| -> Vec<&str> { load(name, none).unwrap().entries().map(|(key, _)| key.name).collect() };
+        let keys_of = |name: &str| -> Vec<&str> {
+            load(name, none).unwrap().entries().map(|(address, _)| address.key.name).collect()
+        };
         assert_eq!(keys_of(DEFAULT), keys_of(ORIGINAL));
     }
 
@@ -629,7 +642,7 @@ mod tests {
         .unwrap();
         std::fs::create_dir(scratch.join("presets")).unwrap();
         std::fs::write(scratch.join("presets/art.toml"), "[window]\nsplash = \"art/s.png\"\n").unwrap();
-        let file = Settings::load(Some(&config)).unwrap();
+        let file = Settings::load(Some(&config), None).unwrap();
         let with = |preset: &str, set: &[(&str, &str)]| {
             file.clone()
                 .with_overrides(&Overrides {
@@ -660,12 +673,12 @@ mod tests {
         let scratch = openosaka_testkit::Scratch::new("presets-write");
         let config = scratch.join("settings.toml");
         std::fs::write(&config, default_settings_text()).unwrap();
-        let settings = Settings::load(Some(&config)).unwrap();
+        let settings = Settings::load(Some(&config), None).unwrap();
         let none = Path::new("/no/presets");
 
         let written = load(ORIGINAL, none).unwrap().write(&settings, &[]).unwrap();
         assert_eq!(written.pacing, Pacing::Original);
-        assert_eq!(Settings::load(Some(&config)).unwrap(), written);
+        assert_eq!(Settings::load(Some(&config), None).unwrap(), written);
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.contains("\npacing = \"original\"\n") && text.contains("\nsplash = \"original\"\n"), "{text}");
         assert_eq!(defined_keys(&text).unwrap().len(), load(ORIGINAL, none).unwrap().entries().count());
@@ -686,11 +699,11 @@ mod tests {
     }
 
     fn settings(text: &str) -> Settings {
-        crate::parse(text, Path::new("/cfg")).unwrap()
+        crate::parse(text, Path::new("/cfg"), None).unwrap()
     }
 
     fn names(preset: &Preset) -> Vec<&str> {
-        preset.entries().map(|(key, _)| key.name).collect()
+        preset.entries().map(|(address, _)| address.key.name).collect()
     }
 
     /// The snapshot keeps what changes how the game plays, leaves the machine's settings out and says which, and its

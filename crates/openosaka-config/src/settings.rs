@@ -3,12 +3,12 @@
 
 use crate::defaults::{
     DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_SHARE_SCENE,
-    DEFAULT_WALLPAPER_FPS, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_MOUSE, DEFAULT_WALLPAPER_PAUSE,
-    MAX_VOLUME, SPEED_SCALE,
+    DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
 };
 use crate::error::SettingsError;
 use crate::options::{Fit, Mode, Pacing, VisualOptions};
 use crate::paths::{SaveName, default_path};
+use crate::scope::{Address, locate};
 use crate::sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};
 use crate::{keys, presets, write};
 use std::collections::BTreeSet;
@@ -21,6 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct Settings {
     /// File the values came from; `None` = defaults only.
     pub source: Option<PathBuf>,
+    /// The frontend whose view of the file this is: the shared values with the tables of that frontend applied
+    /// (`[wallpaper.controls]`). `None` is the shared values alone, for the tools that serve no frontend.
+    pub surface: Option<Mode>,
     /// File `content`, resolved against the file's directory; `None` = `content` next to the settings file
     /// ([`Settings::content_dir`]).
     pub content: Option<PathBuf>,
@@ -78,8 +81,6 @@ pub struct Settings {
     pub mode: Mode,
     /// Wallpaper output name; `None` = all outputs.
     pub wallpaper_output: Option<String>,
-    /// Wallpaper frame cap; `0` = display rate.
-    pub wallpaper_fps: u32,
     /// Seconds without user input before the wallpaper stops presenting (`0` = never).
     pub wallpaper_idle_pause: u32,
     /// `wallpaper.pause_on_battery`: the wallpaper stops drawing while the computer runs on battery.
@@ -88,8 +89,6 @@ pub struct Settings {
     pub wallpaper_pause_on_power_saver: bool,
     /// `wallpaper.pause_on_fullscreen`: the wallpaper stops drawing while another application runs full screen.
     pub wallpaper_pause_on_fullscreen: bool,
-    /// `wallpaper.mouse`: the mouse over the visible desktop drives the camera and the TV shop.
-    pub wallpaper_mouse: bool,
     /// File `game.persistence`; `None` = default (on for ordinary runs, off for headless/capture).
     pub persistence: Option<bool>,
     /// File `paths.saves`, resolved against the file's directory; `None` = `saves` in the default state directory.
@@ -108,6 +107,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             source: None,
+            surface: None,
             content: None,
             mods: None,
             window: WindowSettings::default(),
@@ -134,12 +134,10 @@ impl Default for Settings {
             mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN,
             mode: Mode::Window,
             wallpaper_output: None,
-            wallpaper_fps: DEFAULT_WALLPAPER_FPS,
             wallpaper_idle_pause: DEFAULT_WALLPAPER_IDLE_PAUSE_S,
             wallpaper_pause_on_battery: DEFAULT_WALLPAPER_PAUSE,
             wallpaper_pause_on_power_saver: DEFAULT_WALLPAPER_PAUSE,
             wallpaper_pause_on_fullscreen: DEFAULT_WALLPAPER_PAUSE,
-            wallpaper_mouse: DEFAULT_WALLPAPER_MOUSE,
             persistence: None,
             saves: None,
             save: SaveName::default(),
@@ -164,7 +162,8 @@ pub struct Overrides {
 impl Settings {
     /// Load the explicit file (must exist) or the default-location file (absent = defaults). Without an explicit file, an
     /// old `settings.conf` next to the missing default `settings.toml` is reported once with a `warning:` (it is not read).
-    pub fn load(explicit: Option<&Path>) -> io::Result<Self> {
+    /// `surface` is the frontend that will run: its own tables are applied over the shared ones.
+    pub fn load(explicit: Option<&Path>, surface: Option<Mode>) -> io::Result<Self> {
         let (path, required) = match explicit {
             Some(path) => (Some(path.to_path_buf()), true),
             None => (default_path(|key| std::env::var_os(key), cfg!(windows)), false),
@@ -180,7 +179,7 @@ impl Settings {
             Err(error) if error.kind() == io::ErrorKind::NotFound && !required => return Ok(Self::default()),
             Err(source) => return Err(io::Error::new(source.kind(), SettingsError::Read { path, source })),
         };
-        parse(&text, path.parent().unwrap_or(Path::new("")))
+        parse(&text, path.parent().unwrap_or(Path::new("")), surface)
             .map(|mut settings| {
                 settings.source = Some(path.clone());
                 settings
@@ -192,7 +191,7 @@ impl Settings {
     /// default-location one) is first created from [`default_settings_text`](crate::default_settings_text), so the
     /// first run leaves a documented file to edit. An existing file is never touched. Failing to create it prints a
     /// `warning:` and the run goes on with the defaults.
-    pub fn load_or_create(explicit: Option<&Path>) -> io::Result<Self> {
+    pub fn load_or_create(explicit: Option<&Path>, surface: Option<Mode>) -> io::Result<Self> {
         let path = explicit.map(Path::to_path_buf).or_else(|| default_path(|key| std::env::var_os(key), cfg!(windows)));
         if explicit.is_none()
             && let Some(path) = &path
@@ -212,7 +211,7 @@ impl Settings {
                 }
             }
         }
-        Self::load(explicit)
+        Self::load(explicit, surface)
     }
 
     /// Apply the command-line values over the file values: the preset, then every `--set` (registry-validated), then
@@ -224,9 +223,12 @@ impl Settings {
             preset.apply(&mut self, &base)?;
         }
         for (name, text) in &overrides.set {
-            let key = keys::key(name).ok_or_else(|| keys::unknown_key(name))?;
-            let value = key.parse_cli(text)?;
-            key.apply(&mut self, &value, Path::new(""))?;
+            let address = locate(name)?;
+            let value = address.key.parse_cli(text)?;
+            // The other frontend's table is checked and left alone: this run does not read it.
+            if address.mode.is_none() || address.mode == self.surface {
+                address.key.apply(&mut self, &value, Path::new(""))?;
+            }
         }
         if let Some(content) = &overrides.content {
             self.content = Some(content.clone());
@@ -240,7 +242,7 @@ impl Settings {
         if self.window.size.is_some_and(|(width, height)| width == 0 || height == 0) {
             return Err(SettingsError::SizeNotPaired);
         }
-        self.controls.check()?;
+        self.controls.check(self.surface)?;
         Ok(())
     }
 
@@ -294,7 +296,7 @@ impl Settings {
         let on = |b: bool| if b { "on" } else { "off" };
         let audio = self.audio.map_or("default", on);
         format!(
-            "settings: {}\nrequested: graphics.backend={} game.pacing={} display.fit={} window.size={} window.fullscreen={} frame.present_mode={} frame.max_fps={} frame.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} app.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
+            "settings: {}\nrequested: graphics.backend={} game.pacing={} display.fit={} window.size={} window.fullscreen={} frame.present_mode={} frame.max_fps={} frame.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} app.mode={} wallpaper.output={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
             self.source.as_ref().map_or("defaults".to_owned(), |p| p.display().to_string()),
             format!("{:?}", self.graphics.backend).to_lowercase(),
             format!("{:?}", self.pacing).to_lowercase(),
@@ -309,7 +311,6 @@ impl Settings {
             on(self.mute_when_hidden),
             format!("{:?}", self.mode).to_lowercase(),
             self.wallpaper_output.as_deref().unwrap_or("all"),
-            self.wallpaper_fps,
             self.wallpaper_idle_pause,
             self.content_path().display(),
             self.persistence.map_or("default", on),
@@ -347,9 +348,11 @@ fn invalid(error: SettingsError) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, error)
 }
 
-/// Every key a settings or preset table sets, with its value, in table order. A key outside a section, a section that
-/// does not exist and a key that is not in the registry are errors that name them; values are not checked.
-pub(crate) fn keyed_values(table: &toml::Table) -> Result<Vec<(&'static keys::Key, &toml::Value)>, SettingsError> {
+/// Every setting a settings or preset table states, with its value, in table order. `[window]` and `[wallpaper]` hold
+/// the keys of their own section and the tables that give a shared section's keys a value of that frontend's own
+/// (`[wallpaper.controls]`). A key outside a section, a section that does not exist, a key that is not in the registry
+/// and a frontend's own value for a key the frontends do not share are errors that name them; values are not checked.
+pub(crate) fn keyed_values(table: &toml::Table) -> Result<Vec<(Address, &toml::Value)>, SettingsError> {
     let mut found = Vec::new();
     for (section, item) in table {
         let Some(entries) = item.as_table() else {
@@ -358,33 +361,84 @@ pub(crate) fn keyed_values(table: &toml::Table) -> Result<Vec<(&'static keys::Ke
         if !keys::sections().contains(&section.as_str()) {
             return Err(SettingsError::UnknownSection { section: section.clone() });
         }
+        let frontend = Mode::ALL.into_iter().find(|mode| mode.as_str() == section);
         for (name, value) in entries {
+            if let (Some(mode), Some(nested)) = (frontend, value.as_table()) {
+                if !keys::sections().contains(&name.as_str()) {
+                    return Err(SettingsError::UnknownSection { section: format!("{section}.{name}") });
+                }
+                for (short, value) in nested {
+                    let dotted = format!("{name}.{short}");
+                    let key = keys::key(&dotted).ok_or_else(|| keys::unknown_key(&format!("{section}.{dotted}")))?;
+                    found.push((Address::of(mode, key)?, value));
+                }
+                continue;
+            }
             let dotted = format!("{section}.{name}");
             let key = keys::key(&dotted).ok_or_else(|| keys::unknown_key(&dotted))?;
-            found.push((key, value));
+            found.push((Address::shared(key), value));
         }
     }
     Ok(found)
 }
 
-/// Parse file text; relative paths resolve against `base`. Errors name the offending key.
-pub fn parse(text: &str, base: &Path) -> Result<Settings, SettingsError> {
-    let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
-    let mut settings = Settings::default();
-    for (key, value) in keyed_values(&table)? {
-        key.apply(&mut settings, value, base)?;
+impl Settings {
+    /// Applies one layer of values (the file, a preset): first the shared values, then those of the tables of
+    /// [`Settings::surface`], so a frontend's own value wins whatever the order in the text.
+    pub(crate) fn apply_layer<'v>(
+        &mut self,
+        layer: impl Iterator<Item = (Address, &'v toml::Value)> + Clone,
+        base: &Path,
+    ) -> Result<(), SettingsError> {
+        for (address, value) in layer.clone().filter(|(address, _)| address.mode.is_none()) {
+            address.key.apply(self, value, base)?;
+        }
+        if let Some(mode) = self.surface {
+            for (address, value) in layer.filter(|(address, _)| address.mode == Some(mode)) {
+                address.key.apply(self, value, base)?;
+            }
+        }
+        Ok(())
     }
+}
+
+/// The settings of the entries of a file as `surface` reads them, cross-key rules checked.
+fn resolve(entries: &[(Address, &toml::Value)], base: &Path, surface: Option<Mode>) -> Result<Settings, SettingsError> {
+    let mut settings = Settings { surface, ..Settings::default() };
+    settings.apply_layer(entries.iter().copied(), base)?;
     settings.finish()?;
     Ok(settings)
 }
 
-/// The dotted keys (`section.key`) the file text sets, commented-out lines excluded; a key present with any value
-/// counts as defined.
+/// Parse file text as `surface` reads it; relative paths resolve against `base`. Errors name the offending key. The
+/// tables of the other frontend are checked too, so a file that one frontend cannot start with is found by the other.
+pub fn parse(text: &str, base: &Path, surface: Option<Mode>) -> Result<Settings, SettingsError> {
+    let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
+    let entries = keyed_values(&table)?;
+    let settings = resolve(&entries, base, surface)?;
+    for mode in Mode::ALL.into_iter().filter(|mode| Some(*mode) != surface) {
+        resolve(&entries, base, Some(mode))
+            .map_err(|source| SettingsError::ForFrontend { mode, source: Box::new(source) })?;
+    }
+    Ok(settings)
+}
+
+/// The dotted names (`section.key`, `wallpaper.section.key`) the file text states, commented-out lines excluded; a
+/// key present with any value counts as defined.
 pub fn defined_keys(text: &str) -> Result<BTreeSet<String>, SettingsError> {
     let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
-    Ok(table
-        .iter()
-        .filter_map(|(section, item)| item.as_table().map(|entries| (section, entries)))
-        .flat_map(|(section, entries)| entries.keys().map(move |name| format!("{section}.{name}")))
-        .collect())
+    let mut found = BTreeSet::new();
+    for (section, entries) in
+        table.iter().filter_map(|(section, item)| item.as_table().map(|entries| (section, entries)))
+    {
+        for (name, value) in entries {
+            match value.as_table() {
+                Some(nested) => found.extend(nested.keys().map(|short| format!("{section}.{name}.{short}"))),
+                None => {
+                    found.insert(format!("{section}.{name}"));
+                }
+            }
+        }
+    }
+    Ok(found)
 }

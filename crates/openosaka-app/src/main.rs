@@ -279,7 +279,7 @@ fn mod_command(settings: &SettingsArgs, command: ModCommand) -> Result<(), AppEr
 fn reference_command(settings: &SettingsArgs, args: debug_args::ReferenceArgs) -> Result<(), AppError> {
     #[cfg(feature = "window")]
     {
-        let settings = settings.load_existing()?;
+        let settings = settings.load_existing(Some(openosaka_config::Mode::Window))?;
         let (content, backend) = (settings.content_path(), settings.graphics.backend);
         let sample = debug::reference::Sample::parse(&args.sample)?;
         match std::fs::symlink_metadata(&args.capture_dir) {
@@ -317,7 +317,7 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings) -> Result<PathBuf, 
         let preamble = format!("Imported content not found at {}.\n", settings.content_path().display());
         let Some(game) = prompt_game_dir(&preamble)? else { return Err(AppError::NotSetUp(hint)) };
         import::run(&ImportArgs { game: Some(game), ..ImportArgs::default() }, args)?;
-        *settings = args.load()?;
+        *settings = args.load(Some(openosaka_config::Mode::Window))?;
         return settings.content_dir().map_err(|error| AppError::NotSetUp(error.to_string()));
     }
     let _ = args;
@@ -332,7 +332,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
     };
     // Read before `load`, which creates the new file and silences it.
     let old_format = old_format_warning(settings_args);
-    let mut settings = settings_args.load()?;
+    let mut settings = settings_args.load(Some(openosaka_config::Mode::Window))?;
     // The profile is resolved first: a bad persistence request ends the run before any content or profile is touched.
     let headless_passes = developer.headless;
     let persistence = settings.persistence(
@@ -435,7 +435,7 @@ fn old_format_warning(args: &SettingsArgs) -> Option<String> {
 #[cfg(feature = "debug")]
 #[expect(clippy::panic, reason = "the command exists to panic: it tests the crash hook")]
 fn crash_test(settings_args: &SettingsArgs) -> Result<(), AppError> {
-    let settings = settings_args.load_existing()?;
+    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     let spec = JournalSpec::for_play("crash-test", build_info(), &settings, &settings_args.overrides(), Vec::new())
         .ok_or("the session journal is off (debug.journal = false, or there is no state directory)")?;
     drop(SESSION_DIR.set(spec.dir.clone()));

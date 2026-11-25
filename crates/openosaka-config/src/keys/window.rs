@@ -2,12 +2,13 @@
 
 use toml::Value;
 
-use super::{Key, Kind, as_text, as_u32, entry, text_value};
+use super::{Key, Kind, Scope, as_text, as_u32, entry, text_value};
 use crate::{Fullscreen, SplashSource};
 
 pub(super) static KEYS: &[Key] = &[
     entry(
         "window.width",
+        Scope::Window,
         Kind::UInt { min: 1, max: u32::MAX as u64 },
         "integer > 0",
         "800",
@@ -26,6 +27,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "window.height",
+        Scope::Window,
         Kind::UInt { min: 1, max: u32::MAX as u64 },
         "integer > 0",
         "600",
@@ -44,6 +46,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     enum_key!(
         "window.fullscreen",
+        Scope::Install,
         "\"windowed\" | \"borderless\"",
         "\"windowed\"",
         "Window placement: a normal window, or a borderless window covering the display.",
@@ -51,23 +54,30 @@ pub(super) static KEYS: &[Key] = &[
         "windowed" => Fullscreen::Windowed,
         "borderless" => Fullscreen::Borderless,
     ),
-    bool_key!("window.clip", "false", "Speech-bubble window shaped by the original clipper mask (X11 only).", |s| s
-        .window
-        .clip),
+    bool_key!(
+        "window.clip",
+        Scope::Install,
+        "false",
+        "Speech-bubble window shaped by the original clipper mask (X11 only).",
+        |s| s.window.clip
+    ),
     optional_bool_key!(
         "window.fix_position",
+        Scope::Window,
         "false",
         "Menu window control: keep the window where it is (X11 or Windows only).",
         |s| s.window.fix_position
     ),
     optional_bool_key!(
         "window.topmost",
+        Scope::Window,
         "false",
         "Menu window control: keep the window above other windows (X11 or Windows only).",
         |s| s.window.topmost
     ),
     entry(
         "window.splash",
+        Scope::Window,
         Kind::Text,
         "\"openosaka\" | \"original\" | \"off\" | PNG file path",
         "\"openosaka\"",
@@ -92,6 +102,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     uint_key!(
         "window.startup_hud_ms",
+        Scope::Window,
         0,
         u32::MAX as u64,
         "integer milliseconds, 0 = none",

@@ -49,7 +49,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPointer>) -> R
         }
     })?;
     let canvas = input.viewport;
-    let mouse = run.settings.wallpaper_mouse.then(|| {
+    let mouse = run.settings.controls.pointer_bound().then(|| {
         let mut mouse = Mouse::new(pointer, run.settings.fit, run.settings.controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         println!("{}", crate::common::mouse_banner(&run.settings.controls));
@@ -85,7 +85,7 @@ struct App<'a, 's> {
     wanted: Option<String>,
     pause: Pause,
     desktop: Desktop,
-    /// The mouse (`wallpaper.mouse`); `None` leaves the desktop to the system and winit's device events as they were.
+    /// The mouse (the camera, zoom and shop bindings); `None` leaves the desktop to the system and winit's device events as they were.
     mouse: Option<Mouse>,
     /// What the loop was last told to listen to (`None`: winit's default of the focused window only), so the call is
     /// made on a change only.

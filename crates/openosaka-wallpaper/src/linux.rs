@@ -6,7 +6,7 @@
 //! instance, device and GPU copy of the scene resources): an output attaches to the first context whose adapter can
 //! present to it, and only creates another when none can. The pass thread (`modern_passes`) steps the simulation at its
 //! own rate and publishes into the 1-slot mailbox; this thread only presents. It presents on `wl_surface.frame`
-//! callbacks, at most `wallpaper_fps` times per second, and otherwise blocks in `poll(2)` on the Wayland socket plus a
+//! callbacks, at most `frame.max_fps` times per second, and otherwise blocks in `poll(2)` on the Wayland socket plus a
 //! wake socket.
 mod cover;
 mod handlers;
@@ -117,7 +117,8 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     let pointer = Arc::new(CameraPointer::default());
     let pointing = run
         .settings
-        .wallpaper_mouse
+        .controls
+        .pointer_bound()
         .then(|| {
             let controls = run.settings.controls.clone();
             pointer::Pointing::bind(&globals, &qh, &compositor, Arc::clone(&pointer), run.settings.fit, controls)
@@ -160,7 +161,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         Some(pointing) if pointing.has_pointer() => {
             println!("{}", crate::common::mouse_banner(&run.settings.controls));
         }
-        Some(_) => eprintln!("warning: wallpaper.mouse: no seat has a pointer yet; the mouse works once one appears"),
+        Some(_) => eprintln!("warning: wallpaper mouse: no seat has a pointer yet; the mouse works once one appears"),
         None => {}
     }
     let tray_wake = Arc::clone(&wake);
@@ -264,7 +265,7 @@ fn prepare_outputs(
         } else {
             "unavailable (integer scale)"
         },
-        run.settings.wallpaper_fps,
+        run.settings.frame.max_fps.unwrap_or(0),
         wall.filter.as_deref().unwrap_or("all"),
     );
     if run.settings.wallpaper_idle_pause > 0 {

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use toml::Value;
 
-use crate::keys;
+use crate::{Mode, Scope, keys};
 
 /// What a settings key accepts, for the message of a value that does not fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +91,22 @@ pub enum SettingsError {
     UnknownKey {
         /// The name as written.
         name: String,
+    },
+    /// A value in the table of one frontend (`[wallpaper.controls]`) for a key that the frontends do not share.
+    NotPerFrontend {
+        /// The frontend whose table holds it.
+        mode: Mode,
+        /// The key.
+        key: &'static str,
+        /// Who reads the key.
+        scope: Scope,
+    },
+    /// The settings are invalid once the tables of one frontend are applied.
+    ForFrontend {
+        /// The frontend.
+        mode: Mode,
+        /// What is wrong.
+        source: Box<SettingsError>,
     },
     /// A value of the wrong type or outside the accepted range.
     Invalid {
@@ -229,9 +245,21 @@ impl fmt::Display for SettingsError {
                 write!(f, "unknown section [{section}]; sections: {}", keys::sections().join(", "))
             }
             Self::UnknownKey { name } => {
-                let (section, _) = name.split_once('.').unwrap_or((name, ""));
-                if keys::sections().contains(&section) && name.contains('.') {
-                    write!(f, "unknown key `{name}`; keys of [{section}]: {}", keys::section_keys(section).join(", "))
+                // `wallpaper.controls.nope` is the key `controls.nope` of the wallpaper's table.
+                let own = Mode::ALL.iter().find_map(|mode| {
+                    let key = name.strip_prefix(mode.as_str())?.strip_prefix('.')?;
+                    key.contains('.').then_some((mode.as_str(), key))
+                });
+                let (prefix, key) = own.unwrap_or(("", name.as_str()));
+                let (section, _) = key.split_once('.').unwrap_or((key, ""));
+                if keys::sections().contains(&section) && key.contains('.') {
+                    let table = if prefix.is_empty() { section.to_owned() } else { format!("{prefix}.{section}") };
+                    // A frontend's table accepts only the keys the frontends share.
+                    let listed: Vec<&str> = keys::keys()
+                        .filter(|key| key.section() == section && (prefix.is_empty() || key.scope.overridable()))
+                        .map(keys::Key::short_name)
+                        .collect();
+                    write!(f, "unknown key `{name}`; keys of [{table}]: {}", listed.join(", "))
                 } else {
                     write!(
                         f,
@@ -239,6 +267,25 @@ impl fmt::Display for SettingsError {
                         keys::sections().join(", ")
                     )
                 }
+            }
+            Self::NotPerFrontend { mode, key, scope } => {
+                let section = key.split_once('.').map_or(*key, |(section, _)| section);
+                match scope {
+                    Scope::Install => write!(
+                        f,
+                        "`{mode}.{key}`: `{key}` is one value for the whole installation; set it in [{section}]",
+                        mode = mode.as_str()
+                    ),
+                    _ => write!(
+                        f,
+                        "`{mode}.{key}`: `{key}` is read by the {scope} only, so it has no value of its own per frontend; set it in [{section}]",
+                        mode = mode.as_str(),
+                        scope = scope.as_str()
+                    ),
+                }
+            }
+            Self::ForFrontend { mode, source } => {
+                write!(f, "with the [{}] tables applied: {source}", mode.as_str())
             }
             Self::Invalid { key, expected, found } => write!(f, "`{key}` must be {expected} (found {found})"),
             Self::Unexpected { found } => write!(f, "unexpected value {found}"),
@@ -298,7 +345,9 @@ impl std::error::Error for SettingsError {
         match self {
             Self::Syntax(error) => Some(error),
             Self::Read { source, .. } | Self::PresetUnreadable { source, .. } => Some(source),
-            Self::File { source, .. } | Self::PresetFile { source, .. } => Some(source.as_ref()),
+            Self::File { source, .. } | Self::PresetFile { source, .. } | Self::ForFrontend { source, .. } => {
+                Some(source.as_ref())
+            }
             _ => None,
         }
     }

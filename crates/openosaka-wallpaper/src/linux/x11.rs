@@ -1,7 +1,7 @@
 //! X11 desktop wallpaper frontend, for a session that has no Wayland compositor.
 //!
 //! One borderless winit window per selected monitor, typed `_NET_WM_WINDOW_TYPE_DESKTOP`, asked to stay below every other
-//! window and, unless `wallpaper.mouse` is on, transparent to the pointer, so the window manager can treat it as the
+//! window and, unless the control bindings give the mouse something to do, transparent to the pointer, so the window manager can treat it as the
 //! desktop background. Modules: `app`
 //! (event loop, windows, monitors), `idle` (the X server's idle clock), `outputs` (monitor selection). The pass thread,
 //! the frame cap, the pause and drawing are `presentation` and `throttle`, shared with the Windows frontend.

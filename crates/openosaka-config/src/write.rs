@@ -19,6 +19,7 @@ use std::{
 };
 
 use super::{Settings, default_path, default_settings_text, keys, parse};
+use crate::{Address, Mode, locate};
 
 /// One requested edit of the settings file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,7 +153,7 @@ impl Settings {
         if changes.is_empty() {
             return Ok(self.clone()); // no-op: never creates or rewrites a file
         }
-        update_file_from(&path, "", Op::Changes(changes), &self.roots(protected))
+        update_file_from(&path, "", Op::Changes(changes), &self.roots(protected), self.surface)
     }
 
     /// Replaces the whole settings file with [`default_settings_text`] (every key commented out with its default),
@@ -160,7 +161,7 @@ impl Settings {
     /// parses is replaced too.
     pub fn reset_all(&self, protected: &[PathBuf]) -> Result<Settings, SettingsWriteError> {
         let path = self.write_path()?;
-        update_file_from(&path, "", Op::Replace(&default_settings_text()), &self.roots(protected))
+        update_file_from(&path, "", Op::Replace(&default_settings_text()), &self.roots(protected), self.surface)
     }
 
     /// The file the writer targets: the loaded file, else the default-location file.
@@ -182,11 +183,17 @@ impl Settings {
 
 /// Writes the commented default settings to `path` when no file exists there yet; never replaces a file.
 pub(crate) fn create_default(path: &Path) -> Result<(), E> {
-    update_file_from(path, &default_settings_text(), Op::Changes(&[]), &[]).map(drop)
+    update_file_from(path, &default_settings_text(), Op::Changes(&[]), &[], None).map(drop)
 }
 
 /// [`Settings::update`] where an absent file starts from the text `initial`.
-fn update_file_from(path: &Path, initial: &str, op: Op<'_>, protected: &[PathBuf]) -> Result<Settings, E> {
+fn update_file_from(
+    path: &Path,
+    initial: &str,
+    op: Op<'_>,
+    protected: &[PathBuf],
+    surface: Option<Mode>,
+) -> Result<Settings, E> {
     // Same base as `Settings::load`, so the result equals a reload of the published file.
     let base = path.parent().unwrap_or(Path::new(""));
     check_op(op)?;
@@ -199,7 +206,7 @@ fn update_file_from(path: &Path, initial: &str, op: Op<'_>, protected: &[PathBuf
         .into_owned();
     if matches!(fs::symlink_metadata(&dest), Err(e) if e.kind() == io::ErrorKind::NotFound) {
         // absent file: reject an unparsable result before creating any directory or lock
-        parse(&apply(initial, op)?, base).map_err(|m| invalid(format!("result rejected: {m}")))?;
+        parse(&apply(initial, op, surface)?, base, surface).map_err(|m| invalid(format!("result rejected: {m}")))?;
     }
     fs::create_dir_all(&dir).map_err(|e| io_err(&dir, "create directory", e, Publication::NotPublished))?;
 
@@ -238,10 +245,10 @@ fn update_file_from(path: &Path, initial: &str, op: Op<'_>, protected: &[PathBuf
         (None, _) => initial,
     };
     if matches!(op, Op::Changes(_)) {
-        parse(text, base).map_err(|m| invalid(format!("current file {}: {m}", dest.display())))?;
+        parse(text, base, surface).map_err(|m| invalid(format!("current file {}: {m}", dest.display())))?;
     }
-    let updated = apply(text, op)?;
-    let mut settings = parse(&updated, base).map_err(|m| invalid(format!("result rejected: {m}")))?;
+    let updated = apply(text, op, surface)?;
+    let mut settings = parse(&updated, base, surface).map_err(|m| invalid(format!("result rejected: {m}")))?;
     settings.source = Some(path.to_owned());
     if original.is_some() && updated == text {
         return Ok(settings); // nothing to change: no stage, no publication
@@ -351,7 +358,7 @@ fn check_changes(changes: &[Change<'_>]) -> Result<(), E> {
         if name.is_empty() || name != name.trim() || name.chars().any(char::is_control) {
             return Err(invalid(format!("bad key {name:?}")));
         }
-        let key = keys::key(name).ok_or_else(|| invalid(keys::unknown_key(name)))?;
+        let key = locate(name).map_err(invalid)?.key;
         if let Change::Set(_, value) = change {
             if *value != value.trim() || value.chars().any(char::is_control) {
                 return Err(invalid(format!(
@@ -368,27 +375,28 @@ fn check_changes(changes: &[Change<'_>]) -> Result<(), E> {
 }
 
 /// The text `op` produces from `text`. `op` must have passed [`check_op`].
-fn apply(text: &str, op: Op<'_>) -> Result<String, E> {
+fn apply(text: &str, op: Op<'_>, surface: Option<Mode>) -> Result<String, E> {
     match op {
         Op::Replace(replacement) => Ok(replacement.to_owned()),
-        Op::Changes(changes) => edit(text, changes),
+        Op::Changes(changes) => edit(text, changes, surface),
     }
 }
 
 /// Applies the changes one after another; everything else is kept byte for byte.
-fn edit(text: &str, changes: &[Change<'_>]) -> Result<String, E> {
+fn edit(text: &str, changes: &[Change<'_>], surface: Option<Mode>) -> Result<String, E> {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = text.to_owned();
     for change in changes {
-        out = edit_one(&out, change, eol)?;
+        out = edit_one(&out, change, eol, surface)?;
     }
     Ok(out)
 }
 
-/// `[section]` at the start of the line (after whitespace): the section name.
+/// `[table]` at the start of the line (after whitespace): the table name, which is dotted for the table of a frontend
+/// (`wallpaper.controls`).
 fn section_header(line: &str) -> Option<&str> {
     let rest = line.strip_prefix('[')?;
-    let length = rest.bytes().take_while(|byte| byte.is_ascii_lowercase() || *byte == b'_').count();
+    let length = rest.bytes().take_while(|byte| byte.is_ascii_lowercase() || matches!(byte, b'_' | b'.')).count();
     (length > 0 && rest[length..].starts_with(']')).then(|| &rest[..length])
 }
 
@@ -397,41 +405,75 @@ fn assigns(line: &str, key: &str) -> bool {
     line.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('='))
 }
 
-/// One change: replace the key's line in its section, else its commented-out line, else insert it at the end of the
-/// section, else append the section.
-fn edit_one(text: &str, change: &Change<'_>, eol: &str) -> Result<String, E> {
+/// Where a key is in one table of the file, as line indexes.
+#[derive(Default)]
+struct Found {
+    /// The uncommented `key = value` line.
+    live: Option<usize>,
+    /// The commented-out `# key = value` line.
+    commented: Option<usize>,
+    /// The last non-empty line of the table, or its header.
+    last: Option<usize>,
+    /// Whether the table's header is in the file.
+    table_seen: bool,
+}
+
+fn find(lines: &[&str], table: &str, short: &str) -> Found {
+    let mut found = Found::default();
+    let mut current: Option<&str> = None;
+    for (index, raw) in lines.iter().enumerate() {
+        let line = raw.trim();
+        if let Some(header) = section_header(line) {
+            current = Some(header);
+            if header == table {
+                found.table_seen = true;
+                found.last = Some(index);
+            }
+            continue;
+        }
+        if current != Some(table) {
+            continue;
+        }
+        if !line.is_empty() {
+            found.last = Some(index);
+        }
+        if found.live.is_none() && assigns(line, short) {
+            found.live = Some(index);
+        } else if found.commented.is_none()
+            && line.strip_prefix('#').is_some_and(|rest| assigns(rest.trim_start(), short))
+        {
+            found.commented = Some(index);
+        }
+    }
+    found
+}
+
+/// One change: replace the key's line in its table, else its commented-out line, else insert it at the end of the
+/// table, else append the table. The value that `surface` reads is the one changed: when the file states the key in
+/// the table of that frontend (`[wallpaper.controls]`), a change of the shared key goes there, because a change to
+/// the shared table would not reach it. Resetting a key in the table of a frontend removes its line, so the frontend
+/// reads the shared value again.
+fn edit_one(text: &str, change: &Change<'_>, eol: &str, surface: Option<Mode>) -> Result<String, E> {
     let name = change.name();
-    let key = keys::key(name).ok_or_else(|| invalid(keys::unknown_key(name)))?;
-    let (section, short) = (key.section(), key.short_name());
+    let mut address = locate(name).map_err(invalid)?;
+    let key = address.key;
+    let short = key.short_name();
     let literal = match change {
         Change::Set(_, value) => Some(key.parse_cli(value).map_err(invalid)?.to_string()),
         Change::Reset(_) => None,
     };
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let mut current: Option<&str> = None;
-    let (mut live, mut commented, mut last, mut section_seen) = (None, None, None, false);
-    for (index, raw) in lines.iter().enumerate() {
-        let line = raw.trim();
-        if let Some(header) = section_header(line) {
-            current = Some(header);
-            if header == section {
-                section_seen = true;
-                last = Some(index);
-            }
-            continue;
-        }
-        if current != Some(section) {
-            continue;
-        }
-        if !line.is_empty() {
-            last = Some(index);
-        }
-        if live.is_none() && assigns(line, short) {
-            live = Some(index);
-        } else if commented.is_none() && line.strip_prefix('#').is_some_and(|rest| assigns(rest.trim_start(), short)) {
-            commented = Some(index);
+    if address.mode.is_none()
+        && let Some(mode) = surface
+        && key.scope.overridable()
+    {
+        let own = Address { mode: Some(mode), key };
+        if find(&lines, &own.table(), short).live.is_some() {
+            address = own;
         }
     }
+    let table = address.table();
+    let Found { live, commented, last, table_seen } = find(&lines, &table, short);
     let replace_line = |index: usize, line: String| {
         let raw = lines[index];
         let indent = &raw[..raw.len() - raw.trim_start().len()];
@@ -445,9 +487,14 @@ fn edit_one(text: &str, change: &Change<'_>, eol: &str) -> Result<String, E> {
         (Some(literal), Some(index), _) | (Some(literal), None, Some(index)) => {
             replace_line(index, format!("{short} = {literal}"))
         }
+        (None, Some(index), _) if address.mode.is_some() => {
+            let mut out = lines[..index].concat();
+            out.push_str(&lines[index + 1..].concat());
+            out
+        }
         (None, Some(index), _) => replace_line(index, keys::commented_default(key)),
         (None, None, _) => text.to_owned(),
-        (Some(literal), None, None) => match last.filter(|_| section_seen) {
+        (Some(literal), None, None) => match last.filter(|_| table_seen) {
             Some(at) => {
                 let mut out = lines[..=at].concat();
                 if !out.ends_with('\n') {
@@ -465,7 +512,7 @@ fn edit_one(text: &str, change: &Change<'_>, eol: &str) -> Result<String, E> {
                     }
                     out.push_str(eol);
                 }
-                out.push_str(&format!("[{section}]{eol}{short} = {literal}{eol}"));
+                out.push_str(&format!("[{table}]{eol}{short} = {literal}{eol}"));
                 out
             }
         },
@@ -570,7 +617,7 @@ mod tests {
             fs::read_to_string(&f).unwrap(),
             "# head\n[audio]\nvolume = 55\n\n[frame]\n  latency = 2\r\n# tail\r\nmax_fps = 30\r\n"
         );
-        assert_eq!(Settings::load(Some(&f)).unwrap(), out);
+        assert_eq!(Settings::load(Some(&f), None).unwrap(), out);
         assert_eq!(s.entries(), ["settings.toml", "settings.toml.lock"], "no stage left behind");
     }
 
@@ -625,16 +672,19 @@ mod tests {
         fs::write(&f, "[frame]\nlatency = 2\n\n[audio]\nvolume = 1\n").unwrap();
         at(&f).update(&[Change::Set("frame.max_fps", "30")], &[]).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "[frame]\nlatency = 2\nmax_fps = 30\n\n[audio]\nvolume = 1\n");
-        at(&f).update(&[Change::Set("wallpaper.fps", "60")], &[]).unwrap();
+        at(&f).update(&[Change::Set("wallpaper.idle_pause_s", "60")], &[]).unwrap();
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "[frame]\nlatency = 2\nmax_fps = 30\n\n[audio]\nvolume = 1\n\n[wallpaper]\nfps = 60\n"
+            "[frame]\nlatency = 2\nmax_fps = 30\n\n[audio]\nvolume = 1\n\n[wallpaper]\nidle_pause_s = 60\n"
         );
         // A key of another section with the same short name is left alone.
-        fs::write(&f, "[wallpaper]\nfps = 5\n[frame]\npresent_mode = \"immediate\"\n").unwrap();
+        fs::write(&f, "[wallpaper]\nidle_pause_s = 5\n[frame]\npresent_mode = \"immediate\"\n").unwrap();
         let out = at(&f).update(&[Change::Set("frame.present_mode", "mailbox")], &[]).unwrap();
-        assert!(out.frame.present_mode == crate::PresentMode::Mailbox && out.wallpaper_fps == 5);
-        assert_eq!(fs::read_to_string(&f).unwrap(), "[wallpaper]\nfps = 5\n[frame]\npresent_mode = \"mailbox\"\n");
+        assert!(out.frame.present_mode == crate::PresentMode::Mailbox && out.wallpaper_idle_pause == 5);
+        assert_eq!(
+            fs::read_to_string(&f).unwrap(),
+            "[wallpaper]\nidle_pause_s = 5\n[frame]\npresent_mode = \"mailbox\"\n"
+        );
     }
 
     #[test]
@@ -659,7 +709,7 @@ mod tests {
         assert!(text.contains("speed_presets = [0.5, 1.0, 2.0]\n"), "{text}");
         assert!(text.contains("content = \"my content\"\n") && text.contains("autobuy = true\n"), "{text}");
         assert!(text.contains("speed_key = \"q\"\n"), "{text}");
-        assert_eq!(Settings::load(Some(&f)).unwrap(), out);
+        assert_eq!(Settings::load(Some(&f), None).unwrap(), out);
     }
 
     #[test]
@@ -840,7 +890,7 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[paths]\ncontent = \"./content\"\n").unwrap();
         let out = at(&f).update(&[Change::Set("paths.saves", "saves")], &[]).unwrap();
-        assert_eq!(Settings::load(Some(&f)).unwrap(), out);
+        assert_eq!(Settings::load(Some(&f), None).unwrap(), out);
     }
 
     #[test]

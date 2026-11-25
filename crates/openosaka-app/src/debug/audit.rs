@@ -25,7 +25,7 @@ macro_rules! given {
 
 /// The imported content the settings name, with the mods of the mods directory applied.
 fn open_content(settings_args: &SettingsArgs) -> Result<ContentStore, Box<dyn Error>> {
-    let settings = settings_args.load_existing()?;
+    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     let dir = settings.content_dir()?;
     let mods = settings.mods_dir();
     let store = ContentStore::open_with_mods(&dir, &mods)

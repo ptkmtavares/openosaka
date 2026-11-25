@@ -16,8 +16,9 @@
 //! resolve against the settings file's parent directory. `openosaka import` writes the original `tsu_han.cfg` values
 //! into the keys; unset keys use the shipped `tsu_han.cfg` defaults.
 //!
-//! Precedence: defaults < file < `--preset` ([`presets`]: `default`, `original`, or `presets/NAME.toml` next to the
-//! file) < `--set` < `--content` ([`Overrides`]). Default file:
+//! Precedence: defaults < file < the tables of the running frontend in the file (`[wallpaper.controls]`) < `--preset`
+//! ([`presets`]: `default`, `original`, or `presets/NAME.toml` next to the
+//! file, which may hold frontend tables too) < `--set` < `--content` ([`Overrides`]). Default file:
 //! `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `$HOME/.config/openosaka/settings.toml` (Windows:
 //! `%APPDATA%/OpenOsaka/settings.toml`); an absent default file means defaults, an explicit `--config` file must
 //! exist for [`Settings::load`]. [`Settings::load_or_create`] (the game and the wallpaper) first writes
@@ -32,6 +33,7 @@ mod names;
 mod options;
 mod paths;
 pub mod presets;
+mod scope;
 mod sections;
 mod settings;
 mod write;
@@ -51,6 +53,7 @@ pub use options::{
     UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
+pub use scope::{Address, Scope, locate};
 pub use sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};
@@ -65,6 +68,11 @@ mod tests {
 
     fn base() -> &'static Path {
         Path::new("/cfg dir")
+    }
+
+    /// The file as no frontend reads it: the shared values alone.
+    fn parse(text: &str, base: &Path) -> Result<Settings, SettingsError> {
+        crate::parse(text, base, None)
     }
 
     fn parsed(text: &str) -> Settings {
@@ -255,7 +263,7 @@ mod tests {
     fn load_or_create_writes_the_documented_defaults_when_the_file_is_missing() {
         let scratch = openosaka_testkit::Scratch::new("first-run");
         let path = scratch.join("nested/openosaka-app.toml");
-        let settings = Settings::load_or_create(Some(&path)).unwrap();
+        let settings = Settings::load_or_create(Some(&path), None).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), default_settings_text());
         assert_eq!(settings.source.as_deref(), Some(path.as_path()));
         let defaults = Settings { source: settings.source.clone(), ..Settings::default() };
@@ -268,7 +276,7 @@ mod tests {
         let scratch = openosaka_testkit::Scratch::new("first-run-keep");
         let path = scratch.join("settings.toml");
         std::fs::write(&path, "[audio]\nvolume = 7\n").unwrap();
-        assert_eq!(Settings::load_or_create(Some(&path)).unwrap().volume, 7);
+        assert_eq!(Settings::load_or_create(Some(&path), None).unwrap().volume, 7);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[audio]\nvolume = 7\n");
         #[cfg(unix)]
         {
@@ -277,7 +285,7 @@ mod tests {
             std::fs::create_dir(&locked).unwrap();
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
             let unwritable = locked.join("settings.toml");
-            let loaded = Settings::load_or_create(Some(&unwritable)).unwrap();
+            let loaded = Settings::load_or_create(Some(&unwritable), None).unwrap();
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
             assert_eq!(loaded.volume, Settings::default().volume);
             assert!(
@@ -299,7 +307,7 @@ mod tests {
         assert!(warning.contains(&format!("settings now live in {}", toml.display())), "{warning}");
         std::fs::write(&toml, "").unwrap();
         assert_eq!(old_format_warning(&toml), None, "an existing settings.toml silences it");
-        assert_eq!(Settings::load(Some(&toml)).unwrap().volume, Settings::default().volume);
+        assert_eq!(Settings::load(Some(&toml), None).unwrap().volume, Settings::default().volume);
     }
 
     #[test]
@@ -394,14 +402,12 @@ mod tests {
     #[test]
     fn wallpaper_keys_default_and_parse() {
         let d = parsed("");
-        assert_eq!((d.mode, d.wallpaper_output.as_deref(), d.wallpaper_fps), (Mode::Window, None, 60));
-        let s = parsed("[app]\nmode = \"wallpaper\"\n[wallpaper]\noutput = \"DP-1\"\nfps = 0\n");
-        assert_eq!((s.mode, s.wallpaper_output.as_deref(), s.wallpaper_fps), (Mode::Wallpaper, Some("DP-1"), 0));
-        let s = parsed("[app]\nmode = \"window\"\n[wallpaper]\noutput = \"all\"\nfps = 60\n");
-        assert_eq!((s.mode, s.wallpaper_output, s.wallpaper_fps), (Mode::Window, None, 60));
-        assert!(
-            d.describe().contains("app.mode=window wallpaper.output=all wallpaper.fps=60 wallpaper.idle_pause_s=300")
-        );
+        assert_eq!((d.mode, d.wallpaper_output.as_deref()), (Mode::Window, None));
+        let s = parsed("[app]\nmode = \"wallpaper\"\n[wallpaper]\noutput = \"DP-1\"\n");
+        assert_eq!((s.mode, s.wallpaper_output.as_deref()), (Mode::Wallpaper, Some("DP-1")));
+        let s = parsed("[app]\nmode = \"window\"\n[wallpaper]\noutput = \"all\"\n");
+        assert_eq!((s.mode, s.wallpaper_output), (Mode::Window, None));
+        assert!(d.describe().contains("app.mode=window wallpaper.output=all wallpaper.idle_pause_s=300"));
         assert_eq!(d.wallpaper_idle_pause, 300);
         assert_eq!(parsed("[wallpaper]\nidle_pause_s = 0\n").wallpaper_idle_pause, 0);
         assert_eq!(parsed("[wallpaper]\nidle_pause_s = 600\n").wallpaper_idle_pause, 600);
@@ -424,27 +430,15 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_mouse_is_on_unless_the_file_says_otherwise() {
-        assert!(Settings::default().wallpaper_mouse);
-        assert!(parsed("[wallpaper]\nfps = 30\n").wallpaper_mouse);
-        assert!(!parsed("[wallpaper]\nmouse = false\n").wallpaper_mouse);
-        assert!(refused("[wallpaper]\nmouse = 1\n").starts_with("`wallpaper.mouse` must be true or false"));
-    }
-
-    #[test]
     fn wallpaper_keys_reject_invalid_and_duplicate() {
         assert!(refused("[app]\nmode = \"desktop\"\n").starts_with("`app.mode` must be"));
         assert!(refused("[wallpaper]\noutput = \"\"\n").starts_with("`wallpaper.output` must be"));
-        assert!(refused("[wallpaper]\nfps = -1\n").starts_with("`wallpaper.fps` must be an integer"));
-        assert!(parse("[wallpaper]\nfps = \"x\"\n", base()).is_err());
         assert!(refused("[wallpaper]\nidle_pause_s = -1\n").contains("`wallpaper.idle_pause_s` must be an integer"));
         assert!(parse("[wallpaper]\nidle_pause_s = \"x\"\n", base()).is_err());
         for duplicate in [
             "[wallpaper]\nidle_pause_s = 1\nidle_pause_s = 2\n",
             "[app]\nmode = \"window\"\nmode = \"wallpaper\"\n",
             "[wallpaper]\noutput = \"a\"\noutput = \"b\"\n",
-            "[wallpaper]\nfps = 1\nfps = 2\n",
-            "[wallpaper]\nfps = 1\n[wallpaper]\nfps = 2\n",
         ] {
             assert!(parse(duplicate, base()).is_err(), "{duplicate}");
         }
@@ -598,7 +592,7 @@ mod tests {
     #[test]
     fn wallpaper_share_scene_is_off_unless_the_file_says_otherwise() {
         assert!(!Settings::default().wallpaper_share_scene);
-        assert!(!parsed("[wallpaper]\nfps = 30\n").wallpaper_share_scene);
+        assert!(!parsed("[wallpaper]\nidle_pause_s = 30\n").wallpaper_share_scene);
         assert!(parsed("[wallpaper]\nshare_scene = true\n").wallpaper_share_scene);
         assert!(refused("[wallpaper]\nshare_scene = 1\n").starts_with("`wallpaper.share_scene` must be true or false"));
     }

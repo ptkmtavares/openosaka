@@ -509,7 +509,9 @@ const PROBE_SIZE: u32 = 64;
 #[cfg(feature = "window")]
 fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
     use openosaka_render::{GpuContext, GpuProfile, SceneQuality};
-    let settings = settings.load_existing().ok()?;
+    let settings = settings
+        .load_existing(Some(if wallpaper { openosaka_config::Mode::Wallpaper } else { openosaka_config::Mode::Window }))
+        .ok()?;
     let profile = if wallpaper { GpuProfile::Wallpaper } else { GpuProfile::Interactive };
     // The presenter is bound last so it drops before its context.
     let (context, _presenter) = GpuContext::headless(

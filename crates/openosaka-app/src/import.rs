@@ -204,9 +204,9 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
     }
     let game = args.game.as_deref().map(std::path::absolute).transpose()?;
     let settings = match &settings_args.config {
-        Some(path) if path.exists() => Settings::load(Some(path))?,
+        Some(path) if path.exists() => Settings::load(Some(path), None)?,
         Some(path) => Settings { source: Some(path.clone()), ..Settings::default() },
-        None => Settings::load(None)?,
+        None => Settings::load(None, None)?,
     };
     // Without `--game` only the profile is seeded: no settings location, content or `tsu_han.cfg` is involved.
     let layout = game.as_ref().map(|_| Layout::new(&settings, settings_args.content.as_deref())).transpose()?;
@@ -295,7 +295,7 @@ mod tests {
         let dir = Scratch::new("import-savedir");
         let path = dir.join("settings.toml");
         std::fs::write(&path, "[paths]\nsaves = \"from-file\"\n[game]\nsave = \"second\"\n").unwrap();
-        let settings = Settings::load(Some(&path)).unwrap();
+        let settings = Settings::load(Some(&path), None).unwrap();
         let from_file = save_target(&settings, None).unwrap().unwrap();
         assert_eq!(from_file.dir(), dir.join("from-file").join("second"), "the save that plays gets the import");
         let cli = save_target(&settings, Some(PathBuf::from("from-cli"))).unwrap().unwrap();
@@ -362,7 +362,7 @@ mod tests {
         std::fs::write(&path, "[audio]\nenabled = false\n").unwrap();
         // ShaderMode, WindowConfig, WindowMode, TopmostMode, FixMode, InitX, InitY, SoundMode, CameraMode, Hirahira, Clear
         let values = [1, 2, 0, 1, 0, 10, 20, 1, 0, 1, 0];
-        let settings = Settings::load(Some(&path)).unwrap();
+        let settings = Settings::load(Some(&path), None).unwrap();
         let defined = defined_keys(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let (pairs, warnings) = cfg_changes(&values, &defined);
         assert!(warnings.is_empty());

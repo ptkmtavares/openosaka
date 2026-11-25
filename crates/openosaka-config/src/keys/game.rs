@@ -2,12 +2,13 @@
 
 use toml::Value;
 
-use super::{Key, Kind, as_text, as_u32, entry, milli_of, milli_value, mismatch, text_value};
+use super::{Key, Kind, Scope, as_text, as_u32, entry, milli_of, milli_value, mismatch, text_value};
 use crate::{Pacing, SaveName};
 
 pub(super) static KEYS: &[Key] = &[
     entry(
         "game.seed",
+        Scope::Shared,
         Kind::UInt { min: 0, max: u32::MAX as u64 },
         "integer 0..=4294967295",
         "",
@@ -20,6 +21,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     enum_key!(
         "game.pacing",
+        Scope::Shared,
         "\"modern\" | \"original\"",
         "\"modern\"",
         "modern runs at a fixed rate whatever the frame rate; original ties the game speed to the frame rate.",
@@ -29,6 +31,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "game.speed",
+        Scope::Shared,
         Kind::Float,
         "number > 0",
         "1.0",
@@ -41,6 +44,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "game.speed_presets",
+        Scope::Shared,
         Kind::FloatList,
         "array of numbers > 0",
         "[0.5, 1.0, 2.0, 4.0, 10.0]",
@@ -54,12 +58,14 @@ pub(super) static KEYS: &[Key] = &[
     ),
     bool_key!(
         "game.autobuy",
+        Scope::Shared,
         "false",
         "Buy the shop offer without a click once the windup elapsed (needs the balance; also the ending offer).",
         |s| s.autobuy
     ),
     uint_key!(
         "game.autobuy_windup_ms",
+        Scope::Shared,
         0,
         u32::MAX as u64,
         "integer milliseconds",
@@ -70,19 +76,23 @@ pub(super) static KEYS: &[Key] = &[
     ),
     bool_key!(
         "game.initialize",
+        Scope::Install,
         "false",
         "The next window start begins from the original fresh state, then this key reverts to false.",
         |s| s.initialize
     ),
-    optional_bool_key!("game.hirahira", "true", "Original Hirahira menu setting (HirahiraMode).", |s| s.hirahira),
+    optional_bool_key!("game.hirahira", Scope::Shared, "true", "Original Hirahira menu setting (HirahiraMode).", |s| s
+        .hirahira),
     optional_bool_key!(
         "game.persistence",
+        Scope::Shared,
         "true",
         "Keep progress in the native profile. Headless and capture runs save only when asked on the command line.",
         |s| s.persistence
     ),
     entry(
         "game.save",
+        Scope::Shared,
         Kind::Text,
         "a save name: lowercase letters, digits, `-` and `_`",
         "\"default\"",
@@ -95,6 +105,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     enum_key!(
         "game.camera",
+        Scope::Shared,
         "\"auto\" | \"manual\"",
         "\"auto\"",
         "Original CameraMode: the automatic camera, or the manual one.",

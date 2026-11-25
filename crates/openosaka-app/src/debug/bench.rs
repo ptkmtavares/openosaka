@@ -168,7 +168,7 @@ fn distribution(values: &mut [u64]) -> Value {
 /// `debug bench`.
 pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), Box<dyn Error>> {
     let warmup = u32::try_from(args.warmup).map_err(|_| format!("--warmup {} is too large", args.warmup))?;
-    let settings = settings_args.load_existing()?;
+    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     let setup = Setup::new(&settings, settings_args.config.clone());
     let options = options_args(&args.world.options);
     // Checked before the timing starts: a misspelled option must not cost a measurement.

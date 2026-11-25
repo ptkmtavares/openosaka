@@ -34,9 +34,10 @@ fn print_line(line: std::fmt::Arguments<'_>) {
 #[command(
     name = "openosaka-wallpaper",
     about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
-    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.fps = <n> (60 default, 0 = display rate), wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; a software renderer keeps its context; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context, except a software renderer's), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), frame.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above wallpaper.fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused).\n\
+    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; a software renderer keeps its context; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context, except a software renderer's), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), frame.max_fps = <n> (60 default, 0 = display rate: the frame cap), frame.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above frame.max_fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused).\n\
 The wallpaper also reads display.fit (see `openosaka config explain display.fit`).\n\
-wallpaper.mouse (true default): the mouse over the visible desktop does what controls.camera_key, controls.zoom_key and controls.shop_key bind (a drag turns the camera, the wheel zooms, a click on the TV shop offer buys); false leaves the desktop to the system.\n\
+The mouse over the visible desktop does what controls.camera_key, controls.zoom_key and controls.shop_key bind (a drag turns the camera, the wheel zooms, a click on the TV shop offer buys); with all three off the desktop is left to the system.\n\
+A setting that both frontends read (scope `shared` in `openosaka config explain`) can have a value of the wallpaper's own in a table named after it, e.g. [wallpaper.controls] camera_key = \"off\", or --set wallpaper.controls.camera_key=off.\n\
 Audio follows audio.enabled (on by default, as in the window) and is silent while the wallpaper is paused (audio.mute_when_hidden).\n\
 Progress persists in the shared native save (settings game.persistence, game.save and paths.saves); one session owns a save, so a second one on the same save exits busy: use --persistence off or another save (--set game.save=NAME). A handled SIGINT/SIGTERM saves before exiting."
 )]
@@ -86,7 +87,7 @@ pub(crate) struct Run {
 impl Run {
     /// Minimum time between presents; `None` presents at the display rate.
     pub(crate) fn min_interval(&self) -> Option<Duration> {
-        interval(self.settings.wallpaper_fps)
+        interval(self.settings.frame.max_fps.unwrap_or(0))
     }
 
     /// Loads the content like `openosaka play` and calls `run` with the world input. The
@@ -134,7 +135,7 @@ impl WallpaperCli {
         let old_format = default_path(|key| std::env::var_os(key), cfg!(windows))
             .filter(|_| self.settings.config.is_none())
             .and_then(|path| old_format_warning(&path));
-        let settings = self.settings.load()?;
+        let settings = self.settings.load(Some(openosaka_config::Mode::Wallpaper))?;
         let warnings: Vec<String> = old_format.into_iter().collect();
         let persistence = settings
             .persistence(self.persistence.into_cli(), false, |key| std::env::var_os(key), cfg!(windows))
@@ -199,7 +200,7 @@ pub(crate) fn check_mode(settings: &Settings) -> Result<(), io::Error> {
     Ok(())
 }
 
-/// The wallpaper's frame cap: `wallpaper.fps` (0 = the display rate), lowered to `frame.battery_fps` while power is
+/// The wallpaper's frame cap: `frame.max_fps` (unset = the display rate), lowered to `frame.battery_fps` while power is
 /// being saved (on battery or in the power-saving mode). A wallpaper whose pause for that condition is on does not
 /// draw then, so the lowered rate is only ever seen with the pause turned off.
 #[derive(Clone, Copy, Debug)]
@@ -210,13 +211,10 @@ pub(crate) struct FrameCap {
 
 impl FrameCap {
     pub(crate) fn from_settings(settings: &Settings) -> Self {
-        Self {
-            user: (settings.wallpaper_fps != 0).then_some(settings.wallpaper_fps),
-            battery: settings.frame.battery_fps,
-        }
+        Self { user: settings.frame.max_fps, battery: settings.frame.battery_fps }
     }
 
-    /// Whether the cap ever differs from `wallpaper.fps`, which is when the power state has to be read (Linux polls it;
+    /// Whether the cap ever differs from `frame.max_fps`, which is when the power state has to be read (Linux polls it;
     /// Windows is told by the power notices).
     #[cfg(any(target_os = "linux", test))]
     pub(crate) fn adapts(self) -> bool {
@@ -325,11 +323,14 @@ mod tests {
     use openosaka_config::FrameSettings;
 
     #[test]
-    fn the_wallpaper_cap_is_wallpaper_fps_lowered_to_the_battery_cap_only_while_saving() {
+    fn the_wallpaper_cap_is_frame_max_fps_lowered_to_the_battery_cap_only_while_saving() {
         let cap = |fps: u32, battery: u32| {
             FrameCap::from_settings(&Settings {
-                wallpaper_fps: fps,
-                frame: FrameSettings { battery_fps: battery, ..FrameSettings::default() },
+                frame: FrameSettings {
+                    max_fps: Some(fps).filter(|fps| *fps > 0),
+                    battery_fps: battery,
+                    ..FrameSettings::default()
+                },
                 ..Settings::default()
             })
         };
@@ -339,7 +340,7 @@ mod tests {
         assert_eq!((fps(shipped.interval(false)), fps(shipped.interval(true))), (Some(60), Some(30)));
         assert_eq!(fps(cap(0, 30).interval(false)), None, "the display rate on mains");
         assert_eq!(fps(cap(0, 30).interval(true)), Some(30), "capped on battery");
-        assert_eq!(fps(cap(24, 30).interval(true)), Some(24), "a lower wallpaper.fps stays");
+        assert_eq!(fps(cap(24, 30).interval(true)), Some(24), "a lower frame.max_fps stays");
         let off = cap(60, 0);
         assert!(!off.adapts());
         assert_eq!(fps(off.interval(true)), Some(60), "battery_fps 0 never lowers it");

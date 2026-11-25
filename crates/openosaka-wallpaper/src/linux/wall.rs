@@ -103,7 +103,8 @@ pub(super) struct Wall {
     pub(super) awaiting_frame: bool,
     /// Every seat; only `pointing` asks any of them for a pointer.
     pub(super) seat: SeatState,
-    /// The mouse (`wallpaper.mouse`); `None` leaves every surface with an empty input region.
+    /// The mouse (`controls.camera_key`, `controls.zoom_key`, `controls.shop_key`); `None` leaves every surface with an
+    /// empty input region.
     pub(super) pointing: Option<Pointing>,
 }
 
@@ -183,7 +184,7 @@ impl Wall {
         self.apply_cap();
     }
 
-    /// Applies the frame cap the power conditions ask for: `wallpaper.fps` on mains, lowered to `frame.battery_fps` on
+    /// Applies the frame cap the power conditions ask for: `frame.max_fps` on mains, lowered to `frame.battery_fps` on
     /// battery or in the power-saving mode. A wallpaper whose pause for the condition is on is paused then and never
     /// draws at the lowered rate. The pacers change at once, the pass thread learns it in `hand_over`; lifting the cap
     /// asks the pass thread for a frame at every pass again.

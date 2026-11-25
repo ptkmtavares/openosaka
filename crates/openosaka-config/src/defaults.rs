@@ -107,15 +107,10 @@ pub(crate) const DEFAULT_SHARE_SCENE: bool = false;
 /// modern interpolation keeps the motion smooth, so what changes is how often a frame is drawn: the cost a battery
 /// pays most for. A modern setting, not part of the original.
 pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
-/// Shipped `wallpaper.wallpaper_fps`.
-pub(crate) const DEFAULT_WALLPAPER_FPS: u32 = 60;
 /// Shipped `wallpaper.idle_pause_s`, in seconds.
 pub(crate) const DEFAULT_WALLPAPER_IDLE_PAUSE_S: u32 = 300;
 /// Wallpaper presentation stops while hidden by fullscreen or while power saving is active, unless disabled.
 pub(crate) const DEFAULT_WALLPAPER_PAUSE: bool = true;
-/// Shipped `wallpaper.mouse`: a drag on the visible desktop turns the camera, the wheel zooms and a click on the TV shop
-/// offer buys, as in the window. A modern setting, not part of the original.
-pub(crate) const DEFAULT_WALLPAPER_MOUSE: bool = true;
 /// Highest `volume` percent, also the shipped volume.
 pub(crate) const MAX_VOLUME: u8 = 100;
 /// Shipped `controls.report_key`: marks a bug moment in the session journal.

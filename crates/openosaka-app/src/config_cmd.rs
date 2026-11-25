@@ -10,9 +10,10 @@ use std::{
 };
 
 use openosaka_config::{
-    Change, Settings,
+    Address, Change, Mode, Settings,
     cli::SettingsArgs,
     keys::{self, Key},
+    locate,
     presets::{self, Preset},
 };
 use serde_json::{Value as Json, json};
@@ -29,9 +30,9 @@ const UNSET: &str = "unset";
 /// Runs one `config` subcommand.
 pub(crate) fn run(args: &SettingsArgs, command: ConfigCommand) -> Result<(), AppError> {
     match command {
-        ConfigCommand::Show { all, json } => show(args, all, json),
-        ConfigCommand::Get { key } => get(args, &key),
-        ConfigCommand::Set { key, value } => set(args, &key, &value),
+        ConfigCommand::Show { all, json, surface } => show(args, all, json, surface),
+        ConfigCommand::Get { key, surface } => get(args, &key, surface),
+        ConfigCommand::Set { key, value, surface } => set(args, &key, &value, surface),
         ConfigCommand::Reset(reset_args) => reset(args, &reset_args),
         ConfigCommand::Preset(command) => preset(args, command),
         ConfigCommand::Explain { key } => explain(key.as_deref()),
@@ -47,6 +48,8 @@ enum Source {
     Set,
     /// `--preset` on this command line.
     Preset,
+    /// An uncommented line of the table of one frontend in the settings file (`[wallpaper.controls]`).
+    Table(Mode),
     /// An uncommented line of the settings file.
     File,
     /// Nothing sets it: the built-in default.
@@ -54,19 +57,22 @@ enum Source {
 }
 
 impl Source {
-    fn name(self) -> &'static str {
+    fn name(self) -> String {
         match self {
-            Self::Set => "set",
-            Self::Preset => "preset",
-            Self::File => "file",
-            Self::Default => "default",
+            Self::Set => "set".to_owned(),
+            Self::Preset => "preset".to_owned(),
+            Self::Table(mode) => format!("{} table", mode.as_str()),
+            Self::File => "file".to_owned(),
+            Self::Default => "default".to_owned(),
         }
     }
 }
 
-/// The key `name`, or the error that lists the keys of its section.
-fn key_named(name: &str) -> Result<&'static Key, AppError> {
-    Ok(keys::key(name).ok_or_else(|| keys::unknown_key(name))?)
+/// The setting `name`, written for `surface` when it is given: `controls.camera_key` is `wallpaper.controls.camera_key`
+/// with `--surface wallpaper`.
+fn address_of(name: &str, surface: Option<Mode>) -> Result<Address, AppError> {
+    let qualified = surface.map_or_else(|| name.to_owned(), |mode| format!("{}.{name}", mode.as_str()));
+    Ok(locate(&qualified)?)
 }
 
 /// The text of a value as the settings file would hold it, or `unset`.
@@ -91,7 +97,7 @@ fn settings_path(args: &SettingsArgs) -> Result<PathBuf, AppError> {
 /// The settings a write starts from (the file is created with the documented defaults when it is missing) and the
 /// directories the settings file may not live in.
 fn writable(args: &SettingsArgs) -> Result<(Settings, Vec<PathBuf>), AppError> {
-    let settings = args.load()?;
+    let settings = args.load(None)?;
     let protected = protected_of(&settings);
     Ok((settings, protected))
 }
@@ -109,7 +115,7 @@ fn locating(args: &SettingsArgs) -> Result<Settings, AppError> {
 
 /// The settings of this command line, or [`locating`] ones when the file cannot be loaded.
 fn lenient(args: &SettingsArgs) -> Result<Settings, AppError> {
-    match args.load_existing() {
+    match args.load_existing(None) {
         Ok(settings) => Ok(settings),
         Err(_) => locating(args),
     }
@@ -117,16 +123,18 @@ fn lenient(args: &SettingsArgs) -> Result<Settings, AppError> {
 
 /// Where the settings of this command line come from, besides the defaults.
 struct Origins {
-    /// The uncommented keys of the settings file.
+    /// The settings the file states, by name (`section.key`, `wallpaper.section.key`).
     defined: BTreeSet<String>,
-    /// The keys of the preset on the command line.
-    preset: BTreeSet<&'static str>,
+    /// The settings of the preset on the command line, by name.
+    preset: BTreeSet<String>,
 }
 
 /// The origins of `settings`, which `args` loaded.
 fn origins(args: &SettingsArgs, settings: &Settings) -> Result<Origins, AppError> {
     let preset = match &args.preset {
-        Some(name) => presets::load(name, &settings.presets_dir())?.entries().map(|(key, _)| key.name).collect(),
+        Some(name) => {
+            presets::load(name, &settings.presets_dir())?.entries().map(|(address, _)| address.name()).collect()
+        }
         None => BTreeSet::new(),
     };
     let defined = match &settings.source {
@@ -137,14 +145,22 @@ fn origins(args: &SettingsArgs, settings: &Settings) -> Result<Origins, AppError
     Ok(Origins { defined, preset })
 }
 
-/// Where `source` came from for `key`.
-fn source_of(key: &Key, args: &SettingsArgs, origins: &Origins) -> Source {
+/// Where the value of `key` that `surface` reads comes from.
+fn source_of(key: &'static Key, args: &SettingsArgs, origins: &Origins, surface: Option<Mode>) -> Source {
+    let own = surface.map(|mode| (mode, Address { mode: Some(mode), key }.name()));
+    let states =
+        |names: &BTreeSet<String>| names.contains(key.name) || own.as_ref().is_some_and(|(_, own)| names.contains(own));
     let from_command_line =
-        args.set.iter().any(|(name, _)| name == key.name) || (key.name == "paths.content" && args.content.is_some());
+        args.set.iter().any(|(name, _)| name == key.name || own.as_ref().is_some_and(|(_, own)| name == own))
+            || (key.name == "paths.content" && args.content.is_some());
     if from_command_line {
         Source::Set
-    } else if origins.preset.contains(key.name) {
+    } else if states(&origins.preset) {
         Source::Preset
+    } else if let Some((mode, own)) = &own
+        && origins.defined.contains(own)
+    {
+        Source::Table(*mode)
     } else if origins.defined.contains(key.name) {
         Source::File
     } else {
@@ -152,9 +168,10 @@ fn source_of(key: &Key, args: &SettingsArgs, origins: &Origins) -> Source {
     }
 }
 
-/// `config show`: the settings that differ from the defaults (all of them with `--all`; the JSON always lists all).
-fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
-    let settings = args.load_existing()?;
+/// `config show`: the settings that differ from the defaults (all of them with `--all`; the JSON always lists all), as
+/// `surface` reads them.
+fn show(args: &SettingsArgs, all: bool, json: bool, surface: Option<Mode>) -> Result<(), AppError> {
+    let settings = args.load_existing(surface)?;
     let origins = origins(args, &settings)?;
     let file = settings.source.as_ref().map(|path| path.display().to_string());
     if json {
@@ -164,7 +181,8 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
                     "key": key.name,
                     "value": key.get(&settings).and_then(|value| serde_json::to_value(&value).ok()),
                     "default": key.default_value().and_then(|value| serde_json::to_value(&value).ok()),
-                    "source": source_of(key, args, &origins).name(),
+                    "source": source_of(key, args, &origins, surface).name(),
+                    "scope": key.scope.as_str(),
                     "doc": key.doc,
                     "values": key.values,
                 })
@@ -177,7 +195,7 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
     let mut shown = 0;
     let mut section = "";
     for key in keys::keys() {
-        let source = source_of(key, args, &origins);
+        let source = source_of(key, args, &origins, surface);
         if source == Source::Default && !all {
             continue;
         }
@@ -201,10 +219,10 @@ fn show(args: &SettingsArgs, all: bool, json: bool) -> Result<(), AppError> {
 }
 
 /// `config get KEY`: the value as the settings file holds it, or `unset`.
-fn get(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
-    let key = key_named(name)?;
-    let settings = args.load_existing()?;
-    println!("{}", literal(key.get(&settings)));
+fn get(args: &SettingsArgs, name: &str, surface: Option<Mode>) -> Result<(), AppError> {
+    let address = address_of(name, surface)?;
+    let settings = args.load_existing(address.mode)?;
+    println!("{}", literal(address.key.get(&settings)));
     Ok(())
 }
 
@@ -217,10 +235,11 @@ pub(crate) fn change_setting(args: &SettingsArgs, change: Change<'_>) -> Result<
 }
 
 /// `config set KEY VALUE`.
-fn set(args: &SettingsArgs, name: &str, value: &str) -> Result<(), AppError> {
-    let key = key_named(name)?;
-    let parsed = key.parse_cli(value)?;
-    let path = change_setting(args, Change::Set(name, value))?;
+fn set(args: &SettingsArgs, name: &str, value: &str, surface: Option<Mode>) -> Result<(), AppError> {
+    let address = address_of(name, surface)?;
+    let parsed = address.key.parse_cli(value)?;
+    let name = address.name();
+    let path = change_setting(args, Change::Set(&name, value))?;
     println!("{name} = {parsed} written to {}; it takes effect at the next start", path.display());
     Ok(())
 }
@@ -238,11 +257,15 @@ fn reset(args: &SettingsArgs, reset: &ResetArgs) -> Result<(), AppError> {
     if reset.all {
         return reset_all(args, reset.yes);
     }
-    let name = reset.key.as_deref().ok_or("config reset needs a key or --all")?;
-    let key = key_named(name)?;
-    let path = change_setting(args, Change::Reset(name))?;
-    let default = if key.default.is_empty() { UNSET } else { key.default };
-    println!("{name} is back to its default ({default}) in {}", path.display());
+    let address = address_of(reset.key.as_deref().ok_or("config reset needs a key or --all")?, reset.surface)?;
+    let name = address.name();
+    let path = change_setting(args, Change::Reset(&name))?;
+    if address.mode.is_some() {
+        println!("{name} is removed from {}: the frontend reads the shared value again", path.display());
+    } else {
+        let default = if address.key.default.is_empty() { UNSET } else { address.key.default };
+        println!("{name} is back to its default ({default}) in {}", path.display());
+    }
     Ok(())
 }
 
@@ -274,7 +297,7 @@ fn reset_all(args: &SettingsArgs, yes: bool) -> Result<(), AppError> {
         return Ok(());
     }
     // A file that does not parse cannot be loaded; the writer only needs its path.
-    let settings = match args.load() {
+    let settings = match args.load(None) {
         Ok(settings) => settings,
         Err(_) => locating(args)?,
     };
@@ -330,8 +353,8 @@ fn preset_list(args: &SettingsArgs) -> Result<(), AppError> {
 fn preset_show(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
     let preset = presets::load(name, &presets_dir(args)?)?;
     println!("{}", preset.name());
-    for (key, value) in preset.entries() {
-        println!("  {} = {value}", key.name);
+    for (address, value) in preset.entries() {
+        println!("  {} = {value}", address.name());
     }
     Ok(())
 }
@@ -357,16 +380,27 @@ fn preset_create(args: &SettingsArgs, create: &CreatePresetArgs) -> Result<(), A
         // A copy takes no value from the settings file, which may be missing or may not parse.
         (Some(from), _) => (presets::load(from, &dir)?.copied_as(&create.name)?, Vec::new(), lenient(args)?),
         (None, []) => {
-            let settings = args.load_existing()?;
+            let settings = args.load_existing(None)?;
             let origins = origins(args, &settings)?;
             let changed: Vec<&Key> =
-                keys::keys().filter(|key| source_of(key, args, &origins) != Source::Default).collect();
+                keys::keys().filter(|key| source_of(key, args, &origins, None) != Source::Default).collect();
             let (preset, left_out) = Preset::from_changed(&create.name, &settings, &changed)?;
             (preset, left_out, settings)
         }
         (None, names) => {
-            let settings = args.load_existing()?;
-            let chosen = names.iter().map(|name| key_named(name)).collect::<Result<Vec<_>, _>>()?;
+            let settings = args.load_existing(None)?;
+            let chosen = names
+                .iter()
+                .map(|name| {
+                    let address = address_of(name, None)?;
+                    if address.mode.is_some() {
+                        return Err(AppError::from(format!(
+                            "`{name}` is the value of one frontend: a preset made from settings holds shared values; add the frontend's table to the preset file with `config preset edit`"
+                        )));
+                    }
+                    Ok(address.key)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             (Preset::from_keys(&create.name, &settings, &chosen)?, Vec::new(), settings)
         }
     };
@@ -414,10 +448,21 @@ fn preset_edit(args: &SettingsArgs, name: &str) -> Result<(), AppError> {
 fn explain(name: Option<&str>) -> Result<(), AppError> {
     match name {
         Some(name) => {
-            let key = key_named(name)?;
+            let key = address_of(name, None)?.key;
             println!("{}", key.name);
             println!("  values:  {}", key.values);
             println!("  default: {}", if key.default.is_empty() { UNSET } else { key.default });
+            println!("  scope:   {}", key.scope.describe());
+            if key.scope.overridable() {
+                for mode in Mode::ALL {
+                    println!(
+                        "  {}: [{}] {} = ...",
+                        mode.as_str(),
+                        Address { mode: Some(mode), key }.table(),
+                        key.short_name()
+                    );
+                }
+            }
             println!("\n{}", key.doc);
         }
         None => {
@@ -431,7 +476,7 @@ fn explain(name: Option<&str>) -> Result<(), AppError> {
                     println!("[{section}]");
                 }
                 let default = if key.default.is_empty() { UNSET } else { key.default };
-                println!("  {}   {}   (default {default})", key.name, key.values);
+                println!("  {}   {}   (default {default}; {})", key.name, key.values, key.scope.as_str());
                 println!("      {}", first_sentence(key.doc));
             }
             println!("\n`openosaka config explain KEY` gives the full description of one setting.");
@@ -478,10 +523,10 @@ fn edit(args: &SettingsArgs) -> Result<(), AppError> {
     let path = settings_path(args)?;
     let editor = editor_for(&path)?;
     if !path.exists() {
-        args.load()?; // creates the documented default file
+        args.load(None)?; // creates the documented default file
     }
     run_editor(&editor, &path)?;
-    Settings::load(Some(&path))?;
+    Settings::load(Some(&path), None)?;
     Ok(())
 }
 
@@ -489,19 +534,34 @@ fn edit(args: &SettingsArgs) -> Result<(), AppError> {
 mod tests {
     use super::*;
 
+    /// The source of a value is the highest layer that states it, for the frontend that reads it: the other frontend's
+    /// table does not count.
     #[test]
-    fn a_set_on_the_command_line_wins_the_source() {
-        let key = keys::key("frame.present_mode").expect("frame.present_mode exists");
-        let args =
-            SettingsArgs { set: vec![("frame.present_mode".into(), "immediate".into())], ..SettingsArgs::default() };
-        let origins = |defined: &[&str], preset: &[&'static str]| Origins {
-            defined: defined.iter().map(|name| (*name).to_owned()).collect(),
-            preset: preset.iter().copied().collect(),
+    fn the_source_of_a_value_is_the_highest_layer_that_states_it_for_the_frontend() {
+        const KEY: &str = "controls.camera_key";
+        const TABLE: &str = "wallpaper.controls.camera_key";
+        let key = keys::key(KEY).expect("controls.camera_key exists");
+        let check = |set: &[&str], defined: &[&str], preset: &[&str], surface: Option<Mode>, expected: Source| {
+            let args = SettingsArgs {
+                set: set.iter().map(|name| ((*name).into(), "off".into())).collect(),
+                ..SettingsArgs::default()
+            };
+            let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+            let origins = Origins { defined: names(defined), preset: names(preset) };
+            assert_eq!(
+                source_of(key, &args, &origins, surface),
+                expected,
+                "{set:?} {defined:?} {preset:?} {surface:?}"
+            );
         };
-        let both = origins(&["frame.present_mode"], &["frame.present_mode"]);
-        assert_eq!(source_of(key, &args, &both), Source::Set);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &both), Source::Preset);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&["frame.present_mode"], &[])), Source::File);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&[], &[])), Source::Default);
+        let wallpaper = Some(Mode::Wallpaper);
+        check(&[KEY], &[KEY], &[KEY], None, Source::Set);
+        check(&[], &[KEY], &[KEY], None, Source::Preset);
+        check(&[], &[KEY], &[], None, Source::File);
+        check(&[], &[], &[], None, Source::Default);
+        check(&[TABLE], &[], &[], wallpaper, Source::Set);
+        check(&[], &[KEY, TABLE], &[], wallpaper, Source::Table(Mode::Wallpaper));
+        check(&[], &[KEY, TABLE], &[], Some(Mode::Window), Source::File);
+        check(&[], &[TABLE], &[], None, Source::Default);
     }
 }

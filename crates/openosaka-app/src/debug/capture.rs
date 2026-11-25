@@ -46,7 +46,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
         return Err(format!("the variant `{}` is given twice", repeated.name).into());
     }
     let steps = load_scenario(args.scenario.as_deref(), "debug capture")?;
-    let settings = settings_args.load_existing()?;
+    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     fs::create_dir_all(&args.out).map_err(|error| format!("{}: {error}", args.out.display()))?;
 
     let client = Client::start(Setup::new(&settings, settings_args.config.clone()))?;

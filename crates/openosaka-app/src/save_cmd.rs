@@ -19,7 +19,7 @@ const DAY: u64 = 24 * HOUR;
 
 /// Runs one `save` subcommand.
 pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppError> {
-    let settings = args.load_existing()?;
+    let settings = args.load_existing(None)?;
     let dir = settings.saves_dir(None, |key| std::env::var_os(key), cfg!(windows))?;
     let saves = Saves::open(&dir)?;
     let playing = &settings.save;
@@ -196,7 +196,7 @@ fn copy(saves: &Saves, from: &SaveName, to: &SaveName) -> Result<(), AppError> {
 fn rename(args: &SettingsArgs, saves: &Saves, from: &SaveName, to: &SaveName) -> Result<(), AppError> {
     // What the file alone says: `--set` and `--preset` are for one run and are not written back.
     let file_plays = SettingsArgs { config: args.config.clone(), ..SettingsArgs::default() }
-        .load_existing()
+        .load_existing(None)
         .map(|settings| settings.save);
     saves.rename(from, to)?;
     println!("save `{from}` is now `{to}`");

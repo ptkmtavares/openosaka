@@ -10,7 +10,7 @@ use std::{ffi::OsString, path::PathBuf, sync::LazyLock};
 
 use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use openosaka_config::{
-    SaveName,
+    Mode, SaveName,
     cli::{PersistenceArgs, SettingsArgs},
 };
 
@@ -256,11 +256,17 @@ pub(crate) enum ConfigCommand {
         /// Print JSON
         #[arg(long)]
         json: bool,
+        /// Show the values the window or the wallpaper reads (default: the shared values alone)
+        #[arg(long, value_name = "window|wallpaper", value_parser = parse_surface)]
+        surface: Option<Mode>,
     },
     /// Print the value of one setting
     Get {
         /// The setting, as `section.key`
         key: String,
+        /// The value the window or the wallpaper reads (default: the shared value); same as `wallpaper.section.key`
+        #[arg(long, value_name = "window|wallpaper", value_parser = parse_surface)]
+        surface: Option<Mode>,
     },
     /// Change one setting in the settings file
     Set {
@@ -269,6 +275,10 @@ pub(crate) enum ConfigCommand {
         /// The new value
         #[arg(allow_negative_numbers = true)]
         value: String,
+        /// Change the value that only the window or the wallpaper reads, in its own table (e.g. `[wallpaper.controls]`);
+        /// same as `wallpaper.section.key`
+        #[arg(long, value_name = "window|wallpaper", value_parser = parse_surface)]
+        surface: Option<Mode>,
     },
     /// Put one setting, or all of them, back to the default
     Reset(ResetArgs),
@@ -284,6 +294,14 @@ pub(crate) enum ConfigCommand {
     Path,
     /// Open the settings file in your editor ($VISUAL, else $EDITOR)
     Edit,
+}
+
+/// `--surface`: the frontend whose value a `config` command reads or writes.
+fn parse_surface(text: &str) -> Result<Mode, String> {
+    Mode::ALL
+        .into_iter()
+        .find(|mode| mode.as_str() == text)
+        .ok_or_else(|| "expected `window` or `wallpaper`".to_owned())
 }
 
 /// `openosaka config preset`.
@@ -354,6 +372,9 @@ pub(crate) struct ResetArgs {
     /// Reset every setting: the file is replaced by the documented defaults
     #[arg(long)]
     pub all: bool,
+    /// Reset the value that only the window or the wallpaper reads, in its own table (same as `wallpaper.section.key`)
+    #[arg(long, value_name = "window|wallpaper", value_parser = parse_surface, conflicts_with = "all")]
+    pub surface: Option<Mode>,
     /// Do not ask for confirmation
     #[arg(long, conflicts_with = "key")]
     pub yes: bool,
@@ -594,7 +615,9 @@ mod tests {
     #[test]
     fn config_set_takes_a_negative_number_as_the_value() {
         let cli = parse_from(&["config", "set", "graphics.mipmap_bias", "-0.5"]).unwrap();
-        let Some(Command::Config(ConfigCommand::Set { key, value })) = cli.command else { panic!("not config set") };
+        let Some(Command::Config(ConfigCommand::Set { key, value, .. })) = cli.command else {
+            panic!("not config set")
+        };
         assert_eq!((key.as_str(), value.as_str()), ("graphics.mipmap_bias", "-0.5"));
     }
 }

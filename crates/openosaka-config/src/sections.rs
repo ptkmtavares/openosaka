@@ -10,8 +10,8 @@ use crate::defaults::{
 };
 use crate::error::SettingsError;
 use crate::{
-    Antialiasing, Backend, Binding, BoundKey, Fullscreen, PostAa, PresentMode, SplashSource, TextureCompression,
-    Trigger, UpscaleFilter,
+    Antialiasing, Backend, Binding, BoundKey, Fullscreen, Mode, PostAa, PresentMode, SplashSource, TextureCompression,
+    Trigger, UpscaleFilter, keys,
 };
 
 /// `[window]`: the startup window.
@@ -155,7 +155,7 @@ impl Default for FrameSettings {
 pub struct ControlSettings {
     /// `controls.exit_key`: closes the window and saves.
     pub exit: Option<Binding>,
-    /// `controls.menu_key`: opens the in-game menu (window mode).
+    /// `controls.menu_key`: opens the in-game menu.
     pub menu: Option<Binding>,
     /// `controls.camera_key`: held, a drag turns the camera (and moves the window in its move area).
     pub camera: Option<Binding>,
@@ -167,9 +167,9 @@ pub struct ControlSettings {
     pub zoom_inverted: bool,
     /// `controls.shift_key`: while held, the camera's shift state.
     pub shift: Option<Binding>,
-    /// `controls.speed_key`: jumps to the next speed preset (window mode, modern pacing only).
+    /// `controls.speed_key`: jumps to the next speed preset (modern pacing only).
     pub speed: Option<Binding>,
-    /// `controls.report_key`: marks a bug moment in the session journal (window mode).
+    /// `controls.report_key`: marks a bug moment in the session journal.
     pub report: Option<Binding>,
 }
 
@@ -202,6 +202,11 @@ const MENU_NAVIGATION_KEYS: [BoundKey; 7] = [
 ];
 
 impl ControlSettings {
+    /// Whether the mouse has anything to do on the wallpaper: the camera, the TV shop or the zoom is bound.
+    pub fn pointer_bound(&self) -> bool {
+        self.camera.is_some() || self.shop.is_some() || self.zoom.is_some()
+    }
+
     /// Every binding with its `controls.*` key, the zoom last.
     fn bindings(&self) -> [(&'static str, Option<Binding>); 8] {
         [
@@ -216,11 +221,14 @@ impl ControlSettings {
         ]
     }
 
-    /// The rules between the bindings: the zoom is the wheel and only the zoom is; the exit does not take a key of the
-    /// menu panel's navigation; no two inputs share a binding, except the camera and the shop, which may share a button
-    /// because where the cursor is decides which of them a press means.
-    pub(crate) fn check(&self) -> Result<(), SettingsError> {
-        let bound = self.bindings();
+    /// The rules between the bindings a frontend reads (the wallpaper does not read the menu or the exit, so its
+    /// camera may take the button the window opens its menu with): the zoom is the wheel and only the zoom is; the
+    /// exit does not take a key of the menu panel's navigation; no two inputs share a binding, except the camera and
+    /// the shop, which may share a button because where the cursor is decides which of them a press means. `surface`
+    /// is the frontend; `None` checks them all.
+    pub(crate) fn check(&self, surface: Option<Mode>) -> Result<(), SettingsError> {
+        let read = |key: &str| surface.is_none_or(|mode| keys::key(key).is_some_and(|key| key.scope.reads(mode)));
+        let bound: Vec<_> = self.bindings().into_iter().filter(|(key, _)| read(key)).collect();
         let is_wheel = |binding: Option<Binding>| binding.is_some_and(|binding| binding.trigger == Trigger::Wheel);
         if self.zoom.is_some() && !is_wheel(self.zoom) {
             return Err(SettingsError::ZoomNotWheel);
@@ -228,9 +236,10 @@ impl ControlSettings {
         if let Some((key, _)) = bound.iter().find(|(key, binding)| *key != "controls.zoom_key" && is_wheel(*binding)) {
             return Err(SettingsError::WheelNotZoom { key });
         }
-        if self
-            .exit
-            .is_some_and(|exit| matches!(exit.trigger, Trigger::Key(key) if MENU_NAVIGATION_KEYS.contains(&key)))
+        if read("controls.exit_key")
+            && self
+                .exit
+                .is_some_and(|exit| matches!(exit.trigger, Trigger::Key(key) if MENU_NAVIGATION_KEYS.contains(&key)))
         {
             return Err(SettingsError::ExitOnMenuKey);
         }

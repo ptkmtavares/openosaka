@@ -1,11 +1,12 @@
 //! The `[color]` section of the registry: brightness and grading of the picture.
 
-use super::{Key, Kind, entry, milli_of, milli_value, mismatch};
+use super::{Key, Kind, Scope, entry, milli_of, milli_value, mismatch};
 use crate::defaults::{MAX_BRIGHTNESS_PERCENT, MAX_GAMMA_MILLI, MAX_GRADE_PERCENT, MIN_GAMMA_MILLI};
 
 pub(super) static KEYS: &[Key] = &[
     uint_key!(
         "color.brightness",
+        Scope::Shared,
         0,
         MAX_BRIGHTNESS_PERCENT,
         "integer 0..=200",
@@ -16,6 +17,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     uint_key!(
         "color.ui_brightness",
+        Scope::Shared,
         0,
         MAX_BRIGHTNESS_PERCENT,
         "integer 0..=200",
@@ -26,6 +28,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "color.gamma",
+        Scope::Shared,
         Kind::Scale { min_milli: MIN_GAMMA_MILLI, max_milli: MAX_GAMMA_MILLI },
         "number 0.2..=3",
         "1.0",
@@ -38,6 +41,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     uint_key!(
         "color.contrast",
+        Scope::Shared,
         0,
         MAX_GRADE_PERCENT,
         "integer 0..=200",
@@ -48,6 +52,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     uint_key!(
         "color.saturation",
+        Scope::Shared,
         0,
         MAX_GRADE_PERCENT,
         "integer 0..=200",

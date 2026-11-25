@@ -1,5 +1,5 @@
 //! The Wayland pointer: `wl_seat` pointer events on the layer surfaces become the wallpaper's mouse (`crate::mouse`).
-//! Only with `wallpaper.mouse` on; the surfaces then keep the whole input region a layer surface has by default (the
+//! Only when the control bindings give the mouse something to do; the surfaces then keep the whole input region a layer surface has by default (the
 //! compositor gives the pointer to a background surface only where nothing is above it, which is the visible desktop).
 //! The first seat with a pointer is the one followed.
 
@@ -70,7 +70,7 @@ impl Pointing {
         let shm = match globals.bind::<wl_shm::WlShm, _, _>(qh, 1..=1, ()) {
             Ok(shm) => shm,
             Err(error) => {
-                eprintln!("warning: wallpaper.mouse: the compositor offers no wl_shm ({error}); the mouse stays off");
+                eprintln!("warning: wallpaper mouse: the compositor offers no wl_shm ({error}); the mouse stays off");
                 return None;
             }
         };
@@ -123,7 +123,7 @@ impl SeatHandler for Wall {
                 pointing.pointer = Some(pointer);
                 pointing.seat = Some(seat);
             }
-            Err(error) => eprintln!("warning: wallpaper.mouse: cannot get the seat's pointer: {error}"),
+            Err(error) => eprintln!("warning: wallpaper mouse: cannot get the seat's pointer: {error}"),
         }
     }
 
@@ -175,7 +175,7 @@ impl PointerHandler for Wall {
                         && let Err(error) = pointer.set_cursor(conn, CursorIcon::Default)
                         && !std::mem::replace(&mut pointing.cursor_warned, true)
                     {
-                        eprintln!("warning: wallpaper.mouse: cannot set the cursor image: {error}");
+                        eprintln!("warning: wallpaper mouse: cannot set the cursor image: {error}");
                     }
                     pointing.mouse.at(spot);
                 }

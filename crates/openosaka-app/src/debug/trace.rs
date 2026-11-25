@@ -41,7 +41,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: TraceArgs) -> Result<(), B
         return Err(format!("--from {} is after --updates {}", args.from, args.updates).into());
     }
     let steps = world::load_scenario(args.scenario.as_deref(), "debug trace")?;
-    let settings = settings_args.load_existing()?;
+    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     let out = args.out.clone().unwrap_or_else(|| PathBuf::from(format!("trace-{}.jsonl", args.seed)));
     let folder = out.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;

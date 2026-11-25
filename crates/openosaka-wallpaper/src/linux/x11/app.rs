@@ -40,7 +40,7 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPoi
     let event_loop = EventLoop::<Event<Infallible>>::with_user_event().with_x11().build()?;
     let proxy = proxy(&event_loop);
     let canvas = input.viewport;
-    let mouse = run.settings.wallpaper_mouse.then(|| {
+    let mouse = run.settings.controls.pointer_bound().then(|| {
         let mut mouse = Mouse::new(pointer, run.settings.fit, run.settings.controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         println!("{}", crate::common::mouse_banner(&run.settings.controls));
@@ -80,7 +80,7 @@ struct App<'a, 's> {
     /// `wallpaper.idle_pause_s` and the X server's idle clock; `None` when idleness never pauses or the server has no clock.
     idle: Option<(Duration, Idle)>,
     poll_due: Instant,
-    /// The mouse (`wallpaper.mouse`); `None` leaves the windows transparent to the pointer.
+    /// The mouse (the camera, zoom and shop bindings); `None` leaves the windows transparent to the pointer.
     mouse: Option<Mouse>,
 }
 

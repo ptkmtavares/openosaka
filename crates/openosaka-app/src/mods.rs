@@ -50,7 +50,7 @@ fn print_list(report: &ListReport) {
 }
 
 pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Box<dyn Error>> {
-    let settings = settings_args.load_existing()?;
+    let settings = settings_args.load_existing(None)?;
     let content = std::path::absolute(settings.content_path())?;
     let mods = std::path::absolute(settings.mods_dir())?;
     println!("Content: {}", content.join("base").display());

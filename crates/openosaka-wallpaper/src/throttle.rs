@@ -1,5 +1,5 @@
 //! What every frontend decides about when the wallpaper may draw: the pause (`pause::Policy` over the conditions the
-//! frontend observes) and the frame cap (`wallpaper.fps`, lowered while power is saved). The decisions are made here and
+//! frontend observes) and the frame cap (`frame.max_fps`, lowered while power is saved). The decisions are made here and
 //! reported as changes, which print as the log line of the change; applying them (telling the pass thread, setting the
 //! pacers, dropping the GPU) is the frontend's: `presentation` does it for the winit frontends, `linux::wall` for
 //! Wayland, which has its own loop.
@@ -183,12 +183,12 @@ mod tests {
     #[test]
     fn the_cap_follows_the_power_state_and_reports_when_it_is_lifted_while_running() {
         let capped = settings(|s| {
-            s.wallpaper_fps = 60;
+            s.frame.max_fps = Some(60);
             s.frame.battery_fps = 30;
             s.wallpaper_pause_on_battery = false;
         });
         let mut throttle = Throttle::new(&capped);
-        assert_eq!(throttle.update_cap(), None, "a new throttle starts at wallpaper.fps");
+        assert_eq!(throttle.update_cap(), None, "a new throttle starts at frame.max_fps");
         throttle.conditions.on_battery = true;
         let lowered = throttle.update_cap().expect("battery lowers the cap");
         assert_eq!((lowered.interval.is_some(), lowered.lifted), (true, false));
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(throttle.update_cap().map(|change| change.interval), Some(throttle.cap.interval(false)));
 
         let uncapped = settings(|s| {
-            s.wallpaper_fps = 0;
+            s.frame.max_fps = None;
             s.frame.battery_fps = 30;
             s.wallpaper_pause_on_battery = false;
         });
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn the_cap_is_not_reported_lifted_while_presentation_is_paused() {
         let mut throttle = Throttle::new(&settings(|s| {
-            s.wallpaper_fps = 0;
+            s.frame.max_fps = None;
             s.frame.battery_fps = 30;
             s.wallpaper_pause_on_battery = false;
         }));
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn a_new_throttle_starts_at_the_cap_the_pass_thread_starts_with() {
         for fps in [0, 24, 60] {
-            let settings = settings(|s| s.wallpaper_fps = fps);
+            let settings = settings(|s| s.frame.max_fps = Some(fps).filter(|fps| *fps > 0));
             assert_eq!(Throttle::new(&settings).interval(), openosaka_runtime::pacer::interval(fps), "{fps}");
         }
     }

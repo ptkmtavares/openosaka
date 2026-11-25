@@ -1,10 +1,11 @@
 //! The `[paths]` section of the registry: where the content, the mods and the saves live.
 
-use super::{Key, Kind, as_text, entry, path_value};
+use super::{Key, Kind, Scope, as_text, entry, path_value};
 
 pub(super) static KEYS: &[Key] = &[
     entry(
         "paths.content",
+        Scope::Install,
         Kind::Path,
         "directory path",
         "\"content\"",
@@ -17,6 +18,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "paths.mods",
+        Scope::Install,
         Kind::Path,
         "directory path",
         "\"mods\"",
@@ -29,6 +31,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "paths.saves",
+        Scope::Install,
         Kind::Path,
         "directory path",
         "",

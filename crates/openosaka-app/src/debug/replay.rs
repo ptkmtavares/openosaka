@@ -284,7 +284,7 @@ struct Stopover {
 /// `debug replay`.
 pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), Box<dyn Error>> {
     let bundle = Bundle::open(&args.bundle)?;
-    let settings = settings_args.load_existing()?;
+    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     let out = args.out.clone().unwrap_or_else(|| PathBuf::from(format!("openosaka-replay-{}", bundle.name)));
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
 

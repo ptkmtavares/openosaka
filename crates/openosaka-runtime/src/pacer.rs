@@ -1,5 +1,5 @@
 //! The frame cap's schedule, shared by the window and the wallpaper: presents on a nominal time grid, so the rate of a
-//! cap holds whatever the time one present takes. The cap itself (`frame.max_fps`, `wallpaper.fps`, lowered by
+//! cap holds whatever the time one present takes. The cap itself (`frame.max_fps`, lowered by
 //! `frame.battery_fps`) is decided by [`power::frame_cap`](crate::power::frame_cap).
 use std::time::{Duration, Instant};
 

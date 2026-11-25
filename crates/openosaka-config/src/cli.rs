@@ -8,10 +8,10 @@ use std::{
 
 use clap::Args;
 
-use crate::{Overrides, PersistenceCli, Settings, SettingsError, keys, presets};
+use crate::{Mode, Overrides, PersistenceCli, Settings, SettingsError, locate, presets};
 
 /// The settings every frontend reads: the file, the content directory, a preset and `--set` overrides.
-/// Precedence: defaults < file < `--preset` < `--set` < `--content`.
+/// Precedence: defaults < file < the tables of the running frontend in the file < `--preset` < `--set` < `--content`.
 #[derive(Args, Clone, Debug, Default)]
 pub struct SettingsArgs {
     /// Settings file (TOML). Created with documented defaults when it does not exist; default: the user config
@@ -25,7 +25,8 @@ pub struct SettingsArgs {
     /// settings file; wins over the file, loses to `--set` (`openosaka config preset list` shows them)
     #[arg(long, global = true, value_name = "NAME", value_parser = parse_preset_name)]
     pub preset: Option<String>,
-    /// Override one setting for this run, e.g. `--set frame.present_mode=immediate`; repeatable (`openosaka config explain` lists the keys)
+    /// Override one setting for this run, e.g. `--set frame.present_mode=immediate` or, for one frontend,
+    /// `--set wallpaper.controls.camera_key=off`; repeatable (`openosaka config explain` lists the keys)
     #[arg(short = 's', long = "set", global = true, value_name = "KEY=VALUE", value_parser = parse_set)]
     pub set: Vec<(String, String)>,
 }
@@ -36,12 +37,11 @@ fn parse_preset_name(text: &str) -> Result<String, SettingsError> {
     Ok(text.to_owned())
 }
 
-/// `KEY=VALUE`, split at the first `=`; KEY must be a settings key.
+/// `KEY=VALUE`, split at the first `=`; KEY must name a setting (`section.key`, or `window.section.key` /
+/// `wallpaper.section.key` for the value of one frontend).
 fn parse_set(text: &str) -> Result<(String, String), SettingsError> {
     let (name, value) = text.split_once('=').ok_or_else(|| SettingsError::NotKeyValue { text: text.to_owned() })?;
-    if keys::key(name).is_none() {
-        return Err(keys::unknown_key(name));
-    }
+    locate(name)?;
     Ok((name.to_owned(), value.to_owned()))
 }
 
@@ -51,14 +51,15 @@ impl SettingsArgs {
         Overrides { content: self.content.clone(), preset: self.preset.clone(), set: self.set.clone() }
     }
 
-    /// The settings of a run: the file (created with the defaults when it does not exist) with the overrides applied.
-    pub fn load(&self) -> io::Result<Settings> {
-        self.with_overrides(Settings::load_or_create(self.config.as_deref())?)
+    /// The settings of a run of the frontend `surface` (`None` for a tool that runs neither): the file, created with
+    /// the defaults when it does not exist, with the overrides applied.
+    pub fn load(&self, surface: Option<Mode>) -> io::Result<Settings> {
+        self.with_overrides(Settings::load_or_create(self.config.as_deref(), surface)?)
     }
 
     /// Like [`SettingsArgs::load`], but never creates a file: a missing default file means the defaults.
-    pub fn load_existing(&self) -> io::Result<Settings> {
-        self.with_overrides(Settings::load(self.config.as_deref())?)
+    pub fn load_existing(&self, surface: Option<Mode>) -> io::Result<Settings> {
+        self.with_overrides(Settings::load(self.config.as_deref(), surface)?)
     }
 
     fn with_overrides(&self, settings: Settings) -> io::Result<Settings> {

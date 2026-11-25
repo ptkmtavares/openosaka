@@ -39,8 +39,8 @@ disable it on the next launch.
 
 ### X11
 
-The wallpaper window has the type `_NET_WM_WINDOW_TYPE_DESKTOP` and the class `openosaka-wallpaper`. With
-[`wallpaper.mouse`](#mouse) off it has an empty input region, so the pointer passes through it to whatever is under it;
+The wallpaper window has the type `_NET_WM_WINDOW_TYPE_DESKTOP` and the class `openosaka-wallpaper`. With the mouse off
+(no camera, shop or zoom binding, see [Mouse](#mouse)) it has an empty input region, so the pointer passes through it to whatever is under it;
 with it on, it hears the pointer where it is the topmost window, which is the visible desktop. Keeping it behind every
 other window is the window manager's job for that window type; the wallpaper also asks for the lowest stacking level. One
 window covers each monitor the X server reports, and the wallpaper reads the monitors again every 2 seconds. It was tried on
@@ -51,23 +51,21 @@ a bare X server without a window manager: how a given window manager places and 
 | Key | Default | Meaning |
 |---|---|---|
 | `wallpaper.output` | `all` | `all` outputs, or one output by name. |
-| `wallpaper.fps` | `60` | Frame cap. `0` follows the display rate. |
 | `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing and frees its GPU memory (a software renderer keeps it). `0` never pauses. |
 | `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
 | `wallpaper.share_scene` | `false` | Outputs of the same shape and different sizes draw one scene at the largest size (see [Lighter drawing](#lighter-drawing)). |
-| `wallpaper.mouse` | `true` | The mouse over the visible desktop turns the camera, zooms and buys from the TV shop (see [Mouse](#mouse)). |
 
-The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden` and
-`frame.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
+The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden`, `frame.max_fps` (the
+frame cap; `0` follows the display rate) and `frame.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
 paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns a save, so a second one that plays the same save exits as busy: start it with
 `--persistence off` or another save (`--set game.save=NAME`). A handled SIGINT or SIGTERM saves before exiting.
 
 ## Mouse
 
-With `wallpaper.mouse` on, which is the default, the mouse works on the wallpaper as it does in the window, by the
+With a camera, shop or zoom binding, which is the default, the mouse works on the wallpaper as it does in the window, by the
 bindings of [`[controls]`](Settings.md#controls):
 
 - Hold the left button (`controls.camera_key`) and drag to turn the camera.
@@ -78,8 +76,9 @@ It works only where the wallpaper is visible, never through a window: a click on
 goes to that and never turns the camera. A drag that you start on the desktop and end over a window ends there; the
 camera is not left held. While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
 The wallpaper has no keyboard, so a binding with `ctrl+`, `alt+` or `shift+` never fires there, and the menu, exit,
-shift, speed and report bindings are the window's. The tray menu has Settings. Set `wallpaper.mouse = false`
-to leave the desktop to the system. The drag follows the pointer's position, not the raw device motion the window reads,
+shift, speed and report bindings are the window's. The tray menu has Settings. To leave the desktop to the system, turn the
+three off for the wallpaper only: `camera_key`, `shop_key` and `zoom_key` set to `"off"` in `[wallpaper.controls]` (see
+[Settings](Settings.md#window-and-wallpaper)). The drag follows the pointer's position, not the raw device motion the window reads,
 so it follows the system's pointer acceleration and stops where the pointer stops at the edge of the screen.
 
 What it costs and where it differs:
@@ -153,8 +152,8 @@ shows on the desktop's bus (`power-saver`) is not read, because that needs a D-B
 
 With `wallpaper.pause_on_battery` or `wallpaper.pause_on_power_saver` turned off, a wallpaper that keeps drawing on battery
 or in the power-saving mode presents at most `frame.battery_fps` frames per second (30 by default, never above
-`wallpaper.fps`; `0` keeps `wallpaper.fps`). The game keeps its rate and the animation stays smooth. On mains it goes back to
-`wallpaper.fps`: at the next check on Wayland (every 10 seconds) and X11 (every 2 seconds), at once on Windows. While the pause for a condition is on, the
+`frame.max_fps`; `0` keeps `frame.max_fps`). The game keeps its rate and the animation stays smooth. On mains it goes back to
+`frame.max_fps`: at the next check on Wayland (every 10 seconds) and X11 (every 2 seconds), at once on Windows. While the pause for a condition is on, the
 wallpaper does not draw at all in it, so the lower rate is only seen with the pause turned off.
 
 ## A covered output (Wayland)
@@ -172,7 +171,7 @@ still answers once a second, so that costs about a dozen times the wakeups).
 While it is paused and the sound is silenced (`audio.mute_when_hidden`) or off, the simulation wakes once a second to run that
 second's updates instead of once per update, which costs the processor far less.
 
-With `wallpaper.fps` at 48 or less and the sound off, the simulation also wakes once per frame shown instead of once per
+With `frame.max_fps` at 48 or less (and not 0) and the sound off, the simulation also wakes once per frame shown instead of once per
 update; the frames are the ones it would show anyway, up to one update (a sixtieth of a second) older.
 
 ## Background priority

@@ -10,7 +10,7 @@ use toml::Value;
 
 use crate::defaults::SPEED_SCALE;
 use crate::error::{Expectation, SettingsError};
-use crate::{Binding, Settings};
+use crate::{Binding, Scope, Settings};
 
 /// Width of the comment lines of the generated default file.
 const WRAP_COLUMNS: usize = 100;
@@ -49,6 +49,8 @@ pub struct Key {
     pub values: &'static str,
     /// The default as a TOML literal; empty when the key is unset by default.
     pub default: &'static str,
+    /// Who reads the key: the window, the wallpaper, both (with an optional value of their own) or the installation.
+    pub scope: Scope,
     /// What the key does.
     pub doc: &'static str,
     kind: Kind,
@@ -56,8 +58,13 @@ pub struct Key {
     set: fn(&mut Settings, &Value, &Path) -> Result<(), SettingsError>,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one entry is one flat row of the registry; a builder would hide the table the macros expand to"
+)]
 const fn entry(
     name: &'static str,
+    scope: Scope,
     kind: Kind,
     values: &'static str,
     default: &'static str,
@@ -65,7 +72,7 @@ const fn entry(
     get: fn(&Settings) -> Option<Value>,
     set: fn(&mut Settings, &Value, &Path) -> Result<(), SettingsError>,
 ) -> Key {
-    Key { name, values, default, doc, kind, get, set }
+    Key { name, scope, values, default, doc, kind, get, set }
 }
 
 impl Key {
@@ -278,9 +285,10 @@ fn binding_value(binding: &Option<Binding>) -> Option<Value> {
 }
 
 macro_rules! bool_key {
-    ($name:literal, $default:literal, $doc:literal, |$s:ident| $place:expr) => {
+    ($name:literal, $scope:expr, $default:literal, $doc:literal, |$s:ident| $place:expr) => {
         $crate::keys::entry(
             $name,
+            $scope,
             $crate::keys::Kind::Bool,
             "true | false",
             $default,
@@ -296,9 +304,10 @@ macro_rules! bool_key {
 
 /// A `Binding` key: `$place` is an `Option<Binding>` of the settings, `off` is `None`.
 macro_rules! binding_key {
-    ($name:literal, $default:literal, $doc:literal, |$s:ident| $place:expr) => {
+    ($name:literal, $scope:expr, $default:literal, $doc:literal, |$s:ident| $place:expr) => {
         $crate::keys::entry(
             $name,
+            $scope,
             $crate::keys::Kind::Binding,
             "a key (F9, Escape, Q), mouse:left|right|middle or wheel, with ctrl+, alt+, shift+; or off",
             $default,
@@ -314,9 +323,10 @@ macro_rules! binding_key {
 
 /// A boolean stored as `Option<bool>` (unset keeps the original's shipped default).
 macro_rules! optional_bool_key {
-    ($name:literal, $default:literal, $doc:literal, |$s:ident| $place:expr) => {
+    ($name:literal, $scope:expr, $default:literal, $doc:literal, |$s:ident| $place:expr) => {
         $crate::keys::entry(
             $name,
+            $scope,
             $crate::keys::Kind::Bool,
             "true | false",
             $default,
@@ -331,9 +341,10 @@ macro_rules! optional_bool_key {
 }
 
 macro_rules! uint_key {
-    ($name:literal, $min:expr, $max:expr, $values:literal, $default:literal, $doc:literal, $ty:ty, |$s:ident| $place:expr) => {
+    ($name:literal, $scope:expr, $min:expr, $max:expr, $values:literal, $default:literal, $doc:literal, $ty:ty, |$s:ident| $place:expr) => {
         $crate::keys::entry(
             $name,
+            $scope,
             $crate::keys::Kind::UInt { min: $min, max: $max },
             $values,
             $default,
@@ -349,9 +360,10 @@ macro_rules! uint_key {
 
 /// A string choice mapped to values of the field (`Option` fields list `Some(..)` variants).
 macro_rules! enum_key {
-    ($name:literal, $values:literal, $default:literal, $doc:literal, |$s:ident| $place:expr, $($text:literal => $variant:expr),+ $(,)?) => {
+    ($name:literal, $scope:expr, $values:literal, $default:literal, $doc:literal, |$s:ident| $place:expr, $($text:literal => $variant:expr),+ $(,)?) => {
         $crate::keys::entry(
             $name,
+            $scope,
             $crate::keys::Kind::Enum(&[$($text),+]),
             $values,
             $default,
@@ -438,7 +450,11 @@ pub fn default_settings_text() -> String {
         "# OpenOsaka settings (TOML), written on first run. Every key below is commented out and shows its\n\
          # default: uncomment a line and change the value to override it. Unknown sections, unknown keys and invalid\n\
          # values are errors. Command-line options (--set KEY=VALUE, --content DIR) override this file.\n\
-         # `openosaka config explain` describes every key.\n",
+         # `openosaka config explain` describes every key.\n\
+         #\n\
+         # Scope: `window` and `wallpaper` keys are read by that frontend only. A `shared` key is read by both, and a\n\
+         # table named after a frontend, e.g. [wallpaper.controls], gives it a value of that frontend's own. An\n\
+         # `install` key is one value for both.\n",
     );
     let mut section = "";
     for key in keys() {
@@ -450,7 +466,7 @@ pub fn default_settings_text() -> String {
         for line in wrap(key.doc, WRAP_COLUMNS - 2) {
             text.push_str(&format!("# {line}\n"));
         }
-        text.push_str(&format!("# Values: {}\n", key.values));
+        text.push_str(&format!("# Values: {}\n# Scope: {}\n", key.values, key.scope.as_str()));
         text.push_str(&commented_default(key));
         text.push('\n');
     }
@@ -560,7 +576,7 @@ mod tests {
             }
             text.push_str(&format!("{} = {}\n", key.short_name(), key.default));
         }
-        let explicit = crate::parse(&text, base()).unwrap();
+        let explicit = crate::parse(&text, base(), None).unwrap();
         let expected = Settings {
             content: Some(base().join("content")),
             mods: Some(base().join("mods")),
@@ -588,7 +604,7 @@ mod tests {
     #[test]
     fn the_generated_default_file_parses_to_the_default_settings_and_documents_every_key() {
         let text = default_settings_text();
-        assert_eq!(crate::parse(&text, base()).unwrap(), Settings::default());
+        assert_eq!(crate::parse(&text, base(), None).unwrap(), Settings::default());
         for key in keys() {
             assert!(text.contains(&commented_default(key)), "{} missing from the default file", key.name);
         }

@@ -174,7 +174,7 @@ fn write_file(out: &Path, relative: &str, bytes: &[u8]) -> Result<(), String> {
 pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box<dyn Error>> {
     let text = fs::read_to_string(&args.scenario).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
     let steps = parse(&text).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
-    let settings = settings_args.load()?;
+    let settings = settings_args.load(Some(openosaka_config::Mode::Window))?;
     let out = match args.out {
         Some(out) => out,
         None => default_out(),

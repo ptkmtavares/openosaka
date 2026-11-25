@@ -383,7 +383,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
     }
 
-    /// Applies the frame cap the power state asks for: `wallpaper.fps` on mains, lowered to `frame.battery_fps` on
+    /// Applies the frame cap the power state asks for: `frame.max_fps` on mains, lowered to `frame.battery_fps` on
     /// battery or in the power-saving mode (a wallpaper whose pause for the condition is on is paused then). The pass
     /// thread learns the new cap; lifting it asks for a frame at every pass again.
     fn apply_cap(&mut self) {
@@ -396,7 +396,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         eprintln!("{change}");
     }
 
-    /// Requests a present of the newest frame, at most one per grid step of the `wallpaper.fps` cap.
+    /// Requests a present of the newest frame, at most one per grid step of the `frame.max_fps` cap.
     fn request_present<O: AsMut<Surface>>(&mut self, event_loop: &ActiveEventLoop, outputs: &mut [O]) {
         if self.paused().is_some() || self.redraw_due.is_some() {
             return;

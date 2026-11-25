@@ -2,7 +2,7 @@
 
 use toml::Value;
 
-use super::{Key, Kind, as_float, entry, milli_of, milli_value, mismatch, signed_milli};
+use super::{Key, Kind, Scope, as_float, entry, milli_of, milli_value, mismatch, signed_milli};
 use crate::defaults::{
     MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_RENDER_SCALE_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI,
     MIN_RENDER_SCALE_MILLI,
@@ -12,6 +12,7 @@ use crate::{Antialiasing, Backend, PostAa, TextureCompression, UpscaleFilter};
 pub(super) static KEYS: &[Key] = &[
     enum_key!(
         "graphics.backend",
+        Scope::Shared,
         "\"auto\" | \"vulkan\" | \"dx12\" | \"opengl\"",
         "\"auto\"",
         "Renderer backend. auto tries Vulkan then OpenGL (on Windows: Vulkan, dx12, OpenGL); dx12 is Windows only.",
@@ -23,6 +24,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "graphics.gpu",
+        Scope::Shared,
         Kind::Text,
         "\"auto\" | \"high-performance\" | \"low-power\" | adapter name text",
         "\"auto\"",
@@ -47,12 +49,14 @@ pub(super) static KEYS: &[Key] = &[
     ),
     bool_key!(
         "graphics.mipmaps",
+        Scope::Shared,
         "false",
         "Use the textures' mip chains for smoother minification; false samples level 0 only, like the original. Startup-only.",
         |s| s.graphics.mipmaps
     ),
     enum_key!(
         "graphics.texture_compression",
+        Scope::Shared,
         "\"auto\" | \"off\"",
         "\"auto\"",
         "Keep scene textures compressed on the GPU (BC7) when the adapter supports it, with a tiny colour difference; off uploads them uncompressed. Startup-only.",
@@ -62,6 +66,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     enum_key!(
         "graphics.antialiasing",
+        Scope::Shared,
         "\"off\" | \"msaa2\" | \"msaa4\" | \"msaa8\"",
         "\"off\"",
         "Multisample anti-aliasing of the 3D view: msaa2, msaa4 or msaa8 samples per pixel; off is one sample. Needs GPU memory. Startup-only.",
@@ -73,6 +78,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     enum_key!(
         "graphics.post_aa",
+        Scope::Shared,
         "\"off\" | \"fxaa\" | \"smaa\"",
         "\"off\"",
         "Post-process anti-aliasing of the 3D view: fxaa is fast and soft, smaa is sharper but heavier; off disables it. Startup-only.",
@@ -83,6 +89,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     uint_key!(
         "graphics.anisotropy",
+        Scope::Shared,
         1,
         MAX_ANISOTROPY as u64,
         "integer 1..=16",
@@ -93,6 +100,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "graphics.mipmap_bias",
+        Scope::Shared,
         Kind::SignedScale { min_milli: MIN_MIPMAP_BIAS_MILLI, max_milli: MAX_MIPMAP_BIAS_MILLI },
         "number -2..=2",
         "-1.0",
@@ -105,6 +113,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     entry(
         "graphics.render_scale",
+        Scope::Shared,
         Kind::Scale { min_milli: MIN_RENDER_SCALE_MILLI, max_milli: MAX_RENDER_SCALE_MILLI },
         "number 0.25..=2",
         "1.0",
@@ -117,6 +126,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     enum_key!(
         "graphics.upscale_filter",
+        Scope::Shared,
         "\"linear\" | \"nearest\" | \"bicubic\"",
         "\"linear\"",
         "How a 3D view rendered below 1x is stretched: linear is soft, nearest is blocky, bicubic is sharper. Startup-only.",
@@ -127,6 +137,7 @@ pub(super) static KEYS: &[Key] = &[
     ),
     uint_key!(
         "graphics.sharpen",
+        Scope::Shared,
         0,
         MAX_SHARPEN_PERCENT as u64,
         "integer 0..=100",
