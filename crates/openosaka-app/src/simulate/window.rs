@@ -39,7 +39,7 @@ use openosaka_runtime::pacer::{Pacer, interval};
 use crate::cursor::{Cursors, Region, Shape};
 use crate::menu::{Controls, Menu};
 
-use super::{Options, ui_click};
+use super::Options;
 use super::{
     battery::{BatteryCap, follows},
     hud::Hud,

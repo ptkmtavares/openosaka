@@ -55,7 +55,7 @@ pub(crate) const OPAQUE_ALPHA: u8 = 255;
 use openosaka_config::{Antialiasing, Settings, TextureCompression};
 
 pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures, adapter_listing};
-pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout};
+pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout, ui_pixel};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
 pub use present_mode::PresentModeRequest;
 pub use presenter::{Presenter, RenderOptions};

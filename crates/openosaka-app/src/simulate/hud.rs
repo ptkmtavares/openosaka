@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use openosaka_config::{Change, LOGICAL_VIEWPORT_HEIGHT, Publication, SettingsWriteError, UiScale};
-use openosaka_render::present_rect;
+use openosaka_render::{present_rect, ui_pixel};
 use openosaka_runtime::{MenuCommand, clip_mask, window_size_for};
 use openosaka_scene::overlay::menu::{MenuScene, MenuSetting, source_scale as menu_source_scale};
 use openosaka_scene::scene::SceneAssets;
@@ -14,7 +14,7 @@ use crate::menu::{Action, Layout, Menu, Outcome};
 use crate::shape;
 
 use super::window::App;
-use super::{QUIT_DELAY, TITLE, can_place_window, ui_click};
+use super::{QUIT_DELAY, TITLE, can_place_window};
 
 /// The optional original panel and everything its controls need besides the menu state.
 pub(super) struct Hud<'s> {
@@ -384,7 +384,7 @@ impl App<'_, '_> {
     /// Pixel of the UI viewport under a window-physical position.
     pub(super) fn canvas_position(&self, position: (f64, f64)) -> Option<(i32, i32)> {
         let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
-        ui_click(self.ui_viewport, self.viewport, surface, self.fit, position)
+        ui_pixel(self.ui_viewport, self.viewport, surface, self.fit, position)
     }
 
     /// The panel's UI viewport and model-unit scale. The original lays it out by canvas width (`0042a8b0`);

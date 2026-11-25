@@ -3,8 +3,9 @@ use openosaka_desktop::tray::{Action, Frontend, Tray};
 
 use super::{
     ActiveEventLoop, App, ApplicationHandler, ControlFlow, DeviceEvent, DeviceId, ElementState, Event, Instant,
-    KeyCode, MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId, ui_click,
+    KeyCode, MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId,
 };
+use openosaka_render::ui_pixel;
 impl ApplicationHandler<Event> for App<'_, '_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(any(target_os = "linux", windows))]
@@ -256,7 +257,7 @@ impl App<'_, '_> {
             self.cursor.rotating = pressed && region == Region::Camera;
             let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
             self.pointer
-                .button(pressed, |position| ui_click(self.ui_viewport, self.viewport, surface, self.fit, position));
+                .button(pressed, |position| ui_pixel(self.ui_viewport, self.viewport, surface, self.fit, position));
             self.refresh_cursor();
         }
     }

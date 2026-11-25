@@ -91,9 +91,27 @@ pub fn canvas_region(canvas: (u32, u32), surface: (u32, u32), fit: Fit) -> Optio
     Some((f64::from(x), f64::from(y), f64::from(w), f64::from(h)))
 }
 
+/// Maps a surface-physical cursor position to a pixel of the UI viewport `ui` through the inverse of [`canvas_region`],
+/// flooring once from the fractional position. Returns `None` outside the region (black bars or expanded 3D margins) or on
+/// a degenerate surface. `ui == canvas` maps to plain canvas pixels.
+pub fn ui_pixel(
+    ui: (u32, u32),
+    canvas: (u32, u32),
+    surface: (u32, u32),
+    fit: Fit,
+    (x, y): (f64, f64),
+) -> Option<(i32, i32)> {
+    let (rx, ry, rw, rh) = canvas_region(canvas, surface, fit)?;
+    let (u, v) = (x - rx, y - ry);
+    if !(0.0..rw).contains(&u) || !(0.0..rh).contains(&v) {
+        return None;
+    }
+    Some(((u * f64::from(ui.0) / rw).floor() as i32, (v * f64::from(ui.1) / rh).floor() as i32))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Fit, canvas_region, present_rect, scene_layout};
+    use super::{Fit, canvas_region, present_rect, scene_layout, ui_pixel};
 
     #[test]
     fn identity_fills_the_surface() {
@@ -230,6 +248,96 @@ mod tests {
             if scale > 1000 && scale < requested {
                 assert!(scene_extent(rect, scale).0 <= limit, "{name}: the result fits");
                 assert!(scene_extent(rect, scale + 1).0 > limit, "{name}: one more does not");
+            }
+        }
+    }
+
+    fn canvas_click(canvas: (u32, u32), surface: (u32, u32), position: (f64, f64)) -> Option<(i32, i32)> {
+        ui_pixel(canvas, canvas, surface, Fit::Letterbox, position)
+    }
+
+    /// A proportional UI floors once from the fractional canvas position, never from an already floored pixel.
+    #[test]
+    fn ui_pixel_floors_once_from_the_fractional_position() {
+        // 1280x1024 canvas shown 1:1: UI 600x480 -> factor 0.46875.
+        let ui = |x: f64, y: f64| ui_pixel((600, 480), (1280, 1024), (1280, 1024), Fit::Letterbox, (x, y));
+        assert_eq!(ui(2.1, 2.1), Some((0, 0)));
+        assert_eq!(ui(2.2, 2.3), Some((1, 1)));
+        assert_eq!(ui(1279.99, 1023.99), Some((599, 479)));
+        assert_eq!(ui(1280.0, 5.0), None);
+    }
+
+    #[test]
+    fn canvas_click_is_the_floor_at_identity() {
+        assert_eq!(canvas_click((640, 480), (640, 480), (0.0, 0.0)), Some((0, 0)));
+        assert_eq!(canvas_click((640, 480), (640, 480), (12.9, 7.5)), Some((12, 7)));
+        assert_eq!(canvas_click((640, 480), (640, 480), (639.99, 479.99)), Some((639, 479)));
+        assert_eq!(canvas_click((640, 480), (640, 480), (640.0, 10.0)), None);
+        assert_eq!(canvas_click((640, 480), (640, 480), (-0.5, 10.0)), None);
+    }
+
+    #[test]
+    fn canvas_click_pillarboxes_4_3_in_16_9() {
+        // 1920x1080 surface: content 1440x1080 at x=240.
+        let c = (640, 480);
+        let s = (1920, 1080);
+        assert_eq!(canvas_click(c, s, (239.9, 500.0)), None);
+        assert_eq!(canvas_click(c, s, (240.0, 0.0)), Some((0, 0)));
+        assert_eq!(canvas_click(c, s, (960.0, 540.0)), Some((320, 240)));
+        assert_eq!(canvas_click(c, s, (1679.9, 1079.9)), Some((639, 479)));
+        assert_eq!(canvas_click(c, s, (1680.0, 500.0)), None);
+        assert_eq!(canvas_click(c, s, (960.0, 1080.0)), None);
+    }
+
+    #[test]
+    fn canvas_click_pillarboxes_5_4_in_16_9() {
+        // 1920x1080 surface: content 1350x1080 at x=285.
+        let c = (1280, 1024);
+        let s = (1920, 1080);
+        assert_eq!(canvas_click(c, s, (284.9, 10.0)), None);
+        assert_eq!(canvas_click(c, s, (285.0, 0.0)), Some((0, 0)));
+        assert_eq!(canvas_click(c, s, (1634.9, 1079.9)), Some((1279, 1023)));
+        assert_eq!(canvas_click(c, s, (1635.0, 10.0)), None);
+    }
+
+    #[test]
+    fn canvas_click_scales_hidpi_surfaces_and_rejects_empty_ones() {
+        // 2x HiDPI 1440x900 window: surface 2880x1800, content 2400x1800 at x=240.
+        assert_eq!(canvas_click((800, 600), (2880, 1800), (1440.0, 900.0)), Some((400, 300)));
+        assert_eq!(canvas_click((800, 600), (2880, 1800), (239.0, 900.0)), None);
+        assert_eq!(canvas_click((800, 600), (0, 0), (0.0, 0.0)), None);
+        assert_eq!(canvas_click((800, 600), (640, 0), (1.0, 0.0)), None);
+    }
+
+    /// Horizontal expansion keeps clicks inside the exact centred canvas, not the revealed scene margins.
+    #[test]
+    fn expand_click_region_is_the_centred_canvas_including_odd_margins() {
+        let expand = |canvas, surface, x| ui_pixel(canvas, canvas, surface, Fit::ExpandHorizontal, (x, 700.0));
+        // 2560x1440, canvas 1280x1024: region x = 380..2180.
+        assert_eq!(expand((1280, 1024), (2560, 1440), 379.9), None);
+        assert_eq!(expand((1280, 1024), (2560, 1440), 380.0), Some((0, 497)));
+        assert_eq!(expand((1280, 1024), (2560, 1440), 2179.9).map(|(x, _)| x), Some(1279));
+        assert_eq!(expand((1280, 1024), (2560, 1440), 2180.0), None);
+        // 1921x1080: region x = 285.5..1635.5, the half pixel the shader centres on.
+        assert_eq!(expand((1280, 1024), (1921, 1080), 285.4), None);
+        assert_eq!(expand((1280, 1024), (1921, 1080), 285.5).map(|(x, _)| x), Some(0));
+        assert_eq!(expand((1280, 1024), (1921, 1080), 1635.4).map(|(x, _)| x), Some(1279));
+        assert_eq!(expand((1280, 1024), (1921, 1080), 1635.5), None);
+        // Not wider: the bars region.
+        assert_eq!(
+            ui_pixel((1280, 1024), (1280, 1024), (1080, 1920), Fit::ExpandHorizontal, (540.0, 960.0)),
+            canvas_click((1280, 1024), (1080, 1920), (540.0, 960.0))
+        );
+    }
+
+    #[test]
+    fn vertical_expansion_keeps_clicks_inside_the_centred_canvas() {
+        let canvas = (800, 600);
+        let surface = (800, 1201);
+        for fit in [Fit::ExpandVertical, Fit::ExpandBoth] {
+            let click = |y| ui_pixel(canvas, canvas, surface, fit, (400.0, y));
+            for (y, expected) in [(300.4, None), (300.5, Some((400, 0))), (900.4, Some((400, 599))), (900.5, None)] {
+                assert_eq!(click(y), expected, "{fit:?} at y={y}");
             }
         }
     }
