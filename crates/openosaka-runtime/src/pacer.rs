@@ -53,11 +53,14 @@ impl Pacer {
     }
 
     /// Records a present at `now`: the next one is due one interval after this one's slot on the grid. A present that
-    /// is more than an interval late starts the grid again from `now`, with no burst to catch up.
+    /// is more than an interval late starts the grid again from `now`, with no burst to catch up. Presents that
+    /// arrive faster than the cap (a window resize presents on every size) cannot push the grid more than an
+    /// interval (plus the early-arrival tolerance) past `now`: a grid that ran ahead would hold back the presents
+    /// that follow for as long as it ran ahead.
     pub fn presented(&mut self, now: Instant) {
         let Some(interval) = self.interval else { return };
         let next = self.due.map_or(now + interval, |due| due + interval);
-        self.due = Some(if next + interval <= now { now + interval } else { next });
+        self.due = Some(if next + interval <= now { now + interval } else { next.min(now + interval + SLACK) });
     }
 }
 
@@ -99,6 +102,21 @@ mod tests {
         pacer.set_interval(None);
         assert_eq!((pacer.interval(), pacer.due()), (None, None), "lifted: nothing is due");
         assert_eq!(pacer.wait_until(t + Duration::from_micros(30_000)), None, "present now");
+    }
+
+    /// Presents that are not held to the cap (every size of a window resize) must not run the grid ahead: the first
+    /// present after the burst would otherwise wait for as many intervals as the burst had presents.
+    #[test]
+    fn a_burst_of_presents_faster_than_the_cap_does_not_hold_back_the_next_one() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new(interval(60));
+        let mut now = t0;
+        for _ in 0..400 {
+            pacer.presented(now);
+            now += Duration::from_millis(3);
+        }
+        let wait = pacer.wait_until(now).map(|due| due.saturating_duration_since(now));
+        assert!(wait.is_none_or(|wait| wait <= Duration::from_millis(17)), "next present waits {wait:?}");
     }
 
     /// A renderer that takes 19 ms to draw, under a cap of 30 frames a second, presents at 30 a second: the schedule
