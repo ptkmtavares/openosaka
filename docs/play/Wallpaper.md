@@ -106,12 +106,12 @@ presented, never the game:
   times the pixels), so it suits a strong GPU; a scale the GPU's largest texture cannot hold is lowered with a `warning:`
   line. The 2D interface of the TV shop and of the ending stays sharp; the ending's fade and credits backdrop are part of
   the resized view.
-- Outputs that show the same picture share one drawn scene, with no setting: outputs of exactly the same size, and
-  outputs of the same shape and different sizes, such as two 16:9 screens or two 4:3 ones. The largest output of each shape
-  draws the scene and each smaller one shows it shrunk (at most twice apart; a smaller output keeps the picture a little
-  softer than its own would be, and its 2D interface is shrunk with it unless `graphics.render_scale` is not `1.0`). Four
-  outputs, two 16:9 and two 4:3, draw two scenes. With `graphics.render_scale` above `1.0` an output shares only a scene of
-  exactly its own size, because a supersampled scene is already larger than the output.
+- Outputs that show the same picture share one drawn scene, with no setting: outputs of the same size, and outputs of the
+  same shape and different sizes. The largest output of each shape draws the scene and each smaller one shows it shrunk
+  (at most twice apart; a smaller output keeps the picture a little softer than its own would be, and its 2D interface is
+  shrunk with it unless `graphics.render_scale` is not `1.0`). Outputs of another shape form a group of their own. With
+  `graphics.render_scale` above `1.0` an output shares only a scene of exactly its own size, because a supersampled scene
+  is already larger than the output.
 
 ### Several outputs
 

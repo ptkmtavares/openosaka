@@ -320,7 +320,7 @@ mod tests {
         assert!(!choose_layout(&classic_only, 26100).unwrap().layered());
     }
 
-    /// A full-screen application on one of two monitors does not hide the wallpaper of the other one.
+    /// A monitor is hidden when the window in front covers it; the wallpaper pauses only when every monitor is hidden.
     #[test]
     fn a_full_screen_window_pauses_the_wallpaper_only_when_it_hides_every_monitor() {
         let (left, right) = (Rect::at(0, 0, 1920, 1080), Rect::at(1920, 0, 1920, 1080));
