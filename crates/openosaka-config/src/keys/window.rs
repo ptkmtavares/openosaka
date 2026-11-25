@@ -11,7 +11,7 @@ pub(super) static KEYS: &[Key] = &[
         Kind::UInt { min: 1, max: u32::MAX as u64 },
         "integer > 0",
         "800",
-        "Initial window width in physical pixels; window.width and window.height are set together or not at all.",
+        "Initial window width in physical pixels; set together with window.height.",
         |s| {
             s.window
                 .size
@@ -29,7 +29,7 @@ pub(super) static KEYS: &[Key] = &[
         Kind::UInt { min: 1, max: u32::MAX as u64 },
         "integer > 0",
         "600",
-        "Initial window height in physical pixels; window.width and window.height are set together or not at all.",
+        "Initial window height in physical pixels; set together with window.width.",
         |s| {
             s.window
                 .size
@@ -51,12 +51,9 @@ pub(super) static KEYS: &[Key] = &[
         "windowed" => Fullscreen::Windowed,
         "borderless" => Fullscreen::Borderless,
     ),
-    bool_key!(
-        "window.clip",
-        "false",
-        "Window&Clip speech-bubble window: the square WindowConfig canvas shaped by the original clipper mask (X11 only).",
-        |s| s.window.clip
-    ),
+    bool_key!("window.clip", "false", "Speech-bubble window shaped by the original clipper mask (X11 only).", |s| s
+        .window
+        .clip),
     optional_bool_key!(
         "window.fix_position",
         "false",
@@ -74,7 +71,7 @@ pub(super) static KEYS: &[Key] = &[
         Kind::Text,
         "\"openosaka\" | \"original\" | \"off\" | PNG file path",
         "\"openosaka\"",
-        "What the startup window shows. openosaka is the shipped splash; original is the game's own startup bitmap from the imported content; off shows none; any other text is the path of a PNG file (relative to this file; write ./original for a file named like a keyword). A PNG is drawn at its pixel size in logical pixels, or at half of it when its name ends in @2x, and shrunk to fit 80% of the screen. A file that cannot be read warns and shows openosaka instead.",
+        "Startup window content: openosaka, original (the game's own bitmap), off, or a PNG path relative to this file (use ./name for keyword names).",
         |s| {
             Some(match &s.window.splash {
                 SplashSource::Openosaka => text_value(SplashSource::OPENOSAKA),
@@ -99,7 +96,7 @@ pub(super) static KEYS: &[Key] = &[
         u32::MAX as u64,
         "integer milliseconds, 0 = none",
         "1500",
-        "The time the startup window stays up, counted from the start of loading; 0 shows none, whatever window.splash is.",
+        "How long the startup window stays up, in milliseconds from the start of loading; 0 shows none.",
         u32,
         |s| s.window.startup_hud_ms
     ),

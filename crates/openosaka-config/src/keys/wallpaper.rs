@@ -34,32 +34,32 @@ pub(super) static KEYS: &[Key] = &[
         u32::MAX as u64,
         "integer seconds, 0 = never",
         "300",
-        "Seconds of user idleness before the wallpaper stops drawing and releases its GPU resources (rebuilt on the next input; a software renderer keeps them); the simulation keeps running. 0 never pauses. Wayland reports the idleness through the compositor; X11 and Windows read the last input time every 2 seconds.",
+        "Seconds of user idleness before the wallpaper stops drawing and frees GPU resources; 0 never pauses.",
         u32,
         |s| s.wallpaper_idle_pause
     ),
     bool_key!(
         "wallpaper.pause_on_battery",
         "true",
-        "Stop drawing and free the GPU memory while the computer runs on battery (Linux: no mains or USB supply is online and a battery exists, read from /sys/class/power_supply; Windows: the power source setting). The simulation keeps running. Resumes on mains, rebuilding the GPU state in a fraction of a second. false keeps drawing on battery.",
+        "Stop drawing and free GPU memory while on battery; false keeps drawing.",
         |s| s.wallpaper_pause_on_battery
     ),
     bool_key!(
         "wallpaper.pause_on_power_saver",
         "true",
-        "Stop drawing and free the GPU memory while the system's power-saving mode is on (Linux: the ACPI platform profile is low-power, read from /sys/firmware/acpi/platform_profile; Windows: battery saver or energy saver). The simulation keeps running. false keeps drawing in that mode.",
+        "Stop drawing and free GPU memory while the system's power-saving mode is on; false keeps drawing.",
         |s| s.wallpaper_pause_on_power_saver
     ),
     bool_key!(
         "wallpaper.pause_on_fullscreen",
         "true",
-        "Stop drawing while another application runs full screen or presents (Windows: full-screen application, Direct3D full screen or presentation mode) or, on Linux, while a window covers the output (Wayland: the compositor stops answering the wallpaper's frame requests promptly; the wallpaper then only asks with empty commits and draws again within a frame of the window going away. X11: the X server reports the output as fully obscured). The simulation keeps running. false keeps drawing under it.",
+        "Stop drawing while another application is full screen or a window covers the output; false keeps drawing.",
         |s| s.wallpaper_pause_on_fullscreen
     ),
     bool_key!(
         "wallpaper.share_scene",
         "false",
-        "Draw the scene once for outputs of the same shape and different sizes: it is drawn at the largest of them (if that is at most twice the size of the others) and the smaller outputs show it averaged down with an area filter, a filtered downscale instead of native rendering. It saves one drawn scene per frame for each such output. An output that supersamples (graphics.render_scale above 1) shares only a scene of its own extent. false draws every size itself, as it always has; outputs of exactly the same size share one scene either way. Startup-only.",
+        "Draw one scene for outputs of the same shape and different sizes, scaled down for the smaller ones. Startup-only.",
         |s| s.wallpaper_share_scene
     ),
 ];

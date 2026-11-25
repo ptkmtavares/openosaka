@@ -476,6 +476,9 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// Longest `doc` of a key, in characters. Source: one or two sentences per key keep the settings file readable.
+    const MAX_DOC_CHARS: usize = 160;
+
     use crate::WindowSettings;
     use crate::defaults::{DEFAULT_JOURNAL_KEEP, DEFAULT_REPORT_KEY, DEFAULT_SPEED_KEY, RESOLUTION_BIG};
 
@@ -594,6 +597,12 @@ mod tests {
                 && text.contains("# Values: \"auto\" | \"vulkan\" | \"dx12\" | \"opengl\"\n")
         );
         assert!(text.lines().all(|line| line.len() <= WRAP_COLUMNS + 20 || line.starts_with("# Values")), "{text}");
+    }
+
+    #[test]
+    fn every_key_doc_stays_short() {
+        let long: Vec<_> = keys().filter(|key| key.doc.chars().count() > MAX_DOC_CHARS).map(|key| key.name).collect();
+        assert!(long.is_empty(), "docs over {MAX_DOC_CHARS} characters: {long:?}");
     }
 
     #[test]
