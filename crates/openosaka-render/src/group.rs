@@ -17,6 +17,11 @@ use std::sync::{
 
 use crate::{RGBA_BYTES, RenderError, constants::UniformSlots};
 
+/// The step, in pixels, an exclusive group's textures are rounded up to on each axis: a window being resized stays on
+/// one target until a size passes the next multiple. A step of 128 px keeps a drag across the screen to a handful of
+/// targets while a small window's target stays within 2x of the picture (see `SceneGroup::holds`).
+const CAPACITY_STEP: u32 = 128;
+
 /// A group, shared by the presenters whose content rectangle it fits.
 pub(crate) type Group = Arc<Mutex<SceneGroup>>;
 
@@ -61,7 +66,8 @@ pub(crate) type FrameKey = ((u64, u64), Option<(u64, u64)>);
 
 /// The scene target of a group, its constant buffers and the frame it holds. With more than one sample per pixel the
 /// scene pass draws into `multisampled_color_view` and `depth_view` (both multisampled) and resolves into `color`,
-/// which everything after the scene pass reads.
+/// which everything after the scene pass reads. The textures are `capacity` large: the key's extent, or more for a group
+/// that is exclusive to one presenter ([`SceneGroup::holds`]), which draws into the corner of them with a viewport.
 pub(crate) struct SceneGroup {
     pub(crate) color: wgpu::Texture,
     pub(crate) color_view: wgpu::TextureView,
@@ -70,6 +76,8 @@ pub(crate) struct SceneGroup {
     _multisampled_color: Option<wgpu::Texture>,
     _depth: wgpu::Texture,
     pub(crate) depth_view: wgpu::TextureView,
+    /// Size of the textures, at least the extent the group was last made or refitted for.
+    pub(crate) capacity: (u32, u32),
     /// Constants for the primary resources, rebuilt when those are.
     pub(crate) uniforms: Option<UniformSlots>,
     pub(crate) overlay_uniforms: Option<UniformSlots>,
@@ -91,8 +99,10 @@ impl SceneGroup {
         depth_format: wgpu::TextureFormat,
         samples: u32,
         key: GroupKey,
+        capacity: (u32, u32),
     ) -> Result<Self, RenderError> {
-        let GroupKey { width, height, .. } = key;
+        let GroupKey { width: view_width, height: view_height, .. } = key;
+        let (width, height) = capacity;
         let limits = device.limits();
         if width > limits.max_texture_dimension_2d || height > limits.max_texture_dimension_2d {
             return Err(RenderError(format!(
@@ -100,7 +110,7 @@ impl SceneGroup {
                 limits.max_texture_dimension_2d
             )));
         }
-        let (padded_bytes_per_row, readback_size) = readback_layout(&limits, width, height)?;
+        let (padded_bytes_per_row, readback_size) = readback_layout(&limits, view_width, view_height)?;
         let color = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("owned source RGBA8 UNORM render target"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -144,6 +154,7 @@ impl SceneGroup {
             color_view,
             multisampled_color_view,
             _multisampled_color: multisampled_color,
+            capacity,
             _depth: depth,
             depth_view,
             uniforms: None,
@@ -154,6 +165,27 @@ impl SceneGroup {
             generation: 0,
             drawn: None,
         })
+    }
+
+    /// Whether the textures can be drawn into at the extent of `key` without being made again: they are at least that
+    /// large, and no more than twice what a target made for it would be (a window that shrank far below its target gets
+    /// a smaller one).
+    pub(crate) fn holds(&self, key: GroupKey) -> bool {
+        let ((capacity_width, capacity_height), (width, height)) = (self.capacity, (key.width, key.height));
+        width <= capacity_width
+            && height <= capacity_height
+            && capacity_width / 2 <= width.next_multiple_of(CAPACITY_STEP)
+            && capacity_height / 2 <= height.next_multiple_of(CAPACITY_STEP)
+    }
+
+    /// Moves the group to the extent of `key`, which [`holds`](Self::holds) accepts: the readback layout follows the
+    /// extent, and the frame the group held is not the picture of the new one. The constants repack themselves, their
+    /// revision names the extent.
+    pub(crate) fn refit(&mut self, limits: &wgpu::Limits, key: GroupKey) -> Result<(), RenderError> {
+        (self.padded_bytes_per_row, self.readback_size) = readback_layout(limits, key.width, key.height)?;
+        self.readback = None;
+        self.drawn = None;
+        Ok(())
     }
 }
 
@@ -232,10 +264,32 @@ impl Groups {
         if let Some((known, group)) = found {
             return Ok((group, known));
         }
-        let group = Arc::new(Mutex::new(SceneGroup::create(device, depth_format, self.0.samples, want)?));
+        let group = Arc::new(Mutex::new(SceneGroup::create(
+            device,
+            depth_format,
+            self.0.samples,
+            want,
+            (want.width, want.height),
+        )?));
         all.push((want, Arc::downgrade(&group)));
         self.0.made.fetch_add(1, Ordering::Relaxed);
         Ok((group, want))
+    }
+
+    /// A group for `want` that no other presenter will find: its textures are made a step larger than the extent
+    /// ([`CAPACITY_STEP`]), so that the sizes of a window being resized fit them. It is not registered.
+    pub(crate) fn create_exclusive(
+        &self,
+        device: &wgpu::Device,
+        depth_format: wgpu::TextureFormat,
+        want: GroupKey,
+    ) -> Result<Group, RenderError> {
+        let limit = device.limits().max_texture_dimension_2d;
+        let capacity = (
+            want.width.next_multiple_of(CAPACITY_STEP).min(limit),
+            want.height.next_multiple_of(CAPACITY_STEP).min(limit),
+        );
+        Ok(Arc::new(Mutex::new(SceneGroup::create(device, depth_format, self.0.samples, want, capacity)?)))
     }
 
     /// How many groups were made so far: moves when a larger group may have appeared.

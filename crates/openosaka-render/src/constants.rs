@@ -118,7 +118,7 @@ pub(crate) struct UniformSlots {
     retained: RetainedDraws,
 }
 
-type UniformRevision = (u64, u64, u32, u32, u16);
+type UniformRevision = (u64, u64, u32, u32, [u32; 2], u16);
 
 /// The render target dimensions, clip-space scale and brightness a scene's constants are packed for.
 #[derive(Clone, Copy)]
@@ -135,7 +135,14 @@ pub(crate) struct SceneExtent {
 
 impl SceneExtent {
     fn revision(self, scene: &PreparedScene<'_, '_>) -> UniformRevision {
-        (scene.producer_id, scene.revision, self.width, self.height, self.brightness_percent)
+        (
+            scene.producer_id,
+            scene.revision,
+            self.width,
+            self.height,
+            self.clip_scale.map(f32::to_bits),
+            self.brightness_percent,
+        )
     }
 }
 

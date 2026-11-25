@@ -352,6 +352,12 @@ impl GpuContext {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
+                // A target larger than the extent ([`SceneGroup::capacity`]) is drawn into its corner, with the same raster as
+                // a target of the extent itself.
+                if group.capacity != (key.width, key.height) {
+                    pass.set_viewport(0.0, 0.0, key.width as f32, key.height as f32, 0.0, 1.0);
+                    pass.set_scissor_rect(0, 0, key.width, key.height);
+                }
                 let overlay_draws = group_overlay.and_then(|(_, scene)| {
                     self.overlay
                         .as_ref()
