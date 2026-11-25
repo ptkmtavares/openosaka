@@ -160,8 +160,6 @@ struct PauseControl {
 const MAX_COMMANDS: usize = 8;
 /// [`Shared::speed_milli`] value of the original game speed (thousandths).
 pub(super) const ORIGINAL_SPEED_MILLI: u32 = 1000;
-/// How often [`Shared::wait_for_stop`] re-checks the stop flag; the setter does not signal.
-const STOP_POLL: Duration = Duration::from_millis(100);
 
 impl<'s> Shared<'s> {
     /// An empty mailbox; the pass thread starts paused when `initially_paused`.
@@ -253,11 +251,12 @@ impl<'s> Shared<'s> {
         self.hidden_waiting.store(false, Ordering::SeqCst);
     }
 
-    /// Blocks until [`Shared::stop`] is set (polled every [`STOP_POLL`]; the setter does not signal).
+    /// Blocks until [`Shared::stop`] is set. [`Shared::finish`] sets it under the control lock and signals, so a wait that
+    /// checked the flag under the same lock cannot miss it.
     pub(super) fn wait_for_stop(&self) {
         let mut control = self.control.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         while !self.stop.load(Ordering::Acquire) {
-            control = self.changed.wait_timeout(control, STOP_POLL).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+            control = self.changed.wait(control).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
     }
 
