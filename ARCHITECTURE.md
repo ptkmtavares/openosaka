@@ -20,7 +20,7 @@ Arrows point from a crate to its workspace dependencies (runtime edges only). Da
 graph TD
     app --> config & content & runtime
     app -. import .-> import
-    app -. window .-> desktop & render & scene & sim
+    app -. window .-> desktop & input & render & scene & sim
     app -. debug .-> scene
     wallpaper --> config & content & desktop & input & render & runtime & scene
     input --> config & render & runtime

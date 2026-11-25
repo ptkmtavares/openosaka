@@ -16,6 +16,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
             "openosaka-content",
             "openosaka-desktop",
             "openosaka-import",
+            "openosaka-input",
             "openosaka-render",
             "openosaka-runtime",
             "openosaka-scene",

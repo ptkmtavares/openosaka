@@ -3,8 +3,11 @@ use openosaka_desktop::tray::{Action, Frontend, Tray};
 
 use super::{
     ActiveEventLoop, App, ApplicationHandler, ControlFlow, DeviceEvent, DeviceId, ElementState, Event, Instant,
-    KeyCode, MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId,
+    MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId,
 };
+use crate::simulate::input::bound_key;
+use openosaka_config::{Modifiers, MouseButton as Button, Trigger};
+use openosaka_input::Action as Input;
 use openosaka_render::ui_pixel;
 impl ApplicationHandler<Event> for App<'_, '_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -142,30 +145,39 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                     }
                 }
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
-                self.left_button(state == ElementState::Pressed, menu_visible);
+            WindowEvent::ModifiersChanged(modifiers) => {
+                let held = modifiers.state();
+                self.router.set_modifiers(Modifiers {
+                    shift: held.shift_key(),
+                    ctrl: held.control_key(),
+                    alt: held.alt_key(),
+                });
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. }
-                if !menu_visible && self.hud.is_some() =>
-            {
-                self.open_menu()
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    MouseButton::Left => Button::Left,
+                    MouseButton::Right => Button::Right,
+                    MouseButton::Middle => Button::Middle,
+                    _ => return,
+                };
+                self.trigger(event_loop, Trigger::Button(button), state == ElementState::Pressed, false, menu_visible);
             }
             WindowEvent::MouseWheel { delta: MouseScrollDelta::LineDelta(_, lines), .. } if !menu_visible => {
-                self.pointer.wheel(lines.round() as i32);
+                if self.router.zooms() {
+                    let whole = self.notches.push(f64::from(lines));
+                    if whole != 0 {
+                        self.pointer.wheel(whole);
+                    }
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                let pressed = event.state == ElementState::Pressed;
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    if matches!(code, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
-                        self.shift = pressed;
-                        if !menu_visible {
-                            self.pointer.shift(pressed);
-                        }
-                    } else if pressed {
-                        if code == KeyCode::Escape {
-                            return event_loop.exit();
-                        }
-                        self.key_pressed(code, event.repeat, menu_visible);
+                    let pressed = event.state == ElementState::Pressed;
+                    if let Some(key) = bound_key(code) {
+                        self.trigger(event_loop, Trigger::Key(key), pressed, event.repeat, menu_visible);
+                    }
+                    if pressed && menu_visible {
+                        self.menu_key_pressed(code, event.repeat);
                     }
                 }
             }
@@ -177,6 +189,8 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             WindowEvent::Focused(false) => {
                 self.pointer.release();
                 self.cursor.rotating = false;
+                self.router.set_modifiers(Modifiers::NONE);
+                self.notches.clear();
             }
             WindowEvent::Moved(position) => {
                 // Fix: the window goes back where it was pinned.
@@ -232,35 +246,121 @@ impl App<'_, '_> {
         true
     }
 
-    fn left_button(&mut self, pressed: bool, menu_visible: bool) {
-        let region = self.region();
-        if pressed && region == Region::Window {
-            if let (None, Some(window)) = (self.fixed, &self.window) {
-                let _ = window.drag_window();
+    /// A key or a mouse button went down or up. Exit works in every state, the menu panel owns the left button while it
+    /// is open, and with the menu closed the inputs `[controls]` bind to the trigger start (or, on a release, end).
+    fn trigger(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        trigger: Trigger,
+        pressed: bool,
+        repeat: bool,
+        menu_visible: bool,
+    ) {
+        let left = trigger == Trigger::Button(Button::Left);
+        if !pressed {
+            // The release of the press that closed the panel belongs to the panel, and so does one while it is open.
+            let swallowed = left && self.hud.as_mut().is_some_and(|hud| std::mem::take(&mut hud.swallow_release));
+            if !swallowed && !menu_visible {
+                for input in self.router.released(trigger).collect::<Vec<_>>() {
+                    self.end(input);
+                }
             }
             return;
         }
+        let inputs: Vec<Input> = self.router.pressed(trigger).collect();
+        if inputs.contains(&Input::Exit) {
+            return event_loop.exit();
+        }
         if menu_visible {
-            // The panel owns the click and its release; neither reaches the camera or the shop.
-            if let Some(hud) = self.hud.as_mut() {
-                hud.swallow_release = pressed;
+            if left {
+                self.panel_press();
             }
-            if pressed && self.hud.as_ref().is_some_and(|hud| hud.menu.accepts_input()) {
-                let position = self.pointer_canvas();
-                let layout = self.layout();
-                let outcome = self.hud.as_mut().map(|hud| hud.menu.press(layout, position)).unwrap_or_default();
-                self.handle(outcome);
+        } else if !repeat {
+            for input in inputs {
+                self.start(input);
             }
-        } else if !pressed && self.hud.as_mut().is_some_and(|hud| std::mem::take(&mut hud.swallow_release)) {
-            // The release of the press that closed the panel.
-        } else {
-            self.cursor.rotating = pressed && region == Region::Camera;
-            let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
-            self.pointer.hold(pressed);
-            if pressed {
-                self.pointer.click(|position| ui_pixel(self.ui_viewport, self.viewport, surface, self.fit, position));
+        }
+    }
+
+    /// A left press with the menu open: the panel owns it (and its release), neither reaches the camera or the shop.
+    /// Outside the panel it still moves the window.
+    fn panel_press(&mut self) {
+        if self.region() == Region::Window {
+            self.drag_window();
+            return;
+        }
+        if let Some(hud) = self.hud.as_mut() {
+            hud.swallow_release = true;
+        }
+        if self.hud.as_ref().is_some_and(|hud| hud.menu.accepts_input()) {
+            let position = self.pointer_canvas();
+            let layout = self.layout();
+            let outcome = self.hud.as_mut().map(|hud| hud.menu.press(layout, position)).unwrap_or_default();
+            self.handle(outcome);
+        }
+    }
+
+    /// An input of the game starts, with the menu closed.
+    fn start(&mut self, input: Input) {
+        match input {
+            // Handled before any other input of the same trigger.
+            Input::Exit => {}
+            Input::Menu => {
+                if self.hud.is_some() {
+                    self.open_menu();
+                }
             }
-            self.refresh_cursor();
+            Input::Camera => {
+                let region = self.region();
+                if region == Region::Window {
+                    self.drag_window();
+                    return;
+                }
+                self.cursor.rotating = region == Region::Camera;
+                self.pointer.hold(true);
+                self.refresh_cursor();
+            }
+            Input::Shop => {
+                // A press in the window's move area is a drag of the window, never a click.
+                if self.region() != Region::Window {
+                    let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
+                    self.pointer
+                        .click(|position| ui_pixel(self.ui_viewport, self.viewport, surface, self.fit, position));
+                }
+            }
+            Input::Shift => self.pointer.shift(true),
+            Input::Speed => {
+                if self.world.is_none() {
+                    self.cycle_speed();
+                }
+            }
+            Input::Report => {
+                if self.journal.is_some() {
+                    self.pending_mark = true;
+                    // The mark is taken by the next present, which must not wait for the next game update.
+                    self.redraw_now();
+                }
+            }
+        }
+    }
+
+    /// A held input of the game ends.
+    fn end(&mut self, input: Input) {
+        match input {
+            Input::Camera => {
+                self.cursor.rotating = false;
+                self.pointer.hold(false);
+                self.refresh_cursor();
+            }
+            Input::Shift => self.pointer.shift(false),
+            Input::Exit | Input::Menu | Input::Shop | Input::Speed | Input::Report => {}
+        }
+    }
+
+    /// The window moves with the pointer (not while Fix pins it).
+    fn drag_window(&self) {
+        if let (None, Some(window)) = (self.fixed, &self.window) {
+            let _ = window.drag_window();
         }
     }
 

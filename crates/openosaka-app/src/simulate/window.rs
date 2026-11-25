@@ -13,6 +13,7 @@ use std::{
 };
 
 use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Settings};
+use openosaka_input::{Notches, Router};
 use openosaka_render::{GpuContext, Presenter, RenderOptions, SceneQuality};
 use openosaka_runtime::MAX_BLEND_TICKS;
 use openosaka_runtime::background::Level;
@@ -30,7 +31,7 @@ use winit::{
     dpi::{PhysicalPosition, PhysicalSize, Size},
     event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle},
-    keyboard::{KeyCode, PhysicalKey},
+    keyboard::PhysicalKey,
     window::{Fullscreen as WinitFullscreen, Window, WindowId},
 };
 
@@ -160,7 +161,8 @@ pub(in crate::simulate) fn windowed<'s>(
             protected: super::settings_protected(&options.content, &options.settings),
             content,
             clear_initialize: settings.initialize,
-            shift: false,
+            router: Router::new(settings.controls.clone()),
+            notches: Notches::default(),
             config: controls_config,
             clip: options.settings.window.clip,
             clip_mask: None,
@@ -247,7 +249,10 @@ pub(super) struct App<'w, 's> {
     pub(super) content: &'s openosaka_content::ContentStore,
     /// A pending Initialize was applied at startup; the key is cleared once the first frame presented.
     pub(super) clear_initialize: bool,
-    pub(super) shift: bool,
+    /// What the keys and buttons mean (`[controls]`) and the modifiers held.
+    pub(super) router: Router,
+    /// The wheel's fraction not yet a whole notch.
+    pub(super) notches: Notches,
     /// Current `WindowConfig` and `Window&Clip` state; the loaded mask of the clipped canvas; whether this run
     /// installed an X11 shape.
     pub(super) config: u8,
