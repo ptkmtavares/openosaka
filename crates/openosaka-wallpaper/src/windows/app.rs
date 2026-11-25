@@ -22,7 +22,7 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, button_of, choose_layout,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, button_of, choose_layout, fullscreen_hides,
         fullscreen_hides_all, is_fullscreen_state, locate, retry_delay, select_monitors,
     },
 };
@@ -259,6 +259,14 @@ impl<'a, 's> App<'a, 's> {
         let shell = ffi::shell_notification_state();
         self.pause.inputs.shell = shell;
         let foreground = is_fullscreen_state(shell).then(ffi::foreground_rect).flatten();
+        // Each monitor the application hides is left undrawn; one that shows again is drawn again at once.
+        for output in &mut self.outputs {
+            let covered = fullscreen_hides(foreground, output.monitor.rect);
+            if output.surface.covered && !covered {
+                self.presentation.want_redraw();
+            }
+            output.surface.covered = covered;
+        }
         self.pause.inputs.fullscreen =
             fullscreen_hides_all(foreground, self.outputs.iter().map(|output| output.monitor.rect));
         self.pause.inputs.idle =

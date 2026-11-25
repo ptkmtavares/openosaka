@@ -171,15 +171,19 @@ pub(super) fn is_fullscreen_state(shell: Option<i32>) -> bool {
     matches!(shell, Some(2..=4))
 }
 
-/// Whether a full-screen application hides every one of the wallpaper's monitors: the window in front covers all of
-/// them. A wallpaper on two monitors keeps drawing for the one that nothing covers, as on Linux, where the wallpaper
-/// pauses only when every output is covered. `foreground` is the window in front while a full-screen application runs
-/// (`is_fullscreen_state`), else `None`. A full-screen window that is not in front is not seen, so the wallpaper keeps
-/// drawing under it.
+/// Whether a full-screen application hides `monitor`: the window in front, while one runs (`foreground`, from
+/// `is_fullscreen_state`; else `None`), covers it. A full-screen window that is not in front is not seen, so the
+/// wallpaper keeps drawing under it.
+pub(super) fn fullscreen_hides(foreground: Option<Rect>, monitor: Rect) -> bool {
+    foreground.is_some_and(|window| window.covers(monitor))
+}
+
+/// Whether a full-screen application hides every one of the wallpaper's monitors, which is when the whole wallpaper
+/// pauses (an output that is hidden while another shows is only left undrawn). As on Linux, where the pause holds
+/// when every output is covered.
 pub(super) fn fullscreen_hides_all(foreground: Option<Rect>, monitors: impl IntoIterator<Item = Rect>) -> bool {
-    let Some(window) = foreground else { return false };
     let mut monitors = monitors.into_iter().peekable();
-    monitors.peek().is_some() && monitors.all(|monitor| window.covers(monitor))
+    monitors.peek().is_some() && monitors.all(|monitor| fullscreen_hides(foreground, monitor))
 }
 
 /// What the shell and the power notices report. `conditions` maps them onto what the pause policy (`crate::pause`)
@@ -339,6 +343,10 @@ mod tests {
         }
         assert!(is_fullscreen_state(Some(2)) && is_fullscreen_state(Some(4)));
         assert!(!is_fullscreen_state(Some(1)) && !is_fullscreen_state(Some(5)) && !is_fullscreen_state(None));
+        // Each monitor is judged alone: the one under the application is left undrawn, the other keeps drawing.
+        assert!(fullscreen_hides(Some(left), left) && !fullscreen_hides(Some(left), right));
+        assert!(fullscreen_hides(Some(both), left) && fullscreen_hides(Some(both), right));
+        assert!(!fullscreen_hides(None, left));
     }
 
     #[test]

@@ -335,6 +335,17 @@ impl Wall {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));
                 continue;
             }
+            // A covered output draws nothing: an empty commit only asks the compositor to say when it shows the
+            // surface again (`Cover::answered`), while the other outputs keep their rate.
+            if out.cover.covered() && self.throttle.pauses_when_covered() {
+                if !out.cover.pending() {
+                    let wl_surface = out.layer.wl_surface();
+                    wl_surface.frame(qh, wl_surface.clone());
+                    out.layer.commit();
+                    out.cover.requested(now);
+                }
+                continue;
+            }
             let physical = physical_size(out.logical, out.scale120());
             if physical.0 == 0 || physical.1 == 0 {
                 continue;
