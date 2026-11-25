@@ -9,7 +9,7 @@ pub enum Pacing {
     /// The game runs at its own fixed rate (times `game.speed`), independent of presentation.
     Modern,
     /// The game is bound to the frame rate: no internal limiter, each pass runs one callback and waits for the
-    /// previous pass's frame to be presented, so game speed follows vsync / `max_fps`.
+    /// previous pass's frame to be presented, so game speed follows the display's refresh rate / `frame.max_fps`.
     Original,
 }
 
@@ -135,7 +135,8 @@ pub enum TextureCompression {
 }
 
 /// How a presented frame reaches the display (`frame.present_mode`). A surface that lacks a mode gets the nearest one
-/// below it: immediate, mailbox, fifo. [`PresentMode::waits_for_display`] says which modes follow the refresh rate.
+/// below it: immediate, mailbox, fifo. Under original pacing the frame rate is the game speed, hence the `original`
+/// preset avoids the modes that wait for the display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresentMode {
     /// Waits for the vertical blank: no tearing. Every surface supports it.
@@ -149,14 +150,6 @@ pub enum PresentMode {
 }
 
 impl PresentMode {
-    /// Whether presenting blocks until the display's vertical blank, so the frame rate follows the display's refresh
-    /// rate: `fifo` and `fifo-relaxed` (which waits unless a frame is late) do; `mailbox` and `immediate` never hold
-    /// the renderer to the refresh rate (mailbox replaces the queued frame at once), so they do not pace it. Under
-    /// original pacing the frame rate is the game speed, hence the `original` preset avoids the modes that wait.
-    pub fn waits_for_display(self) -> bool {
-        matches!(self, Self::Fifo | Self::FifoRelaxed)
-    }
-
     /// The settings-file text of the mode.
     pub fn as_str(self) -> &'static str {
         match self {

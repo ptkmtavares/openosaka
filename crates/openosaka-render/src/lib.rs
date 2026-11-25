@@ -377,6 +377,51 @@ mod tests {
         assert_eq!(texture_level_count(0, true), 1);
     }
 
+    /// Every render input a setting feeds is read from its own field: none is swapped, dropped or left at a default.
+    #[test]
+    fn render_inputs_are_built_from_their_own_settings() {
+        use crate::{RenderOptions, TextureSampling};
+        use openosaka_config::{Settings, TextureCompression, UpscaleFilter};
+        let mut settings = Settings::default();
+        settings.graphics.mipmaps = true;
+        settings.graphics.anisotropy = 8;
+        settings.graphics.mipmap_bias_milli = -250;
+        settings.graphics.texture_compression = TextureCompression::Off;
+        settings.graphics.render_scale_milli = 640;
+        settings.graphics.upscale_filter = UpscaleFilter::Bicubic;
+        settings.graphics.sharpen_percent = 35;
+        settings.color.brightness_percent = 90;
+        settings.color.ui_brightness_percent = 80;
+        settings.color.gamma_milli = 1800;
+        settings.color.contrast_percent = 120;
+        settings.color.saturation_percent = 70;
+        settings.frame.latency = 3;
+        assert_eq!(
+            TextureSampling::from_settings(&settings),
+            TextureSampling {
+                mipmaps: true,
+                anisotropy: 8,
+                mip_bias_milli: -250,
+                compression: TextureCompression::Off
+            }
+        );
+        assert_eq!(
+            RenderOptions::from_settings(&settings),
+            RenderOptions {
+                scale_milli: 640,
+                brightness_percent: 90,
+                ui_brightness_percent: 80,
+                upscale_filter: UpscaleFilter::Bicubic,
+                sharpen_percent: 35,
+                gamma_milli: 1800,
+                contrast_percent: 120,
+                saturation_percent: 70,
+                share_scene: false,
+                latency: 3,
+            }
+        );
+    }
+
     /// Level `level` of `texture` read back as tightly packed RGBA8.
     pub(crate) fn level_readback(
         device: &wgpu::Device,

@@ -267,6 +267,7 @@ pub(crate) enum ConfigCommand {
         /// The setting, as `section.key`
         key: String,
         /// The new value
+        #[arg(allow_negative_numbers = true)]
         value: String,
     },
     /// Put one setting, or all of them, back to the default
@@ -587,5 +588,13 @@ mod tests {
         assert!(parse_from(&["config", "reset", "frame.present_mode", "--all"]).is_err());
         assert!(parse_from(&["config", "reset", "--all", "--yes"]).is_ok());
         assert!(parse_from(&["config", "reset", "frame.present_mode", "--yes"]).is_err());
+    }
+
+    /// A setting may be negative (`graphics.mipmap_bias`): `config set KEY -0.5` takes it as the value, not a flag.
+    #[test]
+    fn config_set_takes_a_negative_number_as_the_value() {
+        let cli = parse_from(&["config", "set", "graphics.mipmap_bias", "-0.5"]).unwrap();
+        let Some(Command::Config(ConfigCommand::Set { key, value })) = cli.command else { panic!("not config set") };
+        assert_eq!((key.as_str(), value.as_str()), ("graphics.mipmap_bias", "-0.5"));
     }
 }

@@ -26,7 +26,7 @@ Before implementing a user-requested change, ask numbered questions in one round
 - A Cargo feature exists only to remove a heavy or platform dependency; a new one needs maintainer approval [tidy `FEATURES`]. Optional behavior is runtime configuration (`game.autobuy`, `game.speed`, `game.pacing`). Gate at module/item granularity, respect feature dependencies (`mods` needs `import`), and every feature compiles off (`bash .github/scripts/features.sh`).
 - A runtime request for a compiled-out feature prints a `warning:` line (lowercase, stderr) and continues. A subcommand or window run left with nothing to run (`import`, `mod`, `debug`, the reference tool, a window) also exits non-zero.
 - MCP (`openosaka debug mcp`) is a thin adapter over the runtime `Session`: no second simulation, no gameplay bypass. A new debug capability is a `Session` `Command` variant first, then a tool.
-- The `openosaka-app` command line is one clap derive tree in `crates/openosaka-app/src/cli.rs`; every command is always present and a build without its feature answers with `compiled_out`. Shared arguments are `openosaka_config::cli::{SettingsArgs, PersistenceArgs}`. A setting is a `Key` in `crates/openosaka-config/src/keys.rs`, not a new flag.
+- The `openosaka-app` command line is one clap derive tree in `crates/openosaka-app/src/cli.rs`; every command is always present and a build without its feature answers with `compiled_out`. Shared arguments are `openosaka_config::cli::{SettingsArgs, PersistenceArgs}`. A setting is a `Key` in `crates/openosaka-config/src/keys/<section>.rs` (one module per section of the settings file), not a new flag.
 
 ## Code
 

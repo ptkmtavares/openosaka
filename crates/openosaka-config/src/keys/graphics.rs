@@ -107,7 +107,7 @@ pub(super) static KEYS: &[Key] = &[
     uint_key!(
         "graphics.sharpen",
         0,
-        MAX_SHARPEN_PERCENT,
+        MAX_SHARPEN_PERCENT as u64,
         "integer 0..=100",
         "0",
         "Sharpening of the 3D view in percent, a contrast-adaptive filter in the presentation pass that restores the detail a reduced render scale or a soft upscale loses; it works at any render scale, including 1. 0 is off: the shipped frames byte for byte. The 2D interface is never sharpened. Window and wallpaper, startup-only.",

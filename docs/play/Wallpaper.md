@@ -69,7 +69,7 @@ Two keys make the wallpaper cheaper to draw, for a weak GPU or a software render
 presented, never the game:
 
 - `graphics.render_scale` (default `1.0`, down to `0.25`) draws the 3D view at that fraction of the output's size and
-  stretches it with linear filtering, so the work per frame falls with the number of pixels and the picture gets softer.
+  stretches it (with linear filtering unless `graphics.upscale_filter` says otherwise), so the work per frame falls with the number of pixels and the picture gets softer.
   The 2D interface of the TV shop and of the ending stays sharp; the ending's fade and credits backdrop are part of the
   stretched view.
 - `wallpaper.share_scene` (default `false`) is for several outputs. Outputs of exactly the same size always share one drawn

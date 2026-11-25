@@ -37,9 +37,8 @@ pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 5000;
 pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 3000;
 /// Shipped `frame.max_fps`.
 pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
-/// Shipped `frame.latency`: the frames the GPU may queue ahead of the display, 1 (the value the surface configuration
-/// always used: lowest input-to-screen latency). Source: `desired_maximum_frame_latency` in the renderer's surface
-/// configuration before the setting existed.
+/// Shipped `frame.latency`: the frames the GPU may queue ahead of the display, 1 for the lowest input-to-screen latency.
+/// Source: `desired_maximum_frame_latency` in the renderer's surface configuration.
 pub const DEFAULT_FRAME_LATENCY: u8 = 1;
 /// Highest `frame.latency`: triple buffering, past which the queue only adds input latency.
 pub(crate) const MAX_FRAME_LATENCY: u8 = 3;
@@ -47,11 +46,10 @@ pub(crate) const MAX_FRAME_LATENCY: u8 = 3;
 /// is 1 to 16). The level only applies with `graphics.mipmaps`, so the shipped frames do not change.
 pub(crate) const MAX_ANISOTROPY: u8 = 16;
 /// Shipped `graphics.mipmap_bias`, in thousandths of a mip level: one level sharper than the sampler's own choice. The
-/// room's walls minify the textures by about two to one at the canvas size, so the chain's own choice (bias 0) shows
-/// the wallpaper's pattern as a blur; one level back reads the sharper level the original's level-0 sampling read, and
-/// still averages what is minified more. Source: frames of the shipped content at the big canvas, updates 600 and 1800,
-/// against their level-0 frames: PSNR 38.3 and 38.1 dB at bias 0, 40.5 and 40.2 at -0.5, 44.0 and 43.7 at -1; the
-/// wallpaper's Laplacian variance 1363 at 0, 1649 at -0.5, 2973 at -1, 3403 at level 0.
+/// room's walls minify the textures by about two to one at the canvas size, so the chain's own choice shows the
+/// wallpaper's pattern as a blur; one level back reads the sharper level the original's level-0 sampling read, and
+/// still averages what is minified more. Source: captures of the shipped content at the big canvas against its level-0
+/// frames.
 pub(crate) const DEFAULT_MIPMAP_BIAS_MILLI: i32 = -1000;
 /// Lowest and highest `graphics.mipmap_bias`, in thousandths: two levels either way, past which the textures are
 /// either mosaic or mush.
@@ -69,8 +67,8 @@ pub const DEFAULT_BRIGHTNESS_PERCENT: u16 = 100;
 pub(crate) const MAX_BRIGHTNESS_PERCENT: u64 = 200;
 /// Neutral `graphics.sharpen`: the 3D view is not sharpened. Source: the shipped frames, which the original draws unfiltered.
 pub const DEFAULT_SHARPEN_PERCENT: u8 = 0;
-/// Highest `graphics.sharpen`: full strength of the present pass's contrast-adaptive sharpening.
-pub(crate) const MAX_SHARPEN_PERCENT: u64 = 100;
+/// Highest `graphics.sharpen` in percent: full strength of the present pass's contrast-adaptive sharpening.
+pub const MAX_SHARPEN_PERCENT: u8 = 100;
 /// Neutral `color.gamma` in thousandths (`1.0`): the output is the colour the content draws.
 pub const DEFAULT_GAMMA_MILLI: u16 = 1000;
 /// Lowest and highest `color.gamma`, in thousandths: past them the picture is either black or white but for a few levels.

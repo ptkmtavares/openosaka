@@ -795,9 +795,9 @@ mod tests {
         let check = |name: &str, wanted: &str, expected: bool| {
             assert_eq!(name_matches(name, wanted), expected, "{wanted:?} in {name:?}");
         };
-        check("NVIDIA GeForce RTX 4070", "nvidia", true);
-        check("NVIDIA GeForce RTX 4070", "GEFORCE rtx", true);
-        check("AMD Radeon Graphics (RADV RENOIR)", "radeon", true);
+        check("Example Discrete GPU 1000", "example", true);
+        check("Example Discrete GPU 1000", "DISCRETE gpu", true);
+        check("Sample Integrated Graphics (DRV)", "graphics", true);
         check("llvmpipe (LLVM 19.1.0, 256 bits)", "LLVMpipe", true);
         check("Intel(R) UHD Graphics 630", "intel", true);
         check("Intel(R) UHD Graphics 630", "nvidia", false);

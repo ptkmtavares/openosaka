@@ -3,7 +3,7 @@
 
 use openosaka_config::{
     DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CONTRAST_PERCENT, DEFAULT_GAMMA_MILLI, DEFAULT_SATURATION_PERCENT,
-    DEFAULT_SHARPEN_PERCENT, UpscaleFilter,
+    DEFAULT_SHARPEN_PERCENT, MAX_SHARPEN_PERCENT, UpscaleFilter,
 };
 
 use crate::pipelines::PresentKind;
@@ -11,9 +11,6 @@ use crate::pipelines::PresentKind;
 /// Size of the shader's `Presentation` block: a `vec4<i32>` content rectangle, six 4-byte scalars and padding to the
 /// 16-byte alignment of the block. Keep it in sync with `present.wgsl` and [`present_bytes`].
 pub(crate) const PRESENT_BYTES: usize = std::mem::size_of::<[u32; 12]>();
-
-/// The percent of `graphics.sharpen` that maps to full sharpening strength (`1.0`): the setting's highest value.
-const SHARPEN_FULL_PERCENT: f32 = 100.0;
 
 /// The filter, sharpening and grading of one presenter's 3D view. The default is neutral: the view is copied or
 /// linearly stretched as it is drawn.
@@ -58,11 +55,6 @@ impl PresentLook {
             || self.saturation_percent != neutral.saturation_percent
     }
 
-    /// Whether the look is the default one: the 3D view is shown as drawn, or linearly stretched.
-    pub(crate) fn is_neutral(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// The present pipeline kind for a scene target that is `resampled` (not the content rectangle's size) or not. The
     /// exact copy and the linear stretch stay in use whenever the look allows them.
     pub(crate) fn kind(&self, resampled: bool) -> PresentKind {
@@ -95,7 +87,7 @@ pub(crate) fn present_bytes(rect: (u32, u32, u32, u32), look: &PresentLook) -> [
         (f32::from(DEFAULT_GAMMA_MILLI) / f32::from(look.gamma_milli.max(1))).to_ne_bytes(),
         gain(look.contrast_percent, DEFAULT_CONTRAST_PERCENT),
         gain(look.saturation_percent, DEFAULT_SATURATION_PERCENT),
-        (f32::from(look.sharpen_percent) / SHARPEN_FULL_PERCENT).to_ne_bytes(),
+        (f32::from(look.sharpen_percent) / f32::from(MAX_SHARPEN_PERCENT)).to_ne_bytes(),
         filter.to_ne_bytes(),
     ];
     let mut bytes = [0u8; PRESENT_BYTES];
@@ -112,7 +104,7 @@ mod tests {
     #[test]
     fn the_neutral_look_keeps_the_exact_copy_and_the_linear_stretch() {
         let neutral = PresentLook::default();
-        assert!(neutral.is_neutral() && !neutral.processes());
+        assert!(!neutral.processes());
         assert_eq!(neutral.kind(false), PresentKind::Copy);
         assert_eq!(neutral.kind(true), PresentKind::Resample);
     }
@@ -120,7 +112,7 @@ mod tests {
     fn check(change: fn(&mut PresentLook), processes: bool) {
         let mut look = PresentLook::default();
         change(&mut look);
-        assert!(!look.is_neutral());
+        assert_ne!(look, PresentLook::default());
         assert_eq!(look.processes(), processes);
         // A filter alone changes nothing about a view that is not stretched.
         assert_eq!(look.kind(false) == PresentKind::Process, processes);
@@ -404,12 +396,12 @@ mod tests {
                 PresentKind::Process,
                 true,
             ),
-            // A filter alone changes nothing about an unscaled view, but still draws the interface apart.
+            // A filter alone changes nothing about an unscaled view: it keeps the exact copy and the interface in the scene.
             (
                 "filter",
                 RenderOptions { upscale_filter: UpscaleFilter::Nearest, ..RenderOptions::default() },
                 PresentKind::Copy,
-                true,
+                false,
             ),
             ("neutral again", RenderOptions::default(), PresentKind::Copy, false),
         ];

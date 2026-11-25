@@ -385,7 +385,7 @@ impl App<'_, '_> {
         }
 
         // A move to the newest state is still in progress: keep presenting at the display rate (a present mode that
-        // `PresentMode::waits_for_display`, or `max_fps`). A
+        // waits for the display, or `frame.max_fps`). A
         // held state changes only when the move would have ended: one redraw then.
         match (self.presentation.from.is_some(), self.presentation.blendable) {
             (true, true) => self.request_present(),

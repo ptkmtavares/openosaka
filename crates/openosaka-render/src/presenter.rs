@@ -42,7 +42,7 @@ pub struct RenderOptions {
     pub saturation_percent: u16,
     /// `wallpaper.share_scene`: a presenter whose scene would have the same shape as that of a larger presenter of the
     /// same context, and at most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`])
-    /// instead of drawing its own, stretched down with linear filtering.
+    /// instead of drawing its own, stretched down with the `graphics.upscale_filter`.
     pub share_scene: bool,
     /// `frame.latency`: the frames the GPU may queue ahead of the display (surface configuration's
     /// `desired_maximum_frame_latency`), 1 to 3. It applies to a presenter with a surface at its next
@@ -368,7 +368,7 @@ impl Presenter {
         };
         let (width, height) = scene_extent((rect.2, rect.3), self.render_scale_milli);
         let separate_interface = self.render_scale_milli < RENDER_SCALE_UNIT
-            || !self.look.is_neutral()
+            || self.look.processes()
             || self.ui_brightness_percent != DEFAULT_BRIGHTNESS_PERCENT;
         let want = GroupKey::new(width, height, clip_scale, separate_interface);
         let held = self.targets.as_ref().filter(|targets| targets.rect() == rect && targets.want == want);

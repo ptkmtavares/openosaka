@@ -347,13 +347,9 @@ fn lock_held(lock: &Path) -> io::Result<bool> {
 fn gpu_checks(settings: &Settings) -> Vec<Check> {
     let mut checks = vec![gpu_check(settings)];
     // A chosen adapter is written by name: list the ones wgpu sees, one per line.
-    if settings.graphics.gpu != openosaka_config::Gpu::Auto {
-        checks.extend(
-            openosaka_render::adapter_listing(settings.graphics.backend)
-                .into_iter()
-                .map(|line| Check::ok("adapter", line)),
-        );
-    }
+    checks.extend(
+        openosaka_render::adapter_listing(settings.graphics.backend).into_iter().map(|line| Check::ok("adapter", line)),
+    );
     checks
 }
 
