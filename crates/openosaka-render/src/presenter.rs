@@ -5,10 +5,14 @@ use crate::{
     context::{ErrorSink, block_on, with_error_scopes},
     group::{Group, GroupKey, Groups, lock},
     layout::{SceneLayout, scene_extent, scene_layout},
+    look::PresentLook,
     pipelines::create_present_group,
     stage::Stage,
 };
-use openosaka_config::{DEFAULT_BRIGHTNESS_PERCENT, Fit, RENDER_SCALE_UNIT, Settings};
+use openosaka_config::{
+    DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CONTRAST_PERCENT, DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI,
+    DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, Fit, RENDER_SCALE_UNIT, Settings, UpscaleFilter,
+};
 
 #[cfg(test)]
 use crate::constants::UniformSlots;
@@ -17,17 +21,33 @@ use crate::constants::UniformSlots;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderOptions {
     /// `graphics.render_scale` in thousandths ([`RENDER_SCALE_UNIT`] = 1.0): the 3D view is drawn into a target this
-    /// fraction of the content rectangle's size, which the present pass stretches over the rectangle with linear
-    /// filtering. The 2D interface stays at the full size. [`RENDER_SCALE_UNIT`] draws exactly what the rectangle holds.
+    /// fraction of the content rectangle's size, which the present pass stretches over the rectangle with the
+    /// `upscale_filter`. The 2D interface stays at the full size. [`RENDER_SCALE_UNIT`] draws exactly what the
+    /// rectangle holds.
     pub scale_milli: u32,
     /// `color.brightness` in percent: scales the 3D view's RGB before drawing the interface (100 is neutral).
     pub brightness_percent: u16,
     /// `color.ui_brightness` in percent: scales only the in-game interface's RGB (100 is neutral).
     pub ui_brightness_percent: u16,
+    /// `graphics.upscale_filter`: how the present pass stretches a 3D view that is not drawn at its shown size
+    /// (`scale_milli` below [`RENDER_SCALE_UNIT`], or a shared scene of another size).
+    pub upscale_filter: UpscaleFilter,
+    /// `graphics.sharpen` in percent: sharpens the 3D view in the present pass, never the 2D interface (0 is off).
+    pub sharpen_percent: u8,
+    /// `color.gamma` in thousandths: raises the 3D view's RGB to `1 / gamma` (1000 is neutral).
+    pub gamma_milli: u16,
+    /// `color.contrast` in percent: scales the 3D view's distance from mid grey (100 is neutral).
+    pub contrast_percent: u16,
+    /// `color.saturation` in percent: scales the 3D view's distance from its luma (100 is neutral).
+    pub saturation_percent: u16,
     /// `wallpaper.share_scene`: a presenter whose scene would have the same shape as that of a larger presenter of the
     /// same context, and at most twice smaller, shows that one (drawn once per frame by [`crate::GpuContext::draw_shared`])
     /// instead of drawing its own, stretched down with linear filtering.
     pub share_scene: bool,
+    /// `frame.latency`: the frames the GPU may queue ahead of the display (surface configuration's
+    /// `desired_maximum_frame_latency`), 1 to 3. It applies to a presenter with a surface at its next
+    /// [`Presenter::set_render_options`]; a presenter without one ignores it.
+    pub latency: u8,
 }
 
 impl Default for RenderOptions {
@@ -36,12 +56,30 @@ impl Default for RenderOptions {
             scale_milli: RENDER_SCALE_UNIT,
             brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            upscale_filter: UpscaleFilter::Linear,
+            sharpen_percent: DEFAULT_SHARPEN_PERCENT,
+            gamma_milli: DEFAULT_GAMMA_MILLI,
+            contrast_percent: DEFAULT_CONTRAST_PERCENT,
+            saturation_percent: DEFAULT_SATURATION_PERCENT,
             share_scene: false,
+            latency: DEFAULT_FRAME_LATENCY,
         }
     }
 }
 
 impl RenderOptions {
+    /// The look of the 3D view in the present pass that the options carry.
+    pub(crate) fn look(&self) -> PresentLook {
+        PresentLook {
+            filter: self.upscale_filter,
+            sharpen_percent: self.sharpen_percent,
+            brightness_percent: self.brightness_percent,
+            gamma_milli: self.gamma_milli,
+            contrast_percent: self.contrast_percent,
+            saturation_percent: self.saturation_percent,
+        }
+    }
+
     /// The options the `[graphics]` and `[color]` settings ask for. `share_scene` is a wallpaper setting: the wallpaper
     /// sets it, the window never shares a scene.
     pub fn from_settings(settings: &Settings) -> Self {
@@ -49,7 +87,13 @@ impl RenderOptions {
             scale_milli: settings.graphics.render_scale_milli,
             brightness_percent: settings.color.brightness_percent,
             ui_brightness_percent: settings.color.ui_brightness_percent,
+            upscale_filter: settings.graphics.upscale_filter,
+            sharpen_percent: settings.graphics.sharpen_percent,
+            gamma_milli: settings.color.gamma_milli,
+            contrast_percent: settings.color.contrast_percent,
+            saturation_percent: settings.color.saturation_percent,
             share_scene: false,
+            latency: settings.frame.latency,
         }
     }
 }
@@ -83,7 +127,7 @@ pub struct Presenter {
     groups: Groups,
     /// `graphics.render_scale` in thousandths: the scene target's extent is this fraction of the content rectangle's.
     render_scale_milli: u32,
-    brightness_percent: u16,
+    look: PresentLook,
     pub(crate) ui_brightness_percent: u16,
     /// `wallpaper.share_scene`: this presenter takes the scene of a larger output of the same shape, when there is one.
     share_scene: bool,
@@ -128,7 +172,7 @@ impl Presenter {
             targets: None,
             groups: context.groups.clone(),
             render_scale_milli: RENDER_SCALE_UNIT,
-            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            look: PresentLook::default(),
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             share_scene: false,
             seen_groups: 0,
@@ -170,7 +214,7 @@ impl Presenter {
             targets: None,
             groups: context.groups.clone(),
             render_scale_milli: RENDER_SCALE_UNIT,
-            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            look: PresentLook::default(),
             ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
             share_scene: false,
             seen_groups: 0,
@@ -201,7 +245,8 @@ impl Presenter {
         drop(self.surface.take());
     }
 
-    /// Changes sizing, scene and interface brightness, and sharing (see [`RenderOptions`]) for the next draw.
+    /// Changes sizing, the 3D view's look (filter, sharpening, grading), interface brightness and sharing (see
+    /// [`RenderOptions`]) for the next draw.
     pub fn set_render_options(&mut self, options: RenderOptions) -> Result<(), RenderError> {
         let scale = options.scale_milli.clamp(1, RENDER_SCALE_UNIT);
         if scale != self.render_scale_milli || options.share_scene != self.share_scene {
@@ -209,12 +254,18 @@ impl Presenter {
             self.share_scene = options.share_scene;
             self.has_readable_frame = false;
         }
-        if options.brightness_percent != self.brightness_percent
-            || options.ui_brightness_percent != self.ui_brightness_percent
-        {
-            self.brightness_percent = options.brightness_percent;
+        let look = options.look();
+        if look != self.look || options.ui_brightness_percent != self.ui_brightness_percent {
+            self.look = look;
             self.ui_brightness_percent = options.ui_brightness_percent;
             self.has_readable_frame = false;
+        }
+        let latency = u32::from(options.latency);
+        if latency != self.config.desired_maximum_frame_latency {
+            self.config.desired_maximum_frame_latency = latency;
+            if self.surface.is_some() && self.width != 0 && self.height != 0 && !self.offscreen {
+                self.reconfigure()?;
+            }
         }
         self.resize_targets()
     }
@@ -238,20 +289,14 @@ impl Presenter {
         self.resize_targets()
     }
 
-    /// Selects vsync (`Fifo`) or the first supported of Immediate → Mailbox → Fifo (the `AutoNoVsync`
-    /// priority; wgpu does not report its resolution, so it is computed from the surface capabilities).
+    /// Selects the surface's present mode: `requested` or the nearest supported mode below it (see
+    /// [`PresentModeRequest`]; wgpu does not report its resolution, so it is computed from the surface capabilities).
     /// Applied now when the surface is live, else at the next resize.
     pub fn set_present_mode(
         &mut self,
         requested: PresentModeRequest,
     ) -> Result<crate::EffectivePresentMode, RenderError> {
-        let resolved = match requested {
-            PresentModeRequest::Vsync => wgpu::PresentMode::Fifo,
-            PresentModeRequest::NoVsync => [wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox]
-                .into_iter()
-                .find(|mode| self.present_modes.contains(mode))
-                .unwrap_or(wgpu::PresentMode::Fifo),
-        };
+        let resolved = requested.resolve(&self.present_modes);
         if resolved != self.config.present_mode {
             self.config.present_mode = resolved;
             if self.width != 0 && self.height != 0 {
@@ -323,18 +368,18 @@ impl Presenter {
         };
         let (width, height) = scene_extent((rect.2, rect.3), self.render_scale_milli);
         let separate_interface = self.render_scale_milli < RENDER_SCALE_UNIT
-            || self.brightness_percent != DEFAULT_BRIGHTNESS_PERCENT
+            || !self.look.is_neutral()
             || self.ui_brightness_percent != DEFAULT_BRIGHTNESS_PERCENT;
         let want = GroupKey::new(width, height, clip_scale, separate_interface);
         let held = self.targets.as_ref().filter(|targets| targets.rect() == rect && targets.want == want);
-        let same_brightness = held.is_some_and(|targets| targets.brightness_percent == self.brightness_percent);
-        if same_brightness && (!self.share_scene || self.seen_groups == self.groups.made()) {
+        let same_look = held.is_some_and(|targets| targets.look == self.look);
+        if same_look && (!self.share_scene || self.seen_groups == self.groups.made()) {
             return Ok(());
         }
         let held = held.map(|targets| Arc::clone(&targets.group));
         let target = with_error_scopes(&self.device, "resizing renderer targets", || {
             let (group, key) = self.groups.acquire(&self.device, self.depth_format, want, self.share_scene)?;
-            if same_brightness && held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
+            if same_look && held.is_some_and(|held| Arc::ptr_eq(&held, &group)) {
                 return Ok(None);
             }
             let present_group = create_present_group(
@@ -343,16 +388,9 @@ impl Presenter {
                 &self.present_sampler,
                 &lock(&group)?.color_view,
                 rect,
-                self.brightness_percent,
+                &self.look,
             );
-            Ok(Some(RenderTargets {
-                group,
-                key,
-                want,
-                present_group,
-                rect,
-                brightness_percent: self.brightness_percent,
-            }))
+            Ok(Some(RenderTargets { group, key, want, present_group, rect, look: self.look }))
         })?;
         self.seen_groups = self.groups.made();
         if let Some(target) = target {
@@ -380,7 +418,7 @@ impl Presenter {
                 &self.present_sampler,
                 &source,
                 targets.rect(),
-                targets.brightness_percent,
+                &targets.look,
             )?);
         }
         if depth && let Some(stage) = self.stage.as_mut() {
@@ -412,7 +450,7 @@ pub(crate) struct RenderTargets {
     pub(crate) present_group: wgpu::BindGroup,
     /// Content rectangle within the surface.
     rect: (u32, u32, u32, u32),
-    brightness_percent: u16,
+    look: PresentLook,
 }
 
 impl RenderTargets {
@@ -426,13 +464,7 @@ impl RenderTargets {
     }
 
     pub(crate) fn scene_kind(&self) -> crate::pipelines::PresentKind {
-        use crate::pipelines::PresentKind;
-        match (self.resampled(), self.brightness_percent != DEFAULT_BRIGHTNESS_PERCENT) {
-            (false, false) => PresentKind::Copy,
-            (true, false) => PresentKind::Resample,
-            (false, true) => PresentKind::Adjust,
-            (true, true) => PresentKind::ResampleAdjust,
-        }
+        self.look.kind(self.resampled())
     }
 }
 
@@ -453,7 +485,13 @@ mod tests {
         scale_milli: 1000,
         brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
         ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+        upscale_filter: UpscaleFilter::Linear,
+        sharpen_percent: DEFAULT_SHARPEN_PERCENT,
+        gamma_milli: DEFAULT_GAMMA_MILLI,
+        contrast_percent: DEFAULT_CONTRAST_PERCENT,
+        saturation_percent: DEFAULT_SATURATION_PERCENT,
         share_scene: false,
+        latency: DEFAULT_FRAME_LATENCY,
     };
 
     fn scaled(scale_milli: u32) -> RenderOptions {

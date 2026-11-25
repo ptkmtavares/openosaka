@@ -52,8 +52,9 @@ Mods always carry their mipmaps for `textures/`. Whether the game uses them is t
 (`openosaka config explain graphics.mipmaps`):
 
 - `false` (the default): the game samples only the base level of every texture, as the original does.
-- `true`: the game samples the mip chains of scene textures (models) with trilinear filtering, which removes
-  shimmer when a texture is minified. UI images, cursors, the splash screen, overlays and masks always stay at level 0.
+- `true`: the game samples the mip chains of scene textures (models) with trilinear and anisotropic filtering, which
+  removes shimmer when a texture is minified (`graphics.anisotropy` and `graphics.mipmap_bias` tune how sharp the result
+  is). UI images, cursors, the splash screen, overlays and masks always stay at level 0.
 
 The setting only takes effect at startup. Change it with `openosaka config set graphics.mipmaps true`, or for one run
 with `--set graphics.mipmaps=true`. It is a visual option and does not change gameplay.

@@ -405,7 +405,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
         clicks,
         size: settings.window.size,
         fullscreen: settings.window.fullscreen,
-        vsync: settings.frame.vsync,
+        present_mode: settings.frame.present_mode,
         max_fps: settings.frame.max_fps,
         sysfs_root,
         audio: settings.audio,

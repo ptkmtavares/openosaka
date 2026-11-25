@@ -55,14 +55,16 @@ const HEIGHT_KEY: &str = "window.height";
 /// The keys of the `original` preset. It sets only what changes how the game is paced and drawn; machine settings
 /// (paths, backend, window, audio, controls) and the original's own menu choices stay the player's. Original pacing
 /// binds the game speed to the frame rate, so the frame rate must be the original's 60 updates per second on any display:
-/// `frame.max_fps` is 60 and vsync is off, because a vsync'd window follows the display's refresh rate (50 Hz would
-/// run the game slow) and only the internal limiter holds a fixed 60. The game refuses to start with a speed other than
-/// 1, so `game.speed` is set too. `game.autobuy` and `modern.interpolation` are off because the original had neither;
-/// interpolation only matters under modern pacing, and the preset leaves every `modern.*` key off together. The
-/// brightness keys return the picture to the original's unadjusted colours.
+/// `frame.max_fps` is 60 and `frame.present_mode` is `immediate`, because a window that waits for the display follows
+/// its refresh rate (50 Hz would run the game slow) and only the internal limiter holds a fixed 60. The game refuses to
+/// start with a speed other than 1, so `game.speed` is set too. `game.autobuy` and `modern.interpolation` are off
+/// because the original had neither; interpolation only matters under modern pacing, and the preset leaves every
+/// `modern.*` key off together. The
+/// brightness, grading, upscale-filter and sharpen keys return the picture to the original's unadjusted frames.
 /// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
 /// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
-/// `graphics.texture_compression`, `color.brightness` and `window.splash`.
+/// `graphics.texture_compression`, `graphics.upscale_filter`, `graphics.sharpen`, `color.brightness`, `color.gamma`,
+/// `color.contrast`, `color.saturation` and `window.splash`.
 const ORIGINAL_TEXT: &str = r#"
 [game]
 pacing = "original"
@@ -77,14 +79,19 @@ ui_scale = "original"
 mipmaps = false
 texture_compression = "off"
 render_scale = 1.0
+upscale_filter = "linear"
+sharpen = 0
 
 [color]
 brightness = 100
 ui_brightness = 100
+gamma = 1.0
+contrast = 100
+saturation = 100
 
 [frame]
 max_fps = 60
-vsync = false
+present_mode = "immediate"
 
 [window]
 splash = "original"
@@ -497,7 +504,7 @@ pub fn delete_file(name: &str, dir: &Path, protected: &[PathBuf]) -> Result<Path
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fit, Overrides, Pacing, SplashSource, UiScale, default_settings_text, defined_keys};
+    use crate::{Fit, Overrides, Pacing, PresentMode, SplashSource, UiScale, default_settings_text, defined_keys};
 
     fn applied(preset: &str, dir: &Path) -> Settings {
         let mut settings = Settings::default();
@@ -525,8 +532,8 @@ mod tests {
             !original.visual.smooth_transitions && !original.visual.secondary_physics && !original.graphics.mipmaps
         );
         assert_eq!(
-            (original.frame.max_fps, original.frame.vsync),
-            (Some(60), false),
+            (original.frame.max_fps, original.frame.present_mode),
+            (Some(60), PresentMode::Immediate),
             "original pacing needs the 60 fps limiter, not the display's refresh rate"
         );
         assert_ne!(original, Settings::default());
@@ -613,7 +620,7 @@ mod tests {
         let config = scratch.join("settings.toml");
         std::fs::write(
             &config,
-            "[display]\nui_scale = \"proportional\"\nfit = \"letterbox\"\n[frame]\nvsync = false\n[audio]\nvolume = 20\n[game]\nspeed = 2\n",
+            "[display]\nui_scale = \"proportional\"\nfit = \"letterbox\"\n[frame]\npresent_mode = \"mailbox\"\n[audio]\nvolume = 20\n[game]\nspeed = 2\n",
         )
         .unwrap();
         std::fs::create_dir(scratch.join("presets")).unwrap();
@@ -633,8 +640,8 @@ mod tests {
         assert_eq!(original.visual.ui_scale, UiScale::Original, "the preset wins over the file");
         assert_eq!(original.pacing, Pacing::Modern, "--set wins over the preset");
         assert_eq!(
-            (original.volume, original.frame.vsync),
-            (20, false),
+            (original.volume, original.frame.present_mode),
+            (20, PresentMode::Immediate),
             "keys the preset does not name stay the file's"
         );
         assert_eq!(original.speed_milli, 1000, "a speed other than 1 would stop the original pacing from starting");
@@ -687,23 +694,30 @@ mod tests {
     #[test]
     fn a_snapshot_leaves_machine_keys_out_and_loads_back_to_the_same_settings() {
         let current = settings(
-            "[paths]\ncontent = \"c\"\n[game]\nseed = 5\nsave = \"second\"\npacing = \"original\"\n[frame]\nvsync = false\n[app]\nmode = \"window\"\n[audio]\nvolume = 30\n",
+            "[paths]\ncontent = \"c\"\n[game]\nseed = 5\nsave = \"second\"\npacing = \"original\"\n[frame]\npresent_mode = \"immediate\"\n[app]\nmode = \"window\"\n[audio]\nvolume = 30\n",
         );
-        let changed: Vec<&Key> =
-            ["audio.volume", "paths.content", "game.pacing", "game.seed", "game.save", "frame.vsync", "app.mode"]
-                .into_iter()
-                .map(key)
-                .collect();
+        let changed: Vec<&Key> = [
+            "audio.volume",
+            "paths.content",
+            "game.pacing",
+            "game.seed",
+            "game.save",
+            "frame.present_mode",
+            "app.mode",
+        ]
+        .into_iter()
+        .map(key)
+        .collect();
         let (preset, left_out) = Preset::from_changed("mine", &current, &changed).unwrap();
         assert_eq!(
             left_out.iter().map(|key| key.name).collect::<Vec<_>>(),
             ["paths.content", "game.seed", "game.save", "app.mode"]
         );
-        assert_eq!(names(&preset), ["game.pacing", "frame.vsync", "audio.volume"], "in the order of the file");
+        assert_eq!(names(&preset), ["game.pacing", "frame.present_mode", "audio.volume"], "in the order of the file");
 
         let mut back = Settings::default();
         parse("mine", &preset.to_toml()).unwrap().apply(&mut back, Path::new("/cfg")).unwrap();
-        assert_eq!((back.pacing, back.frame.vsync, back.volume), (Pacing::Original, false, 30));
+        assert_eq!((back.pacing, back.frame.present_mode, back.volume), (Pacing::Original, PresentMode::Immediate, 30));
         assert_eq!(back.seed, None, "the machine's keys did not travel");
     }
 

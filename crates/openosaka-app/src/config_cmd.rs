@@ -491,16 +491,17 @@ mod tests {
 
     #[test]
     fn a_set_on_the_command_line_wins_the_source() {
-        let key = keys::key("frame.vsync").expect("frame.vsync exists");
-        let args = SettingsArgs { set: vec![("frame.vsync".into(), "off".into())], ..SettingsArgs::default() };
+        let key = keys::key("frame.present_mode").expect("frame.present_mode exists");
+        let args =
+            SettingsArgs { set: vec![("frame.present_mode".into(), "immediate".into())], ..SettingsArgs::default() };
         let origins = |defined: &[&str], preset: &[&'static str]| Origins {
             defined: defined.iter().map(|name| (*name).to_owned()).collect(),
             preset: preset.iter().copied().collect(),
         };
-        let both = origins(&["frame.vsync"], &["frame.vsync"]);
+        let both = origins(&["frame.present_mode"], &["frame.present_mode"]);
         assert_eq!(source_of(key, &args, &both), Source::Set);
         assert_eq!(source_of(key, &SettingsArgs::default(), &both), Source::Preset);
-        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&["frame.vsync"], &[])), Source::File);
+        assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&["frame.present_mode"], &[])), Source::File);
         assert_eq!(source_of(key, &SettingsArgs::default(), &origins(&[], &[])), Source::Default);
     }
 }

@@ -3,9 +3,31 @@
 use toml::Value;
 
 use super::{Key, Kind, as_u32, entry};
+use crate::PresentMode;
+use crate::defaults::MAX_FRAME_LATENCY;
 
 pub(super) static KEYS: &[Key] = &[
-    bool_key!("frame.vsync", "true", "Wait for the vertical blank before presenting.", |s| s.frame.vsync),
+    enum_key!(
+        "frame.present_mode",
+        "\"fifo\" | \"fifo-relaxed\" | \"mailbox\" | \"immediate\"",
+        "\"fifo\"",
+        "How a finished frame reaches the display. fifo waits for the vertical blank: no tearing. fifo-relaxed is fifo, but tears instead of waiting when a frame is late. mailbox never tears and the newest frame replaces the queued one (low latency). immediate never waits and may tear. A mode the surface does not support falls back: immediate to mailbox to fifo, mailbox to fifo, fifo-relaxed to fifo; fifo always works. Window; the wallpaper always presents in fifo, driven by the compositor.",
+        |s| s.frame.present_mode,
+        "fifo" => PresentMode::Fifo,
+        "fifo-relaxed" => PresentMode::FifoRelaxed,
+        "mailbox" => PresentMode::Mailbox,
+        "immediate" => PresentMode::Immediate,
+    ),
+    uint_key!(
+        "frame.latency",
+        1,
+        MAX_FRAME_LATENCY as u64,
+        "integer 1..=3",
+        "1",
+        "Frames the GPU may queue ahead of the display: lower is lower input latency, higher is smoother when frames take unequal time. Window and wallpaper (the wallpaper presents in fifo and honours only this).",
+        u8,
+        |s| s.frame.latency
+    ),
     entry(
         "frame.max_fps",
         Kind::UInt { min: 0, max: u32::MAX as u64 },

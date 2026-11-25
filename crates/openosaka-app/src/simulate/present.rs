@@ -212,9 +212,13 @@ impl App<'_, '_> {
                 self.fit,
                 self.backend,
                 GpuProfile::Interactive,
+                &self.settings.graphics.gpu,
                 self.sampling,
             )
             .map_err(|error| format!("initializing renderer: {error}"))?;
+            if let Some(warning) = context.adapter_warning() {
+                eprintln!("warning: {warning}");
+            }
             presenter.set_render_options(self.render).map_err(|error| format!("sizing the scene target: {error}"))?;
             // Frame-callback throttling is how a hidden window is noticed (see `Visibility`). The request
             // goes out with the commit itself, never before a draw that may commit nothing: winit then withholds
@@ -229,7 +233,7 @@ impl App<'_, '_> {
                     }
                 });
             }
-            let requested = if self.vsync { PresentModeRequest::Vsync } else { PresentModeRequest::NoVsync };
+            let requested = PresentModeRequest::from(self.present_mode);
             let effective =
                 presenter.set_present_mode(requested).map_err(|error| format!("setting present mode: {error}"))?;
             println!(
@@ -380,7 +384,8 @@ impl App<'_, '_> {
             return Ok(());
         }
 
-        // A move to the newest state is still in progress: keep presenting at the display rate (vsync / `max_fps`). A
+        // A move to the newest state is still in progress: keep presenting at the display rate (a present mode that
+        // `PresentMode::waits_for_display`, or `max_fps`). A
         // held state changes only when the move would have ended: one redraw then.
         match (self.presentation.from.is_some(), self.presentation.blendable) {
             (true, true) => self.request_present(),

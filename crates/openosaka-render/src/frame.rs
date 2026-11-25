@@ -1,9 +1,9 @@
 //! Scene rendering and composition into the presentation target.
 //!
-//! At scale 1.0 without a scene brightness adjustment, presentation uses an exact texel copy. Below 1.0 the present
-//! pass resamples the scene with linear filtering. When either brightness is adjusted or the view is drawn at reduced
-//! resolution, the in-game interface is drawn separately at full resolution over the view. The ending fade and
-//! credits backdrop are part of the scene target.
+//! With neutral settings at scale 1.0, presentation uses an exact texel copy. Below 1.0 the present pass resamples the
+//! scene with `graphics.upscale_filter` (linear by default). When the view is graded or sharpened (`color.*`,
+//! `graphics.sharpen`), uses another filter, or is drawn at reduced resolution, the in-game interface is drawn
+//! separately at full resolution over the view. The ending fade and credits backdrop are part of the scene target.
 //!
 //! Readback follows the composed image; hit testing still uses the content rectangle, not the render extent.
 

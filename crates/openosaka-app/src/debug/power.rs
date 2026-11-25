@@ -516,9 +516,13 @@ fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
         (PROBE_SIZE, PROBE_SIZE),
         settings.graphics.backend,
         profile,
+        &settings.graphics.gpu,
         TextureSampling::from_settings(&settings),
     )
     .ok()?;
+    if let Some(warning) = context.adapter_warning() {
+        eprintln!("warning: {warning}");
+    }
     Some(Adapter::of(&context))
 }
 

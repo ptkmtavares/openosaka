@@ -70,7 +70,8 @@ pub(crate) struct Options {
     /// Initial inner size in physical pixels; the canvas size when `None`.
     pub size: Option<(u32, u32)>,
     pub fullscreen: Fullscreen,
-    pub vsync: bool,
+    /// `frame.present_mode`: how the window's frames reach the display.
+    pub present_mode: openosaka_config::PresentMode,
     /// Presentation cap in frames per second; `None` is uncapped. With original pacing it is the game speed.
     pub max_fps: Option<u32>,
     /// Where the power state is read from for `frame.battery_fps`; `None` is the system's own. A fixture directory

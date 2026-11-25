@@ -150,7 +150,7 @@ fn window_size(pixels: (u32, u32), density: u32, screen: Option<(f64, f64)>) -> 
 impl App<'_, '_> {
     /// Shows the startup window and starts its minimum display time.
     pub(super) fn open_splash(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let (display, backend) = (self.display.clone(), self.backend);
+        let (display, backend, gpu) = (self.display.clone(), self.backend, self.settings.graphics.gpu.clone());
         let splash = self.splash.active.as_mut().ok_or("no startup image")?;
         let (width, height) = (splash.image.width, splash.image.height);
         let monitor = event_loop.primary_monitor().or_else(|| event_loop.available_monitors().next());
@@ -186,6 +186,7 @@ impl App<'_, '_> {
             &splash.image.rgba,
             (size.width, size.height),
             backend,
+            &gpu,
         )
         .map_err(|error| error.to_string())?;
         window.request_redraw();

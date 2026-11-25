@@ -183,8 +183,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 canvas: viewport,
                 fit: run.settings.fit,
                 backend: run.settings.graphics.backend,
+                gpu: run.settings.graphics.gpu.clone(),
                 sampling: TextureSampling::from_settings(&run.settings),
-                present: PresentModeRequest::Vsync,
+                present: PresentModeRequest::Fifo,
                 render: RenderOptions {
                     share_scene: run.settings.wallpaper_share_scene,
                     ..RenderOptions::from_settings(&run.settings)
@@ -396,6 +397,11 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     .attach(window, self.display.clone(), surface, &self.output)
                     .map_err(|error| error.to_string())?;
                 let context = self.pool.context(pooled.context);
+                if !pooled.shared
+                    && let Some(warning) = context.adapter_warning()
+                {
+                    eprintln!("warning: {warning}");
+                }
                 println!(
                     "renderer {:?} on {} for {}: present effective {:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",
                     context.backend(),

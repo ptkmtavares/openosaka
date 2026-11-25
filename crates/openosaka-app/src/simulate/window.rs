@@ -143,7 +143,7 @@ pub(in crate::simulate) fn windowed<'s>(
             fit: options.fit,
             sampling: TextureSampling::from_settings(&options.settings),
             render: RenderOptions::from_settings(&options.settings),
-            vsync: options.vsync,
+            present_mode: options.present_mode,
             pacing: WindowPacing { pacer, redraw_due: None, visibility: Visibility::default() },
             power: WindowPower { battery },
             last_report: 0,
@@ -205,7 +205,7 @@ pub(super) struct App<'w, 's> {
     pub(super) fit: Fit,
     /// `mipmaps` setting, fixed at startup.
     pub(super) sampling: TextureSampling,
-    /// Scene scale and scene and interface brightness, fixed at startup (the window shares no scene).
+    /// Scene scale, 3D look and interface brightness, fixed at startup (the window shares no scene).
     pub(super) render: RenderOptions,
     /// [`Pacing::Original`]: the coupled pass runs on the event loop.
     pub(super) world: Option<&'w mut Autonomous<'s>>,
@@ -230,7 +230,7 @@ pub(super) struct App<'w, 's> {
     pub(super) visual: openosaka_config::VisualOptions,
     pub(super) initial_size: PhysicalSize<u32>,
     pub(super) fullscreen: Fullscreen,
-    pub(super) vsync: bool,
+    pub(super) present_mode: openosaka_config::PresentMode,
     pub(super) pacing: WindowPacing,
     pub(super) power: WindowPower,
     pub(super) hud: Option<Hud<'s>>,

@@ -425,8 +425,9 @@ mod tests {
     fn no_command_plays_and_global_options_work_after_a_subcommand() {
         let cli = parse_from(&[]).unwrap();
         assert!(cli.command.is_none());
-        let cli = parse_from(&["play", "--set", "frame.vsync=off", "--content", "c", "--seed", "7"]).unwrap();
-        assert_eq!(cli.settings.set, vec![("frame.vsync".to_owned(), "off".to_owned())]);
+        let cli =
+            parse_from(&["play", "--set", "frame.present_mode=immediate", "--content", "c", "--seed", "7"]).unwrap();
+        assert_eq!(cli.settings.set, vec![("frame.present_mode".to_owned(), "immediate".to_owned())]);
         assert_eq!(cli.settings.content, Some(PathBuf::from("c")));
         assert!(matches!(cli.command, Some(Command::Play(PlayArgs { seed: Some(7), .. }))));
     }
@@ -583,8 +584,8 @@ mod tests {
     #[test]
     fn reset_needs_a_key_or_all() {
         assert!(parse_from(&["config", "reset"]).is_err());
-        assert!(parse_from(&["config", "reset", "frame.vsync", "--all"]).is_err());
+        assert!(parse_from(&["config", "reset", "frame.present_mode", "--all"]).is_err());
         assert!(parse_from(&["config", "reset", "--all", "--yes"]).is_ok());
-        assert!(parse_from(&["config", "reset", "frame.vsync", "--yes"]).is_err());
+        assert!(parse_from(&["config", "reset", "frame.present_mode", "--yes"]).is_err());
     }
 }

@@ -226,7 +226,7 @@ impl fmt::Display for SettingsError {
             }
             Self::Invalid { key, expected, found } => write!(f, "`{key}` must be {expected} (found {found})"),
             Self::Unexpected { found } => write!(f, "unexpected value {found}"),
-            Self::NotKeyValue { text } => write!(f, "`{text}` is not KEY=VALUE, e.g. frame.vsync=off"),
+            Self::NotKeyValue { text } => write!(f, "`{text}` is not KEY=VALUE, e.g. frame.present_mode=immediate"),
             Self::NotOnOff => f.write_str("expected on or off"),
             Self::SizeNotPaired => f.write_str("window.width and window.height must be set together"),
             Self::KeysCollide => f.write_str("controls.report_key and controls.speed_key must differ"),

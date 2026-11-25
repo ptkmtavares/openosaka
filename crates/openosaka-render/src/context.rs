@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use openosaka_config::{Backend, Fit, TextureCompression};
+use openosaka_config::{Backend, DEFAULT_FRAME_LATENCY, Fit, Gpu, TextureCompression};
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
@@ -35,6 +35,49 @@ impl GpuProfile {
             Self::Wallpaper => wgpu::PowerPreference::LowPower,
         }
     }
+
+    /// How `gpu` (`graphics.gpu`) picks the adapter of this profile.
+    fn choice(self, gpu: &Gpu) -> Choice<'_> {
+        match gpu {
+            Gpu::Auto => Choice::Power(self.power_preference()),
+            Gpu::HighPerformance => Choice::Power(wgpu::PowerPreference::HighPerformance),
+            Gpu::LowPower => Choice::Power(wgpu::PowerPreference::LowPower),
+            Gpu::Named(name) => Choice::Named(name),
+        }
+    }
+}
+
+/// How one attempt picks its adapter.
+#[derive(Debug, Clone, Copy)]
+enum Choice<'a> {
+    /// The adapter the backend ranks first for the power preference.
+    Power(wgpu::PowerPreference),
+    /// The first adapter whose name contains this text ([`name_matches`]).
+    Named(&'a str),
+}
+
+/// Whether the adapter called `adapter_name` is the one `wanted` names: a case-insensitive substring.
+fn name_matches(adapter_name: &str, wanted: &str) -> bool {
+    adapter_name.to_lowercase().contains(&wanted.to_lowercase())
+}
+
+/// What a run that found no adapter for a named choice does next: ask again with the profile's own preference and
+/// tell the user why.
+struct Fallback {
+    choice: Choice<'static>,
+    warning: String,
+}
+
+/// The fallback after `gpu` found no usable adapter for `reason`; `None` when `gpu` was not a name, whose failure
+/// is final.
+fn fallback(gpu: &Gpu, profile: GpuProfile, reason: &str) -> Option<Fallback> {
+    let Gpu::Named(name) = gpu else { return None };
+    Some(Fallback {
+        choice: Choice::Power(profile.power_preference()),
+        warning: format!(
+            "graphics.gpu {name:?} found no usable adapter ({reason}); using auto (`openosaka doctor` lists the adapters)"
+        ),
+    })
 }
 
 /// What kind of adapter a [`GpuContext`] runs on. The cost of an integrated adapter is part of the CPU package's, and
@@ -103,6 +146,8 @@ pub struct GpuContext {
     pub(crate) queue: wgpu::Queue,
     backend: wgpu::Backend,
     device_name: String,
+    /// Why `graphics.gpu` named an adapter this context does not run on; `None` when it was honoured.
+    adapter_warning: Option<String>,
     adapter_kind: AdapterKind,
     pub(crate) depth_format: wgpu::TextureFormat,
     pub(crate) errors: ErrorSink,
@@ -195,6 +240,74 @@ enum AttemptError {
     Fatal(RenderError),
 }
 
+/// Why a run over the steps of a plan found no context.
+enum PlanError {
+    /// Every step lacked a usable adapter; the text says why, step by step.
+    Unavailable(String),
+    /// A step found an adapter and failed to start on it.
+    Fatal(RenderError),
+}
+
+impl PlanError {
+    fn into_render(self) -> RenderError {
+        match self {
+            Self::Unavailable(reason) => RenderError(reason),
+            Self::Fatal(error) => error,
+        }
+    }
+}
+
+/// The adapter `choice` names on `instance` for `step`. `surface` is the target it must present to, when there is
+/// one; `force_fallback` asks a power preference for the software adapter only.
+fn find_adapter(
+    instance: &wgpu::Instance,
+    step: Step,
+    choice: Choice<'_>,
+    surface: Option<&wgpu::Surface<'_>>,
+    force_fallback: bool,
+) -> Result<wgpu::Adapter, String> {
+    match choice {
+        Choice::Power(power_preference) => {
+            let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference,
+                compatible_surface: surface,
+                force_fallback_adapter: force_fallback,
+                apply_limit_buckets: false,
+            }))
+            .map_err(|error| error.to_string())?;
+            step.admits(&adapter)?;
+            Ok(adapter)
+        }
+        Choice::Named(wanted) => block_on(instance.enumerate_adapters(step.backends))
+            .into_iter()
+            .find(|adapter| {
+                let software = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+                name_matches(&adapter.get_info().name, wanted)
+                    && step.admits(adapter).is_ok()
+                    && (step.software != Software::Only || software)
+                    && surface.is_none_or(|surface| adapter.is_surface_supported(surface))
+            })
+            .ok_or_else(|| format!("no adapter named {wanted:?}")),
+    }
+}
+
+/// One line per adapter the wgpu backends of `selection` can see, `Backend: name (kind)`, in the order the
+/// automatic plan lists them: what a user writes in `graphics.gpu` (a part of the name).
+pub fn adapter_listing(selection: Backend) -> Vec<String> {
+    let mut lines = Vec::new();
+    for step in plan(selection, cfg!(windows)) {
+        let instance = wgpu::Instance::new(instance_descriptor(step.backends));
+        for adapter in block_on(instance.enumerate_adapters(step.backends)) {
+            let info = adapter.get_info();
+            let line = format!("{:?}: {} ({:?})", info.backend, info.name, AdapterKind::from(info.device_type));
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+    }
+    lines
+}
+
 struct Attempt {
     context: GpuContext,
     surface: wgpu::Surface<'static>,
@@ -205,8 +318,10 @@ impl GpuContext {
     /// `window` and `display` are any native presentation target (a winit window, a Wayland layer
     /// surface, a Win32 child window): only their raw handles are used. `surface` is the physical
     /// extent; `canvas` the virtual original canvas whose aspect the centered scene target keeps
-    /// (see [`crate::present_rect`]). Pass equal extents for the strict 1:1 path. Returns the context and the
-    /// presenter of that first target; further targets join with [`GpuContext::attach`].
+    /// (see [`crate::present_rect`]). Pass equal extents for the strict 1:1 path. `gpu` is `graphics.gpu`: a named
+    /// adapter that is not found, or cannot present to the target, falls back to `profile`'s own preference and
+    /// leaves the reason in [`GpuContext::adapter_warning`]. Returns the context and the presenter of that first
+    /// target; further targets join with [`GpuContext::attach`].
     #[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
     pub fn new<W, D>(
         window: Arc<W>,
@@ -216,13 +331,14 @@ impl GpuContext {
         fit: Fit,
         backend: Backend,
         profile: GpuProfile,
+        gpu: &Gpu,
         sampling: TextureSampling,
     ) -> Result<(Self, Presenter), RenderError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
-        Self::create(window, display, surface, canvas, fit, backend, profile, sampling, false)
+        Self::create(window, display, surface, canvas, fit, backend, profile, gpu, sampling, false)
     }
 
     /// [`GpuContext::new`]; `transparent` asks for an alpha-compositing surface (the startup splash).
@@ -235,6 +351,7 @@ impl GpuContext {
         fit: Fit,
         selection: Backend,
         profile: GpuProfile,
+        gpu: &Gpu,
         sampling: TextureSampling,
         transparent: bool,
     ) -> Result<(Self, Presenter), RenderError>
@@ -242,33 +359,56 @@ impl GpuContext {
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
-        let mut failures = Vec::new();
-        let mut found = None;
-        for step in plan(selection, cfg!(windows)) {
-            match Self::try_step(&window, display.clone(), *step, transparent, profile, sampling) {
-                Ok(attempt) => {
-                    found = Some(attempt);
-                    break;
-                }
-                Err(AttemptError::AdapterUnavailable(error)) => {
-                    failures.push(format!("no presentation-capable {} adapter ({error})", step.label));
-                }
-                Err(AttemptError::Fatal(error)) if failures.is_empty() => return Err(error),
-                Err(AttemptError::Fatal(error)) => {
-                    return Err(RenderError(format!(
-                        "{}; {} initialization failed: {error}",
-                        failures.join("; "),
-                        step.label
-                    )));
-                }
+        let run = |choice| Self::run_plan(&window, &display, selection, choice, transparent, sampling);
+        let mut warning = None;
+        let mut attempt = match run(profile.choice(gpu)) {
+            Ok(attempt) => attempt,
+            Err(PlanError::Unavailable(reason)) => {
+                let Some(fallback) = fallback(gpu, profile, &reason) else {
+                    return Err(RenderError(reason));
+                };
+                warning = Some(fallback.warning);
+                run(fallback.choice).map_err(PlanError::into_render)?
             }
-        }
-        let Some(attempt) = found else {
-            return Err(RenderError(failures.join("; ")));
+            Err(PlanError::Fatal(error)) => return Err(error),
         };
+        attempt.context.adapter_warning = warning;
         let mut presenter = Presenter::new(&attempt.context, attempt.surface, attempt.setup, canvas, fit);
         presenter.resize(surface.0, surface.1)?;
         Ok((attempt.context, presenter))
+    }
+
+    /// The first step of `plan(selection)` that opens a context on `choice`.
+    fn run_plan<W, D>(
+        window: &Arc<W>,
+        display: &D,
+        selection: Backend,
+        choice: Choice<'_>,
+        transparent: bool,
+        sampling: TextureSampling,
+    ) -> Result<Attempt, PlanError>
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
+        D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
+    {
+        let mut failures = Vec::new();
+        for step in plan(selection, cfg!(windows)) {
+            match Self::try_step(window, display.clone(), *step, transparent, choice, sampling) {
+                Ok(attempt) => return Ok(attempt),
+                Err(AttemptError::AdapterUnavailable(error)) => {
+                    failures.push(format!("no presentation-capable {} adapter ({error})", step.label));
+                }
+                Err(AttemptError::Fatal(error)) if failures.is_empty() => return Err(PlanError::Fatal(error)),
+                Err(AttemptError::Fatal(error)) => {
+                    return Err(PlanError::Fatal(RenderError(format!(
+                        "{}; {} initialization failed: {error}",
+                        failures.join("; "),
+                        step.label
+                    ))));
+                }
+            }
+        }
+        Err(PlanError::Unavailable(failures.join("; ")))
     }
 
     fn try_step<W, D>(
@@ -276,7 +416,7 @@ impl GpuContext {
         display: D,
         step: Step,
         transparent: bool,
-        profile: GpuProfile,
+        choice: Choice<'_>,
         sampling: TextureSampling,
     ) -> Result<Attempt, AttemptError>
     where
@@ -302,15 +442,8 @@ impl GpuContext {
                 )));
             }
         };
-        let power_preference = profile.power_preference();
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: step.software == Software::Only,
-            apply_limit_buckets: false,
-        }))
-        .map_err(|error| AttemptError::AdapterUnavailable(error.to_string()))?;
-        step.admits(&adapter).map_err(AttemptError::AdapterUnavailable)?;
+        let adapter = find_adapter(&instance, step, choice, Some(&surface), step.software == Software::Only)
+            .map_err(AttemptError::AdapterUnavailable)?;
 
         if !adapter.is_surface_supported(&surface) {
             return Err(AttemptError::AdapterUnavailable(
@@ -324,13 +457,38 @@ impl GpuContext {
 
     /// A context with no window or surface, for rendering to memory (`Presenter::offscreen`): the first step of
     /// `plan` whose adapter exists, falling back to a software adapter when no hardware one does. `size` is the
-    /// canvas and the image size.
+    /// canvas and the image size. `gpu` falls back as in [`GpuContext::new`].
     pub fn headless(
         size: (u32, u32),
         selection: Backend,
         profile: GpuProfile,
+        gpu: &Gpu,
         sampling: TextureSampling,
     ) -> Result<(Self, Presenter), RenderError> {
+        let mut warning = None;
+        let mut context = match Self::headless_context(selection, profile.choice(gpu), sampling) {
+            Ok(context) => context,
+            Err(PlanError::Unavailable(reason)) => match fallback(gpu, profile, &reason) {
+                Some(fallback) => {
+                    warning = Some(fallback.warning);
+                    Self::headless_context(selection, fallback.choice, sampling).map_err(|error| match error {
+                        PlanError::Unavailable(reason) => {
+                            RenderError(format!("no adapter for offscreen rendering ({reason})"))
+                        }
+                        PlanError::Fatal(error) => error,
+                    })?
+                }
+                None => return Err(RenderError(format!("no adapter for offscreen rendering ({reason})"))),
+            },
+            Err(PlanError::Fatal(error)) => return Err(error),
+        };
+        context.adapter_warning = warning;
+        let presenter = Presenter::offscreen(&context, size)?;
+        Ok((context, presenter))
+    }
+
+    /// The first step of `plan(selection)` with an adapter for `choice`, hardware before software.
+    fn headless_context(selection: Backend, choice: Choice<'_>, sampling: TextureSampling) -> Result<Self, PlanError> {
         let mut failures = Vec::new();
         for step in plan(selection, cfg!(windows)) {
             let instance = wgpu::Instance::new(instance_descriptor(step.backends));
@@ -340,30 +498,21 @@ impl GpuContext {
                 Software::Only => &[true],
             };
             let adapter = passes.iter().find_map(|&software| {
-                block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                    power_preference: profile.power_preference(),
-                    compatible_surface: None,
-                    force_fallback_adapter: software,
-                    apply_limit_buckets: false,
-                }))
-                .map_err(|error| error.to_string())
-                .and_then(|adapter| step.admits(&adapter).map(|()| adapter))
-                .map_err(|error| {
-                    // The hardware and software passes of one step often fail with the same words.
-                    let failure = format!("{}: {error}", step.label);
-                    if !failures.contains(&failure) {
-                        failures.push(failure);
-                    }
-                })
-                .ok()
+                find_adapter(&instance, *step, choice, None, software)
+                    .map_err(|error| {
+                        // The hardware and software passes of one step often fail with the same words.
+                        let failure = format!("{}: {error}", step.label);
+                        if !failures.contains(&failure) {
+                            failures.push(failure);
+                        }
+                    })
+                    .ok()
             });
             if let Some(adapter) = adapter {
-                let context = Self::from_adapter(instance, adapter, sampling)?;
-                let presenter = Presenter::offscreen(&context, size)?;
-                return Ok((context, presenter));
+                return Self::from_adapter(instance, adapter, sampling).map_err(PlanError::Fatal);
             }
         }
-        Err(RenderError(format!("no adapter for offscreen rendering ({})", failures.join("; "))))
+        Err(PlanError::Unavailable(failures.join("; ")))
     }
 
     /// The device, queue and shared state of `adapter`, with the shared fallback baseline limits.
@@ -427,6 +576,7 @@ impl GpuContext {
             retain_draws: true,
             belt,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
+            adapter_warning: None,
         })
     }
 
@@ -470,6 +620,12 @@ impl GpuContext {
         self.adapter_kind
     }
 
+    /// The warning to show when `graphics.gpu` named an adapter that was not found, or could not present to the
+    /// target, and the context runs on the profile's own choice instead; `None` otherwise.
+    pub fn adapter_warning(&self) -> Option<&str> {
+        self.adapter_warning.as_deref()
+    }
+
     /// What the device's allocator holds now; `None` on a backend that does not report it (Vulkan and Direct3D 12 do).
     pub fn memory(&self) -> Option<GpuMemory> {
         let report = self.device.generate_allocator_report()?;
@@ -503,9 +659,6 @@ impl GpuContext {
 /// larger than a chunk gets a chunk of its own, which the belt then keeps. Each frame closes its chunks (see
 /// [`crate::uploads::Uploads`]), so a few are alive at once whatever their size.
 const BELT_CHUNK_BYTES: u64 = 256 * 1024;
-
-/// Frames the swapchain may queue. One keeps input-to-screen latency low; our choice, not a platform requirement.
-const FRAME_LATENCY: u32 = 1;
 
 /// Picks the surface format, alpha mode and FIFO present mode from the adapter's capabilities for `surface`.
 fn surface_setup(
@@ -551,7 +704,7 @@ fn surface_setup(
             width: 1,
             height: 1,
             present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: FRAME_LATENCY,
+            desired_maximum_frame_latency: u32::from(DEFAULT_FRAME_LATENCY),
             alpha_mode,
             view_formats: Vec::new(),
             color_space: wgpu::SurfaceColorSpace::Auto,
@@ -634,5 +787,59 @@ mod tests {
             assert_eq!(plan(Backend::Dx12, windows), [DX12]);
             assert_eq!(DX12.software, Software::Allowed);
         }
+    }
+
+    /// `graphics.gpu` text is a case-insensitive substring of the adapter name.
+    #[test]
+    fn an_adapter_name_matches_by_case_insensitive_substring() {
+        let check = |name: &str, wanted: &str, expected: bool| {
+            assert_eq!(name_matches(name, wanted), expected, "{wanted:?} in {name:?}");
+        };
+        check("NVIDIA GeForce RTX 4070", "nvidia", true);
+        check("NVIDIA GeForce RTX 4070", "GEFORCE rtx", true);
+        check("AMD Radeon Graphics (RADV RENOIR)", "radeon", true);
+        check("llvmpipe (LLVM 19.1.0, 256 bits)", "LLVMpipe", true);
+        check("Intel(R) UHD Graphics 630", "intel", true);
+        check("Intel(R) UHD Graphics 630", "nvidia", false);
+        check("Intel(R) UHD Graphics 630", "uhd 630", false);
+    }
+
+    /// A named adapter that is not found falls back to the profile's own preference with a warning naming it and
+    /// the reason; a keyword choice has no fallback.
+    #[test]
+    fn only_a_missing_named_adapter_falls_back_to_auto_with_a_warning() {
+        let check = |gpu: Gpu, profile: GpuProfile, expected: Option<wgpu::PowerPreference>| {
+            let fallback = fallback(&gpu, profile, "no adapter named");
+            match (fallback, expected) {
+                (Some(fallback), Some(preference)) => {
+                    assert!(matches!(fallback.choice, Choice::Power(p) if p == preference), "{gpu:?}");
+                    assert!(fallback.warning.contains("no adapter named"), "{}", fallback.warning);
+                    if let Gpu::Named(name) = &gpu {
+                        assert!(fallback.warning.contains(name.as_str()), "{}", fallback.warning);
+                    }
+                }
+                (None, None) => {}
+                (found, _) => panic!("{gpu:?}: fallback is {}", found.is_some()),
+            }
+        };
+        check(Gpu::Named("nvidia".into()), GpuProfile::Interactive, Some(wgpu::PowerPreference::HighPerformance));
+        check(Gpu::Named("nvidia".into()), GpuProfile::Wallpaper, Some(wgpu::PowerPreference::LowPower));
+        check(Gpu::Auto, GpuProfile::Interactive, None);
+        check(Gpu::HighPerformance, GpuProfile::Wallpaper, None);
+        check(Gpu::LowPower, GpuProfile::Interactive, None);
+    }
+
+    /// The keywords force a power preference for both profiles; `auto` keeps each profile's own.
+    #[test]
+    fn the_gpu_keywords_pick_the_power_preference() {
+        use wgpu::PowerPreference::{HighPerformance, LowPower};
+        let check = |gpu: Gpu, profile: GpuProfile, expected: wgpu::PowerPreference| {
+            assert!(matches!(profile.choice(&gpu), Choice::Power(p) if p == expected), "{gpu:?} {profile:?}");
+        };
+        check(Gpu::Auto, GpuProfile::Interactive, HighPerformance);
+        check(Gpu::Auto, GpuProfile::Wallpaper, LowPower);
+        check(Gpu::HighPerformance, GpuProfile::Wallpaper, HighPerformance);
+        check(Gpu::LowPower, GpuProfile::Interactive, LowPower);
+        assert!(matches!(GpuProfile::Interactive.choice(&Gpu::Named("x".into())), Choice::Named("x")));
     }
 }

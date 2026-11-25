@@ -37,12 +37,12 @@ fn config_set_get_show_and_reset_round_trip() -> TestResult {
     let entry = shown(&show, "graphics.backend")?;
     assert_eq!((entry["source"].as_str(), entry["value"].as_str()), (Some("file"), Some("vulkan")));
     assert_eq!(entry["default"].as_str(), Some("auto"));
-    let untouched = shown(&show, "frame.vsync")?;
+    let untouched = shown(&show, "frame.present_mode")?;
     assert_eq!(untouched["source"].as_str(), Some("default"));
 
     let human = scratch.run(&["config", "show"])?;
     assert!(stdout(&human).contains("backend = \"vulkan\"   (file)"), "{}", stdout(&human));
-    assert!(!stdout(&human).contains("vsync"), "{}", stdout(&human));
+    assert!(!stdout(&human).contains("present_mode"), "{}", stdout(&human));
 
     let reset = scratch.run(&["config", "reset", "graphics.backend"])?;
     assert!(reset.status.success(), "{}", stderr(&reset));
@@ -64,9 +64,9 @@ fn a_set_on_the_command_line_shows_as_set_and_is_not_written() -> TestResult {
 #[test]
 fn config_set_refuses_a_bad_value_and_an_unknown_key() -> TestResult {
     let scratch = Scratch::new("refuse")?;
-    let bad = scratch.run(&["config", "set", "frame.vsync", "maybe"])?;
+    let bad = scratch.run(&["config", "set", "frame.present_mode", "maybe"])?;
     assert_eq!(bad.status.code(), Some(1));
-    assert!(stderr(&bad).contains("`frame.vsync` must be true or false"), "{}", stderr(&bad));
+    assert!(stderr(&bad).contains("`frame.present_mode` must be \"fifo\""), "{}", stderr(&bad));
     let unknown = scratch.run(&["config", "set", "display.nope", "1"])?;
     assert_eq!(unknown.status.code(), Some(1));
     assert!(
@@ -89,10 +89,10 @@ fn config_reset_all_needs_a_confirmation_without_a_terminal() -> TestResult {
     assert!(stderr(&refused).contains("pass --yes to confirm"), "{}", stderr(&refused));
     assert!(std::fs::read_to_string(scratch.settings())?.contains("\nvolume = 5"));
     // A file that no longer parses is replaced too.
-    std::fs::write(scratch.settings(), "[frame]\nvsync = \"on\"\n")?;
+    std::fs::write(scratch.settings(), "[frame]\npresent_mode = \"on\"\n")?;
     let reset = scratch.run(&["config", "reset", "--all", "--yes"])?;
     assert!(reset.status.success(), "{}", stderr(&reset));
-    assert!(!std::fs::read_to_string(scratch.settings())?.contains("\nvsync = "));
+    assert!(!std::fs::read_to_string(scratch.settings())?.contains("\npresent_mode = "));
     assert!(scratch.run(&["config", "show"])?.status.success());
     Ok(())
 }
@@ -261,7 +261,7 @@ fn config_preset_delete_removes_only_your_preset_and_asks_first() -> TestResult 
     assert!(file.exists());
 
     // The settings file is not needed to remove a file, or to copy one preset into another.
-    std::fs::write(scratch.settings(), "[frame]\nvsync = \"not a boolean\"\n")?;
+    std::fs::write(scratch.settings(), "[frame]\npresent_mode = \"not a mode\"\n")?;
     let copy = scratch.run(&["config", "preset", "create", "kept", "--from", "mine"])?;
     assert!(copy.status.success(), "{}", stderr(&copy));
     let deleted = scratch.run(&["config", "preset", "delete", "mine", "--yes"])?;
@@ -420,11 +420,11 @@ fn doctor_fails_without_content_and_names_the_fix() -> TestResult {
 fn doctor_reports_a_settings_file_that_does_not_parse() -> TestResult {
     let scratch = Scratch::new("doctor-bad-settings")?;
     std::fs::create_dir_all(scratch.settings().parent().ok_or("no parent")?)?;
-    std::fs::write(scratch.settings(), "[frame]\nvsync = \"on\"\n")?;
+    std::fs::write(scratch.settings(), "[frame]\npresent_mode = \"on\"\n")?;
     let output = scratch.run(&["doctor", "--no-gpu"])?;
     assert_eq!(output.status.code(), Some(1));
     assert!(stdout(&output).contains("[FAIL] settings:"), "{}", stdout(&output));
-    assert!(stdout(&output).contains("`frame.vsync` must be true or false"), "{}", stdout(&output));
+    assert!(stdout(&output).contains("`frame.present_mode` must be \"fifo\", \"fifo-relaxed\""), "{}", stdout(&output));
     assert!(stdout(&output).contains("[ ok ] journal:"), "the checks that need no settings still run");
     Ok(())
 }

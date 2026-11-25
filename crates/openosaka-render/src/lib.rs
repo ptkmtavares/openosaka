@@ -12,6 +12,7 @@
 //!   `share_scene` a larger one of the same shape);
 //! - `resources`: `SceneResources`, geometry and texture upload;
 //! - `pipelines`: bind layouts, pipelines and vertex layouts;
+//! - `look`: the filter, sharpening and colour grading the present pass applies to the 3D view, and its uniform block;
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `uploads`: the buffer writes of a frame, through a staging belt;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents;
@@ -29,8 +30,10 @@ mod draws;
 mod frame;
 mod group;
 mod layout;
+mod look;
 mod pipelines;
 mod pool;
+mod present_mode;
 mod presenter;
 mod readback;
 mod resources;
@@ -47,9 +50,10 @@ pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
 use openosaka_config::{Settings, TextureCompression};
 
-pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures};
+pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures, adapter_listing};
 pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
+pub use present_mode::PresentModeRequest;
 pub use presenter::{Presenter, RenderOptions};
 pub use splash::Splash;
 /// The raw-window-handle version wgpu speaks: frontends implement or read window handles through it, so they need no
@@ -116,15 +120,6 @@ pub struct PresentedFrame {
     /// image's own pass for a presenter with no surface), and a second when a frame's 2D interface was drawn into the
     /// presenter's stage and the stage is copied to the surface.
     pub presentation_draw_count: u8,
-}
-
-/// The present mode a caller asks for; the surface reports the mode it actually uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PresentModeRequest {
-    /// Wait for the vertical blank: no tearing.
-    Vsync,
-    /// Present without waiting for the vertical blank: may tear.
-    NoVsync,
 }
 
 /// The concrete mode the surface is configured with.
@@ -383,7 +378,7 @@ mod tests {
     }
 
     /// Level `level` of `texture` read back as tightly packed RGBA8.
-    fn level_readback(
+    pub(crate) fn level_readback(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         texture: &wgpu::Texture,
@@ -439,6 +434,7 @@ mod tests {
             (4, 2),
             openosaka_config::Backend::Auto,
             crate::GpuProfile::Wallpaper,
+            &openosaka_config::Gpu::Auto,
             crate::TextureSampling::LEVEL_ZERO,
         )
         .expect("an adapter, hardware or software");
@@ -480,6 +476,7 @@ mod tests {
             (1, 8),
             openosaka_config::Backend::Auto,
             crate::GpuProfile::Wallpaper,
+            &openosaka_config::Gpu::Auto,
             crate::TextureSampling::LEVEL_ZERO,
         )
         .expect("an adapter, hardware or software");
@@ -504,8 +501,14 @@ mod tests {
             &context.present_layout,
             PresentKind::Resample,
         );
-        let group =
-            create_present_group(device, &context.present_layout, &context.present_sampler, &source.view, rect, 100);
+        let group = create_present_group(
+            device,
+            &context.present_layout,
+            &context.present_sampler,
+            &source.view,
+            rect,
+            &crate::look::PresentLook::default(),
+        );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         present_pass(
             &mut encoder,
@@ -757,6 +760,7 @@ mod tests {
                 (640, 480),
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
+                &openosaka_config::Gpu::Auto,
                 crate::TextureSampling::LEVEL_ZERO,
             )
             .unwrap();
@@ -795,6 +799,7 @@ mod tests {
                 (640, 480),
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
+                &openosaka_config::Gpu::Auto,
                 crate::TextureSampling::LEVEL_ZERO,
             )
             .unwrap();
@@ -852,6 +857,7 @@ mod tests {
                 (640, 480),
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
+                &openosaka_config::Gpu::Auto,
                 crate::TextureSampling::LEVEL_ZERO,
             )
             .unwrap();
@@ -909,6 +915,7 @@ mod tests {
                 (640, 480),
                 openosaka_config::Backend::Vulkan,
                 crate::GpuProfile::Interactive,
+                &openosaka_config::Gpu::Auto,
                 crate::TextureSampling::LEVEL_ZERO,
             )
             .unwrap();
@@ -952,6 +959,7 @@ mod tests {
                     (640, 480),
                     openosaka_config::Backend::Vulkan,
                     crate::GpuProfile::Interactive,
+                    &openosaka_config::Gpu::Auto,
                     crate::TextureSampling::LEVEL_ZERO,
                 )
                 .unwrap();
@@ -1003,6 +1011,7 @@ mod tests {
                     (640, 480),
                     openosaka_config::Backend::Vulkan,
                     crate::GpuProfile::Interactive,
+                    &openosaka_config::Gpu::Auto,
                     sampling,
                 )
                 .unwrap();
@@ -1030,6 +1039,7 @@ mod tests {
             size,
             openosaka_config::Backend::Auto,
             crate::GpuProfile::Interactive,
+            &openosaka_config::Gpu::Auto,
             crate::TextureSampling::LEVEL_ZERO,
         )
         .unwrap()

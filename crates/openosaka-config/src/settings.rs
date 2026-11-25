@@ -296,14 +296,14 @@ impl Settings {
         let on = |b: bool| if b { "on" } else { "off" };
         let audio = self.audio.map_or("default", on);
         format!(
-            "settings: {}\nrequested: graphics.backend={} game.pacing={} display.fit={} window.size={} window.fullscreen={} frame.vsync={} frame.max_fps={} frame.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} app.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
+            "settings: {}\nrequested: graphics.backend={} game.pacing={} display.fit={} window.size={} window.fullscreen={} frame.present_mode={} frame.max_fps={} frame.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} app.mode={} wallpaper.output={} wallpaper.fps={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
             self.source.as_ref().map_or("defaults".to_owned(), |p| p.display().to_string()),
             format!("{:?}", self.graphics.backend).to_lowercase(),
             format!("{:?}", self.pacing).to_lowercase(),
             self.fit.as_str(),
             size,
             format!("{:?}", self.window.fullscreen).to_lowercase(),
-            on(self.frame.vsync),
+            self.frame.present_mode.as_str(),
             fps,
             self.frame.battery_fps,
             audio,

@@ -37,6 +37,12 @@ pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 5000;
 pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 3000;
 /// Shipped `frame.max_fps`.
 pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
+/// Shipped `frame.latency`: the frames the GPU may queue ahead of the display, 1 (the value the surface configuration
+/// always used: lowest input-to-screen latency). Source: `desired_maximum_frame_latency` in the renderer's surface
+/// configuration before the setting existed.
+pub const DEFAULT_FRAME_LATENCY: u8 = 1;
+/// Highest `frame.latency`: triple buffering, past which the queue only adds input latency.
+pub(crate) const MAX_FRAME_LATENCY: u8 = 3;
 /// Highest `graphics.anisotropy`, and its default: the largest level wgpu accepts (`SamplerDescriptor::anisotropy_clamp`
 /// is 1 to 16). The level only applies with `graphics.mipmaps`, so the shipped frames do not change.
 pub(crate) const MAX_ANISOTROPY: u8 = 16;
@@ -61,6 +67,21 @@ pub(crate) const MIN_RENDER_SCALE_MILLI: u32 = 250;
 pub const DEFAULT_BRIGHTNESS_PERCENT: u16 = 100;
 /// Highest 3D or UI brightness: twice the RGB intensity.
 pub(crate) const MAX_BRIGHTNESS_PERCENT: u64 = 200;
+/// Neutral `graphics.sharpen`: the 3D view is not sharpened. Source: the shipped frames, which the original draws unfiltered.
+pub const DEFAULT_SHARPEN_PERCENT: u8 = 0;
+/// Highest `graphics.sharpen`: full strength of the present pass's contrast-adaptive sharpening.
+pub(crate) const MAX_SHARPEN_PERCENT: u64 = 100;
+/// Neutral `color.gamma` in thousandths (`1.0`): the output is the colour the content draws.
+pub const DEFAULT_GAMMA_MILLI: u16 = 1000;
+/// Lowest and highest `color.gamma`, in thousandths: past them the picture is either black or white but for a few levels.
+pub(crate) const MIN_GAMMA_MILLI: u32 = 200;
+pub(crate) const MAX_GAMMA_MILLI: u32 = 3000;
+/// Neutral `color.contrast` in percent: colours keep their distance from mid grey.
+pub const DEFAULT_CONTRAST_PERCENT: u16 = 100;
+/// Neutral `color.saturation` in percent: colours keep their distance from their luma.
+pub const DEFAULT_SATURATION_PERCENT: u16 = 100;
+/// Highest `color.contrast` and `color.saturation`: twice the shipped distance from mid grey or from the luma.
+pub(crate) const MAX_GRADE_PERCENT: u64 = 200;
 /// Shipped `wallpaper.share_scene`: every output draws the scene at its own size, as it always has. A modern setting,
 /// not part of the original.
 pub(crate) const DEFAULT_SHARE_SCENE: bool = false;

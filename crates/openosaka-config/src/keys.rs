@@ -599,8 +599,9 @@ mod tests {
     #[test]
     fn parse_cli_takes_the_plain_text_of_every_kind() {
         let value = |name: &str, text: &str| key(name).unwrap().parse_cli(text);
-        assert_eq!(value("frame.vsync", "on").unwrap(), Value::Boolean(true));
-        assert_eq!(value("frame.vsync", "false").unwrap(), Value::Boolean(false));
+        assert_eq!(value("frame.present_mode", "mailbox").unwrap(), Value::String("mailbox".into()));
+        assert_eq!(value("frame.present_mode", "fifo-relaxed").unwrap(), Value::String("fifo-relaxed".into()));
+        assert_eq!(value("frame.latency", "3").unwrap(), Value::Integer(3));
         assert_eq!(value("audio.volume", "40").unwrap(), Value::Integer(40));
         assert_eq!(value("game.speed", "2").unwrap(), Value::Float(2.0));
         assert_eq!(value("graphics.backend", "vulkan").unwrap(), Value::String("vulkan".into()));
@@ -615,14 +616,25 @@ mod tests {
         );
         assert_eq!(value("controls.speed_key", "q").unwrap(), Value::String("q".into()));
         assert_eq!(value("graphics.mipmap_bias", "-1.5").unwrap(), Value::Float(-1.5));
+        assert_eq!(value("graphics.upscale_filter", "bicubic").unwrap(), Value::String("bicubic".into()));
+        assert_eq!(value("graphics.sharpen", "100").unwrap(), Value::Integer(100));
+        assert_eq!(value("color.gamma", "0.2").unwrap(), Value::Float(0.2));
+        assert_eq!(value("color.gamma", "3").unwrap(), Value::Float(3.0));
+        assert_eq!(value("color.contrast", "200").unwrap(), Value::Integer(200));
+        assert_eq!(value("color.saturation", "0").unwrap(), Value::Integer(0));
         assert_eq!(
             value("graphics.mipmap_bias", "2.5").unwrap_err().to_string(),
             "`graphics.mipmap_bias` must be a number -2..=2 (found 2.5)"
         );
         assert_eq!(
-            value("frame.vsync", "maybe").unwrap_err().to_string(),
-            "`frame.vsync` must be true or false (found \"maybe\")"
+            value("frame.present_mode", "vsync").unwrap_err().to_string(),
+            "`frame.present_mode` must be \"fifo\", \"fifo-relaxed\", \"mailbox\" or \"immediate\" (found \"vsync\")"
         );
+        assert_eq!(
+            value("frame.latency", "4").unwrap_err().to_string(),
+            "`frame.latency` must be an integer 1..=3 (found 4)"
+        );
+        assert!(value("frame.latency", "0").is_err());
         assert_eq!(
             value("audio.volume", "101").unwrap_err().to_string(),
             "`audio.volume` must be an integer 0..=100 (found 101)"
@@ -652,6 +664,14 @@ mod tests {
             ("graphics.mipmap_bias", "nan"),
             ("graphics.anisotropy", "0"),
             ("graphics.anisotropy", "17"),
+            ("graphics.sharpen", "101"),
+            ("graphics.sharpen", "-1"),
+            ("graphics.upscale_filter", "lanczos"),
+            ("color.gamma", "0.199"),
+            ("color.gamma", "3.001"),
+            ("color.contrast", "201"),
+            ("color.saturation", "201"),
+            ("color.saturation", "-1"),
         ] {
             assert!(value(name, text).is_err(), "{name}={text}");
         }

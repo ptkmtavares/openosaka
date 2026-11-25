@@ -27,7 +27,7 @@ pub(crate) struct GroupKey {
     pub(crate) width: u32,
     pub(crate) height: u32,
     clip_scale: [u32; 2],
-    /// The target holds the 3D view only: each presenter draws the 2D interface after resampling or adjusting brightness.
+    /// The target holds the 3D view only: each presenter draws the 2D interface after resampling, sharpening or grading it.
     pub(crate) world_only: bool,
 }
 

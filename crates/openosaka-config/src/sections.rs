@@ -3,10 +3,11 @@
 //! setting of a section is one field here, one entry in `keys/<section>.rs` and nothing else in the registry.
 
 use crate::defaults::{
-    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_MAX_FPS, DEFAULT_MIPMAP_BIAS_MILLI,
-    DEFAULT_STARTUP_HUD_MS, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
+    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CONTRAST_PERCENT, DEFAULT_FRAME_LATENCY,
+    DEFAULT_GAMMA_MILLI, DEFAULT_MAX_FPS, DEFAULT_MIPMAP_BIAS_MILLI, DEFAULT_SATURATION_PERCENT,
+    DEFAULT_SHARPEN_PERCENT, DEFAULT_STARTUP_HUD_MS, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
 };
-use crate::{Backend, Fullscreen, SplashSource, TextureCompression};
+use crate::{Backend, Fullscreen, PresentMode, SplashSource, TextureCompression, UpscaleFilter};
 
 /// `[window]`: the startup window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +49,8 @@ impl Default for WindowSettings {
 pub struct GraphicsSettings {
     /// `graphics.backend`: renderer backend preference.
     pub backend: Backend,
+    /// `graphics.gpu`: which GPU renders (the frontend's preference, a power preference, or an adapter by name).
+    pub gpu: crate::Gpu,
     /// `graphics.mipmaps`: scene textures upload and sample their whole mip chain (off: level 0 only, the original's
     /// one-level footprint).
     pub mipmaps: bool,
@@ -62,41 +65,62 @@ pub struct GraphicsSettings {
     /// `graphics.render_scale` in thousandths: the 3D view is drawn at this fraction of the size it is shown at
     /// ([`RENDER_SCALE_UNIT`] = every pixel).
     pub render_scale_milli: u32,
+    /// `graphics.upscale_filter`: how the 3D view is stretched when it is not drawn at its shown size.
+    pub upscale_filter: UpscaleFilter,
+    /// `graphics.sharpen` in percent: strength of the 3D view's sharpening in the present pass (0 = off).
+    pub sharpen_percent: u8,
 }
 
 impl Default for GraphicsSettings {
     fn default() -> Self {
         Self {
             backend: Backend::Auto,
+            gpu: crate::Gpu::Auto,
             mipmaps: false,
             texture_compression: TextureCompression::Auto,
             anisotropy: MAX_ANISOTROPY,
             mipmap_bias_milli: DEFAULT_MIPMAP_BIAS_MILLI,
             render_scale_milli: RENDER_SCALE_UNIT,
+            upscale_filter: UpscaleFilter::Linear,
+            sharpen_percent: DEFAULT_SHARPEN_PERCENT,
         }
     }
 }
 
-/// `[color]`: brightness of the picture.
+/// `[color]`: brightness and grading of the picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColorSettings {
     /// `color.brightness` in percent: scales the 3D picture without changing the 2D interface.
     pub brightness_percent: u16,
     /// `color.ui_brightness` in percent: scales only the in-game interface's RGB.
     pub ui_brightness_percent: u16,
+    /// `color.gamma` in thousandths: the 3D picture's RGB is raised to `1 / gamma` ([`DEFAULT_GAMMA_MILLI`] = unchanged).
+    pub gamma_milli: u16,
+    /// `color.contrast` in percent: scales the 3D picture's distance from mid grey (100 = unchanged).
+    pub contrast_percent: u16,
+    /// `color.saturation` in percent: scales the 3D picture's distance from its luma (100 = unchanged).
+    pub saturation_percent: u16,
 }
 
 impl Default for ColorSettings {
     fn default() -> Self {
-        Self { brightness_percent: DEFAULT_BRIGHTNESS_PERCENT, ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT }
+        Self {
+            brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
+            gamma_milli: DEFAULT_GAMMA_MILLI,
+            contrast_percent: DEFAULT_CONTRAST_PERCENT,
+            saturation_percent: DEFAULT_SATURATION_PERCENT,
+        }
     }
 }
 
 /// `[frame]`: frame pacing and presentation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameSettings {
-    /// `frame.vsync`: wait for the vertical blank before presenting.
-    pub vsync: bool,
+    /// `frame.present_mode`: how a frame reaches the display (the renderer falls back when the surface lacks a mode).
+    pub present_mode: PresentMode,
+    /// `frame.latency`: the frames the GPU may queue ahead, 1 to 3.
+    pub latency: u8,
     /// `frame.max_fps`: the presentation frame cap; `None` = uncapped.
     pub max_fps: Option<u32>,
     /// `frame.battery_fps`: the frame cap while the computer runs on battery or in the power-saving mode; `0` = none.
@@ -105,6 +129,11 @@ pub struct FrameSettings {
 
 impl Default for FrameSettings {
     fn default() -> Self {
-        Self { vsync: true, max_fps: DEFAULT_MAX_FPS.into(), battery_fps: DEFAULT_BATTERY_FPS }
+        Self {
+            present_mode: PresentMode::Fifo,
+            latency: DEFAULT_FRAME_LATENCY,
+            max_fps: DEFAULT_MAX_FPS.into(),
+            battery_fps: DEFAULT_BATTERY_FPS,
+        }
     }
 }

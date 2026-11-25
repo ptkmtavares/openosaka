@@ -6,7 +6,7 @@
 //!
 //! The file is TOML in sections (`[paths]`, `[app]`, `[game]`, `[window]`, `[display]`, `[graphics]`, `[color]`,
 //! `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[debug]`). Every setting is one [`keys::Key`] of the
-//! registry in `keys` (one module per section): its name (`frame.vsync`),
+//! registry in `keys` (one module per section): its name (`frame.present_mode`),
 //! accepted values, default, documentation and the code that validates a value and moves
 //! it between the file and [`Settings`]. The parser, the writer, `--set KEY=VALUE`, the generated default file
 //! ([`default_settings_text`]) and the `config` commands all read that one table. Unknown sections, unknown keys,
@@ -37,12 +37,16 @@ mod write;
 
 pub mod cli;
 pub use defaults::{
-    DEFAULT_AUDIO, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_AUTO, DEFAULT_FIX_POSITION, DEFAULT_HIRAHIRA,
+    DEFAULT_AUDIO, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_AUTO, DEFAULT_CONTRAST_PERCENT, DEFAULT_FIX_POSITION,
+    DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_HIRAHIRA, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT,
     DEFAULT_TOPMOST, DEFAULT_WINDOW_CONFIG, LOGICAL_VIEWPORT_HEIGHT, RENDER_SCALE_UNIT, window_mode_pairs,
 };
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
-pub use options::{Backend, Fit, Fullscreen, Mode, Pacing, SplashSource, TextureCompression, UiScale, VisualOptions};
+pub use options::{
+    Backend, Fit, Fullscreen, Gpu, Mode, Pacing, PresentMode, SplashSource, TextureCompression, UiScale, UpscaleFilter,
+    VisualOptions,
+};
 pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
 pub use sections::{ColorSettings, FrameSettings, GraphicsSettings, WindowSettings};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
@@ -83,6 +87,23 @@ mod tests {
         }
         assert!(refused("[window]\nsplash = \"\"\n").starts_with("`window.splash` must be a non-empty string"));
         assert!(parse("[window]\nsplash = 3\n", base()).is_err());
+    }
+
+    #[test]
+    fn gpu_key_picks_a_keyword_or_an_adapter_name() {
+        assert_eq!(parsed("").graphics.gpu, Gpu::Auto);
+        for (text, expected) in [
+            ("auto", Gpu::Auto),
+            ("high-performance", Gpu::HighPerformance),
+            ("low-power", Gpu::LowPower),
+            ("nvidia", Gpu::Named("nvidia".into())),
+            ("Radeon RX 7900", Gpu::Named("Radeon RX 7900".into())),
+            ("Auto", Gpu::Named("Auto".into())),
+        ] {
+            assert_eq!(parsed(&format!("[graphics]\ngpu = \"{text}\"\n")).graphics.gpu, expected, "{text}");
+        }
+        assert!(refused("[graphics]\ngpu = \"\"\n").starts_with("`graphics.gpu` must be a non-empty string"));
+        assert!(parse("[graphics]\ngpu = 3\n", base()).is_err());
     }
 
     #[test]
@@ -274,13 +295,13 @@ mod tests {
     #[test]
     fn comments_blank_lines_and_values() {
         let s = parsed(
-            "# note\n\n[graphics]\n  backend = \"vulkan\" \n[window]\nwidth = 1920\nheight = 1080\nfullscreen = \"borderless\"\n[frame]\nvsync = false\nmax_fps = 144\n[game]\npacing = \"original\"\n[audio]\nenabled = false\nvolume = 40\n",
+            "# note\n\n[graphics]\n  backend = \"vulkan\" \n[window]\nwidth = 1920\nheight = 1080\nfullscreen = \"borderless\"\n[frame]\npresent_mode = \"immediate\"\nlatency = 2\nmax_fps = 144\n[game]\npacing = \"original\"\n[audio]\nenabled = false\nvolume = 40\n",
         );
         assert_eq!(s.graphics.backend, Backend::Vulkan);
         assert_eq!(s.pacing, Pacing::Original);
         assert_eq!(s.window.size, Some((1920, 1080)));
         assert_eq!(s.window.fullscreen, Fullscreen::Borderless);
-        assert!(!s.frame.vsync && s.audio == Some(false));
+        assert!(s.frame.present_mode == PresentMode::Immediate && s.audio == Some(false));
         assert_eq!((s.frame.max_fps, s.volume), (Some(144), 40));
     }
 
@@ -338,7 +359,10 @@ mod tests {
     /// Errors name the key, the section or the expectation.
     #[test]
     fn errors_name_the_key() {
-        assert_eq!(refused("[frame]\nvsync = \"on\"\n"), "`frame.vsync` must be true or false (found \"on\")");
+        assert_eq!(
+            refused("[frame]\npresent_mode = \"on\"\n"),
+            "`frame.present_mode` must be \"fifo\", \"fifo-relaxed\", \"mailbox\" or \"immediate\" (found \"on\")"
+        );
         assert_eq!(
             refused("[graphics]\nbackend = \"metal\"\n"),
             "`graphics.backend` must be \"auto\", \"vulkan\", \"dx12\" or \"opengl\" (found \"metal\")"
@@ -354,14 +378,14 @@ mod tests {
         );
         assert!(refused("[display]\nx = 1\n").contains("keys of [display]: resolution, fit"));
         assert_eq!(refused("x = 1\n"), "top-level key `x`: settings live in sections, e.g. [display]");
-        assert_eq!(refused("vsync = true\n"), "top-level key `vsync`: settings live in sections, e.g. [display]");
+        assert_eq!(refused("fps = 60\n"), "top-level key `fps`: settings live in sections, e.g. [display]");
         assert!(refused("[window]\nwidth = 0\nheight = 1\n").starts_with("`window.width` must be an integer 1..="));
         assert!(!refused("[game\n").is_empty(), "a malformed file is reported");
     }
 
     #[test]
     fn a_wrong_type_is_refused_with_the_key_even_for_nested_tables() {
-        assert!(refused("[frame.vsync]\nx = 1\n").starts_with("`frame.vsync` must be true or false"));
+        assert!(refused("[frame.present_mode]\nx = 1\n").starts_with("`frame.present_mode` must be"));
     }
 
     #[test]
@@ -427,7 +451,7 @@ mod tests {
     #[test]
     fn battery_fps_defaults_to_30_and_zero_is_no_cap() {
         assert_eq!(Settings::default().frame.battery_fps, 30);
-        assert_eq!(parsed("[frame]\nvsync = true\n").frame.battery_fps, 30);
+        assert_eq!(parsed("[frame]\nlatency = 1\n").frame.battery_fps, 30);
         assert_eq!(parsed("[frame]\nbattery_fps = 15\n").frame.battery_fps, 15);
         assert_eq!(parsed("[frame]\nbattery_fps = 0\n").frame.battery_fps, 0);
         assert!(refused("[frame]\nbattery_fps = -1\n").starts_with("`frame.battery_fps` must be an integer"));
@@ -439,7 +463,7 @@ mod tests {
     #[test]
     fn render_scale_defaults_to_one_and_refuses_what_is_out_of_range() {
         assert_eq!(Settings::default().graphics.render_scale_milli, 1000);
-        assert_eq!(parsed("[frame]\nvsync = true\n").graphics.render_scale_milli, 1000);
+        assert_eq!(parsed("[frame]\nlatency = 1\n").graphics.render_scale_milli, 1000);
         assert_eq!(parsed("[graphics]\nrender_scale = 0.5\n").graphics.render_scale_milli, 500);
         assert_eq!(parsed("[graphics]\nrender_scale = 0.75\n").graphics.render_scale_milli, 750);
         assert_eq!(
@@ -561,17 +585,21 @@ mod tests {
                 .unwrap_err()
                 .to_string()
         };
-        assert_eq!(one("frame.vsync", "maybe"), "`frame.vsync` must be true or false (found \"maybe\")");
+        assert_eq!(
+            one("frame.present_mode", "vsync"),
+            "`frame.present_mode` must be \"fifo\", \"fifo-relaxed\", \"mailbox\" or \"immediate\" (found \"vsync\")"
+        );
+        assert_eq!(one("frame.latency", "9"), "`frame.latency` must be an integer 1..=3 (found 9)");
         assert!(one("display.nope", "1").starts_with("unknown key `display.nope`; keys of [display]: "));
-        assert!(one("vsync", "on").starts_with("unknown key `vsync`; keys look like `section.key`"));
+        assert!(one("fps", "60").starts_with("unknown key `fps`; keys look like `section.key`"));
         assert_eq!(one("controls.speed_key", "F12"), "controls.report_key and controls.speed_key must differ");
     }
 
     #[test]
     fn defined_keys_lists_the_uncommented_dotted_keys() {
-        let text = "# audio.volume stays a comment\n[audio]\n# volume = 5\nenabled = false\n[frame]\nvsync = true\n";
+        let text = "# audio.volume stays a comment\n[audio]\n# volume = 5\nenabled = false\n[frame]\nlatency = 2\n";
         let keys: Vec<String> = defined_keys(text).unwrap().into_iter().collect();
-        assert_eq!(keys, ["audio.enabled", "frame.vsync"]);
+        assert_eq!(keys, ["audio.enabled", "frame.latency"]);
         assert!(defined_keys("[audio\n").is_err());
         assert!(defined_keys(&default_settings_text()).unwrap().is_empty());
     }

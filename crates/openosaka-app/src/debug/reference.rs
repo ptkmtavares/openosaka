@@ -148,6 +148,8 @@ impl NativeApp<'_, '_> {
             Fit::Letterbox,
             self.backend,
             GpuProfile::Interactive,
+            // The fixture replay does not read the user's settings (see the sampling below): the default adapter.
+            &openosaka_config::Gpu::Auto,
             // The fixture replay compares with the original's captures: always level 0.
             TextureSampling::LEVEL_ZERO,
         )?;

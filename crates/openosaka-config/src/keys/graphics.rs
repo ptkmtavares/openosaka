@@ -4,9 +4,10 @@ use toml::Value;
 
 use super::{Key, Kind, as_float, entry, milli_of, milli_value, mismatch, signed_milli};
 use crate::defaults::{
-    MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MIN_MIPMAP_BIAS_MILLI, MIN_RENDER_SCALE_MILLI, RENDER_SCALE_UNIT,
+    MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI, MIN_RENDER_SCALE_MILLI,
+    RENDER_SCALE_UNIT,
 };
-use crate::{Backend, TextureCompression};
+use crate::{Backend, TextureCompression, UpscaleFilter};
 
 pub(super) static KEYS: &[Key] = &[
     enum_key!(
@@ -19,6 +20,30 @@ pub(super) static KEYS: &[Key] = &[
         "vulkan" => Backend::Vulkan,
         "dx12" => Backend::Dx12,
         "opengl" => Backend::OpenGl,
+    ),
+    entry(
+        "graphics.gpu",
+        Kind::Text,
+        "\"auto\" | \"high-performance\" | \"low-power\" | adapter name text",
+        "\"auto\"",
+        "Which GPU renders. auto lets the window prefer the high-performance adapter and the wallpaper the low-power one; high-performance and low-power force that power preference for both; any other text picks the adapter whose name contains it, ignoring case (for example nvidia, radeon, intel or llvmpipe; `openosaka doctor` lists the adapters it can see). An adapter that is not found, or cannot present to the window, warns and falls back to auto. Startup-only.",
+        |s| {
+            Some(match &s.graphics.gpu {
+                crate::Gpu::Auto => super::text_value(crate::Gpu::AUTO),
+                crate::Gpu::HighPerformance => super::text_value(crate::Gpu::HIGH_PERFORMANCE),
+                crate::Gpu::LowPower => super::text_value(crate::Gpu::LOW_POWER),
+                crate::Gpu::Named(name) => super::text_value(name),
+            })
+        },
+        |s, value, _| {
+            s.graphics.gpu = match super::as_text(value)? {
+                crate::Gpu::AUTO => crate::Gpu::Auto,
+                crate::Gpu::HIGH_PERFORMANCE => crate::Gpu::HighPerformance,
+                crate::Gpu::LOW_POWER => crate::Gpu::LowPower,
+                name => crate::Gpu::Named(name.to_owned()),
+            };
+            Ok(())
+        },
     ),
     bool_key!(
         "graphics.mipmaps",
@@ -62,11 +87,31 @@ pub(super) static KEYS: &[Key] = &[
         Kind::Scale { min_milli: MIN_RENDER_SCALE_MILLI, max_milli: RENDER_SCALE_UNIT },
         "number 0.25..=1",
         "1.0",
-        "How large the 3D view is drawn, as a fraction of the size it is shown at: 1 draws every pixel, the shipped frames byte for byte; a smaller value draws fewer pixels and the presentation stretches them to the window with linear filtering (a softer picture for much less GPU or CPU work; 0.5 is a quarter of the pixels). The 2D interface (shop, credits, menu) is drawn at the full size, so it stays sharp; the ending's fade and its credits backdrop are part of the 3D view. Window and wallpaper. The canvas, the clicks and the simulation do not change. Startup-only.",
+        "How large the 3D view is drawn, as a fraction of the size it is shown at: 1 draws every pixel, the shipped frames byte for byte; a smaller value draws fewer pixels and the presentation stretches them to the window with graphics.upscale_filter (linear by default: a softer picture for much less GPU or CPU work; 0.5 is a quarter of the pixels). The 2D interface (shop, credits, menu) is drawn at the full size, so it stays sharp; the ending's fade and its credits backdrop are part of the 3D view. Window and wallpaper. The canvas, the clicks and the simulation do not change. Startup-only.",
         |s| Some(milli_value(s.graphics.render_scale_milli)),
         |s, value, _| {
             s.graphics.render_scale_milli = milli_of(value)?;
             Ok(())
         },
+    ),
+    enum_key!(
+        "graphics.upscale_filter",
+        "\"linear\" | \"nearest\" | \"bicubic\"",
+        "\"linear\"",
+        "How the 3D view is stretched when it is not drawn at the size it is shown at (graphics.render_scale below 1, or a wallpaper scene shared between outputs of different sizes). linear blends the four nearest pixels (soft); nearest repeats pixels into blocks (crisp, blocky); bicubic is Catmull-Rom interpolation (sharper than linear, a little ringing). The 2D interface is never stretched. Window and wallpaper, startup-only.",
+        |s| s.graphics.upscale_filter,
+        "linear" => UpscaleFilter::Linear,
+        "nearest" => UpscaleFilter::Nearest,
+        "bicubic" => UpscaleFilter::Bicubic,
+    ),
+    uint_key!(
+        "graphics.sharpen",
+        0,
+        MAX_SHARPEN_PERCENT,
+        "integer 0..=100",
+        "0",
+        "Sharpening of the 3D view in percent, a contrast-adaptive filter in the presentation pass that restores the detail a reduced render scale or a soft upscale loses; it works at any render scale, including 1. 0 is off: the shipped frames byte for byte. The 2D interface is never sharpened. Window and wallpaper, startup-only.",
+        u8,
+        |s| s.graphics.sharpen_percent
     ),
 ];

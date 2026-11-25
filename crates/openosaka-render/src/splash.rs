@@ -7,7 +7,7 @@ use crate::{
     context::{GpuContext, GpuProfile, block_on},
     presenter::Presenter,
 };
-use openosaka_config::{Backend, Fit};
+use openosaka_config::{Backend, Fit, Gpu};
 
 /// `{OUTPUT}` is the premultiplied sample, or its straight-alpha form on a surface composited as post-multiplied.
 const SHADER: &str = "
@@ -49,6 +49,7 @@ impl Splash {
         rgba: &[u8],
         surface: (u32, u32),
         backend: Backend,
+        gpu: &Gpu,
     ) -> Result<Self, RenderError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
@@ -70,6 +71,7 @@ impl Splash {
             Fit::Letterbox,
             backend,
             GpuProfile::Interactive,
+            gpu,
             TextureSampling::LEVEL_ZERO,
             true,
         )?;

@@ -1,6 +1,6 @@
 use std::{fmt, sync::Arc};
 
-use openosaka_config::{Backend, Fit};
+use openosaka_config::{Backend, Fit, Gpu};
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// What every output of one wallpaper run has in common.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct OutputSettings {
     /// The virtual original canvas whose aspect the scene keeps (see [`crate::scene_layout`]).
     pub canvas: (u32, u32),
@@ -17,11 +17,13 @@ pub struct OutputSettings {
     pub fit: Fit,
     /// The graphics backend choice, applied when the pool has to create a context.
     pub backend: Backend,
+    /// Which GPU the pool's contexts run on (`graphics.gpu`), applied when the pool has to create a context.
+    pub gpu: Gpu,
     /// How scene textures are uploaded, applied when the pool has to create a context.
     pub sampling: TextureSampling,
     /// The present mode every new presenter asks for.
     pub present: PresentModeRequest,
-    /// How each new presenter draws the 3D view: size, brightness and scene sharing.
+    /// How each new presenter draws the 3D view: size, filter, sharpening, grading and scene sharing.
     pub render: RenderOptions,
 }
 
@@ -128,6 +130,7 @@ impl GpuPool {
                     settings.fit,
                     settings.backend,
                     GpuProfile::Wallpaper,
+                    &settings.gpu,
                     settings.sampling,
                 )
                 .map_err(PoolError::Create)?;

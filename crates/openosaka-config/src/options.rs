@@ -134,6 +134,51 @@ pub enum TextureCompression {
     Off,
 }
 
+/// How a presented frame reaches the display (`frame.present_mode`). A surface that lacks a mode gets the nearest one
+/// below it: immediate, mailbox, fifo. [`PresentMode::waits_for_display`] says which modes follow the refresh rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresentMode {
+    /// Waits for the vertical blank: no tearing. Every surface supports it.
+    Fifo,
+    /// Like [`PresentMode::Fifo`], but a frame that misses the blank is shown at once and may tear.
+    FifoRelaxed,
+    /// No tearing; the newest frame replaces the one waiting for the blank (low latency).
+    Mailbox,
+    /// Never waits: may tear.
+    Immediate,
+}
+
+impl PresentMode {
+    /// Whether presenting blocks until the display's vertical blank, so the frame rate follows the display's refresh
+    /// rate: `fifo` and `fifo-relaxed` (which waits unless a frame is late) do; `mailbox` and `immediate` never hold
+    /// the renderer to the refresh rate (mailbox replaces the queued frame at once), so they do not pace it. Under
+    /// original pacing the frame rate is the game speed, hence the `original` preset avoids the modes that wait.
+    pub fn waits_for_display(self) -> bool {
+        matches!(self, Self::Fifo | Self::FifoRelaxed)
+    }
+
+    /// The settings-file text of the mode.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fifo => "fifo",
+            Self::FifoRelaxed => "fifo-relaxed",
+            Self::Mailbox => "mailbox",
+            Self::Immediate => "immediate",
+        }
+    }
+}
+
+/// How the present pass stretches the 3D view when it is not drawn at the size it is shown at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpscaleFilter {
+    /// Bilinear interpolation of the four nearest texels.
+    Linear,
+    /// Texel replication: every drawn pixel becomes a block of one colour.
+    Nearest,
+    /// Catmull-Rom bicubic interpolation (B = 0, C = 0.5), sharper than `Linear`.
+    Bicubic,
+}
+
 /// How the canvas fills a surface of another aspect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fit {
@@ -203,4 +248,25 @@ impl SplashSource {
     pub(crate) const OPENOSAKA: &'static str = "openosaka";
     pub(crate) const ORIGINAL: &'static str = "original";
     pub(crate) const OFF: &'static str = "off";
+}
+
+/// Which GPU renders (`graphics.gpu`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Gpu {
+    /// The frontend's own preference: the window the high-performance adapter, the wallpaper the low-power one.
+    #[default]
+    Auto,
+    /// The high-performance adapter, for both frontends.
+    HighPerformance,
+    /// The low-power adapter, for both frontends.
+    LowPower,
+    /// The adapter whose name contains this text, compared case-insensitively.
+    Named(String),
+}
+
+impl Gpu {
+    /// The `graphics.gpu` text of the keyword choices.
+    pub(crate) const AUTO: &'static str = "auto";
+    pub(crate) const HIGH_PERFORMANCE: &'static str = "high-performance";
+    pub(crate) const LOW_POWER: &'static str = "low-power";
 }

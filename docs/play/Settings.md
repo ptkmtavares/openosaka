@@ -10,8 +10,8 @@ default, and OpenOsaka never overwrites an existing file.
 
 The file is organised in sections, each with one purpose: `[paths]` (where things live), `[app]` (how the program runs),
 `[game]` (the simulation), `[window]` (the game window), `[display]` (the picture's size and fit), `[graphics]` (how it
-is drawn), `[color]` (brightness), `[frame]` (frame pacing), `[audio]`, `[modern]`, `[wallpaper]`, `[controls]` and
-`[debug]`. Every setting is a `section.key`, for example `frame.vsync = false`. Unknown sections, unknown keys and
+is drawn), `[color]` (brightness and grading), `[frame]` (frame pacing), `[audio]`, `[modern]`, `[wallpaper]`, `[controls]` and
+`[debug]`. Every setting is a `section.key`, for example `frame.present_mode = "immediate"`. Unknown sections, unknown keys and
 values of the wrong type are errors that name the key. A `settings.conf` of the old flat format is not read; the
 program only warns about it.
 
@@ -42,7 +42,7 @@ Every command accepts these global options:
 | `--config FILE` | Use this settings file instead of the default one. |
 | `--content DIR` | Use this imported content directory. |
 | `--preset NAME` | Apply a [preset](#presets) for this run. |
-| `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set frame.vsync=off`. Repeatable. |
+| `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set frame.present_mode=immediate`. Repeatable. |
 
 The precedence is: defaults, then the file, then `--preset`, then `--set`, then `--content`. `openosaka-wallpaper` accepts the same options.
 
@@ -52,7 +52,7 @@ A preset is a named group of settings applied together. Two are built in:
 
 | Preset | What it sets |
 |---|---|
-| `original` | The original game's pacing and presentation: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `graphics.mipmaps = false`, `graphics.texture_compression = "off"`, `graphics.render_scale = 1.0`, `color.brightness = 100`, `color.ui_brightness = 100`, `frame.max_fps = 60`, `frame.vsync = false`, `window.splash = "original"` and every `modern.*` setting `false`. With original pacing the frame rate is the game speed, so the preset holds it at 60 fps on any display: the limiter does it, and vsync would follow the display's refresh rate instead (a 50 Hz display would run the game slow), at the cost of possible tearing. Paths, graphics backend, window, sound, controls and the menu choices of the original stay yours. |
+| `original` | The original game's pacing and presentation: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `graphics.mipmaps = false`, `graphics.texture_compression = "off"`, `graphics.render_scale = 1.0`, `graphics.upscale_filter = "linear"`, `graphics.sharpen = 0`, `color.brightness = 100`, `color.ui_brightness = 100`, `color.gamma = 1.0`, `color.contrast = 100`, `color.saturation = 100`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"` and every `modern.*` setting `false`. With original pacing the frame rate is the game speed, so the preset holds it at 60 fps on any display: the limiter does it, and waiting for the display (`fifo`) would follow its refresh rate instead (a 50 Hz display would run the game slow), at the cost of possible tearing. Paths, graphics backend, window, sound, controls and the menu choices of the original stay yours. |
 | `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
 
 ```sh
@@ -168,18 +168,26 @@ How the scene is drawn.
 | Key | Default | Meaning |
 |---|---|---|
 | `graphics.backend` | `auto` | `auto`, `vulkan`, `dx12` or `opengl`. `auto` tries Vulkan then OpenGL; on Windows Vulkan, `dx12`, OpenGL, then Windows' software renderer (WARP, through `dx12`). `dx12` is Windows only and also takes WARP when there is no GPU driver. |
-| `graphics.mipmaps` | `false` | Smoother textures at a distance; `false` is the original's sampling. |
+| `graphics.gpu` | `auto` | Which graphics card renders: `auto`, `high-performance`, `low-power`, or part of an adapter's name (`nvidia`, `radeon`, `intel`, `llvmpipe`; case does not matter). `auto` lets the window use the high-performance adapter and the wallpaper the low-power one; the two keywords force that choice for both. A name that matches no adapter, or an adapter that cannot show the window, prints a `warning:` and falls back to `auto`; `openosaka doctor` lists the adapters when this key is not `auto`. Read at startup. |
+| `graphics.mipmaps` | `false` | Smoother textures at a distance; `false` is the original's sampling. The two keys below refine it and apply only when this is `true`. |
+| `graphics.anisotropy` | `16` | Anisotropic filtering of the scene textures, from `1` to `16`: floors and walls seen at a slant stay sharp where plain mipmapping blurs them. `1` turns it off. Needs `graphics.mipmaps`. Read at startup. |
+| `graphics.mipmap_bias` | `-1.0` | Mip levels added to the level the graphics card picks, from `-2.0` to `2.0`. Negative reads a sharper level (less blur, a little more shimmer on fine patterns such as the wallpaper); `0` is the card's own choice; positive is softer. The default of `-1.0` gives mipmaps almost the sharpness of the original's sampling. Needs `graphics.mipmaps`. Read at startup. |
 | `graphics.texture_compression` | `auto` | `auto` or `off`. `auto` keeps the textures the game stores as UASTC (about half of the texture memory) compressed as BC7 on the graphics card, a quarter of the size of the plain pixels, which cuts the GPU memory of the scene by about 40 %; it needs a card that supports BC7 and is never used by a software renderer. The picture differs from the original's by at most 7 of 255 on a colour channel, which is not visible. `off` uses the plain pixels everywhere, byte for byte what the game ships. Applies to the window and the wallpaper, read at startup. |
-| `graphics.render_scale` | `1.0` | The 3D view is drawn at this fraction of its size (0.25 to 1.0) and stretched over the window or output with linear filtering. Smaller means less GPU or processor work and a softer picture; the 2D interface (the TV shop, the credits, the menu) stays sharp. Clicks are unchanged. Applies to the window and the wallpaper, read at startup. `1.0` is the original picture, pixel for pixel. |
+| `graphics.render_scale` | `1.0` | The 3D view is drawn at this fraction of its size (0.25 to 1.0) and stretched over the window or output with `graphics.upscale_filter` (linear by default). Smaller means less GPU or processor work and a softer picture; the 2D interface (the TV shop, the credits, the menu) stays sharp. Clicks are unchanged. Applies to the window and the wallpaper, read at startup. `1.0` is the original picture, pixel for pixel. |
+| `graphics.upscale_filter` | `"linear"` | `"linear"`, `"nearest"` or `"bicubic"`: how the 3D view is stretched when it is not drawn at its shown size (`graphics.render_scale` below `1.0`, or a wallpaper scene shared between outputs of different sizes). `linear` blends the four nearest pixels (soft, the original look of a stretched picture); `nearest` repeats pixels into crisp blocks; `bicubic` (Catmull-Rom) is sharper than `linear`, with slight ringing at hard edges. At full size nothing is stretched and the key has no effect. Applies to the window and the wallpaper, read at startup. |
+| `graphics.sharpen` | `0` | Sharpening of the 3D view, from `0` to `100` percent: a contrast-adaptive filter in the final pass that brings back detail lost to a reduced `graphics.render_scale` or a soft upscale; it works at any scale, including `1.0`. The 2D interface is never sharpened. `0` is off and gives the original picture, pixel for pixel. Applies to the window and the wallpaper, read at startup. |
 
 ### `[color]`
 
-Brightness of the picture.
+Brightness and grading of the picture. Every key here changes the 3D view only; the interface is drawn afterwards at full size and keeps its colours (except `color.ui_brightness`).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `color.brightness` | `100` | Brightness of the 3D view, from `0` to `200` percent. `0` makes the view black; `100` leaves it unchanged. The interface and monitor brightness are unaffected. Applies to the window and wallpaper, read at startup. |
 | `color.ui_brightness` | `100` | Brightness of the in-game interface (menu, shop and credits indicator), from `0` to `200` percent. `0` makes its colours black without changing transparency or clicks; `100` leaves it unchanged. The loading screen is unaffected. Applies to the window and wallpaper, read at startup. |
+| `color.gamma` | `1.0` | Gamma of the 3D view, from `0.2` to `3.0`: the colours are raised to `1 / gamma`, so a value above `1` lightens the mid-tones and one below `1` darkens them, while black and white stay. `1.0` leaves the view unchanged. The interface is unaffected. Applies to the window and wallpaper, read at startup. |
+| `color.contrast` | `100` | Contrast of the 3D view, from `0` to `200` percent: the colours move away from (above `100`) or toward (below `100`) mid grey, then are clamped. `0` is a flat grey view; `100` leaves it unchanged. The interface is unaffected. Applies to the window and wallpaper, read at startup. |
+| `color.saturation` | `100` | Colour saturation of the 3D view, from `0` to `200` percent: the colours move away from (above `100`) or toward (below `100`) their grey, then are clamped. `0` is black and white; `100` leaves it unchanged. The interface is unaffected. Applies to the window and wallpaper, read at startup. |
 
 ### `[frame]`
 
@@ -187,7 +195,8 @@ Frame pacing and caps.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `frame.vsync` | `true` | Wait for the vertical blank before presenting. |
+| `frame.present_mode` | `"fifo"` | How a finished frame reaches the display: `"fifo"` waits for the vertical blank (no tearing); `"fifo-relaxed"` is `fifo` but tears instead of waiting when a frame is late; `"mailbox"` never tears and the newest frame replaces the queued one (low latency); `"immediate"` never waits and may tear. A mode the surface does not support falls back: `immediate` to `mailbox` to `fifo`, `mailbox` to `fifo`, `fifo-relaxed` to `fifo`; `fifo` always works. The wallpaper always presents in `fifo`, driven by the compositor. |
+| `frame.latency` | `1` | Frames the GPU may queue ahead of the display, 1 to 3: lower is lower input latency, higher is smoother when frames take unequal time. Window and wallpaper. |
 | `frame.max_fps` | `60` | Frame cap; `0` is uncapped. |
 | `frame.battery_fps` | `30` | Frame cap while the computer runs on battery or in the system's power-saving mode, never above `frame.max_fps`; `0` is no cap. Modern pacing only. The wallpaper applies it when its pause for that condition is turned off. See [Playing](Playing.md#on-battery). |
 

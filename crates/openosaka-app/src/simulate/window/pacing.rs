@@ -80,7 +80,8 @@ impl App<'_, '_> {
             }
             return;
         }
-        // One update per presented frame: the frame rate (vsync / `max_fps`) is the game speed.
+        // One update per presented frame: the frame rate (the display's refresh when `PresentMode::waits_for_display`,
+        // else `max_fps`) is the game speed.
         if let Err(error) = world.pass(1, self.capture.is_some()) {
             return self.fail(event_loop, format!("engine pass: {error}"));
         }

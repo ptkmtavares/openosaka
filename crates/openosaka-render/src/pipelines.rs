@@ -6,6 +6,7 @@ use openosaka_content::{VertexLayout, vertex_layout};
 use openosaka_scene::scene::{PreparedDraw, ShaderFamily};
 
 use crate::constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, MAX_LIGHTS, PALETTE_BINDING_ROWS, PALETTE_BYTES};
+use crate::look::{PRESENT_BYTES, PresentLook, present_bytes};
 
 /// Bind layout of the source scene draws (group 0): the draw's block at a dynamic offset, one texture, one sampler.
 pub(crate) fn scene_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -62,11 +63,9 @@ pub(crate) fn frame_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
     })
 }
 
-/// The shader's `vec4<i32>` content rectangle, then an `f32` brightness and padding to 16-byte alignment.
-const PRESENT_BYTES: usize = std::mem::size_of::<[u32; 8]>();
-
-/// Bind layout of the presentation pass: the scene target, the content rectangle and the sampler that stretches the target
-/// over it ([`PresentKind::Resample`]).
+/// Bind layout of the presentation pass: the scene target, the content rectangle and look, and the sampler that
+/// stretches the target over it ([`PresentKind::Resample`], and the linear and bicubic filters of
+/// [`PresentKind::Process`]).
 pub(crate) fn present_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("source-image presentation binding"),
@@ -118,27 +117,18 @@ pub(crate) fn create_clamp_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// Binds the source image, destination rectangle and brightness for a presentation pass.
+/// Binds the source image, destination rectangle and look (filter, sharpening, grading) for a presentation pass.
 pub(crate) fn create_present_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
     source: &wgpu::TextureView,
     rect: (u32, u32, u32, u32),
-    brightness_percent: u16,
+    look: &PresentLook,
 ) -> wgpu::BindGroup {
-    let (x, y, width, height) = rect;
-    // No coordinate reaches a signed word's limit: the rectangle fits inside a GPU texture.
-    let words = [x, y, width, height].map(|value| i32::try_from(value).unwrap_or(i32::MAX));
-    let mut bytes = [0u8; PRESENT_BYTES];
-    for (slot, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
-        slot.copy_from_slice(&word.to_ne_bytes());
-    }
-    let gain = f32::from(brightness_percent) / f32::from(openosaka_config::DEFAULT_BRIGHTNESS_PERCENT);
-    bytes[16..20].copy_from_slice(&gain.to_ne_bytes());
     let rectangle = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("presentation rectangle and brightness"),
-        contents: &bytes,
+        label: Some("presentation rectangle and look"),
+        contents: &present_bytes(rect, look),
         usage: wgpu::BufferUsages::UNIFORM,
     });
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -358,10 +348,9 @@ pub(crate) enum PresentKind {
     /// The source has another size (`graphics.render_scale`, a scene shared by outputs of other sizes): it is stretched over
     /// the rectangle with linear filtering.
     Resample,
-    /// Read at native size, then adjust RGB intensity.
-    Adjust,
-    /// Resample with linear filtering, then adjust RGB intensity.
-    ResampleAdjust,
+    /// The uber shader: the `graphics.upscale_filter` of a stretched source, sharpening, then brightness, contrast,
+    /// saturation and gamma, as the [`crate::look::PresentLook`] in the pass's uniform block asks.
+    Process,
 }
 
 impl PresentKind {
@@ -369,8 +358,7 @@ impl PresentKind {
         match self {
             Self::Copy => "fs_present",
             Self::Resample => "fs_resample",
-            Self::Adjust => "fs_adjust",
-            Self::ResampleAdjust => "fs_resample_adjust",
+            Self::Process => "fs_process",
         }
     }
 
@@ -378,8 +366,7 @@ impl PresentKind {
         match self {
             Self::Copy => "fullscreen copy to actual native UNORM surface",
             Self::Resample => "fullscreen linear resample to actual native UNORM surface",
-            Self::Adjust => "fullscreen brightness adjustment",
-            Self::ResampleAdjust => "fullscreen resample and brightness adjustment",
+            Self::Process => "fullscreen filter, sharpen and colour grading",
         }
     }
 }

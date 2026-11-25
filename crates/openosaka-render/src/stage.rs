@@ -1,11 +1,11 @@
-//! Full-size composition for an adjusted or resampled 3D view.
+//! Full-size composition for a filtered, sharpened, graded or resampled 3D view.
 //!
 //! The present pass draws the view into the stage, then the interface is drawn on top. The result is copied to the
 //! surface. A frame with no interface can go straight to the surface; offscreen draws and readback use the stage
-//! when the view needs resampling or brightness adjustment.
+//! when the view needs resampling, filtering, sharpening or grading.
 
 use crate::{
-    RenderError, constants::UniformSlots, context::with_error_scopes, group::readback_layout,
+    RenderError, constants::UniformSlots, context::with_error_scopes, group::readback_layout, look::PresentLook,
     pipelines::create_present_group,
 };
 
@@ -38,7 +38,7 @@ impl Stage {
         sampler: &wgpu::Sampler,
         source: &wgpu::TextureView,
         rect: (u32, u32, u32, u32),
-        brightness_percent: u16,
+        look: &PresentLook,
     ) -> Result<Self, RenderError> {
         let (x, y, width, height) = rect;
         with_error_scopes(device, "creating the full-size stage", || {
@@ -56,15 +56,14 @@ impl Stage {
                 view_formats: &[],
             });
             let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-            let source_group =
-                create_present_group(device, layout, sampler, source, (0, 0, width, height), brightness_percent);
+            let source_group = create_present_group(device, layout, sampler, source, (0, 0, width, height), look);
             let copy_group = create_present_group(
                 device,
                 layout,
                 sampler,
                 &color_view,
                 (x, y, width, height),
-                openosaka_config::DEFAULT_BRIGHTNESS_PERCENT,
+                &PresentLook::default(),
             );
             Ok(Self {
                 color,

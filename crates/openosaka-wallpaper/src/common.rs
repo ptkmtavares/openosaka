@@ -359,7 +359,7 @@ mod tests {
         let parse = |args: &[&str]| {
             WallpaperCli::try_parse_from(["openosaka-wallpaper"].into_iter().chain(args.iter().copied()))
         };
-        let cli = parse(&["--seed", "3", "--set", "frame.vsync=off", "--persistence", "off"]).unwrap();
+        let cli = parse(&["--seed", "3", "--set", "frame.latency=2", "--persistence", "off"]).unwrap();
         assert_eq!((cli.seed, cli.persistence.persistence), (Some(3), Some(false)));
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["--seed", "x"]).is_err());

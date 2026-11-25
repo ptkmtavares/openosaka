@@ -137,7 +137,7 @@ impl Settings {
     /// none was loaded, created if absent) and return the settings parsed from the published text, with `source`
     /// set. CLI overrides are not part of the file: re-apply them with [`Settings::with_overrides`].
     ///
-    /// Contract: keys are the registry names (`frame.vsync`, see [`keys`]); values are command-line text; a
+    /// Contract: keys are the registry names (`frame.present_mode`, see [`keys`]); values are command-line text; a
     /// change replaces the existing line (or the commented-out default line) of its section, or is inserted; a value
     /// must be exactly its trimmed form without control characters; duplicate keys in `changes` are rejected; the edit
     /// is rolled back (never published) unless the whole resulting file parses. The file is re-read under the lock, so
@@ -560,15 +560,15 @@ mod tests {
     fn replaces_and_inserts_keeping_comments_order_and_other_keys() {
         let s = Scratch::new("edit");
         let f = s.file("settings.toml");
-        fs::write(&f, "# head\n[audio]\nvolume = 10\n\n[frame]\n  vsync = true\r\n# tail").unwrap();
+        fs::write(&f, "# head\n[audio]\nvolume = 10\n\n[frame]\n  latency = 2\r\n# tail").unwrap();
         let out = at(&f).update(&[Change::Set("audio.volume", "55"), Change::Set("frame.max_fps", "30")], &[]).unwrap();
         assert_eq!(
-            (out.volume, out.frame.max_fps, out.frame.vsync, out.source.as_deref()),
-            (55, Some(30), true, Some(f.as_path()))
+            (out.volume, out.frame.max_fps, out.frame.latency, out.source.as_deref()),
+            (55, Some(30), 2, Some(f.as_path()))
         );
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "# head\n[audio]\nvolume = 55\n\n[frame]\n  vsync = true\r\n# tail\r\nmax_fps = 30\r\n"
+            "# head\n[audio]\nvolume = 55\n\n[frame]\n  latency = 2\r\n# tail\r\nmax_fps = 30\r\n"
         );
         assert_eq!(Settings::load(Some(&f)).unwrap(), out);
         assert_eq!(s.entries(), ["settings.toml", "settings.toml.lock"], "no stage left behind");
@@ -622,19 +622,19 @@ mod tests {
     fn keys_go_to_the_end_of_their_section_and_missing_sections_are_appended() {
         let s = Scratch::new("sections");
         let f = s.file("settings.toml");
-        fs::write(&f, "[frame]\nvsync = true\n\n[audio]\nvolume = 1\n").unwrap();
+        fs::write(&f, "[frame]\nlatency = 2\n\n[audio]\nvolume = 1\n").unwrap();
         at(&f).update(&[Change::Set("frame.max_fps", "30")], &[]).unwrap();
-        assert_eq!(fs::read_to_string(&f).unwrap(), "[frame]\nvsync = true\nmax_fps = 30\n\n[audio]\nvolume = 1\n");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "[frame]\nlatency = 2\nmax_fps = 30\n\n[audio]\nvolume = 1\n");
         at(&f).update(&[Change::Set("wallpaper.fps", "60")], &[]).unwrap();
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "[frame]\nvsync = true\nmax_fps = 30\n\n[audio]\nvolume = 1\n\n[wallpaper]\nfps = 60\n"
+            "[frame]\nlatency = 2\nmax_fps = 30\n\n[audio]\nvolume = 1\n\n[wallpaper]\nfps = 60\n"
         );
         // A key of another section with the same short name is left alone.
-        fs::write(&f, "[wallpaper]\nfps = 5\n[frame]\nvsync = false\n").unwrap();
-        let out = at(&f).update(&[Change::Set("frame.vsync", "on")], &[]).unwrap();
-        assert!(out.frame.vsync && out.wallpaper_fps == 5);
-        assert_eq!(fs::read_to_string(&f).unwrap(), "[wallpaper]\nfps = 5\n[frame]\nvsync = true\n");
+        fs::write(&f, "[wallpaper]\nfps = 5\n[frame]\npresent_mode = \"immediate\"\n").unwrap();
+        let out = at(&f).update(&[Change::Set("frame.present_mode", "mailbox")], &[]).unwrap();
+        assert!(out.frame.present_mode == crate::PresentMode::Mailbox && out.wallpaper_fps == 5);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "[wallpaper]\nfps = 5\n[frame]\npresent_mode = \"mailbox\"\n");
     }
 
     #[test]
@@ -690,7 +690,7 @@ mod tests {
             &[Change::Set("audio.volume", " 5")],
             &[Change::Set("audio.volume", "5\n[display]")],
             &[Change::Set("audio.vol=ume", "5")],
-            &[Change::Set("frame.vsync", "maybe")],
+            &[Change::Set("frame.present_mode", "maybe")],
             &[Change::Set("window.width", "640")], // width needs height
         ] {
             assert!(matches!(at(&f).update(changes, &[]), Err(E::Invalid { .. })), "{changes:?}");
@@ -704,7 +704,7 @@ mod tests {
         let s = Scratch::new("broken");
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 1\nvolume = 2\n").unwrap();
-        assert!(matches!(at(&f).update(&[Change::Set("frame.vsync", "on")], &[]), Err(E::Invalid { .. })));
+        assert!(matches!(at(&f).update(&[Change::Set("frame.present_mode", "mailbox")], &[]), Err(E::Invalid { .. })));
         assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\nvolume = 1\nvolume = 2\n");
     }
 

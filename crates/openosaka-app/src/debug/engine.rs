@@ -422,9 +422,13 @@ mod capture {
                         size,
                         self.settings.graphics.backend,
                         GpuProfile::Interactive,
+                        &self.settings.graphics.gpu,
                         TextureSampling::from_settings(&self.settings),
                     )
                     .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
+                    if let Some(warning) = context.adapter_warning() {
+                        eprintln!("warning: {warning}");
+                    }
                     presenter
                         .set_render_options(RenderOptions::from_settings(&self.settings))
                         .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
