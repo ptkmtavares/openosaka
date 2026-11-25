@@ -63,7 +63,7 @@ pub(super) static KEYS: &[Key] = &[
         0,
         u32::MAX as u64,
         "integer milliseconds",
-        "3000",
+        "5000",
         "Milliseconds the offer stays open (the shop jingle plays) before autobuy clicks.",
         u32,
         |s| s.autobuy_windup_ms

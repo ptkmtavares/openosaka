@@ -23,7 +23,7 @@ Edit the file, or use `openosaka config`:
 openosaka config show                      # settings that differ from the defaults, and where each comes from (--all, --json)
 openosaka config set graphics.backend vulkan
 openosaka config get graphics.backend
-openosaka config reset graphics.backend    # one key back to its default (--all --yes: the whole file)
+openosaka config reset graphics.backend    # one key back to its default (no key, with --yes to skip the question: the whole file)
 openosaka config preset list | show NAME | apply NAME  # presets: named groups of settings (see below)
 openosaka config preset create NAME | edit NAME | delete NAME
 openosaka config explain [graphics.backend] # accepted values, default and documentation
@@ -52,7 +52,7 @@ A preset is a named group of settings applied together. Two are built in:
 
 | Preset | What it sets |
 |---|---|
-| `original` | The original game's pacing and presentation: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `graphics.mipmaps = false`, `graphics.texture_compression = "off"`, `graphics.antialiasing = "off"`, `graphics.post_aa = "off"`, `graphics.render_scale = 1.0`, `graphics.upscale_filter = "linear"`, `graphics.sharpen = 0`, `color.brightness = 100`, `color.ui_brightness = 100`, `color.gamma = 1.0`, `color.contrast = 100`, `color.saturation = 100`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"` and every `modern.*` setting `false`. With original pacing the frame rate is the game speed, so the preset holds it at 60 fps on any display: the limiter does it, and waiting for the display (`fifo`) would follow its refresh rate instead (a 50 Hz display would run the game slow), at the cost of possible tearing. Paths, graphics backend, window, sound, controls and the menu choices of the original stay yours. |
+| `original` | The original game's pacing and presentation: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `graphics.mipmaps = false`, `graphics.texture_compression = "off"`, `graphics.antialiasing = "off"`, `graphics.post_aa = "off"`, `graphics.render_scale = 1.0`, `graphics.upscale_filter = "linear"`, `graphics.sharpen = 0`, `color.brightness = 100`, `color.ui_brightness = 100`, `color.gamma = 1.0`, `color.contrast = 100`, `color.saturation = 100`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000` and every `modern.*` setting `false`. With original pacing the frame rate is the game speed, so the preset holds it at 60 fps on any display: the limiter does it, and waiting for the display (`fifo`) would follow its refresh rate instead (a 50 Hz display would run the game slow), at the cost of possible tearing. Paths, graphics backend, window, sound, controls and the menu choices of the original stay yours. |
 | `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
 
 ```sh
@@ -130,7 +130,7 @@ How the program runs.
 | `game.speed` | `1.0` | Speed multiplier, modern pacing only. |
 | `game.speed_presets` | `[0.5, 1.0, 2.0, 4.0, 10.0]` | The speeds the speed key cycles through. |
 | `game.autobuy` | `false` | Buy the shop offer without a click once the windup has passed and the balance covers it. |
-| `game.autobuy_windup_ms` | `3000` | How long the offer stays open before autobuy clicks. |
+| `game.autobuy_windup_ms` | `5000` | How long the offer stays open before autobuy clicks. |
 | `game.initialize` | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |
 | `game.hirahira` | `true` | The original Hirahira menu setting. |
 | `game.persistence` | `true` | Keep progress in the save that plays. |
@@ -149,7 +149,7 @@ The game window.
 | `window.fix_position` | `false` | Keep the window where it is (X11 and Windows only). |
 | `window.topmost` | `false` | Keep the window above others (X11 and Windows only). |
 | `window.splash` | `"openosaka"` | What the startup window shows: `"openosaka"` (the shipped splash), `"original"` (the game's own startup bitmap from your import), `"off"`, or the path of a PNG file, relative to the settings file. Your own PNG keeps its transparency and is drawn at its pixel size in logical pixels, or at half of it when the file name ends in `@2x` (`splash@2x.png`: draw it at twice the pixels for a sharp picture on a high-density screen); it is shrunk to fit 80% of the screen. Name a file like a keyword as `./original`. A file that cannot be read, is not a PNG, or holds more than 16 million pixels (4096 × 4096) prints a `warning:` line and shows `"openosaka"` instead; a PNG wider or taller than your graphics card's texture limit prints a `warning:` line and starts without a startup window. |
-| `window.startup_hud_ms` | `5000` | How long the startup window stays up, counted from the start of loading; `0` shows none, whatever `window.splash` is. |
+| `window.startup_hud_ms` | `1500` | How long the startup window stays up, counted from the start of loading; `0` shows none, whatever `window.splash` is. The original keeps it up for 5000 ms (the `original` preset). |
 
 ### `[display]`
 

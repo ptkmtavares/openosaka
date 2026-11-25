@@ -81,16 +81,16 @@ fn config_set_refuses_a_bad_value_and_an_unknown_key() -> TestResult {
 }
 
 #[test]
-fn config_reset_all_needs_a_confirmation_without_a_terminal() -> TestResult {
+fn config_reset_without_a_key_needs_a_confirmation_without_a_terminal() -> TestResult {
     let scratch = Scratch::new("reset-all")?;
     assert!(scratch.run(&["config", "set", "audio.volume", "5"])?.status.success());
-    let refused = scratch.run(&["config", "reset", "--all"])?;
+    let refused = scratch.run(&["config", "reset"])?;
     assert_eq!(refused.status.code(), Some(1));
     assert!(stderr(&refused).contains("pass --yes to confirm"), "{}", stderr(&refused));
     assert!(std::fs::read_to_string(scratch.settings())?.contains("\nvolume = 5"));
     // A file that no longer parses is replaced too.
     std::fs::write(scratch.settings(), "[frame]\npresent_mode = \"on\"\n")?;
-    let reset = scratch.run(&["config", "reset", "--all", "--yes"])?;
+    let reset = scratch.run(&["config", "reset", "--yes"])?;
     assert!(reset.status.success(), "{}", stderr(&reset));
     assert!(!std::fs::read_to_string(scratch.settings())?.contains("\npresent_mode = "));
     assert!(scratch.run(&["config", "show"])?.status.success());

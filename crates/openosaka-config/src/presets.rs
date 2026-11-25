@@ -64,7 +64,8 @@ const HEIGHT_KEY: &str = "window.height";
 /// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
 /// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
 /// `graphics.texture_compression`, `graphics.antialiasing`, `graphics.post_aa`, `graphics.upscale_filter`,
-/// `graphics.sharpen`, `color.brightness`, `color.gamma`, `color.contrast`, `color.saturation` and `window.splash`.
+/// `graphics.sharpen`, `color.brightness`, `color.gamma`, `color.contrast`, `color.saturation`, `window.splash` and
+/// `window.startup_hud_ms`.
 const ORIGINAL_TEXT: &str = r#"
 [game]
 pacing = "original"
@@ -97,6 +98,7 @@ present_mode = "immediate"
 
 [window]
 splash = "original"
+startup_hud_ms = 5000
 
 [modern]
 smooth_transitions = false

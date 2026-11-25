@@ -33,7 +33,7 @@ When the TV shop opens an offer, the cursor changes to the original "pay" cursor
 buy** the item with the money Osaka has. If you do nothing, the offer runs out unbought. A purchase is refused when
 the money is short. The ending is also a shop offer.
 
-If you would rather not click, `game.autobuy = true` buys the offer by itself once `game.autobuy_windup_ms` (3 seconds by
+If you would rather not click, `game.autobuy = true` buys the offer by itself once `game.autobuy_windup_ms` (5 seconds by
 default) have passed and the balance covers it.
 
 ## Mouse and keyboard

@@ -98,7 +98,7 @@ pub(super) static KEYS: &[Key] = &[
         0,
         u32::MAX as u64,
         "integer milliseconds, 0 = none",
-        "5000",
+        "1500",
         "The time the startup window stays up, counted from the start of loading; 0 shows none, whatever window.splash is.",
         u32,
         |s| s.window.startup_hud_ms

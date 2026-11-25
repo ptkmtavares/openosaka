@@ -233,12 +233,11 @@ fn written_path(updated: &Settings, args: &SettingsArgs) -> Result<PathBuf, AppE
     }
 }
 
-/// `config reset KEY` and `config reset --all`.
+/// `config reset [KEY]`: one setting, or every setting without a key.
 fn reset(args: &SettingsArgs, reset: &ResetArgs) -> Result<(), AppError> {
-    if reset.all {
+    let Some(name) = reset.key.as_deref() else {
         return reset_all(args, reset.yes);
-    }
-    let name = reset.key.as_deref().ok_or("config reset needs a key or --all")?;
+    };
     let key = key_named(name)?;
     let path = change_setting(args, Change::Reset(name))?;
     let default = if key.default.is_empty() { UNSET } else { key.default };
@@ -262,13 +261,12 @@ pub(crate) fn confirmed(yes: bool, question: &str, refusal: impl FnOnce() -> Str
     Ok(matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
 }
 
-/// `config reset --all`: the file is replaced by the documented defaults, even when it no longer parses.
+/// `config reset` without a key: the file is replaced by the documented defaults, even when it no longer parses.
 fn reset_all(args: &SettingsArgs, yes: bool) -> Result<(), AppError> {
     let path = settings_path(args)?;
     let question = format!("Replace {} with the documented defaults?", path.display());
-    let refusal = || {
-        format!("config reset --all replaces {} with the documented defaults; pass --yes to confirm", path.display())
-    };
+    let refusal =
+        || format!("config reset replaces {} with the documented defaults; pass --yes to confirm", path.display());
     if !confirmed(yes, &question, refusal)? {
         println!("Nothing changed.");
         return Ok(());

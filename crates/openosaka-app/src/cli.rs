@@ -348,13 +348,10 @@ pub(crate) struct CreatePresetArgs {
 /// `openosaka config reset`.
 #[derive(Args, Clone, Debug)]
 pub(crate) struct ResetArgs {
-    /// The setting to reset, as `section.key`
-    #[arg(required_unless_present = "all", conflicts_with = "all")]
+    /// The setting to reset, as `section.key`; without it every setting is reset and the file is replaced by the
+    /// documented defaults
     pub key: Option<String>,
-    /// Reset every setting: the file is replaced by the documented defaults
-    #[arg(long)]
-    pub all: bool,
-    /// Do not ask for confirmation
+    /// Do not ask for confirmation when every setting is reset
     #[arg(long, conflicts_with = "key")]
     pub yes: bool,
 }
@@ -583,11 +580,12 @@ mod tests {
     }
 
     #[test]
-    fn reset_needs_a_key_or_all() {
-        assert!(parse_from(&["config", "reset"]).is_err());
-        assert!(parse_from(&["config", "reset", "frame.present_mode", "--all"]).is_err());
-        assert!(parse_from(&["config", "reset", "--all", "--yes"]).is_ok());
+    fn reset_takes_a_key_or_resets_everything() {
+        assert!(parse_from(&["config", "reset"]).is_ok());
+        assert!(parse_from(&["config", "reset", "--yes"]).is_ok());
+        assert!(parse_from(&["config", "reset", "frame.present_mode"]).is_ok());
         assert!(parse_from(&["config", "reset", "frame.present_mode", "--yes"]).is_err());
+        assert!(parse_from(&["config", "reset", "--all"]).is_err());
     }
 
     /// A setting may be negative (`graphics.mipmap_bias`): `config set KEY -0.5` takes it as the value, not a flag.

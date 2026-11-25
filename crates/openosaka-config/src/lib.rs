@@ -122,7 +122,7 @@ mod tests {
         let d = parsed("");
         assert_eq!(
             (d.speed_milli, d.speed_key.as_deref(), d.autobuy, d.autobuy_windup_ms),
-            (1000, Some("F9"), false, 3000)
+            (1000, Some("F9"), false, 5000)
         );
         assert!(d.interpolation && !parsed("[modern]\ninterpolation = false\n").interpolation);
         assert!(parse("[modern]\ninterpolation = \"maybe\"\n", base()).is_err());

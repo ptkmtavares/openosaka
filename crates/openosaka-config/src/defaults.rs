@@ -31,10 +31,11 @@ pub const LOGICAL_VIEWPORT_HEIGHT: u32 = 480;
 pub(crate) const SPEED_SCALE: u32 = 1000;
 /// Shipped `controls.speed_key`.
 pub(crate) const DEFAULT_SPEED_KEY: &str = "F9";
-/// Shipped `window.startup_hud_ms`.
-pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 5000;
-/// Shipped `autobuy_windup`, in milliseconds.
-pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 3000;
+/// Shipped `window.startup_hud_ms`: long enough to see the startup window without holding the game back. The `original`
+/// preset restores the original's 5000 ms. Source: the original's `00458a40(0x1388)` call.
+pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 1500;
+/// Shipped `game.autobuy_windup_ms`: how long the offer stays open before autobuy clicks.
+pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 5000;
 /// Shipped `frame.max_fps`.
 pub(crate) const DEFAULT_MAX_FPS: u32 = 60;
 /// Shipped `frame.latency`: the frames the GPU may queue ahead of the display, 1 for the lowest input-to-screen latency.
