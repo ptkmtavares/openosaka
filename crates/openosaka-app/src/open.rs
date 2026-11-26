@@ -48,7 +48,7 @@ fn classify(path: &Path) -> Result<Kind, String> {
         return Err(if path.to_string_lossy().starts_with('-') {
             "not an option here: the options go before the paths".to_owned()
         } else {
-            "no such file or folder, and not a command either (`openosaka --help` lists them)".to_owned()
+            "no such file or folder".to_owned()
         });
     }
     if GameSource::open(path).is_ok() {

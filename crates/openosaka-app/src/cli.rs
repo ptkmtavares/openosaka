@@ -45,8 +45,31 @@ pub(crate) struct Cli {
 pub(crate) fn parse() -> Cli {
     let matches = Cli::command().version(env!("CARGO_PKG_VERSION")).long_version(LONG_VERSION.as_str()).get_matches();
     match Cli::from_arg_matches(&matches) {
-        Ok(cli) => cli,
+        Ok(cli) => {
+            refuse_a_mistyped_command(&cli);
+            cli
+        }
         Err(error) => error.exit(),
+    }
+}
+
+/// The command tree without the paths: an unknown first word is a usage error, with clap's suggestion. The derive sets
+/// both the setting and the value parser of the external subcommand, and either one turns it on.
+fn command_without_paths() -> clap::Command {
+    Cli::command()
+        .allow_external_subcommands(false)
+        .external_subcommand_value_parser(None::<clap::builder::ValueParser>)
+}
+
+/// A first word that is no command and no existing path is taken to be a mistyped command: the same arguments are parsed
+/// again without paths, and clap says what it says for any unknown command, including the similar one (`improt` is
+/// not `import`). Status 2, like every usage error.
+fn refuse_a_mistyped_command(cli: &Cli) {
+    let Some(Command::Open(words)) = &cli.command else { return };
+    if words.first().is_some_and(|word| !std::path::Path::new(word).exists())
+        && let Err(error) = command_without_paths().try_get_matches_from(std::env::args_os())
+    {
+        error.exit();
     }
 }
 
@@ -65,7 +88,7 @@ pub(crate) enum Command {
     /// Choose the original game in a file dialog and import it, with no terminal needed
     Setup,
     /// Open the original game (a folder or .zip), a mod (a folder or .zip with mod.toml) or a saved game (tsu_han.dat):
-    /// any word that is not a command is a path, as when files are dropped on the program's icon
+    /// a word that is no command but is a file or folder is a path, as when files are dropped on the program's icon
     #[command(external_subcommand)]
     Open(Vec<OsString>),
     /// Show and change the settings file
@@ -470,6 +493,12 @@ mod tests {
         let Some(Command::Open(words)) = cli.command else { panic!("not a path") };
         assert_eq!(words, ["game.zip", "mod-folder"].map(OsString::from));
         assert!(matches!(parse_from(&["play"]).unwrap().command, Some(Command::Play(_))), "a command is not a path");
+    }
+
+    #[test]
+    fn without_paths_a_mistyped_command_is_an_error_that_suggests_the_command() {
+        let error = command_without_paths().try_get_matches_from(["openosaka", "improt", "--game", "x"]).unwrap_err();
+        assert!(error.to_string().contains("similar subcommand exists: 'import'"), "{error}");
     }
 
     #[test]

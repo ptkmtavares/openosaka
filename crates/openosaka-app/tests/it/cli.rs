@@ -665,20 +665,16 @@ fn debug_compare_reports_the_differing_pixel_and_json_pointer() -> TestResult {
     Ok(())
 }
 
-/// Only words that are no file: nothing here may reach a message box, which a developer's desktop or a Windows runner
-/// would show and wait on.
+/// A word that is no command and no file is a mistyped command: clap's usage error (status 2) with its suggestion. It
+/// must not reach the opening of paths, which may show a message box that a developer's desktop or a Windows runner
+/// would wait on.
 #[test]
-#[cfg(feature = "import")]
-fn a_word_that_is_neither_a_command_nor_a_file_is_refused_in_words() -> TestResult {
-    let scratch = Scratch::new("open-nothing")?;
-    for (args, expected) in [
-        (vec!["improt"], "improt: no such file or folder, and not a command either"),
-        (vec!["game.zip", "--content"], "--content: not an option here: the options go before the paths"),
-    ] {
-        let output = scratch.run(&args)?;
-        assert_eq!(output.status.code(), Some(1), "{args:?}: {}", stderr(&output));
-        assert!(stderr(&output).contains(expected), "{args:?}: {}", stderr(&output));
-        assert!(stdout(&output).is_empty(), "{args:?}: {}", stdout(&output));
-    }
+fn a_mistyped_command_is_a_usage_error_that_names_the_similar_one() -> TestResult {
+    let scratch = Scratch::new("mistyped-command")?;
+    let output = scratch.run(&["improt", "--game", "x"])?;
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains("unrecognized subcommand 'improt'"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("similar subcommand exists: 'import'"), "{}", stderr(&output));
+    assert!(stdout(&output).is_empty(), "{}", stdout(&output));
     Ok(())
 }

@@ -121,6 +121,8 @@ fn wallpaper_mode_warns_and_continues_as_an_ordinary_run() -> TestResult {
 #[cfg(not(feature = "import"))]
 fn opening_a_path_warns_and_has_nothing_to_run() -> TestResult {
     let scratch = Scratch::new("open")?;
-    refused(&run(&scratch, &["original-game.zip"])?, "import", "opening a path");
+    // A path that exists: a word that is no path is a mistyped command, refused before anything is opened.
+    let existing = scratch.path().to_string_lossy().into_owned();
+    refused(&run(&scratch, &[&existing])?, "import", "opening a path");
     Ok(())
 }
