@@ -2,7 +2,7 @@
 Type=Application
 Name=OpenOsaka
 Comment=Play Ayumu Kasuga's Mail Order Life
-Exec=openosaka
+Exec=openosaka %F
 Icon=openosaka
 Terminal=false
 Categories=Game;Simulation;

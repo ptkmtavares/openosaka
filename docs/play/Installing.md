@@ -70,6 +70,14 @@ The dialogs are the system's own. On Windows they always work. On Linux the file
 only the folder dialog (so a `.zip` has to be unpacked first), says a wrong choice in the dialog's title, and brings the
 save and settings over without asking. If no dialog appears at all, use the command line below.
 
+### By dropping files on the program
+
+Drop the folder or `.zip` of the original game, a [mod](../modding/Installing-Mods.md) (a folder or `.zip` with a
+`mod.toml`) or an old `tsu_han.dat` save on `openosaka` (Windows: on `openosaka.exe`; Linux: on its launcher in the file
+manager). The same works from a terminal: `openosaka PATH...`. What each path is comes from what is in it, and the result
+is shown in a box when nobody is looking at a terminal. The game is imported through the guided setup above; a mod is
+installed with `mod add`; a save with `import --save`. The game does not start afterwards.
+
 ### With the command line
 
 Run this once, with the folder or `.zip` of the original game:

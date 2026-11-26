@@ -61,6 +61,9 @@ mod: if `<id>` already exists it stops and tells you to edit the installed copy 
 A mod that holds only `mod.toml` is installed with the warning `mod <id> contains only mod.toml: no resources to
 convert`.
 
+You can also drop the mod's folder or `.zip` on the `openosaka` program (or run `openosaka my-mod.zip`): a path that
+holds a `mod.toml` is installed with `add`.
+
 ## `mod build`
 
 `openosaka mod build my-mod` converts one installed mod again; `openosaka mod build` converts every installed mod.

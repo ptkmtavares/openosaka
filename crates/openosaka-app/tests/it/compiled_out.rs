@@ -116,3 +116,11 @@ fn wallpaper_mode_warns_and_continues_as_an_ordinary_run() -> TestResult {
     assert!(!stderr.contains("nothing to run"), "the run went on past the warning: {stderr}");
     Ok(())
 }
+
+#[test]
+#[cfg(not(feature = "import"))]
+fn opening_a_path_warns_and_has_nothing_to_run() -> TestResult {
+    let scratch = Scratch::new("open")?;
+    refused(&run(&scratch, &["original-game.zip"])?, "import", "opening a path");
+    Ok(())
+}

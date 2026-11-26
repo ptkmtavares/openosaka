@@ -29,6 +29,8 @@ static LONG_VERSION: LazyLock<String> = LazyLock::new(|| crate::build_info().lon
     about = "OpenOsaka: play the game, change its settings and find out what is wrong",
     after_help = "Without a command the game starts (the same as `openosaka play`).\n\
                   The first run asks for the original game folder and converts it (`openosaka import`).\n\
+                  `openosaka PATH...` opens files and folders: the original game (a folder or .zip), a mod (a folder or .zip \
+                  with mod.toml) or a saved game (tsu_han.dat); dropping them on the program's icon does the same.\n\
                   Settings live in a TOML file: `openosaka config explain` lists every setting, `openosaka config set KEY VALUE` changes one."
 )]
 pub(crate) struct Cli {
@@ -61,6 +63,10 @@ pub(crate) enum Command {
     Import(ImportArgs),
     /// Choose the original game in a file dialog and import it, with no terminal needed
     Setup,
+    /// Open the original game (a folder or .zip), a mod (a folder or .zip with mod.toml) or a saved game (tsu_han.dat):
+    /// any word that is not a command is a path, as when files are dropped on the program's icon
+    #[command(external_subcommand)]
+    Open(Vec<OsString>),
     /// Show and change the settings file
     #[command(subcommand)]
     Config(ConfigCommand),

@@ -41,6 +41,8 @@ mod import;
 mod menu;
 #[cfg(feature = "mods")]
 mod mods;
+#[cfg(feature = "import")]
+mod open;
 #[cfg(any(feature = "debug", feature = "window"))]
 mod png;
 #[cfg(feature = "window")]
@@ -147,15 +149,8 @@ fn main() {
 /// start from a terminal, a script or a test (a command, or a standard error that is a terminal) is not.
 fn show_fatal(launch: Launch, message: &str) {
     #[cfg(feature = "wizard")]
-    {
-        use io::IsTerminal;
-        use openosaka_desktop::dialogs::{Dialogs, Level};
-        if launch == Launch::Bare
-            && !io::stderr().is_terminal()
-            && let Some(dialogs) = Dialogs::detect()
-        {
-            dialogs.inform(Level::Error, "OpenOsaka", message);
-        }
+    if launch == Launch::Bare {
+        wizard::tell(openosaka_desktop::dialogs::Level::Error, message);
     }
     #[cfg(not(feature = "wizard"))]
     let _ = (launch, message);
@@ -193,6 +188,10 @@ fn run(cli: Cli, launch: Launch) -> Result<(), AppError> {
     match command {
         Command::Play(args) => play(&settings, args, launch),
         Command::Setup => setup_command(&settings),
+        Command::Open(words) => {
+            let paths: Vec<PathBuf> = words.into_iter().map(PathBuf::from).collect();
+            open_command(&settings, &paths)
+        }
         Command::Import(args) => import_command(&settings, args),
         Command::Mod(command) => mod_command(&settings, command),
         Command::Config(command) => config_cmd::run(&settings, command),
@@ -373,7 +372,7 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> 
     // leaves, a terminal still gets the question below.
     #[cfg(feature = "wizard")]
     if launch == Launch::Bare
-        && let Some(result) = wizard::guided(args)
+        && let Some(result) = wizard::guided(args, None)
     {
         match result? {
             wizard::Outcome::Imported => {
@@ -401,11 +400,23 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> 
     Err(AppError::NotSetUp(hint))
 }
 
+/// `openosaka PATH...`: opens what was handed to the program (dropped on its icon, "Open with"): the original game, a
+/// mod or a saved game of the original.
+fn open_command(settings: &SettingsArgs, paths: &[PathBuf]) -> Result<(), AppError> {
+    #[cfg(feature = "import")]
+    return Ok(open::run(settings, paths)?);
+    #[cfg(not(feature = "import"))]
+    {
+        let _ = (settings, paths);
+        Err(nothing_to_run("import", "opening a path"))
+    }
+}
+
 /// `openosaka setup`: the guided setup, on demand.
 fn setup_command(settings: &SettingsArgs) -> Result<(), AppError> {
     #[cfg(feature = "wizard")]
     {
-        match wizard::guided(settings) {
+        match wizard::guided(settings, None) {
             Some(Ok(wizard::Outcome::Imported)) => Ok(()),
             Some(Ok(wizard::Outcome::Cancelled)) => Err("the setup was cancelled and nothing was imported; if no dialog appeared, install `zenity` or run: openosaka import --game <original-game-dir>".into()),
             Some(Err(error)) => Err(AppError::Other(error)),

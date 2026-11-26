@@ -70,13 +70,25 @@ pub(crate) enum Outcome {
     Cancelled,
 }
 
-/// Runs the setup in this desktop session: `None` when there is no graphical session to show dialogs in.
-pub(crate) fn guided(settings_args: &SettingsArgs) -> Option<Result<Outcome, Box<dyn Error>>> {
+/// Runs the setup in this desktop session: `None` when there is no graphical session to show dialogs in. `first` is a
+/// game the user already chose (dropped on the icon): the questions about where it is are skipped.
+pub(crate) fn guided(settings_args: &SettingsArgs, first: Option<PathBuf>) -> Option<Result<Outcome, Box<dyn Error>>> {
     let mut dialogs = Dialogs::detect()?;
-    Some(run(&mut dialogs, |game, carry| {
+    Some(run(&mut dialogs, first, |game, carry| {
         let args = ImportArgs { game: Some(game.to_path_buf()), ..ImportArgs::default() };
         import::run_carrying(&args, settings_args, carry)
     }))
+}
+
+/// Shows `text` in a box when no terminal is there to read it (a launcher, a double click, a drop on the icon) and the
+/// desktop can show one. A run from a terminal, a script or a test prints to its streams only.
+pub(crate) fn tell(level: Level, text: &str) {
+    use std::io::IsTerminal;
+    if !std::io::stderr().is_terminal()
+        && let Some(dialogs) = Dialogs::detect()
+    {
+        dialogs.inform(level, TITLE, text);
+    }
 }
 
 /// What the original game holds besides its content, for the question about bringing it over.
@@ -97,15 +109,18 @@ fn holds(source: &GameSource, rel: &str) -> bool {
     matches!(source.read_optional(rel, legacy_save::MAX_BYTES), Ok(Some(_)))
 }
 
-/// The conversation: where the game is, whether to bring over its save and settings, the import, and the result.
-/// Without message boxes (a Linux desktop without `zenity`) only the folder dialog is used: the game is a folder, a
-/// wrong choice is told in the dialog's title, and the save and settings come over as with `openosaka import`.
+/// The conversation: where the game is (`first` when the user already chose it), whether to bring over its save and
+/// settings, the import, and the result. Without message boxes (a Linux desktop without `zenity`) only the folder
+/// dialog is used: the game is a folder, a wrong choice is told in the dialog's title, and the save and settings come
+/// over as with `openosaka import`.
 pub(crate) fn run<P: Prompts>(
     prompts: &mut P,
+    first: Option<PathBuf>,
     mut import: impl FnMut(&Path, Carry) -> Result<(), Box<dyn Error>>,
 ) -> Result<Outcome, Box<dyn Error>> {
     let boxes = prompts.has_message_boxes();
-    let zip = if boxes {
+    let mut chosen = first;
+    let zip = if boxes && chosen.is_none() {
         match prompts.ask(TITLE, WELCOME) {
             Answer::Yes => false,
             Answer::No => true,
@@ -116,12 +131,17 @@ pub(crate) fn run<P: Prompts>(
     };
     let mut problem: Option<String> = None;
     let (game, source) = loop {
-        let base = if zip { PICK_ZIP } else { PICK_FOLDER };
-        let title = match &problem {
-            Some(problem) if !boxes => format!("{problem} {base}"),
-            _ => base.to_owned(),
+        let picked = match chosen.take() {
+            Some(path) => Some(path),
+            None => {
+                let base = if zip { PICK_ZIP } else { PICK_FOLDER };
+                let title = match &problem {
+                    Some(problem) if !boxes => format!("{problem} {base}"),
+                    _ => base.to_owned(),
+                };
+                if zip { prompts.pick_zip(&title) } else { prompts.pick_folder(&title) }
+            }
         };
-        let picked = if zip { prompts.pick_zip(&title) } else { prompts.pick_folder(&title) };
         let Some(path) = picked else { return Ok(Outcome::Cancelled) };
         match GameSource::open(&path) {
             Ok(source) => break (path, source),
@@ -219,9 +239,18 @@ mod tests {
 
     /// Runs the setup and returns how it ended, what the import was asked to do, and the script.
     fn converse(script: Script, fail_import: bool) -> (Option<Outcome>, Vec<(PathBuf, bool, bool)>, Script) {
+        converse_from(script, None, fail_import)
+    }
+
+    /// [`converse`] for a game the user already chose.
+    fn converse_from(
+        script: Script,
+        first: Option<PathBuf>,
+        fail_import: bool,
+    ) -> (Option<Outcome>, Vec<(PathBuf, bool, bool)>, Script) {
         let mut script = script;
         let mut imports = Vec::new();
-        let outcome = run(&mut script, |path, carry| {
+        let outcome = run(&mut script, first, |path, carry| {
             imports.push((path.to_path_buf(), carry.save, carry.settings));
             if fail_import { Err("disk full".into()) } else { Ok(()) }
         })
@@ -338,5 +367,18 @@ mod tests {
         assert_eq!(outcome, None, "the error is returned");
         assert_eq!(imports.len(), 1);
         assert!(script.messages.iter().any(|(level, text)| *level == Level::Error && text.contains("disk full")));
+    }
+
+    #[test]
+    fn a_game_dropped_on_the_icon_skips_the_questions_about_where_it_is() {
+        let scratch = Scratch::new("wizard-drop");
+        let with_extras = game(&scratch, "with", true);
+        // The only question left is whether to bring the save and settings over; no dialog picks anything.
+        let script = Script { boxes: true, answers: [Answer::No].into(), ..Script::default() };
+        let (outcome, imports, script) = converse_from(script, Some(with_extras.clone()), false);
+        assert_eq!(outcome, Some(Outcome::Imported));
+        assert_eq!(imports, vec![(with_extras, false, false)]);
+        assert_eq!(script.questions.len(), 1);
+        assert!(script.picker_titles.is_empty());
     }
 }
