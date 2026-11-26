@@ -12,8 +12,9 @@ OpenOsaka can run as an animated desktop wallpaper instead of a window. The wall
 `openosaka-wallpaper` supports only these; on another system it stops with an error that says so. In a Wayland session
 it never falls back to X11 through Xwayland: on a compositor without layer-shell (GNOME, for one) it stops with an error.
 
-> **Windows status:** desktop attachment depends on the Explorer version. If startup fails, include the `desktop layout:`
-> line, the final `cannot attach to the desktop` line, and any Windows error number when reporting it.
+> **Windows status:** desktop attachment depends on the Explorer version. If the wallpaper cannot attach, include the
+> `attach failed` line with its Windows build, shell-window handles and `0x052C` results when reporting it. These shell
+> layouts are undocumented and need verification on the affected Windows desktop.
 
 ## Turn it on
 

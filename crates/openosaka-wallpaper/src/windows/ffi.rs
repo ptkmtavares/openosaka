@@ -231,35 +231,55 @@ unsafe extern "system" fn classic_worker_proc(hwnd: Hwnd, lparam: isize) -> i32 
     if find_child(hwnd, 0, "SHELLDLL_DefView").is_none() {
         return 1;
     }
-    // SAFETY: `lparam` is the `&mut Option<Hwnd>` that `probe` passed to this `EnumWindows` call,
-    // which runs the callback synchronously on the same thread.
-    let slot = unsafe { &mut *(lparam as *mut Option<Hwnd>) };
-    *slot = find_child(0, hwnd, "WorkerW");
+    // SAFETY: `lparam` points to the `Probe` held by `probe_tree`; EnumWindows is synchronous.
+    let probe = unsafe { &mut *(lparam as *mut Probe) };
+    probe.classic_icon_host = Some(hwnd);
+    probe.classic_worker = find_child(0, hwnd, "WorkerW");
     0
 }
 
-/// Asks Progman to spawn the wallpaper WorkerW (`0x052C`, wParam `0xD`, lParam 1 then 0; the exact
-/// parameters per build are UNKNOWN) and reports the shell window tree.
+/// Reads the shell hierarchy without changing it.
+fn probe_tree(probe: &mut Probe) {
+    probe.progman = find_window("Progman");
+    probe.classic_icon_host = None;
+    probe.classic_worker = None;
+    // SAFETY: the callback only dereferences `probe`, which lives past the synchronous call.
+    unsafe { EnumWindows(classic_worker_proc, probe as *mut _ as isize) };
+    probe.progman_worker = probe.progman.and_then(|p| find_child(p, 0, "WorkerW"));
+    probe.progman_defview = probe.progman.and_then(|p| find_child(p, 0, "SHELLDLL_DefView"));
+}
+
+/// Requests a shell wallpaper host. The undocumented message variants and their effects vary by Explorer version.
 pub(super) fn probe() -> Probe {
-    let progman = find_window("Progman");
-    if let Some(progman) = progman {
-        for lparam in [1, 0] {
+    let mut probe = Probe::default();
+    probe_tree(&mut probe);
+    if let Some(progman) = probe.progman {
+        for (wparam, lparam) in [(0xD, 1), (0xD, 0), (0, 0)] {
+            // Do not send the legacy variant if the first variants already exposed a WorkerW.
+            if wparam == 0 && (probe.classic_worker.is_some() || probe.progman_worker.is_some()) {
+                break;
+            }
             let mut result = 0usize;
-            // SAFETY: valid handle value, `result` outlives the call; SMTO_ABORTIFHUNG bounds the wait.
-            unsafe {
-                SendMessageTimeoutW(progman, PROGMAN_SPAWN_WORKER, 0xD, lparam, SMTO_ABORTIFHUNG, 1000, &mut result)
+            // SAFETY: the handle is a plain value and `result` lives through the bounded call.
+            let (sent, error) = unsafe {
+                SetLastError(0);
+                let sent = SendMessageTimeoutW(
+                    progman,
+                    PROGMAN_SPAWN_WORKER,
+                    wparam,
+                    lparam,
+                    SMTO_ABORTIFHUNG,
+                    1000,
+                    &mut result,
+                );
+                (sent, if sent == 0 { GetLastError() } else { 0 })
             };
+            probe.spawn_results[probe.spawn_attempts] = (sent, error);
+            probe.spawn_attempts += 1;
+            probe_tree(&mut probe);
         }
     }
-    let mut classic_worker: Option<Hwnd> = None;
-    // SAFETY: the callback only dereferences the pointer to `classic_worker`, which lives past the call.
-    unsafe { EnumWindows(classic_worker_proc, &mut classic_worker as *mut _ as isize) };
-    Probe {
-        progman,
-        classic_worker,
-        progman_worker: progman.and_then(|p| find_child(p, 0, "WorkerW")),
-        progman_defview: progman.and_then(|p| find_child(p, 0, "SHELLDLL_DefView")),
-    }
+    probe
 }
 
 /// Windows build number (`RtlGetVersion`, unaffected by manifest shimming); 0 if the call fails.

@@ -98,6 +98,11 @@ pub(super) struct Probe {
     /// 24H2: a `WorkerW` that is a child of Progman.
     pub progman_worker: Option<Hwnd>,
     pub progman_defview: Option<Hwnd>,
+    /// Top-level window hosting the icon view, if found during enumeration.
+    pub classic_icon_host: Option<Hwnd>,
+    /// SendMessageTimeout return and last error for each attempted spawn message.
+    pub spawn_results: [(isize, u32); 3],
+    pub spawn_attempts: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,17 +125,32 @@ impl Layout {
     }
 }
 
-/// Prefers the 24H2 layout on build 26100+, the classic one before; falls back to the other.
+/// Selects a known shell hierarchy, preferring the layout associated with the reported build.
+/// Direct Progman parenting without a WorkerW is a fallback whose presentation is unverified.
 pub(super) fn choose_layout(probe: &Probe, build: u32) -> Result<Layout, String> {
     let classic = probe.classic_worker.map(|parent| Layout::Classic { parent });
     let child = probe
         .progman
         .zip(probe.progman_worker)
-        .map(|(parent, _)| Layout::ProgmanChild { parent, below: probe.progman_defview });
+        .zip(probe.progman_defview)
+        .map(|((parent, _), below)| Layout::ProgmanChild { parent, below: Some(below) });
     let (first, second) = if build >= WIN11_24H2_BUILD { (child, classic) } else { (classic, child) };
-    first.or(second).ok_or_else(|| match probe.progman {
-        None => "no Progman window: the Windows shell is not running".to_owned(),
-        Some(_) => "no WorkerW found after the 0x052C message (neither classic nor Progman-child layout)".to_owned(),
+    let fallback = probe
+        .progman
+        .zip(probe.progman_defview)
+        .map(|(parent, below)| Layout::ProgmanChild { parent, below: Some(below) });
+    first.or(second).or(fallback).ok_or_else(|| {
+        format!(
+            "no safe desktop wallpaper host (Windows build {build}, Progman {:?}, icon host {:?}, \
+             classic WorkerW {:?}, Progman WorkerW {:?}, Progman DefView {:?}, \
+             0x052C results {:?})",
+            probe.progman,
+            probe.classic_icon_host,
+            probe.classic_worker,
+            probe.progman_worker,
+            probe.progman_defview,
+            &probe.spawn_results[..probe.spawn_attempts]
+        )
     })
 }
 
@@ -306,17 +326,28 @@ mod tests {
 
     #[test]
     fn layout_prefers_the_build_appropriate_shape_and_falls_back() {
-        let both =
-            Probe { progman: Some(1), classic_worker: Some(2), progman_worker: Some(3), progman_defview: Some(4) };
+        let both = Probe {
+            progman: Some(1),
+            classic_worker: Some(2),
+            progman_worker: Some(3),
+            progman_defview: Some(4),
+            ..Probe::default()
+        };
         assert_eq!(choose_layout(&both, 22631).unwrap(), Layout::Classic { parent: 2 });
         assert_eq!(choose_layout(&both, 26100).unwrap(), Layout::ProgmanChild { parent: 1, below: Some(4) });
         let classic_only = Probe { progman: Some(1), classic_worker: Some(2), ..Probe::default() };
         assert_eq!(choose_layout(&classic_only, 26100).unwrap(), Layout::Classic { parent: 2 });
-        let child_only = Probe { progman: Some(1), progman_worker: Some(3), ..Probe::default() };
-        assert_eq!(choose_layout(&child_only, 19045).unwrap(), Layout::ProgmanChild { parent: 1, below: None });
+        let child_only =
+            Probe { progman: Some(1), progman_worker: Some(3), progman_defview: Some(4), ..Probe::default() };
+        assert_eq!(choose_layout(&child_only, 19045).unwrap(), Layout::ProgmanChild { parent: 1, below: Some(4) });
+        let no_worker = Probe { progman: Some(1), progman_defview: Some(4), ..Probe::default() };
+        assert_eq!(choose_layout(&no_worker, 26100).unwrap(), Layout::ProgmanChild { parent: 1, below: Some(4) });
+        let no_icon_view = Probe { progman: Some(1), progman_worker: Some(3), ..Probe::default() };
+        assert!(choose_layout(&no_icon_view, 26100).is_err());
         assert!(choose_layout(&Probe::default(), 26100).unwrap_err().contains("Progman"));
         assert!(choose_layout(&Probe { progman: Some(1), ..Probe::default() }, 26100).unwrap_err().contains("WorkerW"));
         assert!(choose_layout(&child_only, 26100).unwrap().layered());
+        assert!(choose_layout(&no_worker, 26100).unwrap().layered());
         assert!(!choose_layout(&classic_only, 26100).unwrap().layered());
     }
 
