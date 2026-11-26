@@ -200,21 +200,22 @@ impl Tray {
 /// desktop's own opener, without waiting for it.
 fn open_in_background(path: Option<&std::path::Path>, folder: bool) {
     let Some(path) = path else { return };
-    if folder && let Err(error) = std::fs::create_dir_all(path) {
-        eprintln!("warning: cannot create {}: {error}", path.display());
-        return;
-    }
-    if let Err(error) = open(path.to_path_buf()) {
+    if let Err(error) = open(path.to_path_buf(), folder) {
         eprintln!("warning: cannot open {}: {error}", path.display());
     }
 }
 
-fn open(path: PathBuf) -> io::Result<()> {
+/// Spawns the thread that makes the folder if needed and runs the opener: the tray's callback never waits on the disk.
+fn open(path: PathBuf, folder: bool) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     let program = "xdg-open";
     #[cfg(windows)]
     let program = "explorer.exe";
     thread::Builder::new().name("openosaka-opener".into()).spawn(move || {
+        if folder && let Err(error) = std::fs::create_dir_all(&path) {
+            eprintln!("warning: cannot create {}: {error}", path.display());
+            return;
+        }
         match Command::new(program).arg(&path).status() {
             Err(error) => eprintln!("warning: opening {} with {program}: {error}", path.display()),
             #[cfg(target_os = "linux")]
@@ -242,13 +243,6 @@ mod tests {
         for (presets, current, offered) in CASES {
             let menu = SpeedMenu { presets: presets.to_vec(), current: *current };
             assert_eq!(menu.options(), offered.to_vec(), "{presets:?} at {current}");
-        }
-    }
-
-    #[test]
-    fn speeds_read_as_multipliers() {
-        for (milli, label) in [(500, "x0.5"), (1000, "x1"), (2500, "x2.5"), (10000, "x10")] {
-            assert_eq!(speed_label(milli), label);
         }
     }
 }

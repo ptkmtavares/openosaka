@@ -31,7 +31,8 @@ it never falls back to X11 through Xwayland: on a compositor without layer-shell
 Go back to the window with `openosaka config set app.mode window`. `openosaka doctor` checks that the wallpaper
 program can be found.
 
-The wallpaper's tray menu has **Switch to Window**, **Open Settings**, and **Stop Wallpaper**. Switching saves and
+The wallpaper's tray menu has **Switch to Window**, the **Speed** submenu (the presets of `game.speed_presets`), **Open
+Saves Folder**, **Open Reports Folder**, **Open Settings**, and **Stop Wallpaper**. Switching saves and
 closes the wallpaper before opening the game window with the same profile. It requires `openosaka` next to
 `openosaka-wallpaper` and does not change your saved display mode. Stopping also saves if persistence is enabled.
 The icon is on by default where the desktop supports it; set [`app.tray`](Settings.md#app) to `false` to
@@ -75,7 +76,7 @@ It works only where the wallpaper is visible, never through a window: a click on
 goes to that and never turns the camera. A drag that you start on the desktop and end over a window ends there; the
 camera is not left held. While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
 The wallpaper has no keyboard, so a binding with `ctrl+`, `alt+` or `shift+` never fires there, and the menu, exit,
-shift, speed and report bindings are the window's. The tray menu has Settings. To leave the desktop to the system, turn the
+shift and report bindings are the window's. The tray menu has the speeds and Settings. To leave the desktop to the system, turn the
 three off for the wallpaper only: `camera_key`, `shop_key` and `zoom_key` set to `"off"` in `[wallpaper.controls]` (see
 [Settings](Settings.md#window-and-wallpaper)). The drag follows the pointer's position, not the raw device motion the window reads,
 so it follows the system's pointer acceleration and stops where the pointer stops at the edge of the screen.

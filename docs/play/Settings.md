@@ -149,7 +149,7 @@ How the program runs.
 | `game.seed` | shared | unset | Seed of the game's random numbers (0 to 4294967295). Unset picks a new one each run. |
 | `game.pacing` | shared | `modern` | `modern` or `original`; see [Playing](Playing.md#speed-and-pacing). |
 | `game.speed` | shared | `1.0` | Speed multiplier, modern pacing only. |
-| `game.speed_presets` | shared | `[0.5, 1.0, 2.0, 4.0, 10.0]` | The speeds the speed key cycles through. |
+| `game.speed_presets` | shared | `[0.5, 1.0, 2.0, 4.0, 10.0]` | The speeds the speed key cycles through, and the ones the tray's **Speed** menu offers. |
 | `game.autobuy` | shared | `false` | Buy the shop offer without a click once the windup has passed and the balance covers it. |
 | `game.autobuy_windup_ms` | shared | `5000` | How long the offer stays open before autobuy clicks. |
 | `game.initialize` | install | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |

@@ -148,4 +148,17 @@ mod tests {
         wake.drain();
         assert_eq!(wait([other.fd(), wake.fd()], Some(Duration::ZERO)), [false, false]);
     }
+
+    #[test]
+    fn a_requested_speed_wakes_the_loop_and_the_last_request_wins() {
+        let wake = Wake::new().unwrap();
+        let other = Wake::new().unwrap();
+        assert_eq!(wake.take_speed(), None);
+        wake.request_speed(2000);
+        wake.request_speed(500);
+        assert_eq!(wait([other.fd(), wake.fd()], Some(Duration::ZERO)), [false, true], "the request woke the loop");
+        wake.drain();
+        assert_eq!(wake.take_speed(), Some(500));
+        assert_eq!(wake.take_speed(), None, "taken once");
+    }
 }

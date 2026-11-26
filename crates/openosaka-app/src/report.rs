@@ -178,3 +178,20 @@ fn add_dir(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::ffi::OsString;
+
+    #[test]
+    fn the_default_report_goes_where_the_trays_open_the_reports_folder() {
+        let env = |key: &str| (key == "XDG_STATE_HOME").then(|| OsString::from("/state"));
+        let state = default_state_dir(env, false).unwrap();
+        let session = state.join(SESSIONS_DIR).join("1700000000-42");
+        let out = default_out(&session).unwrap();
+        assert_eq!(out.parent(), openosaka_config::default_reports_dir(env, false).as_deref());
+        assert_eq!(out.file_name().unwrap(), "openosaka-report-1700000000-42.zip");
+    }
+}
