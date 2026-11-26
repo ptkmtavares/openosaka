@@ -122,3 +122,19 @@ fn a_member_of_a_folder_is_bounded_and_may_be_missing() {
     assert_eq!(source.read_optional("tsu_han.dat", 64).unwrap().unwrap().len(), 64);
     assert!(source.read_optional("tsu_han.dat", 63).is_err(), "over the bound");
 }
+
+#[test]
+fn a_member_is_found_without_being_read() {
+    let scratch = Scratch::new("game-source-contains");
+    let root = scratch.join("game");
+    folder_of(&root, &[("tsu_han.exe", b"exe"), ("Sound/s.bin", b"snd")]);
+    // A directory where a file should be still counts: `read` is what reports it.
+    std::fs::create_dir_all(root.join("tsu_han.dat")).unwrap();
+    let zip = zip_of(&scratch, "game.zip", &[("Osaka/tsu_han.exe", b"exe"), ("Osaka/Sound/S.bin", b"snd")]);
+    for (what, source) in [("folder", GameSource::open(&root).unwrap()), ("zip", GameSource::open(&zip).unwrap())] {
+        assert!(source.contains("tsu_han.exe"), "{what}");
+        assert!(!source.contains("tsu_han.cfg"), "{what}");
+        assert_eq!(source.contains("tsu_han.dat"), what == "folder", "{what}");
+    }
+    assert!(GameSource::open(&zip).unwrap().contains("sound/s.bin"), "case does not matter in a zip");
+}

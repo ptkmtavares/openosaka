@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_desktop::dialogs::{Answer, Dialogs, Level};
-use openosaka_import::{GameSource, ImportError, legacy_save};
+use openosaka_import::{GameSource, ImportError};
 
 use crate::cli::ImportArgs;
 use crate::import::{self, Carry};
@@ -111,12 +111,6 @@ fn extras_text(save: bool, settings: bool) -> String {
     )
 }
 
-/// Whether the game may hold `rel`: one that cannot be read counts as held, so the question is asked and "No" skips it
-/// (the import fails on an unreadable file it was told to bring over).
-fn holds(source: &GameSource, rel: &str) -> bool {
-    !matches!(source.read_optional(rel, legacy_save::MAX_BYTES), Ok(None))
-}
-
 /// The conversation: where the game is (`first` when the user already chose it), whether to bring over its save and
 /// settings, the import, and the result. Without message boxes (a Linux desktop without `zenity`) only the folder
 /// dialog is used: the game is a folder, a wrong choice is told in the dialog's title, and the save and settings come
@@ -165,7 +159,9 @@ pub(crate) fn run<P: Prompts>(
             }
         }
     };
-    let (save, settings) = (holds(&source, "tsu_han.dat"), holds(&source, "tsu_han.cfg"));
+    // One that is there but cannot be read still gets the question: "No" skips it (the import fails on an unreadable
+    // file it was told to bring over).
+    let (save, settings) = (source.contains("tsu_han.dat"), source.contains("tsu_han.cfg"));
     let carry = if boxes && (save || settings) {
         match prompts.ask(TITLE, &extras_text(save, settings)) {
             Answer::Yes => Carry::ALL,

@@ -23,6 +23,8 @@ const MAX_ENTRIES: usize = 100_000;
 /// case; in a folder, as the file system does.
 #[derive(Debug)]
 pub struct GameSource {
+    /// What the user gave: the folder, or the `.zip` file.
+    path: PathBuf,
     kind: Kind,
 }
 
@@ -32,7 +34,6 @@ enum Kind {
     /// `members` maps the lower-cased `/`-separated path under the root to the entry name in the archive: the games
     /// come from Windows, where the case of a name is not meaningful.
     Zip {
-        path: PathBuf,
         members: HashMap<String, String>,
     },
 }
@@ -41,12 +42,18 @@ impl GameSource {
     /// Opens the folder or `.zip` at `path`; [`ImportError::NotTheGame`] when it holds no `tsu_han.exe`.
     pub fn open(path: &Path) -> Result<Self> {
         let meta = std::fs::metadata(path).map_err(|error| io_at(path, &error))?;
-        if meta.is_dir() { Self::open_folder(path) } else { Self::open_zip(path) }
+        let kind = if meta.is_dir() { Self::open_folder(path)? } else { Self::open_zip(path)? };
+        Ok(Self { path: path.to_path_buf(), kind })
     }
 
-    fn open_folder(path: &Path) -> Result<Self> {
+    /// What was opened: the folder or the `.zip` file given to [`GameSource::open`], not the root inside it.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn open_folder(path: &Path) -> Result<Kind> {
         if path.join(MARKER).is_file() {
-            return Ok(Self { kind: Kind::Folder(path.to_path_buf()) });
+            return Ok(Kind::Folder(path.to_path_buf()));
         }
         let mut children = Vec::new();
         for entry in std::fs::read_dir(path).map_err(|error| io_at(path, &error))? {
@@ -57,12 +64,12 @@ impl GameSource {
         }
         children.sort();
         match children.into_iter().next() {
-            Some(root) => Ok(Self { kind: Kind::Folder(root) }),
+            Some(root) => Ok(Kind::Folder(root)),
             None => Err(ImportError::NotTheGame(path.to_path_buf())),
         }
     }
 
-    fn open_zip(path: &Path) -> Result<Self> {
+    fn open_zip(path: &Path) -> Result<Kind> {
         let archive = open_archive(path)?;
         if archive.len() > MAX_ENTRIES {
             return Err(ImportError::Format(format!(
@@ -91,7 +98,16 @@ impl GameSource {
                 members.entry(rel.to_owned()).or_insert_with(|| name.clone());
             }
         }
-        Ok(Self { kind: Kind::Zip { path: path.to_path_buf(), members } })
+        Ok(Kind::Zip { members })
+    }
+
+    /// Whether the game has the member `rel` (`/`-separated, relative to the game root), without reading it. A member that
+    /// exists but cannot be read counts: [`GameSource::read`] reports it.
+    pub fn contains(&self, rel: &str) -> bool {
+        match &self.kind {
+            Kind::Folder(root) => root.join(rel).exists(),
+            Kind::Zip { members } => members.contains_key(&rel.to_ascii_lowercase()),
+        }
     }
 
     /// The whole member `rel` (`/`-separated, relative to the game root); an error when it is missing.
@@ -110,7 +126,8 @@ impl GameSource {
                 Err(error) if error.kind() == io::ErrorKind::FileTooLarge => Err(oversize(rel, max)),
                 Err(error) => Err(io_at(Path::new(rel), &error)),
             },
-            Kind::Zip { path, members } => {
+            Kind::Zip { members } => {
+                let path = &self.path;
                 let Some(name) = members.get(&rel.to_ascii_lowercase()) else { return Ok(None) };
                 let mut archive = open_archive(path)?;
                 let entry = archive

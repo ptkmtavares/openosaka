@@ -140,22 +140,21 @@ fn remove_stale(content: &Path, warnings: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// Converts the game in `game` (its folder or a `.zip` of it) into `<content>/base`, replacing a previous base only once
-/// the new one is complete. `content` must not be (or lie under) `game`: the original directory is never written.
-pub fn import_game(game: &Path, content: &Path) -> Result<ImportOutcome> {
-    if is_within(content, game)? {
+/// Converts the opened game `game` into `<content>/base`, replacing a previous base only once the new one is complete.
+/// `content` must not be (or lie under) the folder or `.zip` the game was opened from: the original is never written.
+pub fn import_game(game: &GameSource, content: &Path) -> Result<ImportOutcome> {
+    if is_within(content, game.path())? {
         return Err(ImportError::Contract(format!(
             "content directory {} is inside the original game directory {}",
             content.display(),
-            game.display()
+            game.path().display()
         )));
     }
-    let source = GameSource::open(game)?;
     std::fs::create_dir_all(content)?;
     let mut warnings = Vec::new();
     remove_stale(content, &mut warnings)?;
     let tmp = content.join(format!("base.tmp-{}", std::process::id()));
-    let result = build(&source, &tmp).and_then(|manifest| {
+    let result = build(game, &tmp).and_then(|manifest| {
         let old = content.join(format!("base.old-{}", std::process::id()));
         let leftover = replace_dir(&tmp, &content.join("base"), &old)?;
         warnings.extend(leftover.map(|e| {

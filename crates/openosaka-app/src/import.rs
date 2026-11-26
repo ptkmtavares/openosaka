@@ -142,7 +142,6 @@ impl Layout {
 /// The content and settings half of the import: converts the game into `layout.content` and writes the settings
 /// (`tsu_han.cfg` values for keys not yet defined, plus `content`).
 fn import_game(
-    game: &Path,
     source: &GameSource,
     layout: &Layout,
     settings: Settings,
@@ -151,7 +150,7 @@ fn import_game(
 ) -> Result<(), Box<dyn Error>> {
     let Layout { settings_path, content } = layout;
     // 1. Content.
-    let outcome = openosaka_import::import_game(game, content)?;
+    let outcome = openosaka_import::import_game(source, content)?;
     let manifest = outcome.manifest;
     let mut kinds: Vec<(&str, usize)> = Vec::new();
     for resource in &manifest.resources {
@@ -195,7 +194,7 @@ fn import_game(
     let edits: Vec<Change<'_>> = changes.iter().map(|(key, value)| Change::Set(key, value)).collect();
     let settings =
         if settings.source.is_some() { settings } else { Settings { source: Some(settings_path.clone()), ..settings } };
-    settings.update(&edits, std::slice::from_ref(&game.to_path_buf()))?;
+    settings.update(&edits, &[source.path().to_path_buf()])?;
     if changes.is_empty() {
         println!("settings: {} unchanged", settings_path.display());
     } else {
@@ -315,8 +314,8 @@ pub(crate) fn run_carrying(
         _ => None,
     };
 
-    if let (Some(game), Some(source), Some(layout)) = (game, source, &layout) {
-        import_game(game, source, layout, settings, carry, &mut warnings)?;
+    if let (Some(source), Some(layout)) = (source, &layout) {
+        import_game(source, layout, settings, carry, &mut warnings)?;
     }
 
     // 3. Legacy save: installed (already converted above) as the profile's native save.

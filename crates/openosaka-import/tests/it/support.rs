@@ -15,7 +15,8 @@ pub(crate) fn base_content() -> &'static Path {
         if !dir.join("base/content.toml").is_file() {
             let tmp = std::env::temp_dir().join(format!("openosaka-import-tests-content-{}-wip", std::process::id()));
             let _ = std::fs::remove_dir_all(&tmp);
-            openosaka_import::import_game(&openosaka_testkit::original(), &tmp).expect("import base content fixture");
+            let game = openosaka_import::GameSource::open(&openosaka_testkit::original()).expect("open the original");
+            openosaka_import::import_game(&game, &tmp).expect("import base content fixture");
             if std::fs::rename(&tmp, &dir).is_err() {
                 // Another process won the race (its tree is complete); drop ours.
                 let _ = std::fs::remove_dir_all(&tmp);
