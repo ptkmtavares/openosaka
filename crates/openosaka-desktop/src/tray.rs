@@ -74,6 +74,7 @@ pub enum Action {
     Speed(u32),
 }
 
+/// An entry of the menu that does one thing; the speeds are chosen from their own submenu ([`Pick::Speed`]).
 #[derive(Clone, Copy)]
 enum Entry {
     Show,
@@ -82,6 +83,13 @@ enum Entry {
     OpenSaves,
     OpenReports,
     Quit,
+}
+
+/// What a click on the menu chose.
+#[derive(Clone, Copy)]
+enum Pick {
+    Entry(Entry),
+    /// A speed of the Speed submenu, in thousandths of the original's.
     Speed(u32),
 }
 
@@ -103,11 +111,6 @@ impl SpeedMenu {
         options.dedup();
         options
     }
-}
-
-/// The label of a speed: `x0.5`, `x1`, `x10`.
-fn speed_label(milli: u32) -> String {
-    format!("x{}", f64::from(milli) / 1000.0)
 }
 
 /// What the tray offers and where its folders and file are.
@@ -143,12 +146,12 @@ impl Available {
             Entry::OpenSaves => self.saves,
             Entry::OpenReports => self.reports,
             Entry::Switch => self.switch,
-            Entry::Show | Entry::Quit | Entry::Speed(_) => true,
+            Entry::Show | Entry::Quit => true,
         }
     }
 }
 
-type Dispatch = Box<dyn Fn(Entry) + Send + Sync>;
+type Dispatch = Box<dyn Fn(Pick) + Send + Sync>;
 
 /// Keeps the icon registered until dropped. Create and drop it on the frontend's event loop thread.
 pub struct Tray {
@@ -171,17 +174,17 @@ impl Tray {
             reports: reports_dir.is_some(),
             switch: switch_available,
         };
-        let on_entry: Dispatch = Box::new(move |entry| match entry {
-            entry if !available.allows(entry) => {}
-            Entry::Show => dispatch(Action::Show),
-            Entry::Switch => dispatch(Action::Switch),
-            Entry::Quit => dispatch(Action::Quit),
-            Entry::Speed(milli) => dispatch(Action::Speed(milli)),
-            Entry::Settings => open_in_background(settings.as_deref(), false),
-            Entry::OpenSaves => open_in_background(saves_dir.as_deref(), true),
-            Entry::OpenReports => open_in_background(reports_dir.as_deref(), true),
+        let on_pick: Dispatch = Box::new(move |pick| match pick {
+            Pick::Entry(entry) if !available.allows(entry) => {}
+            Pick::Entry(Entry::Show) => dispatch(Action::Show),
+            Pick::Entry(Entry::Switch) => dispatch(Action::Switch),
+            Pick::Entry(Entry::Quit) => dispatch(Action::Quit),
+            Pick::Speed(milli) => dispatch(Action::Speed(milli)),
+            Pick::Entry(Entry::Settings) => open_in_background(settings.as_deref(), false),
+            Pick::Entry(Entry::OpenSaves) => open_in_background(saves_dir.as_deref(), true),
+            Pick::Entry(Entry::OpenReports) => open_in_background(reports_dir.as_deref(), true),
         });
-        match platform::NativeTray::new(frontend, available, speed, on_entry) {
+        match platform::NativeTray::new(frontend, available, speed, on_pick) {
             Ok(native) => Some(Self { native }),
             Err(error) => {
                 eprintln!("warning: cannot create the OpenOsaka system tray: {error}");

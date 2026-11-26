@@ -28,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, SpeedMenu, Tray};
+use openosaka_desktop::tray::{Action, Frontend, Tray};
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
 };
@@ -162,23 +162,12 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         None => {}
     }
     let tray_wake = Arc::clone(&wake);
-    let _tray = Tray::start(
-        TrayOptions {
-            enabled: run.settings.tray,
-            frontend: Frontend::Wallpaper,
-            settings: run.settings.source.clone(),
-            saves_dir: run.persistence.as_ref().map(|persistence| persistence.saves.root.clone()),
-            reports_dir: openosaka_config::default_reports_dir(|key| std::env::var_os(key), false),
-            switch_available: run.window.is_some(),
-            speed: Some(SpeedMenu { presets: run.settings.speed_presets.clone(), current: run.settings.speed_milli }),
-        },
-        move |action| match action {
-            Action::Quit => tray_wake.request_stop(sys::Exit::Quit),
-            Action::Switch => tray_wake.request_stop(sys::Exit::Switch),
-            Action::Speed(milli) => tray_wake.request_speed(milli),
-            Action::Show => {}
-        },
-    );
+    let _tray = Tray::start(run.tray_options(Frontend::Wallpaper), move |action| match action {
+        Action::Quit => tray_wake.request_stop(sys::Exit::Quit),
+        Action::Switch => tray_wake.request_stop(sys::Exit::Switch),
+        Action::Speed(milli) => tray_wake.request_speed(milli),
+        Action::Show => {}
+    });
     run.with_world(&pointer, |input| run_world(run, &connection, &mut queue, &mut wall, &wake, input))
 }
 

@@ -1,5 +1,5 @@
 #[cfg(any(target_os = "linux", windows))]
-use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, SpeedMenu, Tray};
+use openosaka_desktop::tray::{Action, Tray};
 
 use super::{
     ActiveEventLoop, App, ApplicationHandler, ControlFlow, DeviceEvent, DeviceId, ElementState, Event, Instant,
@@ -12,28 +12,13 @@ use openosaka_render::ui_pixel;
 impl ApplicationHandler<Event> for App<'_, '_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(any(target_os = "linux", windows))]
-        if let Some(proxy) = self.tray.proxy.take() {
+        if let Some((proxy, options)) = self.tray.start.take() {
             let proxy = std::sync::Mutex::new(proxy);
-            self.tray.icon = Tray::start(
-                TrayOptions {
-                    enabled: true,
-                    frontend: Frontend::Game,
-                    settings: self.settings.source.clone(),
-                    saves_dir: self.tray.saves_dir.clone(),
-                    reports_dir: self.tray.reports_dir.clone(),
-                    switch_available: self.tray.switch_available,
-                    speed: self
-                        .tray
-                        .speed_presets
-                        .clone()
-                        .map(|presets| SpeedMenu { presets, current: self.shared.speed_milli() }),
-                },
-                move |action| {
-                    if let Ok(proxy) = proxy.lock() {
-                        let _ = proxy.send_event(Event::Tray(action));
-                    }
-                },
-            );
+            self.tray.icon = Tray::start(options, move |action| {
+                if let Ok(proxy) = proxy.lock() {
+                    let _ = proxy.send_event(Event::Tray(action));
+                }
+            });
         }
         if self.window.is_some() || self.splash.active.as_ref().is_some_and(|splash| splash.window.is_some()) {
             return;
@@ -238,7 +223,7 @@ impl App<'_, '_> {
     /// Runs the game at `milli` thousandths of the original's speed and marks it in the tray menu.
     pub(in crate::simulate) fn set_speed(&mut self, milli: u32) {
         self.shared.set_speed_milli(milli);
-        println!("speed x{}", f64::from(milli) / 1000.0);
+        println!("speed {}", openosaka_desktop::speed_label(milli));
         #[cfg(any(target_os = "linux", windows))]
         if let Some(icon) = &self.tray.icon {
             icon.set_speed(milli);

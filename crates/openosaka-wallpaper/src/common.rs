@@ -90,6 +90,24 @@ impl Run {
         interval(self.settings.frame.max_fps.unwrap_or(0))
     }
 
+    /// What the tray of a wallpaper frontend offers; `enabled` follows `app.tray`. The switch needs the sibling launch.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(crate) fn tray_options(&self, frontend: openosaka_desktop::tray::Frontend) -> openosaka_desktop::tray::Options {
+        let folders = openosaka_config::UserFolders::of(self.persistence.as_ref());
+        openosaka_desktop::tray::Options {
+            enabled: self.settings.tray,
+            frontend,
+            settings: self.settings.source.clone(),
+            saves_dir: folders.saves,
+            reports_dir: folders.reports,
+            switch_available: self.window.is_some(),
+            speed: Some(openosaka_desktop::tray::SpeedMenu {
+                presets: self.settings.speed_presets.clone(),
+                current: self.settings.speed_milli,
+            }),
+        }
+    }
+
     /// Loads the content like `openosaka play` and calls `run` with the world input. The
     /// input's `pointer` is the (never written) default pointer, clicks are empty, pacing is
     /// modern, and audio is off unless `settings.audio` is explicit.

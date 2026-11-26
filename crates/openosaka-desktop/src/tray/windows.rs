@@ -5,7 +5,8 @@ use tray_icon::{
     menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, Submenu},
 };
 
-use super::{Dispatch, Entry, Frontend, Slot, SpeedMenu, speed_label};
+use super::{Dispatch, Entry, Frontend, Pick, Slot, SpeedMenu};
+use crate::speed_label;
 
 pub(super) struct NativeTray {
     _icon: TrayIcon,
@@ -65,12 +66,12 @@ impl NativeTray {
             let Some(dispatch) = callback.upgrade() else { return };
             let id = event.id().as_ref();
             if let Some(&milli) = offered.iter().find(|&&milli| id == speed_id(milli)) {
-                dispatch(Entry::Speed(milli));
+                dispatch(Pick::Speed(milli));
             } else if let Some(entry) = frontend.slots().iter().find_map(|slot| match slot {
                 Slot::Entry(_, entry) if id == entry.id() => Some(*entry),
                 _ => None,
             }) {
-                dispatch(entry);
+                dispatch(Pick::Entry(entry));
             }
         }));
         Ok(Self { _icon: icon, _dispatch: dispatch, speeds })
@@ -85,7 +86,7 @@ impl NativeTray {
 }
 
 impl Entry {
-    /// The menu id of an entry; a speed has one id per speed ([`speed_id`]) and never reaches here.
+    /// The menu id of an entry.
     const fn id(self) -> &'static str {
         match self {
             Self::Show => "openosaka-show",
@@ -94,7 +95,6 @@ impl Entry {
             Self::OpenSaves => "openosaka-open-saves",
             Self::OpenReports => "openosaka-open-reports",
             Self::Quit => "openosaka-quit",
-            Self::Speed(_) => "openosaka-speed",
         }
     }
 }

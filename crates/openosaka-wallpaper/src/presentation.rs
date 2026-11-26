@@ -7,13 +7,12 @@
 //! first: every presenter drops before the GPU pool whose device it uses.
 use std::{
     error::Error,
-    path::PathBuf,
     sync::{Arc, Mutex, atomic::Ordering},
     thread,
     time::{Duration, Instant},
 };
 
-use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, SpeedMenu, Tray};
+use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, Tray};
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
 };
@@ -92,11 +91,7 @@ impl Surface {
 /// What the tray needs to start once the event loop runs.
 struct TrayConfig<N: 'static> {
     proxy: Proxy<N>,
-    settings_path: Option<PathBuf>,
-    saves_dir: Option<PathBuf>,
-    reports_dir: Option<PathBuf>,
-    switch_available: bool,
-    speed_presets: Vec<u32>,
+    options: TrayOptions,
 }
 
 /// The shared state and decisions of a winit wallpaper frontend.
@@ -145,14 +140,10 @@ pub(crate) fn host<N: Send + 'static>(
     let start = Instant::now();
     let (assets, viewport) = (input.assets, input.viewport);
     thread::scope(|scope| -> Result<bool, Box<dyn Error>> {
-        let tray_config = run.settings.tray.then(|| TrayConfig {
-            proxy: Arc::clone(&proxy),
-            settings_path: run.settings.source.clone(),
-            saves_dir: run.persistence.as_ref().map(|persistence| persistence.saves.root.clone()),
-            reports_dir: openosaka_config::default_reports_dir(|key| std::env::var_os(key), cfg!(windows)),
-            switch_available: run.window.is_some(),
-            speed_presets: run.settings.speed_presets.clone(),
-        });
+        let tray_config = run
+            .settings
+            .tray
+            .then(|| TrayConfig { proxy: Arc::clone(&proxy), options: run.tray_options(Frontend::Wallpaper) });
         let _unwind = FinishOnUnwind(&shared);
         let notify = move |wake: Wake| {
             let event = match wake {
@@ -231,19 +222,8 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
 
     /// Starts the tray, once, when the event loop runs.
     pub(crate) fn start_tray(&mut self) {
-        let Some(TrayConfig { proxy, settings_path, saves_dir, reports_dir, switch_available, speed_presets }) =
-            self.tray_config.take()
-        else {
+        let Some(TrayConfig { proxy, options }) = self.tray_config.take() else {
             return;
-        };
-        let options = TrayOptions {
-            enabled: true,
-            frontend: Frontend::Wallpaper,
-            settings: settings_path,
-            saves_dir,
-            reports_dir,
-            switch_available,
-            speed: Some(SpeedMenu { presets: speed_presets, current: self.shared.speed_milli() }),
         };
         self.tray = Tray::start(options, move |action| {
             let event = match action {

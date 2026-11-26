@@ -56,15 +56,9 @@ enum Event {
 
 #[cfg(any(target_os = "linux", windows))]
 struct Tray {
-    proxy: Option<winit::event_loop::EventLoopProxy<Event>>,
+    /// The event-loop proxy and the menu's options, until the loop runs and starts the tray; none with `app.tray` off.
+    start: Option<(winit::event_loop::EventLoopProxy<Event>, openosaka_desktop::tray::Options)>,
     icon: Option<openosaka_desktop::tray::Tray>,
-    switch_available: bool,
-    /// The folder of the saves the menu opens; none with persistence off.
-    saves_dir: Option<std::path::PathBuf>,
-    /// The folder of the bug-report zips the menu opens.
-    reports_dir: Option<std::path::PathBuf>,
-    /// The speeds the menu offers (`game.speed_presets`); none under original pacing, where the speed has no effect.
-    speed_presets: Option<Vec<u32>>,
 }
 
 /// Window loop. Original pacing runs its pass here; modern pacing runs passes on their own thread.
@@ -79,12 +73,24 @@ pub(in crate::simulate) fn windowed<'s>(
     let settings = &options.settings;
     #[cfg(any(target_os = "linux", windows))]
     let tray = Tray {
-        proxy: settings.tray.then(|| proxy.clone()),
+        start: settings.tray.then(|| {
+            let folders = openosaka_config::UserFolders::of(options.persistence.as_ref());
+            let options = openosaka_desktop::tray::Options {
+                enabled: true,
+                frontend: openosaka_desktop::tray::Frontend::Game,
+                settings: settings.source.clone(),
+                saves_dir: folders.saves,
+                reports_dir: folders.reports,
+                switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
+                // The speed has no effect under original pacing.
+                speed: (options.pacing == Pacing::Modern).then(|| openosaka_desktop::tray::SpeedMenu {
+                    presets: settings.speed_presets.clone(),
+                    current: settings.speed_milli,
+                }),
+            };
+            (proxy.clone(), options)
+        }),
         icon: None,
-        switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
-        saves_dir: options.persistence.as_ref().map(|persistence| persistence.saves.root.clone()),
-        reports_dir: openosaka_config::default_reports_dir(|key| std::env::var_os(key), cfg!(windows)),
-        speed_presets: (options.pacing == Pacing::Modern).then(|| settings.speed_presets.clone()),
     };
     // The deadline counts from before loading, even if the splash has not opened yet.
     let splash =

@@ -53,7 +53,8 @@ pub use options::{
     UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{
-    Persistence, PersistenceCli, REPORTS_DIR, SaveName, SavesDir, default_path, default_reports_dir, default_state_dir,
+    Persistence, PersistenceCli, REPORTS_DIR, SaveName, SavesDir, UserFolders, default_path, default_reports_dir,
+    default_state_dir,
 };
 pub use scope::{Address, Scope, locate};
 pub use sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};

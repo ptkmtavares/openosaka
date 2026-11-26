@@ -4,7 +4,8 @@ use ksni::{
     menu::{RadioGroup, RadioItem, StandardItem, SubMenu},
 };
 
-use super::{Available, Dispatch, Entry, Frontend, Slot, SpeedMenu, speed_label};
+use super::{Available, Dispatch, Frontend, Pick, Slot, SpeedMenu};
+use crate::speed_label;
 
 pub(super) struct NativeTray(Handle<Model>);
 
@@ -70,7 +71,7 @@ impl Model {
                         if let Some(speeds) = model.speed.as_mut() {
                             speeds.current = milli;
                         }
-                        (model.dispatch)(Entry::Speed(milli));
+                        (model.dispatch)(Pick::Speed(milli));
                     }),
                     options: labels,
                 }
@@ -115,7 +116,7 @@ impl ksni::Tray for Model {
                     StandardItem {
                         label: label.into(),
                         enabled: self.available.allows(entry),
-                        activate: Box::new(move |model: &mut Self| (model.dispatch)(entry)),
+                        activate: Box::new(move |model: &mut Self| (model.dispatch)(Pick::Entry(entry))),
                         ..Default::default()
                     }
                     .into(),

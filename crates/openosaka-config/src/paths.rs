@@ -46,6 +46,25 @@ pub fn default_reports_dir(env: impl Fn(&str) -> Option<OsString>, windows: bool
     default_state_dir(env, windows).map(|state| state.join(REPORTS_DIR))
 }
 
+/// The folders a menu offers to open: where the saves are and where the bug reports go.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UserFolders {
+    /// The folder that holds the saves; `None` when persistence is off.
+    pub saves: Option<PathBuf>,
+    /// The folder of the bug-report zips ([`default_reports_dir`]); `None` without a state directory.
+    pub reports: Option<PathBuf>,
+}
+
+impl UserFolders {
+    /// The folders of `persistence` (`None` is persistence off) in the environment of this process.
+    pub fn of(persistence: Option<&Persistence>) -> Self {
+        Self {
+            saves: persistence.map(|persistence| persistence.saves.root.clone()),
+            reports: default_reports_dir(|key| std::env::var_os(key), cfg!(windows)),
+        }
+    }
+}
+
 /// The name of a save: the folder of the saves directory that holds it. The same rule as a preset name (lowercase
 /// letters, digits, `-` and `_`, starting with a letter or digit, not a Windows device name), so it is never a path or an
 /// option.

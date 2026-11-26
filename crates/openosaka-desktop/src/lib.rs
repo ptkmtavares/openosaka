@@ -23,3 +23,9 @@ pub fn icon_pixels() -> io::Result<(Vec<u8>, u32, u32)> {
     }
     Ok((pixels, info.width, info.height))
 }
+
+/// How the desktop writes a speed, in thousandths of the original's: `x0.5`, `x1`, `x10`. The tray's Speed menu and the
+/// frontend's console line use it.
+pub fn speed_label(milli: u32) -> String {
+    format!("x{}", f64::from(milli) / 1000.0)
+}
