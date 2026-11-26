@@ -1,10 +1,10 @@
 //! `openosaka report` and the crash report: a recorded play session (see `openosaka_runtime::journal`) packaged into one zip
 //! to attach to a bug report.
 //!
-//! The zip holds the session folder as it is (`header.json`, `journal.jsonl`, `start.osaka`, `marks/*.png`,
-//! `crash.json`) plus the output of `doctor --json --no-gpu` as `doctor.json`. The settings the session ran with, with
-//! `--set` and `--preset` applied, are the `settings` of `header.json`; the settings file on disk is not included,
-//! because it may have changed since the session.
+//! The zip holds the session folder as it is (`header.json`, `journal.jsonl`, `start.osaka`, `start.routine`,
+//! `marks/*.png`, `crash.json`) plus the output of `doctor --json --no-gpu` as `doctor.json`. The settings the session
+//! ran with, with `--set` and `--preset` applied, are the `settings` of `header.json`; the settings file on disk is not
+//! included, because it may have changed since the session.
 //! `debug replay` reads it back.
 use std::{
     error::Error,

@@ -276,7 +276,69 @@ pub struct AppearanceState {
     textures: Vec<AppearanceTexture>,
 }
 
+pub(crate) fn routine_clothing(name: &str) -> Option<&'static str> {
+    INSTALLS.iter().find(|install| install.key == name).map(|install| install.key)
+}
+
 impl AppearanceState {
+    pub(crate) fn write_routine(
+        &self,
+        writer: &mut crate::simulation::routine::Writer,
+    ) -> Result<(), crate::simulation::RoutineError> {
+        writer.len(self.node_gates.len())?;
+        for entry in &self.node_gates {
+            writer.text(entry.node)?;
+            writer.f32(entry.gate);
+        }
+        writer.len(self.textures.len())?;
+        for entry in &self.textures {
+            writer.text(entry.material)?;
+            writer.text(entry.texture)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_routine(
+        &mut self,
+        reader: &mut crate::simulation::routine::Reader<'_>,
+    ) -> Result<(), crate::simulation::RoutineError> {
+        use crate::simulation::RoutineError;
+        let count = self.node_gates.len();
+        if reader.len(count)? != count {
+            return Err(RoutineError::Invalid);
+        }
+        for entry in &mut self.node_gates {
+            if reader.text(4096)? != entry.node {
+                return Err(RoutineError::Invalid);
+            }
+            entry.gate = reader.f32()?;
+            if !entry.gate.is_finite() || entry.gate.abs() > 10_000.0 {
+                return Err(RoutineError::Invalid);
+            }
+        }
+        let pairs = || {
+            ALTERNATIVES
+                .iter()
+                .flat_map(|alternative| alternative.pairs.iter())
+                .chain(INSTALLS.iter().flat_map(|install| install.pairs.iter()))
+        };
+        let count = reader.len(pairs().count())?;
+        let mut textures: Vec<AppearanceTexture> = Vec::with_capacity(count);
+        for _ in 0..count {
+            let material = reader.text(4096)?;
+            let texture = reader.text(4096)?;
+            let pair = pairs()
+                .find(|pair| pair.material == material && pair.texture == texture)
+                .ok_or(RoutineError::Invalid)?;
+            if textures.iter().any(|entry| entry.material == pair.material) {
+                return Err(RoutineError::Invalid);
+            }
+            textures.push(AppearanceTexture { material: pair.material, texture: pair.texture });
+        }
+        self.textures = textures;
+        Ok(())
+    }
+
     pub(crate) fn new(clothing: &'static str) -> Self {
         let mut state = Self {
             node_gates: Vec::with_capacity(INSTALLS.len() + ALTERNATIVES.len()),

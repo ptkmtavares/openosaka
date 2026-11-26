@@ -22,6 +22,7 @@ use super::input::CameraPointer;
 use super::passes::random_seed;
 use super::presentation::{LampTransition, Transition};
 use super::profile;
+use super::routine;
 use crate::journal::{self, Journal, JournalSpec, ModEntry};
 use crate::persistence::ProfileStore;
 #[cfg(feature = "audio")]
@@ -44,6 +45,9 @@ pub struct WorldInput<'s> {
     pub progress: ProgressView<'s>,
     /// The session-long writer lock and last-good image; `None` is stateless.
     pub store: Option<ProfileStore>,
+    routine: Option<routine::Launch>,
+    replay_routine: Option<&'s [u8]>,
+    initialize: bool,
     /// Resolved models and textures of the autonomous, shop and ending scenes.
     pub assets: &'s SceneAssets,
     /// Scene constants of the source plus the camera mode and aspect of the current settings.
@@ -135,7 +139,10 @@ impl<'s> WorldInput<'s> {
             audio: None,
             fallback: None,
             journal: None,
+            routine: None,
+            replay_routine: None,
             console: Console::silent(),
+            initialize: false,
             ..*self
         }
         .assemble(false)
@@ -146,13 +153,44 @@ impl<'s> WorldInput<'s> {
     /// skipped from a mod's models reported, on stderr.
     fn assemble(self, keep: bool) -> Result<Autonomous<'s>, WorldError> {
         let ui_viewport = self.visual.ui_viewport(self.viewport);
-        let sim = Simulation::new(self.content, self.hgm, self.props, &self.progress, self.start)?;
+        let mut sim = match (&self.routine, self.replay_routine) {
+            (Some(routine), None) => routine.start(|seconds| self.new_simulation(seconds))?,
+            (None, Some(image)) => {
+                let mut sim = self.new_simulation(None)?;
+                sim.restore_routine(image)?;
+                sim
+            }
+            _ => self.new_simulation(None)?,
+        };
+        let journal = if self.routine.is_some() {
+            self.journal.and_then(|journal| {
+                let image = sim.routine_image().map_err(std::io::Error::other);
+                if let Err(error) = image.and_then(|image| journal.write_start_routine(&image)) {
+                    eprintln!("warning: could not record the routine at startup: {error}");
+                    return None;
+                }
+                Some(journal)
+            })
+        } else {
+            self.journal
+        };
         self.console.say(format_args!("seed {} clothing {}", self.start.seed, sim.clothing()));
         let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
         let room_gate = sim.actor().room_flag.map(f32::to_bits);
         let mut scene = AutonomousScene::new_with_shop(self.assets, self.setup, self.shop)?;
         let skipped = scene.set_secondary_physics(self.visual.secondary_physics)?;
         report_skipped(&skipped, keep, &mut std::io::stderr());
+        if self.routine.is_some() || self.replay_routine.is_some() {
+            if let Some(gate) = sim.actor().room_flag {
+                scene.set_actor_gate(gate)?;
+            }
+            for (parent, child) in sim.take_pose_reparented() {
+                scene.set_prop_parent(child, parent)?;
+            }
+            for (prop, _, _) in sim.actor().pose.props() {
+                scene.set_prop(prop.name(), Some(*prop.scalars()), Some(prop.render_gate()))?;
+            }
+        }
         // The committed camera comes from the save through the verified setter math; the constructor FSM stays.
         scene.load_committed_camera(self.progress.camera_words)?;
         self.console
@@ -187,7 +225,9 @@ impl<'s> WorldInput<'s> {
                 lifetime: std::marker::PhantomData,
             },
             store: self.store,
-            journal: self.journal,
+            journal,
+            routine: self.routine.as_ref().and_then(routine::Launch::publisher),
+            initialize: self.initialize,
             setup: self.setup,
             visual: self.visual,
             transition,
@@ -198,6 +238,14 @@ impl<'s> WorldInput<'s> {
             autobuy_updates: self.autobuy_ms.map(|ms| (ms as f32 / INTERVAL_MS).ceil() as u32),
             lamp: LampTransition::new(),
         })
+    }
+
+    fn new_simulation(&self, seconds: Option<f32>) -> Result<Simulation<'s>, WorldError> {
+        let mut start = self.start;
+        if let Some(seconds) = seconds {
+            start.clock.seconds = seconds;
+        }
+        Ok(Simulation::new(self.content, self.hgm, self.props, &self.progress, start)?)
     }
 }
 
@@ -323,11 +371,20 @@ pub fn with_world<R, E: From<WorldError>>(
     spec: WorldSpec<'_>,
     run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
 ) -> Result<R, E> {
+    with_world_replay(spec, None, run)
+}
+
+pub(super) fn with_world_replay<R, E: From<WorldError>>(
+    spec: WorldSpec<'_>,
+    replay_routine: Option<&[u8]>,
+    run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
+) -> Result<R, E> {
     for warning in spec.content.warnings() {
         eprintln!("{warning}");
     }
     let mut run = Some(run);
-    match world(&spec, spec.content, None, &mut run) {
+    let seed = spec.seed.unwrap_or_else(random_seed);
+    match world(&spec, spec.content, seed, replay_routine, None, &mut run) {
         Err(Failure::Content(error)) if !spec.content.mods().is_empty() => {
             let layers = spec.content.mods().iter().map(|info| format!("`{}`", info.id)).collect::<Vec<_>>().join(", ");
             let message = format!(
@@ -336,7 +393,7 @@ pub fn with_world<R, E: From<WorldError>>(
             eprintln!("{message}");
             // The base content that was already readable once; a store that cannot reopen it fails like any other.
             let base = spec.content.base_only().map_err(WorldError::BaseContent)?;
-            world(&spec, &base, Some(message), &mut run).map_err(Failure::into_error)
+            world(&spec, &base, seed, replay_routine, Some(message), &mut run).map_err(Failure::into_error)
         }
         other => other.map_err(Failure::into_error),
     }
@@ -347,6 +404,8 @@ pub fn with_world<R, E: From<WorldError>>(
 fn world<R, E, F>(
     spec: &WorldSpec<'_>,
     content: &ContentStore,
+    seed: u32,
+    replay_routine: Option<&[u8]>,
     fallback: Option<String>,
     run: &mut Option<F>,
 ) -> Result<R, Failure<E>>
@@ -383,13 +442,24 @@ where
         mute_when_hidden: spec.mute_when_hidden,
         enabled: audio_enabled,
     });
-    // Seed unset: a fresh random one per launch (printed at start; `--seed` / `seed=` reproduces the run).
-    let seed = spec.seed.unwrap_or_else(random_seed);
+    let routine = if !spec.headless
+        && spec.pacing == Pacing::Modern
+        && spec.seed.is_none()
+        && spec.world_seconds.is_none()
+        && replay_routine.is_none()
+    {
+        store.as_ref().and_then(|store| routine::Launch::open(content, store, hirahira, spec.initialize))
+    } else {
+        None
+    };
     let (hgm, props) = osaka_and_props(&loaded.assets).map_err(Failure::Content)?;
     let mut clicks = spec.clicks.clone();
     clicks.sort();
     let mut input = WorldInput {
         journal: None,
+        routine,
+        replay_routine,
+        initialize: spec.initialize,
         viewport,
         content,
         hgm,

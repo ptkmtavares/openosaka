@@ -59,6 +59,14 @@ pub trait Action {
     fn walk_motion(&self) -> Option<WalkMotion> {
         None
     }
+    /// Mutable action state for a routine checkpoint, or `None` for unsupported custom objects.
+    fn routine_state(&self) -> Option<[u32; 16]> {
+        None
+    }
+    /// Restores a previously captured action state without invoking its setter or callbacks.
+    fn restore_routine_state(&mut self, _state: [u32; 16]) -> bool {
+        false
+    }
 }
 
 /// Clip action object (vtable `004e3650`).
@@ -89,6 +97,22 @@ impl Clip {
     /// Frame count `+5c`.
     pub fn frames(&self) -> i32 {
         self.frames
+    }
+
+    pub(crate) fn routine_words(&self) -> [u32; 3] {
+        [self.frames as u32, self.cursor.to_bits(), self.multiplier.to_bits()]
+    }
+
+    pub(crate) fn restore_routine_words(&mut self, words: [u32; 3]) -> bool {
+        if words[0] != self.frames as u32 {
+            return false;
+        }
+        self.cursor = f32::from_bits(words[1]);
+        self.multiplier = f32::from_bits(words[2]);
+        self.cursor.is_finite()
+            && self.cursor.abs() <= 100_000_000.0
+            && self.multiplier.is_finite()
+            && (self.frames as f32 * self.multiplier) > i32::MIN as f32 + 256.0
     }
 }
 
@@ -471,6 +495,159 @@ impl Controller {
             self.state = ControllerMode::Idle;
             self.blend = false;
         }
+        Ok(())
+    }
+}
+
+impl Controller {
+    pub(crate) fn write_routine(
+        &self,
+        objects: &Objects<'_>,
+        out: &mut crate::simulation::routine::Writer,
+    ) -> Result<(), crate::simulation::RoutineError> {
+        use crate::simulation::RoutineError;
+        out.len(objects.entries.len())?;
+        for (name, object) in &objects.entries {
+            out.text(name)?;
+            for word in object.routine_state().ok_or(RoutineError::Invalid)? {
+                out.u32(word);
+            }
+        }
+        for index in [self.deferred, self.current, self.pending] {
+            match index {
+                Some(index) => {
+                    let name = objects.name(index);
+                    if matches!(name, "japanet" | "ending" | "eaten") {
+                        return Err(RoutineError::UnsafeChain);
+                    }
+                    out.bool(true);
+                    out.text(name)?;
+                }
+                None => out.bool(false),
+            }
+        }
+        out.u32(u32::from(self.state.as_u8()));
+        out.bool(self.pending_valid);
+        out.bool(self.blend);
+        out.f32(self.blend_start);
+        out.f32(self.bound);
+        out.f32(self.progress);
+        out.len(self.queue.len())?;
+        for command in &self.queue {
+            if matches!(command.name, "japanet" | "ending" | "eaten") {
+                return Err(RoutineError::UnsafeChain);
+            }
+            out.text(command.name)?;
+            out.len(command.params.len())?;
+            for token in command.params.iter() {
+                if let Some(text) = token.as_text() {
+                    if text.len() > 23 {
+                        return Err(RoutineError::Invalid);
+                    }
+                    out.bool(false);
+                    out.text(text)?;
+                } else if let Some(value) = token.routine_float() {
+                    out.bool(true);
+                    out.f32(value);
+                } else {
+                    return Err(RoutineError::Invalid);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_routine(
+        &mut self,
+        objects: &mut Objects<'_>,
+        input: &mut crate::simulation::routine::Reader<'_>,
+    ) -> Result<(), crate::simulation::RoutineError> {
+        use crate::simulation::RoutineError;
+        let count = input.len(objects.entries.len())?;
+        if count != objects.entries.len() {
+            return Err(RoutineError::Invalid);
+        }
+        for (name, object) in &mut objects.entries {
+            if input.text(256)? != *name {
+                return Err(RoutineError::Invalid);
+            }
+            let mut state = [0; 16];
+            for word in &mut state {
+                *word = input.u32()?;
+            }
+            if !object.restore_routine_state(state) {
+                return Err(RoutineError::Invalid);
+            }
+        }
+        let mut indices = [None; 3];
+        for slot in &mut indices {
+            if input.bool()? {
+                let name = input.text(256)?;
+                if matches!(name, "japanet" | "ending" | "eaten") {
+                    return Err(RoutineError::UnsafeChain);
+                }
+                *slot = Some(objects.index(name).map_err(|_| RoutineError::Invalid)?);
+            }
+        }
+        let mode = match input.u32()? {
+            0 => ControllerMode::Idle,
+            1 => ControllerMode::Running,
+            2 => ControllerMode::Blending,
+            _ => return Err(RoutineError::Invalid),
+        };
+        let pending_valid = input.bool()?;
+        let blend = input.bool()?;
+        let blend_start = input.f32()?;
+        let bound = input.f32()?;
+        let progress = input.f32()?;
+        if [blend_start, bound, progress].iter().any(|v| !v.is_finite())
+            || (mode != ControllerMode::Idle && indices[1].is_none())
+            || (pending_valid != indices[2].is_some())
+        {
+            return Err(RoutineError::Invalid);
+        }
+        let count = input.len(4096)?;
+        let mut queue = VecDeque::with_capacity(count.max(64));
+        for _ in 0..count {
+            let name = input.text(256)?;
+            if matches!(name, "japanet" | "ending" | "eaten") {
+                return Err(RoutineError::UnsafeChain);
+            }
+            let name = if name == "blend" {
+                "blend"
+            } else {
+                objects.name(objects.index(name).map_err(|_| RoutineError::Invalid)?)
+            };
+            let n = input.len(crate::action::MAX_PARAMS)?;
+            let mut tokens = [Token::text(""); crate::action::MAX_PARAMS];
+            for token in &mut tokens[..n] {
+                *token = if input.bool()? {
+                    let value = input.f32()?;
+                    if !value.is_finite() {
+                        return Err(RoutineError::Invalid);
+                    }
+                    Token::float(value)
+                } else {
+                    Token::copy_of(input.text(23)?).map_err(|_| RoutineError::Invalid)?
+                };
+                let number = token.number();
+                if !number.is_finite() || number.abs() > 1_000_000.0 {
+                    return Err(RoutineError::Invalid);
+                }
+            }
+            let params = Params::from_tokens(&tokens[..n]).map_err(|_| RoutineError::Invalid)?;
+            queue.push_back(Command { name, params });
+        }
+        self.queue = queue;
+        self.deferred = indices[0];
+        self.current = indices[1];
+        self.pending = indices[2];
+        self.state = mode;
+        self.pending_valid = pending_valid;
+        self.blend = blend;
+        self.blend_start = blend_start;
+        self.bound = bound;
+        self.progress = progress;
         Ok(())
     }
 }

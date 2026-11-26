@@ -6,11 +6,13 @@ use std::{
     fs::File,
     io::Read,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use openosaka_config::{Settings, keys};
 use openosaka_runtime::journal::{
-    self, CRASH_FILE, Entry, EntryKind, HEADER_FILE, Header, JOURNAL_FILE, JOURNAL_FORMAT, START_IMAGE_FILE, UNSET,
+    self, CRASH_FILE, Entry, EntryKind, HEADER_FILE, Header, JOURNAL_FILE, JOURNAL_FORMAT, START_IMAGE_FILE,
+    START_ROUTINE_FILE, UNSET,
 };
 use serde_json::Value;
 use zip::{ZipArchive, result::ZipError};
@@ -18,6 +20,8 @@ use zip::{ZipArchive, result::ZipError};
 /// The most bytes one file of a bundle may have; a zip is untrusted input, so a bigger member is refused instead of
 /// being read into memory.
 const MAX_MEMBER_BYTES: u64 = 1 << 30;
+/// The resolved start routine is bounded independently of other report members.
+const MAX_START_ROUTINE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// One in-game bug mark (`controls.report_key`).
 pub(super) struct Mark {
@@ -40,6 +44,8 @@ pub(super) struct Bundle {
     pub entries: Vec<Entry>,
     /// The native save the world started from; `None` for a fresh start.
     pub start_image: Option<Vec<u8>>,
+    /// The resolved modern routine at session start; absent in older recordings.
+    pub start_routine: Option<Arc<[u8]>>,
     pub marks: Vec<Mark>,
     /// `crash.json`, when the session ended with a panic.
     pub crash: Option<Value>,
@@ -54,17 +60,21 @@ enum Source {
 impl Source {
     /// The file `name` (a `/`-separated path inside the bundle); `None` when it is not there.
     fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.read_bounded(name, MAX_MEMBER_BYTES)
+    }
+
+    fn read_bounded(&mut self, name: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
         match self {
             Self::Dir(dir) => {
                 let path = dir.join(name);
                 match File::open(&path) {
-                    Ok(file) => read_limited(file, &path.display().to_string()).map(Some),
+                    Ok(file) => read_limited(file, &path.display().to_string(), limit).map(Some),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
                     Err(error) => Err(format!("{}: {error}", path.display())),
                 }
             }
             Self::Zip(archive) => match archive.by_name(name) {
-                Ok(file) => read_limited(file, name).map(Some),
+                Ok(file) => read_limited(file, name, limit).map(Some),
                 Err(ZipError::FileNotFound) => Ok(None),
                 Err(error) => Err(format!("{name}: {error}")),
             },
@@ -76,12 +86,12 @@ impl Source {
     }
 }
 
-/// All of `reader`, up to [`MAX_MEMBER_BYTES`].
-fn read_limited(reader: impl Read, what: &str) -> Result<Vec<u8>, String> {
+/// All of `reader`, up to `limit`.
+fn read_limited(reader: impl Read, what: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    reader.take(MAX_MEMBER_BYTES + 1).read_to_end(&mut bytes).map_err(|error| format!("{what}: {error}"))?;
-    if bytes.len() as u64 > MAX_MEMBER_BYTES {
-        return Err(format!("{what}: larger than {MAX_MEMBER_BYTES} bytes"));
+    reader.take(limit + 1).read_to_end(&mut bytes).map_err(|error| format!("{what}: {error}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("{what}: larger than {limit} bytes"));
     }
     Ok(bytes)
 }
@@ -116,6 +126,7 @@ impl Bundle {
             Some(file) => Some(source.require(file).map_err(|error| format!("{error} (header.profile.start_image)"))?),
             None => source.read(START_IMAGE_FILE)?,
         };
+        let start_routine = source.read_bounded(START_ROUTINE_FILE, MAX_START_ROUTINE_BYTES)?.map(Arc::from);
         let mut marks = Vec::new();
         for entry in &entries {
             if let EntryKind::Mark { index, screenshot } = &entry.kind {
@@ -130,7 +141,7 @@ impl Bundle {
             Some(bytes) => Some(serde_json::from_slice(&bytes).map_err(|error| format!("{CRASH_FILE}: {error}"))?),
             None => None,
         };
-        Ok(Self { name, header, entries, start_image, marks, crash })
+        Ok(Self { name, header, entries, start_image, start_routine, marks, crash })
     }
 
     /// The update of the last journal entry: where a replay without a target ends.

@@ -25,6 +25,12 @@ impl Action for CallbackAction {
     fn words(&self) -> [u32; 7] {
         [0; 7]
     }
+    fn routine_state(&self) -> Option<[u32; 16]> {
+        Some([0; 16])
+    }
+    fn restore_routine_state(&mut self, state: [u32; 16]) -> bool {
+        state == [0; 16]
+    }
 }
 
 /// `fadeColor` object (ctor `004042c0`, vtable `004e36e0`): a timed RGB fade from `from` to `to`,
@@ -92,5 +98,27 @@ impl Action for FadeAction {
     }
     fn words(&self) -> [u32; 7] {
         [self.elapsed.to_bits(), 0, 0, 0, 0, 0, 0]
+    }
+    fn routine_state(&self) -> Option<[u32; 16]> {
+        let mut state = [0; 16];
+        for (dst, value) in state[..3].iter_mut().zip(self.from) {
+            *dst = value.to_bits();
+        }
+        for (dst, value) in state[3..6].iter_mut().zip(self.to) {
+            *dst = value.to_bits();
+        }
+        state[6] = self.duration as u32;
+        state[7] = self.elapsed.to_bits();
+        Some(state)
+    }
+    fn restore_routine_state(&mut self, state: [u32; 16]) -> bool {
+        if state[..6].iter().chain(&state[7..8]).any(|word| !f32::from_bits(*word).is_finite()) {
+            return false;
+        }
+        self.from = [f32::from_bits(state[0]), f32::from_bits(state[1]), f32::from_bits(state[2])];
+        self.to = [f32::from_bits(state[3]), f32::from_bits(state[4]), f32::from_bits(state[5])];
+        self.duration = state[6] as i32;
+        self.elapsed = f32::from_bits(state[7]);
+        true
     }
 }

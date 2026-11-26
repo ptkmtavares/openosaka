@@ -72,7 +72,7 @@ use super::shared::{MAX_BLEND_TICKS, PreviousFrame};
 use super::{
     HEADING,
     autonomous::{Autonomous, PERCENT},
-    build::{WorldSpec, with_world},
+    build::{WorldSpec, with_world_replay},
     diagnostics::pose_digest,
     input::CameraPointer,
     passes::snapshot,
@@ -166,7 +166,7 @@ impl<'s> Session<'s> {
                 Profile::Directory(persistence) => Some(persistence.clone()),
             },
         };
-        with_world(spec, |input| {
+        with_world_replay(spec, config.start_routine.as_deref(), |input| {
             let assets = input.assets;
             let mut world = input.build()?;
             world.set_prepare_presentation(false);

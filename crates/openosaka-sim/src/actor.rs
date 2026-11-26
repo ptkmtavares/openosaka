@@ -14,6 +14,8 @@ use openosaka_content::{ClipGroup, ModelAsset};
 use openosaka_core::curve::CachedCurve;
 use openosaka_core::math::Mat4;
 
+mod routine;
+
 /// One OSAKA group's controls resolved against the model04 HGM transform table.
 pub struct GroupTracks<'a> {
     channels: Vec<TrackChannel<'a>>,
@@ -685,6 +687,25 @@ impl Action for ClipAction<'_> {
     fn words(&self) -> [u32; 7] {
         words(self.clip.cursor(), self.position, self.yaw, false, 0.0)
     }
+    fn routine_state(&self) -> Option<[u32; 16]> {
+        let mut state = [0; 16];
+        state[..3].copy_from_slice(&self.clip.routine_words());
+        for (dst, value) in state[3..6].iter_mut().zip(self.position) {
+            *dst = value.to_bits();
+        }
+        state[6] = self.yaw.to_bits();
+        Some(state)
+    }
+    fn restore_routine_state(&mut self, state: [u32; 16]) -> bool {
+        if !self.clip.restore_routine_words([state[0], state[1], state[2]]) {
+            return false;
+        }
+        self.position = [f32::from_bits(state[3]), f32::from_bits(state[4]), f32::from_bits(state[5])];
+        self.yaw = f32::from_bits(state[6]);
+        self.position.iter().all(|v| v.is_finite() && v.abs() <= 1_000_000.0)
+            && self.yaw.is_finite()
+            && self.yaw.abs() <= 10_000.0
+    }
 }
 
 /// Item wrapper action (`00403e90`, vtable `004e3698`): the clip path plus `AddChild(parent=+7c, child=+80)`
@@ -740,6 +761,12 @@ impl Action for WrapperAction<'_> {
     }
     fn words(&self) -> [u32; 7] {
         self.clip.words()
+    }
+    fn routine_state(&self) -> Option<[u32; 16]> {
+        self.clip.routine_state()
+    }
+    fn restore_routine_state(&mut self, state: [u32; 16]) -> bool {
+        self.clip.restore_routine_state(state)
     }
 }
 
@@ -805,6 +832,44 @@ impl Action for WalkAction<'_> {
         let walk = &self.walk;
         words(walk.clip.cursor(), walk.position, walk.yaw, walk.stopped, walk.remaining)
     }
+    fn routine_state(&self) -> Option<[u32; 16]> {
+        let mut state = [0; 16];
+        state[..3].copy_from_slice(&self.walk.clip.routine_words());
+        for (dst, value) in state[3..6].iter_mut().zip(self.walk.position) {
+            *dst = value.to_bits();
+        }
+        state[6] = self.walk.yaw.to_bits();
+        state[7] = u32::from(self.walk.stopped);
+        for (dst, value) in state[8..11].iter_mut().zip(self.walk.direction) {
+            *dst = value.to_bits();
+        }
+        state[11] = self.walk.remaining.to_bits();
+        state[12] = self.walk.rate.to_bits();
+        for (dst, value) in state[13..16].iter_mut().zip(self.walk.target) {
+            *dst = value.to_bits();
+        }
+        Some(state)
+    }
+    fn restore_routine_state(&mut self, state: [u32; 16]) -> bool {
+        if state[7] > 1 || !self.walk.clip.restore_routine_words([state[0], state[1], state[2]]) {
+            return false;
+        }
+        if state[3..7].iter().chain(&state[8..]).any(|word| {
+            let value = f32::from_bits(*word);
+            !value.is_finite() || value.abs() > 1_000_000.0
+        }) || f32::from_bits(state[6]).abs() > 10_000.0
+        {
+            return false;
+        }
+        self.walk.position = [f32::from_bits(state[3]), f32::from_bits(state[4]), f32::from_bits(state[5])];
+        self.walk.yaw = f32::from_bits(state[6]);
+        self.walk.stopped = state[7] != 0;
+        self.walk.direction = [f32::from_bits(state[8]), f32::from_bits(state[9]), f32::from_bits(state[10])];
+        self.walk.remaining = f32::from_bits(state[11]);
+        self.walk.rate = f32::from_bits(state[12]);
+        self.walk.target = [f32::from_bits(state[13]), f32::from_bits(state[14]), f32::from_bits(state[15])];
+        true
+    }
 }
 
 /// `wait` object (ctor `00404130`, vtable `004e36bc`): a pose-free timer.
@@ -844,6 +909,21 @@ impl Action for WaitAction {
     }
     fn words(&self) -> [u32; 7] {
         [self.elapsed.to_bits(), 0, 0, 0, 0, 0, 0]
+    }
+    fn routine_state(&self) -> Option<[u32; 16]> {
+        let mut state = [0; 16];
+        state[0] = self.elapsed.to_bits();
+        state[1] = self.limit as u32;
+        Some(state)
+    }
+    fn restore_routine_state(&mut self, state: [u32; 16]) -> bool {
+        let elapsed = f32::from_bits(state[0]);
+        if !elapsed.is_finite() {
+            return false;
+        }
+        self.elapsed = elapsed;
+        self.limit = state[1] as i32;
+        true
     }
 }
 

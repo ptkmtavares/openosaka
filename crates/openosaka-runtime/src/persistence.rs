@@ -13,6 +13,7 @@ mod recover;
 mod stage;
 
 use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -24,7 +25,10 @@ pub use manage::{Inspection, Lease, Slot, inspect, lease};
 
 use error::{io_err, rejected, unsafe_path};
 use image::{Loaded, load};
-use layout::{check_entry, create_private_dir, private_options, resolve_dir};
+use layout::{ROUTINE, check_entry, create_private_dir, private_options, resolve_dir};
+
+/// Bounds memory and disk use for an optional simulation checkpoint.
+const MAX_ROUTINE_SIZE: usize = 2 * 1024 * 1024;
 
 /// Reported by `ProfileStore::recovery` after an explicit `recover` open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +101,88 @@ impl ProfileStore {
     /// What an explicit `recover` open did; `None` after a normal open.
     pub fn recovery(&self) -> Option<&Recovery> {
         self.recovery.as_ref()
+    }
+
+    /// Read the opaque routine checkpoint under the profile lease, bounded to 2 MiB.
+    /// A missing checkpoint is not an error; unsupported versions are classified by the caller.
+    pub fn read_routine(&self) -> Result<Option<Vec<u8>>, StoreError> {
+        let Some((file, path, len)) = self.open_routine()? else { return Ok(None) };
+        if len > MAX_ROUTINE_SIZE as u64 {
+            return Err(rejected(
+                &path,
+                ValidationError::Invalid(format!("routine exceeds the {MAX_ROUTINE_SIZE}-byte limit")),
+            ));
+        }
+        let mut bytes = Vec::with_capacity(len as usize);
+        file.take((MAX_ROUTINE_SIZE + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| io_err(&path, "read routine", e, Publication::NotPublished))?;
+        if bytes.len() > MAX_ROUTINE_SIZE {
+            return Err(rejected(
+                &path,
+                ValidationError::Invalid(format!("routine exceeds the {MAX_ROUTINE_SIZE}-byte limit")),
+            ));
+        }
+        Ok(Some(bytes))
+    }
+
+    /// Inspect a checkpoint's version prefix without loading its payload, even if the body is oversized.
+    pub(crate) fn routine_prefix(&self, limit: u64) -> Result<Option<Vec<u8>>, StoreError> {
+        let Some((file, path, _)) = self.open_routine()? else { return Ok(None) };
+        let mut prefix = Vec::new();
+        file.take(limit)
+            .read_to_end(&mut prefix)
+            .map_err(|error| io_err(&path, "read routine prefix", error, Publication::NotPublished))?;
+        Ok(Some(prefix))
+    }
+
+    fn open_routine(&self) -> Result<Option<(File, PathBuf, u64)>, StoreError> {
+        let path = self.dir.join(ROUTINE);
+        check_entry(&path)?;
+        let file = match File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(io_err(&path, "open routine", error, Publication::NotPublished)),
+        };
+        let metadata =
+            file.metadata().map_err(|error| io_err(&path, "inspect routine", error, Publication::NotPublished))?;
+        if !metadata.is_file() {
+            return Err(unsafe_path(&path, "not a regular file"));
+        }
+        Ok(Some((file, path, metadata.len())))
+    }
+
+    /// Atomically publish an opaque routine checkpoint under the profile lease.
+    /// The caller must preserve checkpoints with unsupported versions.
+    pub fn write_routine(&mut self, bytes: &[u8]) -> Result<(), StoreError> {
+        let path = self.dir.join(ROUTINE);
+        if bytes.len() > MAX_ROUTINE_SIZE {
+            return Err(rejected(
+                &path,
+                ValidationError::Invalid(format!("routine exceeds the {MAX_ROUTINE_SIZE}-byte limit")),
+            ));
+        }
+        check_entry(&path)?;
+        let replace = match fs::symlink_metadata(&path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(io_err(&path, "inspect routine", error, Publication::NotPublished)),
+        };
+        let stage = self.stage(bytes)?;
+        self.publish(&stage, &path, replace)
+    }
+
+    /// Remove a routine checkpoint without touching progression. Missing is already invalidated.
+    /// The caller must preserve checkpoints with unsupported versions.
+    pub fn invalidate_routine(&mut self) -> Result<(), StoreError> {
+        let path = self.dir.join(ROUTINE);
+        check_entry(&path)?;
+        match fs::remove_file(&path) {
+            Ok(()) => stage::sync_dir(&self.dir)
+                .map_err(|e| io_err(&self.dir, "sync directory", e, Publication::PublishedUncertain)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(io_err(&path, "remove routine", error, Publication::NotPublished)),
+        }
     }
 
     /// Validate `image`, back up the retained previous image, then publish `image` as the primary.
@@ -199,6 +285,51 @@ mod tests {
             .unwrap()
             .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".stage"))
             .count()
+    }
+
+    #[test]
+    fn routine_is_bounded_atomic_and_independent_of_progression() {
+        let t = Tmp::new("routine");
+        let mut s = t.open(false).unwrap();
+        s.commit(b"v1:progress".to_vec(), validate).unwrap();
+        assert!(s.read_routine().unwrap().is_none());
+        s.write_routine(b"old routine").unwrap();
+        assert_eq!(s.read_routine().unwrap().unwrap(), b"old routine");
+        for point in ["create stage", "write stage", "sync stage"] {
+            FAULT.with(|f| *f.borrow_mut() = Some((point.into(), false, 0)));
+            assert!(s.write_routine(b"new routine").is_err(), "{point}");
+            FAULT.with(|f| *f.borrow_mut() = None);
+            assert_eq!(s.read_routine().unwrap().unwrap(), b"old routine", "{point}");
+            assert_eq!(t.get(PRIMARY), b"v1:progress", "{point}");
+        }
+        assert!(s.write_routine(&vec![0; MAX_ROUTINE_SIZE + 1]).is_err());
+        assert_eq!(s.read_routine().unwrap().unwrap(), b"old routine");
+        s.write_routine(b"new routine").unwrap();
+        drop(s);
+        let mut s = t.open(false).unwrap();
+        assert_eq!(s.read_routine().unwrap().unwrap(), b"new routine");
+        s.invalidate_routine().unwrap();
+        s.invalidate_routine().unwrap();
+        assert!(s.read_routine().unwrap().is_none());
+        assert_eq!(t.get(PRIMARY), b"v1:progress");
+        t.put(ROUTINE, &vec![0; MAX_ROUTINE_SIZE + 1]);
+        assert!(matches!(s.read_routine(), Err(StoreError::Validation { .. })));
+        assert_eq!(t.get(PRIMARY), b"v1:progress");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn routine_rejects_symlinks_without_touching_target() {
+        use std::os::unix::fs::symlink;
+
+        let t = Tmp::new("routine-symlink");
+        let mut s = t.open(false).unwrap();
+        t.put(PRIMARY, b"v1:progress");
+        symlink(t.file(PRIMARY), t.file(ROUTINE)).unwrap();
+        assert!(matches!(s.read_routine(), Err(StoreError::UnsafePath { .. })));
+        assert!(matches!(s.write_routine(b"routine"), Err(StoreError::UnsafePath { .. })));
+        assert!(matches!(s.invalidate_routine(), Err(StoreError::UnsafePath { .. })));
+        assert_eq!(t.get(PRIMARY), b"v1:progress");
     }
 
     #[test]

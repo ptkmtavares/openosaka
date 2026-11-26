@@ -82,6 +82,68 @@ fn a_recorded_session_replays_to_the_same_checkpoints() {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_modern_routine_replays_without_the_live_profile() {
+    use openosaka_config::{Pacing, Persistence, SaveName, Settings};
+    use openosaka_content::ContentStore;
+    use openosaka_runtime::{
+        CameraPointer, Console, WorldError, WorldSpec, build_info,
+        journal::{Header, JournalSpec, START_ROUTINE_FILE},
+        with_world,
+    };
+
+    let scratch = Scratch::new("routine-replay");
+    let content_path = openosaka_testkit::content();
+    let content = ContentStore::open(&content_path).unwrap();
+    let settings = Settings { content: Some(content_path), resolution: Some(1), ..Settings::default() };
+    let pointer = CameraPointer::default();
+    let profile = scratch.0.join("profiles");
+    let session = scratch.0.join("state/openosaka/sessions/routine");
+    let spec = WorldSpec {
+        content: &content,
+        seed: None,
+        world_seconds: None,
+        pacing: Pacing::Modern,
+        visual: settings.visual,
+        resolution: settings.resolution,
+        camera_auto: None,
+        hirahira: None,
+        menu: false,
+        initialize: false,
+        clip: false,
+        audio: Some(false),
+        volume: 0,
+        mute_when_hidden: false,
+        headless: false,
+        clicks: Vec::new(),
+        pointer: &pointer,
+        persistence: Some(Persistence::new(profile.clone(), SaveName::default())),
+        autobuy_ms: None,
+        console: Console::silent(),
+        journal: Some(JournalSpec {
+            dir: session.clone(),
+            keep: 1,
+            header: Header::new("test", build_info(&[]), &settings),
+        }),
+    };
+    with_world::<_, WorldError>(spec, |input| {
+        let mut world = input.build()?;
+        drop(world.initial_frame()?);
+        world.pass(600, false)?;
+        world.journal_end("quit", None);
+        world.finish().map_err(Into::into)
+    })
+    .unwrap();
+    assert!(session.join(START_ROUTINE_FILE).is_file());
+    std::fs::remove_dir_all(profile).unwrap();
+
+    let report = replay(&scratch, &session, &scratch.0.join("out"));
+    assert_eq!(report["replayed_to"], 600, "{report}");
+    assert_eq!(report["checkpoints"]["matched"], 1, "{report}");
+    assert!(report["checkpoints"]["first_divergence"].is_null(), "{report}");
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_report_zip_replays_like_the_session_folder() {
     let scratch = Scratch::new("zip");
     record(&scratch);

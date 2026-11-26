@@ -115,6 +115,13 @@ impl Token {
         }
     }
 
+    pub(crate) fn routine_float(&self) -> Option<f32> {
+        match self.0 {
+            Repr::Float(value) => Some(value),
+            _ => None,
+        }
+    }
+
     /// The `atof` prefix of the token (`0` when there is no number in front), as the original's setters read it. A float
     /// is read back from its `%f` text, so it carries the six decimals the original wrote.
     pub fn number(&self) -> f32 {
@@ -214,6 +221,16 @@ impl Params {
             })?;
             params.len = index + 1;
         }
+        Ok(params)
+    }
+
+    pub(crate) fn from_tokens(tokens: &[Token]) -> Result<Self, ParamsError> {
+        if tokens.len() > MAX_PARAMS {
+            return Err(ParamsError::TooMany { count: tokens.len() });
+        }
+        let mut params = Self::NONE;
+        params.tokens[..tokens.len()].copy_from_slice(tokens);
+        params.len = tokens.len();
         Ok(params)
     }
 }

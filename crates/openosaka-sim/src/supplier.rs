@@ -98,6 +98,50 @@ impl History {
             _ => 0.02,
         }
     }
+
+    pub(crate) fn write_routine(
+        &self,
+        out: &mut crate::simulation::routine::Writer,
+    ) -> Result<(), crate::simulation::RoutineError> {
+        out.bool(self.latest.is_some());
+        if let Some(latest) = self.latest {
+            out.text(latest)?;
+        }
+        out.len(self.counts.len())?;
+        for (name, count) in &self.counts {
+            out.text(name)?;
+            out.u32(*count as u32);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_routine(
+        &mut self,
+        input: &mut crate::simulation::routine::Reader<'_>,
+    ) -> Result<(), crate::simulation::RoutineError> {
+        use crate::simulation::RoutineError;
+        let latest = if input.bool()? {
+            Some(crate::action::script_name(input.text(256)?).ok_or(RoutineError::Invalid)?)
+        } else {
+            None
+        };
+        let count = input.len(crate::action::script_count())?;
+        let mut counts = Vec::with_capacity(crate::action::script_count());
+        for _ in 0..count {
+            let name = crate::action::script_name(input.text(256)?).ok_or(RoutineError::Invalid)?;
+            let value = input.u32()? as i32;
+            if value <= 0 || counts.iter().any(|(key, _)| *key == name) {
+                return Err(RoutineError::Invalid);
+            }
+            counts.push((name, value));
+        }
+        if latest.is_some_and(|key| !counts.iter().any(|(name, _)| *name == key)) {
+            return Err(RoutineError::Invalid);
+        }
+        self.latest = latest;
+        self.counts = counts;
+        Ok(())
+    }
 }
 
 /// Source-method results for the `chiyoMimi` lookup through `[supplier + 4]`.
@@ -226,8 +270,12 @@ fn candidate_picker(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> Option<bool> 
 }
 
 /// First supplier `0044e4b0`: returns the selected script key (possibly empty).
-#[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
 pub fn first_supplier(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> &'static str {
+    first_supplier_with_policy(inputs, rng, false)
+}
+
+#[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
+pub(crate) fn first_supplier_with_policy(inputs: &SupplierInputs<'_>, rng: &mut Rng, offline: bool) -> &'static str {
     if inputs.queue_len > 1 {
         return "";
     }
@@ -294,7 +342,8 @@ pub fn first_supplier(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> &'static st
     if needs.hunger < 30.0 && (19..21).contains(&hour) {
         records.push("furo", 10);
     }
-    if !inputs.context_flag
+    if !offline
+        && !inputs.context_flag
         && hour >= 21
         && !inputs.offers_suppressed
         && let Some(is_extended) = candidate_picker(inputs, rng)
@@ -324,7 +373,7 @@ pub fn first_supplier(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> &'static st
     add("otama", active("flypanB") && (6..11).contains(&hour), 30.0);
     add("conga", needs.hunger < 50.0 && hour >= 15, 20.0);
     add("senpuki", needs.sleepiness > 30.0 && hour >= 17, 20.0);
-    if active("kotatsu") && active("reizouko") {
+    if !offline && active("kotatsu") && active("reizouko") {
         let split = f32::from(rng.next_u15()) * crate::original::RNG_SCALE;
         let (key, hour_ok) = if split < 0.5 { ("milk", hour < 15) } else { ("iceCream", hour >= 12) };
         if active(key) && needs.hunger < 50.0 && hour_ok {

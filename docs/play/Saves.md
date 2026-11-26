@@ -33,6 +33,22 @@ The first time you play, the game makes a save called `default` when the run end
 before it can play, so a mistyped name stops the game with an error instead of starting a new game under that name.
 Renaming the save that plays updates `game.save` for you.
 
+## Osaka's routine between visits
+
+In modern pacing, a normal close records a separate routine for the current save. When you return, the clock
+advances by the real time you were away, regardless of your open-window speed. Nothing runs in the background.
+Osaka can sleep, eat ordinary meals, change clothes and use what she owns, but she cannot shop, use up purchases,
+earn money or advance the ending while you are away.
+
+On a first visit, her clock starts at your local time. For a first visit or a long absence, the game simulates up to
+two recent game hours rather than replaying the whole absence. If you close during a shop offer, a purchased
+consumable action or the ending, the game keeps the clock but rebuilds the routine instead of resuming that action.
+An incompatible or damaged routine does not affect your saved progress.
+Initialize starts a new routine. Copying or exporting a save takes the progress only.
+
+Original pacing, runs with an explicit seed or start time, and runs without persistence do not continue or replace
+the ongoing routine.
+
 ## Rules that protect your progress
 
 - A save is never replaced. `create`, `copy` and `import` refuse a name that is taken, and `export` refuses a file that

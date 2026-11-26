@@ -4,7 +4,10 @@ use std::fmt;
 use openosaka_content::{AudioError, ContentError};
 use openosaka_core::CoreError;
 use openosaka_scene::SceneError;
-use openosaka_sim::{registry::RegistryError, simulation::SimulationError};
+use openosaka_sim::{
+    registry::RegistryError,
+    simulation::{RoutineError, SimulationError},
+};
 
 use super::canvas::CanvasError;
 use super::profile::ProfileError;
@@ -20,6 +23,8 @@ pub enum WorldError {
     Registry(RegistryError),
     /// The simulation could not step.
     Simulation(SimulationError),
+    /// A recorded routine cannot be restored.
+    Routine(RoutineError),
     /// The scene rejected its inputs.
     Scene(SceneError),
     /// A curve or a matrix operation failed.
@@ -53,6 +58,7 @@ impl fmt::Display for WorldError {
             Self::BaseContent(error) => write!(f, "base content: {error}"),
             Self::Registry(error) => error.fmt(f),
             Self::Simulation(error) => error.fmt(f),
+            Self::Routine(error) => error.fmt(f),
             Self::Scene(error) => error.fmt(f),
             Self::Core(error) => error.fmt(f),
             Self::Audio(error) => error.fmt(f),
@@ -75,6 +81,7 @@ impl std::error::Error for WorldError {
             Self::Content(error) | Self::BaseContent(error) => Some(error),
             Self::Registry(error) => Some(error),
             Self::Simulation(error) => Some(error),
+            Self::Routine(error) => Some(error),
             Self::Scene(error) => Some(error),
             Self::Core(error) => Some(error),
             Self::Audio(error) => Some(error),
@@ -102,6 +109,7 @@ from_source! {
     ContentError => Content,
     RegistryError => Registry,
     SimulationError => Simulation,
+    RoutineError => Routine,
     SceneError => Scene,
     CoreError => Core,
     AudioError => Audio,

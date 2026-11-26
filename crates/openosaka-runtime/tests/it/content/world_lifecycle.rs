@@ -1,6 +1,7 @@
 //! How a world's pass thread ends: the shutdown save, a frontend that fails or panics, and what the runtime's own save
 //! keeps.
 
+use openosaka_config::{Pacing, Persistence, SaveName};
 use openosaka_content::native_save::{encode_native_save, parse_native_save};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_runtime::{CameraPointer, WorldError, install_profile_image, with_world};
@@ -140,4 +141,63 @@ fn runtime_save_keeps_unknown_mod_items() {
     install_profile_image(&scratch.join("reinstall"), &image).expect("the published save is a valid profile image");
     let reloaded = openosaka_sim::items::from_save(&save.items);
     assert!(reloaded.unknown_saved.iter().any(|(key, status)| key == "futureModDress" && *status == 2));
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn modern_live_profile_reopens_and_controlled_starts_leave_its_routine_untouched() {
+    let scratch = Scratch::new("modern-routine-continuity");
+    let profile = scratch.dir();
+    seeded(profile.clone(), &reference_image());
+    let pointer = CameraPointer::default();
+    let routine_path = profile.join("default/routine.openosaka");
+    let save_path = profile.join("default/save.openosaka");
+
+    let run = |seed, world_seconds, pacing, headless, initialize| {
+        let persistence = Persistence::new(profile.clone(), SaveName::default());
+        let mut spec = ending_spec(&pointer, persistence);
+        spec.seed = seed;
+        spec.world_seconds = world_seconds;
+        spec.pacing = pacing;
+        spec.headless = headless;
+        spec.initialize = initialize;
+        spec.resolution = Some(1);
+        with_world::<_, WorldError>(spec, |input| {
+            let mut world = input.build()?;
+            world.finish().map_err(Into::into)
+        })
+        .expect("world opens and closes cleanly");
+    };
+
+    let initial_balance = parse_native_save(&reference_image()).unwrap().balance;
+    run(None, None, Pacing::Modern, false, false);
+    assert!(routine_path.is_file(), "a live modern run publishes its routine");
+    run(None, None, Pacing::Modern, false, false);
+    let saved_routine = std::fs::read(&routine_path).expect("reopening preserves a resumable routine");
+    let saved_progress = std::fs::read(&save_path).expect("progress survives reopening");
+    assert_eq!(parse_native_save(&saved_progress).unwrap().balance, initial_balance);
+
+    for (name, seed, seconds, pacing, headless) in [
+        ("seed", Some(42), None, Pacing::Modern, false),
+        ("time", None, Some(3600.0), Pacing::Modern, false),
+        ("original", None, None, Pacing::Original, false),
+        ("headless", None, None, Pacing::Modern, true),
+    ] {
+        run(seed, seconds, pacing, headless, false);
+        assert_eq!(std::fs::read(&routine_path).unwrap(), saved_routine, "{name} must not overwrite the routine");
+    }
+
+    let oversized = 3 * 1024 * 1024;
+    for (version, preserve) in [(1_u32, false), (2, true)] {
+        let mut image = b"OSAKART\0".to_vec();
+        image.extend(version.to_le_bytes());
+        image.resize(oversized, 0);
+        std::fs::write(&routine_path, image).unwrap();
+        run(None, None, Pacing::Modern, false, false);
+        let len = std::fs::metadata(&routine_path).unwrap().len();
+        assert_eq!(len == oversized as u64, preserve, "only an unsupported version must be left untouched");
+    }
+    std::fs::write(&routine_path, saved_routine).unwrap();
+    run(Some(42), None, Pacing::Original, false, true);
+    assert!(!routine_path.exists(), "Initialize invalidates the old routine even in original pacing");
 }

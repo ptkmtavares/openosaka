@@ -6,6 +6,7 @@
 //! |---|---|
 //! | `header.json` | [`Header`]: build, settings, content, mods, profile, seed, warnings |
 //! | `start.osaka` | the native save the world started from (absent for a fresh start) |
+//! | `start.routine` | resolved modern routine bytes for replay (absent for older recordings) |
 //! | `journal.jsonl` | one [`Entry`] per line, in the order they happened |
 //! | `marks/mark-<n>.png` | the screenshot of each in-game bug mark (`controls.report_key`) |
 //! | `crash.json` | the panic that ended the session ([`install_crash_hook`]) |
@@ -45,6 +46,8 @@ pub const HEADER_FILE: &str = "header.json";
 pub const JOURNAL_FILE: &str = "journal.jsonl";
 /// The native save the session's world started from.
 pub const START_IMAGE_FILE: &str = "start.osaka";
+/// The resolved routine the modern session started from, independent of the native profile.
+pub const START_ROUTINE_FILE: &str = "start.routine";
 /// The panic that ended the session.
 pub const CRASH_FILE: &str = "crash.json";
 /// The lock file the running session holds.
@@ -419,6 +422,18 @@ impl Journal {
             last: AtomicU64::new(0),
             _lock: lock,
         }))
+    }
+
+    /// Writes the resolved modern start routine before the session runs, without changing the profile.
+    /// A temporary file keeps incomplete bytes out of the replay member.
+    pub fn write_start_routine(&self, bytes: &[u8]) -> io::Result<()> {
+        let temporary = self.dir.join("start.routine.tmp");
+        let result =
+            fs::write(&temporary, bytes).and_then(|()| fs::rename(&temporary, self.dir.join(START_ROUTINE_FILE)));
+        if result.is_err() {
+            drop(fs::remove_file(temporary));
+        }
+        result
     }
 
     /// The session directory.

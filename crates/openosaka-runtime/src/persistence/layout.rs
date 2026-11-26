@@ -13,6 +13,8 @@ pub const PRIMARY: &str = "save.openosaka";
 pub const BACKUP: &str = "save.openosaka.bak";
 /// File name of the session lock inside a profile directory; held (exclusively) while a session has the profile open.
 pub const LOCK: &str = "save.lock";
+/// File name of the optional modern routine checkpoint inside a profile directory.
+pub(super) const ROUTINE: &str = "routine.openosaka";
 /// magic8 + schema4 + length4 + crc4: enough for the validator to classify an oversized file.
 pub(super) const HEADER_LEN: usize = 20;
 
@@ -45,7 +47,7 @@ pub(super) fn resolve_dir(dir: &Path, protected: &[PathBuf]) -> Result<PathBuf, 
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(io_err(p, "canonicalize protected path", e, Publication::NotPublished)),
         };
-        if canonical.starts_with(&p) || [PRIMARY, BACKUP, LOCK].iter().any(|n| canonical.join(n) == p) {
+        if canonical.starts_with(&p) || [PRIMARY, BACKUP, LOCK, ROUTINE].iter().any(|n| canonical.join(n) == p) {
             return Err(unsafe_path(&canonical, "inside or aliasing a protected path"));
         }
     }

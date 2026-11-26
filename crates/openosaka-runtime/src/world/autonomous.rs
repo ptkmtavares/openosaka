@@ -125,6 +125,8 @@ pub struct Autonomous<'s> {
     pub(super) audio: Audio<'s>,
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
     pub(super) store: Option<ProfileStore>,
+    pub(super) routine: Option<super::routine::Publisher>,
+    pub(super) initialize: bool,
     pub(super) setup: &'s SceneSetup,
     pub(crate) visual: VisualOptions,
     /// The presented pose and its blends (see [`Transition`]).
@@ -345,10 +347,17 @@ impl Autonomous<'_> {
         if self.store.is_none() {
             return Ok(());
         }
-        match self.sim.saved_progress() {
-            Some(progress) => self.write(&progress),
-            None => Ok(()),
+        if let Some(progress) = self.sim.saved_progress() {
+            self.write(&progress)?;
+            if let Some(store) = self.store.as_mut() {
+                if let Some(routine) = &self.routine {
+                    routine.publish(store, &self.sim);
+                } else if self.initialize {
+                    super::routine::invalidate_after_initialize(store);
+                }
+            }
         }
+        Ok(())
     }
 
     /// Encodes and commits one progression snapshot (consumed by the encoder's output buffer). The image keeps the

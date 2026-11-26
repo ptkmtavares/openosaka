@@ -67,6 +67,7 @@ pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfi
     let windowed = header.frontend == "window";
     let mut config = SessionConfig::new(header.seed);
     config.world_seconds = header.world_seconds;
+    config.start_routine = bundle.start_routine.clone();
     config.canvas = match settings.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG) {
         0 => Canvas::Small,
         1 => Canvas::Medium,

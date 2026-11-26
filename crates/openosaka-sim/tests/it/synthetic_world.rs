@@ -101,6 +101,65 @@ fn the_same_seed_gives_the_same_run_and_another_seed_a_different_one() {
 }
 
 #[test]
+fn routine_snapshot_resumes_the_same_runnable_state_without_changing_progress() {
+    let world = World::new();
+    let mut original = world.simulation(7);
+    for _ in 0..20 {
+        original.step_routine(INTERVAL_MS).unwrap();
+    }
+    let image = original.routine_image().expect("ordinary routine can be saved");
+    let mut restored = world.simulation(99);
+    restored.restore_routine(&image).expect("routine can be restored");
+    assert_eq!(observe(&restored), observe(&original));
+
+    for _ in 0..20 {
+        original.step_routine(INTERVAL_MS).unwrap();
+        restored.step_routine(INTERVAL_MS).unwrap();
+        assert_eq!(observe(&restored), observe(&original), "restored routine continues identically");
+        assert_eq!(restored.balance(), MONEY, "closed-time routine does not spend or earn money");
+        assert!(!restored.shop().open, "closed-time routine does not open the shop");
+    }
+}
+
+#[test]
+fn offline_routine_wakes_without_crediting_money() {
+    let world = World::new();
+    for offline in [false, true] {
+        let mut sim = world.simulation(7);
+        sim.set_world_seconds(11.0 * 3600.0);
+        sim.set_sleeping(true);
+        for _ in 0..1200 {
+            if offline {
+                sim.step_routine(INTERVAL_MS).unwrap();
+            } else {
+                sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+            }
+            if !sim.brain().sleeping {
+                break;
+            }
+        }
+        assert!(!sim.brain().sleeping, "Osaka wakes naturally in either context");
+        assert_eq!(sim.balance(), if offline { MONEY } else { MONEY + 5000 });
+        assert!(!sim.shop().open);
+    }
+}
+
+#[test]
+fn offline_routine_refuses_checkpoints_with_pending_progression() {
+    let world = World::new();
+    let mut shop = world.simulation(7);
+    assert!(shop.force_offer("milk"));
+    assert!(matches!(shop.routine_image(), Err(openosaka_sim::simulation::RoutineError::UnsafeChain)));
+    assert_eq!(shop.balance(), MONEY);
+    assert!(!shop.items().active("milk"));
+
+    let mut ending = world.simulation(7);
+    ending.start_ending();
+    assert!(matches!(ending.routine_image(), Err(openosaka_sim::simulation::RoutineError::UnsafeChain)));
+    assert!(ending.ending().is_none(), "the pending ending has not been advanced");
+}
+
+#[test]
 fn debug_setters_show_in_the_state() {
     let world = World::new();
     let mut sim = world.simulation(1);

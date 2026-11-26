@@ -14,6 +14,7 @@ mod passes;
 pub(crate) mod physics;
 mod presentation;
 mod profile;
+mod routine;
 pub mod session;
 mod shared;
 mod spawn;

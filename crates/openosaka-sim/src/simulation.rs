@@ -14,13 +14,16 @@ use crate::registry::{self, RegistryError};
 use crate::shop::{Shop, ShopInput, ShopView};
 use crate::sound::SoundGraph;
 use crate::supplier::{
-    ChiyoMimiPredicates, History, Needs, RegistryCandidate, SupplierInputs, first_supplier, hour_of_day,
+    ChiyoMimiPredicates, History, Needs, RegistryCandidate, SupplierInputs, first_supplier_with_policy, hour_of_day,
     second_supplier,
 };
 use crate::world::{Lighting, WorldClock};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_core::math::Vec3;
+
+pub(crate) mod routine;
+pub use routine::RoutineError;
 
 /// Actor `+80`: the Osaka constructor passes `[4e59a0]` = 600.0f (`0042da1f`) to `00410e20`.
 const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
@@ -79,7 +82,7 @@ impl Brain {
     }
 
     /// Applies the selected script's effect without clamping. Source: `0044bf80`.
-    fn selected(&mut self, selection: Selection) {
+    fn selected(&mut self, selection: Selection, offline: bool) {
         match selection {
             Selection::Eat => {
                 self.needs.sleepiness += 10.0;
@@ -87,7 +90,9 @@ impl Brain {
             }
             Selection::Wakeup => {
                 self.history.clear();
-                self.balance = self.balance.wrapping_add(5000);
+                if !offline {
+                    self.balance = self.balance.wrapping_add(5000);
+                }
                 self.needs.restlessness = 0.0;
                 self.needs.sleepiness = 0.0;
                 self.sleeping = false;
@@ -108,13 +113,24 @@ impl Brain {
     }
 
     /// Root preparation `00411210` up to (not including) the controller update.
-    #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
     pub fn prepare(
         &mut self,
         world: &World<'_>,
         controller: &mut Controller,
         objects: &Objects<'_>,
         rng: &mut Rng,
+    ) -> Result<(), ExpansionError> {
+        self.prepare_with_policy(world, controller, objects, rng, false)
+    }
+
+    #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
+    fn prepare_with_policy(
+        &mut self,
+        world: &World<'_>,
+        controller: &mut Controller,
+        objects: &Objects<'_>,
+        rng: &mut Rng,
+        offline: bool,
     ) -> Result<(), ExpansionError> {
         let mut key = "";
         if controller.queue_is_empty() && controller.current().is_none() {
@@ -139,7 +155,7 @@ impl Brain {
                     candidate_registry: world.candidate_registry,
                     chiyo_mimi: world.chiyo_mimi,
                 };
-                key = second_supplier(first_supplier(&inputs, rng), hour, self.in_nightwear, rng);
+                key = second_supplier(first_supplier_with_policy(&inputs, rng, offline), hour, self.in_nightwear, rng);
                 self.saved_seconds = Some(world.seconds);
             }
         }
@@ -150,7 +166,7 @@ impl Brain {
         let expanded = expand_selection(key, &decision(self, world), rng, &mut commands);
         let result = expanded.map(|selected| {
             if let Some((key, selection)) = selected.filter(|_| !commands.is_empty()) {
-                self.selected(selection);
+                self.selected(selection, offline);
                 for command in &commands {
                     // `004114c6` ignores the insertion result; unregistered names are dropped there.
                     controller.push(command, objects);
@@ -518,20 +534,37 @@ impl<'a> Simulation<'a> {
     /// The imported content or a queued script cannot be executed ([`SimulationError`]); the simulation state is
     /// unspecified afterwards and the world cannot continue.
     pub fn step(&mut self, callback_ms: f32, input: ShopInput) -> Result<StepOutcome, SimulationError> {
-        let outcome = self.update(callback_ms, input)?;
+        let outcome = self.update(callback_ms, input, false)?;
         self.sound.append_fires(&self.actor.pose, &self.items, self.actor.room_flag, &mut self.audio);
         Ok(outcome)
+    }
+
+    /// Advance the ordinary routine without shops, durable item use, wake income, audio, or the ending.
+    /// Only drive this on a new or restored routine, not on a live shop or ending scene.
+    pub fn step_routine(&mut self, callback_ms: f32) -> Result<(), SimulationError> {
+        self.update(callback_ms, ShopInput::default(), true)?;
+        self.audio.clear();
+        Ok(())
+    }
+
+    /// The offline updates precede the observed session; online input and journal indices start at zero.
+    pub fn begin_observed_routine(&mut self) {
+        self.updates = 0;
     }
 
     /// The update half of `00459880`. The ending scene updates first; a frozen frame stops there, skipping the
     /// world tick, shop, actor and camera updates. Otherwise world time advances, the shop update gates
     /// actor dt (`00445630`), then root preparation and the controller update run.
-    fn update(&mut self, callback_ms: f32, input: ShopInput) -> Result<StepOutcome, SimulationError> {
+    fn update(&mut self, callback_ms: f32, input: ShopInput, offline: bool) -> Result<StepOutcome, SimulationError> {
         let dt = self.timing.effective_dt_ms(callback_ms);
         self.last_dt = dt;
         // `00459bf0` is class 0 while the camera override is set (decided before this update's scene update).
         let input = if self.camera_override().is_some() { ShopInput { click: None, ..input } } else { input };
-        let scene_step = self.ending.as_mut().map(|scene| scene.update(dt, &mut self.rng, &mut self.audio));
+        let scene_step = if offline {
+            None
+        } else {
+            self.ending.as_mut().map(|scene| scene.update(dt, &mut self.rng, &mut self.audio))
+        };
         match scene_step {
             Some(SceneStep::Frozen) => {
                 self.updates += 1;
@@ -544,15 +577,19 @@ impl<'a> Simulation<'a> {
         let worn_before = self.accessories_worn();
 
         let was_open = self.shop.is_open();
-        let shop_al =
-            self.shop.update(dt, input, &mut self.brain.balance, &mut self.items) == crate::shop::ShopTick::Active;
-        self.audio.append(&mut self.shop.audio);
-        if was_open && !shop_al {
+        let shop_al = !offline
+            && self.shop.update(dt, input, &mut self.brain.balance, &mut self.items) == crate::shop::ShopTick::Active;
+        if !offline {
+            self.audio.append(&mut self.shop.audio);
+        }
+        if !offline && was_open && !shop_al {
             self.save_writer_calls += 1;
             self.request_save();
         }
         let actor_dt = if shop_al { 0.0 } else { dt };
-        if !shop_al && self.brain.shop_shown {
+        if offline {
+            self.brain.shop_shown = false;
+        } else if !shop_al && self.brain.shop_shown {
             let candidate =
                 crate::supplier::pick_candidate(&self.items.candidates, self.brain.balance.get(), &mut self.rng);
             self.brain.shop_shown = false;
@@ -574,7 +611,7 @@ impl<'a> Simulation<'a> {
             action_origins: &self.origins,
         };
         if !self.scripted_only {
-            self.brain.prepare(&world, &mut self.controller, &self.objects, &mut self.rng)?;
+            self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;
         }
         if let Some(flag) = self.brain.world_flag_write.take() {
             self.clock.flag = flag;
@@ -587,7 +624,9 @@ impl<'a> Simulation<'a> {
         // The bodies queue nothing, so the events are read in place and the queue keeps its room.
         for index in 0..self.actor.callbacks.len() {
             let event = self.actor.callbacks[index];
-            self.apply_callback(&event);
+            if !offline || !matches!(event.kind, CallbackKind::Japanet | CallbackKind::Ending | CallbackKind::Eaten) {
+                self.apply_callback(&event);
+            }
         }
         self.actor.callbacks.clear();
         for (index, worn) in self.accessories_worn().into_iter().enumerate() {
@@ -595,7 +634,7 @@ impl<'a> Simulation<'a> {
                 self.actor.pose.set_gate(crate::items::ACCESSORY_NODES[index].1, if worn { 1.0 } else { 0.0 });
             }
         }
-        if ending_requested {
+        if !offline && ending_requested {
             self.ending = Some(EndingScene::new(self.ending_roll_period));
         }
         self.updates += 1;

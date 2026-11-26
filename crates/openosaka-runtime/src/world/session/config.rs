@@ -1,6 +1,8 @@
 //! What makes a session's run reproducible: where its progression lives, the canvas it simulates at, the seed and the
 //! settings.
 
+use std::sync::Arc;
+
 use openosaka_config::{Persistence, VisualOptions};
 
 /// Where a session's progression lives.
@@ -52,6 +54,8 @@ pub struct SessionConfig {
     pub canvas: Canvas,
     /// Seconds of the game day to start at; `None` is the source's start (18:00).
     pub world_seconds: Option<f32>,
+    /// Resolved modern start routine for replay, independent of wall time and profile persistence.
+    pub start_routine: Option<Arc<[u8]>>,
     /// The presentation options ([`super::Command::SetOption`] changes them later). They never change the simulation.
     pub visual: VisualOptions,
     /// `HirahiraMode`; `None` keeps the shipped default (`openosaka_config::DEFAULT_HIRAHIRA`).
@@ -70,6 +74,7 @@ impl SessionConfig {
             profile: Profile::Fresh,
             canvas: Canvas::Medium,
             world_seconds: None,
+            start_routine: None,
             visual: VisualOptions::original(),
             hirahira: None,
             camera_auto: None,

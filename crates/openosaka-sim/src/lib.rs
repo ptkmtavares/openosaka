@@ -85,4 +85,8 @@ impl StartupTiming {
     pub const fn updates(&self) -> u8 {
         self.updates
     }
+
+    pub(crate) const fn from_routine(updates: u8) -> Option<Self> {
+        if updates <= STARTUP_CALLBACKS { Some(Self { updates }) } else { None }
+    }
 }

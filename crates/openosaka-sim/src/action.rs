@@ -306,6 +306,10 @@ pub(crate) fn script_count() -> usize {
     table::SCRIPTS.len()
 }
 
+pub(crate) fn script_name(name: &str) -> Option<&'static str> {
+    SCRIPT_INDEX.get_key_value(name).map(|(&name, _)| name)
+}
+
 /// Actor-side effect of successfully selecting a script. Source: `0044bf80`.
 #[derive(Clone, Copy)]
 pub(crate) enum Selection {
