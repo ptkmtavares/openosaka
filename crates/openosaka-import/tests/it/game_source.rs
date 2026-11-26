@@ -91,3 +91,34 @@ fn a_zip_without_the_executable_or_a_file_that_is_no_zip_is_refused() {
     assert!(matches!(GameSource::open(&text).unwrap_err(), ImportError::Format(_)));
     assert!(matches!(GameSource::open(&scratch.join("missing")).unwrap_err(), ImportError::Io(_)));
 }
+
+#[test]
+fn the_shallowest_executable_is_the_root_and_equals_go_by_name() {
+    let scratch = Scratch::new("game-source-roots");
+    // Zip entries are in no particular order: the shallow root wins, and of two as shallow, the first by name.
+    let path = zip_of(
+        &scratch,
+        "game.zip",
+        &[
+            ("deep/er/tsu_han.exe", b"deep"),
+            ("b/tsu_han.exe", b"b"),
+            ("a/tsu_han.exe", b"a"),
+            ("a/marker", b"a-marker"),
+            ("b/marker", b"b-marker"),
+        ],
+    );
+    assert_eq!(GameSource::open(&path).unwrap().read("marker").unwrap(), b"a-marker");
+    let alone = zip_of(&scratch, "alone.zip", &[("x/y/tsu_han.exe", b"y"), ("x/tsu_han.exe", b"x")]);
+    assert_eq!(GameSource::open(&alone).unwrap().read("tsu_han.exe").unwrap(), b"x");
+}
+
+#[test]
+fn a_member_of_a_folder_is_bounded_and_may_be_missing() {
+    let scratch = Scratch::new("game-source-folder-members");
+    let root = scratch.join("game");
+    folder_of(&root, &[("tsu_han.exe", b"exe"), ("tsu_han.dat", &[7; 64])]);
+    let source = GameSource::open(&root).unwrap();
+    assert!(source.read_optional("tsu_han.cfg", 1024).unwrap().is_none());
+    assert_eq!(source.read_optional("tsu_han.dat", 64).unwrap().unwrap().len(), 64);
+    assert!(source.read_optional("tsu_han.dat", 63).is_err(), "over the bound");
+}

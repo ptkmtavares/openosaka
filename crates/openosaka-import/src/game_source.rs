@@ -19,7 +19,8 @@ const MAX_MEMBER_BYTES: u64 = 256 << 20;
 const MAX_ENTRIES: usize = 100_000;
 
 /// The original game: a folder, or a `.zip` that holds one. The root is where `tsu_han.exe` is, so a game extracted
-/// into a subfolder (or zipped inside one) opens as well as the folder itself.
+/// into a subfolder (or zipped inside one) opens as well as the folder itself. Names in a zip match without regard to
+/// case; in a folder, as the file system does.
 #[derive(Debug)]
 pub struct GameSource {
     kind: Kind,
@@ -77,11 +78,11 @@ impl GameSource {
             .filter(|name| !name.ends_with('/'))
             .map(|name| (name.replace('\\', "/").to_ascii_lowercase(), name.into_owned()))
             .collect();
-        // The shallowest folder that holds the executable is the root.
+        // The shallowest folder that holds the executable is the root; of equals, the first by name, as for a folder.
         let root = files
             .iter()
             .filter_map(|(key, _)| key.strip_suffix(MARKER).filter(|prefix| prefix.is_empty() || prefix.ends_with('/')))
-            .min_by_key(|prefix| prefix.matches('/').count())
+            .min_by(|a, b| a.matches('/').count().cmp(&b.matches('/').count()).then_with(|| a.cmp(b)))
             .ok_or_else(|| ImportError::NotTheGame(path.to_path_buf()))?
             .to_owned();
         let mut members = HashMap::new();
