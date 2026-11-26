@@ -74,7 +74,7 @@ pub struct WorldInput<'s> {
     pub sound: bool,
     /// Initial `Window&Clip` state.
     pub clip: bool,
-    /// `FixMode` / `TopmostMode` defaults of the window controls (the shipped `tsu_han.cfg` values; the settings
+    /// `FixMode` / `TopmostMode` defaults of the window controls (the original's defaults, both 0; the settings
     /// keys `fix_position` / `topmost` override them in the frontend).
     pub fix: bool,
     /// `TopmostMode` default; see [`Self::fix`].

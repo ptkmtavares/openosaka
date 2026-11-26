@@ -1,5 +1,5 @@
-//! Actor appearance gates and texture writes under clothing changes and provider flags, driven by the distributed
-//! progression.
+//! Actor appearance gates and texture writes under clothing changes and provider flags, driven by the reference
+//! save's progression.
 use crate::support::sim::{Progression, osaka, store};
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::scheduler::INTERVAL_MS;
@@ -10,7 +10,7 @@ use openosaka_sim::world::WorldClock;
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
-    let progression = Progression::distributed();
+    let progression = Progression::reference();
     let start = Start { seed: 1_791_478_514, clock: WorldClock::default(), hirahira: true, context_flag: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
 
@@ -44,7 +44,7 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
 /// snapshot for the frontend (`take_save_request`) and whether the shutdown snapshot exists (`saved_progress`).
 /// The close counts as a source writer call in both cases.
 fn close_the_houchou_offer(context_flag: bool) -> (bool, bool) {
-    let progression = Progression::distributed();
+    let progression = Progression::reference();
     let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     assert!(sim.force_offer("houchou"));

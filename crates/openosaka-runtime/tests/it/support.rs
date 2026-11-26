@@ -29,12 +29,13 @@ pub(crate) fn base_content() -> &'static std::path::Path {
     &PATH
 }
 
-/// The committed camera of the original's distributed profile: scalar, then the target.
+/// The committed camera of the reference save (the used `tsu_han.dat` the original's behaviour was captured with; the
+/// original ships no save): scalar, then the target.
 const PROFILE_CAMERA: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
 /// Its balance.
 const PROFILE_BALANCE: u32 = 7940;
-/// The receivers the original's distributed profile owns; every other receiver is unowned.
-const ORIGINAL_OWNED: [&str; 19] = [
+/// The receivers the reference save owns; every other receiver is unowned.
+const REFERENCE_OWNED: [&str; 19] = [
     "alianCap",
     "antenaCap",
     "aoringoCap",
@@ -65,9 +66,9 @@ pub(crate) fn native_image(camera_words: [u32; 4], balance: u32, owned: impl Fn(
     encode_native_save(&ProgressView { camera_words, balance, items: &items }).expect("encode the profile")
 }
 
-/// The progression of the original's distributed save.
-pub(crate) fn original_image() -> Vec<u8> {
-    native_image(PROFILE_CAMERA, PROFILE_BALANCE, |key| ORIGINAL_OWNED.contains(&key))
+/// The progression of the reference save.
+pub(crate) fn reference_image() -> Vec<u8> {
+    native_image(PROFILE_CAMERA, PROFILE_BALANCE, |key| REFERENCE_OWNED.contains(&key))
 }
 
 /// A profile in the saves directory `root` seeded with the native `image` the way `openosaka import` does it: the
@@ -127,13 +128,13 @@ pub(crate) fn ending_image() -> Vec<u8> {
     native_image(PROFILE_CAMERA, PROFILE_BALANCE, |key| key != "ending")
 }
 
-/// The world of a real run: the original profile's progression in a profile of its own under `scratch` (every world
+/// The world of a real run: the reference save's progression in a profile of its own under `scratch` (every world
 /// gets a new one), window config 1 and a seed whose run walks, uses the doors and the TV. `smooth` turns the
 /// transition smoothing on.
 pub(crate) fn real_spec<'a>(scratch: &Scratch, pointer: &'a CameraPointer, smooth: bool) -> WorldSpec<'a> {
     static WORLDS: AtomicU32 = AtomicU32::new(0);
     let profile = scratch.join(format!("profile-{}", WORLDS.fetch_add(1, Ordering::Relaxed)));
-    real_world(pointer, smooth, Some(seeded(profile, &original_image())))
+    real_world(pointer, smooth, Some(seeded(profile, &reference_image())))
 }
 
 /// [`real_spec`] without a profile: the run starts from the original's fresh state and writes nothing.

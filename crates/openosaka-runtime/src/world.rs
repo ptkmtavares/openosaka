@@ -78,12 +78,13 @@ mod tests {
         &STORE
     }
 
-    /// The committed camera of the original's distributed profile: scalar, then the target.
+    /// The committed camera of the reference save (the used `tsu_han.dat` the original's behaviour was captured with;
+    /// the original ships no save): scalar, then the target.
     const CAMERA_WORDS: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
     /// Its balance.
     const BALANCE: u32 = 7940;
-    /// The receivers the original's distributed profile owns; every other receiver is unowned.
-    const ORIGINAL_OWNED: [&str; 19] = [
+    /// The receivers the reference save owns; every other receiver is unowned.
+    const REFERENCE_OWNED: [&str; 19] = [
         "alianCap",
         "antenaCap",
         "aoringoCap",
@@ -105,7 +106,7 @@ mod tests {
         "tv",
     ];
 
-    /// A native profile image with the receivers `owned` accepts owned, the original profile's camera and balance.
+    /// A native profile image with the receivers `owned` accepts owned, the reference save's camera and balance.
     fn native_image(owned: impl Fn(&str) -> bool) -> Vec<u8> {
         let items: Vec<SavedItem<'_>> = RECEIVERS
             .iter()
@@ -120,9 +121,9 @@ mod tests {
         native_image(|key| key != "ending")
     }
 
-    /// The progression of the original's distributed save.
-    pub(super) fn original_image() -> Vec<u8> {
-        native_image(|key| ORIGINAL_OWNED.contains(&key))
+    /// The progression of the reference save.
+    pub(super) fn reference_image() -> Vec<u8> {
+        native_image(|key| REFERENCE_OWNED.contains(&key))
     }
 
     /// A profile in the saves directory `root` seeded with the native `image` the way `openosaka import` does it
@@ -171,7 +172,7 @@ mod tests {
         spec(pointer, 1_791_478_514, 0, VisualOptions::original(), persistence)
     }
 
-    /// The world of a real run: the original profile's progression in a profile of its own under `scratch` (every
+    /// The world of a real run: the reference save's progression in a profile of its own under `scratch` (every
     /// world gets a new one), window config 1, and the seed that diverged the committed camera from update 241 before
     /// the camera candidate consumed the authoritative pose. `smooth` turns the transition smoothing on.
     pub(super) fn real_spec<'a>(scratch: &Scratch, pointer: &'a CameraPointer, smooth: bool) -> WorldSpec<'a> {
@@ -179,7 +180,7 @@ mod tests {
         let profile = scratch.join(format!("profile-{}", WORLDS.fetch_add(1, Ordering::Relaxed)));
         let mut visual = VisualOptions::original();
         visual.smooth_transitions = smooth;
-        spec(pointer, 1_791_895_437, 1, visual, seeded(profile, &original_image()))
+        spec(pointer, 1_791_895_437, 1, visual, seeded(profile, &reference_image()))
     }
 
     /// A command of the simulation's queue.

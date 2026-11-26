@@ -110,7 +110,7 @@ fn drive(
 /// Seed 1 opens the TV shop on `houchou` at update 6350 (`tests/shopping.rs`); the run continues past
 /// the purchase through the close timer.
 fn shop_run(drain_every: usize, miss_first: bool) -> Run {
-    let progression = Progression::distributed();
+    let progression = Progression::reference();
     let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     drive(&mut sim, "houchou", drain_every, miss_first, |run, index| {

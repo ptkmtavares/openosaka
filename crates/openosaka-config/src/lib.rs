@@ -14,7 +14,7 @@
 //!
 //! `window.width` and `window.height` are set together or not at all. Relative `paths.*` values
 //! resolve against the settings file's parent directory. `openosaka import` writes the original `tsu_han.cfg` values
-//! into the keys; unset keys use the shipped `tsu_han.cfg` defaults.
+//! into the keys; unset keys use the shipped defaults ([`DEFAULT_WINDOW_CONFIG`] and its neighbours).
 //!
 //! Precedence: defaults < file < the tables of the running frontend in the file (`[wallpaper.controls]`) < `--preset`
 //! ([`presets`]: `default`, `original`, or `presets/NAME.toml` next to the

@@ -223,9 +223,14 @@ fn run_autonomous_equivalence(profile: &str) {
     let mut replay = SceneState::new(&reference_clips, &assets, &inputs).unwrap();
     let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
     let mut no_present = AutonomousScene::new(&assets, &setup).unwrap();
+    let camera_rows = rows(&fixture.join("camera-inputs.tsv"));
+    let initial = camera_rows.iter().find(|row| row[0] == "initial").expect("captured initial camera");
+    let [scalar, _, x, y, z, ..] = f32_words::<11>(&initial[1]);
+    let committed = [scalar, x, y, z].map(f32::to_bits);
     // Stand-in for the simulation's construction pose (`openosaka-sim/tests/setup_environment.rs` proves it equals
     // these rows): the t=0 TRS of the 176 clip constructions, published to the scene props.
     for scene in [&mut autonomous, &mut no_present] {
+        scene.load_committed_camera(committed).unwrap();
         apply_fixture_props(scene, &fixture);
     }
     let input_rows = rows(&fixture.join("inputs.tsv"));
@@ -249,7 +254,6 @@ fn run_autonomous_equivalence(profile: &str) {
         );
     }
     let (time_vectors, time_fades) = fixture_time_of_day(&fixture);
-    let camera_rows = rows(&fixture.join("camera-inputs.tsv"));
     let updates: Vec<_> = camera_rows
         .iter()
         .filter(|row| row[0] == "update")

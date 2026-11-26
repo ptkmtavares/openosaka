@@ -6,7 +6,7 @@ use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_runtime::{CameraPointer, WorldError, install_profile_image, with_world};
 use openosaka_testkit::Scratch;
 
-use crate::support::{ending_spec, original_image, seeded};
+use crate::support::{ending_spec, reference_image, seeded};
 
 /// The end of the pass thread, with a sabotaged profile directory: unix only, the sabotage removes write permission by
 /// mode bits.
@@ -113,7 +113,7 @@ mod end {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn runtime_save_keeps_unknown_mod_items() {
-    let image = original_image();
+    let image = reference_image();
     let save = parse_native_save(&image).unwrap();
     let mut items = save.items;
     items.push(SavedItem { key: ItemKey::Ansi(b"futureModDress"), status: 2 });

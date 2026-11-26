@@ -177,11 +177,12 @@ pub(crate) fn camera_chain(
     }
     Ok((chain, tail))
 }
-/// Words (scalar, target) of the shipped `tsu_han.dat`. The constructor pair (1200.0, 0) is replaced by the
-/// save's committed words before the first update (`0040aa00` copies them into the owner outputs
-/// `B+0x48/+0x4c`, CONFIRMED live for stock and modified saves); native does the same through
-/// `load_committed_camera`, so these constants are overwritten before use.
-const STOCK_CAMERA_WORDS: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
+/// Committed camera words (scalar, then the target XYZ) of the original's camera owner before any save is read: the
+/// constructor pair (1200.0, 0). A run with no `tsu_han.dat`, or with `ClearMode = 1`, keeps them, so they are also the
+/// fresh start's words; a save's committed words replace them before the first update (`0040aa00` copies them into the
+/// owner outputs `B+0x48/+0x4c`), which native does through `load_committed_camera`. Source: `00409ae0` and two
+/// `ClearMode = 1` startups of the original.
+pub const CONSTRUCTOR_CAMERA_WORDS: [u32; 4] = [1200.0f32.to_bits(), 0, 0, 0];
 
 /// Camera scene constants: S constructor `00409ae0` literals, wrapper constructor `0040d1f9`, element
 /// defaults `00408da0` (aspect/near/far, replaced by the projection callback) and the SSE normalize
@@ -204,7 +205,7 @@ pub(super) fn source_camera_config() -> CameraConfig {
 }
 
 pub(super) fn source_camera_initial() -> CameraInitialState {
-    let [scalar, x, y, z] = STOCK_CAMERA_WORDS.map(f32::from_bits);
+    let [scalar, x, y, z] = CONSTRUCTOR_CAMERA_WORDS.map(f32::from_bits);
     CameraInitialState {
         scalar,
         timer: 0.0,

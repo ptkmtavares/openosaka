@@ -42,7 +42,7 @@ const UPDATES: usize = 600;
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() {
-    let progression = Progression::distributed();
+    let progression = Progression::reference();
     let active = |key: &str| progression.owns(key);
     // All 177 registry objects in construction order on one running pose; the final pose is the
     // cold-start pose and each object's stored `+18` origin feeds `0044c840`.

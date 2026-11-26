@@ -1,4 +1,4 @@
-//! The simulation on the imported content, started from the progression of the original's distributed save.
+//! The simulation on the imported content, started from the progression of the reference save.
 mod appearance;
 mod audio_events;
 mod ending_tv;

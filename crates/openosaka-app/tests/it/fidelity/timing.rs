@@ -10,7 +10,7 @@ use openosaka_sim::world::WorldClock;
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn first_decisions_follow_the_dense05_timing() {
-    let progression = Progression::distributed();
+    let progression = Progression::reference();
     let start = Start { seed: 1_791_478_514, clock: WorldClock::default(), hirahira: true, context_flag: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut picks = Vec::new();

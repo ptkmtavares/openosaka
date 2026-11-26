@@ -1,5 +1,5 @@
-//! What the simulation tests share: the imported content store and the progression the original's distributed save
-//! carries, built in code.
+//! What the simulation tests share: the imported content store and the progression of the reference save (the used
+//! `tsu_han.dat` the original's behaviour was captured with; the original ships no save), built in code.
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -29,14 +29,15 @@ pub(crate) fn osaka() -> &'static ModelAsset {
     &OSAKA
 }
 
-/// The camera the distributed save commits: the stock words every fresh profile starts from.
+/// The camera the reference save commits. A fresh profile starts from the constructor's words instead
+/// (`openosaka_scene::scene::CONSTRUCTOR_CAMERA_WORDS`).
 pub(crate) const CAMERA_WORDS: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
 
-/// The balance of the distributed save.
+/// The balance of the reference save.
 pub(crate) const BALANCE: u32 = 7940;
 
-/// The receivers the distributed save owns at the start; the other 66 are unowned.
-const DISTRIBUTED: [&str; 19] = [
+/// The receivers the reference save owns at the start; the other 66 are unowned.
+const REFERENCE_OWNED: [&str; 19] = [
     "alianCap",
     "antenaCap",
     "aoringoCap",
@@ -58,7 +59,7 @@ const DISTRIBUTED: [&str; 19] = [
     "tv",
 ];
 
-/// The progression a run starts from: every receiver with a status, the stock camera and the distributed balance.
+/// The progression a run starts from: every receiver with a status, the reference save's camera and balance.
 pub(crate) struct Progression {
     items: Vec<SavedItem<'static>>,
 }
@@ -72,9 +73,9 @@ impl Progression {
         Self { items }
     }
 
-    /// The original's distributed save: 19 receivers owned, `ending` among the unowned.
-    pub(crate) fn distributed() -> Self {
-        Self::of(|key| DISTRIBUTED.contains(&key))
+    /// The reference save: 19 receivers owned, `ending` among the unowned.
+    pub(crate) fn reference() -> Self {
+        Self::of(|key| REFERENCE_OWNED.contains(&key))
     }
 
     /// Every receiver owned except `ending` and `unowned`: the save the ending runs start from.

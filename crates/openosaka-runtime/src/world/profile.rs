@@ -13,7 +13,10 @@ use openosaka_content::{
     native_save::{NativeSave, NativeSaveError, parse_native_save},
     save::{ItemKey, ProgressView, SavedItem},
 };
-use openosaka_scene::{SceneError, scene::SceneSetup};
+use openosaka_scene::{
+    SceneError,
+    scene::{CONSTRUCTOR_CAMERA_WORDS, SceneSetup},
+};
 use openosaka_sim::items::{RECEIVERS, validate_native};
 
 use super::console::Console;
@@ -138,10 +141,10 @@ impl Source {
 
 /// Balance of the constructor's fresh progression, actor `+60`. CONFIRMED by two real startups:
 /// with `ClearMode = 1` the original never loads `tsu_han.dat` and starts
-/// with 50000, committed camera words `[1200.0f, 0, 0, 0]` (scalar then target XYZ) and only these six
-/// receivers owned (status 1); every other status is 0.
+/// with 50000, the constructor's committed camera words ([`CONSTRUCTOR_CAMERA_WORDS`]) and only these six
+/// receivers owned (status 1); every other status is 0. A game folder with no `tsu_han.dat` (a clean install) starts
+/// the same: `0045a1e0` returns success without reading when the file does not open.
 const FRESH_BALANCE: u32 = 50_000;
-const FRESH_CAMERA_WORDS: [u32; 4] = [0x4496_0000, 0, 0, 0];
 const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPink", "nenekoCap"];
 
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
@@ -154,7 +157,7 @@ pub(crate) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
             status: u32::from(FRESH_OWNED.contains(&key)),
         })
         .collect();
-    let view = ProgressView { camera_words: FRESH_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items };
+    let view = ProgressView { camera_words: CONSTRUCTOR_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items };
     let image = openosaka_content::native_save::encode_native_save(&view).map_err(ProfileError::Encode)?;
     validate_image(&image, setup).map_err(ProfileError::FreshStart)?;
     Ok(image)
@@ -294,7 +297,7 @@ mod tests {
             "an empty profile starts from the fresh state"
         );
         let parsed = source.parse(&setup).unwrap();
-        assert_eq!(parsed.progress().camera_words, FRESH_CAMERA_WORDS);
+        assert_eq!(parsed.progress().camera_words, CONSTRUCTOR_CAMERA_WORDS);
         assert_eq!(parsed.progress().balance, FRESH_BALANCE);
         let mut names: Vec<_> =
             fs::read_dir(profile(&tmp.dir())).unwrap().map(|entry| entry.unwrap().file_name()).collect();

@@ -38,7 +38,7 @@ fn camera_words<'a>(text: &'a str, label: &str) -> &'a str {
 }
 
 /// The native image of the controlled ending profile (every receiver owned but `ending`), the profile `openosaka import`
-/// would install for the original's distributed save.
+/// would install for a legacy save in that state.
 fn ending_profile_image() -> Vec<u8> {
     encode_native_save(&Progression::controlled(&[]).view()).expect("encode the profile")
 }

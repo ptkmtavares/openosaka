@@ -46,7 +46,7 @@ const CLIP_MAX_STEPS: usize = 20_000;
 
 static STORE: LazyLock<ContentStore> = LazyLock::new(|| ContentStore::open(base_content()).expect("open base content"));
 
-static SAVE_BYTES: LazyLock<Vec<u8>> = LazyLock::new(crate::support::original_image);
+static SAVE_BYTES: LazyLock<Vec<u8>> = LazyLock::new(crate::support::reference_image);
 
 /// Scene props whose transforms actor groups animate, chosen as `openosaka-runtime`'s `with_world` does: the
 /// autonomous models other than OSAKA and the garments.
@@ -80,7 +80,7 @@ static ORIGINS: LazyLock<Vec<ActionOrigin<'static>>> = LazyLock::new(|| {
     registry::build(&STORE, &CONTENT.osaka, &props).expect("content registry").origins
 });
 
-fn distributed_save() -> SaveFile<'static> {
+fn reference_save() -> SaveFile<'static> {
     let save = openosaka_content::native_save::parse_native_save(&SAVE_BYTES).expect("parse synthetic native profile");
     SaveFile {
         preamble: 0x10000,
@@ -90,9 +90,9 @@ fn distributed_save() -> SaveFile<'static> {
     }
 }
 
-/// The distributed save with all 84 normal receivers owned and `ending` unowned (`openosaka-sim` `tests/it/ending.rs`).
+/// The reference save with all 84 normal receivers owned and `ending` unowned (`openosaka-sim` `tests/it/ending.rs`).
 fn ending_save() -> SaveFile<'static> {
-    let save = distributed_save();
+    let save = reference_save();
     let items = save
         .items
         .iter()
@@ -183,7 +183,7 @@ impl Trace {
 enum Flow {
     /// Root preparation off; the queue holds the expansions (`00445990`) of these `(key, sleeping)` scripts.
     Scripted(&'static [(&'static str, bool)]),
-    /// Autonomous seed-1 run with the distributed save; the first TV shop offer is clicked.
+    /// Autonomous seed-1 run with the reference save; the first TV shop offer is clicked.
     Shop,
     /// Autonomous controlled ending run; the `ending` offer is clicked and the scene runs to its hand-back.
     Ending,
@@ -211,7 +211,7 @@ fn run_flow(flow: Flow) -> Trace {
     match flow {
         Flow::Scripted(keys) => {
             let start = Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false };
-            let mut sim = simulation(&distributed_save(), start);
+            let mut sim = simulation(&reference_save(), start);
             sim.set_scripted_only(true);
             let mut rng = Rng::new(SCRIPT_SEED);
             for &(key, sleeping) in keys {
@@ -243,7 +243,7 @@ fn run_flow(flow: Flow) -> Trace {
         Flow::Shop | Flow::Ending => {
             let (save, start, wanted) = if matches!(flow, Flow::Shop) {
                 (
-                    distributed_save(),
+                    reference_save(),
                     Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false },
                     None,
                 )
@@ -310,7 +310,7 @@ static TRACES: LazyLock<Vec<(&'static str, Trace)>> =
 /// One clip played alone from the construction state, until the controller is idle.
 fn clip_trace(action: &'static str) -> Trace {
     let start = Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false };
-    let mut sim = simulation(&distributed_save(), start);
+    let mut sim = simulation(&reference_save(), start);
     sim.set_scripted_only(true);
     assert!(sim.push_command(&Command { name: action, params: Params::NONE }), "{action} rejected");
     let mut trace = Trace::default();

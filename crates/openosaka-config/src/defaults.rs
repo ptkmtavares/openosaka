@@ -1,23 +1,23 @@
-//! The shipped defaults of the settings (the values of the original's `tsu_han.cfg` where it had one) and the in-game
-//! menu's mapping of a window mode onto settings keys.
+//! The shipped defaults of the settings (the original's own `tsu_han.cfg` defaults where it has one, unless a default
+//! says it is modern) and the in-game menu's mapping of a window mode onto settings keys.
 
 use crate::{Binding, BoundKey, MouseButton};
 
-/// Shipped `WindowConfig`, with matching defaults for topmost, fix, sound, camera, and hirahira.
-/// Source: the distributed `tsu_han.cfg` (`2, 0, 0, 1, 1, 1` for those settings).
+/// OpenOsaka uses the big canvas as a modern default. The original starts with `WindowConfig` 0 and `WindowMode` 0
+/// (a 640×640 clipped window). Source: `0045a130`.
 pub const DEFAULT_WINDOW_CONFIG: u8 = RESOLUTION_BIG;
-/// The shipped default of `topmost`.
+/// The shipped default of `topmost`, the original's (`TopmostMode` 0). Source: `0045a130`.
 pub const DEFAULT_TOPMOST: bool = false;
-/// The shipped default of `fix_position`.
+/// The shipped default of `fix_position`, the original's (`FixMode` 0). Source: `0045a130`.
 pub const DEFAULT_FIX_POSITION: bool = false;
-/// The shipped default of `audio`.
+/// The shipped default of `audio`, the original's (`SoundMode` 1). Source: `0045a130`.
 pub const DEFAULT_AUDIO: bool = true;
 /// Shipped `audio.mute_when_hidden`: a game nobody sees is silent, so the processor can sleep through it. Not part of
 /// the original (which has no hidden state); a modern setting.
 pub(crate) const DEFAULT_MUTE_WHEN_HIDDEN: bool = true;
-/// The shipped default of `camera_auto`.
+/// The shipped default of `camera_auto`, the original's (`CameraMode` 1). Source: `0045a130`.
 pub const DEFAULT_CAMERA_AUTO: bool = true;
-/// The shipped default of `hirahira`.
+/// The shipped default of `hirahira`, the original's (`HirahiraMode` 1). Source: `0045a130`.
 pub const DEFAULT_HIRAHIRA: bool = true;
 
 /// Shipped `resolution` codes (the original's `WindowConfig`): canvas 640x480 / 800x600 / 1280x1024.

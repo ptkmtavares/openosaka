@@ -356,7 +356,7 @@ impl<'a> ChainPose<'a> {
     /// constructions write each prop's t=0 TRS (chair z -17.56, kotatsu y 0;
     /// 40/40 non-actor prop rows bit-exact against a live run) and also their gate component (`Tv` 0,
     /// `tv2003lcdvc` 1). The actor setter `004452a0`, run after the save loads, overwrites exactly those two with
-    /// the `ending` ownership (distributed save: `Tv` 1, LCD 0), so the drawn state is the HGM attribute plus
+    /// the `ending` ownership (reference save: `Tv` 1, LCD 0), so the drawn state is the HGM attribute plus
     /// the sim's TV logic: native never publishes the invisible t=0 gate state.
     pub fn clear_prop_gate_written(&mut self) {
         self.gate_written[self.osaka_len..].fill(false);

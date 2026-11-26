@@ -1,4 +1,4 @@
-//! Item element gates of the simulation, checked against the distributed progression and the scene table.
+//! Item element gates of the simulation, checked against the reference save's progression and the scene table.
 use crate::support::sim::{Progression, osaka, store};
 use openosaka_sim::{
     items,
@@ -12,12 +12,12 @@ fn element_gate(sim: &Simulation<'_>, key: &str) -> bool {
     sim.items().scene_element_gates().find(|(name, _)| *name == key).unwrap().1
 }
 
-/// Distributed save (19 status-1 receivers): the `004e550c` receivers with status 1 hold their element
+/// Reference save (19 status-1 receivers): the `004e550c` receivers with status 1 hold their element
 /// gate `[+2c]+134 == 1.0` from the save; the other 15 are dark.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn item_element_gates_follow_the_distributed_save() {
-    let progression = Progression::distributed();
+fn item_element_gates_follow_the_reference_save() {
+    let progression = Progression::reference();
     let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
     let sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     assert_eq!(sim.items().scene_element_gates().count(), 23);
@@ -30,7 +30,7 @@ fn item_element_gates_follow_the_distributed_save() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn purchase_flips_the_item_element_gate_in_the_simulation() {
-    let progression = Progression::distributed();
+    let progression = Progression::reference();
     let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let before: Vec<(String, bool)> =
@@ -69,7 +69,7 @@ fn purchase_flips_the_item_element_gate_in_the_simulation() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn item_table_covers_the_scene_element_receivers() {
-    let progression = Progression::distributed();
+    let progression = Progression::reference();
     let items = items::from_save(progression.items());
     let mut keys: Vec<&str> = items.scene_element_gates().map(|(key, _)| key).collect();
     let mut table: Vec<&str> = openosaka_scene::scene::ITEM_MODELS.iter().map(|&(key, _, _)| key).collect();

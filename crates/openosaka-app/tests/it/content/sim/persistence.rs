@@ -57,7 +57,7 @@ fn buy_and_close(progression: &Progression) -> Close {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn shop_close_captures_the_purchase_once_at_the_source_boundary() {
-    let close = buy_and_close(&Progression::distributed());
+    let close = buy_and_close(&Progression::reference());
     assert_eq!(close.calls, 1);
     let request = close.request.expect("a close requests a save");
     assert_eq!(request.balance, close.wallet_before - 2850);
@@ -72,7 +72,7 @@ fn shop_close_captures_the_purchase_once_at_the_source_boundary() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn unknown_mod_item_survives_a_shop_close_save_and_reload() {
-    let close = buy_and_close(&Progression::distributed().with_unknown(b"futureModDress", 2));
+    let close = buy_and_close(&Progression::reference().with_unknown(b"futureModDress", 2));
     let request = close.request.expect("a close requests a save");
     assert_eq!(request.unknown, vec![("futureModDress".to_owned(), 2)]);
     let items = request.all_items();

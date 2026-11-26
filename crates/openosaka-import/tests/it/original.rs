@@ -8,7 +8,6 @@ mod content_texture;
 mod game;
 mod hga_tga_boundaries;
 mod hgm_boundaries;
-mod legacy_save;
 #[cfg(feature = "mods")]
 mod mod_anim;
 #[cfg(feature = "mods")]
