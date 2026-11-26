@@ -82,8 +82,8 @@ ksni = { version = "0.3.7", default-features = false, features = ["async-io", "b
 tray-icon = { version = "0.26.1", default-features = false }
 # Native file and message dialogs of the guided setup (`openosaka-desktop`, feature `dialogs`): the Windows common dialogs,
 # and on Linux the XDG desktop portal (libdbus loaded at run time, no build-time link) with `zenity` as the fallback and
-# for message boxes. `wayland` only attaches a parent window, and the setup runs before any window exists. Pinned: the
-# crate calls its API unstable and 0.18.0 is the first release without ashpd/zbus; bump it by hand.
+# for message boxes. `wayland` only attaches a parent window, and the setup runs before any window exists. Pinned so
+# that an update is a decision: bump it by hand and try the dialogs on both platforms.
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
 
 [workspace.lints.rust]

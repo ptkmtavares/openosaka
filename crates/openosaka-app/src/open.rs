@@ -3,7 +3,6 @@
 //! import), a mod (a folder or `.zip` that holds `mod.toml`: `mod add`) or a saved game of the original (`tsu_han.dat`:
 //! `import --save`). The result goes to the standard streams, and to a box when no terminal is there to read them.
 
-use std::error::Error;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -12,39 +11,45 @@ use openosaka_import::GameSource;
 use zip::ZipArchive;
 
 use crate::cli::ImportArgs;
+use crate::import::{self, Carry, SaveImport};
 
 /// The manifest every mod holds at its root (`openosaka_import::modpack`).
 const MOD_MANIFEST: &str = "mod.toml";
 
-/// What a path handed to the program is.
-#[derive(Debug, PartialEq, Eq)]
+/// What a path handed to the program is. The order is the order they are opened in: a mod needs the game's content, so
+/// the game comes first whatever order a file manager lists a selection in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     /// The original game.
     Game,
-    /// A mod.
-    Mod,
     /// A saved game of the original (`tsu_han.dat`).
     Save,
+    /// A mod.
+    Mod,
 }
 
-/// Whether the folder or `.zip` at `path` holds a mod manifest at its root.
+/// Whether the folder or `.zip` at `path` holds a mod manifest at its root. Only a lowercase `.zip` is an archive, as
+/// for `mod add` (`openosaka_import::modpack`).
 fn holds_mod_manifest(path: &Path) -> bool {
     if path.is_dir() {
         return path.join(MOD_MANIFEST).is_file();
     }
-    File::open(path)
-        .ok()
-        .and_then(|file| ZipArchive::new(file).ok())
-        .is_some_and(|mut archive| archive.by_name(MOD_MANIFEST).is_ok())
+    path.extension().is_some_and(|extension| extension == "zip")
+        && File::open(path)
+            .ok()
+            .and_then(|file| ZipArchive::new(file).ok())
+            .is_some_and(|mut archive| archive.by_name(MOD_MANIFEST).is_ok())
 }
 
-/// What `path` is, or why it is none of the three.
+/// What `path` is, or why it is none of the three. The game and the mod are told by what is in them first: a `.dat` is
+/// a saved game only when it is no archive of either.
 fn classify(path: &Path) -> Result<Kind, String> {
     if !path.exists() {
-        return Err("no such file or folder, and not a command either (`openosaka --help` lists them)".to_owned());
-    }
-    if path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dat")) {
-        return Ok(Kind::Save);
+        return Err(if path.to_string_lossy().starts_with('-') {
+            "not an option here: the options go before the paths".to_owned()
+        } else {
+            "no such file or folder, and not a command either (`openosaka --help` lists them)".to_owned()
+        });
     }
     if GameSource::open(path).is_ok() {
         return Ok(Kind::Game);
@@ -52,78 +57,150 @@ fn classify(path: &Path) -> Result<Kind, String> {
     if holds_mod_manifest(path) {
         return Ok(Kind::Mod);
     }
-    Err("not the original game (no tsu_han.exe in it), a mod (no mod.toml in it) or a saved game (a .dat file)"
+    if path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dat")) {
+        return Ok(Kind::Save);
+    }
+    Err("not the original game (no tsu_han.exe in it), a mod (a folder or a lowercase .zip with mod.toml in it) or a \
+         saved game (a .dat file)"
         .to_owned())
 }
 
-/// Opens every path, then says what happened. The first failure does not stop the others; any failure is the error.
-pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> Result<(), Box<dyn Error>> {
-    let mut lines = Vec::new();
-    let mut failures = 0usize;
+/// What to do with the paths handed over.
+struct Plan<'a> {
+    /// The paths to open, in the order to open them.
+    opens: Vec<(&'a Path, Kind)>,
+    /// The paths that are nothing, each with why.
+    refused: Vec<(&'a Path, String)>,
+}
+
+fn plan(paths: &[PathBuf]) -> Plan<'_> {
+    let mut plan = Plan { opens: Vec::new(), refused: Vec::new() };
     for path in paths {
-        match open_one(settings, path) {
-            Ok(Some(line)) => {
+        match classify(path) {
+            Ok(kind) => plan.opens.push((path.as_path(), kind)),
+            Err(reason) => plan.refused.push((path.as_path(), reason)),
+        }
+    }
+    plan.opens.sort_by_key(|(_, kind)| *kind);
+    plan
+}
+
+/// How opening one path ended.
+enum Ended {
+    /// Done: the line says what happened. `None` when the guided import already told the user in its own boxes.
+    Done(Option<String>),
+    /// Not done. `told` when a box already showed the reason.
+    Failed { reason: String, told: bool },
+}
+
+impl Ended {
+    fn failed(reason: impl ToString) -> Self {
+        Self::Failed { reason: reason.to_string(), told: false }
+    }
+}
+
+/// Opens every path, then says what happened; false when any could not be opened. A failure does not stop the others.
+/// Results go to the standard streams, and to one box when no terminal reads them and a file was really handed over (a
+/// mistyped command has nobody to show a box to).
+pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
+    let Plan { opens, refused } = plan(paths);
+    let mut failures = 0usize;
+    // The lines for the box: only for paths that exist.
+    let mut lines: Vec<String> = Vec::new();
+    for (path, reason) in &refused {
+        failures += 1;
+        let line = format!("{}: {reason}", path.display());
+        eprintln!("openosaka: {line}");
+        if path.exists() {
+            lines.push(line);
+        }
+    }
+    for (path, kind) in opens {
+        match open_one(settings, path, kind) {
+            Ended::Done(Some(line)) => {
                 println!("{line}");
                 lines.push(line);
             }
-            Ok(None) => {}
-            Err(error) => {
+            Ended::Done(None) => {}
+            Ended::Failed { reason, told } => {
                 failures += 1;
-                let line = format!("{}: {error}", path.display());
+                let line = format!("{}: {reason}", path.display());
                 eprintln!("openosaka: {line}");
-                lines.push(line);
+                if !told {
+                    lines.push(line);
+                }
             }
         }
     }
-    // A word that is no path (a mistyped command) has nobody to show a box to: only files that exist were handed over.
     #[cfg(feature = "wizard")]
     if !lines.is_empty() && paths.iter().any(|path| path.exists()) {
         use openosaka_desktop::dialogs::Level;
         crate::wizard::tell(if failures > 0 { Level::Error } else { Level::Info }, &lines.join("\n"));
     }
-    if failures > 0 { Err(format!("{failures} of {} could not be opened", paths.len()).into()) } else { Ok(()) }
+    failures == 0
 }
 
-/// Opens one path; the line that says what happened, or `None` when the guided import already told the user.
-fn open_one(settings: &SettingsArgs, path: &Path) -> Result<Option<String>, Box<dyn Error>> {
-    match classify(path)? {
+/// Opens one path of the given kind.
+fn open_one(settings: &SettingsArgs, path: &Path, kind: Kind) -> Ended {
+    match kind {
         Kind::Game => open_game(settings, path),
-        Kind::Save => {
-            let args = ImportArgs { save: Some(path.to_path_buf()), ..ImportArgs::default() };
-            crate::import::run(&args, settings)?;
-            Ok(Some(format!("{}: the saved game was imported", path.display())))
-        }
+        Kind::Save => open_save(settings, path),
         Kind::Mod => install_mod(settings, path),
     }
 }
 
-/// The original game: the guided import when the desktop can show it (it asks about the save and settings, and tells
-/// the result), else the plain import.
-fn open_game(settings: &SettingsArgs, path: &Path) -> Result<Option<String>, Box<dyn Error>> {
+/// The original game: the guided import when the desktop can show it and nobody reads a terminal (it asks about the
+/// save and settings, and tells the result), else the plain import.
+fn open_game(settings: &SettingsArgs, path: &Path) -> Ended {
     #[cfg(feature = "wizard")]
-    if let Some(result) = crate::wizard::guided(settings, Some(path.to_path_buf())) {
-        return Ok(match result? {
-            crate::wizard::Outcome::Imported => None,
+    if crate::wizard::nobody_reads_the_terminal()
+        && let Some(outcome) = crate::wizard::guided(settings, Some(path.to_path_buf()))
+    {
+        return match outcome {
+            crate::wizard::Outcome::Imported => Ended::Done(None),
             crate::wizard::Outcome::Cancelled => {
-                Some(format!("{}: not imported, the setup was cancelled", path.display()))
+                Ended::Failed { reason: "not imported, the setup was cancelled".to_owned(), told: true }
             }
-        });
+            crate::wizard::Outcome::Failed(reason) => Ended::Failed { reason, told: true },
+        };
     }
     let args = ImportArgs { game: Some(path.to_path_buf()), ..ImportArgs::default() };
-    crate::import::run(&args, settings)?;
-    Ok(Some(format!("{}: the original game was imported", path.display())))
+    match import::run(&args, settings) {
+        Ok(()) => Ended::Done(Some(format!("{}: the original game was imported", path.display()))),
+        Err(error) => Ended::failed(error),
+    }
+}
+
+/// A saved game of the original: what became of it is said as it is, not "imported" when the profile kept its own.
+fn open_save(settings: &SettingsArgs, path: &Path) -> Ended {
+    let args = ImportArgs { save: Some(path.to_path_buf()), ..ImportArgs::default() };
+    match import::run_carrying(&args, settings, Carry::ALL) {
+        Ok(SaveImport::Installed) => Ended::Done(Some(format!("{}: the saved game was imported", path.display()))),
+        Ok(SaveImport::Kept) => Ended::Done(Some(format!(
+            "{}: not imported, the profile already has a save, which was kept",
+            path.display()
+        ))),
+        Ok(SaveImport::PersistenceOff) => {
+            Ended::Done(Some(format!("{}: not imported, saving is off in the settings", path.display())))
+        }
+        Ok(SaveImport::Absent) => Ended::Done(Some(format!("{}: there is no saved game in it", path.display()))),
+        Err(error) => Ended::failed(error),
+    }
 }
 
 #[cfg(feature = "mods")]
-fn install_mod(settings: &SettingsArgs, path: &Path) -> Result<Option<String>, Box<dyn Error>> {
-    crate::mods::run(settings, crate::cli::ModCommand::Add { path: path.to_path_buf() })?;
-    Ok(Some(format!("{}: the mod was installed", path.display())))
+fn install_mod(settings: &SettingsArgs, path: &Path) -> Ended {
+    match crate::mods::run(settings, crate::cli::ModCommand::Add { path: path.to_path_buf() }) {
+        Ok(()) => Ended::Done(Some(format!("{}: the mod was installed", path.display()))),
+        Err(error) => Ended::failed(error),
+    }
 }
 
 #[cfg(not(feature = "mods"))]
-fn install_mod(settings: &SettingsArgs, path: &Path) -> Result<Option<String>, Box<dyn Error>> {
-    let _ = settings;
-    Err(format!("{} is a mod, and this build has no `mods` feature to install it", path.display()).into())
+fn install_mod(settings: &SettingsArgs, path: &Path) -> Ended {
+    let _ = (settings, path);
+    crate::compiled_out("mods", "installing a mod");
+    Ended::failed("this build has no `mods` feature to install a mod with")
 }
 
 #[cfg(test)]
@@ -155,30 +232,49 @@ mod tests {
         dir
     }
 
+    fn file(scratch: &Scratch, name: &str) -> PathBuf {
+        let path = scratch.join(name);
+        std::fs::write(&path, b"x").unwrap();
+        path
+    }
+
     #[test]
     fn a_path_is_what_is_in_it() {
         let scratch = Scratch::new("open-classify");
-        let save = scratch.join("TSU_HAN.DAT");
-        std::fs::write(&save, b"x").unwrap();
-        let cases: Vec<(PathBuf, Result<Kind, ()>)> = vec![
-            (folder_with(&scratch, "game", &["tsu_han.exe"]), Ok(Kind::Game)),
-            (zip_with(&scratch, "game.zip", &["Osaka/tsu_han.exe"]), Ok(Kind::Game)),
-            (folder_with(&scratch, "mod", &["mod.toml"]), Ok(Kind::Mod)),
-            (zip_with(&scratch, "mod.zip", &["mod.toml", "textures/a.png"]), Ok(Kind::Mod)),
-            (save, Ok(Kind::Save)),
-            (folder_with(&scratch, "other", &["notes.txt"]), Err(())),
-            (zip_with(&scratch, "other.zip", &["notes.txt"]), Err(())),
-            (scratch.join("missing"), Err(())),
+        let cases: Vec<(PathBuf, Option<Kind>)> = vec![
+            (folder_with(&scratch, "game", &["tsu_han.exe"]), Some(Kind::Game)),
+            (zip_with(&scratch, "game.zip", &["Osaka/tsu_han.exe"]), Some(Kind::Game)),
+            (folder_with(&scratch, "mod", &["mod.toml"]), Some(Kind::Mod)),
+            (zip_with(&scratch, "mod.zip", &["mod.toml", "textures/a.png"]), Some(Kind::Mod)),
+            (file(&scratch, "TSU_HAN.DAT"), Some(Kind::Save)),
+            // Both, or an archive named like a save: what is inside decides.
+            (folder_with(&scratch, "both", &["tsu_han.exe", "mod.toml"]), Some(Kind::Game)),
+            (zip_with(&scratch, "game.dat", &["tsu_han.exe"]), Some(Kind::Game)),
+            // `mod add` takes only a lowercase `.zip`; a mod it would refuse is not offered to it.
+            (zip_with(&scratch, "Mod.ZIP", &["mod.toml"]), None),
+            (zip_with(&scratch, "nested.zip", &["inner/mod.toml"]), None),
+            (folder_with(&scratch, "other", &["notes.txt"]), None),
+            (zip_with(&scratch, "other.zip", &["notes.txt"]), None),
+            (file(&scratch, "notes.txt"), None),
+            (scratch.join("missing"), None),
+            (PathBuf::from("--content"), None),
         ];
         for (path, expected) in cases {
-            assert_eq!(classify(&path).map_err(|_| ()), expected, "{}", path.display());
+            assert_eq!(classify(&path).ok(), expected, "{}", path.display());
         }
     }
 
     #[test]
-    fn a_folder_that_is_both_prefers_the_game() {
-        let scratch = Scratch::new("open-both");
-        let both = folder_with(&scratch, "both", &["tsu_han.exe", "mod.toml"]);
-        assert_eq!(classify(&both), Ok(Kind::Game));
+    fn the_game_is_opened_before_the_mods_whatever_the_order_given() {
+        let scratch = Scratch::new("open-plan");
+        let mod_dir = folder_with(&scratch, "a-mod", &["mod.toml"]);
+        let save = file(&scratch, "old.dat");
+        let game = folder_with(&scratch, "z-game", &["tsu_han.exe"]);
+        let nothing = file(&scratch, "notes.txt");
+        let paths = [mod_dir.clone(), save.clone(), nothing.clone(), game.clone()];
+        let Plan { opens, refused } = plan(&paths);
+        let order: Vec<&Path> = opens.iter().map(|(path, _)| *path).collect();
+        assert_eq!(order, [game.as_path(), save.as_path(), mod_dir.as_path()]);
+        assert_eq!(refused.iter().map(|(path, _)| *path).collect::<Vec<_>>(), [nothing.as_path()]);
     }
 }

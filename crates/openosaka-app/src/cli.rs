@@ -28,9 +28,10 @@ static LONG_VERSION: LazyLock<String> = LazyLock::new(|| crate::build_info().lon
     name = "openosaka",
     about = "OpenOsaka: play the game, change its settings and find out what is wrong",
     after_help = "Without a command the game starts (the same as `openosaka play`).\n\
-                  The first run asks for the original game folder and converts it (`openosaka import`).\n\
+                  The first run asks for the original game (a dialog, or a prompt in a terminal) and converts it (`openosaka import`).\n\
                   `openosaka PATH...` opens files and folders: the original game (a folder or .zip), a mod (a folder or .zip \
-                  with mod.toml) or a saved game (tsu_han.dat); dropping them on the program's icon does the same.\n\
+                  with mod.toml) or a saved game (tsu_han.dat); dropping them on the program's icon does the same. Options go \
+                  before the paths, and a path named like a command is written `./name`.\n\
                   Settings live in a TOML file: `openosaka config explain` lists every setting, `openosaka config set KEY VALUE` changes one."
 )]
 pub(crate) struct Cli {
@@ -169,7 +170,7 @@ impl DeveloperArgs {
 #[derive(Args, Clone, Debug, Default)]
 pub(crate) struct ImportArgs {
     /// Folder or `.zip` file of the original game to convert (it is only read)
-    #[arg(long, value_name = "DIR")]
+    #[arg(long, value_name = "DIR|ZIP")]
     pub game: Option<PathBuf>,
     /// A legacy `tsu_han.dat` save to import instead of the one in the game folder; without --game only the save is imported
     #[arg(long, value_name = "FILE")]
@@ -460,6 +461,15 @@ mod tests {
         assert_eq!(cli.settings.set, vec![("frame.present_mode".to_owned(), "immediate".to_owned())]);
         assert_eq!(cli.settings.content, Some(PathBuf::from("c")));
         assert!(matches!(cli.command, Some(Command::Play(PlayArgs { seed: Some(7), .. }))));
+    }
+
+    #[test]
+    fn a_word_that_is_no_command_is_a_path_and_the_options_go_before_it() {
+        let cli = parse_from(&["--content", "c", "game.zip", "mod-folder"]).unwrap();
+        assert_eq!(cli.settings.content, Some(PathBuf::from("c")));
+        let Some(Command::Open(words)) = cli.command else { panic!("not a path") };
+        assert_eq!(words, ["game.zip", "mod-folder"].map(OsString::from));
+        assert!(matches!(parse_from(&["play"]).unwrap().command, Some(Command::Play(_))), "a command is not a path");
     }
 
     #[test]

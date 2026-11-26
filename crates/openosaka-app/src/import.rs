@@ -222,36 +222,56 @@ impl Carry {
     pub(crate) const ALL: Self = Self { save: true, settings: true };
 }
 
-pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
-    run_carrying(args, settings_args, Carry::ALL)
+/// What became of the original's saved game in an import.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SaveImport {
+    /// There was none to bring over, or the user chose not to.
+    Absent,
+    /// Persistence is off in the settings: there is nowhere to put it.
+    PersistenceOff,
+    /// The profile already had a save, which was kept.
+    Kept,
+    /// It is now the profile's save.
+    Installed,
 }
 
-/// [`run`], bringing over only what `carry` says.
+pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
+    run_carrying(args, settings_args, Carry::ALL).map(drop)
+}
+
+/// [`run`], bringing over only what `carry` says, and telling what became of the saved game.
 pub(crate) fn run_carrying(
     args: &ImportArgs,
     settings_args: &SettingsArgs,
     carry: Carry,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<SaveImport, Box<dyn Error>> {
     if args.game.is_none() && args.save.is_none() {
         return Err("import requires --game DIR or --save FILE".into());
     }
     if args.game.is_none() && settings_args.content.is_some() {
         return Err("--content needs --game DIR (without --game only the profile is seeded)".into());
     }
-    let game = args.game.as_deref().map(std::path::absolute).transpose()?;
-    let source = game.as_deref().map(GameSource::open).transpose()?;
+    let opened = args
+        .game
+        .as_deref()
+        .map(std::path::absolute)
+        .transpose()?
+        .map(|game| GameSource::open(&game).map(|source| (game, source)))
+        .transpose()?;
+    let game = opened.as_ref().map(|(game, _)| game.as_path());
+    let source = opened.as_ref().map(|(_, source)| source);
     let settings = match &settings_args.config {
         Some(path) if path.exists() => Settings::load(Some(path), None)?,
         Some(path) => Settings { source: Some(path.clone()), ..Settings::default() },
         None => Settings::load(None, None)?,
     };
     // Without `--game` only the profile is seeded: no settings location, content or `tsu_han.cfg` is involved.
-    let layout = game.as_ref().map(|_| Layout::new(&settings, settings_args.content.as_deref())).transpose()?;
+    let layout = game.map(|_| Layout::new(&settings, settings_args.content.as_deref())).transpose()?;
 
     // Targets, printed before anything is written.
     let persistence = save_target(&settings, args.saves_dir.clone())?;
     if let Some(p) = &persistence {
-        if let Some(game) = &game {
+        if let Some(game) = game {
             ensure_outside(game, &p.saves.root, "saves directory")?;
         }
         // An earlier profile becomes the `default` save first, so that "already has a save" is told truthfully; a save
@@ -276,7 +296,7 @@ pub(crate) fn run_carrying(
     // The legacy save (`--save FILE`, else `<game>/tsu_han.dat`) is read and converted by `openosaka-import` before
     // anything is written, so a bad file fails early.
     let mut warnings = Vec::new();
-    let legacy = match (&args.save, &source) {
+    let legacy = match (&args.save, source) {
         (Some(path), _) => Some(openosaka_import::legacy_save::read_bounded(path)?),
         (None, Some(source)) if carry.save => {
             read_optional(source, "tsu_han.dat", openosaka_import::legacy_save::MAX_BYTES, &mut warnings)?
@@ -295,34 +315,35 @@ pub(crate) fn run_carrying(
         _ => None,
     };
 
-    if let (Some(game), Some(layout)) = (&game, &layout) {
-        import_game(
-            game,
-            source.as_ref().ok_or("internal error: no game source")?,
-            layout,
-            settings,
-            carry,
-            &mut warnings,
-        )?;
+    if let (Some(game), Some(source), Some(layout)) = (game, source, &layout) {
+        import_game(game, source, layout, settings, carry, &mut warnings)?;
     }
 
     // 3. Legacy save: installed (already converted above) as the profile's native save.
-    match (legacy, persistence) {
-        (None, _) => println!("save: not imported"),
-        (Some(_), None) => println!("save: persistence is off in the settings; not imported"),
+    let result = match (legacy, persistence) {
+        (None, _) => {
+            println!("save: not imported");
+            SaveImport::Absent
+        }
+        (Some(_), None) => {
+            println!("save: persistence is off in the settings; not imported");
+            SaveImport::PersistenceOff
+        }
         (Some(_), Some(persistence)) if has_save => {
-            println!("save: {} already has a native save; kept unchanged", persistence.dir().display())
+            println!("save: {} already has a native save; kept unchanged", persistence.dir().display());
+            SaveImport::Kept
         }
         (Some(_), Some(persistence)) => {
             let image = native.ok_or("internal error: the legacy save was not converted")?;
             openosaka_runtime::install_profile_image(&persistence.dir(), &image)?;
             println!("save: legacy save imported into {}", persistence.dir().display());
+            SaveImport::Installed
         }
-    }
+    };
     for warning in &warnings {
         eprintln!("warning: {warning}");
     }
-    Ok(())
+    Ok(result)
 }
 
 #[cfg(test)]

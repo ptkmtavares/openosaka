@@ -664,3 +664,21 @@ fn debug_compare_reports_the_differing_pixel_and_json_pointer() -> TestResult {
     assert_eq!(report["files"][0]["differing_pixels"], 0);
     Ok(())
 }
+
+/// Only words that are no file: nothing here may reach a message box, which a developer's desktop or a Windows runner
+/// would show and wait on.
+#[test]
+#[cfg(feature = "import")]
+fn a_word_that_is_neither_a_command_nor_a_file_is_refused_in_words() -> TestResult {
+    let scratch = Scratch::new("open-nothing")?;
+    for (args, expected) in [
+        (vec!["improt"], "improt: no such file or folder, and not a command either"),
+        (vec!["game.zip", "--content"], "--content: not an option here: the options go before the paths"),
+    ] {
+        let output = scratch.run(&args)?;
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {}", stderr(&output));
+        assert!(stderr(&output).contains(expected), "{args:?}: {}", stderr(&output));
+        assert!(stdout(&output).is_empty(), "{args:?}: {}", stdout(&output));
+    }
+    Ok(())
+}

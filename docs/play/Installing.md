@@ -32,7 +32,7 @@ install -Dm644 openosaka.desktop "$data_home/applications/openosaka.desktop"
 install -Dm644 openosaka.png "$data_home/icons/hicolor/256x256/apps/openosaka.png"
 ```
 
-On Windows the executable already includes its icon. Both programs are GUI programs, so a double click opens no console window. From a terminal they still print there, but the terminal does not wait for them: the prompt comes back at once and the exit status is not in `%ERRORLEVEL%`; use `start /wait openosaka ...` in `cmd`, or `Start-Process -Wait -NoNewWindow` in PowerShell, when a script needs to wait.
+On Windows the executable already includes its icon. Both programs are GUI programs, so a double click opens no console window. From a terminal they still print there, but the terminal does not wait for them: the prompt comes back at once and the exit status is not in `%ERRORLEVEL%`; use `start /wait openosaka ...` in `cmd`, or `(Start-Process -Wait -PassThru openosaka -ArgumentList ...).ExitCode` in PowerShell, when a script needs to wait. A prompt that asks you to type (the first run, `config reset`) is unreliable there because the terminal's own prompt returns at once: use `openosaka setup`, `import --game` or `--yes` instead.
 
 ### Build from source
 
@@ -63,20 +63,27 @@ content, a bare start opens the guided setup:
    it) is told and asked again.
 3. If the game holds a saved game (`tsu_han.dat`) or settings (`tsu_han.cfg`), a question asks whether to bring them over.
 4. The import runs. It takes a minute or two and shows nothing while it works; a message tells you when it is done, and
-   the game starts.
+   the game starts (after `openosaka setup` or a dropped game, it does not).
 
-The dialogs are the system's own. On Windows they always work. On Linux the file dialogs use the XDG desktop portal
-(GNOME, KDE and most desktops install one) or `zenity`, and the messages need `zenity`. Without `zenity` the setup shows
-only the folder dialog (so a `.zip` has to be unpacked first), says a wrong choice in the dialog's title, and brings the
-save and settings over without asking. If no dialog appears at all, use the command line below.
+The dialogs are the system's own. On Windows they use the system's common dialogs. On Linux the file dialogs use the
+XDG desktop portal (most desktops install one; some, such as plain wlroots compositors, have no file chooser) or
+`zenity`, and the messages need `zenity`. Without `zenity` the setup shows only the folder dialog (so a `.zip` has to
+be unpacked first), says a wrong choice in the dialog's title, brings the save and settings over without asking, and
+shows no message when it is done or when it fails: look at the terminal, or check with `openosaka doctor`. A dialog
+that is closed and a dialog that could not appear look the same to the program; if none appears, use the command line
+below.
 
 ### By dropping files on the program
 
 Drop the folder or `.zip` of the original game, a [mod](../modding/Installing-Mods.md) (a folder or `.zip` with a
-`mod.toml`) or an old `tsu_han.dat` save on `openosaka` (Windows: on `openosaka.exe`; Linux: on its launcher in the file
-manager). The same works from a terminal: `openosaka PATH...`. What each path is comes from what is in it, and the result
-is shown in a box when nobody is looking at a terminal. The game is imported through the guided setup above; a mod is
-installed with `mod add`; a save with `import --save`. The game does not start afterwards.
+`mod.toml`) or an old `tsu_han.dat` save on `openosaka.exe` (Windows). On Linux the launcher takes files too (`%F`), but
+it declares no file type, so it is offered only where a file manager lists every application under "Open with"; the
+reliable way there, and everywhere, is `openosaka PATH...` from a terminal (options such as `--content` go before the
+paths). What each path is
+comes from what is in it, and when nobody is looking at a terminal the result is shown in a box (Linux: the boxes need
+`zenity`). A game is imported through the guided setup above, which asks about its save and settings; from a terminal
+it is imported as `openosaka import --game` does. A mod is installed with `mod add` and a save with `import --save`;
+a game is opened first, so a mod dropped with it finds the content. The game does not start afterwards.
 
 ### With the command line
 

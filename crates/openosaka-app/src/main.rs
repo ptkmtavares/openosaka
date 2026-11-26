@@ -23,9 +23,10 @@
     clippy::print_stdout,
     reason = "a command-line binary: stdout is its output; `debug mcp` writes only JSON-RPC there, checked by tests/it/mcp.rs"
 )]
-// A Windows GUI program: a double click opens no console window. Started from a terminal it prints there
-// (`openosaka_desktop::console`).
-#![cfg_attr(all(windows, feature = "window", not(test)), windows_subsystem = "windows")]
+// A Windows GUI program: a double click opens no console window, and an error is shown in a box (`show_fatal`, which
+// needs the `wizard` feature: without it the program stays a console program, so its errors are not lost). Started
+// from a terminal it prints there (`openosaka_desktop::console`).
+#![cfg_attr(all(windows, feature = "window", feature = "wizard", not(test)), windows_subsystem = "windows")]
 mod cli;
 mod config_cmd;
 #[cfg(feature = "window")]
@@ -93,6 +94,12 @@ enum AppError {
     #[cfg(feature = "wizard")]
     /// The user left the guided setup: exit status 2 like [`AppError::NotSetUp`], and no error box (they just closed one).
     Declined(String),
+    #[cfg(feature = "wizard")]
+    /// The guided setup failed and already showed why in a box: exit status 1, and no second box.
+    Shown(String),
+    #[cfg(feature = "import")]
+    /// Opening paths failed and each failure was already printed: exit status 1.
+    Reported,
     /// Any other failure: exit status 1.
     Other(Box<dyn Error>),
 }
@@ -114,7 +121,7 @@ enum Launch {
 }
 
 fn main() {
-    #[cfg(all(windows, feature = "window"))]
+    #[cfg(all(windows, feature = "window", feature = "wizard"))]
     openosaka_desktop::console::attach_parent_console();
     // SAFETY: first statement of `main`, before any thread is spawned.
     #[cfg(all(feature = "audio", target_os = "linux"))]
@@ -136,6 +143,13 @@ fn main() {
         Err(AppError::Declined(message)) => {
             eprintln!("openosaka: {message}");
             process::exit(EXIT_NOT_SET_UP);
+        }
+        #[cfg(feature = "import")]
+        Err(AppError::Reported) => process::exit(1),
+        #[cfg(feature = "wizard")]
+        Err(AppError::Shown(message)) => {
+            eprintln!("openosaka: {message}");
+            process::exit(1);
         }
         Err(AppError::Other(error)) => {
             eprintln!("openosaka: {error}");
@@ -292,16 +306,23 @@ fn prompt_game_dir(preamble: &str) -> io::Result<Option<PathBuf>> {
     Ok((!line.is_empty()).then(|| PathBuf::from(line)))
 }
 
+/// An import writes the settings file itself, so `--set` and `--preset` (which only shape one run) have no meaning in it.
+#[cfg(feature = "import")]
+fn refuse_run_only_settings(settings: &SettingsArgs) -> Result<(), AppError> {
+    if !settings.set.is_empty() || settings.preset.is_some() {
+        return Err(
+            "import does not take --set or --preset: it writes the settings file itself (see `openosaka config set`)"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 fn import_command(settings: &SettingsArgs, args: ImportArgs) -> Result<(), AppError> {
     #[cfg(feature = "import")]
     {
         let mut args = args;
-        if !settings.set.is_empty() || settings.preset.is_some() {
-            return Err(
-                "import does not take --set or --preset: it writes the settings file itself (see `openosaka config set`)"
-                    .into(),
-            );
-        }
+        refuse_run_only_settings(settings)?;
         if args.game.is_none() && args.save.is_none() {
             if !interactive() {
                 cli::usage_error("one of --game DIR or --save FILE is required");
@@ -372,13 +393,14 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> 
     // leaves, a terminal still gets the question below.
     #[cfg(feature = "wizard")]
     if launch == Launch::Bare
-        && let Some(result) = wizard::guided(args, None)
+        && let Some(outcome) = wizard::guided(args, None)
     {
-        match result? {
+        match outcome {
             wizard::Outcome::Imported => {
                 *settings = args.load(Some(openosaka_config::Mode::Window))?;
                 return settings.content_dir().map_err(|error| AppError::NotSetUp(error.to_string()));
             }
+            wizard::Outcome::Failed(message) => return Err(AppError::Shown(message)),
             wizard::Outcome::Cancelled if !interactive() => {
                 return Err(AppError::Declined(format!(
                     "{hint}\nThe setup was cancelled. Run `openosaka setup` to try again; if no dialog appeared, install `zenity`."
@@ -404,7 +426,10 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> 
 /// mod or a saved game of the original.
 fn open_command(settings: &SettingsArgs, paths: &[PathBuf]) -> Result<(), AppError> {
     #[cfg(feature = "import")]
-    return Ok(open::run(settings, paths)?);
+    {
+        refuse_run_only_settings(settings)?;
+        if open::run(settings, paths) { Ok(()) } else { Err(AppError::Reported) }
+    }
     #[cfg(not(feature = "import"))]
     {
         let _ = (settings, paths);
@@ -417,9 +442,9 @@ fn setup_command(settings: &SettingsArgs) -> Result<(), AppError> {
     #[cfg(feature = "wizard")]
     {
         match wizard::guided(settings, None) {
-            Some(Ok(wizard::Outcome::Imported)) => Ok(()),
-            Some(Ok(wizard::Outcome::Cancelled)) => Err("the setup was cancelled and nothing was imported; if no dialog appeared, install `zenity` or run: openosaka import --game <original-game-dir>".into()),
-            Some(Err(error)) => Err(AppError::Other(error)),
+            Some(wizard::Outcome::Imported) => Ok(()),
+            Some(wizard::Outcome::Cancelled) => Err("the setup was cancelled and nothing was imported; if no dialog appeared, install `zenity` or run: openosaka import --game <original-game-dir>".into()),
+            Some(wizard::Outcome::Failed(message)) => Err(AppError::Shown(message)),
             None => Err("there is no graphical session to show the setup in; run: openosaka import --game <original-game-dir>".into()),
         }
     }
