@@ -6,7 +6,6 @@ use openosaka_import::{ContentManifest, GameSource, import_game, model_names};
 use openosaka_testkit::{Scratch, original};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
 fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
@@ -26,14 +25,11 @@ fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// The base layer the content tests share, with the manifest the importer wrote beside it.
-fn imported() -> &'static (PathBuf, ContentManifest) {
-    static IMPORTED: LazyLock<(PathBuf, ContentManifest)> = LazyLock::new(|| {
-        let base = base_content().join("base");
-        let manifest = toml::from_str(&std::fs::read_to_string(base.join("content.toml")).expect("content.toml"))
-            .expect("content manifest");
-        (base, manifest)
-    });
-    &IMPORTED
+fn imported() -> (PathBuf, ContentManifest) {
+    let base = base_content().join("base");
+    let manifest = toml::from_str(&std::fs::read_to_string(base.join("content.toml")).expect("content.toml"))
+        .expect("content manifest");
+    (base, manifest)
 }
 
 #[test]
@@ -42,7 +38,7 @@ fn import_is_deterministic() {
     let (base, _) = imported();
     let other = Scratch::new("game-again");
     import_game(&GameSource::open(&original()).unwrap(), &other).expect("second import");
-    let (a, b) = (files_of(base), files_of(&other.join("base")));
+    let (a, b) = (files_of(&base), files_of(&other.join("base")));
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
     for (name, bytes) in &a {
         assert!(bytes == &b[name], "{name} differs between imports");

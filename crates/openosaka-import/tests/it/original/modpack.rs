@@ -131,7 +131,7 @@ fn add_zip_installs_zip_and_builds() {
     assert_eq!(store.origin("sounds/HELI2"), Some("blue-dress"));
     store.load_sound("HELI2").expect("sound decodes");
     // The zip rebuilds from mods/ too.
-    let again = modpack::build(base_content(), &scratch.mods(), Some("blue-dress")).expect("rebuild");
+    let again = modpack::build(&base_content(), &scratch.mods(), Some("blue-dress")).expect("rebuild");
     assert_eq!(again.reports[0].resources, ["sounds/HELI2", "textures/WHITETEX"]);
 }
 
@@ -396,12 +396,12 @@ fn accepted_mods_install_and_load() {
 fn build_checks_the_mod_id_against_its_folder() {
     let scratch = Scratch::new("idmismatch");
     write_mod(&scratch.mods().join("foo"), "bar", &[("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2"))]);
-    let message = error(modpack::build(base_content(), &scratch.mods(), Some("foo")));
+    let message = error(modpack::build(&base_content(), &scratch.mods(), Some("foo")));
     assert!(message.contains("does not match") && message.contains("foo") && message.contains("bar"), "{message}");
     assert!(!scratch.mods().join(".built/foo").exists());
-    let message = error(modpack::build(base_content(), &scratch.mods(), Some("Foo")));
+    let message = error(modpack::build(&base_content(), &scratch.mods(), Some("Foo")));
     assert!(message.contains("invalid"), "{message}");
-    let message = error(modpack::build(base_content(), &scratch.mods(), Some("ghost")));
+    let message = error(modpack::build(&base_content(), &scratch.mods(), Some("ghost")));
     assert!(message.contains("not found"), "{message}");
 }
 
@@ -418,7 +418,7 @@ fn check_order(case: &str, initial: &str, adds: &[(&str, bool)], expected: &str,
     }
     assert_eq!(scratch.order(), expected, "{case}");
     let last = adds.last().expect("a mod was added").0;
-    let listing = modpack::list(base_content(), &scratch.mods()).expect("list");
+    let listing = modpack::list(&base_content(), &scratch.mods()).expect("list");
     let entry = listing.mods.iter().find(|m| m.id == last).unwrap_or_else(|| panic!("{case}: {last} not listed"));
     assert_eq!((entry.position, &entry.state), (Some(position), &ModState::Ok), "{case}");
     assert_eq!(scratch.store().mods().len(), adds.len(), "{case}");
@@ -457,7 +457,7 @@ fn check_conflicts(case: &str, specs: &[Spec], conflicts: &[(&str, &[&str])]) {
         }
         .unwrap_or_else(|e| panic!("{case}: {e}"));
     }
-    let report = modpack::list(base_content(), &scratch.mods()).expect("list");
+    let report = modpack::list(&base_content(), &scratch.mods()).expect("list");
     let found: Vec<(&str, Vec<&str>)> =
         report.conflicts.iter().map(|c| (c.resource.as_str(), c.mods.iter().map(String::as_str).collect())).collect();
     let expected: Vec<(&str, Vec<&str>)> =
@@ -493,7 +493,7 @@ fn add_twice_requires_rebuild_not_duplicate_order_line() {
     // The installed copy is edited in mods/ and rebuilt; the order line stays single.
     write_files(&scratch.mods().join("twice"), &[("sounds/HELI2.opus", &base_bytes("sounds/HELI2.opus"))]);
     assert!(scratch.store().mods().is_empty(), "the edited source is stale until it is rebuilt");
-    let outcome = modpack::build(base_content(), &scratch.mods(), Some("twice")).expect("rebuild");
+    let outcome = modpack::build(&base_content(), &scratch.mods(), Some("twice")).expect("rebuild");
     assert_eq!(outcome.reports[0].resources, ["sounds/HELI2", "textures/WHITETEX"]);
     assert_eq!(scratch.order(), "twice\n");
     assert_eq!(scratch.store().mods().len(), 1);
@@ -521,7 +521,7 @@ fn every_base_model_survives_a_whole_model_replacement() {
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn patch_names_with_a_dot_round_trip_through_the_store() {
     let scratch = Scratch::new("patch");
-    let store = ContentStore::open_with_mods(base_content(), &scratch.mods()).expect("base");
+    let store = ContentStore::open_with_mods(&base_content(), &scratch.mods()).expect("base");
     let material = store.load_model("OSAKA").expect("OSAKA").materials[0].name.clone();
     let patch = format!("[[material]]\nname = \"{material}\"\nalpha = 0.5\n");
     let source = scratch.src("tint");
@@ -554,7 +554,7 @@ fn build_failure_leaves_previous_built_dir_untouched() {
     assert!(before.contains_key("content.toml"), "{:?}", before.keys().collect::<Vec<_>>());
     // The source gains a corrupt file: the rebuild fails and the layer on disk is the one built before.
     write_files(&scratch.mods().join("atomic"), &[("sounds/bad.opus", b"not opus")]);
-    let message = error(modpack::build(base_content(), &scratch.mods(), Some("atomic")));
+    let message = error(modpack::build(&base_content(), &scratch.mods(), Some("atomic")));
     assert!(message.contains("sounds/bad.opus"), "{message}");
     assert_eq!(tree_of(&built), before);
     let tmp: Vec<_> = tree_of(&scratch.mods().join(".built")).into_keys().filter(|p| p.contains(".tmp-")).collect();
@@ -562,7 +562,7 @@ fn build_failure_leaves_previous_built_dir_untouched() {
     // The game keeps ignoring the now stale mod; fixing the source and rebuilding replaces the layer.
     assert!(scratch.store().mods().is_empty());
     std::fs::remove_file(scratch.mods().join("atomic/sounds/bad.opus")).expect("remove");
-    modpack::build(base_content(), &scratch.mods(), Some("atomic")).expect("fixed rebuild");
+    modpack::build(&base_content(), &scratch.mods(), Some("atomic")).expect("fixed rebuild");
     assert_eq!(tree_of(&built), before);
     assert_eq!(scratch.store().mods().len(), 1);
 }
@@ -581,7 +581,7 @@ fn build_all_builds_in_order_and_reports_every_refused_mod() {
         write_mod(&scratch.mods().join(id), id, &refs);
     }
     std::fs::write(scratch.mods().join("order.txt"), "c-mod\na-mod\nb-mod\n").expect("order");
-    let outcome = modpack::build(base_content(), &scratch.mods(), None).expect("build all");
+    let outcome = modpack::build(&base_content(), &scratch.mods(), None).expect("build all");
     let message = outcome.failures.join("\n");
     assert!(
         message.contains("b-mod") && message.contains("sounds/bad.opus") && !message.contains("a-mod"),
@@ -598,12 +598,12 @@ fn build_all_builds_in_order_and_reports_every_refused_mod() {
     // Fix it and build everything.
     std::fs::remove_file(scratch.mods().join("b-mod/sounds/bad.opus")).expect("remove");
     write_files(&scratch.mods().join("b-mod"), &[("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2"))]);
-    let outcome = modpack::build(base_content(), &scratch.mods(), None).expect("build all");
+    let outcome = modpack::build(&base_content(), &scratch.mods(), None).expect("build all");
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     let built: Vec<&str> = outcome.reports.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(built, ["c-mod", "a-mod", "b-mod"]);
     assert_eq!(scratch.store().mods().len(), 3);
-    let nothing = modpack::build(base_content(), &scratch.root.join("nothing"), None).expect("no mods dir");
+    let nothing = modpack::build(&base_content(), &scratch.root.join("nothing"), None).expect("no mods dir");
     assert!(nothing.reports.is_empty() && nothing.failures.is_empty());
 }
 
@@ -617,7 +617,7 @@ fn list_reports_conflict_between_two_mods() {
     scratch.add(&texture_mod(&scratch, "third", "my_own_texture")).expect("third");
     let store = scratch.store();
     assert_eq!(store.origin("textures/WHITETEX"), Some("second"));
-    let report = modpack::list(base_content(), &scratch.mods()).expect("list");
+    let report = modpack::list(&base_content(), &scratch.mods()).expect("list");
     let ids: Vec<&str> = report.mods.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["first", "second", "third"]);
     assert!(report.mods.iter().all(|m| m.state == ModState::Ok));
@@ -651,7 +651,7 @@ fn list_flags_stale_mod() {
     );
     std::fs::write(scratch.mods().join("order.txt"), "fresh\nedited\ngone\nunbuilt\n").expect("order");
 
-    let report = modpack::list(base_content(), &scratch.mods()).expect("list");
+    let report = modpack::list(&base_content(), &scratch.mods()).expect("list");
     let state =
         |id: &str| report.mods.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id} not listed")).state.clone();
     assert_eq!(state("fresh"), ModState::Ok);

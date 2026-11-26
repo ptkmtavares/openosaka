@@ -32,6 +32,11 @@ pub struct Scratch {
     _gate: Gate,
 }
 
+/// A shared, disposable directory for immutable test fixtures, never a profile or a place to run child processes.
+pub struct FixtureScratch {
+    path: PathBuf,
+}
+
 impl Scratch {
     /// A scratch directory named after `name`, holding the gate shared.
     pub fn new(name: &str) -> Self {
@@ -43,19 +48,49 @@ impl Scratch {
         Self::at(name, Gate::Exclusive(GATE.write().unwrap_or_else(PoisonError::into_inner)))
     }
 
+    /// Creates a shareable fixture directory without the profile-lock gate.
+    ///
+    /// The directory must not hold a profile or be used to spawn child processes.
+    pub fn fixture(name: &str) -> FixtureScratch {
+        FixtureScratch { path: directory(name) }
+    }
+
     /// Creates the directory under the base, holding `gate` until the scratch is dropped.
     fn at(name: &str, gate: Gate) -> Self {
-        let base = std::env::var_os("OPENOSAKA_TEST_SCRATCH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("openosaka-test-scratch"));
-        let unique = format!("{name}-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, Ordering::Relaxed));
-        fs::create_dir_all(base.join(&unique)).unwrap();
-        Self { path: base.join(unique).canonicalize().unwrap(), _gate: gate }
+        Self { path: directory(name), _gate: gate }
     }
 
     /// The scratch profile directory (not yet created) inside this scratch.
     pub fn dir(&self) -> PathBuf {
         self.path.join("profile")
+    }
+}
+
+fn directory(name: &str) -> PathBuf {
+    let base = std::env::var_os("OPENOSAKA_TEST_SCRATCH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("openosaka-test-scratch"));
+    fs::create_dir_all(&base).unwrap();
+    loop {
+        let unique = format!("{name}-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, Ordering::Relaxed));
+        let path = base.join(unique);
+        match fs::create_dir(&path) {
+            Ok(()) => return path.canonicalize().unwrap(),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("cannot create scratch {}: {error}", path.display()),
+        }
+    }
+}
+
+impl AsRef<Path> for FixtureScratch {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for FixtureScratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
     }
 }
 
@@ -93,6 +128,18 @@ mod tests {
         let second = Scratch::new("unique");
         assert_ne!(*second, path, "a later scratch never reuses a path");
         assert!(second.is_dir());
+    }
+
+    #[test]
+    fn shared_fixture_remains_until_its_last_holder_drops() {
+        let fixture = std::sync::Arc::new(Scratch::fixture("shared-fixture"));
+        let path = fixture.as_ref().as_ref().to_path_buf();
+        fs::write(path.join("fixture"), b"content").unwrap();
+        let other = std::sync::Arc::clone(&fixture);
+        drop(fixture);
+        assert_eq!(fs::read(path.join("fixture")).unwrap(), b"content");
+        drop(other);
+        assert!(!path.exists());
     }
 
     #[test]

@@ -132,8 +132,7 @@ mod tests {
 
     #[test]
     fn server_lists_accept_bare_paths_prefixes_and_skip_missing_or_remote() {
-        let dir = std::env::temp_dir().join(format!("openosaka-pulse-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = openosaka_testkit::Scratch::new("pulse");
         let socket = dir.join("native");
         std::fs::write(&socket, b"").unwrap();
         let s = socket.display();
@@ -148,6 +147,5 @@ mod tests {
         std::fs::write(&later, "autospawn = no\n").unwrap();
         assert_eq!(conf_value(&[conf.clone(), later], "default-server"), Some(s.to_string()));
         assert_eq!(conf_value(&[conf], "cookie-file"), None);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

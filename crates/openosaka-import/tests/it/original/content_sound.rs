@@ -6,7 +6,7 @@ use openosaka_testkit::original;
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn decodes_all_25_sounds_with_exact_preskip_and_eos_trim() {
-    let store = ContentStore::open(base_content()).expect("open base content");
+    let store = ContentStore::open(&base_content()).expect("open base content");
     let listed = store.list_prefix("sounds/");
     assert_eq!(listed.len(), 25);
 

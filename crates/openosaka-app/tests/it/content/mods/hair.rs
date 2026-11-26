@@ -1,6 +1,6 @@
 //! The hair-mesh example mod: a hair with more vertices than the base, the numbers the wardrobe scene produces with it
 //! (hair guides and skinned vertices over 600 passes), and the negative control with an outlier vertex.
-use super::{Env, Example, PASSES, base_bytes, base_content, join_glb, run_game, split_glb};
+use super::{Env, Example, PASSES, base_bytes, join_glb, run_game, split_glb};
 use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE, vertex_layout};
 use openosaka_scene::animation::{CachedClip, PoseState};
 use openosaka_scene::camera::CameraInput;
@@ -9,7 +9,6 @@ use openosaka_scene::scene::{
     AUTONOMOUS_MODELS, AuthoritativePose, AutonomousScene, CameraProjection, PreparedScene, SceneAssets, SceneSetup,
 };
 use serde_json::{Value, json};
-use std::sync::LazyLock;
 
 const HAIR_FACTOR: usize = 3;
 /// Copy `k` of the hair vertices is scaled by `1 + k * HAIR_GROW` (a few percent), so the new positions differ.
@@ -282,14 +281,9 @@ fn scene_run(store: &ContentStore, passes: usize) -> SceneStats {
 }
 
 /// The base content alone.
-fn base_stats() -> &'static SceneStats {
-    static STATS: LazyLock<SceneStats> = LazyLock::new(|| {
-        let store =
-            ContentStore::open_with_mods(base_content(), &std::env::temp_dir().join("openosaka-mods-e2e-no-mods"))
-                .expect("open base content");
-        scene_run(&store, PASSES)
-    });
-    &STATS
+fn base_stats(store: &ContentStore) -> SceneStats {
+    let base = store.base_only().expect("open base content");
+    scene_run(&base, PASSES)
 }
 
 /// The hair is shown to move: every free guide travels farther than `GUIDE_EPSILON` from its first position.
@@ -327,15 +321,15 @@ fn hair_mesh_with_more_vertices_stays_finite_and_inside_ten_times_the_base_box()
     env.install(&hair_mesh());
     let store = env.store();
     assert_eq!(store.origin("models/OSAKA.meshes"), Some("hair-mesh"));
-    let (base, modded) = (base_stats(), scene_run(&store, PASSES));
+    let (base, modded) = (base_stats(&store), scene_run(&store, PASSES));
     println!("mods hair-mesh over {PASSES} passes: base {base:?}, with the mod {modded:?}");
     assert_eq!(modded.hair_vertices, base.hair_vertices * HAIR_FACTOR as u32, "the new hair mesh is the one drawn");
     assert!(modded.skinned_vertices > base.skinned_vertices, "{modded:?} vs {base:?}");
-    hair_moves(base).expect("the base hair moves");
+    hair_moves(&base).expect("the base hair moves");
     hair_moves(&modded).expect("the modded hair moves");
     // The new vertices really sit elsewhere: the hair is wider than the base's (by the growth), not a copy of it.
     assert!(modded.hair_spread > base.hair_spread * 1.02, "{modded:?} vs {base:?}");
-    hair_inside_ten_times_the_base_box(&modded, base).expect("the hair stays inside the box");
+    hair_inside_ten_times_the_base_box(&modded, &base).expect("the hair stays inside the box");
     // The same 600 passes through the whole game (simulation, scene, overlays).
     run_game(&store, PASSES as u64);
 
@@ -343,7 +337,7 @@ fn hair_mesh_with_more_vertices_stays_finite_and_inside_ten_times_the_base_box()
     let control = Env::new("hair-outlier");
     control.install(&hair_mesh_with_outlier());
     let far = scene_run(&control.store(), 60);
-    let error = hair_inside_ten_times_the_base_box(&far, base).expect_err("an outlier vertex must be caught");
+    let error = hair_inside_ten_times_the_base_box(&far, &base).expect_err("an outlier vertex must be caught");
     assert!(error.contains("beyond ten times"), "{error}");
     println!("mods negative control: {error}");
 }

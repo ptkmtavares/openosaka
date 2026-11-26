@@ -140,14 +140,14 @@ fn documentation_at_the_mod_root_is_ignored_but_hashed() {
     for name in ["README", "readme.md", "LICENSE", "Credits.TXT", "notes.txt"] {
         assert!(record.sources.iter().any(|s| s.path == name), "{name} is part of the source hash");
     }
-    let listed = modpack::list(base_content(), &scratch.mods()).expect("list");
+    let listed = modpack::list(&base_content(), &scratch.mods()).expect("list");
     assert_eq!(listed.mods[0].resources.len(), 1, "{:?}", listed.mods[0].resources);
     assert_eq!(listed.mods[0].state, ModState::Ok);
     // Editing the documentation makes the mod stale: it is source.
     std::fs::write(scratch.mods().join("docs/README"), b"changed").expect("edit readme");
     assert!(scratch.store().mods().is_empty());
     assert!(scratch.store().warnings().iter().any(|w| w.contains("docs")), "{:?}", scratch.store().warnings());
-    modpack::build(base_content(), &scratch.mods(), Some("docs")).expect("rebuild");
+    modpack::build(&base_content(), &scratch.mods(), Some("docs")).expect("rebuild");
     assert_eq!(scratch.store().mods().len(), 1);
 
     // Only the mod root is exempt, and only documentation names.
@@ -175,10 +175,10 @@ fn installed_skips_entries_it_cannot_read_and_only_lowercase_zip_is_an_archive()
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(scratch.root.join("nowhere"), scratch.mods().join("dangling")).expect("symlink");
-        let listed = modpack::list(base_content(), &scratch.mods()).expect("list survives the unreadable entry");
+        let listed = modpack::list(&base_content(), &scratch.mods()).expect("list survives the unreadable entry");
         assert!(listed.warnings.iter().any(|w| w.contains("dangling")), "{:?}", listed.warnings);
         assert_eq!(listed.mods.len(), 1);
-        let outcome = modpack::build(base_content(), &scratch.mods(), None).expect("build survives it too");
+        let outcome = modpack::build(&base_content(), &scratch.mods(), None).expect("build survives it too");
         assert!(outcome.warnings.iter().any(|w| w.contains("dangling")), "{:?}", outcome.warnings);
         assert_eq!(outcome.reports.len(), 1);
         assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
@@ -186,9 +186,9 @@ fn installed_skips_entries_it_cannot_read_and_only_lowercase_zip_is_an_archive()
     // `.ZIP` is not an archive (the runtime only reads lowercase `.zip`): ignored by build and list, refused by add.
     let manifest = mod_toml("upper");
     stored(&scratch.mods().join("upper.ZIP"), &[("mod.toml", manifest.as_bytes())]);
-    let outcome = modpack::build(base_content(), &scratch.mods(), None).expect("build");
+    let outcome = modpack::build(&base_content(), &scratch.mods(), None).expect("build");
     assert!(outcome.reports.iter().all(|r| r.id != "upper") && outcome.failures.is_empty(), "{outcome:?}");
-    assert!(modpack::list(base_content(), &scratch.mods()).expect("list").mods.iter().all(|m| m.id != "upper"));
+    assert!(modpack::list(&base_content(), &scratch.mods()).expect("list").mods.iter().all(|m| m.id != "upper"));
     let loose = scratch.root.join("src/loose.ZIP");
     stored(&loose, &[("mod.toml", mod_toml("loose").as_bytes())]);
     assert!(error(scratch.add(&loose)).contains("folder or a .zip file"));

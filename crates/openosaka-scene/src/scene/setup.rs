@@ -7,7 +7,8 @@ pub(crate) use openosaka_content::contract::HAIR_NAMES;
 pub(crate) const HAIR_ANCHORS: [usize; 7] = [0, 3, 6, 8, 10, 12, 14];
 pub(crate) const HAIR_FREE: [usize; 7] = [2, 5, 7, 9, 11, 13, 15];
 pub(crate) const HAIR_OVERRIDES: [usize; 9] = [0, 1, 3, 4, 6, 8, 10, 12, 14];
-pub(crate) const SOURCE_EPSILON: f32 = f32::from_bits(679_477_248);
+/// Squared-length floor for the source's SSE vector normalization. Source: `0048c77a`, constant `0052f014`.
+pub(crate) const SOURCE_EPSILON: f32 = 1.4210855e-14;
 
 pub(crate) fn strip_instance_suffix(name: &str) -> &str {
     name.strip_suffix("::the").unwrap_or(name)

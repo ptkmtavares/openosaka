@@ -31,7 +31,7 @@ static ANIM_SOURCE: LazyLock<Vec<(String, Hga<'static>)>> = LazyLock::new(|| {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn all_185_anim_groups_match_hga_period_and_segments_bit_for_bit() {
-    let store = ContentStore::open(base_content()).expect("open base content");
+    let store = ContentStore::open(&base_content()).expect("open base content");
     let listed = store.list_prefix("anims/");
     assert_eq!(listed.len(), 185, "expected 185 animation groups");
 

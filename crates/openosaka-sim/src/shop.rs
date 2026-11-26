@@ -12,7 +12,9 @@ const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
 const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
 /// Sale-board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
 const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
+/// Rate at which the displayed balance approaches the wallet, in money units per millisecond. Source: `00425d4f`, `004e5640`.
 const COUNTDOWN_RATE: f32 = 14.2497;
+/// Delay in milliseconds before closing the completed or expired offer. Source: `00425df1`, `004e563c`.
 const CLOSE_AFTER_MS: f32 = 2000.0;
 /// `0.2625f` (`4e5638`, bytes `66 66 86 3e`): the TV root skew factor of `004259c1`.
 const TV_SKEW: f32 = 0.2625;
@@ -20,12 +22,15 @@ const TV_SKEW: f32 = 0.2625;
 const SPIN_STEP: f32 = 0.01;
 /// `00424590` extracts successive wheel quotients (`4e4368` = 0.1f).
 const DIAL_TENTH: f32 = 0.1;
-/// `004244f0` constants: threshold 0 (`4e3620`), 0.03 (`4e5618`), 3.5 (`4e5614`),
-/// pi (`4e5610`), 0.05 (`4e560c`) and 0.3 (`4e5608`).
+/// Scale of the wheel's elapsed time into the easing phase. Source: `004244f0`, `004e5608`.
 const DIAL_EASE_RATE: f32 = 0.030002998;
+/// Phase at which a wheel reaches its target without easing. Source: `004244f0`, `004e560c`.
 const DIAL_EASE_LIMIT: f32 = 3.5;
+/// Initial amplitude of the wheel's eased offset. Source: `004244f0`, `004e5618`.
 const DIAL_EASE_BASE: f32 = 0.3;
+/// Decrease in the wheel's eased offset amplitude per phase unit. Source: `004244f0`, `004e5614`.
 const DIAL_EASE_CURVE_RATE: f32 = 0.05;
+/// Angular scale of the wheel's easing cosine. Source: `004244f0`, `004e5610`.
 const DIAL_PI: f32 = 3.1415925;
 /// Root units per client pixel: the original stores one 100-unit step per pixel.
 const PIXEL_TO_UNIT: f32 = 100.0;

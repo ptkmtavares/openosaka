@@ -30,11 +30,11 @@ impl Scratch {
     }
 
     pub(crate) fn store(&self) -> ContentStore {
-        ContentStore::open_with_mods(base_content(), &self.mods()).expect("open store")
+        ContentStore::open_with_mods(&base_content(), &self.mods()).expect("open store")
     }
 
     pub(crate) fn add(&self, source: &Path) -> openosaka_import::Result<modpack::AddReport> {
-        modpack::add(base_content(), &self.mods(), source)
+        modpack::add(&base_content(), &self.mods(), source)
     }
 
     /// The folder mod `id` holding `files` (`(path, bytes)`; a `mod.toml` among them replaces the generated one),

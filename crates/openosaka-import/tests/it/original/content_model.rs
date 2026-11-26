@@ -74,7 +74,7 @@ fn decode_descriptor_groups(descriptor: &[u8]) -> Vec<Vec<u32>> {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn all_41_models_round_trip_hierarchy_transforms_materials_and_skin_bytes() {
-    let store = ContentStore::open(base_content()).expect("open base content");
+    let store = ContentStore::open(&base_content()).expect("open base content");
     let listed = store.list_prefix("models/");
     assert_eq!(listed.len(), 43, "corpus has 43 HGM models");
 

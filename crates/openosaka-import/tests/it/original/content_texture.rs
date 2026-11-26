@@ -55,7 +55,7 @@ fn psnr_rgb(a: &[u8], b: &[u8]) -> f64 {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn decodes_all_252_textures_with_valid_mip_chains() {
-    let store = ContentStore::open(base_content()).expect("open base content");
+    let store = ContentStore::open(&base_content()).expect("open base content");
     let listed = store.list_prefix("textures/");
     assert_eq!(listed.len(), 252);
 
@@ -99,7 +99,7 @@ fn decodes_all_252_textures_with_valid_mip_chains() {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn ui_splash_cursors_and_clip_masks_match_original_bit_for_bit() {
-    let store = ContentStore::open(base_content()).expect("open base content");
+    let store = ContentStore::open(&base_content()).expect("open base content");
     let orig_dir = original();
     let exe = std::fs::read(orig_dir.join("tsu_han.exe")).expect("read tsu_han.exe");
     let clipper_pack = std::fs::read(orig_dir.join("clipper/clipper00.bin")).expect("read clipper00.bin");
