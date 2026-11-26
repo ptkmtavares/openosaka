@@ -52,7 +52,9 @@ pub use options::{
     Antialiasing, Backend, Fit, Fullscreen, Gpu, Mode, Pacing, PostAa, PresentMode, SplashSource, TextureCompression,
     UiScale, UpscaleFilter, VisualOptions,
 };
-pub use paths::{Persistence, PersistenceCli, SaveName, SavesDir, default_path, default_state_dir};
+pub use paths::{
+    Persistence, PersistenceCli, REPORTS_DIR, SaveName, SavesDir, default_path, default_reports_dir, default_state_dir,
+};
 pub use scope::{Address, Scope, locate};
 pub use sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};

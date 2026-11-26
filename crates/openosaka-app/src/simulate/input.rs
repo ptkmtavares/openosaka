@@ -71,8 +71,7 @@ impl App<'_, '_> {
         let Some(next) = presets.iter().copied().find(|&preset| preset > current).or(presets.first().copied()) else {
             return;
         };
-        self.shared.set_speed_milli(next);
-        println!("speed x{}", f64::from(next) / 1000.0);
+        self.set_speed(next);
     }
 }
 

@@ -16,10 +16,20 @@ shop makes an offer.
 
 ## System tray
 
-Click the OpenOsaka tray icon for **Show Window**, **Open Settings**, or **Quit OpenOsaka**. Show Window asks your desktop
-to bring the game forward; Wayland compositors decide whether to grant focus. Quit uses the same shutdown path as
-closing the window. The tray is on by default on Windows and on Linux desktops that support StatusNotifierItem; set
-[`app.tray`](Settings.md#app) to `false` to turn it off on the next launch. Some Linux panels use right-click
+Click the OpenOsaka tray icon for its menu:
+
+| Entry | What it does |
+|---|---|
+| **Show Window** | Asks your desktop to bring the game forward; Wayland compositors decide whether to grant focus. Not in the wallpaper's menu. |
+| **Speed** | Runs the game at one of `game.speed_presets` (the running speed is marked; `F9` in the window changes it too). Not shown under `original` pacing, where the speed has no effect. |
+| **Switch to Wallpaper** / **Switch to Window** | Described below. |
+| **Open Saves Folder** | Opens the folder of your [saves](Saves.md) in the file manager; off when persistence is off. |
+| **Open Reports Folder** | Opens the folder where `openosaka report` writes its zips (made if it is missing). |
+| **Open Settings** | Opens the [settings file](Settings.md) in your editor. |
+| **Quit OpenOsaka** | The same shutdown path as closing the window. |
+
+The tray is on by default on Windows and on Linux desktops that support StatusNotifierItem (GNOME needs an extension for
+it); set [`app.tray`](Settings.md#app) to `false` to turn it off on the next launch. Some Linux panels use right-click
 for tray menus.
 
 **Switch to Wallpaper** saves and closes the window, then opens the [wallpaper](Wallpaper.md) with the same content

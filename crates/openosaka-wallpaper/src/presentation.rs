@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_desktop::tray::{Action, Frontend, Tray};
+use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, SpeedMenu, Tray};
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
 };
@@ -49,6 +49,8 @@ pub(crate) enum Event<N> {
     Failed(String),
     /// The user quit, or asked to switch to the game window.
     Stop { switch: bool },
+    /// The user chose a speed in the tray menu, in thousandths of the original's.
+    Speed(u32),
     /// A notice of the frontend's own window system.
     #[cfg_attr(not(windows), expect(dead_code, reason = "only the Windows frontend sends notices"))]
     Notice(N),
@@ -91,7 +93,10 @@ impl Surface {
 struct TrayConfig<N: 'static> {
     proxy: Proxy<N>,
     settings_path: Option<PathBuf>,
+    saves_dir: Option<PathBuf>,
+    reports_dir: Option<PathBuf>,
     switch_available: bool,
+    speed_presets: Vec<u32>,
 }
 
 /// The shared state and decisions of a winit wallpaper frontend.
@@ -143,7 +148,10 @@ pub(crate) fn host<N: Send + 'static>(
         let tray_config = run.settings.tray.then(|| TrayConfig {
             proxy: Arc::clone(&proxy),
             settings_path: run.settings.source.clone(),
+            saves_dir: run.persistence.as_ref().map(|persistence| persistence.saves.root.clone()),
+            reports_dir: openosaka_config::default_reports_dir(|key| std::env::var_os(key), cfg!(windows)),
             switch_available: run.window.is_some(),
+            speed_presets: run.settings.speed_presets.clone(),
         });
         let _unwind = FinishOnUnwind(&shared);
         let notify = move |wake: Wake| {
@@ -223,15 +231,29 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
 
     /// Starts the tray, once, when the event loop runs.
     pub(crate) fn start_tray(&mut self) {
-        let Some(TrayConfig { proxy, settings_path, switch_available }) = self.tray_config.take() else { return };
-        self.tray = Tray::start(true, Frontend::Wallpaper, settings_path, switch_available, move |action| {
-            let switch = match action {
-                Action::Quit => false,
-                Action::Switch => true,
+        let Some(TrayConfig { proxy, settings_path, saves_dir, reports_dir, switch_available, speed_presets }) =
+            self.tray_config.take()
+        else {
+            return;
+        };
+        let options = TrayOptions {
+            enabled: true,
+            frontend: Frontend::Wallpaper,
+            settings: settings_path,
+            saves_dir,
+            reports_dir,
+            switch_available,
+            speed: Some(SpeedMenu { presets: speed_presets, current: self.shared.speed_milli() }),
+        };
+        self.tray = Tray::start(options, move |action| {
+            let event = match action {
+                Action::Quit => Event::Stop { switch: false },
+                Action::Switch => Event::Stop { switch: true },
+                Action::Speed(milli) => Event::Speed(milli),
                 Action::Show => return,
             };
             if let Ok(proxy) = proxy.lock() {
-                let _ = proxy.send_event(Event::Stop { switch });
+                let _ = proxy.send_event(event);
             }
         });
     }
@@ -249,6 +271,12 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             Event::Stop { switch } => {
                 self.switch_requested = switch;
                 event_loop.exit();
+            }
+            Event::Speed(milli) => {
+                self.shared.set_speed_milli(milli);
+                if let Some(tray) = &self.tray {
+                    tray.set_speed(milli);
+                }
             }
             Event::Notice(notice) => return Some(notice),
         }

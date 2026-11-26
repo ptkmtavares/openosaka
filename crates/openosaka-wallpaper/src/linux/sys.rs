@@ -8,7 +8,7 @@ use std::{
         fd::{AsRawFd, RawFd},
         unix::net::UnixStream,
     },
-    sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering},
+    sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering},
     time::Duration,
 };
 
@@ -57,6 +57,8 @@ pub(super) struct Wake {
     tx: UnixStream,
     rx: UnixStream,
     exit: AtomicU8,
+    /// The speed the tray asked for, in thousandths of the original's; `0` when none is waiting.
+    speed: AtomicU32,
 }
 
 impl Wake {
@@ -64,7 +66,7 @@ impl Wake {
         let (tx, rx) = UnixStream::pair()?;
         tx.set_nonblocking(true)?;
         rx.set_nonblocking(true)?;
-        Ok(Self { tx, rx, exit: AtomicU8::new(Exit::Running as u8) })
+        Ok(Self { tx, rx, exit: AtomicU8::new(Exit::Running as u8), speed: AtomicU32::new(0) })
     }
 
     pub(super) fn notify(&self) {
@@ -76,6 +78,17 @@ impl Wake {
     pub(super) fn request_stop(&self, exit: Exit) {
         let _ = self.exit.compare_exchange(Exit::Running as u8, exit as u8, Ordering::Release, Ordering::Relaxed);
         self.notify();
+    }
+
+    /// Asks the loop to run the game at `milli` (not `0`), even if it is waiting with no visible outputs.
+    pub(super) fn request_speed(&self, milli: u32) {
+        self.speed.store(milli, Ordering::Release);
+        self.notify();
+    }
+
+    /// The speed the tray asked for since the last call.
+    pub(super) fn take_speed(&self) -> Option<u32> {
+        Some(self.speed.swap(0, Ordering::Acquire)).filter(|&milli| milli != 0)
     }
 
     pub(super) fn requested_exit(&self) -> Exit {

@@ -2,26 +2,55 @@ use std::sync::Arc;
 
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder,
-    menu::{Menu, MenuEvent, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, Submenu},
 };
 
-use super::{Dispatch, Entry, Frontend};
+use super::{Dispatch, Entry, Frontend, Slot, SpeedMenu, speed_label};
 
 pub(super) struct NativeTray {
     _icon: TrayIcon,
     _dispatch: Arc<Dispatch>,
+    /// The Speed submenu's items with their speeds. They live on the event loop thread, like the icon.
+    speeds: Vec<(u32, CheckMenuItem)>,
+}
+
+/// The menu id of the Speed item for `milli`.
+fn speed_id(milli: u32) -> String {
+    format!("openosaka-speed-{milli}")
 }
 
 impl NativeTray {
     pub(super) fn new(
         frontend: Frontend,
         available: super::Available,
+        speed: Option<SpeedMenu>,
         dispatch: Dispatch,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let (pixels, width, height) = crate::icon_pixels()?;
         let menu = Menu::new();
-        for &(label, entry) in frontend.entries() {
-            menu.append(&MenuItem::with_id(entry.id(), label, available.allows(entry), None))?;
+        let mut speeds = Vec::new();
+        for &slot in frontend.slots() {
+            match slot {
+                Slot::Entry(label, entry) => {
+                    menu.append(&MenuItem::with_id(entry.id(), label, available.allows(entry), None))?;
+                }
+                Slot::Speed => {
+                    let Some(speed) = &speed else { continue };
+                    let submenu = Submenu::new("Speed", true);
+                    for milli in speed.options() {
+                        let item = CheckMenuItem::with_id(
+                            speed_id(milli),
+                            speed_label(milli),
+                            true,
+                            milli == speed.current,
+                            None,
+                        );
+                        submenu.append(&item)?;
+                        speeds.push((milli, item));
+                    }
+                    menu.append(&submenu)?;
+                }
+            }
         }
         let icon = TrayIconBuilder::new()
             .with_icon(Icon::from_rgba(pixels, width, height)?)
@@ -31,24 +60,41 @@ impl NativeTray {
             .build()?;
         let dispatch = Arc::new(dispatch);
         let callback = Arc::downgrade(&dispatch);
+        let offered: Vec<u32> = speeds.iter().map(|&(milli, _)| milli).collect();
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            if let Some(dispatch) = callback.upgrade()
-                && let Some((_, entry)) = frontend.entries().iter().find(|(_, entry)| event.id().as_ref() == entry.id())
-            {
-                dispatch(*entry);
+            let Some(dispatch) = callback.upgrade() else { return };
+            let id = event.id().as_ref();
+            if let Some(&milli) = offered.iter().find(|&&milli| id == speed_id(milli)) {
+                dispatch(Entry::Speed(milli));
+            } else if let Some(entry) = frontend.slots().iter().find_map(|slot| match slot {
+                Slot::Entry(_, entry) if id == entry.id() => Some(*entry),
+                _ => None,
+            }) {
+                dispatch(entry);
             }
         }));
-        Ok(Self { _icon: icon, _dispatch: dispatch })
+        Ok(Self { _icon: icon, _dispatch: dispatch, speeds })
+    }
+
+    /// Checks the item of `milli` and clears the others: the menu marks one speed, and a click toggles its item.
+    pub(super) fn set_speed(&self, milli: u32) {
+        for (speed, item) in &self.speeds {
+            item.set_checked(*speed == milli);
+        }
     }
 }
 
 impl Entry {
+    /// The menu id of an entry; a speed has one id per speed ([`speed_id`]) and never reaches here.
     const fn id(self) -> &'static str {
         match self {
             Self::Show => "openosaka-show",
             Self::Switch => "openosaka-switch",
             Self::Settings => "openosaka-settings",
+            Self::OpenSaves => "openosaka-open-saves",
+            Self::OpenReports => "openosaka-open-reports",
             Self::Quit => "openosaka-quit",
+            Self::Speed(_) => "openosaka-speed",
         }
     }
 }

@@ -38,6 +38,14 @@ pub fn default_state_dir(env: impl Fn(&str) -> Option<OsString>, windows: bool) 
     Some(base.join("openosaka"))
 }
 
+/// Folder of the bug-report zips (`openosaka report`) inside the state directory.
+pub const REPORTS_DIR: &str = "reports";
+
+/// Default folder of the bug-report zips: [`REPORTS_DIR`] in the [`default_state_dir`]; `None` without one.
+pub fn default_reports_dir(env: impl Fn(&str) -> Option<OsString>, windows: bool) -> Option<PathBuf> {
+    default_state_dir(env, windows).map(|state| state.join(REPORTS_DIR))
+}
+
 /// The name of a save: the folder of the saves directory that holds it. The same rule as a preset name (lowercase
 /// letters, digits, `-` and `_`, starting with a letter or digit, not a Windows device name), so it is never a path or an
 /// option.

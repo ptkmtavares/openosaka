@@ -14,14 +14,12 @@ use std::{
     sync::OnceLock,
 };
 
-use openosaka_config::{cli::SettingsArgs, default_state_dir};
+use openosaka_config::{REPORTS_DIR, cli::SettingsArgs, default_state_dir};
 use openosaka_runtime::journal::{self, EntryKind, LOCK_FILE, SESSIONS_DIR};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 use crate::{AppError, cli::ReportArgs, doctor};
 
-/// The folder of the user state directory that holds the zips.
-const REPORTS_DIR: &str = "reports";
 /// The `doctor --json` output inside the zip.
 const DOCTOR_ENTRY: &str = "doctor.json";
 /// What the user is told about the zip's content.

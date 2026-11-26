@@ -59,6 +59,12 @@ struct Tray {
     proxy: Option<winit::event_loop::EventLoopProxy<Event>>,
     icon: Option<openosaka_desktop::tray::Tray>,
     switch_available: bool,
+    /// The folder of the saves the menu opens; none with persistence off.
+    saves_dir: Option<std::path::PathBuf>,
+    /// The folder of the bug-report zips the menu opens.
+    reports_dir: Option<std::path::PathBuf>,
+    /// The speeds the menu offers (`game.speed_presets`); none under original pacing, where the speed has no effect.
+    speed_presets: Option<Vec<u32>>,
 }
 
 /// Window loop. Original pacing runs its pass here; modern pacing runs passes on their own thread.
@@ -76,6 +82,9 @@ pub(in crate::simulate) fn windowed<'s>(
         proxy: settings.tray.then(|| proxy.clone()),
         icon: None,
         switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
+        saves_dir: options.persistence.as_ref().map(|persistence| persistence.saves.root.clone()),
+        reports_dir: openosaka_config::default_reports_dir(|key| std::env::var_os(key), cfg!(windows)),
+        speed_presets: (options.pacing == Pacing::Modern).then(|| settings.speed_presets.clone()),
     };
     // The deadline counts from before loading, even if the splash has not opened yet.
     let splash =

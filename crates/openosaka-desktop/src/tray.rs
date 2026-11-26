@@ -21,6 +21,14 @@ pub enum Frontend {
     Wallpaper,
 }
 
+/// One place in the menu, top to bottom.
+#[derive(Clone, Copy)]
+enum Slot {
+    Entry(&'static str, Entry),
+    /// The submenu of speeds, when the frontend has speeds to offer.
+    Speed,
+}
+
 impl Frontend {
     const fn title(self) -> &'static str {
         match self {
@@ -29,18 +37,24 @@ impl Frontend {
         }
     }
 
-    const fn entries(self) -> &'static [(&'static str, Entry)] {
+    const fn slots(self) -> &'static [Slot] {
         match self {
             Self::Game => &[
-                ("Show Window", Entry::Show),
-                ("Switch to Wallpaper", Entry::Switch),
-                ("Open Settings", Entry::Settings),
-                ("Quit OpenOsaka", Entry::Quit),
+                Slot::Entry("Show Window", Entry::Show),
+                Slot::Speed,
+                Slot::Entry("Switch to Wallpaper", Entry::Switch),
+                Slot::Entry("Open Saves Folder", Entry::OpenSaves),
+                Slot::Entry("Open Reports Folder", Entry::OpenReports),
+                Slot::Entry("Open Settings", Entry::Settings),
+                Slot::Entry("Quit OpenOsaka", Entry::Quit),
             ],
             Self::Wallpaper => &[
-                ("Switch to Window", Entry::Switch),
-                ("Open Settings", Entry::Settings),
-                ("Stop Wallpaper", Entry::Quit),
+                Slot::Speed,
+                Slot::Entry("Switch to Window", Entry::Switch),
+                Slot::Entry("Open Saves Folder", Entry::OpenSaves),
+                Slot::Entry("Open Reports Folder", Entry::OpenReports),
+                Slot::Entry("Open Settings", Entry::Settings),
+                Slot::Entry("Stop Wallpaper", Entry::Quit),
             ],
         }
     }
@@ -55,6 +69,9 @@ pub enum Action {
     Switch,
     /// Leave through the normal shutdown path, saving if persistence is enabled.
     Quit,
+    /// Run the game at this speed, in thousandths of the original's (`1000` is the original's). The frontend sets it and
+    /// calls [`Tray::set_speed`], so a platform that does not mark the choice itself shows it.
+    Speed(u32),
 }
 
 #[derive(Clone, Copy)]
@@ -62,12 +79,60 @@ enum Entry {
     Show,
     Switch,
     Settings,
+    OpenSaves,
+    OpenReports,
     Quit,
+    Speed(u32),
+}
+
+/// The speeds of the Speed submenu and the one that runs now, in thousandths of the original's speed.
+#[derive(Clone, Debug)]
+pub struct SpeedMenu {
+    /// The speeds to offer (`game.speed_presets`).
+    pub presets: Vec<u32>,
+    /// The speed that runs now; it is offered too when it is not a preset (`game.speed`).
+    pub current: u32,
+}
+
+impl SpeedMenu {
+    /// The speeds offered, ascending and without repeats.
+    fn options(&self) -> Vec<u32> {
+        let mut options = self.presets.clone();
+        options.push(self.current);
+        options.sort_unstable();
+        options.dedup();
+        options
+    }
+}
+
+/// The label of a speed: `x0.5`, `x1`, `x10`.
+fn speed_label(milli: u32) -> String {
+    format!("x{}", f64::from(milli) / 1000.0)
+}
+
+/// What the tray offers and where its folders and file are.
+pub struct Options {
+    /// Whether the icon is added at all (`app.tray`).
+    pub enabled: bool,
+    /// The frontend that owns the icon.
+    pub frontend: Frontend,
+    /// The settings file the Open Settings entry opens; the entry is off without it.
+    pub settings: Option<PathBuf>,
+    /// The folder of the saves the Open Saves Folder entry opens; the entry is off without it (persistence is off).
+    pub saves_dir: Option<PathBuf>,
+    /// The folder of the bug-report zips the Open Reports Folder entry opens; the entry is off without it.
+    pub reports_dir: Option<PathBuf>,
+    /// Whether the other frontend can be started.
+    pub switch_available: bool,
+    /// The speeds to offer; none when the frontend runs at one speed (original pacing).
+    pub speed: Option<SpeedMenu>,
 }
 
 #[derive(Clone, Copy)]
 struct Available {
     settings: bool,
+    saves: bool,
+    reports: bool,
     switch: bool,
 }
 
@@ -75,8 +140,10 @@ impl Available {
     const fn allows(self, entry: Entry) -> bool {
         match entry {
             Entry::Settings => self.settings,
+            Entry::OpenSaves => self.saves,
+            Entry::OpenReports => self.reports,
             Entry::Switch => self.switch,
-            Entry::Show | Entry::Quit => true,
+            Entry::Show | Entry::Quit | Entry::Speed(_) => true,
         }
     }
 }
@@ -85,53 +152,69 @@ type Dispatch = Box<dyn Fn(Entry) + Send + Sync>;
 
 /// Keeps the icon registered until dropped. Create and drop it on the frontend's event loop thread.
 pub struct Tray {
-    _native: platform::NativeTray,
+    native: platform::NativeTray,
 }
 
 impl Tray {
     /// Adds the icon when enabled. If the shell has no tray, logs a warning without changing how the frontend runs.
     /// `dispatch` may run on a platform worker, so it must hand actions off to the frontend rather than handle them there.
-    pub fn start(
-        enabled: bool,
-        frontend: Frontend,
-        settings: Option<PathBuf>,
-        switch_available: bool,
-        dispatch: impl Fn(Action) + Send + Sync + 'static,
-    ) -> Option<Self> {
+    pub fn start(options: Options, dispatch: impl Fn(Action) + Send + Sync + 'static) -> Option<Self> {
+        let Options { enabled, frontend, settings, saves_dir, reports_dir, switch_available, speed } = options;
         if !enabled {
             return None;
         }
-        let settings = settings.and_then(|path| std::path::absolute(path).ok());
-        let available = Available { settings: settings.is_some(), switch: switch_available };
+        let absolute = |path: Option<PathBuf>| path.and_then(|path| std::path::absolute(path).ok());
+        let (settings, saves_dir, reports_dir) = (absolute(settings), absolute(saves_dir), absolute(reports_dir));
+        let available = Available {
+            settings: settings.is_some(),
+            saves: saves_dir.is_some(),
+            reports: reports_dir.is_some(),
+            switch: switch_available,
+        };
         let on_entry: Dispatch = Box::new(move |entry| match entry {
             entry if !available.allows(entry) => {}
             Entry::Show => dispatch(Action::Show),
             Entry::Switch => dispatch(Action::Switch),
             Entry::Quit => dispatch(Action::Quit),
-            Entry::Settings => {
-                if let Some(path) = settings.as_ref()
-                    && let Err(error) = open_settings(path.clone())
-                {
-                    eprintln!("warning: cannot open OpenOsaka settings: {error}");
-                }
-            }
+            Entry::Speed(milli) => dispatch(Action::Speed(milli)),
+            Entry::Settings => open_in_background(settings.as_deref(), false),
+            Entry::OpenSaves => open_in_background(saves_dir.as_deref(), true),
+            Entry::OpenReports => open_in_background(reports_dir.as_deref(), true),
         });
-        match platform::NativeTray::new(frontend, available, on_entry) {
-            Ok(native) => Some(Self { _native: native }),
+        match platform::NativeTray::new(frontend, available, speed, on_entry) {
+            Ok(native) => Some(Self { native }),
             Err(error) => {
                 eprintln!("warning: cannot create the OpenOsaka system tray: {error}");
                 None
             }
         }
     }
+
+    /// Marks `milli` as the running speed in the Speed submenu, when the tray has one.
+    pub fn set_speed(&self, milli: u32) {
+        self.native.set_speed(milli);
+    }
 }
 
-fn open_settings(path: PathBuf) -> io::Result<()> {
+/// Opens the file, or the folder (made first: the reports folder does not exist before the first report), with the
+/// desktop's own opener, without waiting for it.
+fn open_in_background(path: Option<&std::path::Path>, folder: bool) {
+    let Some(path) = path else { return };
+    if folder && let Err(error) = std::fs::create_dir_all(path) {
+        eprintln!("warning: cannot create {}: {error}", path.display());
+        return;
+    }
+    if let Err(error) = open(path.to_path_buf()) {
+        eprintln!("warning: cannot open {}: {error}", path.display());
+    }
+}
+
+fn open(path: PathBuf) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     let program = "xdg-open";
     #[cfg(windows)]
     let program = "explorer.exe";
-    thread::Builder::new().name("openosaka-settings-opener".into()).spawn(move || {
+    thread::Builder::new().name("openosaka-opener".into()).spawn(move || {
         match Command::new(program).arg(&path).status() {
             Err(error) => eprintln!("warning: opening {} with {program}: {error}", path.display()),
             #[cfg(target_os = "linux")]
@@ -142,4 +225,30 @@ fn open_settings(path: PathBuf) -> io::Result<()> {
         }
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_speed_menu_offers_the_presets_and_a_custom_current_speed_in_order() {
+        // (presets, current, offered)
+        const CASES: &[(&[u32], u32, &[u32])] = &[
+            (&[500, 1000, 2000], 1000, &[500, 1000, 2000]),
+            (&[2000, 500, 1000], 1500, &[500, 1000, 1500, 2000]),
+            (&[], 1000, &[1000]),
+        ];
+        for (presets, current, offered) in CASES {
+            let menu = SpeedMenu { presets: presets.to_vec(), current: *current };
+            assert_eq!(menu.options(), offered.to_vec(), "{presets:?} at {current}");
+        }
+    }
+
+    #[test]
+    fn speeds_read_as_multipliers() {
+        for (milli, label) in [(500, "x0.5"), (1000, "x1"), (2500, "x2.5"), (10000, "x10")] {
+            assert_eq!(speed_label(milli), label);
+        }
+    }
 }

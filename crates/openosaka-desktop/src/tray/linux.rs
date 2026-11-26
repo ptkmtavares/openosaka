@@ -1,10 +1,10 @@
 use ksni::{
     Icon, MenuItem, ToolTip,
     blocking::{Handle, TrayMethods},
-    menu::StandardItem,
+    menu::{RadioGroup, RadioItem, StandardItem, SubMenu},
 };
 
-use super::{Available, Dispatch, Frontend};
+use super::{Available, Dispatch, Entry, Frontend, Slot, SpeedMenu, speed_label};
 
 pub(super) struct NativeTray(Handle<Model>);
 
@@ -12,6 +12,7 @@ impl NativeTray {
     pub(super) fn new(
         frontend: Frontend,
         available: Available,
+        speed: Option<SpeedMenu>,
         dispatch: Dispatch,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let (mut argb, width, height) = crate::icon_pixels()?;
@@ -19,7 +20,17 @@ impl NativeTray {
             pixel.rotate_right(1);
         }
         let icon = Icon { width: i32::try_from(width)?, height: i32::try_from(height)?, data: argb };
-        Ok(Self(Model { frontend, icon, available, dispatch }.spawn()?))
+        let speed = speed.map(|menu| Speeds { options: menu.options(), current: menu.current });
+        Ok(Self(Model { frontend, icon, available, speed, dispatch }.spawn()?))
+    }
+
+    /// Marks `milli` in the Speed submenu; the menu is read again by the shell.
+    pub(super) fn set_speed(&self, milli: u32) {
+        self.0.update(|model| {
+            if let Some(speeds) = model.speed.as_mut() {
+                speeds.current = milli;
+            }
+        });
     }
 }
 
@@ -29,11 +40,46 @@ impl Drop for NativeTray {
     }
 }
 
+/// The speeds offered and the one marked.
+struct Speeds {
+    options: Vec<u32>,
+    current: u32,
+}
+
 struct Model {
     frontend: Frontend,
     icon: Icon,
     available: Available,
+    speed: Option<Speeds>,
     dispatch: Dispatch,
+}
+
+impl Model {
+    fn speed_menu(speeds: &Speeds) -> MenuItem<Self> {
+        let options: Vec<u32> = speeds.options.clone();
+        let selected = options.iter().position(|&milli| milli == speeds.current).unwrap_or_default();
+        let labels =
+            options.iter().map(|&milli| RadioItem { label: speed_label(milli), ..Default::default() }).collect();
+        SubMenu {
+            label: "Speed".into(),
+            submenu: vec![
+                RadioGroup {
+                    selected,
+                    select: Box::new(move |model: &mut Self, index| {
+                        let Some(&milli) = options.get(index) else { return };
+                        if let Some(speeds) = model.speed.as_mut() {
+                            speeds.current = milli;
+                        }
+                        (model.dispatch)(Entry::Speed(milli));
+                    }),
+                    options: labels,
+                }
+                .into(),
+            ],
+            ..Default::default()
+        }
+        .into()
+    }
 }
 
 impl ksni::Tray for Model {
@@ -61,16 +107,19 @@ impl ksni::Tray for Model {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         self.frontend
-            .entries()
+            .slots()
             .iter()
-            .map(|&(label, entry)| {
-                StandardItem {
-                    label: label.into(),
-                    enabled: self.available.allows(entry),
-                    activate: Box::new(move |model: &mut Self| (model.dispatch)(entry)),
-                    ..Default::default()
-                }
-                .into()
+            .filter_map(|&slot| match slot {
+                Slot::Speed => self.speed.as_ref().map(Self::speed_menu),
+                Slot::Entry(label, entry) => Some(
+                    StandardItem {
+                        label: label.into(),
+                        enabled: self.available.allows(entry),
+                        activate: Box::new(move |model: &mut Self| (model.dispatch)(entry)),
+                        ..Default::default()
+                    }
+                    .into(),
+                ),
             })
             .collect()
     }
