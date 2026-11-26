@@ -153,10 +153,20 @@ How the program runs.
 | `game.autobuy` | shared | `false` | Buy the shop offer without a click once the windup has passed and the balance covers it. |
 | `game.autobuy_windup_ms` | shared | `5000` | How long the offer stays open before autobuy clicks. |
 | `game.initialize` | install | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |
-| `game.hirahira` | shared | `true` | The original Hirahira menu setting. |
+| `game.hirahira` | shared | `true` | Filters which outfits Osaka can wear. See [Hirahira](#hirahira). |
 | `game.persistence` | shared | `true` | Keep progress in the save that plays. |
 | `game.save` | shared | `"default"` | The save that plays: a name from `openosaka save list`. `openosaka save use NAME` sets it. See [Saves](Saves.md). |
 | `game.camera` | shared | `auto` | The automatic or the `manual` camera. |
+
+#### Hirahira
+
+Hirahira filters the outfits Osaka can choose at startup and when she changes clothes. It does not remove anything
+from her wardrobe.
+
+With Hirahira **off**, these ten outfits are excluded: `clothPink`, `clothBlue`, `clothPink2`, `clothCheerLeader`,
+`clothHatan`, `clothAzmanga`, `clothYamayuri`, `etona`, `chuchu`, and `momo`. The default outfit (`clothDefault`) is
+eligible. With Hirahira **on**, all owned outfits except `clothDefault` are eligible. If no outfit is eligible, Osaka
+wears `clothDefault`.
 
 ### `[window]`
 

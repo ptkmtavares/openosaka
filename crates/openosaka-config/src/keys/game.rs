@@ -81,8 +81,13 @@ pub(super) static KEYS: &[Key] = &[
         "The next window start begins from the original fresh state, then this key reverts to false.",
         |s| s.initialize
     ),
-    optional_bool_key!("game.hirahira", Scope::Shared, "true", "Original Hirahira menu setting (HirahiraMode).", |s| s
-        .hirahira),
+    optional_bool_key!(
+        "game.hirahira",
+        Scope::Shared,
+        "true",
+        "Controls which outfits Osaka can wear; off excludes some outfits.",
+        |s| s.hirahira
+    ),
     optional_bool_key!(
         "game.persistence",
         Scope::Shared,
