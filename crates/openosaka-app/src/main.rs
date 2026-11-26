@@ -6,14 +6,15 @@
 //! content/settings/save import), `mods` (`mod add|build|list`), `debug` (the developer suite: the MCP server,
 //! scenarios, the world thread they share, the reference-profile capture), `simulate`
 //! (windowed/headless/capture run, HUD, splash, input, the F12 bug mark),
-//! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers), `png` (PNG encoding and the `debug` tools'
+//! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers), `wizard` (the guided setup), `png` (PNG encoding and the `debug` tools'
 //! pixel buffer). `main` parses the command line,
 //! installs the crash hook and dispatches.
 //! Must not depend on `openosaka-wallpaper` (it launches that executable as an optional plugin) or `openosaka-audio` directly.
 //!
 //! Cargo features (all on by default): `window` (winit/wgpu window, menu, cursor, shape; off = `play --headless` runs
 //! only), `import` (the `import` subcommand), `mods` (the `mod` subcommand; needs `import`), `wallpaper` (the
-//! `app.mode = "wallpaper"` plugin launcher),
+//! `app.mode = "wallpaper"` plugin launcher), `wizard` (the `setup` command and the guided setup of a bare start; needs
+//! `import`),
 //! `audio` (sound, in `openosaka-runtime`), `debug` (the `debug` suite: the MCP server over stdio, whose `frame_capture`
 //! tool and `debug reference` also need `window`). The `report` subcommand and the crash report are always built.
 //! A request for a module the build left out prints a `warning:` line (`compiled_out`); it then continues without
@@ -22,6 +23,9 @@
     clippy::print_stdout,
     reason = "a command-line binary: stdout is its output; `debug mcp` writes only JSON-RPC there, checked by tests/it/mcp.rs"
 )]
+// A Windows GUI program: a double click opens no console window. Started from a terminal it prints there
+// (`openosaka_desktop::console`).
+#![cfg_attr(all(windows, feature = "window", not(test)), windows_subsystem = "windows")]
 mod cli;
 mod config_cmd;
 #[cfg(feature = "window")]
@@ -46,6 +50,8 @@ mod save_cmd;
 #[cfg(feature = "window")]
 mod shape;
 mod simulate;
+#[cfg(feature = "wizard")]
+mod wizard;
 
 #[cfg(feature = "wallpaper")]
 use std::ffi::OsString;
@@ -64,11 +70,12 @@ static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
 const EXIT_NOT_SET_UP: i32 = 2;
 
 /// The Cargo features of this binary, for `--version` and `doctor`: `(name, on)`.
-const APP_FEATURES: [(&str, bool); 5] = [
+const APP_FEATURES: [(&str, bool); 6] = [
     ("window", cfg!(feature = "window")),
     ("import", cfg!(feature = "import")),
     ("mods", cfg!(feature = "mods")),
     ("wallpaper", cfg!(feature = "wallpaper")),
+    ("wizard", cfg!(feature = "wizard")),
     ("debug", cfg!(feature = "debug")),
 ];
 
@@ -81,6 +88,9 @@ fn build_info() -> openosaka_runtime::BuildInfo {
 enum AppError {
     /// The installation is not set up (no imported content): exit status 2.
     NotSetUp(String),
+    #[cfg(feature = "wizard")]
+    /// The user left the guided setup: exit status 2 like [`AppError::NotSetUp`], and no error box (they just closed one).
+    Declined(String),
     /// Any other failure: exit status 1.
     Other(Box<dyn Error>),
 }
@@ -91,31 +101,76 @@ impl<E: Into<Box<dyn Error>>> From<E> for AppError {
     }
 }
 
+/// How the program was started: with a command (a terminal, a script) or bare, as a desktop launcher, a double click or the
+/// start menu does. Only a bare start opens the guided setup by itself when the game is not imported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Launch {
+    /// `openosaka <command> ...`, including `openosaka play`.
+    Command,
+    /// `openosaka` with no command.
+    Bare,
+}
+
 fn main() {
+    #[cfg(all(windows, feature = "window"))]
+    openosaka_desktop::console::attach_parent_console();
     // SAFETY: first statement of `main`, before any thread is spawned.
     #[cfg(all(feature = "audio", target_os = "linux"))]
     unsafe {
         openosaka_runtime::export_pulse_server()
     };
     let cli = cli::parse();
+    let launch = if cli.command.is_none() { Launch::Bare } else { Launch::Command };
     report::remember(&cli.settings);
     openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(report::on_crash));
-    match run(cli) {
+    match run(cli, launch) {
         Ok(()) => {}
         Err(AppError::NotSetUp(message)) => {
+            eprintln!("openosaka: {message}");
+            show_fatal(launch, &message);
+            process::exit(EXIT_NOT_SET_UP);
+        }
+        #[cfg(feature = "wizard")]
+        Err(AppError::Declined(message)) => {
             eprintln!("openosaka: {message}");
             process::exit(EXIT_NOT_SET_UP);
         }
         Err(AppError::Other(error)) => {
             eprintln!("openosaka: {error}");
+            show_fatal(launch, &error.to_string());
             process::exit(1);
         }
     }
 }
 
+/// A bare start from a launcher or a double click has no terminal to read an error from: it is shown in a box. A
+/// start from a terminal, a script or a test (a command, or a standard error that is a terminal) is not.
+fn show_fatal(launch: Launch, message: &str) {
+    #[cfg(feature = "wizard")]
+    {
+        use io::IsTerminal;
+        use openosaka_desktop::dialogs::{Dialogs, Level};
+        if launch == Launch::Bare
+            && !io::stderr().is_terminal()
+            && let Some(dialogs) = Dialogs::detect()
+        {
+            dialogs.inform(Level::Error, "OpenOsaka", message);
+        }
+    }
+    #[cfg(not(feature = "wizard"))]
+    let _ = (launch, message);
+}
+
 /// The project's `warning:` line for a request that needs a module this build was compiled without.
 #[cfg_attr(
-    all(feature = "debug", feature = "import", feature = "mods", feature = "wallpaper", feature = "window"),
+    all(
+        feature = "debug",
+        feature = "import",
+        feature = "mods",
+        feature = "wallpaper",
+        feature = "window",
+        feature = "wizard"
+    ),
     expect(dead_code, reason = "used only by builds that leave a feature out")
 )]
 fn compiled_out(feature: &str, request: &str) {
@@ -124,7 +179,7 @@ fn compiled_out(feature: &str, request: &str) {
 
 /// The `compiled_out` warning, then the error of a command that has nothing left to run.
 #[cfg_attr(
-    all(feature = "debug", feature = "import", feature = "mods", feature = "window"),
+    all(feature = "debug", feature = "import", feature = "mods", feature = "window", feature = "wizard"),
     expect(dead_code, reason = "used only by builds that leave a feature out")
 )]
 fn nothing_to_run(feature: &str, request: &str) -> AppError {
@@ -132,10 +187,12 @@ fn nothing_to_run(feature: &str, request: &str) -> AppError {
     AppError::Other("nothing to run".into())
 }
 
-fn run(cli: Cli) -> Result<(), AppError> {
+fn run(cli: Cli, launch: Launch) -> Result<(), AppError> {
     let Cli { settings, command } = cli;
-    match command.unwrap_or_else(|| Command::Play(PlayArgs::default())) {
-        Command::Play(args) => play(&settings, args),
+    let command = command.unwrap_or_else(|| Command::Play(PlayArgs::default()));
+    match command {
+        Command::Play(args) => play(&settings, args, launch),
+        Command::Setup => setup_command(&settings),
         Command::Import(args) => import_command(&settings, args),
         Command::Mod(command) => mod_command(&settings, command),
         Command::Config(command) => config_cmd::run(&settings, command),
@@ -306,12 +363,32 @@ fn reference_command(settings: &SettingsArgs, args: debug_args::ReferenceArgs) -
 
 /// The imported content directory of a run. Without one, a terminal is asked for the original game folder and the
 /// import runs before the game starts; otherwise the run ends as "not set up" with the import hint.
-fn content_dir(args: &SettingsArgs, settings: &mut Settings) -> Result<PathBuf, AppError> {
+fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> Result<PathBuf, AppError> {
     let missing = match settings.content_dir() {
         Ok(dir) => return Ok(dir),
         Err(error) => error.to_string(),
     };
     let hint = format!("{missing}\nRun: openosaka import --game <original-game-dir>");
+    // A bare start (a launcher, a double click) opens the guided setup. If its dialogs cannot appear or the user
+    // leaves, a terminal still gets the question below.
+    #[cfg(feature = "wizard")]
+    if launch == Launch::Bare
+        && let Some(result) = wizard::guided(args)
+    {
+        match result? {
+            wizard::Outcome::Imported => {
+                *settings = args.load(Some(openosaka_config::Mode::Window))?;
+                return settings.content_dir().map_err(|error| AppError::NotSetUp(error.to_string()));
+            }
+            wizard::Outcome::Cancelled if !interactive() => {
+                return Err(AppError::Declined(format!(
+                    "{hint}\nThe setup was cancelled. Run `openosaka setup` to try again; if no dialog appeared, install `zenity`."
+                )));
+            }
+            wizard::Outcome::Cancelled => {}
+        }
+    }
+    let _ = launch;
     #[cfg(feature = "import")]
     if interactive() {
         let preamble = format!("Imported content not found at {}.\n", settings.content_path().display());
@@ -324,7 +401,25 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings) -> Result<PathBuf, 
     Err(AppError::NotSetUp(hint))
 }
 
-fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
+/// `openosaka setup`: the guided setup, on demand.
+fn setup_command(settings: &SettingsArgs) -> Result<(), AppError> {
+    #[cfg(feature = "wizard")]
+    {
+        match wizard::guided(settings) {
+            Some(Ok(wizard::Outcome::Imported)) => Ok(()),
+            Some(Ok(wizard::Outcome::Cancelled)) => Err("the setup was cancelled and nothing was imported; if no dialog appeared, install `zenity` or run: openosaka import --game <original-game-dir>".into()),
+            Some(Err(error)) => Err(AppError::Other(error)),
+            None => Err("there is no graphical session to show the setup in; run: openosaka import --game <original-game-dir>".into()),
+        }
+    }
+    #[cfg(not(feature = "wizard"))]
+    {
+        let _ = settings;
+        Err(nothing_to_run("wizard", "the `setup` command"))
+    }
+}
+
+fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<(), AppError> {
     let PlayArgs { seed, world_seconds, persistence: persistence_args, developer, sysfs_root } = args;
     let (capture, clicks) = match (developer.capture(), developer.clicks()) {
         (Ok(capture), Ok(clicks)) => (capture, clicks),
@@ -347,7 +442,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
             if developer.any() || world_seconds.is_some() {
                 return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with app.mode = \"wallpaper\"".into());
             }
-            content_dir(settings_args, &mut settings)?;
+            content_dir(settings_args, &mut settings, launch)?;
             return run_wallpaper_plugin(&openosaka_config::cli::frontend_args(
                 settings_args,
                 seed,
@@ -358,7 +453,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs) -> Result<(), AppError> {
         #[cfg(not(feature = "wallpaper"))]
         compiled_out("wallpaper", "app.mode = \"wallpaper\" (running as an ordinary window instead)");
     }
-    let content = content_dir(settings_args, &mut settings)?;
+    let content = content_dir(settings_args, &mut settings, launch)?;
     let overrides: Overrides = settings_args.overrides();
     let warnings: Vec<String> = old_format.into_iter().collect();
     let frontend = match (headless_passes, &capture) {

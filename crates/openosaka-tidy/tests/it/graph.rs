@@ -85,7 +85,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-config", &["clap", "toml"]),
     ("openosaka-content", &["basisu", "blake3", "ktx2", "ogg", "opus", "serde", "serde_json", "toml", "zstd"]),
     ("openosaka-core", &[]),
-    ("openosaka-desktop", &["ksni", "png", "tray-icon"]),
+    ("openosaka-desktop", &["ksni", "png", "rfd", "tray-icon"]),
     (
         "openosaka-import",
         &[
@@ -117,12 +117,12 @@ const EXTERNAL: &[(&str, &[&str])] = &[
 
 /// The Cargo features each crate defines, approved by the maintainer.
 const FEATURES: &[(&str, &[&str])] = &[
-    ("openosaka-app", &["audio", "debug", "default", "import", "mods", "wallpaper", "window"]),
+    ("openosaka-app", &["audio", "debug", "default", "import", "mods", "wallpaper", "window", "wizard"]),
     ("openosaka-audio", &[]),
     ("openosaka-config", &[]),
     ("openosaka-content", &[]),
     ("openosaka-core", &[]),
-    ("openosaka-desktop", &[]),
+    ("openosaka-desktop", &["dialogs"]),
     ("openosaka-import", &["default", "mods"]),
     ("openosaka-input", &[]),
     ("openosaka-render", &[]),

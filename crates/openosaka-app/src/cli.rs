@@ -59,6 +59,8 @@ pub(crate) enum Command {
     Play(PlayArgs),
     /// Convert the original game into the content this game reads (needed once)
     Import(ImportArgs),
+    /// Choose the original game in a file dialog and import it, with no terminal needed
+    Setup,
     /// Show and change the settings file
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -160,7 +162,7 @@ impl DeveloperArgs {
 /// `openosaka import`.
 #[derive(Args, Clone, Debug, Default)]
 pub(crate) struct ImportArgs {
-    /// Folder of the original game to convert (it is only read)
+    /// Folder or `.zip` file of the original game to convert (it is only read)
     #[arg(long, value_name = "DIR")]
     pub game: Option<PathBuf>,
     /// A legacy `tsu_han.dat` save to import instead of the one in the game folder; without --game only the save is imported

@@ -2,7 +2,14 @@
 //! when nothing is left to run, ends with `nothing to run`. Each test exists only in the build that leaves its
 //! feature out (`cargo test -p openosaka-app --no-default-features --test it compiled_out::` runs them all); in a build with
 //! every feature the file is empty.
-#![cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "window", feature = "wallpaper")))]
+#![cfg(not(all(
+    feature = "import",
+    feature = "mods",
+    feature = "debug",
+    feature = "window",
+    feature = "wallpaper",
+    feature = "wizard"
+)))]
 use std::{error::Error, process::Output};
 
 use crate::support::Scratch;
@@ -15,7 +22,7 @@ fn run(scratch: &Scratch, args: &[&str]) -> Result<Output, Box<dyn Error>> {
 }
 
 /// Asserts that `output` failed with `nothing to run` after the compiled-out warning for `request`.
-#[cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "window")))]
+#[cfg(not(all(feature = "import", feature = "mods", feature = "debug", feature = "window", feature = "wizard")))]
 fn refused(output: &Output, feature: &str, request: &str) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let warning = format!("warning: {request} is unavailable: this build has no `{feature}` feature");
@@ -29,6 +36,14 @@ fn refused(output: &Output, feature: &str, request: &str) {
 fn the_import_subcommand_warns_and_has_nothing_to_run() -> TestResult {
     let scratch = Scratch::new("import")?;
     refused(&run(&scratch, &["import", "--game", "original"])?, "import", "the `import` subcommand");
+    Ok(())
+}
+
+#[test]
+#[cfg(not(feature = "wizard"))]
+fn the_setup_command_warns_and_has_nothing_to_run() -> TestResult {
+    let scratch = Scratch::new("wizard")?;
+    refused(&run(&scratch, &["setup"])?, "wizard", "the `setup` command");
     Ok(())
 }
 

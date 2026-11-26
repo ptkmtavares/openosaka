@@ -6,8 +6,13 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# Native file and message dialogs (`dialogs`, on `rfd`): the guided setup of `openosaka-app`.
+dialogs = ["dep:rfd"]
+
 [dependencies]
 png.workspace = true
+rfd = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni.workspace = true

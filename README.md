@@ -54,7 +54,7 @@ target/release/openosaka import --game /path/to/original/game
 target/release/openosaka
 ```
 
-The import converts the game into open content and never modifies the original files. If something does not work, `openosaka doctor` checks the installation and prints the command that fixes each problem.
+The import converts the game into open content and never modifies the original files. The game can be its folder or a `.zip`. Without a terminal, start `openosaka` (or run `openosaka setup`) and choose the game in the dialogs. If something does not work, `openosaka doctor` checks the installation and prints the command that fixes each problem.
 
 ## Documentation
 

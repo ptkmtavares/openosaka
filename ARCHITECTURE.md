@@ -39,7 +39,7 @@ graph TD
 | `core` | Checked bytes, scalar source math, curves, file I/O and stack formatting | Other workspace crates |
 | `content` | Asset types, native saves, resource layering and shared GLB, texture and sound readers | Importer, platform, GPU or audio I/O |
 | `config` | Settings, shared CLI arguments and user paths | Other workspace crates |
-| `desktop` | Branded icon decoding and native desktop tray menus | Simulation, runtime or renderer |
+| `desktop` | Branded icon decoding, native tray menus, native file and message dialogs (`dialogs`, on `rfd`) and the Windows console attachment | Simulation, runtime or renderer |
 | `sim` | Gameplay state, action dispatch, RNG, economy and the game clock | Scene, runtime, importer, or platform and presentation code |
 | `scene` | Animation, camera, overlays, secondary physics and immutable presentation snapshots | Simulation, runtime, importer or GPU/windowing |
 | `audio` | Content sound loading and audio-device playback | Simulation, scene, runtime or importer |
@@ -61,14 +61,14 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `core` | `bytes`, `curve`, `fs`, `math`, `text` |
 | `content` | `store`, `layers` (resource resolution); `model`, `anim`, `texture`, `sound`, `ui`, `vertex`, `cue` (assets); `contract`, `physics`, `patch` (validation and overlays); `save`, `native_save`, `error` |
 | `config` | `keys` (the registry: `keys/` has one module per settings section), `scope` (which frontend reads a key, and where its value is stated), `defaults`, `options`, `settings` (the resolved settings of one frontend and the parser), `sections` (the grouped `window`, `graphics`, `color`, `frame` and `controls` structs of `Settings`), `binding` (keys, buttons, the wheel and modifiers a control names), `paths`, `write`, `cli`, `error` |
-| `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area) |
+| `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area), `dialogs` (the guided setup's file and message boxes), `console` (Windows: a GUI program that still prints in the terminal that started it) |
 | `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
 | `scene` | `scene` (assembly and preparation), `animation`, `camera`, `overlay`, `physics`, `debug` (reference replay), `error` |
 | `audio` | `content` (cue/music loading), `output` (device), `pulse`, `voice` |
 | `render` | `context`, `pool`, `presenter`; `frame`, `stage`, `group`, `readback`; `draws`, `layout`, `constants`, `pipelines`, `splash`; `resources`, `transcode`, `uploads`, `validate` |
 | `runtime` | `world` (build, shared mailbox, passes, transitions, session); `pacer`, `background`, `power`; `persistence`, `journal`, `build_info`, `debug` (transition and dress audits) |
 | `import` | `original`, `source` (corpus readers); `game`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |
-| `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
+| `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `wizard` (the guided setup: native dialogs choose the original game, a folder or a `.zip`, and import it), `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
 | `input` | `router` (which input a key or button is, for the window and the wallpaper), `notches` (wheel fractions), `mouse` (the whole mouse of a surface frontend) |
 | `wallpaper` | `common`, `pause`, `linux`, `windows` |
 | `testkit` | `fixtures`, `scratch` |

@@ -32,7 +32,7 @@ install -Dm644 openosaka.desktop "$data_home/applications/openosaka.desktop"
 install -Dm644 openosaka.png "$data_home/icons/hicolor/256x256/apps/openosaka.png"
 ```
 
-On Windows the executable already includes its icon.
+On Windows the executable already includes its icon. Both programs are GUI programs, so a double click opens no console window. From a terminal they still print there, but the terminal does not wait for them: the prompt comes back at once and the exit status is not in `%ERRORLEVEL%`; use `start /wait openosaka ...` in `cmd`, or `Start-Process -Wait -NoNewWindow` in PowerShell, when a script needs to wait.
 
 ### Build from source
 
@@ -53,18 +53,38 @@ The programs are `target/release/openosaka` and `target/release/openosaka-wallpa
 
 ## Import the original game
 
-Run this once, with the folder of the original game:
+### With dialogs, no terminal
+
+Start OpenOsaka (the application menu entry, a double click on `openosaka`, or `openosaka setup`). With no imported
+content, a bare start opens the guided setup:
+
+1. A message asks whether your copy of the game is a **folder** or a **`.zip` file**.
+2. A file dialog lets you choose it. A folder that is not the game (no `tsu_han.exe` in it, or inside one subfolder of
+   it) is told and asked again.
+3. If the game holds a saved game (`tsu_han.dat`) or settings (`tsu_han.cfg`), a question asks whether to bring them over.
+4. The import runs. It takes a minute or two and shows nothing while it works; a message tells you when it is done, and
+   the game starts.
+
+The dialogs are the system's own. On Windows they always work. On Linux the file dialogs use the XDG desktop portal
+(GNOME, KDE and most desktops install one) or `zenity`, and the messages need `zenity`. Without `zenity` the setup shows
+only the folder dialog (so a `.zip` has to be unpacked first), says a wrong choice in the dialog's title, and brings the
+save and settings over without asking. If no dialog appears at all, use the command line below.
+
+### With the command line
+
+Run this once, with the folder or `.zip` of the original game:
 
 ```sh
 openosaka import --game /path/to/original/game
 ```
 
 The importer converts the game into open content (models, textures, sounds) under `<content>/base` and writes the
-[settings file](Settings.md). It also imports your old `tsu_han.dat` save from that folder into the [save](Saves.md)
+[settings file](Settings.md). It also imports your old `tsu_han.dat` save from the game into the [save](Saves.md)
 that plays, so your progress carries over. To import a save from somewhere else, use `--save FILE`.
 
 If you start the game before importing, a terminal run asks for the original game folder and imports it first. Without a
-terminal the game exits with status 2 and prints the import command instead.
+terminal, a bare `openosaka` opens the guided setup above; any other run exits with status 2 and prints the import
+command instead.
 
 ## Where things are stored
 
