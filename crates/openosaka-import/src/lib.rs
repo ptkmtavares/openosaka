@@ -19,6 +19,7 @@
 mod anim;
 mod error;
 mod game;
+mod game_source;
 pub use error::{ImportError, Result};
 pub mod legacy_save;
 mod manifest;
@@ -36,6 +37,7 @@ mod wav;
 mod write;
 pub use anim::group_to_glb;
 pub use game::{ImportOutcome, import_game, is_within, model_names};
+pub use game_source::GameSource;
 pub use manifest::{ContentManifest, CursorEntry, Resource, SourceFile};
 pub use model::model_to_glb;
 pub use sound::encode_opus;

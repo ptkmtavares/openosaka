@@ -1,5 +1,6 @@
 //! Whole-game import: reads every pack the catalog names, converts it and publishes `<content>/base` atomically.
 
+use crate::GameSource;
 use crate::original::hga::parse_hga;
 use crate::original::hgm::{Hgm, parse_hgm_with_texture_imports};
 use crate::original::tga::decode_tga;
@@ -72,9 +73,8 @@ fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
 }
 
 /// Reads `game/rel` once; the returned hash describes exactly the returned bytes.
-fn read_hashed(game: &Path, rel: &str) -> Result<(SourceFile, Vec<u8>)> {
-    let bytes = std::fs::read(game.join(rel))
-        .map_err(|e| ImportError::Io(std::io::Error::new(e.kind(), format!("{rel}: {e}"))))?;
+fn read_hashed(game: &GameSource, rel: &str) -> Result<(SourceFile, Vec<u8>)> {
+    let bytes = game.read(rel)?;
     Ok((SourceFile { path: rel.to_owned(), blake3: blake3::hash(&bytes).to_hex().to_string() }, bytes))
 }
 
@@ -140,8 +140,8 @@ fn remove_stale(content: &Path, warnings: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// Converts the game in `game` into `<content>/base`, replacing a previous base only once the new one is complete.
-/// `content` must not be (or lie under) `game`: the original directory is never written.
+/// Converts the game in `game` (its folder or a `.zip` of it) into `<content>/base`, replacing a previous base only once
+/// the new one is complete. `content` must not be (or lie under) `game`: the original directory is never written.
 pub fn import_game(game: &Path, content: &Path) -> Result<ImportOutcome> {
     if is_within(content, game)? {
         return Err(ImportError::Contract(format!(
@@ -150,11 +150,12 @@ pub fn import_game(game: &Path, content: &Path) -> Result<ImportOutcome> {
             game.display()
         )));
     }
+    let source = GameSource::open(game)?;
     std::fs::create_dir_all(content)?;
     let mut warnings = Vec::new();
     remove_stale(content, &mut warnings)?;
     let tmp = content.join(format!("base.tmp-{}", std::process::id()));
-    let result = build(game, &tmp).and_then(|manifest| {
+    let result = build(&source, &tmp).and_then(|manifest| {
         let old = content.join(format!("base.old-{}", std::process::id()));
         let leftover = replace_dir(&tmp, &content.join("base"), &old)?;
         warnings.extend(leftover.map(|e| {
@@ -168,7 +169,7 @@ pub fn import_game(game: &Path, content: &Path) -> Result<ImportOutcome> {
     result.map(|manifest| ImportOutcome { manifest, warnings })
 }
 
-fn build(game: &Path, out: &Path) -> Result<ContentManifest> {
+fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
     let mut writer = ContentWriter::new(out)?;
     let mut source = Vec::new();
 
@@ -267,8 +268,8 @@ fn build(game: &Path, out: &Path) -> Result<ContentManifest> {
     }
 
     // UI.
-    let exe = std::fs::read(game.join("tsu_han.exe"))?;
-    let clipper = std::fs::read(game.join("clipper/clipper00.bin"))?;
+    let exe = game.read("tsu_han.exe")?;
+    let clipper = game.read("clipper/clipper00.bin")?;
     source.push(SourceFile { path: "tsu_han.exe".into(), blake3: blake3::hash(&exe).to_hex().to_string() });
     source
         .push(SourceFile { path: "clipper/clipper00.bin".into(), blake3: blake3::hash(&clipper).to_hex().to_string() });

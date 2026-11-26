@@ -1,5 +1,6 @@
 use openosaka_core::fs::ReplaceDirError;
 use std::fmt;
+use std::path::PathBuf;
 
 /// Failure while converting original game content into open formats.
 #[derive(Debug)]
@@ -12,6 +13,8 @@ pub enum ImportError {
     Io(std::io::Error),
     /// A documented importer invariant does not hold.
     Contract(String),
+    /// The folder or `.zip` chosen as the original game holds no `tsu_han.exe`.
+    NotTheGame(PathBuf),
     /// A mod (folder, zip or built layer) was rejected; the message is meant for the modder and names the file.
     Mod(String),
 }
@@ -26,6 +29,9 @@ impl fmt::Display for ImportError {
             Self::Encode(m) => write!(f, "encode error: {m}"),
             Self::Io(e) => write!(f, "I/O error: {e}"),
             Self::Contract(m) => write!(f, "contract violation: {m}"),
+            Self::NotTheGame(path) => {
+                write!(f, "{} is not the original game: it holds no `tsu_han.exe`", path.display())
+            }
             Self::Mod(m) => f.write_str(m),
         }
     }

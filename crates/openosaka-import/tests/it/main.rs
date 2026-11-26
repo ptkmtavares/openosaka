@@ -9,6 +9,7 @@
 mod anim;
 mod content_model;
 mod game;
+mod game_source;
 #[cfg(feature = "mods")]
 mod hostile;
 mod legacy_save;

@@ -15,6 +15,8 @@ use openosaka_config::{
 };
 use openosaka_runtime::{persistence::PRIMARY, saves::Saves};
 
+use openosaka_import::GameSource;
+
 use crate::cli::ImportArgs;
 
 /// The profile the legacy save is imported into: `--saves-dir` wins over the settings file, then the default state directory.
@@ -96,15 +98,21 @@ fn cfg_changes(values: &[i32], defined: &BTreeSet<String>) -> (Vec<(&'static str
     (all, warnings)
 }
 
-fn read_optional(path: &Path, what: &str, warnings: &mut Vec<String>) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            warnings.push(format!("{what} not found at {}; skipped", path.display()));
-            Ok(None)
-        }
-        Err(error) => Err(format!("{}: {error}", path.display()).into()),
+/// The most bytes `tsu_han.cfg` may hold (our choice; the original's is 441 bytes).
+const CFG_MAX_BYTES: u64 = 64 << 10;
+
+/// A file of the original game that may be absent: a warning says it was skipped.
+fn read_optional(
+    source: &GameSource,
+    rel: &str,
+    max: u64,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    let bytes = source.read_optional(rel, max)?;
+    if bytes.is_none() {
+        warnings.push(format!("{rel} not found in the original game; skipped"));
     }
+    Ok(bytes)
 }
 
 /// The settings location and content directory an import of the game writes to.
@@ -135,8 +143,10 @@ impl Layout {
 /// (`tsu_han.cfg` values for keys not yet defined, plus `content`).
 fn import_game(
     game: &Path,
+    source: &GameSource,
     layout: &Layout,
     settings: Settings,
+    carry: Carry,
     warnings: &mut Vec<String>,
 ) -> Result<(), Box<dyn Error>> {
     let Layout { settings_path, content } = layout;
@@ -164,7 +174,9 @@ fn import_game(
         Err(error) => return Err(format!("{}: {error}", settings_path.display()).into()),
     };
     let mut changes: Vec<(&str, String)> = Vec::new();
-    if let Some(cfg) = read_optional(&game.join("tsu_han.cfg"), "tsu_han.cfg", warnings)? {
+    if carry.settings
+        && let Some(cfg) = read_optional(source, "tsu_han.cfg", CFG_MAX_BYTES, warnings)?
+    {
         let values = cfg_values(&cfg)?;
         let (pairs, cfg_warnings) = cfg_changes(&values, &existing);
         warnings.extend(cfg_warnings);
@@ -195,7 +207,31 @@ fn import_game(
     Ok(())
 }
 
+/// What an import of the game brings over besides its content: the original's save (`tsu_han.dat`) and its settings
+/// (`tsu_han.cfg`). The command line brings both; the guided setup asks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Carry {
+    /// Import the original's save into the profile that plays, when it has none.
+    pub save: bool,
+    /// Write the original's settings into the settings file, for the keys it does not define yet.
+    pub settings: bool,
+}
+
+impl Carry {
+    /// Both, as `openosaka import` does.
+    pub(crate) const ALL: Self = Self { save: true, settings: true };
+}
+
 pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
+    run_carrying(args, settings_args, Carry::ALL)
+}
+
+/// [`run`], bringing over only what `carry` says.
+pub(crate) fn run_carrying(
+    args: &ImportArgs,
+    settings_args: &SettingsArgs,
+    carry: Carry,
+) -> Result<(), Box<dyn Error>> {
     if args.game.is_none() && args.save.is_none() {
         return Err("import requires --game DIR or --save FILE".into());
     }
@@ -203,6 +239,7 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
         return Err("--content needs --game DIR (without --game only the profile is seeded)".into());
     }
     let game = args.game.as_deref().map(std::path::absolute).transpose()?;
+    let source = game.as_deref().map(GameSource::open).transpose()?;
     let settings = match &settings_args.config {
         Some(path) if path.exists() => Settings::load(Some(path), None)?,
         Some(path) => Settings { source: Some(path.clone()), ..Settings::default() },
@@ -239,15 +276,12 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
     // The legacy save (`--save FILE`, else `<game>/tsu_han.dat`) is read and converted by `openosaka-import` before
     // anything is written, so a bad file fails early.
     let mut warnings = Vec::new();
-    let legacy = match (&args.save, &game) {
+    let legacy = match (&args.save, &source) {
         (Some(path), _) => Some(openosaka_import::legacy_save::read_bounded(path)?),
-        (None, Some(game)) => match openosaka_import::legacy_save::read_bounded(&game.join("tsu_han.dat")) {
-            Err(openosaka_import::ImportError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-                warnings.push(format!("tsu_han.dat not found at {}; skipped", game.join("tsu_han.dat").display()));
-                None
-            }
-            other => Some(other?),
-        },
+        (None, Some(source)) if carry.save => {
+            read_optional(source, "tsu_han.dat", openosaka_import::legacy_save::MAX_BYTES, &mut warnings)?
+        }
+        (None, Some(_)) => None,
         (None, None) => return Err("import requires --game DIR or --save FILE".into()),
     };
     let native = match (&legacy, &persistence) {
@@ -262,7 +296,14 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
     };
 
     if let (Some(game), Some(layout)) = (&game, &layout) {
-        import_game(game, layout, settings, &mut warnings)?;
+        import_game(
+            game,
+            source.as_ref().ok_or("internal error: no game source")?,
+            layout,
+            settings,
+            carry,
+            &mut warnings,
+        )?;
     }
 
     // 3. Legacy save: installed (already converted above) as the profile's native save.
