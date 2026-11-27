@@ -567,19 +567,21 @@ mod tests {
     }
 
     #[test]
-    fn a_paused_wait_ends_when_the_engine_asked_to_be_called_again_and_not_before() {
+    fn a_paused_wait_returns_when_the_engine_requests_a_timeout() {
         let shared = ready();
         let calls = std::cell::Cell::new(0);
-        let due = 3 * LATER;
-        let waited = waited(
-            &shared,
-            || {
-                calls.set(calls.get() + 1);
-                Some(due)
-            },
-            || {},
+        let started = Instant::now();
+        let control = lock(&shared.control, "pause control");
+        drop(
+            shared
+                .wait_paused(control, || {
+                    calls.set(calls.get() + 1);
+                    Some(3 * LATER)
+                })
+                .expect("the lock is not poisoned"),
         );
-        assert!(waited >= due && waited < PROMPT, "{waited:?}");
+        // Condvar waits may return spuriously or just before the deadline; the caller rechecks the state.
+        assert!(started.elapsed() < PROMPT, "the timed wait did not return");
         assert_eq!(calls.get(), 1, "the engine is asked once per wait");
     }
 
