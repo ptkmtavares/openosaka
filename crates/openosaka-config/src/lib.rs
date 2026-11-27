@@ -49,8 +49,8 @@ pub use defaults::{
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
 pub use options::{
-    Antialiasing, Backend, Fit, Fullscreen, Gpu, Mode, Pacing, PostAa, PresentMode, SplashSource, TextureCompression,
-    UiScale, UpscaleFilter, VisualOptions,
+    Antialiasing, Backend, CameraSensitivity, Fit, Fullscreen, Gpu, Mode, Pacing, PostAa, PresentMode, SplashSource,
+    TextureCompression, UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{
     Persistence, PersistenceCli, REPORTS_DIR, SaveName, SavesDir, UserFolders, default_path, default_reports_dir,
@@ -208,6 +208,21 @@ mod tests {
             assert_eq!(binding.map(|binding| binding.to_string()).as_deref(), Some(canonical));
         }
         assert!(!d.zoom_inverted);
+    }
+
+    #[test]
+    fn camera_sensitivity_accepts_its_modes_and_defaults_to_relative() {
+        assert_eq!(parsed("").controls.camera_sensitivity, CameraSensitivity::Relative);
+        for (value, expected) in [("relative", CameraSensitivity::Relative), ("original", CameraSensitivity::Original)]
+        {
+            assert_eq!(
+                parsed(&format!("[controls]\ncamera_sensitivity = \"{value}\"\n")).controls.camera_sensitivity,
+                expected,
+                "{value}"
+            );
+        }
+        assert!(parse("[controls]\ncamera_sensitivity = \"invalid\"\n", base()).is_err());
+        assert!(parse("[controls]\ncamera_sensitivity = true\n", base()).is_err());
     }
 
     /// A control takes a key, a mouse button or the wheel with modifiers, or is off.

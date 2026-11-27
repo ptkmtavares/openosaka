@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use openosaka_config::{Binding, ControlSettings, Fit, MouseButton};
+use openosaka_config::{Binding, CameraSensitivity, ControlSettings, Fit, MouseButton};
 use openosaka_input::{Mouse, Spot};
 use openosaka_runtime::CameraPointer;
 
@@ -14,7 +14,8 @@ const LEFT: MouseButton = MouseButton::Left;
 
 fn rig_with(edit: impl FnOnce(&mut ControlSettings)) -> (Mouse, Arc<CameraPointer>) {
     let pointer = Arc::new(CameraPointer::default());
-    let mut controls = ControlSettings::default();
+    let mut controls =
+        ControlSettings { camera_sensitivity: CameraSensitivity::Original, ..ControlSettings::default() };
     edit(&mut controls);
     let mut mouse = Mouse::new(Arc::clone(&pointer), Fit::Letterbox, controls);
     mouse.set_canvas(CANVAS, CANVAS);
@@ -33,9 +34,9 @@ fn click(pointer: &CameraPointer) -> Option<(i32, i32)> {
     pointer.take_shop_input(CANVAS).click
 }
 
-/// A press is the camera hold, and the shop click only inside the canvas, through that output's own region.
+/// A press holds the camera; releasing without motion clicks only inside the canvas.
 #[test]
-fn a_press_holds_the_camera_and_clicks_the_shop_inside_the_canvas() {
+fn a_click_is_sent_on_release_inside_the_canvas() {
     let table = [
         ("centre of a wide output", spot(0, WIDE, 960.0, 540.0), Some((640, 512))),
         ("left bar of a wide output", spot(0, WIDE, 100.0, 540.0), None),
@@ -45,8 +46,10 @@ fn a_press_holds_the_camera_and_clicks_the_shop_inside_the_canvas() {
     for (name, spot, expected) in table {
         let (mut mouse, pointer) = rig();
         mouse.press(LEFT, spot);
-        assert_eq!(click(&pointer), expected, "{name}");
+        assert_eq!(click(&pointer), None, "{name}: press alone does not click");
         assert!(pointer.take().left_button, "{name}: the camera is held either way");
+        mouse.release(LEFT);
+        assert_eq!(click(&pointer), expected, "{name}");
     }
 }
 
@@ -78,6 +81,66 @@ fn motion_counts_only_while_held_and_only_on_one_output() {
     assert_eq!(pointer.take().mouse_dx, 0, "released");
 }
 
+#[test]
+fn dragging_or_leaving_the_starting_output_cancels_a_shop_click() {
+    for (name, end) in [
+        ("drag inside canvas", spot(0, WIDE, 990.0, 540.0)),
+        ("drag into bar", spot(0, WIDE, 100.0, 540.0)),
+        ("another output", spot(1, CANVAS, 960.0, 540.0)),
+    ] {
+        let (mut mouse, pointer) = rig();
+        let start = spot(0, WIDE, 960.0, 540.0);
+        mouse.press(LEFT, start);
+        mouse.at(end);
+        mouse.at(start);
+        mouse.release(LEFT);
+        assert_eq!(click(&pointer), None, "{name}");
+    }
+}
+
+#[test]
+fn releasing_another_button_outside_keeps_the_drag() {
+    let (mut mouse, pointer) = rig();
+    mouse.press(LEFT, spot(0, WIDE, 960.0, 540.0));
+    mouse.release_outside(MouseButton::Right);
+    assert!(pointer.take().left_button);
+    mouse.release_outside(LEFT);
+    assert!(!pointer.take().left_button);
+    assert_eq!(click(&pointer), None);
+}
+
+#[test]
+fn relative_drag_tracks_the_displayed_scene_extent() {
+    for (fit, surface, delta) in [
+        (Fit::Letterbox, WIDE, (135.0, 108.0)),
+        (Fit::Letterbox, (960, 540), (67.5, 54.0)),
+        (Fit::ExpandBoth, WIDE, (192.0, 108.0)),
+    ] {
+        let pointer = Arc::new(CameraPointer::default());
+        let mut mouse = Mouse::new(Arc::clone(&pointer), fit, ControlSettings::default());
+        mouse.set_canvas(CANVAS, CANVAS);
+        mouse.press(LEFT, spot(0, surface, 0.0, 0.0));
+        mouse.at(spot(0, surface, delta.0, delta.1));
+        let input = pointer.take();
+        assert_eq!((input.mouse_dx, input.mouse_dy), (80, 60), "{fit:?} {surface:?}");
+    }
+}
+
+#[test]
+fn relative_wheel_delivers_fractional_notches_and_continuous_pixels() {
+    let (mut mouse, pointer) = rig_with(|controls| controls.camera_sensitivity = CameraSensitivity::Relative);
+    mouse.wheel(0.25);
+    assert_eq!(pointer.take().wheel, 30);
+    mouse.scroll_pixels(15.0);
+    assert_eq!(pointer.take().wheel, 15);
+    mouse.set_active(false);
+    mouse.scroll_pixels(15.0);
+    assert_eq!(pointer.take().wheel, 0);
+    let (mut original, pointer) = rig();
+    original.scroll_pixels(120.0);
+    assert_eq!(pointer.take().wheel, 120);
+}
+
 /// The camera and the shop are separate bindings: each button does only what it is bound to, and only the button that
 /// took the hold lets it go.
 #[test]
@@ -85,22 +148,25 @@ fn each_button_does_what_it_is_bound_to() {
     let camera_right = |controls: &mut ControlSettings| controls.camera = Binding::parse("mouse:right").unwrap();
     let (mut mouse, pointer) = rig_with(camera_right);
     mouse.press(LEFT, spot(0, WIDE, 960.0, 540.0));
-    assert_eq!(click(&pointer), Some((640, 512)), "left is the shop");
+    assert_eq!(click(&pointer), None, "shop click waits for release");
     assert!(!pointer.take().left_button, "left is not the camera");
     mouse.press(MouseButton::Right, spot(0, WIDE, 960.0, 540.0));
     assert_eq!(click(&pointer), None, "right is not the shop");
     assert!(pointer.take().left_button, "right is the camera");
     mouse.release(LEFT);
+    assert_eq!(click(&pointer), Some((640, 512)), "left is the shop");
     assert!(pointer.take().left_button, "left did not take the hold");
     mouse.release(MouseButton::Right);
     assert!(!pointer.take().left_button);
 
     let (mut mouse, pointer) = rig_with(|controls| controls.camera = None);
     mouse.press(LEFT, spot(0, WIDE, 960.0, 540.0));
-    assert_eq!(click(&pointer), Some((640, 512)));
+    assert_eq!(click(&pointer), None);
     assert!(!pointer.take().left_button, "no camera binding, no hold");
     mouse.at(spot(0, WIDE, 990.0, 540.0));
     assert_eq!(pointer.take().mouse_dx, 0);
+    mouse.release(LEFT);
+    assert_eq!(click(&pointer), None, "shop-only movement is not a click");
 }
 
 #[test]
@@ -166,6 +232,8 @@ fn a_press_without_a_position_uses_the_last_cursor_spot() {
     assert!(!pointer.take().left_button, "no cursor seen yet: nothing to press");
     mouse.at(spot(0, WIDE, 960.0, 540.0));
     mouse.press_at_cursor(LEFT);
-    assert_eq!(click(&pointer), Some((640, 512)));
+    assert_eq!(click(&pointer), None);
     assert!(pointer.take().left_button);
+    mouse.release(LEFT);
+    assert_eq!(click(&pointer), Some((640, 512)));
 }

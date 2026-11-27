@@ -1,6 +1,7 @@
 mod create;
 mod events;
 mod pacing;
+mod touch;
 
 pub(super) use create::create_window;
 
@@ -178,6 +179,9 @@ pub(in crate::simulate) fn windowed<'s>(
             clear_initialize: settings.initialize,
             router: Router::new(settings.controls.clone()),
             notches: Notches::default(),
+            touch: touch::Touches::default(),
+            pending_shop: None,
+            camera_held: false,
             config: controls_config,
             clip: options.settings.window.clip,
             clip_mask: None,
@@ -268,6 +272,12 @@ pub(super) struct App<'w, 's> {
     pub(super) router: Router,
     /// The wheel's fraction not yet a whole notch.
     pub(super) notches: Notches,
+    /// Active touchscreen contacts and their gesture.
+    touch: touch::Touches,
+    /// Shop press awaiting a release that did not turn into a drag.
+    pub(super) pending_shop: Option<(openosaka_config::Trigger, (f64, f64), bool)>,
+    /// Whether the window camera binding is held, independently of the cursor icon.
+    pub(super) camera_held: bool,
     /// Current `WindowConfig` and `Window&Clip` state; the loaded mask of the clipped canvas; whether this run
     /// installed an X11 shape.
     pub(super) config: u8,

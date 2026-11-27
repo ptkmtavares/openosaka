@@ -16,12 +16,23 @@
 
 use std::sync::Arc;
 
-use openosaka_config::{ControlSettings, Fit, MouseButton, Trigger};
-use openosaka_render::ui_pixel;
+use openosaka_config::{CameraSensitivity, ControlSettings, Fit, MouseButton, Trigger};
+use openosaka_render::{scene_layout, ui_pixel};
 use openosaka_runtime::CameraPointer;
 
 use crate::notches::Notches;
 use crate::router::{Action, Router};
+
+/// Legacy camera motion units across the displayed scene.
+const CAMERA_WIDTH: f64 = 800.0;
+/// Legacy camera motion units down the displayed scene.
+const CAMERA_HEIGHT: f64 = 600.0;
+/// Logical scroll pixels per notch, mapped to the original's 120 wheel units.
+const SCROLL_PIXELS_PER_NOTCH: f64 = 120.0;
+/// The original camera's wheel units per notch.
+const WHEEL_UNITS_PER_NOTCH: f64 = 120.0;
+/// A small pointer jitter does not turn a shop click into a drag, in reference camera units.
+const CLICK_SLOP: f64 = 8.0;
 
 /// The cursor over one output: which output, how big its surface is, and where the cursor is on it, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,12 +51,15 @@ pub struct Mouse {
     pointer: Arc<CameraPointer>,
     router: Router,
     fit: Fit,
+    sensitivity: CameraSensitivity,
     /// The canvas the world draws and its UI viewport; empty until the world is loaded, which maps no click.
     canvas: (u32, u32),
     ui: (u32, u32),
     active: bool,
     /// The button whose press took the camera hold and whose release lets it go.
     holding: Option<MouseButton>,
+    /// A shop press remains eligible only while the pointer stays at its starting spot.
+    shop_press: Option<(MouseButton, Spot)>,
     last: Option<Spot>,
     notches: Notches,
 }
@@ -55,6 +69,7 @@ impl Mouse {
     /// is set by `set_canvas`.
     pub fn new(pointer: Arc<CameraPointer>, fit: Fit, controls: ControlSettings) -> Self {
         Self {
+            sensitivity: controls.camera_sensitivity,
             pointer,
             router: Router::new(controls),
             fit,
@@ -62,6 +77,7 @@ impl Mouse {
             ui: (0, 0),
             active: true,
             holding: None,
+            shop_press: None,
             last: None,
             notches: Notches::default(),
         }
@@ -84,9 +100,9 @@ impl Mouse {
         self.active = active;
     }
 
-    /// Whether the camera is held: the only time motion matters.
-    pub fn dragging(&self) -> bool {
-        self.holding.is_some()
+    /// Whether cursor motion can affect the camera or a pending shop click.
+    pub fn tracking(&self) -> bool {
+        self.holding.is_some() || self.shop_press.is_some()
     }
 
     /// The cursor moved to `spot`.
@@ -94,10 +110,31 @@ impl Mouse {
         if !self.active {
             return;
         }
+        if let Some((_, start)) = self.shop_press {
+            let moved = start.output != spot.output
+                || scene_layout(self.canvas, spot.surface, self.fit).is_none_or(|((.., width, height), _)| {
+                    let dx = (spot.position.0 - start.position.0) * CAMERA_WIDTH / f64::from(width);
+                    let dy = (spot.position.1 - start.position.1) * CAMERA_HEIGHT / f64::from(height);
+                    dx.hypot(dy) > CLICK_SLOP
+                });
+            if moved {
+                self.shop_press = None;
+            }
+        }
         if self.holding.is_some()
             && let Some(last) = self.last.filter(|last| last.output == spot.output)
         {
-            self.pointer.motion(spot.position.0 - last.position.0, spot.position.1 - last.position.1);
+            let (mut dx, mut dy) = (spot.position.0 - last.position.0, spot.position.1 - last.position.1);
+            if self.sensitivity == CameraSensitivity::Relative {
+                let Some(((.., width, height), _)) = scene_layout(self.canvas, spot.surface, self.fit) else {
+                    self.pointer.position(spot.position.0, spot.position.1);
+                    self.last = Some(spot);
+                    return;
+                };
+                dx *= CAMERA_WIDTH / f64::from(width);
+                dy *= CAMERA_HEIGHT / f64::from(height);
+            }
+            self.pointer.motion(dx, dy);
         }
         self.pointer.position(spot.position.0, spot.position.1);
         self.last = Some(spot);
@@ -116,7 +153,9 @@ impl Mouse {
                     self.holding = Some(button);
                     self.pointer.hold(true);
                 }
-                Action::Shop => self.pointer.click(|position| ui_pixel(ui, canvas, spot.surface, fit, position)),
+                Action::Shop if ui_pixel(ui, canvas, spot.surface, fit, spot.position).is_some() => {
+                    self.shop_press = Some((button, spot));
+                }
                 // The menu, the keys and Shift are the window's.
                 _ => {}
             }
@@ -132,18 +171,45 @@ impl Mouse {
 
     /// `button` went up. Only the button that took the camera hold lets it go; the pointer may be anywhere by now.
     pub fn release(&mut self, button: MouseButton) {
+        if self.shop_press.is_some_and(|(pressed, _)| pressed == button)
+            && let Some((_, start)) = self.shop_press.take()
+            && let Some(end) = self.last.filter(|end| end.output == start.output)
+        {
+            let (ui, canvas, fit) = (self.ui, self.canvas, self.fit);
+            self.pointer.click(|position| ui_pixel(ui, canvas, end.surface, fit, position));
+        }
         if self.holding == Some(button) {
             self.holding = None;
             self.pointer.hold(false);
         }
     }
 
-    /// The wheel turned by `notches` (positive is up); a fraction waits for the rest of its notch.
+    /// Releases one button outside the desktop without committing its pending shop click.
+    pub fn release_outside(&mut self, button: MouseButton) {
+        if self.shop_press.is_some_and(|(pressed, _)| pressed == button) {
+            self.shop_press = None;
+        }
+        self.release(button);
+    }
+
+    /// The wheel turned by `notches` (positive is up).
     pub fn wheel(&mut self, notches: f64) {
         let Some(direction) = self.router.zoom().filter(|_| self.active) else { return };
-        let whole = self.notches.push(direction * notches);
-        if whole != 0 {
-            self.pointer.wheel(whole);
+        match self.sensitivity {
+            CameraSensitivity::Original => {
+                let whole = self.notches.push(direction * notches);
+                if whole != 0 {
+                    self.pointer.wheel(whole);
+                }
+            }
+            CameraSensitivity::Relative => self.pointer.wheel_units(direction * notches * WHEEL_UNITS_PER_NOTCH),
+        }
+    }
+
+    /// Continuous scroll in logical pixels (positive is up), independent of discrete wheel sensitivity.
+    pub fn scroll_pixels(&mut self, pixels: f64) {
+        if let Some(direction) = self.router.zoom().filter(|_| self.active) {
+            self.pointer.wheel_units(direction * pixels * WHEEL_UNITS_PER_NOTCH / SCROLL_PIXELS_PER_NOTCH);
         }
     }
 
@@ -151,6 +217,7 @@ impl Mouse {
     pub fn lost(&mut self) {
         self.pointer.release();
         self.holding = None;
+        self.shop_press = None;
         self.last = None;
         self.notches.clear();
     }

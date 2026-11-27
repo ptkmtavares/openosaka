@@ -18,12 +18,16 @@ pub struct CameraPointer {
 #[derive(Default)]
 struct PointerState {
     left: bool,
+    /// Shift state of a released drag whose motion has not reached an update yet.
+    release_pending: Option<bool>,
     shift: bool,
     position: Option<(f64, f64)>,
     shop_click: Option<(i32, i32)>,
     /// Motion not yet taken, in device units; the fraction carries to the next update.
     motion: (f64, f64),
     wheel: i32,
+    /// Fractional continuous wheel motion, retained until a whole source wheel unit is available.
+    wheel_fraction: f64,
     /// The camera input a replay feeds to the next [`CameraPointer::take`] instead of the held state.
     scripted: Option<CameraInput>,
 }
@@ -47,7 +51,11 @@ impl CameraPointer {
 
     /// Records whether the camera button is held.
     pub fn hold(&self, pressed: bool) {
-        lock(&self.held, "camera input").left = pressed;
+        let mut held = lock(&self.held, "camera input");
+        if !pressed && held.left && (held.motion.0.trunc() != 0.0 || held.motion.1.trunc() != 0.0) {
+            held.release_pending = Some(held.shift);
+        }
+        held.left = pressed;
     }
 
     /// A click at the last cursor position becomes a shop click when `canvas_pixel` maps that position into the
@@ -85,12 +93,23 @@ impl CameraPointer {
         lock(&self.held, "camera input").wheel += notches * WHEEL_NOTCH;
     }
 
+    /// Adds continuous zoom in source wheel units, retaining fractional units across updates.
+    pub fn wheel_units(&self, units: f64) {
+        let mut held = lock(&self.held, "camera input");
+        if units.is_finite() {
+            held.wheel_fraction += units;
+        }
+    }
+
     /// Focus loss releases the buttons and keys: their release events may never arrive.
     pub fn release(&self) {
         let mut held = lock(&self.held, "camera input");
         held.shop_click = None;
         held.left = false;
         held.shift = false;
+        held.release_pending = None;
+        held.motion = (0.0, 0.0);
+        held.wheel_fraction = 0.0;
     }
 
     /// The held states and the whole-unit motion and wheel accumulated since the previous take.
@@ -102,10 +121,17 @@ impl CameraPointer {
         let dx = held.motion.0.trunc();
         let dy = held.motion.1.trunc();
         held.motion = (held.motion.0 - dx, held.motion.1 - dy);
+        let pending = held.release_pending.take();
+        let left = held.left || pending.is_some();
+        if !left || (dx == 0.0 && dy == 0.0) {
+            let wheel = held.wheel_fraction.trunc();
+            held.wheel_fraction -= wheel;
+            held.wheel = held.wheel.saturating_add(wheel as i32);
+        }
         CameraInput {
             flag: true,
-            left_button: held.left,
-            shift: held.shift,
+            left_button: left,
+            shift: pending.unwrap_or(held.shift),
             mouse_dx: dx as i32,
             mouse_dy: dy as i32,
             wheel: std::mem::take(&mut held.wheel),
@@ -116,5 +142,28 @@ impl CameraPointer {
     /// input of one update this way). The motion and wheel accumulators are untouched.
     pub fn scripted_camera(&self, input: CameraInput) {
         lock(&self.held, "camera input").scripted = Some(input);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_drag_and_continuous_zoom_survive_until_updates() {
+        let pointer = CameraPointer::default();
+        pointer.hold(true);
+        pointer.motion(12.5, 0.0);
+        pointer.hold(false);
+        pointer.wheel_units(7.5);
+        let drag = pointer.take();
+        assert!(drag.left_button);
+        assert_eq!(drag.mouse_dx, 12);
+        assert_eq!(drag.wheel, 0);
+        let zoom = pointer.take();
+        assert!(!zoom.left_button);
+        assert_eq!(zoom.wheel, 7);
+        pointer.wheel_units(0.5);
+        assert_eq!(pointer.take().wheel, 1);
     }
 }

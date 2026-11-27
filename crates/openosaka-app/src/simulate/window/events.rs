@@ -6,9 +6,17 @@ use super::{
     MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId,
 };
 use crate::simulate::input::bound_key;
-use openosaka_config::{Modifiers, MouseButton as Button, Trigger};
+use openosaka_config::{CameraSensitivity, Modifiers, MouseButton as Button, Trigger};
 use openosaka_input::Action as Input;
-use openosaka_render::ui_pixel;
+use openosaka_render::scene_layout;
+use winit::event::TouchPhase;
+
+/// One scene width uses the source camera's motion scale at its 800-pixel reference width.
+const CAMERA_REFERENCE_WIDTH: f64 = 800.0;
+/// One scene height uses the source camera's motion scale at its 600-pixel reference height.
+const CAMERA_REFERENCE_HEIGHT: f64 = 600.0;
+/// Pointer displacement tolerated before a press becomes a drag, in logical pixels.
+const CLICK_SLOP: f64 = 8.0;
 impl ApplicationHandler<Event> for App<'_, '_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(any(target_os = "linux", windows))]
@@ -114,7 +122,11 @@ impl ApplicationHandler<Event> for App<'_, '_> {
 
     /// Raw relative mouse motion while the window has focus: the `P` deltas that the source reads.
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _device_id: DeviceId, event: DeviceEvent) {
-        if self.menu_visible() {
+        if !self.camera_held
+            || self.menu_visible()
+            || self.touch.active()
+            || self.settings.controls.camera_sensitivity != CameraSensitivity::Original
+        {
             return;
         }
         if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
@@ -134,6 +146,24 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             // Native close works from every panel and dialog state: the normal exit path saves.
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::CursorMoved { position, .. } => {
+                if let Some((_, start, moved)) = self.pending_shop.as_mut() {
+                    let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
+                    *moved |= (position.x - start.0).hypot(position.y - start.1) > CLICK_SLOP * scale;
+                }
+                if self.settings.controls.camera_sensitivity == CameraSensitivity::Relative
+                    && self.camera_held
+                    && !menu_visible
+                    && !self.touch.active()
+                    && let (Some(previous), Some(window)) = (self.pointer.last_position(), self.window.as_ref())
+                {
+                    let surface = window.inner_size().into();
+                    if let Some(((.., width, height), _)) = scene_layout(self.viewport, surface, self.fit) {
+                        self.pointer.motion(
+                            (position.x - previous.0) * CAMERA_REFERENCE_WIDTH / f64::from(width),
+                            (position.y - previous.1) * CAMERA_REFERENCE_HEIGHT / f64::from(height),
+                        );
+                    }
+                }
                 self.pointer.position(position.x, position.y);
                 self.refresh_cursor();
                 if menu_visible {
@@ -153,6 +183,9 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 });
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if self.touch.active() {
+                    return;
+                }
                 let button = match button {
                     MouseButton::Left => Button::Left,
                     MouseButton::Right => Button::Right,
@@ -161,14 +194,27 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 };
                 self.trigger(event_loop, Trigger::Button(button), state == ElementState::Pressed, false, menu_visible);
             }
-            WindowEvent::MouseWheel { delta: MouseScrollDelta::LineDelta(_, lines), .. } if !menu_visible => {
+            WindowEvent::MouseWheel { delta, .. } if !menu_visible => {
                 if let Some(direction) = self.router.zoom() {
-                    let whole = self.notches.push(direction * f64::from(lines));
-                    if whole != 0 {
-                        self.pointer.wheel(whole);
+                    match delta {
+                        MouseScrollDelta::LineDelta(_, lines) => {
+                            if self.settings.controls.camera_sensitivity == CameraSensitivity::Original {
+                                let whole = self.notches.push(direction * f64::from(lines));
+                                if whole != 0 {
+                                    self.pointer.wheel(whole);
+                                }
+                            } else {
+                                self.pointer.wheel_units(direction * f64::from(lines) * 120.0);
+                            }
+                        }
+                        MouseScrollDelta::PixelDelta(delta) => {
+                            let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
+                            self.pointer.wheel_units(direction * delta.y / scale);
+                        }
                     }
                 }
             }
+            WindowEvent::Touch(touch) => self.touch_event(touch, menu_visible),
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let pressed = event.state == ElementState::Pressed;
@@ -186,6 +232,9 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 self.request_present();
             }
             WindowEvent::Focused(false) => {
+                self.pending_shop = None;
+                self.camera_held = false;
+                self.touch.cancel();
                 self.pointer.release();
                 self.cursor.rotating = false;
                 self.router.set_modifiers(Modifiers::NONE);
@@ -220,6 +269,61 @@ impl ApplicationHandler<Event> for App<'_, '_> {
 }
 
 impl App<'_, '_> {
+    /// Touch never opens the menu. A tap is committed only after the gesture has ended.
+    fn touch_event(&mut self, touch: winit::event::Touch, menu_visible: bool) {
+        let Some(window) = self.window.as_ref() else { return };
+        let surface: (u32, u32) = window.inner_size().into();
+        let scale = window.scale_factor();
+        if touch.phase == TouchPhase::Cancelled {
+            self.touch.cancel();
+            self.pointer.release();
+            return;
+        }
+        let Some(((x, y, width, height), _)) = scene_layout(self.viewport, surface, self.fit) else { return };
+        if touch.phase == TouchPhase::Started
+            && !self.touch.active()
+            && !(touch.location.x >= f64::from(x)
+                && touch.location.y >= f64::from(y)
+                && touch.location.x < f64::from(x + width)
+                && touch.location.y < f64::from(y + height))
+        {
+            return;
+        }
+        let gesture = self.touch.event(touch.id, touch.phase, (touch.location.x, touch.location.y), scale);
+        if menu_visible {
+            if let Some((start, end)) = gesture.tap
+                && self.canvas_position(start).is_some()
+                && self.canvas_position(end).is_some()
+            {
+                self.pointer.position(end.0, end.1);
+                if self.region() != Region::Window {
+                    self.panel_press();
+                    if let Some(hud) = self.hud.as_mut() {
+                        hud.swallow_release = false;
+                    }
+                }
+            }
+            return;
+        }
+        if let Some(hold) = gesture.hold {
+            self.pointer.hold(hold);
+        }
+        if let Some((dx, dy)) = gesture.motion {
+            self.pointer.motion(
+                dx * CAMERA_REFERENCE_WIDTH / f64::from(width),
+                dy * CAMERA_REFERENCE_HEIGHT / f64::from(height),
+            );
+        }
+        self.pointer.wheel_units(gesture.zoom);
+        if let Some((start, end)) = gesture.tap
+            && let (Some(start), Some(end)) = (self.canvas_position(start), self.canvas_position(end))
+            && openosaka_sim::shop::Shop::hit_test(start, self.ui_viewport)
+            && openosaka_sim::shop::Shop::hit_test(end, self.ui_viewport)
+        {
+            self.pointer.scripted_click(end.0, end.1);
+        }
+    }
+
     /// Runs the game at `milli` thousandths of the original's speed and marks it in the tray menu.
     pub(in crate::simulate) fn set_speed(&mut self, milli: u32) {
         self.shared.set_speed_milli(milli);
@@ -267,6 +371,16 @@ impl App<'_, '_> {
     ) {
         let left = trigger == Trigger::Button(Button::Left);
         if !pressed {
+            if self.pending_shop.as_ref().is_some_and(|(key, _, _)| *key == trigger)
+                && let Some((_, start, moved)) = self.pending_shop.take()
+                && !moved
+                && !menu_visible
+                && let (Some(start), Some(end)) = (self.canvas_position(start), self.pointer_canvas())
+                && openosaka_sim::shop::Shop::hit_test(start, self.ui_viewport)
+                && openosaka_sim::shop::Shop::hit_test(end, self.ui_viewport)
+            {
+                self.pointer.scripted_click(end.0, end.1);
+            }
             // The release of the press that closed the panel belongs to the panel, and so does one while it is open.
             let swallowed = left && self.hud.as_mut().is_some_and(|hud| std::mem::take(&mut hud.swallow_release));
             if !swallowed && !menu_visible {
@@ -286,7 +400,15 @@ impl App<'_, '_> {
             }
         } else if !repeat {
             for input in inputs.iter() {
-                self.start(input);
+                if input == Input::Shop {
+                    if self.region() != Region::Window
+                        && let Some(position) = self.pointer.last_position()
+                    {
+                        self.pending_shop = Some((trigger, position, false));
+                    }
+                } else {
+                    self.start(input);
+                }
             }
         }
     }
@@ -315,6 +437,9 @@ impl App<'_, '_> {
             // Handled before any other input of the same trigger.
             Input::Exit => {}
             Input::Menu => {
+                self.touch.cancel();
+                self.pending_shop = None;
+                self.camera_held = false;
                 if self.hud.is_some() {
                     self.open_menu();
                 }
@@ -326,17 +451,11 @@ impl App<'_, '_> {
                     return;
                 }
                 self.cursor.rotating = region == Region::Camera;
+                self.camera_held = true;
                 self.pointer.hold(true);
                 self.refresh_cursor();
             }
-            Input::Shop => {
-                // A press in the window's move area is a drag of the window, never a click.
-                if self.region() != Region::Window {
-                    let surface = self.window.as_ref().map_or((0, 0), |window| window.inner_size().into());
-                    self.pointer
-                        .click(|position| ui_pixel(self.ui_viewport, self.viewport, surface, self.fit, position));
-                }
-            }
+            Input::Shop => {}
             Input::Shift => self.pointer.shift(true),
             Input::Speed => {
                 if self.world.is_none() {
@@ -357,6 +476,7 @@ impl App<'_, '_> {
     fn end(&mut self, input: Input) {
         match input {
             Input::Camera => {
+                self.camera_held = false;
                 self.cursor.rotating = false;
                 self.pointer.hold(false);
                 self.refresh_cursor();

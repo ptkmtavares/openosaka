@@ -79,15 +79,15 @@ camera is not left held. While the wallpaper is paused (idle, on battery, full s
 The wallpaper has no keyboard, so a binding with `ctrl+`, `alt+` or `shift+` never fires there, and the menu, exit,
 shift and report bindings are the window's. The tray menu has the speeds and Settings. To leave the desktop to the system, turn the
 three off for the wallpaper only: `camera_key`, `shop_key` and `zoom_key` set to `"off"` in `[wallpaper.controls]` (see
-[Settings](Settings.md#window-and-wallpaper)). The drag follows the pointer's position, not the raw device motion the window reads,
-so it follows the system's pointer acceleration and stops where the pointer stops at the edge of the screen.
+[Settings](Settings.md#window-and-wallpaper)). The drag follows the pointer's position and the system's acceleration,
+and stops where the pointer stops at the edge of the screen. `controls.camera_sensitivity` selects relative or original
+drag sensitivity, as in the window. Continuous trackpad scrolling zooms where the desktop delivers it.
 
 What it costs and where it differs:
 
 - **Wayland.** The compositor gives the pointer to a background surface only where nothing is above it. With the mouse on,
   the surface keeps its whole input region, so a click on the visible desktop no longer reaches the compositor's own
-  desktop handling. The cursor image is the theme's default arrow. The first seat that has a pointer is the one followed,
-  and a touchpad's continuous scroll does not zoom (only wheel steps do), as in the window.
+  desktop handling. The cursor image is the theme's default arrow. The first seat that has a pointer is the one followed.
 - **X11.** The window takes clicks where it is the topmost window; a desktop icon manager that draws above it gets them
   first.
 - **Windows.** While it draws, the wallpaper listens to the raw input of every mouse and keyboard through the window

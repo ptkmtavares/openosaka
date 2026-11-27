@@ -284,11 +284,16 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
                     }
                 }
             }
-            // Line deltas only (smooth scrolling arrives as fractions of a notch and accumulates); a pixel delta
-            // is a touchpad's continuous scroll, which the window does not zoom with either.
-            WindowEvent::MouseWheel { delta: MouseScrollDelta::LineDelta(_, notches), .. } => {
+            WindowEvent::MouseWheel { delta, .. } => {
                 if let Some(mouse) = self.mouse.as_mut() {
-                    mouse.wheel(f64::from(notches));
+                    match delta {
+                        MouseScrollDelta::LineDelta(_, notches) => mouse.wheel(f64::from(notches)),
+                        MouseScrollDelta::PixelDelta(position) => {
+                            if let Some(window) = output.surface.window.as_ref() {
+                                mouse.scroll_pixels(position.y / window.scale_factor());
+                            }
+                        }
+                    }
                 }
             }
             _ => {}

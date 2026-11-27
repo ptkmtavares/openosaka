@@ -191,8 +191,13 @@ impl PointerHandler for Wall {
                         pointing.mouse.release(button);
                     }
                 }
-                // Wheel steps only: a touchpad's continuous scroll has none, as in the window. Down is positive on the wire.
-                PointerEventKind::Axis { vertical, .. } => pointing.mouse.wheel(-f64::from(vertical.discrete)),
+                PointerEventKind::Axis { vertical, .. } => {
+                    if vertical.discrete != 0 {
+                        pointing.mouse.wheel(-f64::from(vertical.discrete));
+                    } else {
+                        pointing.mouse.scroll_pixels(-vertical.absolute);
+                    }
+                }
             }
         }
     }

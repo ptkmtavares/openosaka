@@ -10,8 +10,8 @@ use crate::defaults::{
 };
 use crate::error::SettingsError;
 use crate::{
-    Antialiasing, Backend, Binding, BoundKey, Fullscreen, Mode, PostAa, PresentMode, SplashSource, TextureCompression,
-    Trigger, UpscaleFilter, keys,
+    Antialiasing, Backend, Binding, BoundKey, CameraSensitivity, Fullscreen, Mode, PostAa, PresentMode, SplashSource,
+    TextureCompression, Trigger, UpscaleFilter, keys,
 };
 
 /// `[window]`: the startup window.
@@ -159,6 +159,8 @@ pub struct ControlSettings {
     pub menu: Option<Binding>,
     /// `controls.camera_key`: held, a drag turns the camera (and moves the window in its move area).
     pub camera: Option<Binding>,
+    /// `controls.camera_sensitivity`: how pointer motion scales camera orbit.
+    pub camera_sensitivity: CameraSensitivity,
     /// `controls.shop_key`: buys the TV shop offer under the cursor.
     pub shop: Option<Binding>,
     /// `controls.zoom_key`: zooms the camera; always the wheel, optionally with modifiers.
@@ -179,6 +181,7 @@ impl Default for ControlSettings {
             exit: Some(DEFAULT_EXIT_KEY),
             menu: Some(DEFAULT_MENU_KEY),
             camera: Some(DEFAULT_CAMERA_KEY),
+            camera_sensitivity: CameraSensitivity::Relative,
             shop: Some(DEFAULT_SHOP_KEY),
             zoom: Some(DEFAULT_ZOOM_KEY),
             zoom_inverted: false,

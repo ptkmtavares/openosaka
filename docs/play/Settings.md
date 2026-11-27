@@ -264,7 +264,7 @@ These improve on the original and change only how the game is presented, not the
 
 ### `[controls]`
 
-Each key takes a **binding**: a keyboard key (`F1` to `F12`, `A` to `Z`, `0` to `9`, `Escape`, `Space`, `Enter`, `Tab`,
+Each binding takes a keyboard key (`F1` to `F12`, `A` to `Z`, `0` to `9`, `Escape`, `Space`, `Enter`, `Tab`,
 `Backspace`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, the arrows, `Shift`, `Ctrl`, `Alt`), a mouse
 button (`mouse:left`, `mouse:right`, `mouse:middle`) or `wheel`, optionally after `ctrl+`, `alt+` and `shift+`
 (`shift+mouse:left`), or `off` to switch that input off. Names are not case-sensitive. Keys are physical positions: `Q`
@@ -280,6 +280,7 @@ window with its title bar, the tray menu and the exit signals are not bindings a
 | `controls.exit_key` | window | `Escape` | Saves and exits, even with the menu or a dialog open. |
 | `controls.menu_key` | window | `mouse:right` | Opens the in-game menu. |
 | `controls.camera_key` | shared | `mouse:left` | Held, a drag orbits the camera, and in the window's move area moves the window. |
+| `controls.camera_sensitivity` | shared | `relative` | `relative` scales camera drag to the surface size; `original` uses raw pointer motion. |
 | `controls.shop_key` | shared | `mouse:left` | Buys the TV shop offer under the cursor. |
 | `controls.zoom_key` | shared | `wheel` | Zooms the camera; `off`, or `ctrl+wheel` and the like. |
 | `controls.zoom_invert` | shared | `false` | Reverses the wheel: it zooms the other way. |

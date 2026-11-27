@@ -399,7 +399,7 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
             // The drag follows the cursor, not the event's delta: a device that reports absolute positions (remote
             // desktop, tablet) delivers its coordinates as that delta.
             DeviceEvent::MouseMotion { .. } => {
-                if self.mouse.as_ref().is_some_and(Mouse::dragging)
+                if self.mouse.as_ref().is_some_and(Mouse::tracking)
                     && let Some((spot, _)) = self.cursor_spot()
                     && let Some(mouse) = self.mouse.as_mut()
                 {
@@ -418,8 +418,14 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                     }
                     // The release of a taken press counts wherever the cursor is by now.
                     ElementState::Released => {
+                        let spot = self.desktop_spot();
                         if let Some(mouse) = self.mouse.as_mut() {
-                            mouse.release(button);
+                            if let Some(spot) = spot {
+                                mouse.at(spot);
+                                mouse.release(button);
+                            } else {
+                                mouse.release_outside(button);
+                            }
                         }
                     }
                 }

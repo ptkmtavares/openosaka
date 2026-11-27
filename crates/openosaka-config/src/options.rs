@@ -13,6 +13,15 @@ pub enum Pacing {
     Original,
 }
 
+/// How pointer motion controls camera orbit sensitivity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CameraSensitivity {
+    /// Scale pointer motion relative to the surface size.
+    Relative,
+    /// Use the original raw pointer-motion behavior.
+    Original,
+}
+
 /// How the 2D interface (shop, ending credits, menu) is laid out on the canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiScale {

@@ -1,7 +1,7 @@
-//! The `[controls]` section of the registry: what drives each input. Every key takes a binding (a key, a mouse button
-//! or the wheel, after optional `ctrl+`, `alt+`, `shift+`) or `off`.
+//! The `[controls]` section of the registry: bindings and camera input preferences.
 
 use super::{Key, Scope};
+use crate::CameraSensitivity;
 
 pub(super) static KEYS: &[Key] = &[
     binding_key!("controls.exit_key", Scope::Window, "\"Escape\"", "Closes the window and saves.", |s| s.controls.exit),
@@ -12,6 +12,16 @@ pub(super) static KEYS: &[Key] = &[
         "\"mouse:left\"",
         "Held, a drag turns the camera; in the window's move area the same drag moves the window.",
         |s| s.controls.camera
+    ),
+    enum_key!(
+        "controls.camera_sensitivity",
+        Scope::Shared,
+        "\"relative\" | \"original\"",
+        "\"relative\"",
+        "relative scales camera drag to the surface size; original uses raw pointer motion.",
+        |s| s.controls.camera_sensitivity,
+        "relative" => CameraSensitivity::Relative,
+        "original" => CameraSensitivity::Original,
     ),
     binding_key!(
         "controls.shop_key",
