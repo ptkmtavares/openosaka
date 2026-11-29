@@ -7,5 +7,7 @@ fn main() {
         let resource = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/openosaka.res");
         println!("cargo:rerun-if-changed={resource}");
         println!("cargo:rustc-link-arg-bin=openosaka={resource}");
+        println!("cargo:rustc-link-arg-bin=openosaka-launcher={resource}");
+        println!("cargo:rustc-link-arg-bin=openosaka-wallpaper-launcher={resource}");
     }
 }

@@ -21,7 +21,7 @@ game**. This repository contains no original game files, so you need that copy b
 Each release on the [Releases page](https://github.com/ptkmtavares/openosaka/releases) has an archive for Linux
 x86_64 and one for Windows x86_64, each with a `.sha256` file to verify the download. Unpack it anywhere. It holds
 `openosaka` (the game) and `openosaka-wallpaper` (the optional [wallpaper](Wallpaper.md) program); keep them in the same
-folder.
+folder. The Windows archive also includes `openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` for desktop use.
 
 On Linux the archive also includes `openosaka.desktop` and `openosaka.png`. To add the game to your desktop's
 application menu, put the binaries on your graphical session's `PATH` and install the launcher and icon:
@@ -32,7 +32,9 @@ install -Dm644 openosaka.desktop "$data_home/applications/openosaka.desktop"
 install -Dm644 openosaka.png "$data_home/icons/hicolor/256x256/apps/openosaka.png"
 ```
 
-On Windows the executable already includes its icon. Both programs are GUI programs, so a double click opens no console window. From a terminal they still print there, but the terminal does not wait for them: the prompt comes back at once and the exit status is not in `%ERRORLEVEL%`; use `start /wait openosaka ...` in `cmd`, or `(Start-Process -Wait -PassThru openosaka -ArgumentList ...).ExitCode` in PowerShell, when a script needs to wait. A prompt that asks you to type (the first run, `config reset`) is unreliable there because the terminal's own prompt returns at once: use `openosaka setup`, `import --game` or `--yes` instead.
+On Windows, double-click `openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` to start without a console
+window. Use `openosaka.exe` or `openosaka-wallpaper.exe` in CMD or PowerShell: the shell waits for the program,
+accepts interactive input, and receives its exit status and redirected streams. Keep the launchers beside the executables.
 
 ### Build from source
 
@@ -48,14 +50,15 @@ Then:
 cargo build --release -p openosaka-app -p openosaka-wallpaper
 ```
 
-The programs are `target/release/openosaka` and `target/release/openosaka-wallpaper`. Leave out
-`-p openosaka-wallpaper` if you never use the wallpaper.
+The programs are `target/release/openosaka` and `target/release/openosaka-wallpaper`; on Windows, use the corresponding
+`openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` for desktop launches and keep them beside the executables.
+Leave out `-p openosaka-wallpaper` if you never use the wallpaper.
 
 ## Import the original game
 
 ### With dialogs, no terminal
 
-Start OpenOsaka (the application menu entry, a double click on `openosaka`, or `openosaka setup`). With no imported
+Start OpenOsaka (the application menu entry, a double click on `openosaka-launcher.exe` on Windows, or `openosaka setup`). With no imported
 content, a bare start opens the guided setup:
 
 1. A message asks whether your copy of the game is a **folder** or a **`.zip` file**.
@@ -76,7 +79,7 @@ below.
 ### By dropping files on the program
 
 Drop the folder or `.zip` of the original game, a [mod](../modding/Installing-Mods.md) (a folder or `.zip` with a
-`mod.toml`) or an old `tsu_han.dat` save on `openosaka.exe` (Windows). On Linux the launcher takes files too (`%F`), but
+`mod.toml`) or an old `tsu_han.dat` save on `openosaka-launcher.exe` (Windows). On Linux the launcher takes files too (`%F`), but
 it declares no file type, so it is offered only where a file manager lists every application under "Open with"; the
 reliable way there, and everywhere, is `openosaka PATH...` from a terminal (options such as `--content` go before the
 paths). What each path is

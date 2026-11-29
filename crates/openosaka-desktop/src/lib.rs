@@ -1,7 +1,5 @@
 //! Native desktop identity and system tray integration for the two frontends.
 
-#[cfg(windows)]
-pub mod console;
 #[cfg(feature = "dialogs")]
 pub mod dialogs;
 #[cfg(any(target_os = "linux", windows))]

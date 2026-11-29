@@ -23,10 +23,6 @@
     clippy::print_stdout,
     reason = "a command-line binary: stdout is its output; `debug mcp` writes only JSON-RPC there, checked by tests/it/mcp.rs"
 )]
-// A Windows GUI program: a double click opens no console window, and an error is shown in a box (`show_fatal`, which
-// needs the `wizard` feature: without it the program stays a console program, so its errors are not lost). Started
-// from a terminal it prints there (`openosaka_desktop::console`).
-#![cfg_attr(all(windows, feature = "window", feature = "wizard", not(test)), windows_subsystem = "windows")]
 mod cli;
 mod config_cmd;
 #[cfg(feature = "window")]
@@ -121,8 +117,6 @@ enum Launch {
 }
 
 fn main() {
-    #[cfg(all(windows, feature = "window", feature = "wizard"))]
-    openosaka_desktop::console::attach_parent_console();
     // SAFETY: first statement of `main`, before any thread is spawned.
     #[cfg(all(feature = "audio", target_os = "linux"))]
     unsafe {
@@ -137,25 +131,44 @@ fn main() {
         Err(AppError::NotSetUp(message)) => {
             eprintln!("openosaka: {message}");
             show_fatal(launch, &message);
+            if launch == Launch::Bare {
+                desktop_error_shown();
+            }
             process::exit(EXIT_NOT_SET_UP);
         }
         #[cfg(feature = "wizard")]
         Err(AppError::Declined(message)) => {
             eprintln!("openosaka: {message}");
+            desktop_error_shown();
             process::exit(EXIT_NOT_SET_UP);
         }
         #[cfg(feature = "import")]
-        Err(AppError::Reported) => process::exit(1),
+        Err(AppError::Reported) => {
+            desktop_error_shown();
+            process::exit(1);
+        }
         #[cfg(feature = "wizard")]
         Err(AppError::Shown(message)) => {
             eprintln!("openosaka: {message}");
+            desktop_error_shown();
             process::exit(1);
         }
         Err(AppError::Other(error)) => {
             eprintln!("openosaka: {error}");
             show_fatal(launch, &error.to_string());
+            if launch == Launch::Bare {
+                desktop_error_shown();
+            }
             process::exit(1);
         }
+    }
+}
+
+/// Tells the Windows launcher that a dialog already explained the failure or the user cancelled it.
+fn desktop_error_shown() {
+    #[cfg(all(windows, feature = "wizard"))]
+    if std::env::var_os("OPENOSAKA_DESKTOP_LAUNCH").is_some() {
+        eprintln!("\u{1e}openosaka-error-shown\u{1e}");
     }
 }
 
@@ -589,6 +602,12 @@ fn run_wallpaper_plugin(args: &[OsString]) -> Result<(), AppError> {
         })?;
     let mut command = process::Command::new(&plugin);
     command.args(args);
+    #[cfg(windows)]
+    if std::env::var_os("OPENOSAKA_DESKTOP_LAUNCH").is_some() {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

@@ -88,6 +88,7 @@ jobs:
           cp "target/release/openosaka$EXE" "target/release/openosaka-wallpaper$EXE" README.md LICENSE "dist/$name/"
           cd dist
           if [ "$OS" = Windows ]; then
+            cp ../target/release/openosaka-launcher.exe ../target/release/openosaka-wallpaper-launcher.exe "$name/"
             7z a -tzip "$name.zip" "$name" >/dev/null
             archive="$name.zip"
           else

@@ -8,8 +8,6 @@
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
 //! (pointer events through `openosaka-input`) and to the GPU only through `openosaka-render`.
 #![expect(clippy::print_stdout, reason = "the wallpaper binary prints its --help and status to stdout")]
-// A Windows GUI program, like `openosaka`: a double click, or the game's switch to the wallpaper, opens no console window.
-#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod common;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -28,8 +26,6 @@ use std::{path::PathBuf, process, sync::OnceLock};
 static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 fn main() {
-    #[cfg(windows)]
-    openosaka_desktop::console::attach_parent_console();
     // SAFETY: first statement of `main`, before any thread is spawned.
     #[cfg(all(feature = "audio", target_os = "linux"))]
     unsafe {

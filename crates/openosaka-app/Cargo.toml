@@ -1,5 +1,6 @@
 [package]
 name = "openosaka-app"
+default-run = "openosaka"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +10,14 @@ license.workspace = true
 [[bin]]
 name = "openosaka"
 path = "src/main.rs"
+
+[[bin]]
+name = "openosaka-launcher"
+path = "src/launcher.rs"
+
+[[bin]]
+name = "openosaka-wallpaper-launcher"
+path = "src/wallpaper_launcher.rs"
 
 [features]
 default = ["audio", "window", "import", "mods", "wallpaper", "debug", "wizard"]

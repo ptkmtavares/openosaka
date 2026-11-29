@@ -29,6 +29,9 @@ it never falls back to X11 through Xwayland: on a compositor without layer-shell
 3. Run `openosaka`. On Linux it replaces itself with `openosaka-wallpaper`; on Windows it starts it. You can also run
    `openosaka-wallpaper` directly. It accepts the same `--config`, `--content` and `--set` options as `openosaka`.
 
+On Windows, use `openosaka-wallpaper.exe` from CMD or PowerShell, or double-click
+`openosaka-wallpaper-launcher.exe` to start it without a console window. Keep both beside `openosaka.exe`.
+
 Go back to the window with `openosaka config set app.mode window`. `openosaka doctor` checks that the wallpaper
 program can be found.
 

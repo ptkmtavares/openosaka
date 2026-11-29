@@ -6,6 +6,8 @@ use std::{io, process::Command};
 /// Returns `None` when the companion is missing or is not marked executable on Linux.
 pub fn companion(name: &str) -> Option<Command> {
     let current = std::env::current_exe().ok()?;
+    #[cfg(windows)]
+    let name = format!("{name}-launcher");
     let path = current.parent()?.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let metadata = path.metadata().ok()?;
     if !metadata.is_file() {
@@ -23,7 +25,7 @@ pub fn companion(name: &str) -> Option<Command> {
 }
 
 /// Starts the replacement after the caller has saved, dropped the profile lock and closed its desktop surfaces.
-/// Linux replaces the process; Windows starts the companion and lets the caller exit without waiting for it.
+/// Linux replaces the process; Windows starts the graphical launcher without waiting for it.
 pub fn launch(mut command: Command) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     let result: io::Result<()> = {
