@@ -163,6 +163,20 @@ pub(crate) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
     Ok(image)
 }
 
+/// Publish the fresh progression before a pending Initialize request can be consumed.
+#[expect(clippy::expect_used, reason = "a successful commit always retains the published image")]
+pub(super) fn initialize(store: Option<&mut ProfileStore>, setup: &SceneSetup) -> Result<Source, ProfileError> {
+    let image = fresh_image(setup)?;
+    if let Some(store) = store {
+        if store.current_image().is_none_or(|current| current.as_slice() != image.as_slice()) {
+            store.commit(image, |bytes| validate_image(bytes, setup))?;
+        }
+        store.preserve_backup_on_next_commit()?;
+        return Ok(Source::native(store.current_image().expect("fresh image was published")));
+    }
+    Ok(Source::native(Arc::new(image)))
+}
+
 /// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else
 /// the original's verified fresh start ([`fresh_image`]). A profile sitting directly in the state directory is adopted as the `default` save
 /// first, and any other save must exist. `protected` paths can never become the profile directory.
@@ -306,6 +320,81 @@ mod tests {
         let (none, stateless) = open(None, &[], &setup, Console::silent()).unwrap();
         assert!(none.is_none());
         assert_eq!(stateless.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
+    }
+
+    #[test]
+    fn initialize_publishes_fresh_progress_and_preserves_previous_backup_on_retry() {
+        let (tmp, setup) = (Tmp::new("initialize"), setup());
+        let persistence = on(tmp.dir());
+        let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        let mut store = store.unwrap();
+        let previous = image(STOCK, 111);
+        store.commit(previous.clone(), |bytes| validate_image(bytes, &setup)).unwrap();
+        let source = initialize(Some(&mut store), &setup).unwrap();
+        assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
+        drop((source, store));
+
+        let dir = profile(&tmp.dir());
+        assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), previous);
+        let (store, source) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
+        let mut store = store.unwrap();
+        store.commit(image(STOCK, 222), |bytes| validate_image(bytes, &setup)).unwrap();
+        assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), previous);
+        store.commit(image(STOCK, 333), |bytes| validate_image(bytes, &setup)).unwrap();
+        assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), image(STOCK, 222));
+    }
+
+    #[test]
+    fn pending_initialize_still_refuses_a_newer_backup_on_the_next_commit() {
+        let (tmp, setup) = (Tmp::new("initialize-pending-future"), setup());
+        let persistence = on(tmp.dir());
+        let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        let mut store = store.unwrap();
+        store.commit(image(STOCK, 111), |bytes| validate_image(bytes, &setup)).unwrap();
+        initialize(Some(&mut store), &setup).unwrap();
+        drop(store);
+        let dir = profile(&tmp.dir());
+        let primary = fs::read(dir.join(crate::persistence::PRIMARY)).unwrap();
+        let mut future = image(STOCK, 111);
+        future[8..12].copy_from_slice(&9u32.to_le_bytes());
+        fs::write(dir.join(crate::persistence::BACKUP), &future).unwrap();
+        let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        let mut store = store.unwrap();
+        assert!(store.commit(image(STOCK, 222), |bytes| validate_image(bytes, &setup)).is_err());
+        assert_eq!(fs::read(dir.join(crate::persistence::PRIMARY)).unwrap(), primary);
+        assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), future);
+    }
+
+    #[test]
+    fn initialize_refuses_to_replace_a_newer_backup() {
+        let (tmp, setup) = (Tmp::new("initialize-future-backup"), setup());
+        let persistence = on(tmp.dir());
+        let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        let mut store = store.unwrap();
+        let previous = image(STOCK, 111);
+        store.commit(previous.clone(), |bytes| validate_image(bytes, &setup)).unwrap();
+        let mut future = previous.clone();
+        future[8..12].copy_from_slice(&9u32.to_le_bytes());
+        let dir = profile(&tmp.dir());
+        fs::write(dir.join(crate::persistence::BACKUP), &future).unwrap();
+        assert!(initialize(Some(&mut store), &setup).is_err());
+        assert_eq!(fs::read(dir.join(crate::persistence::PRIMARY)).unwrap(), previous);
+        assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), future);
+    }
+
+    #[test]
+    fn initialize_creates_a_primary_for_an_empty_profile() {
+        let (tmp, setup) = (Tmp::new("initialize-empty"), setup());
+        let persistence = on(tmp.dir());
+        let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        let mut store = store.unwrap();
+        initialize(Some(&mut store), &setup).unwrap();
+        drop(store);
+        let (store, source) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
+        assert!(store.unwrap().current_image().is_some());
+        assert!(!profile(&tmp.dir()).join(crate::persistence::BACKUP).exists());
     }
 
     #[test]

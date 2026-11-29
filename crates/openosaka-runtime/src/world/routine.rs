@@ -137,13 +137,10 @@ impl Publisher {
     }
 }
 
-pub(super) fn invalidate_after_initialize(store: &mut ProfileStore) {
-    let result = store.routine_prefix(12).and_then(|prefix| match prefix {
+pub(super) fn invalidate_after_initialize(store: &mut ProfileStore) -> Result<(), crate::persistence::StoreError> {
+    match store.routine_prefix(12)? {
         Some(bytes) if !future(&bytes) => store.invalidate_routine(),
         _ => Ok(()),
-    });
-    if let Err(error) = result {
-        eprintln!("warning: could not clear previous routine: {error}");
     }
 }
 

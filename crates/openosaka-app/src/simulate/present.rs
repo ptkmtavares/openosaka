@@ -383,10 +383,8 @@ impl App<'_, '_> {
             let rgba = context.readback_rgba(presenter).map_err(|error| error.to_string());
             record_mark(journal, self.marks, frame.updates, (drawn.width, drawn.height), rgba);
         }
-        // The fresh start is displayed: the one-shot request is spent. Rejected (file untouched): fatal without a
-        // save, so the request and the old progression stay together. Published (file already says off): the
-        // run continues and warns. Unverified (Windows replace error, never retried): fatal without a save so
-        // the old progression is kept; the file's state is unknown.
+        // The fresh save was published before startup. Consume the one-shot request only after it is displayed;
+        // if clearing fails, stop without a shutdown save so a retry cannot overwrite the preserved backup.
         if std::mem::take(&mut self.clear_initialize) {
             match self.persist(&[("game.initialize", "off")]) {
                 Ok(()) => {}

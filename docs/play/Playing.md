@@ -89,7 +89,8 @@ star marks the current value):
 Every change is applied at once and written to the settings file. The panel also has **Decide**, which closes it and
 resumes the game, **Initialize** and **Quit**. Initialize and Quit ask for confirmation, with the safe choice selected,
 so a stray Enter never confirms. Initialize does not erase anything immediately: it queues a restart from the original
-fresh state, and the next start begins there.
+fresh state. At the next start, the fresh progression is saved before the request is cleared, and the previous save is
+kept as the backup under the usual backup rules.
 
 Inside the panel, `Tab`, `Shift+Tab` and the arrow keys move between controls. `Enter` or `Space` activates the
 focused control. Use **Decide** to resume.

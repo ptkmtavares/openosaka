@@ -128,7 +128,6 @@ pub struct Autonomous<'s> {
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
     pub(super) store: Option<ProfileStore>,
     pub(super) routine: Option<super::routine::Publisher>,
-    pub(super) initialize: bool,
     pub(super) setup: &'s SceneSetup,
     pub(crate) visual: VisualOptions,
     /// The presented pose and its blends (see [`Transition`]).
@@ -351,12 +350,10 @@ impl Autonomous<'_> {
         }
         if let Some(progress) = self.sim.saved_progress() {
             self.write(&progress)?;
-            if let Some(store) = self.store.as_mut() {
-                if let Some(routine) = &self.routine {
-                    routine.publish(store, &self.sim);
-                } else if self.initialize {
-                    super::routine::invalidate_after_initialize(store);
-                }
+            if let Some(store) = self.store.as_mut()
+                && let Some(routine) = &self.routine
+            {
+                routine.publish(store, &self.sim);
             }
         }
         Ok(())

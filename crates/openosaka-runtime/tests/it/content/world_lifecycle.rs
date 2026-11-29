@@ -145,6 +145,57 @@ fn runtime_save_keeps_unknown_mod_items() {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn initialize_publishes_before_a_world_can_end_without_saving() {
+    for version in [1_u32, 2] {
+        let scratch = Scratch::new("initialize-startup");
+        let previous = reference_image();
+        let persistence = seeded(scratch.dir(), &previous);
+        let dir = persistence.dir();
+        let mut routine = b"OSAKART\0".to_vec();
+        routine.extend(version.to_le_bytes());
+        std::fs::write(dir.join("routine.openosaka"), &routine).unwrap();
+        let pointer = CameraPointer::default();
+        let mut spec = ending_spec(&pointer, persistence);
+        spec.initialize = true;
+        with_world::<_, WorldError>(spec, |_input| Ok(())).unwrap();
+
+        let fresh = std::fs::read(dir.join("save.openosaka")).unwrap();
+        assert_eq!(parse_native_save(&fresh).unwrap().balance, 50_000);
+        assert_eq!(std::fs::read(dir.join("save.openosaka.bak")).unwrap(), previous);
+        let saved_routine = std::fs::read(dir.join("routine.openosaka")).ok();
+        assert_eq!(saved_routine, (version == 2).then_some(routine), "routine version {version}");
+    }
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn initialize_preserves_previous_save_after_normal_close_and_retry() {
+    for restart in [None, Some(true), Some(false)] {
+        let scratch = Scratch::new("initialize-close");
+        let previous = reference_image();
+        let persistence = seeded(scratch.dir(), &previous);
+        let dir = persistence.dir();
+        let pointer = CameraPointer::default();
+        if restart.is_some() {
+            let mut spec = ending_spec(&pointer, persistence.clone());
+            spec.initialize = true;
+            with_world::<_, WorldError>(spec, |_input| Ok(())).unwrap();
+        }
+        let mut spec = ending_spec(&pointer, persistence);
+        spec.initialize = restart.unwrap_or(true);
+        with_world::<_, WorldError>(spec, |input| {
+            let mut world = input.build()?;
+            world.finish().map_err(Into::into)
+        })
+        .unwrap();
+        let fresh = std::fs::read(dir.join("save.openosaka")).unwrap();
+        assert_eq!(parse_native_save(&fresh).unwrap().balance, 50_000, "restart {restart:?}");
+        assert_eq!(std::fs::read(dir.join("save.openosaka.bak")).unwrap(), previous, "restart {restart:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn modern_live_profile_reopens_and_controlled_starts_leave_its_routine_untouched() {
     let scratch = Scratch::new("modern-routine-continuity");
     let profile = scratch.dir();

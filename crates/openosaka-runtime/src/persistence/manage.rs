@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use super::error::{Publication, StoreError, ValidationError, io_err, unsafe_path};
 use super::image::{Loaded, load};
-use super::layout::{BACKUP, LOCK, PRIMARY, ROUTINE, check_entry, create_private_dir};
+use super::layout::{BACKUP, INITIALIZE_PENDING, LOCK, PRIMARY, ROUTINE, check_entry, create_private_dir};
 
 /// Prefix of the files a session leaves next to the primary: unfinished stages and quarantined malformed saves.
 const STRAY_PREFIX: &str = ".save.openosaka.";
@@ -118,7 +118,11 @@ impl Lease {
         for entry in listing {
             let entry = entry.map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
             let name = entry.file_name();
-            if name == PRIMARY || name == BACKUP || name == ROUTINE || name.to_string_lossy().starts_with(STRAY_PREFIX)
+            if name == PRIMARY
+                || name == BACKUP
+                || name == ROUTINE
+                || name == INITIALIZE_PENDING
+                || name.to_string_lossy().starts_with(STRAY_PREFIX)
             {
                 let is_dir = entry
                     .file_type()
@@ -156,6 +160,7 @@ impl Lease {
             if name == PRIMARY
                 || name == BACKUP
                 || name == ROUTINE
+                || name == INITIALIZE_PENDING
                 || (text.starts_with(STRAY_PREFIX) && text.ends_with(QUARANTINE_SUFFIX))
             {
                 files.push(name);

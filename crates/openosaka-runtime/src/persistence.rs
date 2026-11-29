@@ -25,7 +25,7 @@ pub use manage::{Inspection, Lease, Slot, inspect, lease};
 
 use error::{io_err, rejected, unsafe_path};
 use image::{Loaded, load};
-use layout::{ROUTINE, check_entry, create_private_dir, private_options, resolve_dir};
+use layout::{INITIALIZE_PENDING, ROUTINE, check_entry, create_private_dir, private_options, resolve_dir};
 
 /// Bounds memory and disk use for an optional simulation checkpoint.
 const MAX_ROUTINE_SIZE: usize = 2 * 1024 * 1024;
@@ -43,6 +43,7 @@ pub struct ProfileStore {
     dir: PathBuf,
     current: Option<Arc<Vec<u8>>>,
     sequence: u64,
+    preserve_backup_once: bool,
     recovery: Option<Recovery>,
 }
 
@@ -76,7 +77,16 @@ impl ProfileStore {
             Err(fs::TryLockError::WouldBlock) => return Err(StoreError::Busy { path: lock }),
             Err(fs::TryLockError::Error(e)) => return Err(io_err(&lock, "lock", e, Publication::NotPublished)),
         }
-        let mut store = Self { _lock: file, dir, current: None, sequence: 0, recovery: None };
+        let mut store =
+            Self { _lock: file, dir, current: None, sequence: 0, recovery: None, preserve_backup_once: false };
+        let marker = store.dir.join(INITIALIZE_PENDING);
+        check_entry(&marker)?;
+        store.preserve_backup_once = match fs::symlink_metadata(&marker) {
+            Ok(metadata) if metadata.len() == 0 => true,
+            Ok(_) => return Err(unsafe_path(&marker, "invalid Initialize marker")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(io_err(&marker, "inspect Initialize marker", error, Publication::NotPublished)),
+        };
         let loaded = load(&primary, &validate)?;
         if recover {
             store.recover(loaded, &primary, &backup, &validate)?;
@@ -96,6 +106,36 @@ impl ProfileStore {
     /// The validated image loaded at open or last published; immutable, shared without copying.
     pub fn current_image(&self) -> Option<Arc<Vec<u8>>> {
         self.current.clone()
+    }
+
+    /// Keep an existing backup through the next successful progression publication, including after a restart.
+    pub(crate) fn preserve_backup_on_next_commit(&mut self) -> Result<(), StoreError> {
+        if !self.preserve_backup_once {
+            let path = self.dir.join(INITIALIZE_PENDING);
+            check_entry(&path)?;
+            let stage = self.stage(&[])?;
+            self.publish(&stage, &path, false)?;
+            self.preserve_backup_once = true;
+        }
+        Ok(())
+    }
+
+    fn clear_initialize_marker(&mut self) -> Result<(), StoreError> {
+        if !self.preserve_backup_once {
+            return Ok(());
+        }
+        let path = self.dir.join(INITIALIZE_PENDING);
+        check_entry(&path)?;
+        match fs::remove_file(&path) {
+            Ok(()) => stage::sync_dir(&self.dir)
+                .map_err(|error| io_err(&self.dir, "sync directory", error, Publication::PublishedUncertain))?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(io_err(&path, "remove Initialize marker", error, Publication::PublishedUncertain));
+            }
+        }
+        self.preserve_backup_once = false;
+        Ok(())
     }
 
     /// What an explicit `recover` open did; `None` after a normal open.
@@ -203,18 +243,21 @@ impl ProfileStore {
         let replace = self.current.is_some();
         if let Some(previous) = self.current.clone() {
             let backup = self.dir.join(BACKUP);
-            let backup_exists = match load(&backup, &validate)? {
+            let (backup_exists, backup_valid) = match load(&backup, &validate)? {
                 Loaded::Rejected(e @ ValidationError::UnsupportedVersion(_)) => return Err(rejected(&backup, e)),
-                Loaded::Missing => false,
-                _ => true,
+                Loaded::Rejected(_) => (true, false),
+                Loaded::Missing => (false, false),
+                Loaded::Valid(_) => (true, true),
             };
-            let stage = self.stage(&previous)?;
-            self.publish(&stage, &backup, backup_exists).map_err(|e| match e {
-                StoreError::Io { path, operation, source, .. } => {
-                    StoreError::Io { path, operation, source, publication: Publication::NotPublished }
-                }
-                e => e,
-            })?;
+            if !self.preserve_backup_once || !backup_valid {
+                let stage = self.stage(&previous)?;
+                self.publish(&stage, &backup, backup_exists).map_err(|e| match e {
+                    StoreError::Io { path, operation, source, .. } => {
+                        StoreError::Io { path, operation, source, publication: Publication::NotPublished }
+                    }
+                    e => e,
+                })?;
+            }
         }
         let stage = self.stage(&image)?;
         match self.publish(&stage, &primary, replace) {
@@ -227,6 +270,7 @@ impl ProfileStore {
             }
         }
         self.current = Some(Arc::new(image));
+        self.clear_initialize_marker()?;
         Ok(())
     }
 }
