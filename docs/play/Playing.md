@@ -106,6 +106,10 @@ focused control. Use **Decide** to resume.
 - `original` ties the game to the frame rate, one update per presented frame, as the original did. The speed key has no
   effect. The [`original` preset](Settings.md#presets) sets this together with the rest of the original's presentation.
 
+At high speeds the game can request updates faster than the computer can run them. An overloaded window may group
+updates and show fewer intermediate frames; controls are handled between these short groups and sound events are played
+in update order. Their real-time spacing can vary under load. The requested multiplier is not guaranteed.
+
 ## On battery
 
 While the computer runs on battery, or in the system's power-saving mode, the window presents at most `frame.battery_fps`

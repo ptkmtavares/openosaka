@@ -1,8 +1,8 @@
 //! Modern pacing: advance the fixed-step game clock independently of presentation.
 //!
 //! When a silent presenter is slower than the update rate, the pass thread can sleep to the update boundary
-//! that supplies its next frame and batch the updates owed in between. An interpolating window bounds that
-//! batch by its publication span. Capture and audible cues keep per-update pacing, so their timing does not shift.
+//! that supplies its next frame and batch the updates owed in between. An interpolating window normally bounds that
+//! batch by its publication span; a late accelerated window catches up in short batches, with or without sound.
 //!
 //! A hidden or unresponsive, inaudible presenter allows batches of up to a second without preparing frames.
 //! Showing again or sending a control request wakes this wait; updates already due are handled before the
@@ -185,7 +185,7 @@ fn drive_passes<'s>(
             ticks += due - MAX_CATCH_UP_BATCHES * batch;
             due = MAX_CATCH_UP_BATCHES * batch;
         }
-        let callbacks = if limit == 0 { due } else { due.min(span) };
+        let callbacks = visible_callbacks(due, span, batch, limit, capture_after.is_none());
         ticks += callbacks;
         let real_us = clock.elapsed().as_micros() as u64;
         let present_due = shared.present_due_us();
@@ -269,6 +269,8 @@ const TICK_US: f64 = INTERVAL_MS as f64 * US_PER_MS;
 const MAX_SLEEP: Duration = Duration::from_millis(20);
 /// Most batches of due callbacks one pass makes up after a stall; the rest of the stall is dropped.
 const MAX_CATCH_UP_BATCHES: u64 = 4;
+/// Keep controls responsive while catching up without preparing intermediate frames nobody can see.
+const MAX_VISIBLE_CATCH_UP: u64 = 32;
 /// A presenter whose frames are at least this many update periods apart (at the game speed) is slower than the update
 /// rate, and the pass thread wakes for its frames instead of for every update. A quarter, not just above one: a cap of
 /// 60 is an interval of 16 666 or 16 667 µs against an update of 16 666.67, and must stay per-update; 48 and below
@@ -285,6 +287,17 @@ const MAX_FRAME_SLEEP: Duration = Duration::from_millis(100);
 /// The game speed multiplier the frontend asked for (`1.0` = the original rate).
 fn game_speed(shared: &Shared<'_>) -> f64 {
     f64::from(shared.speed_milli()) / f64::from(ORIGINAL_SPEED_MILLI)
+}
+
+/// An accelerated window can catch up in short batches when interpolation would otherwise limit a pass.
+fn visible_callbacks(due: u64, span: u64, batch: u64, limit: u64, not_capturing: bool) -> u64 {
+    if limit == 0 {
+        due
+    } else if not_capturing && batch > limit && due > span {
+        due.min(batch).min(MAX_VISIBLE_CATCH_UP)
+    } else {
+        due.min(span)
+    }
 }
 
 /// A frame time within this many updates above an update boundary counts as on it. The clocks are floats, the due time a
@@ -484,6 +497,16 @@ mod tests {
         assert!((wait_us(0, 1, 0.0, 2.0) - TICK_US / 2.0).abs() < 1e-6, "twice the speed, half the real time");
         assert!((wait_us(10, 60, 5.0 * TICK_US, 1.0) - 65.0 * TICK_US).abs() < 1e-3);
         assert_eq!(wait_us(0, 1, 1e9, 1.0), 0.0, "overdue");
+    }
+
+    #[test]
+    fn an_accelerated_window_catches_up_without_unbounded_control_delay() {
+        assert_eq!(visible_callbacks(100, 2, 100, 2, true), 32);
+        assert_eq!(visible_callbacks(10, 2, 100, 2, true), 10);
+        assert_eq!(visible_callbacks(100, 2, 100, 2, false), 2, "capture keeps its pacing");
+        assert_eq!(visible_callbacks(2, 2, 100, 2, true), 2, "a window on time keeps interpolation");
+        assert_eq!(visible_callbacks(100, 1, 1, 2, true), 1, "normal speed keeps its pacing");
+        assert_eq!(visible_callbacks(100, 100, 100, 0, true), 100, "non-interpolating passes are unchanged");
     }
 
     #[test]

@@ -669,9 +669,9 @@ mod tests {
         /// voices playing and stream running (`None` without an engine).
         type Outcome = (String, Vec<AudioEvent>, Option<(usize, bool)>);
 
-        /// A world on the real content, `UPDATES` updates in passes of one second, shown or hidden the whole time, with
+        /// A world on the real content, `UPDATES` updates in batches, shown or hidden, with
         /// `audio` (when given) as its engine and `audio.mute_when_hidden` on.
-        fn run(hidden: bool, audio: Option<Audio>) -> Outcome {
+        fn run(hidden: bool, audio: Option<Audio>, batch: u32) -> Outcome {
             let scratch = Scratch::new("audio-run");
             let pointer = CameraPointer::default();
             with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
@@ -680,8 +680,11 @@ mod tests {
                 world.audio.mute_when_hidden = true;
                 world.audio.recorded = Some(Vec::new());
                 world.set_hidden(hidden);
-                for _ in 0..UPDATES / 60 {
-                    world.pass(60, false)?;
+                let mut remaining = UPDATES;
+                while remaining != 0 {
+                    let callbacks = remaining.min(batch);
+                    world.pass(callbacks, false)?;
+                    remaining -= callbacks;
                 }
                 let events = world.audio.recorded.take().unwrap_or_default();
                 Ok((
@@ -699,14 +702,25 @@ mod tests {
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn a_hidden_game_is_silent_and_its_simulation_is_the_one_a_game_with_sound_makes() {
-            let bare = run(false, None);
-            let heard = run(false, Some(engine()));
-            let muted = run(true, Some(engine()));
+            let bare = run(false, None, 60);
+            let heard = run(false, Some(engine()), 60);
+            let muted = run(true, Some(engine()), 60);
             assert!(!bare.1.is_empty(), "{UPDATES} updates raised no audio event: the run proves nothing");
             assert_eq!((&heard.0, &heard.1), (&bare.0, &bare.1), "an engine changed the simulation");
             assert_eq!((&muted.0, &muted.1), (&bare.0, &bare.1), "muting the engine changed the simulation");
             assert_eq!(heard.2, Some((1, true)), "shown, the last cue plays");
             assert_eq!(muted.2, Some((0, false)), "hidden, nothing plays and the stream rests");
+        }
+
+        #[test]
+        #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+        fn audible_batches_keep_simulation_and_sound_event_order() {
+            let single = run(false, Some(engine()), 1);
+            let batched = run(false, Some(engine()), 32);
+            assert!(!single.1.is_empty(), "{UPDATES} updates raised no audio event");
+            assert_eq!((&single.0, &single.1), (&batched.0, &batched.1));
+            assert_eq!(single.2, Some((1, true)), "the last cue plays");
+            assert_eq!(batched.2, single.2, "batching keeps the output playing");
         }
 
         /// A cue that comes due while the game is hidden is lost, and the first one after the show plays at once.
