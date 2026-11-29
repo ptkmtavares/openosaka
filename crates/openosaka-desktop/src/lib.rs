@@ -6,6 +6,8 @@ pub mod dialogs;
 pub mod handoff;
 #[cfg(any(target_os = "linux", windows))]
 pub mod tray;
+#[cfg(windows)]
+pub mod windows_error;
 
 use std::io::{self, Cursor};
 

@@ -3,6 +3,7 @@
 //! [`Prompts`] and a closure, so the tests drive the whole conversation with a script.
 
 use std::error::Error;
+#[cfg(not(windows))]
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
@@ -85,8 +86,14 @@ pub(crate) fn guided(settings_args: &SettingsArgs, first: Option<PathBuf>) -> Op
 
 /// Whether no terminal is there to read what the program prints: a launcher, a double click, a drop on the icon. A run
 /// from a terminal reads its standard streams, a script or a test captures them.
+#[cfg(not(windows))]
 pub(crate) fn nobody_reads_the_terminal() -> bool {
     !std::io::stderr().is_terminal()
+}
+
+#[cfg(windows)]
+pub(crate) fn nobody_reads_the_terminal() -> bool {
+    crate::windows_error::stderr_unavailable() || std::env::var_os("OPENOSAKA_DESKTOP_LAUNCH").is_some()
 }
 
 /// Shows `text` in a box when [`nobody_reads_the_terminal`] and the desktop can show one.

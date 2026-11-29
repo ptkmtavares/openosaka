@@ -33,7 +33,10 @@ fn main() {
     };
     openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(crashed));
     if let Err(error) = run() {
-        eprintln!("openosaka-wallpaper: {error}");
+        #[cfg(windows)]
+        openosaka_desktop::windows_error::show_if_unavailable(&error.to_string());
+        use std::io::Write;
+        drop(writeln!(std::io::stderr().lock(), "openosaka-wallpaper: {error}"));
         process::exit(1);
     }
 }

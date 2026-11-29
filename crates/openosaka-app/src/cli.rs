@@ -43,13 +43,17 @@ pub(crate) struct Cli {
 
 /// Parses the process arguments; a usage error, `--help` and `--version` print and exit here.
 pub(crate) fn parse() -> Cli {
-    let matches = Cli::command().version(env!("CARGO_PKG_VERSION")).long_version(LONG_VERSION.as_str()).get_matches();
+    let matches = Cli::command()
+        .version(env!("CARGO_PKG_VERSION"))
+        .long_version(LONG_VERSION.as_str())
+        .try_get_matches()
+        .unwrap_or_else(|error| exit_error(error));
     match Cli::from_arg_matches(&matches) {
         Ok(cli) => {
             refuse_a_mistyped_command(&cli);
             cli
         }
-        Err(error) => error.exit(),
+        Err(error) => exit_error(error),
     }
 }
 
@@ -69,13 +73,21 @@ fn refuse_a_mistyped_command(cli: &Cli) {
     if words.first().is_some_and(|word| !std::path::Path::new(word).exists())
         && let Err(error) = command_without_paths().try_get_matches_from(std::env::args_os())
     {
-        error.exit();
+        exit_error(error);
     }
 }
 
 /// Ends the process with `message` as a usage error (status 2), in the format of clap's own errors.
 pub(crate) fn usage_error(message: impl std::fmt::Display) -> ! {
-    Cli::command().error(clap::error::ErrorKind::ValueValidation, message).exit()
+    exit_error(Cli::command().error(clap::error::ErrorKind::ValueValidation, message))
+}
+
+fn exit_error(error: clap::Error) -> ! {
+    #[cfg(all(windows, any(feature = "window", feature = "wizard")))]
+    if error.use_stderr() {
+        crate::windows_error::show_if_unavailable(&error.to_string());
+    }
+    error.exit()
 }
 
 /// What `openosaka-app` can do.

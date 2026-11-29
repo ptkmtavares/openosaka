@@ -58,12 +58,23 @@ pub(crate) struct WallpaperCli {
 
 /// Parses the process arguments; a usage error, `--help` and `--version` print and exit here.
 pub(crate) fn parse_cli() -> WallpaperCli {
-    let matches =
-        WallpaperCli::command().version(env!("CARGO_PKG_VERSION")).long_version(LONG_VERSION.as_str()).get_matches();
+    let matches = WallpaperCli::command()
+        .version(env!("CARGO_PKG_VERSION"))
+        .long_version(LONG_VERSION.as_str())
+        .try_get_matches()
+        .unwrap_or_else(|error| exit_cli_error(error));
     match WallpaperCli::from_arg_matches(&matches) {
         Ok(cli) => cli,
-        Err(error) => error.exit(),
+        Err(error) => exit_cli_error(error),
     }
+}
+
+fn exit_cli_error(error: clap::Error) -> ! {
+    #[cfg(windows)]
+    if error.use_stderr() {
+        openosaka_desktop::windows_error::show_if_unavailable(&error.to_string());
+    }
+    error.exit()
 }
 
 /// Parsed command line merged over the settings file (defaults < file < CLI).

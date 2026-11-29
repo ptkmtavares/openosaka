@@ -51,6 +51,8 @@ mod shape;
 mod simulate;
 #[cfg(feature = "wizard")]
 mod wizard;
+#[cfg(all(windows, any(feature = "window", feature = "wizard")))]
+use openosaka_desktop::windows_error;
 
 #[cfg(feature = "wallpaper")]
 use std::ffi::OsString;
@@ -88,7 +90,7 @@ enum AppError {
     /// The installation is not set up (no imported content): exit status 2.
     NotSetUp(String),
     #[cfg(feature = "wizard")]
-    /// The user left the guided setup: exit status 2 like [`AppError::NotSetUp`], and no error box (they just closed one).
+    /// The user left the guided setup: no error box after the dialog closes.
     Declined(String),
     #[cfg(feature = "wizard")]
     /// The guided setup failed and already showed why in a box: exit status 1, and no second box.
@@ -129,18 +131,15 @@ fn main() {
     match run(cli, launch) {
         Ok(()) => {}
         Err(AppError::NotSetUp(message)) => {
-            eprintln!("openosaka: {message}");
+            write_fatal(&format!("openosaka: {message}"));
             show_fatal(launch, &message);
-            if launch == Launch::Bare {
-                desktop_error_shown();
-            }
             process::exit(EXIT_NOT_SET_UP);
         }
         #[cfg(feature = "wizard")]
         Err(AppError::Declined(message)) => {
-            eprintln!("openosaka: {message}");
+            write_fatal(&format!("openosaka: {message}"));
             desktop_error_shown();
-            process::exit(EXIT_NOT_SET_UP);
+            process::exit(if launch == Launch::Bare { EXIT_NOT_SET_UP } else { 1 });
         }
         #[cfg(feature = "import")]
         Err(AppError::Reported) => {
@@ -149,22 +148,20 @@ fn main() {
         }
         #[cfg(feature = "wizard")]
         Err(AppError::Shown(message)) => {
-            eprintln!("openosaka: {message}");
+            write_fatal(&format!("openosaka: {message}"));
             desktop_error_shown();
             process::exit(1);
         }
         Err(AppError::Other(error)) => {
-            eprintln!("openosaka: {error}");
+            write_fatal(&format!("openosaka: {error}"));
             show_fatal(launch, &error.to_string());
-            if launch == Launch::Bare {
-                desktop_error_shown();
-            }
             process::exit(1);
         }
     }
 }
 
 /// Tells the Windows launcher that a dialog already explained the failure or the user cancelled it.
+#[cfg(any(feature = "wizard", feature = "import"))]
 fn desktop_error_shown() {
     #[cfg(all(windows, feature = "wizard"))]
     if std::env::var_os("OPENOSAKA_DESKTOP_LAUNCH").is_some() {
@@ -172,8 +169,19 @@ fn desktop_error_shown() {
     }
 }
 
-/// A bare start from a launcher or a double click has no terminal to read an error from: it is shown in a box. A
-/// start from a terminal, a script or a test (a command, or a standard error that is a terminal) is not.
+/// Writes a fatal diagnostic even if Windows has an invalid standard error handle.
+fn write_fatal(message: &str) {
+    use std::io::Write;
+    drop(writeln!(std::io::stderr().lock(), "{message}"));
+}
+
+#[cfg(all(windows, any(feature = "window", feature = "wizard")))]
+fn show_fatal(_launch: Launch, message: &str) {
+    windows_error::show_if_unavailable(message);
+}
+
+/// Retains the existing bare-launch policy where Windows desktop support is not built.
+#[cfg(any(not(windows), not(any(feature = "window", feature = "wizard"))))]
 fn show_fatal(launch: Launch, message: &str) {
     #[cfg(feature = "wizard")]
     if launch == Launch::Bare {
@@ -456,7 +464,9 @@ fn setup_command(settings: &SettingsArgs) -> Result<(), AppError> {
     {
         match wizard::guided(settings, None) {
             Some(wizard::Outcome::Imported) => Ok(()),
-            Some(wizard::Outcome::Cancelled) => Err("the setup was cancelled and nothing was imported; if no dialog appeared, install `zenity` or run: openosaka import --game <original-game-dir>".into()),
+            Some(wizard::Outcome::Cancelled) => Err(AppError::Declined(
+                "the setup was cancelled and nothing was imported; if no dialog appeared, install `zenity` or run: openosaka import --game <original-game-dir>".into(),
+            )),
             Some(wizard::Outcome::Failed(message)) => Err(AppError::Shown(message)),
             None => Err("there is no graphical session to show the setup in; run: openosaka import --game <original-game-dir>".into()),
         }

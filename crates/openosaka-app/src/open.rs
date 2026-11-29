@@ -110,7 +110,7 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
     for (path, reason) in &refused {
         failures += 1;
         let line = format!("{}: {reason}", path.display());
-        eprintln!("openosaka: {line}");
+        crate::write_fatal(&format!("openosaka: {line}"));
         if path.exists() {
             lines.push(line);
         }
@@ -125,7 +125,7 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
             Ended::Failed { reason, told } => {
                 failures += 1;
                 let line = format!("{}: {reason}", path.display());
-                eprintln!("openosaka: {line}");
+                crate::write_fatal(&format!("openosaka: {line}"));
                 if !told {
                     lines.push(line);
                 }
@@ -136,6 +136,10 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
     if !lines.is_empty() && paths.iter().any(|path| path.exists()) {
         use openosaka_desktop::dialogs::Level;
         crate::wizard::tell(if failures > 0 { Level::Error } else { Level::Info }, &lines.join("\n"));
+    }
+    #[cfg(all(windows, feature = "window", not(feature = "wizard")))]
+    if failures > 0 && !lines.is_empty() {
+        crate::windows_error::show_if_unavailable(&lines.join("\n"));
     }
     failures == 0
 }

@@ -32,9 +32,10 @@ install -Dm644 openosaka.desktop "$data_home/applications/openosaka.desktop"
 install -Dm644 openosaka.png "$data_home/icons/hicolor/256x256/apps/openosaka.png"
 ```
 
-On Windows, double-click `openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` to start without a console
-window. Use `openosaka.exe` or `openosaka-wallpaper.exe` in CMD or PowerShell: the shell waits for the program,
-accepts interactive input, and receives its exit status and redirected streams. Keep the launchers beside the executables.
+On Windows 11 24H2 or later, double-click `openosaka.exe` or `openosaka-wallpaper.exe` to start without a console
+window. On earlier versions, use `openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` for that instead.
+In CMD or PowerShell, use `openosaka.exe` or `openosaka-wallpaper.exe`: the shell waits for the program, accepts
+interactive input, and receives its exit status and redirected streams. Keep the launchers beside the executables.
 
 ### Build from source
 
@@ -50,15 +51,16 @@ Then:
 cargo build --release -p openosaka-app -p openosaka-wallpaper
 ```
 
-The programs are `target/release/openosaka` and `target/release/openosaka-wallpaper`; on Windows, use the corresponding
-`openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` for desktop launches and keep them beside the executables.
+The programs are `target/release/openosaka` and `target/release/openosaka-wallpaper`; on Windows, keep the corresponding
+`openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` beside the executables for older Windows versions.
 Leave out `-p openosaka-wallpaper` if you never use the wallpaper.
 
 ## Import the original game
 
 ### With dialogs, no terminal
 
-Start OpenOsaka (the application menu entry, a double click on `openosaka-launcher.exe` on Windows, or `openosaka setup`). With no imported
+Start OpenOsaka (the application menu entry, a double click on `openosaka.exe` on Windows 11 24H2 or later, the
+launcher on earlier Windows versions, or `openosaka setup`). With no imported
 content, a bare start opens the guided setup:
 
 1. A message asks whether your copy of the game is a **folder** or a **`.zip` file**.
