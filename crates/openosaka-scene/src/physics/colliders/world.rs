@@ -258,10 +258,10 @@ impl ColliderWorld {
                 continue;
             }
             let [lo, hi] = volume.local;
-            volume.world = bounds_of((0..8).map(|corner| {
+            volume.set_world(bounds_of((0..8).map(|corner| {
                 let pick = |axis: usize| if corner >> axis & 1 == 1 { hi[axis] } else { lo[axis] };
                 math::transform_position([pick(0), pick(1), pick(2)], &matrix)
-            }));
+            })));
             volume.matrix = Some(matrix);
         }
         Ok(())
@@ -290,14 +290,14 @@ impl ColliderWorld {
         Some(self.feasible(target, point, radius))
     }
 
-    /// `target` (for a point of clearance `radius` now at `from`) moved vertically out of any room volume it is inside, by
-    /// the top unless `from` is below the volume: a place the point can actually go to (under a mattress or a floor slab
-    /// the room pass would never see it again).
+    /// `target` moved vertically out of the cloth's room bounds, by the top unless `from` is below the volume.
+    /// The silhouette tether uses the same compressed surface as the cloth contact pass.
     pub(crate) fn feasible(&self, target: Vec3, from: Vec3, radius: f32) -> Vec3 {
         let mut target = target;
         for volume in self.volumes.iter().filter(|volume| volume.active) {
             let clearance = radius + self.lengths.skin;
-            let [lo, hi] = [volume.world[0].map(|v| v - clearance), volume.world[1].map(|v| v + clearance)];
+            let [lo, hi] = volume.cloth_world;
+            let [lo, hi] = [lo.map(|v| v - clearance), hi.map(|v| v + clearance)];
             if (0..3).all(|axis| target[axis] > lo[axis] && target[axis] < hi[axis]) {
                 target[1] = if from[1] <= lo[1] { lo[1] } else { hi[1] };
             }
@@ -368,7 +368,7 @@ impl ColliderWorld {
                 .iter()
                 .enumerate()
                 .filter(|&(index, volume)| volume.active && !garment.releases(i, index))
-                .filter_map(|(_, volume)| depth(&volume.world, r, p, &self.lengths))
+                .filter_map(|(_, volume)| depth(volume.bounds(garment.compresses_room()), r, p, &self.lengths))
                 .fold(0.0_f32, f32::max);
             let gap = |shape: &Shape| {
                 let away = math::sub(p, shape.nearest(p));

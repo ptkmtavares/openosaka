@@ -157,6 +157,8 @@ pub(crate) struct Contact {
     friction: f32,
     /// The hold outside the skin of the body mesh, if the garment has one.
     skin: Option<SkinHold>,
+    /// Whether this garment can compress soft room surfaces.
+    cloth: bool,
     /// Whether the body capsules that hold a pinned point of the garment, at its first update, are left out of the shapes it
     /// meets (a dress hangs from the body it is pinned to and cannot collide with the part it grows out of). The hair does not:
     /// its roots are carried by the head, which is not what the capsules around them are about.
@@ -176,6 +178,7 @@ impl Contact {
             stick: 0.0,
             friction: HAIR_FRICTION,
             skin: None,
+            cloth: false,
             pins: false,
             settled: HAIR_SETTLED_FRACTION * reference,
         }
@@ -189,6 +192,7 @@ impl Contact {
             stick: profile.stick,
             friction: profile.friction,
             skin: profile.skin,
+            cloth: true,
             pins: true,
             settled: SETTLED_FRACTION * reference,
         }
@@ -230,8 +234,22 @@ struct Volume {
     node: PoseNodeId,
     local: Bounds,
     world: Bounds,
+    cloth_world: Bounds,
+    cloth_sink: f32,
     matrix: Option<Mat4>,
     active: bool,
+}
+
+impl Volume {
+    fn bounds(&self, cloth: bool) -> &Bounds {
+        if cloth { &self.cloth_world } else { &self.world }
+    }
+
+    fn set_world(&mut self, world: Bounds) {
+        self.world = world;
+        self.cloth_world = world;
+        self.cloth_world[1][1] = (world[1][1] - self.cloth_sink).max(world[0][1]);
+    }
 }
 
 /// One body capsule bound to its two bones (indices into the node list).
@@ -402,6 +420,8 @@ mod tests {
                         node: PoseNodeId::for_test(0),
                         local: world,
                         world,
+                        cloth_world: world,
+                        cloth_sink: 0.0,
                         matrix: None,
                         active: true,
                     })
@@ -853,6 +873,24 @@ mod tests {
         assert!(found.environment > 0.5 && found.points == 1, "{found:?}");
         project(&mut world, &mut point, &mut before, 0.05);
         assert_eq!(measure(&world, &point), Penetration::default());
+    }
+
+    #[test]
+    fn the_dress_can_compress_a_mattress_but_hair_and_the_floor_stay_solid() {
+        let mattress = [[-20.0, 0.0, -20.0], [20.0, 10.0, 20.0]];
+        let mut world = world(&[], &[FLOOR, mattress]);
+        world.volumes[1].cloth_sink = 4.0;
+        world.volumes[1].set_world(mattress);
+        for (contact, x, surface) in [(GROUP, 0.0, 6.0), (Contact::hair(1.0), 0.0, 10.0), (GROUP, 40.0, 0.0)] {
+            let mut previous = [[x, surface + 1.0, 0.0]];
+            let mut points = [[x, surface - 0.5, 0.0]];
+            let radius = [0.05];
+            let mut garment = Garment::new();
+            garment.begin(&world, contact, None, &previous, &radius, &[true], &[]);
+            garment.project(&mut world, Points { points: &mut points, previous: &mut previous, radius: &radius }, 1.0);
+            assert!(points[0][1] > surface && points[0][1] < surface + 0.2, "{contact:?}: {points:?}");
+            assert_eq!(world.penetration(&garment, contact.meets, &points, &radius, &[true], &[]).environment, 0.0);
+        }
     }
 
     #[test]

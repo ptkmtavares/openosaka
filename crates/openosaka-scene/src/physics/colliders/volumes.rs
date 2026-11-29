@@ -195,6 +195,8 @@ pub(super) fn volume(
                 node: entry.transform_node,
                 local: [lo, hi],
                 world: [lo, hi],
+                cloth_world: [lo, hi],
+                cloth_sink: source.cloth_sink,
                 matrix: None,
                 active: false,
             }));

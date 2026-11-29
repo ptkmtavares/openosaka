@@ -2,7 +2,7 @@
 //! oscillator in the frame of the body (swing), the silhouette tether, the skin hold and sleep, all against the collider
 //! world. [`DynamicCloth::update_modern`] is the stage loop the scene runs while it has a collider world; the original
 //! dress ([`super::source`]) never reads any of this.
-use openosaka_content::physics::{ClothProfile, Gravity, Silhouette};
+use openosaka_content::physics::{Class, ClothProfile, Gravity, Silhouette};
 use openosaka_core::math::{self, Mat4, Vec3};
 
 use super::{BodyEvent, ClothFrame, ClothUpdate, DynamicCloth, SourceVertex, Stage, TYPE7_SUBSTEPS};
@@ -11,7 +11,7 @@ use crate::physics::DEFAULT_FORCE;
 use crate::physics::colliders::{
     BASE_GARMENT_REFERENCE, ColliderWorld, Contact, Garment, GarmentCost, Penetration, Points, Shape, nanos,
 };
-use crate::physics::helper_colliders::Collider;
+use crate::physics::helper_colliders::{Collider, ColliderParents};
 use crate::physics::links::{ClothPair, SEAM_REST_LENGTH};
 use crate::physics::solver::{Link, Motion, Solver};
 
@@ -118,7 +118,12 @@ impl DynamicCloth {
         world: &mut ColliderWorld,
     ) -> Result<ClothUpdate, SceneError> {
         self.update_with(&frame, body, colliders, emit, |cloth, stage| match stage {
-            Stage::Settle => cloth.settle_modern(world, colliders),
+            Stage::Settle => {
+                if !cloth.initialized {
+                    cloth.drape_cold_skirt(frame.parents);
+                }
+                cloth.settle_modern(world, colliders);
+            }
             Stage::Advance { steps, previous } => {
                 cloth.modern_stages(world, steps, force, (previous, colliders), frame.palettes);
             }
@@ -342,6 +347,57 @@ impl DynamicCloth {
         }
     }
 
+    /// Seeds a skirt over the lap when both thighs are already raised. Without the lowering motion, the
+    /// skinned skirt starts behind the knees; local contacts cannot move it to the other side of the thighs.
+    pub(super) fn drape_cold_skirt(&mut self, parents: ColliderParents) {
+        if self.modern.profile.class != Class::Skirt {
+            return;
+        }
+        let direction = |matrix: &Mat4, y| math::normalize(math::transform_normal([0.0, y, 0.0], matrix), f32::EPSILON);
+        let up = direction(&parents.koshi, 1.0);
+        let left = direction(&parents.leg_l1, -1.0);
+        let right = direction(&parents.leg_r1, -1.0);
+        // The pelvis must be more upright than tilted, and each thigh more horizontal than vertical.
+        if up[1] <= up[0].hypot(up[2])
+            || [left, right].iter().any(|leg| leg[1].abs() >= leg[0].hypot(leg[2]))
+            || math::dot(left, right) <= 0.0
+        {
+            return;
+        }
+        let forward = math::normalize([left[0] + right[0], 0.0, left[2] + right[2]], f32::EPSILON);
+        let hip = math::transform_position([0.0; 3], &parents.koshi);
+        let waist = self
+            .points
+            .iter()
+            .zip(&self.loose)
+            .filter(|&(_, &loose)| !loose)
+            .map(|(point, _)| point[1])
+            .fold(f32::INFINITY, f32::min);
+        if !waist.is_finite() {
+            return;
+        }
+        // At least the distance to the front of the skirt: a tighter bend folds the inner fabric over itself.
+        let radius = self
+            .points
+            .iter()
+            .map(|&point| math::dot(math::sub(point, hip), forward))
+            .fold(self.modern.reference, f32::max);
+        // Bend the material's vertical axis into the lap, preserving depth as distance along the arc.
+        for (point, &loose) in self.points.iter_mut().zip(&self.loose) {
+            let depth = waist - point[1];
+            if !loose || depth <= 0.0 {
+                continue;
+            }
+            let angle = (depth / radius).min(std::f32::consts::FRAC_PI_2);
+            let (sin, cos) = angle.sin_cos();
+            let straight = depth - angle * radius;
+            let front = math::dot(math::sub(*point, hip), forward);
+            let advance = (radius - front) * (1.0 - cos) + straight * sin;
+            *point = math::add(*point, math::scale(forward, advance));
+            point[1] = waist - (radius - front) * sin - straight * cos;
+        }
+    }
+
     /// After a cold seed or a reset the garment stands still on the body: the world holds it out, with no speed.
     fn settle_modern(&mut self, world: &mut ColliderWorld, colliders: &[Collider; 6]) {
         self.previous.copy_from_slice(&self.points);
@@ -519,6 +575,73 @@ mod tests {
     use crate::physics::colliders::{ColliderWorld, GarmentCost};
     use crate::physics::helper_colliders::source_colliders;
     use crate::physics::tests::{cloth_fixture, far_parents, identity_with_x, vertex, vertex_bytes, words};
+
+    #[test]
+    fn the_cold_modern_hem_is_seeded_over_the_lap() {
+        // A strip along the front of the skirt, pinned at the waist, with room to reach the knees.
+        let rows: [[f32; 15]; 10] = std::array::from_fn(|i| {
+            vertex([8.0, 5.0 - 4.0 * i as f32, 0.0], [1.0, 0.0, 0.0], [u32::from(i == 0), 0, 0])
+        });
+        let descriptor = words(&[
+            1,
+            u32::MAX,
+            2,
+            u32::MAX,
+            3,
+            u32::MAX,
+            4,
+            u32::MAX,
+            5,
+            u32::MAX,
+            6,
+            u32::MAX,
+            7,
+            u32::MAX,
+            8,
+            u32::MAX,
+            9,
+            u32::MAX,
+            u32::MAX,
+        ]);
+        let (geometry, material) = cloth_fixture(&vertex_bytes(&rows), &descriptor);
+        let identity = math::identity();
+        let turned = [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let world_pose = |koshi, leg| ColliderParents { koshi, leg_l1: leg, leg_r1: leg };
+        let palettes = [identity; 2];
+        let mut force = DEFAULT_FORCE;
+        let colliders = source_colliders(far_parents(), &mut force, [false; 2]);
+        let mut world = ColliderWorld::synthetic(&[], &[], crate::physics::colliders::BASE_ACTOR_REFERENCE);
+        for (case, parents, lap) in [
+            ("sitting", world_pose(identity, turned), true),
+            ("standing", world_pose(identity, identity), false),
+            ("lying", world_pose(turned, turned), false),
+        ] {
+            let mut skirt = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
+            let check = |skirt: &DynamicCloth| {
+                let points = skirt.current_points();
+                assert_eq!(points[0], [8.0, 5.0, 0.0], "{case}: waist moved");
+                let [forward, height, _] = points[9];
+                if lap {
+                    assert!(forward > 24.0 && height > 0.0, "{case}: hem is not over the thighs");
+                } else {
+                    assert_eq!(points[9], [8.0, -31.0, 0.0], "{case}: skirt does not hang down");
+                }
+            };
+            skirt.initialize_with_pose(&palettes, Some(parents)).unwrap();
+            check(&skirt);
+            skirt
+                .update_modern(
+                    ClothFrame { palettes: &palettes, parents, elapsed_ms: 16.0 },
+                    BodyEvent::Authoritative,
+                    DEFAULT_FORCE,
+                    &colliders,
+                    true,
+                    &mut world,
+                )
+                .unwrap();
+            check(&skirt);
+        }
+    }
 
     /// The skirt of the modern dress is driven by the pinned points' motion; a glide of the presented body (20 units in
     /// one update, of which the loose points are carried along with all but what the cloth follows itself) must not kick

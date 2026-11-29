@@ -35,6 +35,8 @@ pub(crate) struct Garment {
     volumes: Vec<(u8, u16)>,
     /// Per point: the bits of the `live` slots whose volume is near it (a push is cut only by those).
     near: Vec<u64>,
+    /// Cloth compresses soft room surfaces; hair uses their full bounds.
+    cloth: bool,
     /// Deepest a body shape may push a point of this garment in one substep.
     max_push: f32,
     /// How much deeper the body may push a point it drags along, see [`Garment::drag`].
@@ -75,6 +77,7 @@ impl Garment {
             lives: 0,
             volumes: Vec::new(),
             near: Vec::new(),
+            cloth: false,
             max_push: f32::MAX,
             drive: 0.0,
             stick: 0.0,
@@ -101,6 +104,10 @@ impl Garment {
     /// The body capsules that hold a pinned point of this garment, `None` before its first update (see the field `pinned`).
     pub(crate) fn pinned(&self) -> Option<u32> {
         self.pinned
+    }
+
+    pub(super) fn compresses_room(&self) -> bool {
+        self.cloth
     }
 
     /// The pairs of a shape and a point, and the room volumes, that the last [`begin`](Self::begin) found.
@@ -177,6 +184,7 @@ impl Garment {
         self.released.clear();
         (self.max_push, self.stick, self.friction) = (contact.max_push, contact.stick, contact.friction);
         self.settled = contact.settled;
+        self.cloth = contact.cloth;
         self.drive = 0.0;
         self.count = 0;
         self.at_alpha = None;
@@ -250,7 +258,8 @@ impl Garment {
                 break;
             }
             let margin = reach + lengths.travel.max(push_reach);
-            let window: Bounds = [volume.world[0].map(|v| v - margin), volume.world[1].map(|v| v + margin)];
+            let [lo, hi] = volume.bounds(self.cloth);
+            let window: Bounds = [lo.map(|v| v - margin), hi.map(|v| v + margin)];
             let slot = self.lives;
             self.live[slot] = index;
             self.lives += 1;
@@ -304,8 +313,9 @@ impl Garment {
             self.at_alpha = Some(alpha);
         }
         let (volumes, near, live) = (&world.volumes, &self.near, &self.live);
+        let cloth = self.cloth;
         let allowed = |i: usize, from: Vec3, push: Vec3, r: f32| {
-            slots(near[i]).fold(push, |push, slot| slide(&volumes[live[slot]].world, r, from, push, &lengths))
+            slots(near[i]).fold(push, |push, slot| slide(volumes[live[slot]].bounds(cloth), r, from, push, &lengths))
         };
         let mut moved = 0;
         let mut dropped = 0;
@@ -386,7 +396,7 @@ impl Garment {
                 }
                 let target = math::add(points[i], slid);
                 if slots(self.near[i]).any(|slot| {
-                    let world = &volumes[self.live[slot]].world;
+                    let world = volumes[self.live[slot]].bounds(cloth);
                     contains(world, r - lengths.intruded_slack, target) && !contains(world, r, points[i])
                 }) {
                     intruded += 1;
@@ -414,20 +424,38 @@ impl Garment {
                 let share = self.share.get(i).copied().unwrap_or(1.0);
                 // The authored padding is not kept against a room volume: a point squeezed between a thigh and a mattress is
                 // pushed sideways along the mattress by one plane and back by the next (a shake), and the room cuts the rest.
-                let padding = if self.near[i] != 0 { f32::NEG_INFINITY } else { padding };
-                let depth = (depth * share).max(padding + radius[i] - gap);
+                let faded = depth * share;
+                let padded = padding + radius[i] - gap;
+                let mut depth = if padded > faded
+                    && !slots(near[i])
+                        .any(|slot| contains(volumes[live[slot]].bounds(cloth), radius[i] + lengths.skin, points[i]))
+                {
+                    padded
+                } else {
+                    faded
+                };
                 if depth <= lengths.skin_deadband {
                     continue;
                 }
-                let push = math::scale(normal, depth);
-                let slid = allowed(i, points[i], push, radius[i]);
+                let mut push = math::scale(normal, depth);
+                let mut fits = allowed(i, points[i], push, radius[i]) == push;
+                if !fits && depth > faded {
+                    // A blocked clearance is optional; the ordinary body contact can still fit.
+                    depth = faded;
+                    if depth <= lengths.skin_deadband {
+                        dropped += 1;
+                        continue;
+                    }
+                    push = math::scale(normal, depth);
+                    fits = allowed(i, points[i], push, radius[i]) == push;
+                }
                 // The room wins: a push it cuts is dropped, not half done (a point caught between the skin and a surface
                 // would be shoved back and forth).
-                if slid != push {
+                if !fits {
                     dropped += 1;
                     continue;
                 }
-                points[i] = math::add(points[i], slid);
+                points[i] = math::add(points[i], push);
                 settle(points[i], &mut previous[i], normal, depth, self.stick, self.friction);
                 moved += 1;
             }
@@ -451,7 +479,7 @@ impl Garment {
             let i = usize::from(i);
             let volume = &volumes[self.live[usize::from(slot)]];
             let Some((axis, direction, distance)) =
-                exit(&volume.world, radius[i] + lengths.skin, points[i], entered[i], &lengths)
+                exit(volume.bounds(cloth), radius[i] + lengths.skin, points[i], entered[i], &lengths)
             else {
                 continue;
             };
@@ -469,4 +497,33 @@ impl Garment {
 /// Whether the volume at `volume` in the world's list is among the live slots that `released` marks for `point`.
 fn released_by(released: &[u64], live: &[usize], point: usize, volume: usize) -> bool {
     released.get(point).is_some_and(|&bits| slots(bits).any(|slot| live[slot] == volume))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{BASE_ACTOR_REFERENCE, BASE_GARMENT_REFERENCE};
+    use super::*;
+    use openosaka_content::physics::ClothProfile;
+
+    #[test]
+    fn a_blocked_dress_clearance_does_not_discard_a_body_contact_that_fits() {
+        let surface = [[-10.0, -10.0, -10.0], [10.0, 0.0, 10.0]];
+        for (volumes, start, expected) in
+            [([].as_slice(), 2.0, -1.0), ([surface].as_slice(), 2.0, 0.5), ([surface].as_slice(), 0.5, 0.5)]
+        {
+            let mut world = ColliderWorld::synthetic(&[], volumes, BASE_ACTOR_REFERENCE);
+            let mut garment = Garment::new();
+            let mut points = [[0.0, start, 0.0]];
+            let mut previous = points;
+            let radius = [0.0];
+            let mut contact = Contact::of(&ClothProfile::skirt(), BASE_GARMENT_REFERENCE);
+            contact.skin = Some(SkinHold { offset: 1.0, rows: 1.0, tightness: 0.0 });
+            garment.begin(&world, contact, None, &points, &radius, &[true], &[0.5]);
+            garment.lists = GarmentSkin::single_plane([0.0; 3], [0.0, -1.0, 0.0]);
+            garment.fit_skin_padding(&[[0.0, -1.0, 0.0]], &radius);
+            garment.project(&mut world, Points { points: &mut points, previous: &mut previous, radius: &radius }, 1.0);
+
+            assert_eq!(points[0][1], expected, "start {start}, room: {volumes:?}");
+        }
+    }
 }

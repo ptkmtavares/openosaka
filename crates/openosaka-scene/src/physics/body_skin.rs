@@ -296,6 +296,12 @@ impl BodySkin {
 }
 
 impl GarmentSkin {
+    /// A synthetic skin plane for testing its projection against the room.
+    #[cfg(test)]
+    pub(super) fn single_plane(centre: Vec3, normal: Vec3) -> Self {
+        Self { planes: vec![(0, centre, normal, f32::NEG_INFINITY)], ..Self::default() }
+    }
+
     /// The active planes in ascending point order.
     pub(super) fn planes(&self) -> impl Iterator<Item = (usize, Vec3, Vec3, f32)> + '_ {
         self.planes.iter().copied()

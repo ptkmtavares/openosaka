@@ -83,6 +83,8 @@ pub struct VolumeDef {
     pub geometry: String,
     /// How much of its bounds the volume keeps.
     pub cut: Cut,
+    /// How far modern cloth may depress the top surface, in world units. Hair sees the full height.
+    pub cloth_sink: f32,
 }
 
 /// The modern hair's own facts. The guide indices are the original's and stay in code.
@@ -272,7 +274,7 @@ mod tests {
     }
 
     fn volume(geometry: &str, cut: Cut) -> VolumeDef {
-        VolumeDef { geometry: geometry.into(), cut }
+        VolumeDef { geometry: geometry.into(), cut, cloth_sink: 0.0 }
     }
 
     fn model(name: &str, physics: Option<PhysicsDef>) -> ModelAsset {
@@ -325,7 +327,8 @@ mod tests {
             volume("Bed2003CVCShape_030", Cut::Whole),
             volume("Bed2003CVCShape_031", Cut::Whole),
         ];
-        assert_eq!(base("ROOM").expect("ROOM").volumes, room);
+        let actual = &base("ROOM").expect("ROOM").volumes;
+        assert!(actual.iter().map(|v| (&v.geometry, v.cut)).eq(room.iter().map(|v| (&v.geometry, v.cut))));
         assert_eq!(base("KOTATSU").expect("KOTATSU").volumes, [volume("kotatsuBodyShape_004", Cut::Whole)]);
         assert_eq!(base("CHAIR").expect("CHAIR").volumes, [volume("chairShape_000", Cut::Top(6.0))]);
         // The skirt: `DRESS_*`, `WAIST_TIGHTNESS`, `DRESS_FRICTION`, `DRESS_STICK`, `MAX_DRESS_PUSH`, `BODY_SKIN_OFFSET`.

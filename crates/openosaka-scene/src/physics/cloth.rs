@@ -324,11 +324,24 @@ impl DynamicCloth {
     /// Generates cold presented output without temporal integration or collider history.
     /// The first actual update still follows the source cold-seed path.
     pub fn initialize(&mut self, palettes: &[Mat4]) -> Result<(), SceneError> {
+        self.initialize_with_pose(palettes, None)
+    }
+
+    /// Generates cold output, with the lap drape when modern secondary physics supplies the rig pose.
+    pub(crate) fn initialize_with_pose(
+        &mut self,
+        palettes: &[Mat4],
+        parents: Option<ColliderParents>,
+    ) -> Result<(), SceneError> {
         self.validate_palettes(palettes)?;
         for (index, vertex) in self.vertices.iter().enumerate() {
             self.current_baseline[index] = skinned_position(vertex, palettes, self.dynamic_bone, true);
         }
         self.seed_points(palettes);
+        if let Some(parents) = parents {
+            self.drape_cold_skirt(parents);
+        }
+        self.previous.copy_from_slice(&self.points);
         let output = writable_output(&mut self.output_vertices, &mut self.spare_outputs);
         for (index, vertex) in self.vertices.iter().enumerate() {
             write_vertex_vector(output, index * self.stride, self.points[index]);
@@ -348,7 +361,6 @@ impl DynamicCloth {
                 if pair.welded { 0.0 } else { math::length(math::sub(self.points[pair.a], self.points[pair.b])) };
         }
         self.modern.seeded(&self.pairs);
-        self.previous.copy_from_slice(&self.points);
         self.previous_baseline.copy_from_slice(&self.current_baseline);
     }
 
@@ -418,6 +430,7 @@ impl DynamicCloth {
         let mut outcome = ClothUpdate { reset: false, temporal_stage_count: 0 };
         if !self.initialized {
             self.seed_points(frame.palettes);
+            self.previous.copy_from_slice(&self.points);
             behave(self, Stage::Settle);
             self.previous_colliders = Some(*colliders);
             self.initialized = true;

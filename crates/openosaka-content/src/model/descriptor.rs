@@ -84,7 +84,7 @@ pub(super) fn physics_of(
                             return Err(too_many(&here, "volumes", MAX_VOLUMES));
                         }
                         named(&here, &submesh.geometry)?;
-                        def.volumes.push(VolumeDef { geometry: submesh.geometry.clone(), cut });
+                        def.volumes.push(VolumeDef { geometry: submesh.geometry.clone(), cut, cloth_sink: 0.0 });
                     }
                 }
             }

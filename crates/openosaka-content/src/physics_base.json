@@ -23,7 +23,7 @@
     "volumes": [
       {"geometry": "roomShape_003", "cut": {"top": 10.0}},
       {"geometry": "deskShape2003_035", "cut": {"top": 8.0}},
-      {"geometry": "Bed2003CVCShape_029", "cut": "whole"},
+      {"geometry": "Bed2003CVCShape_029", "cut": "whole", "cloth_sink": 4.0},
       {"geometry": "Bed2003CVCShape_030", "cut": "whole"},
       {"geometry": "Bed2003CVCShape_031", "cut": "whole"}
     ]

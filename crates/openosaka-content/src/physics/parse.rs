@@ -114,6 +114,8 @@ type Range = (f64, f64);
 const CAPSULE_RADIUS: Range = (0.01, 100.0);
 /// How much of a volume's top a `top` cut keeps (units): the floor keeps 10.
 const CUT_TOP: Range = (0.01, 100.0);
+/// Maximum compression is bounded by the same extent as a volume cut.
+const CLOTH_SINK: Range = (0.0, CUT_TOP.1);
 /// Half-width of a hair strand (units): the fitted ones are 0.96 to 5.58.
 const STRAND_RADIUS: Range = (0.0, 32.0);
 /// Spec 8.1.
@@ -256,13 +258,14 @@ fn parse_capsule(value: &Value, label: &str) -> Result<CapsuleDef> {
 
 fn parse_volume(value: &Value, label: &str) -> Result<VolumeDef> {
     let map = object(value, label)?;
-    only(map, &["geometry", "cut"], label)?;
+    only(map, &["geometry", "cut", "cloth_sink"], label)?;
     let geometry = match map.get("geometry") {
         Some(value) => string(value, label, "geometry")?,
         None => return fail(label, "geometry", "is required"),
     };
     let cut = map.get("cut").map_or(Ok(Cut::Whole), |value| parse_cut(value, label))?;
-    Ok(VolumeDef { geometry, cut })
+    let cloth_sink = map.get("cloth_sink").map_or(Ok(0.0), |value| number(value, CLOTH_SINK, label, "cloth_sink"))?;
+    Ok(VolumeDef { geometry, cut, cloth_sink: cloth_sink as f32 })
 }
 
 /// `"whole"` or `{"top": units}`.

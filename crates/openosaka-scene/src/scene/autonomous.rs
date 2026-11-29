@@ -753,14 +753,28 @@ impl<'source> AutonomousScene<'source> {
         self.camera.set()?;
         self.camera.project(projection.fov_factor, projection.aspect, projection.near, projection.far)?;
         self.current_camera = Some(self.camera.provider_matrices()?);
+        let parents = if self.secondary.is_some() { Some(self.cloth_collider_parents()?) } else { None };
         for cloth in &mut self.garments.cloths {
             for (slot, &node) in cloth.bones.iter().enumerate() {
                 cloth.palette_scratch[slot] = self.pose.dynamic_palette(node, self.epoch)?;
             }
-            cloth.solver.initialize(&cloth.palette_scratch)?;
+            if let Some(parents) = parents {
+                cloth.solver.initialize_with_pose(&cloth.palette_scratch, Some(parents))?;
+            } else {
+                cloth.solver.initialize(&cloth.palette_scratch)?;
+            }
         }
         self.has_update = true;
         self.prepare()
+    }
+
+    fn cloth_collider_parents(&mut self) -> Result<ColliderParents, SceneError> {
+        let [hip, left, right] = self.garments.cloth_parents;
+        Ok(ColliderParents {
+            koshi: self.pose.global_at(hip, self.epoch)?,
+            leg_l1: self.pose.global_at(left, self.epoch)?,
+            leg_r1: self.pose.global_at(right, self.epoch)?,
+        })
     }
 
     /// Secondary physics of one logical callback: actor-leg helper force and colliders, then every drawn
@@ -776,11 +790,7 @@ impl<'source> AutonomousScene<'source> {
                 cloth.palette_scratch[slot] = self.pose.dynamic_palette(node, epoch)?;
             }
         }
-        let parents = ColliderParents {
-            koshi: self.pose.global_at(self.garments.cloth_parents[0], epoch)?,
-            leg_l1: self.pose.global_at(self.garments.cloth_parents[1], epoch)?,
-            leg_r1: self.pose.global_at(self.garments.cloth_parents[2], epoch)?,
-        };
+        let parents = self.cloth_collider_parents()?;
         // Actor-leg helper callbacks run independently of type-7 material visibility:
         // `00462f80` ancestor traversal -> `00464dc0` -> helper `00452530`.
         let force_helpers = [
