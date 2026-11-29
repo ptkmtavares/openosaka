@@ -62,6 +62,17 @@ fn a_set_on_the_command_line_shows_as_set_and_is_not_written() -> TestResult {
 }
 
 #[test]
+fn set_help_lists_settings_and_their_values() -> TestResult {
+    let scratch = Scratch::new("set-help")?;
+    let help = scratch.run(&["--help"])?;
+    assert!(help.status.success());
+    let text = stdout(&help);
+    assert!(text.contains("audio.enabled = "), "{text}");
+    assert!(text.contains("frame.present_mode = "), "{text}");
+    Ok(())
+}
+
+#[test]
 fn config_set_refuses_a_bad_value_and_an_unknown_key() -> TestResult {
     let scratch = Scratch::new("refuse")?;
     let bad = scratch.run(&["config", "set", "frame.present_mode", "maybe"])?;

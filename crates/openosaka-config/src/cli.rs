@@ -4,6 +4,7 @@ use std::{
     ffi::OsString,
     io,
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 
 use clap::Args;
@@ -27,8 +28,28 @@ pub struct SettingsArgs {
     pub preset: Option<String>,
     /// Override one setting for this run, e.g. `--set frame.present_mode=immediate` or, for one frontend,
     /// `--set wallpaper.controls.camera_key=off`; repeatable (`openosaka config explain` lists the keys)
-    #[arg(short = 's', long = "set", global = true, value_name = "KEY=VALUE", value_parser = parse_set)]
+    #[arg(short = 's', long = "set", global = true, value_name = "KEY=VALUE", value_parser = parse_set, long_help = set_help())]
     pub set: Vec<(String, String)>,
+}
+
+/// The registry supplies the same accepted values to both frontends' extended help.
+fn set_help() -> &'static str {
+    static HELP: LazyLock<String> = LazyLock::new(|| {
+        let mut help = String::from(
+            "Override a setting for this run; repeat --set for more than one. \
+             Shared settings may also be prefixed with window. or wallpaper.\n\
+             Example: --set audio.enabled=off\n\nSettings and accepted values:",
+        );
+        for key in crate::keys::keys() {
+            help.push_str("\n  ");
+            help.push_str(key.name);
+            help.push_str(" = ");
+            help.push_str(key.values);
+        }
+        help.push_str("\n\nFor descriptions and defaults, use `openosaka config explain [KEY]`.");
+        help
+    });
+    HELP.as_str()
 }
 
 /// A preset name; whether the preset exists is checked when it is applied.
