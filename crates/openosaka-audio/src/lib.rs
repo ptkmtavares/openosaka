@@ -1170,6 +1170,24 @@ mod tests {
         }
 
         #[test]
+        fn disabling_sound_in_the_menu_then_reopening_it_stays_silent() {
+            let mut rig = rig(VoicePolicy::ReplacePrimary, false);
+            let audio = &mut rig.audio;
+            let start = Instant::now();
+            assert!(audio.play_menu_cue("open"));
+            audio.set_paused(true, start);
+            audio.set_enabled(false).unwrap();
+            assert!(!audio.enabled());
+            assert!(!audio.play_menu_cue("cancel"), "closing the menu stays silent");
+            audio.set_paused(false, start);
+            assert_eq!(audio.idle(start + 2 * AUDIO_IDLE_CLOSE), None);
+            audio.set_paused(true, start + 2 * AUDIO_IDLE_CLOSE);
+            assert!(!audio.play_menu_cue("open"), "reopening the menu stays silent");
+            assert_eq!(audio.idle(start + 2 * AUDIO_IDLE_CLOSE), None);
+            assert_eq!(audio.playing(), 0);
+        }
+
+        #[test]
         fn a_muted_engine_stops_its_voices_refuses_new_ones_and_plays_nothing_late_when_unmuted() {
             let mut rig = rig(VoicePolicy::Parallel, false);
             let t = Instant::now();
