@@ -47,6 +47,7 @@ pub struct WorldInput<'s> {
     pub store: Option<ProfileStore>,
     routine: Option<routine::Launch>,
     replay_routine: Option<&'s [u8]>,
+    initialize: Option<Arc<Vec<u8>>>,
     /// Resolved models and textures of the autonomous, shop and ending scenes.
     pub assets: &'s SceneAssets,
     /// Scene constants of the source plus the camera mode and aspect of the current settings.
@@ -140,6 +141,7 @@ impl<'s> WorldInput<'s> {
             journal: None,
             routine: None,
             replay_routine: None,
+            initialize: None,
             console: Console::silent(),
             ..*self
         }
@@ -194,7 +196,7 @@ impl<'s> WorldInput<'s> {
         self.console
             .say(format_args!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance));
         let sound_events = super::sound_events::SoundEvents::new(self.content, &mut sim);
-        Ok(Autonomous {
+        let mut world = Autonomous {
             console: self.console,
             sim,
             seed: self.start.seed,
@@ -237,7 +239,15 @@ impl<'s> WorldInput<'s> {
             manual_camera_seen: true,
             autobuy_updates: self.autobuy_ms.map(|ms| (ms as f32 / INTERVAL_MS).ceil() as u32),
             lamp: LampTransition::new(),
-        })
+        };
+        if let Some(image) = self.initialize
+            && let Some(store) = world.store.as_mut()
+        {
+            // Each publication can fail independently; the pending request remains retryable in that case.
+            profile::initialize(store, image, self.setup)?;
+            routine::invalidate_after_initialize(store).map_err(profile::ProfileError::from)?;
+        }
+        Ok(world)
     }
 
     fn new_simulation(&self, seconds: Option<f32>) -> Result<Simulation<'s>, WorldError> {
@@ -465,6 +475,7 @@ where
         journal: None,
         routine,
         replay_routine,
+        initialize: spec.initialize.then(|| source_save.image()),
         viewport,
         content,
         hgm,
@@ -526,16 +537,9 @@ fn open_profile(
         .map(Path::to_path_buf)
         .chain([spec.content.mods_dir().to_path_buf()])
         .collect();
-    let (mut store, source_save) = profile::open(spec.persistence.as_ref(), &protected, setup, spec.console)?;
-    let source_save = if spec.initialize {
-        let source = profile::initialize(store.as_mut(), setup)?;
-        if let Some(store) = store.as_mut() {
-            routine::invalidate_after_initialize(store)?;
-        }
-        source
-    } else {
-        source_save
-    };
+    let (store, source_save) = profile::open(spec.persistence.as_ref(), &protected, setup, spec.console)?;
+    let source_save =
+        if spec.initialize { profile::Source::native(Arc::new(profile::fresh_image(setup)?)) } else { source_save };
     Ok((store, source_save))
 }
 

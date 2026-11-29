@@ -232,6 +232,14 @@ impl ProfileStore {
         image: Vec<u8>,
         validate: impl Fn(&[u8]) -> Result<(), ValidationError>,
     ) -> Result<(), StoreError> {
+        self.commit_shared(Arc::new(image), validate)
+    }
+
+    pub(crate) fn commit_shared(
+        &mut self,
+        image: Arc<Vec<u8>>,
+        validate: impl Fn(&[u8]) -> Result<(), ValidationError>,
+    ) -> Result<(), StoreError> {
         let primary = self.dir.join(PRIMARY);
         if image.len() > MAX_FILE_SIZE {
             return Err(rejected(
@@ -264,12 +272,12 @@ impl ProfileStore {
             Ok(()) => {}
             Err(e) => {
                 if e.published() {
-                    self.current = Some(Arc::new(image));
+                    self.current = Some(image);
                 }
                 return Err(e);
             }
         }
-        self.current = Some(Arc::new(image));
+        self.current = Some(image);
         self.clear_initialize_marker()?;
         Ok(())
     }

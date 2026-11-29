@@ -157,7 +157,11 @@ fn initialize_publishes_before_a_world_can_end_without_saving() {
         let pointer = CameraPointer::default();
         let mut spec = ending_spec(&pointer, persistence);
         spec.initialize = true;
-        with_world::<_, WorldError>(spec, |_input| Ok(())).unwrap();
+        with_world::<_, WorldError>(spec, |input| {
+            input.build()?;
+            Ok(())
+        })
+        .unwrap();
 
         let fresh = std::fs::read(dir.join("save.openosaka")).unwrap();
         assert_eq!(parse_native_save(&fresh).unwrap().balance, 50_000);
@@ -165,6 +169,25 @@ fn initialize_publishes_before_a_world_can_end_without_saving() {
         let saved_routine = std::fs::read(dir.join("routine.openosaka")).ok();
         assert_eq!(saved_routine, (version == 2).then_some(routine), "routine version {version}");
     }
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn initialize_does_not_publish_when_prepared_world_is_not_built() {
+    let scratch = Scratch::new("initialize-unbuilt");
+    let previous = reference_image();
+    let persistence = seeded(scratch.dir(), &previous);
+    let dir = persistence.dir();
+    let routine = b"OSAKART\0\x01\0\0\0";
+    std::fs::write(dir.join("routine.openosaka"), routine).unwrap();
+    let pointer = CameraPointer::default();
+    let mut spec = ending_spec(&pointer, persistence);
+    spec.initialize = true;
+    with_world::<_, WorldError>(spec, |_input| Ok(())).unwrap();
+
+    assert_eq!(std::fs::read(dir.join("save.openosaka")).unwrap(), previous);
+    assert_eq!(std::fs::read(dir.join("routine.openosaka")).unwrap(), routine);
+    assert!(!dir.join("save.openosaka.bak").exists());
 }
 
 #[test]
@@ -179,7 +202,11 @@ fn initialize_preserves_previous_save_after_normal_close_and_retry() {
         if restart.is_some() {
             let mut spec = ending_spec(&pointer, persistence.clone());
             spec.initialize = true;
-            with_world::<_, WorldError>(spec, |_input| Ok(())).unwrap();
+            with_world::<_, WorldError>(spec, |input| {
+                input.build()?;
+                Ok(())
+            })
+            .unwrap();
         }
         let mut spec = ending_spec(&pointer, persistence);
         spec.initialize = restart.unwrap_or(true);

@@ -126,6 +126,10 @@ impl Source {
         Self { image, fresh: true }
     }
 
+    pub(super) fn image(&self) -> Arc<Vec<u8>> {
+        Arc::clone(&self.image)
+    }
+
     /// The native image a session journal keeps so that a replay starts from the same progression; `None` for the
     /// fresh start, which a replay rebuilds on its own.
     pub(super) fn start_image(&self) -> Option<&[u8]> {
@@ -164,17 +168,16 @@ pub(crate) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
 }
 
 /// Publish the fresh progression before a pending Initialize request can be consumed.
-#[expect(clippy::expect_used, reason = "a successful commit always retains the published image")]
-pub(super) fn initialize(store: Option<&mut ProfileStore>, setup: &SceneSetup) -> Result<Source, ProfileError> {
-    let image = fresh_image(setup)?;
-    if let Some(store) = store {
-        if store.current_image().is_none_or(|current| current.as_slice() != image.as_slice()) {
-            store.commit(image, |bytes| validate_image(bytes, setup))?;
-        }
-        store.preserve_backup_on_next_commit()?;
-        return Ok(Source::native(store.current_image().expect("fresh image was published")));
+pub(super) fn initialize(
+    store: &mut ProfileStore,
+    image: Arc<Vec<u8>>,
+    setup: &SceneSetup,
+) -> Result<(), ProfileError> {
+    if store.current_image().is_none_or(|current| current.as_slice() != image.as_slice()) {
+        store.commit_shared(image, |bytes| validate_image(bytes, setup))?;
     }
-    Ok(Source::native(Arc::new(image)))
+    store.preserve_backup_on_next_commit()?;
+    Ok(())
 }
 
 /// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else
@@ -330,7 +333,8 @@ mod tests {
         let mut store = store.unwrap();
         let previous = image(STOCK, 111);
         store.commit(previous.clone(), |bytes| validate_image(bytes, &setup)).unwrap();
-        let source = initialize(Some(&mut store), &setup).unwrap();
+        let source = Source::native(Arc::new(fresh_image(&setup).unwrap()));
+        initialize(&mut store, source.image(), &setup).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
         drop((source, store));
 
@@ -352,7 +356,7 @@ mod tests {
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
         store.commit(image(STOCK, 111), |bytes| validate_image(bytes, &setup)).unwrap();
-        initialize(Some(&mut store), &setup).unwrap();
+        initialize(&mut store, Arc::new(fresh_image(&setup).unwrap()), &setup).unwrap();
         drop(store);
         let dir = profile(&tmp.dir());
         let primary = fs::read(dir.join(crate::persistence::PRIMARY)).unwrap();
@@ -378,7 +382,7 @@ mod tests {
         future[8..12].copy_from_slice(&9u32.to_le_bytes());
         let dir = profile(&tmp.dir());
         fs::write(dir.join(crate::persistence::BACKUP), &future).unwrap();
-        assert!(initialize(Some(&mut store), &setup).is_err());
+        assert!(initialize(&mut store, Arc::new(fresh_image(&setup).unwrap()), &setup).is_err());
         assert_eq!(fs::read(dir.join(crate::persistence::PRIMARY)).unwrap(), previous);
         assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), future);
     }
@@ -389,7 +393,7 @@ mod tests {
         let persistence = on(tmp.dir());
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
-        initialize(Some(&mut store), &setup).unwrap();
+        initialize(&mut store, Arc::new(fresh_image(&setup).unwrap()), &setup).unwrap();
         drop(store);
         let (store, source) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
