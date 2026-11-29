@@ -100,18 +100,18 @@ impl Ended {
 }
 
 /// Opens every path, then says what happened; false when any could not be opened. A failure does not stop the others.
-/// Results go to the standard streams, and to one box when no terminal reads them and a file was really handed over (a
-/// mistyped command has nobody to show a box to).
+/// Results go to the standard streams and, for a desktop start without a terminal, one summary dialog.
+/// On non-Windows platforms only existing paths are candidates for this dialog.
 pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
     let Plan { opens, refused } = plan(paths);
     let mut failures = 0usize;
-    // The lines for the box: only for paths that exist.
+    // What the summary still needs to explain; guided import may have already explained some failures.
     let mut lines: Vec<String> = Vec::new();
     for (path, reason) in &refused {
         failures += 1;
         let line = format!("{}: {reason}", path.display());
         crate::write_fatal(&format!("openosaka: {line}"));
-        if path.exists() {
+        if cfg!(windows) || path.exists() {
             lines.push(line);
         }
     }
@@ -133,11 +133,16 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
         }
     }
     #[cfg(feature = "wizard")]
-    if !lines.is_empty() && paths.iter().any(|path| path.exists()) {
+    {
         use openosaka_desktop::dialogs::Level;
-        crate::wizard::tell(if failures > 0 { Level::Error } else { Level::Info }, &lines.join("\n"));
+        let shown = !lines.is_empty()
+            && (cfg!(windows) || paths.iter().any(|path| path.exists()))
+            && crate::wizard::tell(if failures > 0 { Level::Error } else { Level::Info }, &lines.join("\n"));
+        if failures > 0 && (shown || lines.is_empty()) {
+            crate::desktop_error_shown();
+        }
     }
-    #[cfg(all(windows, feature = "window", not(feature = "wizard")))]
+    #[cfg(all(windows, not(feature = "wizard")))]
     if failures > 0 && !lines.is_empty() {
         crate::windows_error::show_if_unavailable(&lines.join("\n"));
     }

@@ -39,7 +39,9 @@ program can be found.
 The wallpaper's tray menu has **Switch to Window**, the **Speed** submenu (the presets of `game.speed_presets`), **Open
 Saves Folder**, **Open Reports Folder**, **Open Settings**, and **Stop Wallpaper**. Switching saves and
 closes the wallpaper before opening the game window with the same profile. It requires `openosaka` next to
-`openosaka-wallpaper` and does not change your saved display mode. Stopping also saves if persistence is enabled.
+`openosaka-wallpaper` and does not change your saved display mode. On Windows, the switch starts the companion directly
+without a console, including on earlier versions; the launchers are only needed for manual desktop starts there.
+Stopping also saves if persistence is enabled.
 The icon is on by default where the desktop supports it; set [`app.tray`](Settings.md#app) to `false` to
 disable it on the next launch.
 

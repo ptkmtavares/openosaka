@@ -1,5 +1,8 @@
 //! Fatal errors for Windows processes started without a standard error handle.
 
+#[path = "message_box.rs"]
+mod message_box;
+
 use std::ffi::c_void;
 
 #[link(name = "kernel32")]
@@ -7,11 +10,6 @@ unsafe extern "system" {
     fn GetStdHandle(which: u32) -> *mut c_void;
     fn GetHandleInformation(handle: *mut c_void, flags: *mut u32) -> i32;
     fn GetLastError() -> u32;
-}
-
-#[link(name = "user32")]
-unsafe extern "system" {
-    fn MessageBoxW(window: *mut c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
 }
 
 /// Whether standard error is missing or invalid rather than a console, pipe or file.
@@ -30,12 +28,9 @@ pub fn stderr_unavailable() -> bool {
     }
 }
 
-/// Shows a fatal error only when standard error is missing or invalid, not when it is redirected.
+/// Shows a fatal error when standard error is unavailable or the handoff has no diagnostic reader.
 pub fn show_if_unavailable(message: &str) {
-    if stderr_unavailable() {
-        let text: Vec<u16> = message.replace('\0', "�").encode_utf16().chain(Some(0)).collect();
-        let title: Vec<u16> = "OpenOsaka\0".encode_utf16().collect();
-        // SAFETY: both pointers refer to NUL-terminated buffers alive until MessageBoxW returns; no owner window is used.
-        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x10) };
+    if std::env::var_os("OPENOSAKA_DETACHED_HANDOFF").is_some() || stderr_unavailable() {
+        message_box::show(message);
     }
 }

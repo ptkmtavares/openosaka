@@ -1,5 +1,8 @@
 //! Shared Windows desktop launcher.
 
+#[path = "../../openosaka-desktop/src/message_box.rs"]
+mod message_box;
+
 pub(crate) fn run(executable: &str) {
     use std::io::Read;
     use std::os::windows::process::CommandExt;
@@ -12,6 +15,7 @@ pub(crate) fn run(executable: &str) {
         Command::new(path.with_file_name(executable))
             .args(std::env::args_os().skip(1))
             .env("OPENOSAKA_DESKTOP_LAUNCH", "1")
+            .env_remove("OPENOSAKA_DETACHED_HANDOFF")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -48,13 +52,6 @@ pub(crate) fn run(executable: &str) {
         }
         Err(error) => format!("Could not start {executable}: {error}"),
     };
-    let message: Vec<u16> = format!("{error}\0").encode_utf16().collect();
-    let title: Vec<u16> = "OpenOsaka\0".encode_utf16().collect();
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn MessageBoxW(window: *mut std::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
-    }
-    // SAFETY: both strings are NUL-terminated and remain alive for the duration of the call; the window is null.
-    unsafe { MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), 0x10) };
+    message_box::show(&error);
     std::process::exit(1);
 }

@@ -6,8 +6,6 @@ use std::{io, process::Command};
 /// Returns `None` when the companion is missing or is not marked executable on Linux.
 pub fn companion(name: &str) -> Option<Command> {
     let current = std::env::current_exe().ok()?;
-    #[cfg(windows)]
-    let name = format!("{name}-launcher");
     let path = current.parent()?.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let metadata = path.metadata().ok()?;
     if !metadata.is_file() {
@@ -25,7 +23,7 @@ pub fn companion(name: &str) -> Option<Command> {
 }
 
 /// Starts the replacement after the caller has saved, dropped the profile lock and closed its desktop surfaces.
-/// Linux replaces the process; Windows starts the graphical launcher without waiting for it.
+/// Linux replaces the process; Windows starts the companion without waiting for it or opening a console.
 pub fn launch(mut command: Command) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     let result: io::Result<()> = {
@@ -33,7 +31,23 @@ pub fn launch(mut command: Command) -> io::Result<()> {
         Err(command.exec())
     };
     #[cfg(windows)]
-    let result = command.spawn().map(|_| ());
+    let result = {
+        use std::os::windows::process::CommandExt;
+        use std::process::Stdio;
+
+        /// Starts a console executable without a console on all supported Windows versions.
+        /// Source: https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command
+            .env("OPENOSAKA_DESKTOP_LAUNCH", "1")
+            .env("OPENOSAKA_DETACHED_HANDOFF", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+    };
     result.map_err(|error| {
         io::Error::new(error.kind(), format!("starting {}: {error}", command.get_program().to_string_lossy()))
     })

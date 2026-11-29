@@ -53,6 +53,9 @@ mod simulate;
 mod wizard;
 #[cfg(all(windows, any(feature = "window", feature = "wizard")))]
 use openosaka_desktop::windows_error;
+#[cfg(all(windows, not(any(feature = "window", feature = "wizard"))))]
+#[path = "../../openosaka-desktop/src/windows_error.rs"]
+pub mod windows_error;
 
 #[cfg(feature = "wallpaper")]
 use std::ffi::OsString;
@@ -142,10 +145,7 @@ fn main() {
             process::exit(if launch == Launch::Bare { EXIT_NOT_SET_UP } else { 1 });
         }
         #[cfg(feature = "import")]
-        Err(AppError::Reported) => {
-            desktop_error_shown();
-            process::exit(1);
-        }
+        Err(AppError::Reported) => process::exit(1),
         #[cfg(feature = "wizard")]
         Err(AppError::Shown(message)) => {
             write_fatal(&format!("openosaka: {message}"));
@@ -161,9 +161,9 @@ fn main() {
 }
 
 /// Tells the Windows launcher that a dialog already explained the failure or the user cancelled it.
-#[cfg(any(feature = "wizard", feature = "import"))]
+#[cfg(feature = "wizard")]
 fn desktop_error_shown() {
-    #[cfg(all(windows, feature = "wizard"))]
+    #[cfg(windows)]
     if std::env::var_os("OPENOSAKA_DESKTOP_LAUNCH").is_some() {
         eprintln!("\u{1e}openosaka-error-shown\u{1e}");
     }
@@ -175,13 +175,13 @@ fn write_fatal(message: &str) {
     drop(writeln!(std::io::stderr().lock(), "{message}"));
 }
 
-#[cfg(all(windows, any(feature = "window", feature = "wizard")))]
+#[cfg(windows)]
 fn show_fatal(_launch: Launch, message: &str) {
     windows_error::show_if_unavailable(message);
 }
 
-/// Retains the existing bare-launch policy where Windows desktop support is not built.
-#[cfg(any(not(windows), not(any(feature = "window", feature = "wizard"))))]
+/// Retains the existing bare-launch policy on platforms other than Windows.
+#[cfg(not(windows))]
 fn show_fatal(launch: Launch, message: &str) {
     #[cfg(feature = "wizard")]
     if launch == Launch::Bare {

@@ -83,7 +83,7 @@ pub(crate) fn usage_error(message: impl std::fmt::Display) -> ! {
 }
 
 fn exit_error(error: clap::Error) -> ! {
-    #[cfg(all(windows, any(feature = "window", feature = "wizard")))]
+    #[cfg(windows)]
     if error.use_stderr() {
         crate::windows_error::show_if_unavailable(&error.to_string());
     }

@@ -96,13 +96,15 @@ pub(crate) fn nobody_reads_the_terminal() -> bool {
     crate::windows_error::stderr_unavailable() || std::env::var_os("OPENOSAKA_DESKTOP_LAUNCH").is_some()
 }
 
-/// Shows `text` in a box when [`nobody_reads_the_terminal`] and the desktop can show one.
-pub(crate) fn tell(level: Level, text: &str) {
+/// Whether `text` was presented in a box rather than left to the standard streams.
+pub(crate) fn tell(level: Level, text: &str) -> bool {
     if nobody_reads_the_terminal()
         && let Some(dialogs) = Dialogs::detect()
     {
         dialogs.inform(level, TITLE, text);
+        return true;
     }
+    false
 }
 
 /// What the original game holds besides its content, for the question about bringing it over.
