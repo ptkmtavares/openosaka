@@ -108,7 +108,7 @@ impl ColliderWorld {
         let mut volumes = Vec::new();
         // The base models' volumes first: a mod's cannot take the places the base room needs (a base volume that does not fit
         // would be an error, a mod's is skipped with a warning).
-        let mut order: Vec<usize> = (0..assets.assets.len()).collect();
+        let mut order: Vec<usize> = (0..assets.source_asset_count()).collect();
         order.sort_by_key(|&index| !assets.assets[index].is_base());
         for index in order {
             let asset = &assets.assets[index];

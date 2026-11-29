@@ -1,12 +1,17 @@
 # Installing mods
 
-Three commands of the `openosaka` program manage mods. They need the imported content (made once by
-`openosaka import`); without it they stop with `run openosaka import first`.
+The `openosaka` program manages installed mods. Adding, updating, building and listing need imported content
+(made once by `openosaka import`); order changes and removal do not.
 
 ```sh
 openosaka mod add <folder|zip>    # copy the mod into the mods directory, convert it, validate it, list it
 openosaka mod build [id]          # convert again after editing the mod in the mods directory (every mod without an id)
 openosaka mod list                # load order, what each mod replaces, whether the game applies it, conflicts
+openosaka mod enable <id>         # enable at the end of the load order
+openosaka mod disable <id>        # disable without removing the source
+openosaka mod move <id> --before <other>  # move an enabled mod; --after is also available
+openosaka mod update <folder|zip> # replace an installed source and rebuild it
+openosaka mod remove <id>         # remove a mod, retaining its previous source for recovery
 ```
 
 Every command prints the content and mods directories it uses on its first two lines. A failure prints one line starting
@@ -14,7 +19,7 @@ with `openosaka:` and exits with status 1. Messages and reports are in English.
 
 ## Global options
 
-All three commands accept the global options, before or after the subcommand:
+The commands accept the global options, before or after the subcommand:
 
 | Option | Meaning |
 |---|---|
@@ -56,7 +61,7 @@ mods/                      the directory of paths.mods
 
 `add` is all or nothing: if the mod is refused, nothing is left in the mods directory (no folder, no `.built/<id>`,
 no line in `order.txt`) and the message names the offending file, node or material. `add` never overwrites an installed
-mod: if `<id>` already exists it stops and tells you to edit the installed copy and run `mod build`, or to remove it first.
+mod: use `mod update` to replace an installed source.
 
 A mod that holds only `mod.toml` is installed with the warning `mod <id> contains only mod.toml: no resources to
 convert`.
@@ -94,7 +99,8 @@ States:
 |---|---|
 | `ok` | The game applies the mod. |
 | `stale: run openosaka mod build <id>` | The source changed since the last build, or it was never built. The game skips the mod until you rebuild. |
-| `ignored: <reason>` | Left out for another reason: not listed in `order.txt`, source deleted, unusable layer. |
+| `disabled` | Installed, but absent from `order.txt` and not applied. |
+| `ignored: <reason>` | Left out for another reason, such as a missing source or unusable layer. |
 
 Below the list, Conflicts names every resource that two or more applied mods provide; the last mod in the list wins.
 A model patch (`.materials.toml`, `.meshes.glb`) is not a conflict with another patch of the same model (both apply, in
@@ -110,17 +116,29 @@ reports that as a conflict (the replacing mod wins).
 - A mod that is installed but not listed in `order.txt` is **not applied**. `mod add` appends the line for you.
 - A listed id that is not installed (or was never built) is skipped with a warning.
 
-To change the order, edit `order.txt` by hand. The game reads it on every start.
+Use `mod move <id> --before <other>` or `--after <other>` to reorder enabled mods. `mod disable <id>` removes
+all of its order entries, and `mod enable <id>` appends it if absent. Enabling does not rebuild a stale or missing
+layer. The game reads the order on every start.
 
-## Removing a mod
+## Updating and removing a mod
 
-There is no `mod remove` command. To remove a mod:
+`mod update <folder|zip>` replaces an installed mod using the incoming manifest's ID, keeping its current order or
+disabled state. Use `mod build <id>` instead when editing the installed source itself.
 
-1. Delete its line from `order.txt`. This alone already stops the game from applying it (`mod list` shows it as
-   `ignored: not listed in order.txt`).
-2. To remove it completely, also delete `mods/<id>` (or `mods/<id>.zip`) and `mods/.built/<id>`. Do this before you
-   add a mod with the same id again, since `add` refuses an id that is already installed. A mod left in `mods/` but not
-   in `order.txt` is still converted by `openosaka mod build` without an id.
+`mod remove <id>` disables and removes the installed source and built layer. Update and remove retain the previous
+source in `.recovery/` and print its path. Pass that path to `mod add` when the ID is absent, or `mod update` when it
+is installed. Recovery copies are not loaded or built automatically.
+
+Close the game window and wallpaper before updating, rebuilding or removing a mod. Changes take effect on the next
+start; running worlds do not reload mod layers.
+
+## Portable mod profiles
+
+`openosaka mod profile export <file>` writes the enabled IDs, versions and source hashes in load order to a new
+TOML file. It contains no mod assets, paths, settings or saves. Install the same sources on another machine, then use
+`openosaka mod profile apply <file>` to select that order. Folder and ZIP sources with the same files have the same
+hash. Apply verifies all versions, hashes and dependencies before changing the order; it does not download or build
+anything. Mods omitted from the profile remain installed but disabled.
 
 ## A mod that is not up to date, or broken
 
@@ -132,7 +150,7 @@ mod `my-first-mod` ignored: the source changed since the last build; run `openos
 ```
 
 The checks: the converted layer exists, `build.toml` is readable, the source (`mods/<id>` or `mods/<id>.zip`) still
-exists, `mod.toml` is valid for `api = 1` and has the same id as the folder, and the source still hashes to what was
+exists, `mod.toml` has a supported API and the same id as the folder, and the source still hashes to what was
 built. Freshness is the BLAKE3 hash of each source file, not the modification time, so copying and restoring files
 works. A folder source must hold exactly the files that were built: adding or deleting a file makes it stale too. Editing
 a `README`, `LICENSE` or `.txt` file at the root also makes the mod stale, because those files are hashed even though they

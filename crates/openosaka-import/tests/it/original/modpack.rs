@@ -658,7 +658,7 @@ fn list_flags_stale_mod() {
     assert_eq!(state("edited"), ModState::Stale);
     assert_eq!(state("unbuilt"), ModState::Stale);
     assert!(matches!(state("gone"), ModState::Ignored(reason) if reason.contains("gone")), "source deleted");
-    assert!(matches!(state("unlisted"), ModState::Ignored(reason) if reason.contains("order.txt")));
+    assert!(matches!(state("unlisted"), ModState::Disabled));
     let order: Vec<&str> = report.mods.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(order, ["fresh", "edited", "gone", "unbuilt", "unlisted"]);
     assert_eq!(report.mods[1].resources.len(), 1, "a stale mod still lists what its layer holds");

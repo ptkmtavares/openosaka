@@ -195,10 +195,13 @@ impl<'s> WorldInput<'s> {
         scene.load_committed_camera(self.progress.camera_words)?;
         self.console
             .say(format_args!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance));
+        let sound_events = super::sound_events::SoundEvents::new(self.content, &mut sim);
         Ok(Autonomous {
             console: self.console,
             sim,
+            seed: self.start.seed,
             scene,
+            sound_events,
             skipped,
             clicks: self.clicks.to_vec(),
             overlays: Overlays {
@@ -310,7 +313,12 @@ fn load(content: &ContentStore, menu: bool) -> Result<Loaded, WorldError> {
     let shop = ShopClips::load(content)?;
     let wardrobe_texture_files = openosaka_sim::AppearanceState::texture_files().collect::<Vec<_>>();
     let model_names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
-    let assets = SceneAssets::resolve_with_texture04_files(content, &model_names, &wardrobe_texture_files)?;
+    let assets = SceneAssets::resolve_with_texture04_files(
+        content,
+        &model_names,
+        &wardrobe_texture_files,
+        content.room_decorations(),
+    )?;
     let menu = menu.then(|| SceneAssets::resolve(content, MENU_MODELS)).transpose()?;
     Ok(Loaded { shop, assets, menu })
 }
@@ -326,6 +334,7 @@ fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset
     let props = assets
         .assets
         .iter()
+        .take(assets.source_asset_count())
         .filter(|asset| {
             let name = asset.name.as_str();
             name != "OSAKA"

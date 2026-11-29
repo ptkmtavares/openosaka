@@ -112,6 +112,7 @@ pub struct Autonomous<'s> {
     /// The game simulation: actor, brain, shop, items, ending and clock.
     pub sim: Simulation<'s>,
     pub(crate) scene: AutonomousScene<'s>,
+    pub(super) seed: u32,
     /// The colliders a mod's models lost when the collider world was last built (the `warning:` lines; see
     /// `AutonomousScene::set_secondary_physics`).
     pub(super) skipped: Vec<String>,
@@ -122,6 +123,7 @@ pub struct Autonomous<'s> {
     pub(super) clicks: Vec<(u64, i32, i32)>,
     pub(super) overlays: Overlays,
     pub(crate) presentation: Presentation<'s>,
+    pub(super) sound_events: Option<super::sound_events::SoundEvents>,
     pub(super) audio: Audio<'s>,
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
     pub(super) store: Option<ProfileStore>,
@@ -495,6 +497,17 @@ impl Autonomous<'_> {
                         gate_written.then(|| prop.render_gate()),
                     )?;
                 }
+            }
+            self.scene.sample_mod_animations(self.seed, self.sim.updates().saturating_sub(1))?;
+            let tick = self.sim.updates().saturating_sub(1);
+            if let Some(events) = &mut self.sound_events {
+                events.dispatch(
+                    &mut self.sim,
+                    self.seed,
+                    tick,
+                    #[cfg(feature = "audio")]
+                    self.audio.engine.as_ref(),
+                );
             }
             self.sim.clear_pose_written();
         }

@@ -255,6 +255,8 @@ impl<'a, 'd> Reader<'a, 'd> {
         .flatten()
         .find_map(texture_name)
         .unwrap_or_else(|| format!("{}_image{source}", texture_name(self.name).unwrap_or_else(|| "model".to_owned())));
+        let logical =
+            if self.name.starts_with("openosaka-mod/") { format!("{}/{logical}", self.name) } else { logical };
         if let Some(clash) = self.textures.iter().find(|t| t.logical.eq_ignore_ascii_case(&logical)) {
             return Err(reject(format!(
                 "two model images resolve to the same resource `textures/{}`; rename one",

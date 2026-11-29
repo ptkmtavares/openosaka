@@ -28,9 +28,9 @@ An `.opus` file you provide must decode with the game's loader, contain samples,
 
 ## The sounds the game needs
 
-The base content has 25 sounds: 24 effect sounds and the ending music. A mod can only replace them, so they always
-exist; if a mod's sound fails to load when the game runs, the game reports it on stderr and uses the sound of the layer
-below (the base sound, when the mod replaced one) instead of stopping.
+The base content has 25 sounds: 24 effect sounds and the ending music. A mod can replace these sounds; if a
+replacement fails to load, the game reports it on stderr and uses the sound of the layer below instead of stopping.
+API 2 also supports supplementary sounds attached to events, as described below.
 
 | Sound (`sounds/<name>`) | Played by cue |
 |---|---|
@@ -55,6 +55,26 @@ below (the base sound, when the mod replaced one) instead of stopping.
 
 The ending music is decoded in the background when the ending starts. A replacement may be up to 10 minutes long, like
 any other sound.
+
+## Event sounds (API 2)
+
+Put a short sound at `sounds/openosaka-mod/<id>/<sound>.wav` or `.opus` and a binding at
+`sound-events/<slug>.toml`. The sound must be at most 10 seconds after conversion. For example:
+
+```toml
+event = "action-start"
+action = "stand"
+sound = "tap"
+```
+
+Selectors are `action-start` (with `action`), `action-frame` (with `action` and a positive `frame` below the
+clip's period), `decor-cycle` (with same-pack `decor` and `clip` slugs), `shop-offer` and `shop-purchase` (with
+`item`), `item-worn` (with an accessory or clothing `item`), and `item-shown` (with a room-object `item`).
+Action and item names are case-sensitive. `action-frame` supports clip and wrapper actions and fires at most once
+per activation. A decoration cycle sound fires when that visible decoration selects the named variant.
+
+Bindings play alongside stock cues; they do not replace them. When several enabled packs bind the same selector,
+the last pack in load order wins. A pack can contain at most 32 bindings.
 
 ## Example
 

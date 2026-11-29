@@ -12,22 +12,26 @@
 //! converted or listed.
 
 mod anim_in;
+mod author;
 mod build;
 mod install;
 mod list;
-mod manifest;
 mod model_in;
 mod order;
+mod profile;
 mod sound_in;
 mod texture_in;
+mod transaction;
 mod wav_in;
 
 pub use anim_in::convert_animation;
+pub use author::{check, init, init_decor, init_sound_event};
 pub use build::{BuildOutcome, BuildReport, build};
-pub use install::{AddReport, add};
+pub use install::{AddReport, RemovalReport, UpdateReport, add, remove, update};
 pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, list};
-pub use manifest::ModManifest;
 pub use model_in::convert_model;
+pub use order::{RelativeOrder, move_mod, set_enabled};
+pub use profile::{apply_profile, export_profile};
 pub use sound_in::convert_sound;
 pub use texture_in::convert_texture;
 

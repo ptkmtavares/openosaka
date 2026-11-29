@@ -288,10 +288,14 @@ fn prepared_texture_from_setup<'source>(
 ) -> Result<(Option<&'source str>, usize, usize, [[f32; 4]; 2]), SceneError> {
     let material = &assets.assets[asset_index].model.materials[material_index];
     let binding = assets.material_texture_resource(asset_index, material_index)?;
-    let appearance_filename = appearance_textures
-        .get(material.name.as_str())
-        .or_else(|| appearance_textures.get(strip_instance_suffix(&material.name)))
-        .copied();
+    let appearance_filename = (asset_index < assets.source_asset_count())
+        .then(|| {
+            appearance_textures
+                .get(material.name.as_str())
+                .or_else(|| appearance_textures.get(strip_instance_suffix(&material.name)))
+                .copied()
+        })
+        .flatten();
     let bound_texture_name = match (appearance_filename, binding) {
         (Some(filename), _) => filename,
         (None, Some((resource_asset, resource))) => assets.assets[resource_asset]
@@ -309,7 +313,7 @@ fn prepared_texture_from_setup<'source>(
         (None, None) => "dummyTex",
     };
     let unit_uv = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
-    let uv_rows = if shader == ShaderFamily::Static {
+    let uv_rows = if shader == ShaderFamily::Static && asset_index < assets.source_asset_count() {
         let uv_values = captured_texture_uv(bound_texture_name);
         let [translation_x, translation_y, angle, scale_x, scale_y] = uv_values;
         if translation_x != 0.0 || translation_y != 0.0 || angle != 0.0 || scale_x != 1.0 || scale_y != 1.0 {
@@ -358,7 +362,9 @@ fn prepared_texture_from_setup<'source>(
             resource_asset.name, material.name
         ))
     })?;
-    let texture_frame = if source_texture.filename.eq_ignore_ascii_case("osaka_face.tga") {
+    let texture_frame = if asset_index < assets.source_asset_count()
+        && source_texture.filename.eq_ignore_ascii_case("osaka_face.tga")
+    {
         let selector = face_selector.ok_or_else(|| {
             contract(format!("autonomous queue row {}: OSAKA_FACE requires a held type-14 selector", queue_index + 1))
         })?;

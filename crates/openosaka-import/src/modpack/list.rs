@@ -1,8 +1,9 @@
 //! `mod list`: load order, state of each mod, what it provides and where two mods meet.
 
 use super::build::{Installed, installed};
-use super::{ModManifest, order};
+use super::order;
 use crate::{ContentManifest, Result};
+use openosaka_content::mods::ModManifest;
 use openosaka_content::{BuildRecord, ContentStore};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -15,6 +16,8 @@ pub enum ModState {
     /// Listed, but the source changed since the last build or it was never built: the game skips it until
     /// `openosaka mod build <id>`.
     Stale,
+    /// Installed but absent from the active load order.
+    Disabled,
     /// Left out for another reason (the text says why): not in `order.txt`, source deleted, invalid layer, ...
     Ignored(String),
 }
@@ -101,7 +104,8 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     let Installed { mods: found, warnings: skipped } = installed(mods_dir)?;
     let sources: HashMap<String, PathBuf> = found.into_iter().collect();
     let mut ids = listed.clone();
-    let mut extra: Vec<&String> = sources.keys().filter(|id| !listed.contains(id)).collect();
+    let mut extra: Vec<&String> =
+        sources.keys().filter(|id| openosaka_content::is_valid_mod_id(id) && !listed.contains(id)).collect();
     extra.sort();
     ids.extend(extra.into_iter().cloned());
 
@@ -115,11 +119,19 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
         let position = listed.iter().position(|listed| *listed == id).map(|index| index + 1);
         let built = mods_dir.join(".built").join(&id);
         let applied = store.mods().iter().find(|info| info.id == id);
-        let info = std::fs::read_to_string(built.join("mod.toml")).ok().and_then(|text| ModManifest::parse(&text).ok());
+        let info = std::fs::read_to_string(built.join("mod.toml"))
+            .ok()
+            .and_then(|text| ModManifest::parse(&text).ok())
+            .or_else(|| {
+                sources
+                    .get(&id)
+                    .and_then(|path| super::install::ModSource::open(path, super::install::LIMITS).ok())
+                    .and_then(|mut source| source.manifest().ok().map(|(manifest, _)| manifest))
+            });
         let state = if applied.is_some() {
             ModState::Ok
         } else if position.is_none() {
-            ModState::Ignored("not listed in order.txt".to_owned())
+            ModState::Disabled
         } else if needs_build(mods_dir, &id, sources.get(&id)) && sources.contains_key(&id) {
             ModState::Stale
         } else {
@@ -185,5 +197,11 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     }
     let mut warnings = store.warnings().to_vec();
     warnings.extend(skipped);
+    warnings.extend(
+        sources
+            .keys()
+            .filter(|id| !openosaka_content::is_valid_mod_id(id))
+            .map(|id| format!("invalid installed name `{id}` ignored; rename it to its manifest ID")),
+    );
     Ok(ListReport { mods, conflicts, warnings })
 }

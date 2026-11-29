@@ -1,11 +1,17 @@
 use crate::contract::{validate_model, validate_osaka_model};
-use crate::layers::{BuildRecord, MOD_API, is_valid_mod_id, parse_order};
+use crate::layers::{BuildRecord, MOD_API, parse_order};
+use crate::mods::{
+    MAX_DECORATION_BYTES, MAX_DECORATIONS, ModManifest, RoomDecoration, parse_decoration, validate_decoration_clip,
+    validate_decoration_model, validate_decoration_textures,
+};
+use crate::mods::{MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventBinding, SoundEventSelector, parse_sound_event};
 use crate::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use crate::{
     ClipGroup, ClipMask, ContentError, CursorImage, DecodedSound, DecodedTexture, ModInfo, ModelAsset, Result,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Deserialize)]
@@ -47,17 +53,6 @@ const BLAKE3_HEX_LEN: usize = 64;
 
 fn is_hex64(s: &str) -> bool {
     s.len() == BLAKE3_HEX_LEN && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-}
-
-/// `mods/<id>`'s converted `mod.toml` (`mods/.built/<id>/mod.toml`). `[behavior]` is reserved: any mod that has it
-/// is ignored by this runtime.
-#[derive(Deserialize)]
-struct ModToml {
-    api: u32,
-    id: String,
-    name: String,
-    version: String,
-    behavior: Option<toml::Value>,
 }
 
 /// One layer's validated `content.toml`: resources `(logical, file, ext)` and cursor hotspots.
@@ -136,10 +131,12 @@ fn read_layer_manifest(root: &Path) -> Result<LayerManifest> {
 }
 
 /// Which mod layers `open_layers` applies on top of the base.
+#[derive(Clone, Copy)]
 enum Layers<'a> {
     All,
     /// The layers listed before this id.
     Before(&'a str),
+    Ordered(&'a [String]),
     BaseOnly,
 }
 
@@ -170,6 +167,8 @@ pub struct ContentStore {
     mods_dir: PathBuf,
     mods: Vec<ModInfo>,
     warnings: Vec<String>,
+    decorations: Vec<RoomDecoration>,
+    sound_events: Vec<SoundEventBinding>,
     /// Canonical spelling -> current provider; sorted by canonical spelling (the order `list_prefix` returns).
     resources: BTreeMap<String, Entry>,
     /// ASCII-lowercase name -> canonical spelling.
@@ -201,6 +200,11 @@ impl ContentStore {
         Self::open_layers(content_dir, mods_dir, Layers::Before(id))
     }
 
+    /// Opens a proposed order without modifying order.txt.
+    pub fn open_ordered(content_dir: &Path, mods_dir: &Path, ids: &[String]) -> Result<Self> {
+        Self::open_layers(content_dir, mods_dir, Layers::Ordered(ids))
+    }
+
     /// The base content of this store alone, with the same `mods_dir` (so callers keep protecting it): the
     /// fallback when the layers of a mod make the world fail to build.
     pub fn base_only(&self) -> Result<Self> {
@@ -216,32 +220,41 @@ impl ContentStore {
             mods_dir: mods_dir.to_path_buf(),
             mods: Vec::new(),
             warnings: Vec::new(),
+            decorations: Vec::new(),
+            sound_events: Vec::new(),
             resources: BTreeMap::new(),
             canonical: BTreeMap::new(),
             cursors: BTreeMap::new(),
             patches: BTreeMap::new(),
         };
         store.merge(0, base);
-        let stop_before = match layers {
+        let (ids, mut warnings, stop_before) = match layers {
             Layers::BaseOnly => return Ok(store),
-            Layers::All => None,
-            Layers::Before(id) => Some(id),
-        };
-
-        let (ids, mut warnings) = match std::fs::read_to_string(mods_dir.join("order.txt")) {
-            Ok(text) => parse_order(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), Vec::new()),
-            Err(e) => (Vec::new(), vec![format!("order.txt unreadable, no mods applied: {e}")]),
+            Layers::Ordered(ids) => (ids.to_vec(), Vec::new(), None),
+            Layers::All | Layers::Before(_) => {
+                let (ids, warnings) = match std::fs::read_to_string(mods_dir.join("order.txt")) {
+                    Ok(text) => parse_order(&text),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), Vec::new()),
+                    Err(e) => (Vec::new(), vec![format!("order.txt unreadable, no mods applied: {e}")]),
+                };
+                let before = match layers {
+                    Layers::Before(id) => Some(id),
+                    _ => None,
+                };
+                (ids, warnings, before)
+            }
         };
         for id in ids {
             if stop_before == Some(id.as_str()) {
                 break;
             }
-            match load_layer(mods_dir, &id) {
-                Ok((info, manifest)) => {
+            match load_layer(mods_dir, &id, &store.mods) {
+                Ok((info, manifest, decorations, sound_events)) => {
                     store.roots.push(info.root.clone());
                     store.mods.push(info);
                     store.merge(store.roots.len() - 1, manifest);
+                    store.decorations.extend(decorations);
+                    store.sound_events.extend(sound_events);
                 }
                 Err(reason) => warnings.push(format!("mod `{id}` ignored: {reason}")),
             }
@@ -282,6 +295,54 @@ impl ContentStore {
     /// Applied mod layers, in load order.
     pub fn mods(&self) -> &[ModInfo] {
         &self.mods
+    }
+
+    /// Admitted decorations in layer and slug order.
+    pub fn room_decorations(&self) -> &[RoomDecoration] {
+        &self.decorations
+    }
+
+    /// Admitted sound bindings in layer and declaration order.
+    pub fn sound_events(&self) -> &[SoundEventBinding] {
+        &self.sound_events
+    }
+
+    /// Loads and validates a decoration and its owned clips at scene composition.
+    pub fn load_decoration(&self, decor: &RoomDecoration) -> Result<(ModelAsset, Vec<ClipGroup>)> {
+        if !self.decorations.contains(decor) {
+            return Err(ContentError::Contract(format!("unknown decoration {}", decor.id)));
+        }
+        let (owner, _) = decor
+            .id
+            .split_once(':')
+            .ok_or_else(|| ContentError::Contract(format!("invalid decoration {}", decor.id)))?;
+        let logical = format!("models/{}", decor.model);
+        if self.origin(&logical) != Some(owner) || self.patches.contains_key(&logical.to_ascii_lowercase()) {
+            return Err(ContentError::Contract(format!(
+                "decoration {}: model {logical} is not exclusively owned or has patches",
+                decor.id
+            )));
+        }
+        let model = self.load_model(&decor.model)?;
+        validate_decoration_model(&model)?;
+        validate_decoration_textures(&model, &|name| self.origin(&format!("textures/{name}")) == Some(owner))?;
+        let mut clips = Vec::new();
+        if let Some(animation) = &decor.animation {
+            clips.reserve(animation.variants.len());
+            for variant in &animation.variants {
+                let logical = format!("anims/{}", variant.clip);
+                if self.origin(&logical) != Some(owner) {
+                    return Err(ContentError::Contract(format!(
+                        "decoration {}: clip {logical} is not owned by its mod",
+                        decor.id
+                    )));
+                }
+                let clip = self.load_anim(&variant.clip)?;
+                validate_decoration_clip(&model, &clip)?;
+                clips.push(clip);
+            }
+        }
+        Ok((model, clips))
     }
 
     /// One line per mod left out (or `order.txt` line dropped), saying why.
@@ -532,7 +593,11 @@ fn patch_target(lower: &str) -> Option<(String, bool)> {
 
 /// One mod layer: everything that must hold for the game to apply `<mods>/.built/<id>`, else why not. The source
 /// is hashed last (after `mod.toml` and `content.toml` were read) so a layer that is broken anyway costs nothing.
-fn load_layer(mods_dir: &Path, id: &str) -> std::result::Result<(ModInfo, LayerManifest), String> {
+fn load_layer(
+    mods_dir: &Path,
+    id: &str,
+    admitted: &[ModInfo],
+) -> std::result::Result<(ModInfo, LayerManifest, Vec<RoomDecoration>, Vec<SoundEventBinding>), String> {
     let rebuild = format!("run `openosaka mod build {id}`");
     let built = mods_dir.join(".built").join(id);
     if !built.is_dir() {
@@ -558,18 +623,13 @@ fn load_layer(mods_dir: &Path, id: &str) -> std::result::Result<(ModInfo, LayerM
         return Err(format!("source `{id}` or `{id}.zip` not found in {}; {rebuild}", mods_dir.display()));
     };
     let toml_path = built.join("mod.toml");
-    let info: ModToml = std::fs::read_to_string(&toml_path)
+    let info: ModManifest = std::fs::read_to_string(&toml_path)
         .map_err(|e| format!("{}: {e}", toml_path.display()))
-        .and_then(|text| toml::from_str(&text).map_err(|e| format!("{}: {e}", toml_path.display())))?;
-    if info.api != MOD_API {
-        return Err(format!("mod.toml api {} is not supported (expected {MOD_API})", info.api));
-    }
-    if info.behavior.is_some() {
-        return Err("mod.toml has a [behavior] section, which this runtime does not support".to_owned());
-    }
-    if info.id != id || !is_valid_mod_id(&info.id) {
+        .and_then(|text| ModManifest::parse(&text).map_err(|e| format!("{}: {e}", toml_path.display())))?;
+    if info.id != id {
         return Err(format!("mod.toml id {:?} does not match the folder name", info.id));
     }
+    info.check_requirements(admitted).map_err(|e| e.to_string())?;
     let manifest = read_layer_manifest(&built).map_err(|e| e.to_string())?;
     // Hashing the whole source is the expensive step: it comes last, so a layer that is broken anyway costs nothing.
     match record.is_fresh(&source) {
@@ -577,7 +637,116 @@ fn load_layer(mods_dir: &Path, id: &str) -> std::result::Result<(ModInfo, LayerM
         Ok(false) => return Err(format!("the source changed since the last build; {rebuild}")),
         Err(e) => return Err(format!("source unreadable: {e}")),
     }
-    Ok((ModInfo { id: info.id, name: info.name, version: info.version, root: built }, manifest))
+    let decorations = read_decorations(&built, id, info.api, &manifest)?;
+    let sound_events = read_sound_events(&built, id, info.api, &manifest, &decorations)?;
+    Ok((
+        ModInfo { id: info.id, name: info.name, version: info.version, root: built },
+        manifest,
+        decorations,
+        sound_events,
+    ))
+}
+
+fn read_decorations(
+    root: &Path,
+    id: &str,
+    api: u32,
+    manifest: &LayerManifest,
+) -> std::result::Result<Vec<RoomDecoration>, String> {
+    let mut declarations: Vec<_> =
+        manifest.resources.iter().filter(|(logical, _, _)| logical.starts_with("decor/")).collect();
+    declarations.sort_by(|a, b| a.0.cmp(&b.0));
+    if declarations.len() > MAX_DECORATIONS || (api != 2 && !declarations.is_empty()) {
+        return Err(format!("decor declarations require API 2 and at most {MAX_DECORATIONS} entries"));
+    }
+    let mut result = Vec::with_capacity(declarations.len());
+    for (logical, file, ext) in declarations {
+        let prefix = format!("decor/{id}/");
+        let slug = logical.strip_prefix(&prefix).ok_or_else(|| format!("{logical}: wrong decoration owner"))?;
+        if ext != "toml" || !crate::is_valid_mod_id(slug) {
+            return Err(format!("{logical}: invalid decoration resource"));
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(root.join(file))
+            .map_err(|e| format!("{file}: {e}"))?
+            .take((MAX_DECORATION_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{file}: {e}"))?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| format!("{file}: {e}"))?;
+        let decor = parse_decoration(id, slug, text).map_err(|e| format!("{file}: {e}"))?;
+        let mut companions = vec![format!("models/{}", decor.model)];
+        if let Some(cycle) = &decor.animation {
+            companions.extend(cycle.variants.iter().map(|variant| format!("anims/{}", variant.clip)));
+        }
+        for companion in companions {
+            if !manifest
+                .resources
+                .iter()
+                .any(|(name, file, ext)| name == &companion && ext == "glb" && root.join(file).is_file())
+            {
+                return Err(format!("{file}: missing owned companion {companion}.glb"));
+            }
+        }
+        result.push(decor);
+    }
+    Ok(result)
+}
+
+fn read_sound_events(
+    root: &Path,
+    id: &str,
+    api: u32,
+    manifest: &LayerManifest,
+    decorations: &[RoomDecoration],
+) -> std::result::Result<Vec<SoundEventBinding>, String> {
+    let mut declarations: Vec<_> =
+        manifest.resources.iter().filter(|(logical, _, _)| logical.starts_with("sound-events/")).collect();
+    declarations.sort_by(|a, b| a.0.cmp(&b.0));
+    if declarations.len() > MAX_SOUND_EVENTS || (api != 2 && !declarations.is_empty()) {
+        return Err(format!("sound-events require API 2 and at most {MAX_SOUND_EVENTS} entries"));
+    }
+    let mut result = Vec::with_capacity(declarations.len());
+    let mut selectors = BTreeSet::new();
+    for (logical, file, ext) in declarations {
+        let prefix = format!("sound-events/{id}/");
+        let slug = logical.strip_prefix(&prefix).ok_or_else(|| format!("{logical}: wrong sound-event owner"))?;
+        if ext != "toml" || !crate::is_valid_mod_id(slug) {
+            return Err(format!("{logical}: invalid sound-event resource"));
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(root.join(file))
+            .map_err(|e| format!("{file}: {e}"))?
+            .take((MAX_SOUND_EVENT_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{file}: {e}"))?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| format!("{file}: {e}"))?;
+        let binding = parse_sound_event(id, slug, text).map_err(|e| format!("{file}: {e}"))?;
+        if !selectors.insert(binding.selector.clone()) {
+            return Err(format!("{file}: duplicate selector"));
+        }
+        let sound = format!("sounds/{}", binding.member);
+        if !manifest
+            .resources
+            .iter()
+            .any(|(name, path, ext)| name == &sound && ext == "opus" && root.join(path).is_file())
+        {
+            return Err(format!("{file}: missing owned sound {sound}.opus"));
+        }
+        if let SoundEventSelector::DecorCycle { decor, clip } = &binding.selector {
+            let valid = decorations
+                .iter()
+                .find(|entry| &entry.id == decor)
+                .and_then(|entry| entry.animation.as_ref())
+                .is_some_and(|cycle| {
+                    cycle.variants.iter().any(|variant| variant.clip.rsplit('/').next() == Some(clip.as_str()))
+                });
+            if !valid {
+                return Err(format!("{file}: missing owned decoration variant {decor}/{clip}"));
+            }
+        }
+        result.push(binding);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -597,6 +766,8 @@ mod tests {
             mods_dir: PathBuf::new(),
             mods: Vec::new(),
             warnings: Vec::new(),
+            decorations: Vec::new(),
+            sound_events: Vec::new(),
             resources,
             canonical,
             cursors: BTreeMap::new(),
@@ -605,5 +776,48 @@ mod tests {
         let err =
             store.read_bytes("models/OSAKA", "ktx2").expect_err("mismatched extension must return Contract error");
         assert!(matches!(err, ContentError::Contract(_)), "got {err:?}");
+    }
+
+    #[test]
+    fn mod_decoration_layer_admission_requires_owned_companions() {
+        let scratch = openosaka_testkit::Scratch::new("decor-admission");
+        std::fs::write(
+            scratch.join("lamp.toml"),
+            "position = [0, 1, 2]\ncycle_ticks = 10\n[[animations]]\nclip = 'bob'\nweight = 1\n",
+        )
+        .expect("declaration");
+        std::fs::write(scratch.join("model.glb"), b"model").expect("model");
+        std::fs::write(scratch.join("bob.glb"), b"clip").expect("clip");
+        let mut manifest = LayerManifest {
+            resources: vec![
+                ("decor/a/lamp".into(), "lamp.toml".into(), "toml".into()),
+                ("models/openosaka-mod/a/decor/lamp".into(), "model.glb".into(), "glb".into()),
+            ],
+            cursors: Vec::new(),
+        };
+        assert!(read_decorations(&scratch, "a", 1, &manifest).is_err());
+        assert!(read_decorations(&scratch, "a", 2, &manifest).is_err());
+        manifest.resources.push(("anims/openosaka-mod/a/decor/lamp/bob".into(), "bob.glb".into(), "glb".into()));
+        assert_eq!(read_decorations(&scratch, "a", 2, &manifest).expect("valid declaration")[0].id, "a:lamp");
+        assert!(read_decorations(&scratch, "b", 2, &manifest).is_err());
+    }
+
+    #[test]
+    fn mod_sound_event_admission_requires_owned_sound_and_strict_declarations() {
+        let scratch = openosaka_testkit::Scratch::new("sound-event-admission");
+        std::fs::write(scratch.join("event.toml"), "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n")
+            .expect("declaration");
+        std::fs::write(scratch.join("tap.opus"), b"sound").expect("sound");
+        let mut manifest = LayerManifest {
+            resources: vec![("sound-events/a/start".into(), "event.toml".into(), "toml".into())],
+            cursors: Vec::new(),
+        };
+        assert!(read_sound_events(&scratch, "a", 1, &manifest, &[]).is_err());
+        assert!(read_sound_events(&scratch, "a", 2, &manifest, &[]).is_err());
+        manifest.resources.push(("sounds/openosaka-mod/a/tap".into(), "tap.opus".into(), "opus".into()));
+        let bindings = read_sound_events(&scratch, "a", 2, &manifest, &[]).expect("valid event");
+        assert_eq!(bindings[0].member, "openosaka-mod/a/tap");
+        manifest.resources.push(("sound-events/a/duplicate".into(), "event.toml".into(), "toml".into()));
+        assert!(read_sound_events(&scratch, "a", 2, &manifest, &[]).is_err());
     }
 }

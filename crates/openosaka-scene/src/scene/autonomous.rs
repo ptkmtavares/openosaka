@@ -36,6 +36,96 @@ pub(super) struct AutonomousCloth {
     palette_scratch: Vec<Mat4>,
 }
 
+struct ModVariant<'source> {
+    clip: crate::animation::CachedClip<'source>,
+    name: &'source str,
+    period: f32,
+    end: u32,
+}
+
+struct ModAnimation<'source> {
+    family: String,
+    ticks: u32,
+    total: std::num::NonZeroU32,
+    variants: Vec<ModVariant<'source>>,
+    rest: Vec<(PoseNodeId, usize, f32)>,
+    ordinal: Option<u64>,
+    selected: usize,
+}
+
+impl<'source> ModAnimation<'source> {
+    fn new(
+        id: &str,
+        cycle: &openosaka_content::mods::AnimationCycle,
+        clips: &'source [openosaka_content::anim::ClipGroup],
+        pose: &PoseState<'_>,
+        asset: usize,
+    ) -> Result<Self, SceneError> {
+        let mut variants = Vec::with_capacity(clips.len());
+        let mut rest = Vec::new();
+        let mut total = 0u32;
+        if clips.len() != cycle.variants.len() {
+            return Err(contract(format!("decoration {id}: clip count does not match variants")));
+        }
+        for (variant, clip) in cycle.variants.iter().zip(clips) {
+            total += u32::from(variant.weight.get());
+            let cached = crate::animation::CachedClip::new(clip, pose, asset)?;
+            for control in cached.controls() {
+                if let crate::animation::CachedTarget::Scalar { node, component } = control.target
+                    && !rest.iter().any(|&(existing, scalar, _)| existing == node && scalar == component)
+                {
+                    rest.push((node, component, pose.local_scalars(node)?[component]));
+                }
+            }
+            variants.push(ModVariant { clip: cached, name: &clip.name, period: clip.period, end: total });
+        }
+        let total = std::num::NonZeroU32::new(total)
+            .ok_or_else(|| contract(format!("decoration {id}: empty animation cycle")))?;
+        Ok(Self {
+            family: format!("decor/{}", id.replace(':', "/")),
+            ticks: cycle.ticks.get(),
+            total,
+            variants,
+            rest,
+            ordinal: None,
+            selected: 0,
+        })
+    }
+}
+
+fn variant_for_ticket(mut ends: impl Iterator<Item = u32>, ticket: u32) -> Option<usize> {
+    ends.position(|end| ticket < end)
+}
+
+fn animation_phase(tick: u64, ticks: u32, period: f32) -> (u64, f32) {
+    let ticks = u64::from(ticks);
+    (tick / ticks, period * ((tick % ticks) as f32 / ticks as f32))
+}
+
+impl AutonomousScene<'_> {
+    /// Samples decoration animation at an engine callback tick without using the simulation RNG.
+    pub fn sample_mod_animations(&mut self, seed: u32, tick: u64) -> Result<(), SceneError> {
+        for animation in &mut self.mod_animations {
+            let ordinal = tick / u64::from(animation.ticks);
+            if animation.ordinal != Some(ordinal) {
+                let ticket =
+                    openosaka_content::mods::animation_ticket(seed, &animation.family, ordinal, animation.total);
+                animation.selected =
+                    variant_for_ticket(animation.variants.iter().map(|variant| variant.end), ticket)
+                        .ok_or_else(|| contract("decoration animation ticket outside weight table".into()))?;
+                for &(node, component, value) in &animation.rest {
+                    self.pose.set_component(node, component, value)?;
+                }
+                animation.ordinal = Some(ordinal);
+            }
+            let variant = &animation.variants[animation.selected];
+            let (_, query) = animation_phase(tick, animation.ticks, variant.period);
+            variant.clip.apply_group(&mut self.pose, variant.name, query)?;
+        }
+        Ok(())
+    }
+}
+
 /// Stateful pose-driven scene preparation that does not replay fixture callbacks.
 ///
 /// `setup` contains measured stable owner state. Each [`update`](Self::update)
@@ -50,6 +140,7 @@ pub struct AutonomousScene<'source> {
     pub(crate) epoch: u64,
     pub(crate) pose: PoseState<'source>,
     pub(super) osaka_asset: usize,
+    mod_animations: Vec<ModAnimation<'source>>,
     actor_root: PoseNodeId,
     osaka_root: PoseNodeId,
     /// OSAKA transform indices from koshi up through every animated ancestor, and the static node above them.
@@ -309,8 +400,9 @@ impl<'source> AutonomousScene<'source> {
         for (slot, (name, gate)) in node_gates.into_iter().enumerate() {
             if !self.appearance_nodes.get(slot).is_some_and(|(known, _)| std::ptr::eq(*known, name)) {
                 let stripped = strip_instance_suffix(name);
-                let nodes: Vec<PoseNodeId> =
-                    (0..self.assets.assets.len()).filter_map(|asset| self.pose.find_node(asset, stripped)).collect();
+                let nodes: Vec<PoseNodeId> = (0..self.assets.source_asset_count())
+                    .filter_map(|asset| self.pose.find_node(asset, stripped))
+                    .collect();
                 if nodes.is_empty() {
                     return Err(contract(format!("appearance node {stripped:?} is absent from source assets")));
                 }
@@ -360,7 +452,7 @@ impl<'source> AutonomousScene<'source> {
     /// non-OSAKA asset owning `name` is used; names absent from the scene are ignored. Only the
     /// written parts (TRS, gate) are applied.
     pub fn set_prop(&mut self, name: &str, scalars: Option<[f32; 9]>, gate: Option<f32>) -> Result<(), SceneError> {
-        let node = (0..self.assets.assets.len())
+        let node = (0..self.assets.source_asset_count())
             .filter(|&asset| asset != self.osaka_asset)
             .find_map(|asset| self.pose.find_node(asset, name));
         if let Some(node) = node {
@@ -381,10 +473,10 @@ impl<'source> AutonomousScene<'source> {
     /// insertion order) now reaches the moved subtree after everything already under the
     /// parent: its queue entries move behind the last entry of the parent's HGM subtree (also for the same parent).
     pub fn set_prop_parent(&mut self, child: &str, parent_name: &str) -> Result<(), SceneError> {
-        let child = (0..self.assets.assets.len())
+        let child = (0..self.assets.source_asset_count())
             .filter(|&asset| asset != self.osaka_asset)
             .find_map(|asset| self.pose.find_node(asset, child));
-        let parent = (0..self.assets.assets.len())
+        let parent = (0..self.assets.source_asset_count())
             .find_map(|asset| self.pose.find_node(asset, parent_name).map(|node| (asset, node)));
         let (Some(child), Some((parent_asset, parent))) = (child, parent) else {
             return Ok(());
@@ -450,7 +542,7 @@ impl<'source> AutonomousScene<'source> {
 
     /// Actor-attached global (`G`, no epoch cache) of the first transform of any model named `name`.
     pub fn node_global(&self, name: &str) -> Option<Mat4> {
-        let node = (0..self.assets.assets.len()).find_map(|asset| self.pose.find_node(asset, name))?;
+        let node = (0..self.assets.source_asset_count()).find_map(|asset| self.pose.find_node(asset, name))?;
         self.pose.fresh_actor_fk(node).ok()
     }
 
@@ -785,5 +877,25 @@ impl<'source> AutonomousScene<'source> {
         }
         self.revision = self.revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
         Ok(Reprojection { aspect, revision: self.revision, ui })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mod_decoration_weight_ranges_are_exclusive() {
+        for (ticket, expected) in [(0, Some(0)), (1, Some(0)), (2, Some(0)), (3, Some(1)), (4, None)] {
+            assert_eq!(variant_for_ticket([3, 4].into_iter(), ticket), expected, "ticket {ticket}");
+        }
+    }
+
+    #[test]
+    fn mod_decoration_retimes_every_clip_to_the_cycle() {
+        assert_eq!(animation_phase(0, 120, 2.0), (0, 0.0));
+        assert_eq!(animation_phase(60, 120, 2.0), (0, 1.0));
+        assert_eq!(animation_phase(60, 120, 4.0), (0, 2.0));
+        assert_eq!(animation_phase(120, 120, 2.0), (1, 0.0));
     }
 }

@@ -1,7 +1,7 @@
 # What a mod contains
 
-Paths are relative to the root of the mod (the folder, or the root of the zip). The five folder names are lowercase
-and fixed, so `Textures/` is refused: it is not the same as `textures/`.
+Paths are relative to the root of the mod (the folder, or the root of the zip). Folder names are lowercase and fixed,
+so `Textures/` is refused: it is not the same as `textures/`.
 
 ```text
 my-mod/
@@ -12,6 +12,7 @@ my-mod/
   textures/                     textures of models
   ui/                           UI images, cursors, masks
   sounds/                       sounds
+  decor/                        API 2 room-decoration declarations
 ```
 
 ## Accepted files
@@ -30,6 +31,7 @@ glTF/GLB.
 | `textures/` | `<name>.png` or `<name>.ktx2` | A KTX2 texture `textures/<name>`. | [Textures-and-UI](Textures-and-UI.md) |
 | `ui/` | `<name>.png` or `<name>.ktx2` | A KTX2 UI image `ui/<name>`; `ui/clip_<n>` is a mask. | [Textures-and-UI](Textures-and-UI.md) |
 | `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds.md) |
+| `decor/` | `<slug>.toml` | An API 2 room decoration using the corresponding private model and clips. | See below |
 
 Notes:
 
@@ -75,12 +77,27 @@ After `mod add`, `openosaka mod list` prints `(replaces base)` next to each reso
 already has. If a resource you meant to replace is not marked, you probably misspelled its name; it was added as a new
 resource that nothing uses.
 
+## Room decorations (API 2)
+
+Create a starter with `openosaka mod init my-mod ./my-mod --template decor`. A declaration at `decor/<slug>.toml`
+places its paired full model at `models/openosaka-mod/<id>/decor/<slug>.glb` or `.gltf`. Its required
+`position = [x, y, z]` uses room/world units, with each finite coordinate in `-10000..=10000`.
+
+For an animated decoration, add `cycle_ticks = 120` and one to sixteen ordered `[[animations]]` entries, each with
+`clip = "<slug>"` and `weight = <1..=1000>`. A clip lives at
+`anims/openosaka-mod/<id>/decor/<slug>/<clip>.glb`. At each cycle the weights determine relative selection odds;
+the chosen clip is scaled to the cycle length. A static decoration omits both `cycle_ticks` and `animations`.
+Decorations are visual only: they do not change inventory, collisions, actions or saves.
+
+Models must be rigid, with at least one submesh and no skeleton or physics descriptor. Clips animate only unique
+node translation, rotation and scale channels of their paired model. Resources in the private namespace belong to
+their declaring mod and cannot be patched by another pack.
+
 ## Adding versus replacing
 
-A mod replaces resources; the game asks for resources by the names it already knows. A new texture is useful when
-something refers to it: a material patch (`texture = "textures/MYTEX"`) or a whole model that carries its own images.
-A new model, sound or animation under a name the game never asks for is installed but never used. See
-[Overview](Overview.md) for what mods cannot do.
+A mod can replace resources the game already uses. A new texture is useful when something refers to it: a material
+patch (`texture = "textures/MYTEX"`) or a whole model that carries its own images. API 2 also supports declared
+room decorations; an otherwise unreferenced model, sound or animation is not used. See [Overview](Overview.md).
 
 ## Where next
 

@@ -93,11 +93,16 @@ fn append_scene_node_queues<'source>(
             let material = &asset.model.materials[submesh.material_index];
             let geometry = &asset.model.geometries[submesh.geometry_index];
             submeshes.push(submesh_index);
-            materials.push(source_material_owner(
+            let mut owner = source_material_owner(
                 material,
                 geometry,
                 assets.material_texture_has_alpha(asset_index, submesh.material_index)?,
-            ))
+            );
+            if asset_index >= assets.source_asset_count() {
+                owner.fade_slot = None;
+                owner.flags[2] = 0;
+            }
+            materials.push(owner)
         }
         if !submeshes.is_empty() {
             queues.push(ResolvedSceneQueue {
@@ -156,12 +161,12 @@ pub(crate) fn resolve_time_of_day_gate(
     queues: &[ResolvedSceneQueue<'_>],
     owner: &str,
 ) -> Option<PoseNodeId> {
-    for asset in 0..assets.assets.len() {
+    for asset in 0..assets.source_asset_count() {
         if let Some(node) = pose.find_node(asset, owner) {
             return Some(node);
         }
     }
-    queues.iter().find_map(|queue| {
+    queues.iter().filter(|queue| queue.asset_index < assets.source_asset_count()).find_map(|queue| {
         queue
             .materials
             .iter()
@@ -187,7 +192,7 @@ pub(crate) fn resolve_pose_node(
         return Ok(node);
     }
     let mut found = None;
-    for asset in 0..assets.assets.len() {
+    for asset in 0..assets.source_asset_count() {
         if let Some(node) = pose.find_node(asset, name).or_else(|| pose.find_node(asset, normalized)) {
             if found.is_some() {
                 return Err(contract(format!(
@@ -209,7 +214,7 @@ pub(crate) fn resolve_mesh_asset(
     let transform = strip_instance_suffix(source_transform);
     let mut matching = None;
     let mut matching_count = 0;
-    for (asset_index, asset) in assets.assets.iter().enumerate() {
+    for (asset_index, asset) in assets.assets.iter().take(assets.source_asset_count()).enumerate() {
         if pose.find_node(asset_index, source_transform).or_else(|| pose.find_node(asset_index, transform)).is_none() {
             continue;
         }

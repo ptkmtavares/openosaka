@@ -171,6 +171,9 @@ impl<'s> Session<'s> {
             let mut world = input.build()?;
             world.set_prepare_presentation(false);
             world.audio.recorded = Some(Vec::with_capacity(AUDIO_HINT));
+            if let Some(events) = &mut world.sound_events {
+                events.recorded = Some(Vec::new());
+            }
             let watch = Watch::new(&world);
             let mut session = Session {
                 world,
@@ -504,6 +507,11 @@ impl<'s> Session<'s> {
         let mut push = |kind| events.push(Event { update, kind });
         for audio in world.audio.recorded.iter_mut().flat_map(|recorded| recorded.drain(..)) {
             push(EventKind::Audio(audio));
+        }
+        if let Some(recorded) = world.sound_events.as_mut().and_then(|sound| sound.recorded.as_mut()) {
+            for (binding, member) in recorded.drain(..) {
+                push(EventKind::ModSound { binding, member });
+            }
         }
         let action = sim.controller().current();
         if action != watch.action {

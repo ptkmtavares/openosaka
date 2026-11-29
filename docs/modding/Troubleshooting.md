@@ -47,7 +47,7 @@ and what they mean:
 
 | Message | Fix |
 |---|---|
-| ``mod.toml: `api = 2` is unsupported (expected `api = 1`)`` | Set `api = 1`. |
+| `mod.toml: api is unsupported` | Use an API version supported by this OpenOsaka build. |
 | `invalid mod.toml: unknown field ...` | Remove the key; the manifest takes only `api`, `id`, `name` and `version`. |
 | `mod.toml: invalid ID "Bad" (use ...)` | Use lowercase letters, digits, `_` and `-` ([Mod-Manifest](Mod-Manifest.md)). |
 | `mod <id> is already installed at ...; edit it there and run openosaka mod build <id>, or remove it first` | `mod add` never overwrites. Rebuild the installed copy, or remove it ([Installing-Mods](Installing-Mods.md)). |

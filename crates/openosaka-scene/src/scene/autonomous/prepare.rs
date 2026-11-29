@@ -482,7 +482,8 @@ mod tests {
     fn kept_templates_draw_what_fresh_templates_draw() {
         let files = ["clothPink.tga", "clothOrange.tga", "osaka_skinBodyLeotard.tga", "osaka_legLeotard.tga"];
         let assets =
-            SceneAssets::resolve_with_texture04_files(&crate::scene::test_store(), AUTONOMOUS_MODELS, &files).unwrap();
+            SceneAssets::resolve_with_texture04_files(&crate::scene::test_store(), AUTONOMOUS_MODELS, &files, &[])
+                .unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
         let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];

@@ -94,6 +94,7 @@ impl Entry {
             Self::Settings => "openosaka-settings",
             Self::OpenSaves => "openosaka-open-saves",
             Self::OpenReports => "openosaka-open-reports",
+            Self::OpenMods => "openosaka-open-mods",
             Self::Quit => "openosaka-quit",
         }
     }

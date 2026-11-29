@@ -2,6 +2,12 @@ use super::{
     ContentError, ContentStore, GeometryDef, HashMap, ModelAsset, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
     PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, menu, shop,
 };
+use openosaka_content::{anim::ClipGroup, mods::RoomDecoration};
+
+pub(crate) struct DecorationAsset {
+    pub(crate) declaration: RoomDecoration,
+    pub(crate) clips: Vec<ClipGroup>,
+}
 
 /// Models the reference (fixture replay) scene loads.
 pub const SELECTED_MODELS: &[&str] =
@@ -158,6 +164,8 @@ pub struct SceneAssets {
     pub textures: Vec<NamedTexture>,
     pub(crate) texture_file_indices: HashMap<String, usize>,
     pub(crate) texture_name_indices: HashMap<String, usize>,
+    pub(crate) decorations: Vec<DecorationAsset>,
+    pub(crate) source_asset_count: usize,
 }
 
 /// Triangle-list (`4`) or strip (`5`) D3D primitive type and primitive count of one geometry's index span.
@@ -266,7 +274,7 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
 impl SceneAssets {
     /// Loads `names` (`models/<name>.glb`) and their textures from `store`.
     pub fn resolve(store: &ContentStore, names: &[&str]) -> Result<Self, SceneError> {
-        Self::resolve_with_texture04_files(store, names, &[])
+        Self::resolve_with_texture04_files(store, names, &[], &[])
     }
 
     /// [`resolve`](Self::resolve) plus the named wardrobe images (source texture filenames, `texture04`).
@@ -274,8 +282,9 @@ impl SceneAssets {
         store: &ContentStore,
         names: &[&str],
         texture_files: &[&str],
+        decor: &[RoomDecoration],
     ) -> Result<Self, SceneError> {
-        let models = names
+        let mut models = names
             .iter()
             .map(|&name| {
                 let model = store.load_model(name).map_err(|source| SceneError::content("model", name, source))?;
@@ -283,12 +292,25 @@ impl SceneAssets {
                 Ok((model, layer))
             })
             .collect::<Result<Vec<_>, SceneError>>()?;
+        let mut decorations = Vec::with_capacity(decor.len());
+        for declaration in decor {
+            let (mut model, clips) = store
+                .load_decoration(declaration)
+                .map_err(|source| SceneError::content("decoration", &declaration.id, source))?;
+            model.name.clone_from(&declaration.model);
+            let layer = store.model_origin(&format!("models/{}", declaration.model)).unwrap_or("base").to_owned();
+            models.push((model, layer));
+            decorations.push(DecorationAsset { declaration: declaration.clone(), clips });
+        }
         let mut fetch = |name: &str| match store.load_texture_image(name) {
             Ok(texture) => Ok(Some(texture)),
             Err(ContentError::Missing(_)) => Ok(None),
             Err(source) => Err(SceneError::content("texture", name, source)),
         };
-        Self::build(models, &mut fetch, texture_files)
+        let mut result = Self::build(models, &mut fetch, texture_files, names.len())?;
+        result.source_asset_count = names.len();
+        result.decorations = decorations;
+        Ok(result)
     }
 
     /// Binds loaded models: texture records to frames, bones to transforms (garment bones absent from their own
@@ -298,18 +320,19 @@ impl SceneAssets {
         models: Vec<(ModelAsset, String)>,
         fetch: &mut TextureFetch<'_>,
         texture_files: &[&str],
+        source_asset_count: usize,
     ) -> Result<Self, SceneError> {
         let mut assets: Vec<Asset> = Vec::with_capacity(models.len());
         let mut textures = TextureLoader::new(fetch);
-        for (model, layer) in models {
-            if assets.iter().any(|asset| asset.name == model.name) {
+        for (index, (model, layer)) in models.into_iter().enumerate() {
+            if index < source_asset_count && assets.iter().any(|asset| asset.name == model.name) {
                 return Err(contract(format!("duplicate selected model {}", model.name)));
             }
             let mut resources = Vec::with_capacity(model.textures.len());
             for record in &model.textures {
                 // CONFIRMED original numbered face loader: 004689d0/004083c0.
                 // Preserve the sequence; never fabricate a bare OSAKA_FACE alias.
-                let frames = if record.filename.eq_ignore_ascii_case("osaka_face.tga") {
+                let frames = if index < source_asset_count && record.filename.eq_ignore_ascii_case("osaka_face.tga") {
                     let key = resource_key(&record.filename)?;
                     (1..=FACE_FRAMES)
                         .map(|frame| textures.load(&format!("{key}_{frame}")))
@@ -435,7 +458,20 @@ impl SceneAssets {
         }
         let textures = textures.list;
         let texture_name_indices = texture_name_indices(&textures);
-        Ok(Self { assets, textures, texture_file_indices, texture_name_indices })
+        let source_asset_count = source_asset_count.min(assets.len());
+        Ok(Self {
+            assets,
+            textures,
+            texture_file_indices,
+            texture_name_indices,
+            decorations: Vec::new(),
+            source_asset_count,
+        })
+    }
+
+    /// Number of stock assets, excluding appended decorations.
+    pub fn source_asset_count(&self) -> usize {
+        self.source_asset_count
     }
 
     pub(super) fn appearance_texture_index(&self, filename: &str) -> Option<usize> {

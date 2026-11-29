@@ -20,8 +20,8 @@ pub fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 pub fn replace_file(dest: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = dest.file_name().map_or_else(|| "file".into(), |name| name.to_string_lossy());
     let stage = dest.with_file_name(format!(".{name}.{}.stage", std::process::id()));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&stage)?;
     let result = (|| {
-        let mut file = File::create(&stage)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
@@ -103,6 +103,18 @@ mod tests {
         assert_eq!(fs::read(&dest).unwrap(), b"one\ntwo\n");
         let names: Vec<_> = fs::read_dir(&*dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, ["order.txt"]);
+    }
+
+    #[test]
+    fn replace_file_preserves_an_existing_stage() {
+        let dir = Scratch::new("core-replace-file-occupied-stage");
+        let dest = dir.join("order.txt");
+        let stage = dir.join(format!(".order.txt.{}.stage", std::process::id()));
+        fs::write(&dest, b"old").unwrap();
+        fs::write(&stage, b"other writer").unwrap();
+        assert!(replace_file(&dest, b"new").is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
+        assert_eq!(fs::read(&stage).unwrap(), b"other writer");
     }
 
     #[test]

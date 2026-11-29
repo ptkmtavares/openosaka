@@ -29,7 +29,7 @@ use std::num::NonZero;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use voice::{Track, Voice};
+use voice::{Track, Voice, VoiceRole};
 
 /// A join of the ending-track decode that waits longer than this at `PlayMusic` is printed to stderr: the decode
 /// (about 250 ms) starts at `Download`, 1261 updates earlier, so a wait means the run is fast-forwarded. Our
@@ -56,13 +56,16 @@ const AUDIO_IDLE_CLOSE: Duration = Duration::from_secs(30);
 /// the voices that play while the game is paused (a menu cue) are a fraction of a second to a few seconds long.
 const VOICE_POLL: Duration = Duration::from_millis(500);
 
+/// Maximum simultaneous add-on one-shots, independent of stock voices.
+const MAX_MOD_EFFECT_VOICES: usize = 4;
+
 /// What a new voice does to voices already playing. The source behavior is an
 /// UNRESOLVED question: LIKELY primary-segment replacement (DirectMusic docs,
 /// not observed), overlap unproven. There is deliberately no `Default`; the
 /// caller must choose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VoicePolicy {
-    /// A new cue or music stops every voice that is still playing.
+    /// A new stock cue or music stops every stock voice that is still playing.
     ReplacePrimary,
     /// New voices mix over those already playing.
     Parallel,
@@ -87,7 +90,7 @@ pub struct Audio {
     /// Silenced by the frontend (see [`Audio::set_muted`]): no voice plays, and none starts.
     muted: Cell<bool>,
     paused: Cell<bool>,
-    /// The newest voice is a menu cue: the pause request that follows it (menu open) must not silence it.
+    /// The newest stock voice is a menu cue: the pause request following it must not silence it.
     last_is_cue: Cell<bool>,
     /// `Some` while a device was opened (and not lost); dropping it ends all playback.
     output: Option<Output>,
@@ -381,7 +384,7 @@ impl Audio {
             let tracks = std::mem::take(&mut *self.silent.borrow_mut());
             for track in tracks.into_iter().filter(|track| !track.finished(now)) {
                 let source = track.rest(now);
-                self.join(source, Some(track), self.paused.get());
+                self.join(source, Some(track), self.paused.get(), VoiceRole::Stock);
             }
         }
     }
@@ -400,6 +403,16 @@ impl Audio {
     /// Resolves [`CUES`] first, then falls back to direct member name lookup.
     pub fn play_cue(&self, key: &str) -> bool {
         self.start_voice(cue_member(key).unwrap_or(key), false, None)
+    }
+
+    /// Plays a compiled member as a bounded supplementary one-shot without replacing stock audio.
+    /// Returns false if the member or device is unavailable, or the engine is muted or paused.
+    pub fn play_mod_effect(&self, name: &str) -> bool {
+        if self.muted.get() || self.paused.get() {
+            return false;
+        }
+        let Some(buffer) = self.buffer(name) else { return false };
+        self.join(buffer, None, false, VoiceRole::Supplementary)
     }
 
     /// Source `PlayMusic` at `now`: plays ED_MIX_MASTER once. A decode started by [`Audio::load_music`] that is still
@@ -479,9 +492,13 @@ impl Audio {
     pub fn set_paused(&self, paused: bool, now: Instant) {
         self.paused.set(paused);
         let mut voices = self.voices.borrow_mut();
-        let keep = usize::from(paused && self.last_is_cue.get());
-        let held = voices.len() - keep;
-        for voice in &mut voices[..held] {
+        let menu = (paused && self.last_is_cue.get())
+            .then(|| voices.iter().rposition(|voice| voice.role == VoiceRole::Menu))
+            .flatten();
+        for (index, voice) in voices.iter_mut().enumerate() {
+            if Some(index) == menu {
+                continue;
+            }
             if paused {
                 voice.player.pause();
             } else {
@@ -605,7 +622,8 @@ impl Audio {
             return true;
         }
         let track = music_at.map(|now| Track::start(buffer.clone(), now, !self.paused.get()));
-        if !self.join(buffer, track, self.paused.get() && !while_paused) {
+        let role = if while_paused { VoiceRole::Menu } else { VoiceRole::Stock };
+        if !self.join(buffer, track, self.paused.get() && !while_paused, role) {
             return false;
         }
         self.last_is_cue.set(while_paused);
@@ -614,7 +632,7 @@ impl Audio {
 
     /// Plays `source` as a new voice on the output (opened again when it was closed), after making room for it by
     /// the policy; paused when `held`. False when the device cannot be opened again.
-    fn join(&self, source: Pcm16, track: Option<Track>, held: bool) -> bool {
+    fn join(&self, source: Pcm16, track: Option<Track>, held: bool, role: VoiceRole) -> bool {
         let Some(output) = self.device() else { return false };
         if !output.resume() {
             return false;
@@ -622,14 +640,25 @@ impl Audio {
         let Some(mixer) = output.mixer() else { return false };
         self.idle_since.set(None);
         let mut voices = self.voices.borrow_mut();
-        make_room(self.policy, &mut *voices, |voice| voice.player.empty());
+        voices.retain(|voice| {
+            !voice.player.empty()
+                && !(role != VoiceRole::Supplementary
+                    && voice.role != VoiceRole::Supplementary
+                    && self.policy == VoicePolicy::ReplacePrimary)
+        });
+        if role == VoiceRole::Supplementary
+            && voices.iter().filter(|voice| voice.role == VoiceRole::Supplementary).count() >= MAX_MOD_EFFECT_VOICES
+            && let Some(oldest) = voices.iter().position(|voice| voice.role == VoiceRole::Supplementary)
+        {
+            voices.remove(oldest);
+        }
         let player = Player::connect_new(&mixer);
         player.set_volume(self.volume);
         if held {
             player.pause();
         }
         player.append(source);
-        voices.push(Voice { player, track });
+        voices.push(Voice { player, track, role });
         true
     }
 }
@@ -918,7 +947,15 @@ mod tests {
                 .flat_map(|frame| [i16::try_from(frame + 1).unwrap(); 2])
                 .collect();
             let rate = u32::try_from(FRAMES_PER_SECOND).unwrap();
-            cues.chain([Member { name: MUSIC_MEMBER.into(), channels: 2, sample_rate: rate, samples }]).collect()
+            let effects = (1..=5).map(|index| Member {
+                name: format!("openosaka-mod/test/{index}"),
+                channels: 2,
+                sample_rate: rate,
+                samples: vec![index * 100; 200],
+            });
+            cues.chain([Member { name: MUSIC_MEMBER.into(), channels: 2, sample_rate: rate, samples }])
+                .chain(effects)
+                .collect()
         }
 
         type Drain = Rc<RefCell<Option<MixerSource>>>;
@@ -966,6 +1003,45 @@ mod tests {
 
         fn secs(seconds: u64) -> Duration {
             Duration::from_secs(seconds)
+        }
+
+        #[test]
+        fn mod_sound_event_mixes_with_music_and_evicts_only_oldest_effect() {
+            let mut rig = rig(VoicePolicy::ReplacePrimary, false);
+            assert!(rig.audio.play_music(Instant::now()));
+            for index in 1..=5 {
+                assert!(rig.audio.play_mod_effect(&format!("openosaka-mod/test/{index}")));
+            }
+            assert_eq!(rig.audio.playing(), 5);
+            assert_eq!(rig.frame_heard(), Some(1400), "music sample 1 plus effects 200 + 300 + 400 + 500");
+            assert!(rig.audio.play_cue("kettei"));
+            assert_eq!(rig.audio.playing(), 5, "stock replacement leaves supplementary voices alone");
+        }
+
+        #[test]
+        fn mod_sound_event_obeys_pause_mute_stop_and_menu_exemption() {
+            let rig = rig(VoicePolicy::Parallel, false);
+            let audio = &rig.audio;
+            let now = Instant::now();
+            assert!(audio.play_menu_cue("kettei"));
+            assert!(audio.play_mod_effect("openosaka-mod/test/1"));
+            audio.set_paused(true, now);
+            {
+                let voices = audio.voices.borrow();
+                assert!(!voices[0].player.is_paused(), "the stock menu cue stays audible");
+                assert!(voices[1].player.is_paused(), "the supplementary voice is held");
+            }
+            assert!(!audio.play_mod_effect("openosaka-mod/test/2"));
+            audio.set_paused(false, now);
+            assert_eq!(audio.playing(), 2, "no missed effect is queued");
+            audio.set_muted(true, now);
+            assert!(!audio.play_mod_effect("openosaka-mod/test/2"));
+            audio.set_muted(false, now);
+            assert_eq!(audio.playing(), 0);
+            assert!(audio.play_mod_effect("openosaka-mod/test/3"));
+            audio.stop_all();
+            assert_eq!(audio.playing(), 0);
+            assert!(!audio.play_mod_effect("missing"));
         }
 
         #[test]

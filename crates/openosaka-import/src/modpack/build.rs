@@ -10,15 +10,24 @@ use super::install::{LIMITS, MANIFEST_FILE, ModSource};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
-use super::{order, reject};
+use super::{order, reject, transaction};
 use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_content::contract::{validate_model, validate_osaka_model};
 use openosaka_content::model::decode_glb_model;
+use openosaka_content::mods::{MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventSelector, parse_sound_event};
+use openosaka_content::mods::{
+    parse_decoration, validate_decoration_clip, validate_decoration_model, validate_decoration_textures,
+};
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
+use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::{BuildRecord, ContentError, ContentStore, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
+use openosaka_sim::{
+    items::{ItemKind, RECEIVERS},
+    registry::{ENTRIES, Kind},
+};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -148,6 +157,8 @@ const ROUTES: &[Route] = &[
     Route { dir: "models", exts: &["glb", "gltf"], convert: model_file },
     Route { dir: "models", exts: &["toml"], convert: model_materials },
     Route { dir: "models", exts: MODEL_COMPANIONS, convert: model_companion },
+    Route { dir: "decor", exts: &["toml"], convert: decoration_file },
+    Route { dir: "sound-events", exts: &["toml"], convert: decoration_file },
     Route { dir: "anims", exts: &["glb"], convert: anim_glb },
     Route { dir: "textures", exts: TEXTURE_EXTS, convert: texture_file },
     Route { dir: "ui", exts: TEXTURE_EXTS, convert: texture_file },
@@ -220,8 +231,16 @@ fn ends_with_ci(text: &str, suffix: &str) -> bool {
     text.len() >= suffix.len() && text.as_bytes()[text.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
 }
 
+/// Matches a derived source path while accepting any ASCII case for its extension.
+fn source_extension(path: &str, stem: &str, extension: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(actual, ext)| actual == stem && ext.eq_ignore_ascii_case(extension))
+}
+
 fn same(input: Input, ext: &'static str) -> Vec<Output> {
     vec![Output { logical: format!("{}/{}", input.dir, input.stem), ext, bytes: input.bytes, derived: false }]
+}
+fn decoration_file(input: Input) -> Result<Vec<Output>> {
+    Ok(same(input, "toml"))
 }
 
 /// `models/<M>.glb|gltf` (a whole model) or `models/<M>.meshes.glb|gltf` (a mesh patch): normalised to the
@@ -234,7 +253,9 @@ fn model_file(input: Input) -> Result<Vec<Output>> {
     let (folder, name) = input.stem.rsplit_once('/').map_or(("", input.stem.as_str()), |(folder, name)| (folder, name));
     let beside = if folder.is_empty() { format!("{}/", input.dir) } else { format!("{}/{folder}/", input.dir) };
     let read = |rel: &str| (input.files)(&format!("{beside}{rel}"));
-    let converted = convert_bytes(name, &input.ext, &input.bytes, &read, &|names| input.ctx.are_osaka_joints(names))?;
+    let model_name = if input.stem.starts_with("openosaka-mod/") { input.stem.as_str() } else { name };
+    let converted =
+        convert_bytes(model_name, &input.ext, &input.bytes, &read, &|names| input.ctx.are_osaka_joints(names))?;
     let mut outputs = vec![Output {
         logical: format!("{}/{}", input.dir, input.stem),
         ext: "glb",
@@ -349,7 +370,9 @@ pub(super) fn installed(mods_dir: &Path) -> Result<Installed> {
 /// rebuilt layers below it). With several mods a failure does not stop the others: the outcome has the reports of the
 /// mods that were built and the message of each one that was refused.
 pub fn build(content_dir: &Path, mods_dir: &Path, id: Option<&str>) -> Result<BuildOutcome> {
+    let _lock = transaction::lock(mods_dir)?;
     let Installed { mods: mut found, warnings } = installed(mods_dir)?;
+    let listed = order::read(mods_dir)?;
     if let Some(id) = id {
         if !openosaka_content::is_valid_mod_id(id) {
             return Err(reject(format!("invalid mod ID: {id:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)")));
@@ -364,7 +387,6 @@ pub fn build(content_dir: &Path, mods_dir: &Path, id: Option<&str>) -> Result<Bu
         let report = build_path(content_dir, mods_dir, id, path)?;
         return Ok(BuildOutcome { reports: vec![report], failures: Vec::new(), warnings });
     }
-    let listed = order::read(mods_dir)?;
     found.sort_by_key(|(id, _)| listed.iter().position(|listed| listed == id).unwrap_or(usize::MAX));
     let mut outcome = BuildOutcome { warnings, ..BuildOutcome::default() };
     for (id, path) in found {
@@ -401,31 +423,36 @@ pub(super) fn build_source(
     id: &str,
     source: &mut ModSource,
 ) -> Result<BuildReport> {
-    convert(content_dir, mods_dir, id, source).map_err(|e| in_mod(id, e))
+    let transaction = transaction::allocate(mods_dir, ".transactions", id)?;
+    let staging = transaction.join("built");
+    let result = (|| {
+        let report = convert_to(content_dir, mods_dir, id, source, &staging)?;
+        let dest = transaction::check_built(mods_dir, id, true)?;
+        replace_dir(&staging, &dest, &transaction.join("previous-built"))?;
+        Ok(report)
+    })()
+    .map_err(|e| in_mod(id, e));
+    if !transaction.join("previous-built").exists() {
+        let _ = std::fs::remove_dir_all(&transaction);
+    }
+    result
 }
 
-fn convert(content_dir: &Path, mods_dir: &Path, id: &str, source: &mut ModSource) -> Result<BuildReport> {
+pub(super) fn convert_to(
+    content_dir: &Path,
+    mods_dir: &Path,
+    id: &str,
+    source: &mut ModSource,
+    staging: &Path,
+) -> Result<BuildReport> {
     let (manifest, manifest_bytes) = source.manifest()?;
     if manifest.id != id {
-        return Err(reject(format!(
-            "the {MANIFEST_FILE} ID (`{}`) does not match the folder or zip name (`{id}`)",
-            manifest.id
-        )));
+        return Err(reject(format!("the {MANIFEST_FILE} ID (`{}`) does not match `{id}`", manifest.id)));
     }
     let store = ContentStore::open_before(content_dir, mods_dir, id)
         .map_err(|e| reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display())))?;
-
-    let built_root = mods_dir.join(".built");
-    std::fs::create_dir_all(&built_root)?;
-    let staging = built_root.join(format!(".tmp-{id}"));
-    let _ = std::fs::remove_dir_all(&staging);
-    let report = write_layer(&store, id, source, &staging, &manifest_bytes).inspect_err(|_| {
-        let _ = std::fs::remove_dir_all(&staging);
-    })?;
-    swap(&built_root, id, &staging).inspect_err(|_| {
-        let _ = std::fs::remove_dir_all(&staging);
-    })?;
-    Ok(report)
+    manifest.check_requirements(store.mods()).map_err(|e| reject(e.to_string()))?;
+    write_layer(&store, id, source, staging, &manifest_bytes, manifest.api)
 }
 
 /// Writes the whole layer into `staging`; nothing outside `staging` changes.
@@ -435,6 +462,7 @@ fn write_layer(
     source: &mut ModSource,
     staging: &Path,
     manifest: &[u8],
+    api: u32,
 ) -> Result<BuildReport> {
     /// Who made a resource of the layer.
     struct Taken {
@@ -447,8 +475,162 @@ fn write_layer(
     let mut sources: Vec<SourceHash> = Vec::new();
     let mut outputs: Vec<(String, &'static str)> = Vec::new();
     let mut taken: HashMap<String, Taken> = HashMap::new();
-    let (files, is_zip) = (source.files().to_vec(), source.is_zip());
-    let listed: HashSet<&str> = files.iter().map(String::as_str).collect();
+    let (mut files, is_zip) = (source.files().to_vec(), source.is_zip());
+    let listed: HashSet<String> = files.iter().cloned().collect();
+    let mut decorations = BTreeMap::new();
+    let mut model_paths = HashSet::new();
+    let mut clip_models = HashMap::new();
+    for rel in files.iter().filter(|rel| rel.starts_with("decor/")) {
+        if api != 2 {
+            return Err(reject(format!("{rel}: room decorations require manifest API 2")));
+        }
+        let slug = rel
+            .strip_prefix("decor/")
+            .and_then(|s| s.rsplit_once('.'))
+            .filter(|(slug, ext)| !slug.contains('/') && ext.eq_ignore_ascii_case("toml"))
+            .map(|(slug, _)| slug)
+            .ok_or_else(|| reject(format!("{rel}: expected decor/<slug>.toml")))?;
+        if decorations.len() >= 32 {
+            return Err(reject(format!("{rel}: a pack may contain at most 32 decorations")));
+        }
+        let bytes = source.read(rel)?;
+        if bytes.len() > 16 * 1024 {
+            return Err(reject(format!("{rel}: declaration exceeds 16 KiB")));
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
+        let decor = parse_decoration(id, slug, text).map_err(|e| reject(format!("{rel}: {e}")))?;
+        let model_stem = format!("models/{}", decor.model);
+        let models: Vec<_> = files
+            .iter()
+            .filter(|path| source_extension(path, &model_stem, "glb") || source_extension(path, &model_stem, "gltf"))
+            .collect();
+        if models.len() != 1 {
+            return Err(reject(format!("{rel}: expected exactly one companion model {model_stem}.glb or .gltf")));
+        }
+        model_paths.insert(models[0].clone());
+        if let Some(cycle) = &decor.animation {
+            for variant in &cycle.variants {
+                let stem = format!("anims/{}", variant.clip);
+                let clips: Vec<_> = files.iter().filter(|path| source_extension(path, &stem, "glb")).collect();
+                if clips.len() != 1 {
+                    return Err(reject(format!(
+                        "{rel}: expected exactly one animation {stem}.glb for {}",
+                        decor.model
+                    )));
+                }
+                clip_models.insert(clips[0].clone(), decor.model.clone());
+            }
+        }
+        decorations.insert(slug.to_owned(), decor);
+    }
+    let mut sound_events = BTreeMap::new();
+    let mut sound_selectors = std::collections::BTreeSet::new();
+    let mut sound_paths = HashSet::new();
+    for rel in files.iter().filter(|rel| rel.starts_with("sound-events/")) {
+        if api != 2 {
+            return Err(reject(format!("{rel}: sound events require manifest API 2")));
+        }
+        let slug = rel
+            .strip_prefix("sound-events/")
+            .and_then(|s| s.rsplit_once('.'))
+            .filter(|(slug, ext)| !slug.contains('/') && ext.eq_ignore_ascii_case("toml"))
+            .map(|(slug, _)| slug)
+            .ok_or_else(|| reject(format!("{rel}: expected sound-events/<slug>.toml")))?;
+        if sound_events.len() >= MAX_SOUND_EVENTS {
+            return Err(reject(format!("{rel}: too many sound events")));
+        }
+        let bytes = source.read(rel)?;
+        if bytes.len() > MAX_SOUND_EVENT_BYTES {
+            return Err(reject(format!("{rel}: declaration exceeds 16 KiB")));
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
+        let binding = parse_sound_event(id, slug, text).map_err(|e| reject(format!("{rel}: {e}")))?;
+        if !sound_selectors.insert(binding.selector.clone()) {
+            return Err(reject(format!("{rel}: duplicate sound-event selector")));
+        }
+        let stem = format!("sounds/{}", binding.member);
+        let paths: Vec<_> = files
+            .iter()
+            .filter(|path| source_extension(path, &stem, "wav") || source_extension(path, &stem, "opus"))
+            .collect();
+        if paths.len() != 1 {
+            return Err(reject(format!("{rel}: expected exactly one owned sound {stem}.wav or .opus")));
+        }
+        sound_paths.insert(paths[0].clone());
+        match &binding.selector {
+            SoundEventSelector::ActionStart { action } | SoundEventSelector::ActionFrame { action, .. } => {
+                let entry = ENTRIES
+                    .iter()
+                    .find(|entry| entry.action == action.as_str())
+                    .ok_or_else(|| reject(format!("{rel}: unknown action {action:?}")))?;
+                if matches!(&binding.selector, SoundEventSelector::ActionFrame { .. })
+                    && !matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper)
+                {
+                    return Err(reject(format!("{rel}: action {action:?} has no clip cursor")));
+                }
+            }
+            SoundEventSelector::DecorCycle { decor, clip } => {
+                let valid = decorations
+                    .values()
+                    .find(|entry| &entry.id == decor)
+                    .and_then(|entry| entry.animation.as_ref())
+                    .is_some_and(|cycle| {
+                        cycle.variants.iter().any(|variant| variant.clip.rsplit('/').next() == Some(clip.as_str()))
+                    });
+                if !valid {
+                    return Err(reject(format!("{rel}: unknown owned decoration variant {decor}/{clip}")));
+                }
+            }
+            SoundEventSelector::ShopOffer { item }
+            | SoundEventSelector::ShopPurchase { item }
+            | SoundEventSelector::ItemWorn { item }
+            | SoundEventSelector::ItemShown { item } => {
+                let kind = RECEIVERS
+                    .iter()
+                    .find(|(key, _, _)| *key == item.as_str())
+                    .map(|(_, kind, _)| *kind)
+                    .ok_or_else(|| reject(format!("{rel}: unknown receiver {item:?}")))?;
+                if matches!(&binding.selector, SoundEventSelector::ItemWorn { .. })
+                    && !matches!(kind, ItemKind::Accessory | ItemKind::Clothing)
+                    || matches!(&binding.selector, SoundEventSelector::ItemShown { .. }) && kind != ItemKind::RoomItem
+                {
+                    return Err(reject(format!("{rel}: receiver {item:?} has the wrong class")));
+                }
+            }
+        }
+        sound_events.insert(slug.to_owned(), binding);
+    }
+    if api == 2 {
+        for rel in &files {
+            if rel.to_ascii_lowercase().starts_with("sounds/openosaka-mod/") && !sound_paths.contains(rel) {
+                return Err(reject(format!("{rel}: private sound has no matching binding in this pack")));
+            }
+        }
+    }
+    for rel in &files {
+        for prefix in ["models/openosaka-mod/", "anims/openosaka-mod/", "textures/openosaka-mod/"] {
+            if api == 2 && rel.to_ascii_lowercase().starts_with(prefix) {
+                let owned = decorations.values().any(|decor| {
+                    model_paths.contains(rel)
+                        || clip_models.contains_key(rel)
+                        || (prefix == "textures/openosaka-mod/"
+                            && rel.starts_with(&format!("textures/{}/", decor.model)))
+                        || (prefix == "models/openosaka-mod/"
+                            && decor
+                                .model
+                                .rsplit_once('/')
+                                .is_some_and(|(parent, _)| rel.starts_with(&format!("models/{parent}/")))
+                            && rel.rsplit_once('.').is_some_and(|(_, ext)| {
+                                MODEL_COMPANIONS.iter().any(|candidate| ext.eq_ignore_ascii_case(candidate))
+                            }))
+                });
+                if !owned {
+                    return Err(reject(format!("{rel}: private resource has no matching decoration in this pack")));
+                }
+            }
+        }
+    }
+    files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
     // The other files of the mod a converter may read (a model's `.bin`, images): only what the mod lists.
     let beside = |path: &str| -> Result<Vec<u8>> {
@@ -476,12 +658,36 @@ fn write_layer(
             continue;
         }
         let (route, stem, ext) = route(rel)?;
-        let produced = (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside }).map_err(
-            |e| match e {
-                ImportError::Mod(message) => ImportError::Mod(format!("{rel}: {message}")),
-                other => other,
-            },
-        )?;
+        let produced = if let Some(model_name) = clip_models.get(rel) {
+            let model_path = staging.join(format!("models/{model_name}.glb"));
+            let model_bytes =
+                std::fs::read(&model_path).map_err(|e| reject(format!("{rel}: companion {model_name}: {e}")))?;
+            let model = decode_glb_model(model_name, &model_bytes).map_err(content_error)?;
+            let group = stem.clone();
+            let converted = if has_exact_tracks(&bytes)? {
+                bytes
+            } else {
+                convert_nodes(&group, &bytes, &|name| {
+                    model
+                        .transforms
+                        .iter()
+                        .find(|t| t.name == name)
+                        .map(|t| if t.bind_tail.is_some() { SKIN_JOINT_TARGET } else { PLAIN_NODE_TARGET })
+                })?
+            };
+            let clip = decode_glb_anim(&group, &converted).map_err(content_error)?;
+            validate_decoration_clip(&model, &clip).map_err(|e| reject(format!("{rel}: target {model_name}: {e}")))?;
+            vec![Output { logical: format!("anims/{group}"), ext: "glb", bytes: converted, derived: false }]
+        } else if route.dir == "decor" || route.dir == "sound-events" {
+            vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext: "toml", bytes, derived: false }]
+        } else {
+            (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside }).map_err(
+                |e| match e {
+                    ImportError::Mod(message) => ImportError::Mod(format!("{rel}: {message}")),
+                    other => other,
+                },
+            )?
+        };
         for output in produced {
             let digest = blake3::hash(&output.bytes);
             match taken.get(&output.logical.to_ascii_lowercase()) {
@@ -503,6 +709,42 @@ fn write_layer(
         }
     }
     validate_models(store, staging, &outputs)?;
+    for (slug, decor) in &decorations {
+        let file = staging.join(format!("models/{}.glb", decor.model));
+        let model = decode_glb_model(&decor.model, &std::fs::read(&file)?).map_err(content_error)?;
+        validate_decoration_model(&model).map_err(|e| reject(format!("decor/{slug}.toml: {}: {e}", file.display())))?;
+        validate_decoration_textures(&model, &|texture| {
+            taken.contains_key(&format!("textures/{texture}").to_ascii_lowercase())
+        })
+        .map_err(|e| reject(format!("decor/{slug}.toml: {}: {e}", file.display())))?;
+    }
+    for (slug, binding) in &sound_events {
+        let declaration = format!("sound-events/{slug}.toml");
+        let file = staging.join(format!("sounds/{}.opus", binding.member));
+        let sound = decode_opus_sound(&binding.member, &std::fs::read(&file)?)
+            .map_err(|e| reject(format!("{declaration}: {}: {e}", file.display())))?;
+        if sound.samples.len() / usize::from(sound.channels) > 480_000 {
+            return Err(reject(format!("{declaration}: {} exceeds 10 seconds", file.display())));
+        }
+        if let SoundEventSelector::ActionFrame { action, frame } = &binding.selector {
+            let entry = ENTRIES
+                .iter()
+                .find(|entry| entry.action == action.as_str())
+                .ok_or_else(|| reject(format!("{declaration}: unknown action {action}")))?;
+            let path = staging.join(format!("anims/{}.glb", entry.group));
+            let clip = if path.is_file() {
+                decode_glb_anim(entry.group, &std::fs::read(&path)?).map_err(content_error)?
+            } else {
+                store.load_anim(entry.group).map_err(content_error)?
+            };
+            if f64::from(*frame) >= f64::from(clip.period) {
+                return Err(reject(format!(
+                    "{declaration}: frame {frame} is not below {} period {}",
+                    entry.group, clip.period
+                )));
+            }
+        }
+    }
     let source = source.into_inner();
 
     if source.is_zip() {
@@ -510,10 +752,11 @@ fn write_layer(
             .map_err(|e| reject(format!("{}: {e}", source.path().display())))?;
         sources.push(SourceHash { path: format!("{id}.zip"), blake3 });
     }
+    sources.sort_by(|a, b| a.path.cmp(&b.path));
     std::fs::write(staging.join(MANIFEST_FILE), manifest)?;
     let listed = sources.iter().map(|s| SourceFile { path: s.path.clone(), blake3: s.blake3.clone() }).collect();
     writer.finish(listed, Vec::new())?;
-    BuildRecord { api: super::manifest::MOD_API, importer: env!("CARGO_PKG_VERSION").to_owned(), sources }
+    BuildRecord { api: 1, importer: env!("CARGO_PKG_VERSION").to_owned(), sources }
         .write(staging)
         .map_err(|e| reject(format!("build.toml: {e}")))?;
 
@@ -524,13 +767,6 @@ fn write_layer(
         warnings.push(format!("mod `{id}` contains only {MANIFEST_FILE}: no resources to convert"));
     }
     Ok(BuildReport { id: id.to_owned(), resources, warnings })
-}
-
-/// Replaces `.built/<id>` by `staging`; if the second rename fails the previous layer is put back.
-fn swap(built_root: &Path, id: &str, staging: &Path) -> Result<()> {
-    // A previous layer that cannot be removed after the swap is only a leftover: the new layer is in place.
-    replace_dir(staging, &built_root.join(id), &built_root.join(format!(".old-{id}")))?;
-    Ok(())
 }
 
 /// The model-level files a mod provides for one model, as logical names.

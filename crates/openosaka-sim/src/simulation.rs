@@ -7,7 +7,7 @@ use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
 use crate::clothing::AppearanceState;
-use crate::controller::{Controller, ControllerError, Objects};
+use crate::controller::{ActionWitness, Controller, ControllerError, Objects};
 use crate::ending::{self, EndingScene, SceneStep};
 use crate::predicate::command_predicate;
 use crate::registry::{self, RegistryError};
@@ -422,6 +422,7 @@ pub struct Simulation<'a> {
     last_dt: f32,
     /// Ordered audio events not yet drained; output only, never read by simulation logic.
     audio: Vec<AudioEvent>,
+    action_witnesses: Option<Vec<ActionWitness>>,
     /// Sound property nodes of the scene models (`props`), walked after every update callback.
     sound: SoundGraph,
     /// Audit hook: root preparation (the autonomous script chooser) is skipped; only queued commands run.
@@ -492,6 +493,7 @@ impl<'a> Simulation<'a> {
             updates: 0,
             last_dt: 0.0,
             audio: Vec::with_capacity(crate::audio_event::AUDIO_EVENTS_HINT),
+            action_witnesses: None,
             sound,
             scripted_only: false,
         };
@@ -526,6 +528,24 @@ impl<'a> Simulation<'a> {
         });
         std::array::from_fn(|index| INDICES[index].is_some_and(|slot| self.items.worn[slot]))
     }
+    /// Enables or disables presentation-only action observations.
+    pub fn enable_action_witnesses(&mut self, enabled: bool) {
+        if enabled {
+            self.action_witnesses.get_or_insert_with(Vec::new);
+        } else {
+            self.action_witnesses = None;
+        }
+    }
+
+    /// Drains observations from the most recent update, retaining the buffer for reuse.
+    pub fn take_action_witnesses(&mut self) -> impl Iterator<Item = ActionWitness> + '_ {
+        self.action_witnesses.iter_mut().flat_map(|events| events.drain(..))
+    }
+
+    /// Takes the item key charged by the shop during the most recent update.
+    pub fn take_shop_charge(&mut self) -> Option<&'a str> {
+        self.shop.charged.take()
+    }
 
     /// One `00459880` callback: the update (`Self::update`), then the draw passes' Sound visit of the
     /// same callback, which also runs for a frozen update (`00459958 je 00459b34` reaches `00459b45`).
@@ -556,6 +576,10 @@ impl<'a> Simulation<'a> {
     /// world tick, shop, actor and camera updates. Otherwise world time advances, the shop update gates
     /// actor dt (`00445630`), then root preparation and the controller update run.
     fn update(&mut self, callback_ms: f32, input: ShopInput, offline: bool) -> Result<StepOutcome, SimulationError> {
+        if let Some(events) = &mut self.action_witnesses {
+            events.clear();
+        }
+        self.shop.charged = None;
         let dt = self.timing.effective_dt_ms(callback_ms);
         self.last_dt = dt;
         // `00459bf0` is class 0 while the camera override is set (decided before this update's scene update).
@@ -620,7 +644,18 @@ impl<'a> Simulation<'a> {
         let mut predicate = |state: &ActorState<'_>, context: &str, command: &Command| {
             command_predicate(state, context, command, kotatsu)
         };
-        self.controller.update(actor_dt, &mut self.objects, &mut self.actor, &mut predicate)?;
+        if let Some(events) = &mut self.action_witnesses {
+            let mut observe = |event| events.push(event);
+            self.controller.update_with_witness(
+                actor_dt,
+                &mut self.objects,
+                &mut self.actor,
+                &mut predicate,
+                Some(&mut observe),
+            )?;
+        } else {
+            self.controller.update(actor_dt, &mut self.objects, &mut self.actor, &mut predicate)?;
+        }
         // The bodies queue nothing, so the events are read in place and the queue keeps its room.
         for index in 0..self.actor.callbacks.len() {
             let event = self.actor.callbacks[index];

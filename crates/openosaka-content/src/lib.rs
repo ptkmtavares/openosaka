@@ -10,6 +10,8 @@ pub mod error;
 mod layers;
 /// Decoded model assets: nodes, transforms, materials, geometry, and meshes.
 pub mod model;
+/// Versioned mod manifests and decoration contracts.
+pub mod mods;
 /// The native profile image (`OPENOSV`): its encoder, decoder and validation.
 pub mod native_save;
 pub mod patch;
@@ -32,7 +34,7 @@ pub use anim::{ClipGroup, CurveSegment, ScalarTrack, TargetKind};
 pub use contract::OSAKA_ROOT_SCALE;
 pub use cue::{CUES, MUSIC_MEMBER, cue_member};
 pub use error::{ContentError, Result};
-pub use layers::{BuildRecord, ModInfo, SourceHash, hash_file, is_valid_mod_id};
+pub use layers::{BuildRecord, ModInfo, SourceHash, hash_file, is_valid_mod_id, parse_order};
 pub use model::{
     ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
     SubmeshDef, TextureRecord, TransformNode,

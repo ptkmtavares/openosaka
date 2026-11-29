@@ -11,7 +11,7 @@ version = "1.0.0"
 
 | Key | Type | Rule |
 |---|---|---|
-| `api` | integer | Must be exactly `1`. Missing or any other value is refused. |
+| `api` | integer | `1` for replacement packs, or `2` for packs using API 2 additions. Missing or unsupported versions are refused. |
 | `id` | string | The identifier of the mod: `[a-z0-9][a-z0-9_-]{0,63}` (1 to 64 characters; lowercase letters and digits, and `_` or `-` after the first character). |
 | `name` | string | Display name shown by `openosaka mod list`. 1 to 128 characters, no control characters, not blank. |
 | `version` | string | Free-form version text, shown by `mod list`. Same rules as `name`. |
@@ -20,16 +20,29 @@ All four keys are required.
 
 ## Rules
 
-- Unknown keys are refused. Anything besides `api`, `id`, `name` and `version` is an error:
-  ``invalid mod.toml: unknown field `extra`, expected one of `api`, `id`, `name`, `version` ``.
-- A `[behavior]` section is refused. The section is reserved for a future contract that could change behaviour. Under
-  `api = 1`, `mod add` and `mod build` reject a manifest that has it, and the game ignores a layer that has it.
+- Unknown keys are refused. API 1 accepts only `api`, `id`, `name` and `version`; API 2 also accepts `[[requires]]`.
+- A `[behavior]` section is refused for both API versions.
 - The `id` is the name of the installed mod: `mod add` installs it as `mods/<id>` (or `mods/<id>.zip`) whatever the
   folder or zip you passed was called. From then on `mod build` requires the installed folder or zip to carry that same
   name.
 - `mod.toml` must be UTF-8 and at most 64 KiB.
 - An `id` with capital letters (`"Blue-Dress"`) is refused:
   `invalid ID "Blue-Dress" (use [a-z0-9][a-z0-9_-]{0,63})`.
+
+## Dependencies (API 2)
+
+An API 2 pack may declare up to 32 prerequisites:
+
+```toml
+[[requires]]
+id = "foundation"
+version = "1.0"
+```
+
+The version is optional. When present, it must match the prerequisite's manifest version exactly, including case;
+it is not a range. Each ID may appear only once, and a pack cannot require itself. Place every prerequisite earlier
+in the load order and keep it enabled and freshly built. A missing, stale, disabled, later or mismatched prerequisite
+causes the dependent pack to be skipped. OpenOsaka does not download or reorder dependencies.
 
 ## Documentation files at the root
 

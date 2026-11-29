@@ -137,7 +137,7 @@ pub fn is_valid_mod_id(id: &str) -> bool {
 
 /// Parses `order.txt`: one id per line, `\n` or `\r\n`, blank lines and `#` comments skipped, surrounding blanks
 /// trimmed. Invalid and repeated ids are dropped (the first occurrence keeps its place) with one warning each.
-pub(crate) fn parse_order(text: &str) -> (Vec<String>, Vec<String>) {
+pub fn parse_order(text: &str) -> (Vec<String>, Vec<String>) {
     let mut ids: Vec<String> = Vec::new();
     let mut warnings = Vec::new();
     // Editors on Windows prepend a UTF-8 BOM, which would otherwise make the first id invalid.

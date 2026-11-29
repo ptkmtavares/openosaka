@@ -13,6 +13,8 @@ mod compiled_out;
 mod content;
 mod fidelity;
 mod mcp;
+mod mod_authoring;
+mod mod_management;
 mod native_save;
 mod play;
 mod replay;

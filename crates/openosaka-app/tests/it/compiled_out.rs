@@ -54,6 +54,40 @@ fn the_mod_subcommand_warns_and_has_nothing_to_run() -> TestResult {
     refused(&run(&scratch, &["mod", "list"])?, "mods", "the `mod` subcommand");
     Ok(())
 }
+#[test]
+#[cfg(not(feature = "mods"))]
+fn mod_management_compiled_out() -> TestResult {
+    let scratch = Scratch::new("mods-management-compiled-out")?;
+    for args in [
+        &["mod", "enable", "a"][..],
+        &["mod", "disable", "a"],
+        &["mod", "move", "a", "--before", "b"],
+        &["mod", "move", "a", "--after", "b"],
+        &["mod", "update", "source.zip"],
+        &["mod", "remove", "a"],
+        &["mod", "targets"],
+        &["mod", "targets", "models/"],
+        &["mod", "targets", "--model", "OSAKA"],
+        &["mod", "init", "a", "source", "--template", "material"],
+        &["mod", "init", "a", "source", "--template", "sound-event"],
+        &["mod", "profile", "export", "profile.toml"],
+        &["mod", "profile", "apply", "profile.toml"],
+        &["mod", "build", "--check", "source", "--pack", "out.zip"],
+    ] {
+        refused(&run(&scratch, args)?, "mods", "the `mod` subcommand");
+    }
+    for args in [
+        &["mod", "move", "a"][..],
+        &["mod", "move", "a", "--before", "b", "--after", "c"],
+        &["mod", "targets", "models/", "--model", "OSAKA"],
+        &["mod", "build", "a", "--check", "source"],
+        &["mod", "build", "--pack", "out.zip"],
+    ] {
+        let output = run(&scratch, args)?;
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+    Ok(())
+}
 
 #[test]
 #[cfg(not(feature = "debug"))]

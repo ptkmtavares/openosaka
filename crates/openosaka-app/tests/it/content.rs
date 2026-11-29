@@ -2,6 +2,8 @@
 //! from progressions built in code (`support::sim`), never from the original game's save.
 mod cli;
 mod mcp;
+#[cfg(feature = "mods")]
+mod modding;
 mod mods;
 mod play;
 mod replay;

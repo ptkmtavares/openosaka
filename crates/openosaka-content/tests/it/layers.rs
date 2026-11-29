@@ -148,10 +148,10 @@ fn order_txt_tolerates_blank_comment_crlf_duplicates_and_missing_ids() {
 }
 
 #[test]
-fn mod_with_behavior_section_or_api_2_is_ignored() {
+fn mod_with_behavior_section_or_unsupported_api_is_ignored() {
     let t = Tree::new("api");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
-    for id in ["good", "behavior", "api2", "buildapi2", "wrongid", "notoml"] {
+    for id in ["good", "behavior", "api2", "api3", "buildapi2", "wrongid", "notoml"] {
         t.install(id, &[("textures/FACE", "ktx2", id.as_bytes())], &[]);
     }
     let mod_toml =
@@ -159,15 +159,16 @@ fn mod_with_behavior_section_or_api_2_is_ignored() {
     std::fs::write(t.built("behavior").join("mod.toml"), mod_toml("behavior", 1, "\n[behavior]\nscript = \"x\"\n"))
         .expect("write");
     std::fs::write(t.built("api2").join("mod.toml"), mod_toml("api2", 2, "")).expect("write");
+    std::fs::write(t.built("api3").join("mod.toml"), mod_toml("api3", 3, "")).expect("write");
     std::fs::write(t.built("wrongid").join("mod.toml"), mod_toml("other", 1, "")).expect("write");
     std::fs::remove_file(t.built("notoml").join("mod.toml")).expect("remove");
     let mut record = BuildRecord::read(&t.built("buildapi2")).expect("read build.toml");
     record.api = 2;
     record.write(&t.built("buildapi2")).expect("write build.toml");
-    t.order("behavior\napi2\nbuildapi2\nwrongid\nnotoml\ngood\n");
+    t.order("behavior\napi2\napi3\nbuildapi2\nwrongid\nnotoml\ngood\n");
     let store = t.open();
 
-    assert_eq!(ids(&store), ["good"]);
+    assert_eq!(ids(&store), ["api2", "good"]);
     assert_eq!(store.warnings().len(), 5, "{:?}", store.warnings());
     assert_eq!(store.origin("textures/FACE"), Some("good"));
 }

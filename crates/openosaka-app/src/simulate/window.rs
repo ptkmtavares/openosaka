@@ -82,6 +82,7 @@ pub(in crate::simulate) fn windowed<'s>(
                 settings: settings.source.clone(),
                 saves_dir: folders.saves,
                 reports_dir: folders.reports,
+                mods_dir: Some(settings.mods_dir()),
                 switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
                 // The speed has no effect under original pacing.
                 speed: (options.pacing == Pacing::Modern).then(|| openosaka_desktop::tray::SpeedMenu {

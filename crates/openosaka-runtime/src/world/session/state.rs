@@ -164,6 +164,13 @@ pub struct Event {
 pub enum EventKind {
     /// A sound event of the simulation (cue, music load/play/unload), whether or not a device plays it.
     Audio(AudioEvent),
+    /// A dispatched supplementary sound binding, independently of audio-device availability.
+    ModSound {
+        /// Qualified binding identity.
+        binding: String,
+        /// Direct compiled sound member.
+        member: String,
+    },
     /// The controller started an action: its registry name.
     ActionStarted(&'static str),
     /// The TV shop opened an offer.

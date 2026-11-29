@@ -687,6 +687,9 @@ impl Action for ClipAction<'_> {
     fn words(&self) -> [u32; 7] {
         words(self.clip.cursor(), self.position, self.yaw, false, 0.0)
     }
+    fn clip_cursor(&self) -> Option<f32> {
+        Some(self.clip.cursor())
+    }
     fn routine_state(&self) -> Option<[u32; 16]> {
         let mut state = [0; 16];
         state[..3].copy_from_slice(&self.clip.routine_words());
@@ -762,6 +765,9 @@ impl Action for WrapperAction<'_> {
     fn words(&self) -> [u32; 7] {
         self.clip.words()
     }
+    fn clip_cursor(&self) -> Option<f32> {
+        self.clip.clip_cursor()
+    }
     fn routine_state(&self) -> Option<[u32; 16]> {
         self.clip.routine_state()
     }
@@ -831,6 +837,9 @@ impl Action for WalkAction<'_> {
     fn words(&self) -> [u32; 7] {
         let walk = &self.walk;
         words(walk.clip.cursor(), walk.position, walk.yaw, walk.stopped, walk.remaining)
+    }
+    fn clip_cursor(&self) -> Option<f32> {
+        Some(self.walk.clip.cursor())
     }
     fn routine_state(&self) -> Option<[u32; 16]> {
         let mut state = [0; 16];

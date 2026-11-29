@@ -3,8 +3,9 @@
 //! sizes, entry count, decompression ratio) before any byte of a mod is used.
 
 use super::build::{self, BuildReport};
-use super::{ModManifest, order, reject};
+use super::{order, reject, transaction};
 use crate::Result;
+use openosaka_content::mods::ModManifest;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
@@ -280,7 +281,7 @@ impl ModSource {
             return Err(reject(format!("{MANIFEST_FILE}: exceeds {MANIFEST_MAX} bytes")));
         }
         let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{MANIFEST_FILE}: not UTF-8")))?;
-        Ok((ModManifest::parse(text)?, bytes))
+        Ok((ModManifest::parse(text).map_err(|e| reject(e.to_string()))?, bytes))
     }
 
     /// Copies a folder source file by file into `dest` (made if needed).
@@ -313,61 +314,203 @@ pub struct AddReport {
     pub build: BuildReport,
 }
 
-fn remove_any(path: &Path) {
-    if path.is_dir() {
-        let _ = std::fs::remove_dir_all(path);
+/// Result of replacing an installed source.
+#[derive(Debug)]
+pub struct UpdateReport {
+    /// Newly installed source and build.
+    pub install: AddReport,
+    /// Recoverable previous source.
+    pub previous_source: PathBuf,
+}
+
+/// Result of removing an installed source.
+#[derive(Debug)]
+pub struct RemovalReport {
+    /// Removed identifier.
+    pub id: String,
+    /// Recoverable previous source.
+    pub previous_source: PathBuf,
+}
+
+fn stage_source(original: &ModSource, source: &Path, stage: &Path) -> Result<PathBuf> {
+    let path = stage.join(if original.is_zip() { "source.zip" } else { "source" });
+    if original.is_zip() {
+        std::fs::copy(source, &path)?;
     } else {
-        let _ = std::fs::remove_file(path);
+        original.copy_folder_to(&path)?;
+    }
+    Ok(path)
+}
+
+fn destination(mods: &Path, id: &str, zip: bool) -> PathBuf {
+    mods.join(if zip { format!("{id}.zip") } else { id.to_owned() })
+}
+
+fn rollback(
+    moves: &[(PathBuf, PathBuf)],
+    error: crate::ImportError,
+    recovery: &Path,
+    stage: &Path,
+) -> (crate::ImportError, bool) {
+    let mut failures = Vec::new();
+    for (from, to) in moves.iter().rev() {
+        if let Err(e) = std::fs::rename(to, from) {
+            failures.push(format!("{} -> {}: {e}", to.display(), from.display()));
+        }
+    }
+    if failures.is_empty() {
+        (error, true)
+    } else {
+        (
+            reject(format!(
+                "{error}; rollback failed: {}; recovery {}; staging {}",
+                failures.join(", "),
+                recovery.display(),
+                stage.display()
+            )),
+            false,
+        )
     }
 }
 
-/// Installs a mod folder or `.zip` into `mods_dir` under its `mod.toml` id, converts it and lists it last in
-/// `order.txt` (when not listed yet). The source is validated before anything is written; the copy and the converted
-/// layer land in temporary names and are renamed into place, so a refused mod leaves nothing behind. A mod that is
-/// already installed is refused: edit it in `mods/` and run `mod build`.
+fn moved(moves: &mut Vec<(PathBuf, PathBuf)>, from: &Path, to: &Path) -> Result<()> {
+    std::fs::rename(from, to)?;
+    moves.push((from.to_owned(), to.to_owned()));
+    Ok(())
+}
+
+/// Installs a new source and builds it before publishing it as the last enabled mod.
 pub fn add(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<AddReport> {
+    let _lock = transaction::lock(mods_dir)?;
     let mut original = ModSource::open(source, LIMITS)?;
     let (manifest, _) = original.manifest()?;
-    let id = manifest.id.clone();
-    let zip = original.is_zip();
-    let installed = if zip { mods_dir.join(format!("{id}.zip")) } else { mods_dir.join(&id) };
-    for taken in [mods_dir.join(&id), mods_dir.join(format!("{id}.zip"))] {
-        if taken.symlink_metadata().is_ok() {
-            return Err(reject(format!(
-                "mod `{id}` is already installed at {}; edit it there and run `openosaka mod build {id}`, or remove it first",
-                taken.display()
-            )));
+    let id = &manifest.id;
+    let installed = destination(mods_dir, id, original.is_zip());
+    for path in [destination(mods_dir, id, false), destination(mods_dir, id, true)] {
+        if path.symlink_metadata().is_ok() {
+            return Err(reject(format!("mod `{id}` already exists at {}", path.display())));
         }
     }
-    std::fs::create_dir_all(mods_dir)?;
-    let staging = mods_dir.join(if zip { format!(".tmp-{id}.zip") } else { format!(".tmp-{id}") });
-    remove_any(&staging);
-    let outcome = (|| {
-        if zip {
-            std::fs::copy(source, &staging)?;
-        } else {
-            original.copy_folder_to(&staging)?;
-        }
-        // What is built and kept is the staged copy, validated again: the original may change meanwhile.
-        let mut staged = ModSource::open(&staging, LIMITS)?;
-        let (again, _) = staged.manifest()?;
-        if again != manifest {
+    let built = transaction::check_built(mods_dir, id, true)?;
+    if built.symlink_metadata().is_ok() {
+        return Err(reject(format!("orphan built layer {}; move it aside before installing", built.display())));
+    }
+    order::read(mods_dir)?;
+    let stage = transaction::allocate(mods_dir, ".transactions", id)?;
+    let mut moves = Vec::new();
+    let result = (|| {
+        let staged_path = stage_source(&original, source, &stage)?;
+        let mut staged = ModSource::open(&staged_path, LIMITS)?;
+        if staged.manifest()?.0 != manifest {
             return Err(reject(format!("{}: mod changed during installation", source.display())));
         }
-        let report = build::build_source(content_dir, mods_dir, &id, &mut staged)?;
+        let build = build::convert_to(content_dir, mods_dir, id, &mut staged, &stage.join("built"))?;
         drop(staged);
-        std::fs::rename(&staging, &installed)?;
-        Ok(report)
+        moved(&mut moves, &stage.join("built"), &built)?;
+        moved(&mut moves, &staged_path, &installed)?;
+        let order_added = order::append(mods_dir, id)?;
+        Ok(AddReport { manifest: manifest.clone(), installed, order_added, build })
     })();
-    let build = match outcome {
-        Ok(build) => build,
+    match result {
+        Ok(report) => {
+            let _ = std::fs::remove_dir_all(&stage);
+            Ok(report)
+        }
         Err(e) => {
-            remove_any(&staging);
+            let (error, restored) = rollback(&moves, e, &stage, &stage);
+            if restored {
+                let _ = std::fs::remove_dir_all(&stage);
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Replaces an installed source while retaining its former source and layer for recovery.
+pub fn update(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<UpdateReport> {
+    let _lock = transaction::lock(mods_dir)?;
+    let mut original = ModSource::open(source, LIMITS)?;
+    let (manifest, _) = original.manifest()?;
+    let id = &manifest.id;
+    let previous = transaction::source(mods_dir, id)?;
+    if std::fs::canonicalize(source)? == std::fs::canonicalize(&previous)? {
+        return Err(reject(format!("source is already installed; use `openosaka mod build {id}`")));
+    }
+    let built = transaction::check_built(mods_dir, id, true)?;
+    order::read(mods_dir)?;
+    let stage = transaction::allocate(mods_dir, ".transactions", id)?;
+    let staged_result = (|| {
+        let path = stage_source(&original, source, &stage)?;
+        let mut staged = ModSource::open(&path, LIMITS)?;
+        if staged.manifest()?.0 != manifest {
+            return Err(reject(format!("{}: mod changed during update", source.display())));
+        }
+        let build = build::convert_to(content_dir, mods_dir, id, &mut staged, &stage.join("built"))?;
+        Ok((path, build))
+    })();
+    let (staged_path, build) = match staged_result {
+        Ok(result) => result,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&stage);
             return Err(e);
         }
     };
-    let order_added = order::append(mods_dir, &id)?;
-    Ok(AddReport { manifest, installed, order_added, build })
+    let recovery = match transaction::allocate(mods_dir, ".recovery", id) {
+        Ok(path) => path,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(e);
+        }
+    };
+    let previous_source = recovery.join(previous.file_name().ok_or_else(|| reject("installed source has no name"))?);
+    let installed = destination(mods_dir, id, original.is_zip());
+    let mut moves = Vec::new();
+    let result = (|| {
+        moved(&mut moves, &previous, &previous_source)?;
+        if built.exists() {
+            moved(&mut moves, &built, &recovery.join(".built"))?;
+        }
+        moved(&mut moves, &stage.join("built"), &built)?;
+        moved(&mut moves, &staged_path, &installed)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let (error, restored) = rollback(&moves, e, &recovery, &stage);
+        if restored {
+            let _ = std::fs::remove_dir_all(&stage);
+            let _ = std::fs::remove_dir_all(&recovery);
+        }
+        return Err(error);
+    }
+    let _ = std::fs::remove_dir_all(&stage);
+    Ok(UpdateReport { install: AddReport { manifest, installed, order_added: false, build }, previous_source })
+}
+
+/// Removes an installed source while retaining it and its layer for recovery.
+pub fn remove(mods_dir: &Path, id: &str) -> Result<RemovalReport> {
+    let _lock = transaction::lock(mods_dir)?;
+    let previous = transaction::source(mods_dir, id)?;
+    let built = transaction::check_built(mods_dir, id, false)?;
+    order::read(mods_dir)?;
+    let recovery = transaction::allocate(mods_dir, ".recovery", id)?;
+    let previous_source = recovery.join(previous.file_name().ok_or_else(|| reject("installed source has no name"))?);
+    let mut moves = Vec::new();
+    let result = (|| {
+        moved(&mut moves, &previous, &previous_source)?;
+        if built.exists() {
+            moved(&mut moves, &built, &recovery.join(".built"))?;
+        }
+        order::prune(mods_dir, id)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let (error, restored) = rollback(&moves, e, &recovery, &recovery);
+        if restored {
+            let _ = std::fs::remove_dir_all(&recovery);
+        }
+        return Err(error);
+    }
+    Ok(RemovalReport { id: id.to_owned(), previous_source })
 }
 
 #[cfg(test)]

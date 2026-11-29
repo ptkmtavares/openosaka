@@ -38,6 +38,24 @@ pub struct WalkMotion {
     /// Whether the walk is stopped `+78`.
     pub stopped: bool,
 }
+/// Presentation-only observations in controller execution order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ActionWitness {
+    /// A command passed the predicate and its setter succeeded.
+    Dispatch {
+        /// Index in the controller's object registry.
+        index: usize,
+    },
+    /// Raw cursor span of a running clip, before and after its update.
+    Frame {
+        /// Index in the controller's object registry.
+        index: usize,
+        /// Cursor before the update, in animation frames.
+        from: f32,
+        /// Cursor after the update, in animation frames.
+        to: f32,
+    },
+}
 
 /// One registered action object (`map[name]+0x1c`) with its original virtual hooks.
 pub trait Action {
@@ -57,6 +75,10 @@ pub trait Action {
     fn words(&self) -> [u32; 7];
     /// Walk motion contract, or `None` for non-walk actions.
     fn walk_motion(&self) -> Option<WalkMotion> {
+        None
+    }
+    /// Raw animation cursor when this action owns a clip.
+    fn clip_cursor(&self) -> Option<f32> {
         None
     }
     /// Mutable action state for a routine checkpoint, or `None` for unsupported custom objects.
@@ -373,6 +395,7 @@ impl Controller {
         objects: &mut Objects<'_>,
         actor: &mut ActorState<'_>,
         predicate: &mut dyn FnMut(&ActorState<'_>, &str, &Command) -> Predicate,
+        witness: &mut Option<&mut dyn FnMut(ActionWitness)>,
     ) -> Result<Option<usize>, ControllerError> {
         let mut index = 0;
         let mut chosen = None;
@@ -397,6 +420,9 @@ impl Controller {
                 }
                 Predicate::Dispatch => {
                     objects.get_mut(object).set(&self.queue[index].params, actor)?;
+                    if let Some(witness) = witness.as_mut() {
+                        witness(ActionWitness::Dispatch { index: object });
+                    }
                     chosen = Some(object);
                     index += 1;
                     break;
@@ -411,7 +437,6 @@ impl Controller {
     ///
     /// # Errors
     /// A queued command names an action that is not registered, or an action's setter cannot capture its root.
-    #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
     pub fn update(
         &mut self,
         dt: f32,
@@ -419,10 +444,26 @@ impl Controller {
         actor: &mut ActorState<'_>,
         predicate: &mut dyn FnMut(&ActorState<'_>, &str, &Command) -> Predicate,
     ) -> Result<(), ControllerError> {
+        self.update_with_witness(dt, objects, actor, predicate, None)
+    }
+
+    /// Runs one controller update, optionally observing accepted dispatches and running clip cursor spans.
+    ///
+    /// # Errors
+    /// A queued command names an unregistered action, or its setter cannot capture its root.
+    #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
+    pub fn update_with_witness(
+        &mut self,
+        dt: f32,
+        objects: &mut Objects<'_>,
+        actor: &mut ActorState<'_>,
+        predicate: &mut dyn FnMut(&ActorState<'_>, &str, &Command) -> Predicate,
+        mut witness: Option<&mut dyn FnMut(ActionWitness)>,
+    ) -> Result<(), ControllerError> {
         let dt_animation = dt * crate::original::ANIMATION_DELTA_SCALE;
         if self.state == ControllerMode::Idle {
             if !self.pending_valid {
-                self.pending = self.consume(objects, actor, predicate)?;
+                self.pending = self.consume(objects, actor, predicate, &mut witness)?;
                 self.pending_valid = self.pending.is_some();
             }
             self.current = self.pending.take();
@@ -436,7 +477,7 @@ impl Controller {
         let mut done = false;
         if self.state == ControllerMode::Blending {
             if !self.pending_valid {
-                self.pending = self.consume(objects, actor, predicate)?;
+                self.pending = self.consume(objects, actor, predicate, &mut witness)?;
                 // The queue holds the non-blend command `peek` saw, so a consume finds an object; were it ever empty,
                 // the flag must still say so, or the next idle update would enter state 1 with no current action.
                 self.pending_valid = self.pending.is_some();
@@ -476,7 +517,15 @@ impl Controller {
             )]
             let current = self.current.expect("running state has a current action");
             objects.get_mut(current).prepare(false, actor);
-            if !objects.get_mut(current).update(dt_animation, false, 1.0, actor) {
+            let from = if witness.is_some() { objects.get_mut(current).clip_cursor() } else { None };
+            let keep = objects.get_mut(current).update(dt_animation, false, 1.0, actor);
+            if let Some(from) = from
+                && let Some(to) = objects.get_mut(current).clip_cursor()
+                && let Some(witness) = witness.as_mut()
+            {
+                witness(ActionWitness::Frame { index: current, from, to });
+            }
+            if !keep {
                 match self.peek(objects)? {
                     (true, Some(next)) if objects.name(next) != objects.name(current) => {
                         self.progress = 1.0;

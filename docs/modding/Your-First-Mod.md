@@ -3,8 +3,7 @@
 You will build the smallest useful mod from an empty folder. It changes one material of the actor `OSAKA`:
 `maruKage_m0`, the soft round shadow under her feet. You will tint it, install the mod, then edit it and rebuild.
 
-You need the imported content (`openosaka import`, done once) and the `openosaka` program. Every command below was
-run against the imported content of this repository; the outputs shown are what they printed.
+You need the imported content (`openosaka import`, done once) and the `openosaka` program.
 
 > To try this without touching your real mods, add `--set paths.mods=/tmp/my-mods` to the `mod` and `play`
 > commands (and, if the content is not in the default place, `--content <DIR>`). The mods then go to `/tmp/my-mods`
@@ -12,28 +11,23 @@ run against the imported content of this repository; the outputs shown are what 
 
 ## 1. Write the mod
 
-Make a folder with two files. A mod is any folder that has a `mod.toml` at its root.
+Create a starter project and inspect the available targets:
 
 ```sh
-mkdir -p my-first-mod/models
-
-cat > my-first-mod/mod.toml <<'EOF'
-api = 1
-id = "my-first-mod"
-name = "My first mod"
-version = "0.1.0"
-EOF
-
-cat > my-first-mod/models/OSAKA.materials.toml <<'EOF'
-[[material]]
-name = "maruKage_m0"
-rgba = [0.2, 0.4, 0.6, 1.0]
-EOF
+openosaka mod init my-first-mod ./my-first-mod
+openosaka mod targets --model OSAKA
 ```
 
-(Any text editor works; the `cat` lines only save typing.)
+The generated `mod.toml` names the mod and its material patch tints the shadow. You can edit either file with a text
+editor. Before installing, check the project and optionally produce a shareable archive:
 
-- `mod.toml` names the mod. `api` is always `1`; `id` is the mod's identifier (lowercase letters, digits, `_` and `-`);
+```sh
+openosaka mod build --check ./my-first-mod --pack ./my-first-mod.zip
+```
+
+Checking does not install the mod. You can install the folder or the resulting ZIP.
+
+- `mod.toml` names the mod. This starter uses `api = 1`; `id` is the mod's identifier (lowercase letters, digits, `_` and `-`);
   see [Mod-Manifest](Mod-Manifest.md).
 - `models/OSAKA.materials.toml` is a *material patch* for the model `models/OSAKA`. Each `[[material]]` entry picks a
   material of the model by `name` and changes it. Here `rgba` sets the colour, as red, green, blue and alpha between 0
@@ -48,7 +42,7 @@ openosaka mod add ./my-first-mod
 ```text
 Content: .../content/base
 mods:     .../mods
-mod `my-first-mod` ("My first mod" 0.1.0) installed in .../mods/my-first-mod
+mod `my-first-mod` ("my-first-mod" 0.1.0) installed in .../mods/my-first-mod
 order.txt: id appended at the end (last wins)
 mod `my-first-mod`: 1 resource(s) converted
   models/OSAKA.materials
@@ -66,7 +60,7 @@ openosaka mod list
 
 ```text
 Mods (load order; last wins):
-  1. my-first-mod "My first mod" 0.1.0 [ok]
+  1. my-first-mod "my-first-mod" 0.1.0 [ok]
      1 resource(s), 1 replace base content
        models/OSAKA.materials (replaces base)
 ```
@@ -127,8 +121,8 @@ Start the game again: the round shadow under her feet is gone.
 
 ## 6. Remove it
 
-Delete the line `my-first-mod` from `order.txt` in the mods directory. The game no longer applies the mod. To remove it
-completely, also delete `mods/my-first-mod` and `mods/.built/my-first-mod`. See [Installing-Mods](Installing-Mods.md).
+Run `openosaka mod remove my-first-mod`. The previous source is retained in the recovery directory printed by the
+command. See [Installing-Mods](Installing-Mods.md).
 
 ## Next steps
 

@@ -45,6 +45,7 @@ impl Frontend {
                 Slot::Entry("Switch to Wallpaper", Entry::Switch),
                 Slot::Entry("Open Saves Folder", Entry::OpenSaves),
                 Slot::Entry("Open Reports Folder", Entry::OpenReports),
+                Slot::Entry("Open Mods Folder", Entry::OpenMods),
                 Slot::Entry("Open Settings", Entry::Settings),
                 Slot::Entry("Quit OpenOsaka", Entry::Quit),
             ],
@@ -53,6 +54,7 @@ impl Frontend {
                 Slot::Entry("Switch to Window", Entry::Switch),
                 Slot::Entry("Open Saves Folder", Entry::OpenSaves),
                 Slot::Entry("Open Reports Folder", Entry::OpenReports),
+                Slot::Entry("Open Mods Folder", Entry::OpenMods),
                 Slot::Entry("Open Settings", Entry::Settings),
                 Slot::Entry("Stop Wallpaper", Entry::Quit),
             ],
@@ -82,6 +84,7 @@ enum Entry {
     Settings,
     OpenSaves,
     OpenReports,
+    OpenMods,
     Quit,
 }
 
@@ -125,6 +128,8 @@ pub struct Options {
     pub saves_dir: Option<PathBuf>,
     /// The folder of the bug-report zips the Open Reports Folder entry opens; the entry is off without it.
     pub reports_dir: Option<PathBuf>,
+    /// The folder of installed mods the Open Mods Folder entry opens; the entry is off without it.
+    pub mods_dir: Option<PathBuf>,
     /// Whether the other frontend can be started.
     pub switch_available: bool,
     /// The speeds to offer; none when the frontend runs at one speed (original pacing).
@@ -136,6 +141,7 @@ struct Available {
     settings: bool,
     saves: bool,
     reports: bool,
+    mods: bool,
     switch: bool,
 }
 
@@ -145,6 +151,7 @@ impl Available {
             Entry::Settings => self.settings,
             Entry::OpenSaves => self.saves,
             Entry::OpenReports => self.reports,
+            Entry::OpenMods => self.mods,
             Entry::Switch => self.switch,
             Entry::Show | Entry::Quit => true,
         }
@@ -162,16 +169,19 @@ impl Tray {
     /// Adds the icon when enabled. If the shell has no tray, logs a warning without changing how the frontend runs.
     /// `dispatch` may run on a platform worker, so it must hand actions off to the frontend rather than handle them there.
     pub fn start(options: Options, dispatch: impl Fn(Action) + Send + Sync + 'static) -> Option<Self> {
-        let Options { enabled, frontend, settings, saves_dir, reports_dir, switch_available, speed } = options;
+        let Options { enabled, frontend, settings, saves_dir, reports_dir, mods_dir, switch_available, speed } =
+            options;
         if !enabled {
             return None;
         }
         let absolute = |path: Option<PathBuf>| path.and_then(|path| std::path::absolute(path).ok());
-        let (settings, saves_dir, reports_dir) = (absolute(settings), absolute(saves_dir), absolute(reports_dir));
+        let (settings, saves_dir, reports_dir, mods_dir) =
+            (absolute(settings), absolute(saves_dir), absolute(reports_dir), absolute(mods_dir));
         let available = Available {
             settings: settings.is_some(),
             saves: saves_dir.is_some(),
             reports: reports_dir.is_some(),
+            mods: mods_dir.is_some(),
             switch: switch_available,
         };
         let on_pick: Dispatch = Box::new(move |pick| match pick {
@@ -183,6 +193,7 @@ impl Tray {
             Pick::Entry(Entry::Settings) => open_in_background(settings.as_deref(), false),
             Pick::Entry(Entry::OpenSaves) => open_in_background(saves_dir.as_deref(), true),
             Pick::Entry(Entry::OpenReports) => open_in_background(reports_dir.as_deref(), true),
+            Pick::Entry(Entry::OpenMods) => open_in_background(mods_dir.as_deref(), true),
         });
         match platform::NativeTray::new(frontend, available, speed, on_pick) {
             Ok(native) => Some(Self { native }),

@@ -68,12 +68,18 @@ impl<'source> AutonomousScene<'source> {
         // order: room, actor with its garments, then the receivers.
         let mut queue = Vec::new();
         let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-        let room = assets.assets.iter().position(|candidate| candidate.name == ROOM_INSTANCE.0);
+        let room = assets
+            .assets
+            .iter()
+            .take(assets.source_asset_count())
+            .position(|candidate| candidate.name == ROOM_INSTANCE.0);
         let mut receivers = Vec::with_capacity(ITEM_MODELS.len() + 1);
         let mut roots = vec![ROOM_INSTANCE];
         roots.extend(ITEM_MODELS.iter().map(|&(_, model, instance)| (model, instance)));
         for (model, instance) in roots {
-            let Some(asset) = assets.assets.iter().position(|candidate| candidate.name == model) else {
+            let Some(asset) =
+                assets.assets.iter().take(assets.source_asset_count()).position(|candidate| candidate.name == model)
+            else {
                 continue;
             };
             let root = pose
@@ -105,9 +111,33 @@ impl<'source> AutonomousScene<'source> {
         for &asset in receivers.iter().filter(|&&asset| Some(asset) != room) {
             append_asset_scene_queues(assets, &pose, asset, &mut queue)?;
         }
+        let mut mod_animations = Vec::new();
+        for (offset, decor) in assets.decorations.iter().enumerate() {
+            let asset = assets.source_asset_count() + offset;
+            let [x, y, z] = decor.declaration.position;
+            let root = pose.add_instance_root(
+                asset,
+                "__openosaka_decor",
+                [x, y, z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                render_root,
+            )?;
+            for &scene_root in &assets.assets[asset].model.roots {
+                pose.attach_model_root(asset, scene_root, root)?;
+            }
+            append_asset_scene_queues(assets, &pose, asset, &mut queue)?;
+            if let Some(cycle) = &decor.declaration.animation {
+                mod_animations.push(super::ModAnimation::new(
+                    &decor.declaration.id,
+                    cycle,
+                    &decor.clips,
+                    &pose,
+                    asset,
+                )?);
+            }
+        }
         let item_gate_nodes = std::array::from_fn(|i| {
             let (_, _, instance) = ITEM_MODELS[i];
-            (0..assets.assets.len())
+            (0..assets.source_asset_count())
                 .filter(|&asset| asset != osaka_asset)
                 .find_map(|asset| pose.find_node(asset, instance))
         });
@@ -261,6 +291,7 @@ impl<'source> AutonomousScene<'source> {
             epoch: 0,
             pose,
             osaka_asset,
+            mod_animations,
             actor_root,
             osaka_root,
             camera_chain,

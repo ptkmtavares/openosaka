@@ -871,6 +871,8 @@ mod tests {
             textures: Vec::new(),
             texture_file_indices: Default::default(),
             texture_name_indices: Default::default(),
+            decorations: Vec::new(),
+            source_asset_count: 1,
         }
     }
 

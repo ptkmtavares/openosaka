@@ -100,6 +100,7 @@ impl Run {
             settings: self.settings.source.clone(),
             saves_dir: folders.saves,
             reports_dir: folders.reports,
+            mods_dir: Some(self.settings.mods_dir()),
             switch_available: self.window.is_some(),
             speed: Some(openosaka_desktop::tray::SpeedMenu {
                 presets: self.settings.speed_presets.clone(),

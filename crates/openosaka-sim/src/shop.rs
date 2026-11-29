@@ -249,6 +249,8 @@ pub struct Shop<'a> {
     spin: f32,
     /// Audio calls of updates since the owner last took them; not simulation state.
     pub(crate) audio: Vec<AudioEvent>,
+    /// Receiver charged in the current simulation update; presentation output only.
+    pub(crate) charged: Option<&'a str>,
 }
 
 impl<'a> Shop<'a> {
@@ -279,6 +281,7 @@ impl<'a> Shop<'a> {
             updates: 0,
             spin: 0.0,
             audio: Vec::with_capacity(crate::audio_event::AUDIO_EVENTS_HINT),
+            charged: None,
         }
     }
 
@@ -347,6 +350,7 @@ impl<'a> Shop<'a> {
             let candidate = self.candidate.expect("open shop has a candidate");
             *balance = balance.wrapping_sub(candidate.price);
             items.activate(candidate.key);
+            self.charged = Some(candidate.key);
             self.state = ShopStage::Paying;
             self.audio.push(AudioEvent::Cue("tvRegi"));
         }

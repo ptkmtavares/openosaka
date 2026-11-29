@@ -17,6 +17,7 @@ mod profile;
 mod routine;
 pub mod session;
 mod shared;
+mod sound_events;
 mod spawn;
 pub(crate) mod transition;
 mod visual;

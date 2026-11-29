@@ -414,13 +414,10 @@ pub(crate) struct ResetArgs {
 
 /// `openosaka mod`.
 #[derive(Subcommand, Debug)]
-#[command(long_about = "Install, rebuild and list mods.\n\n\
-Mods live in the mods directory (`paths.mods`; default `mods` next to the content directory).\n\n\
-add:   copies a mod folder or .zip (it needs a mod.toml with api = 1, id, name, version) to mods/<id>[.zip], converts it \
-to mods/.built/<id> and appends the id to mods/order.txt. Nothing is left behind when the mod is refused.\n\
-build: converts again after editing the files in mods/ (every mod when no id is given; the game skips a mod whose source \
-changed until it is rebuilt).\n\
-list:  load order (the last mod wins), what each mod replaces, whether the game applies it, and conflicts.")]
+#[command(long_about = "Install, rebuild and manage mods.\n\n\
+Mods live in the mods directory (`paths.mods`; default `mods` next to the content directory). \
+The last enabled mod wins conflicts. Changes take effect on the next start. Close OpenOsaka and the wallpaper \
+before building, updating or removing mods.")]
 pub(crate) enum ModCommand {
     /// Install a mod from a folder or a .zip
     Add {
@@ -430,10 +427,68 @@ pub(crate) enum ModCommand {
     /// Convert installed mods again after editing them
     Build {
         /// The mod id (default: every mod)
+        #[arg(conflicts_with = "check")]
         id: Option<String>,
+        /// Validate a source folder or zip without installing it
+        #[arg(long)]
+        check: Option<PathBuf>,
+        /// Pack a checked source folder into a new zip
+        #[arg(long, requires = "check")]
+        pack: Option<PathBuf>,
+    },
+    /// List available replacement targets or inspect a model
+    Targets {
+        /// Filter logical resource names (ASCII case-insensitive)
+        #[arg(conflicts_with = "model")]
+        prefix: Option<String>,
+        /// Show the materials and transforms of a model
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Create a mod project
+    Init {
+        /// The new mod's id
+        id: String,
+        /// Directory to create
+        directory: PathBuf,
+        /// Starter template
+        #[arg(long, default_value = "material", value_parser = ["material", "decor", "sound-event"])]
+        template: String,
+    },
+    /// Enable an installed mod at the end of the load order
+    Enable { id: String },
+    /// Disable a mod without deleting it
+    Disable { id: String },
+    /// Move an enabled mod before or after another enabled mod
+    Move {
+        id: String,
+        /// Place before this mod
+        #[arg(long, required_unless_present = "after", conflicts_with = "after")]
+        before: Option<String>,
+        /// Place after this mod
+        #[arg(long, required_unless_present = "before", conflicts_with = "before")]
+        after: Option<String>,
+    },
+    /// Replace an installed mod from a folder or zip, preserving its order
+    Update { path: PathBuf },
+    /// Remove an installed mod and retain a recovery copy
+    Remove { id: String },
+    /// Export or apply an ordered mod loadout
+    Profile {
+        #[command(subcommand)]
+        command: ModProfileCommand,
     },
     /// List the installed mods
     List,
+}
+
+/// `openosaka mod profile`.
+#[derive(Subcommand, Debug)]
+pub(crate) enum ModProfileCommand {
+    /// Export the enabled mods to a new profile file
+    Export { file: PathBuf },
+    /// Apply a profile using already installed and built mods
+    Apply { file: PathBuf },
 }
 
 /// `openosaka doctor`.
@@ -616,11 +671,11 @@ mod tests {
         ));
         assert!(matches!(
             parse_from(&["mod", "build", "x"]).unwrap().command,
-            Some(Command::Mod(ModCommand::Build { id: Some(id) })) if id == "x"
+            Some(Command::Mod(ModCommand::Build { id: Some(id), .. })) if id == "x"
         ));
         assert!(matches!(
             parse_from(&["mod", "build"]).unwrap().command,
-            Some(Command::Mod(ModCommand::Build { id: None }))
+            Some(Command::Mod(ModCommand::Build { id: None, .. }))
         ));
         assert!(parse_from(&["mod", "list", "extra"]).is_err() && parse_from(&["mod", "add"]).is_err());
         assert!(matches!(

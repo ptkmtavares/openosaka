@@ -19,7 +19,11 @@ mod mod_anim;
 #[cfg(feature = "mods")]
 mod mod_inputs;
 #[cfg(feature = "mods")]
+mod mod_management;
+#[cfg(feature = "mods")]
 mod mod_models;
+#[cfg(feature = "mods")]
+mod mod_profile;
 #[cfg(feature = "mods")]
 mod modpack;
 mod original;

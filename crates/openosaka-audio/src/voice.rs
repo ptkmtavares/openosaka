@@ -7,9 +7,18 @@ use rodio::Player;
 
 use crate::Pcm16;
 
+/// Supplementary effects mix independently of the stock primary-voice policy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VoiceRole {
+    Stock,
+    Menu,
+    Supplementary,
+}
+
 /// A sound that plays on the output. Dropping it stops the sound.
 pub(crate) struct Voice {
     pub(crate) player: Player,
+    pub(crate) role: VoiceRole,
     /// `Some` for music: its position is kept by the clock, not by the player, which a muted engine drops.
     pub(crate) track: Option<Track>,
 }
