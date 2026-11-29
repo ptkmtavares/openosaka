@@ -69,6 +69,17 @@ fn set_help_lists_settings_and_their_values() -> TestResult {
     let text = stdout(&help);
     assert!(text.contains("audio.enabled = "), "{text}");
     assert!(text.contains("frame.present_mode = "), "{text}");
+    for (key, hint) in [
+        ("audio.enabled", "true | false"),
+        ("frame.present_mode", "\"fifo\""),
+        ("wallpaper.audio.enabled", "true | false"),
+        ("display.nope", "keys of [display]"),
+    ] {
+        let missing = scratch.run(&["--set", key, "config", "show"])?;
+        assert_eq!(missing.status.code(), Some(2), "{key}");
+        assert!(stderr(&missing).contains(hint), "{key}: {}", stderr(&missing));
+        assert!(!scratch.settings().exists(), "{key} must not change settings");
+    }
     Ok(())
 }
 

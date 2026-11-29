@@ -45,7 +45,7 @@ Every command accepts these global options:
 | `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set frame.present_mode=immediate`. Repeatable. |
 
 `openosaka --help` lists the setting keys and accepted values under `--set`; `openosaka config explain KEY` also
-shows the description and default.
+shows the description and default. `openosaka --set KEY` reports that key's accepted values without changing a setting.
 
 The precedence is: defaults, then the file's shared values, then the file's table of the running frontend (see [Window and wallpaper](#window-and-wallpaper)), then `--preset`, then `--set`, then `--content`. `openosaka-wallpaper` accepts the same options.
 
