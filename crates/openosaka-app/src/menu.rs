@@ -344,6 +344,32 @@ mod tests {
     }
 
     #[test]
+    fn reopening_with_the_mouse_preserves_the_muted_setting() {
+        let mut menu = menu();
+        let layout = Layout { viewport: (640, 480), scale: 1.0 };
+        let now = Instant::now();
+        let mute = Some((458, 279));
+        let decide = Some((444, 376));
+        menu.commit(MenuSetting::Sound(true));
+        menu.close();
+        menu.open();
+        menu.view(layout, mute, now);
+        assert!(menu.view(layout, mute, now + SLIDE_DURATION).unwrap().sound);
+        let muted = MenuSetting::Sound(false);
+        assert_eq!(menu.press(layout, mute).action, Some(Action::Apply(muted)));
+        menu.commit(muted);
+        assert_eq!(menu.press(layout, decide).action, Some(Action::Resume));
+        menu.close();
+        assert!(!menu.shows());
+
+        menu.open();
+        menu.view(layout, mute, now + SLIDE_DURATION);
+        let reopened = menu.view(layout, mute, now + 2 * SLIDE_DURATION).unwrap();
+        assert!(!reopened.sound && menu.accepts_input());
+        assert_eq!(menu.press(layout, mute).action, None, "reopening did not reactivate sound");
+    }
+
+    #[test]
     fn pointer_input_clears_keyboard_preview_without_changing_values() {
         let mut menu = menu();
         let layout = Layout { viewport: (640, 480), scale: 1.0 };
