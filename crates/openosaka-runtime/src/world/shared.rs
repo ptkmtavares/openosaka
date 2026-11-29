@@ -130,7 +130,7 @@ pub struct Shared<'s> {
     pub stop: AtomicBool,
     /// Game speed multiplier in thousandths (modern pacing only); `1000` = original rate.
     speed_milli: AtomicU32,
-    /// Most updates one published frame may cover (`0` = unlimited): see [`Shared::set_publish_span`].
+    /// Target publication span for interpolation (`0` = no interpolation bound).
     pub(super) publish_span: AtomicU32,
     /// The frontend ended with an error: the pass thread skips the shutdown save.
     pub(super) fatal: AtomicBool,
@@ -392,8 +392,8 @@ impl<'s> Shared<'s> {
         })
     }
 
-    /// Makes the pass thread publish a frame at least every `ticks` updates (`0` = once per pass, however long),
-    /// so an interpolating presenter always has two real states that close together to blend between.
+    /// Sets the normal update span of frames prepared for interpolation (`0` = no interpolation bound).
+    /// Accelerated catch-up may publish frames farther apart; the presenter does not blend across that gap.
     pub fn set_publish_span(&self, ticks: u32) {
         self.publish_span.store(ticks, Ordering::Relaxed);
     }

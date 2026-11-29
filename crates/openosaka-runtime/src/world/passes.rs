@@ -122,7 +122,7 @@ fn drive_passes<'s>(
             break;
         }
         let batch = (speed.floor() as u64).max(1);
-        // A pass covers at most `publish_span` updates when a presenter interpolates (`0` = a whole batch).
+        // Target span for timely interpolation; catch-up can advance farther before publishing.
         let limit = u64::from(shared.publish_span.load(Ordering::Relaxed));
         let span = if limit == 0 { batch } else { batch.min(limit) };
         let mut due = owed(ticks, now);
@@ -365,7 +365,7 @@ struct Frames {
     /// The due time the last frame was built for (`0` = none yet): that frame is on its way, the next is not due before
     /// one more interval.
     served: u64,
-    /// Most updates one pass may publish at once (`0` = unlimited): [`Shared::set_publish_span`].
+    /// Target span for interpolation (`0` = no interpolation bound): [`Shared::set_publish_span`].
     limit: u64,
 }
 
