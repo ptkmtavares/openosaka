@@ -30,11 +30,6 @@ const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
 /// Capacity the expansion scratch and the controller's queue start at: the commands of the longest script, with room to
 /// spare.
 const COMMANDS_HINT: usize = 64;
-/// Updates between two rings of the wind chime while the fan runs (4 s at 60 updates per second). Chosen; the original
-/// registers the `chime` cue (`0050d5c8`) and never fires it.
-const CHIME_PERIOD_UPDATES: u64 = 240;
-/// The clips during which the fan blows, so the wind chime rings: `senpuki00` and `senpuki01` of the `senpuki` script.
-const FAN_CLIPS: [&str; 2] = ["senpuki00", "senpuki01"];
 
 /// Actor-owned decision state read and written by root preparation.
 #[derive(Debug, Clone, Default)]
@@ -568,7 +563,6 @@ impl<'a> Simulation<'a> {
     pub fn step(&mut self, callback_ms: f32, input: ShopInput) -> Result<StepOutcome, SimulationError> {
         let outcome = self.update(callback_ms, input, false)?;
         self.sound.append_fires(&self.actor.pose, &self.items, self.actor.room_flag, &mut self.audio);
-        self.ring_chime();
         Ok(outcome)
     }
 
@@ -583,18 +577,6 @@ impl<'a> Simulation<'a> {
     /// The offline updates precede the observed session; online input and journal indices start at zero.
     pub fn begin_observed_routine(&mut self) {
         self.updates = 0;
-    }
-
-    /// With hidden content, the wind chime (`furin`) rings while the fan runs (`senpuki00`, `senpuki01`), once every
-    /// [`CHIME_PERIOD_UPDATES`]. Audio only: no state and no draw, so it never feeds back into the simulation.
-    fn ring_chime(&mut self) {
-        if !self.hidden_content || !self.updates.is_multiple_of(CHIME_PERIOD_UPDATES) || !self.items.active("furin") {
-            return;
-        }
-        let fan_running = self.controller.current().is_some_and(|index| FAN_CLIPS.contains(&self.objects.name(index)));
-        if fan_running {
-            self.audio.push(AudioEvent::Cue("chime"));
-        }
     }
 
     /// The update half of `00459880`. The ending scene updates first; a frozen frame stops there, skipping the
