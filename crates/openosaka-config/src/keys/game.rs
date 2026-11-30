@@ -92,7 +92,7 @@ pub(super) static KEYS: &[Key] = &[
         "game.hidden_content",
         Scope::Shared,
         "true",
-        "Osaka also plays content the original stores and never reaches (a kotatsu doze, a clean wake-up, sitting at the desk). Off plays only what the original played.",
+        "Osaka also plays content the original stores and never reaches (a kotatsu doze, a clean wake-up, the desk, the doorbell). Off: the original only.",
         |s| s.hidden_content
     ),
     optional_bool_key!(

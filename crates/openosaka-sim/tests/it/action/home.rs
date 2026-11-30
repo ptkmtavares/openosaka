@@ -299,6 +299,21 @@ fn hidden_chair<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     ]
 }
 
+/// The `doorbell` script: a moment, out of the door, a short wait and back; no draw.
+fn doorbell<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let mut expected = Vec::new();
+    append(&mut expected, "wait", &["2500t"]);
+    expected.extend(target_walk_prefix("doorOut00", origins));
+    append(&mut expected, "doorOut00", &[]);
+    append(&mut expected, "roomOut", &["out"]);
+    append(&mut expected, "doorIn00", &[]);
+    append(&mut expected, "wait", &["6000t"]);
+    append(&mut expected, "doorOut00", &[]);
+    append(&mut expected, "roomOut", &["in"]);
+    append(&mut expected, "doorIn00", &[]);
+    vec![Case { key: "doorbell", setup: actor(origins), seed: 42, expected, expected_rng: 42 }]
+}
+
 pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     [
         eat_and_furo(origins),
@@ -311,6 +326,7 @@ pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
         box_action(origins),
         chair_roll_conga(origins),
         hidden_chair(origins),
+        doorbell(origins),
     ]
     .into_iter()
     .flatten()

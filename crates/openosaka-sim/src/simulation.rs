@@ -57,6 +57,8 @@ pub struct Brain {
     saved_seconds: Option<f32>,
     /// Scratch of the script expansion: the commands of the script just selected.
     commands: Vec<Command>,
+    /// The hidden `doorbell` script was just selected; the update rings the bell and clears it.
+    doorbell_rung: bool,
 }
 
 /// Inputs that are part of the world/save state rather than the actor.
@@ -110,6 +112,7 @@ impl Brain {
             Selection::Change => self.in_nightwear = !self.in_nightwear,
             Selection::Grooming => self.needs.restlessness -= 10.0,
             Selection::Teleporter => self.needs.sleepiness += 10.0,
+            Selection::Doorbell => self.doorbell_rung = true,
             Selection::Other => {}
         }
     }
@@ -644,6 +647,9 @@ impl<'a> Simulation<'a> {
         };
         if !self.scripted_only {
             self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;
+        }
+        if std::mem::take(&mut self.brain.doorbell_rung) && !offline {
+            self.audio.push(AudioEvent::Cue("chime"));
         }
         if let Some(flag) = self.brain.world_flag_write.take() {
             self.clock.flag = flag;

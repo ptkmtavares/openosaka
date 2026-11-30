@@ -2,7 +2,7 @@
 //! natural startup and the keys that expand to nothing.
 use super::{Case, actor};
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ExpansionError, coordinate_target, expand_script, fallback_script, weighted_index};
+use openosaka_sim::action::{Actor, ExpansionError, coordinate_target, expand_script, fallback_script, weighted_index};
 
 fn expected(walk: [&str; 2], teijin: &str) -> Vec<(String, Vec<String>)> {
     [
@@ -53,6 +53,20 @@ fn weighted_threshold_uses_pc24_product_and_inclusive_scan() {
     assert_eq!(weighted_index(&[0, 5], 0), 0);
     // Natural controller04 fallback draw.
     assert_eq!(weighted_index(&[10, 50, 30, 30, 20, 30, 20, 30], 3332), 1);
+}
+
+/// The hidden `doorbell` is a rare fallback record, and only with hidden content.
+#[test]
+fn the_doorbell_is_a_rare_fallback_of_hidden_content() {
+    let rings = |hidden_content: bool| {
+        let setup = Actor { hidden_content, ..actor(&[]) };
+        (0..2000_u32)
+            .filter(|&seed| fallback_script(&setup, &mut Rng::new(seed.wrapping_mul(2_654_435_761))) == "doorbell")
+            .count()
+    };
+    assert_eq!(rings(false), 0, "the original never picks it");
+    let hidden = rings(true);
+    assert!((1..200).contains(&hidden), "{hidden} of 2000 fallbacks");
 }
 
 #[test]

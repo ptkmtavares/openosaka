@@ -115,12 +115,17 @@ fn weighted_index_by(len: usize, draw: u16, weight_at: impl Fn(usize) -> i32) ->
     len - 1
 }
 
+/// Weight of the hidden `doorbell` among the fallback records. It is the last record, which `weighted_index` gives
+/// `weight - 1` of the residuals, so a few picks in a few hundred. Chosen to make it rare; the original has no such
+/// record.
+const DOORBELL_WEIGHT: i32 = 3;
+
 /// Fallback script choice (`0044b970`); asleep returns `sleeping` without RNG.
 pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
     if actor.sleeping {
         return "sleeping";
     }
-    let mut records = [("", 0); 9];
+    let mut records = [("", 0); 10];
     records[..5].copy_from_slice(&[("stand", 10), ("dance", 50), ("wash", 30), ("box", 30), ("senti", 20)]);
     let mut len = 5;
     for (key, weight) in [("chair", 30), ("hechyo", 20), ("hiji", 30)] {
@@ -132,6 +137,10 @@ pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
     // FCOMPS 10.0 with TEST AH,41: append only when strictly greater and ordered.
     if actor.latest_history != Some("roll") && actor.sleepiness > 10.0 {
         records[len] = ("roll", 20);
+        len += 1;
+    }
+    if actor.hidden_content {
+        records[len] = ("doorbell", DOORBELL_WEIGHT);
         len += 1;
     }
     let index = weighted_index_by(len, rng.next_u15(), |index| records[index].1);
@@ -328,6 +337,7 @@ pub(crate) enum Selection {
     Change,
     Grooming,
     Teleporter,
+    Doorbell,
     Other,
 }
 
@@ -342,6 +352,7 @@ impl Selection {
             "change" => Self::Change,
             "domohornWinkle" | "bodyVac" => Self::Grooming,
             "teleporter" => Self::Teleporter,
+            "doorbell" => Self::Doorbell,
             _ => Self::Other,
         }
     }

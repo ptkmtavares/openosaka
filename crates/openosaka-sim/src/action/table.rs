@@ -618,6 +618,11 @@ const DROWSY_WAKEUP: &[Step] = &[
 /// as the original's wake-up does.
 const CLEAN_WAKEUP: &[Step] = &[cue("sleepOut"), cue("sleepOut09"), cue("sleepOutL09")];
 
+/// `doorbell` (hidden content): selecting it rings the bell (`Selection::Doorbell`); she waits a moment, goes out to
+/// answer and comes back. Out of the room she does neither the bath nor the kitchen, so none of their sounds play.
+const DOORBELL: &[Step] =
+    &[emit("wait", &["2500t"]), Step::Seq(GO_OUT), emit("wait", &["6000t"]), Step::Seq(COME_BACK)];
+
 /// Key 0x50d178 (wakeup): the original's drowsy wake-up; with hidden content one wake-up in four is the clean one.
 const WAKEUP: &[Step] = &[Step::IfHiddenContent(
     &[Step::Draw(&[arm(below(CLEAN_WAKEUP_CHANCE), CLEAN_WAKEUP), arm(OTHERWISE, DROWSY_WAKEUP)])],
@@ -740,6 +745,7 @@ pub(super) const SCRIPTS: &[(&str, &[Step])] = &[
     ("sleep", SLEEP),
     ("resleep", RESLEEP),
     ("wakeup", WAKEUP),
+    ("doorbell", DOORBELL),
     ("sleeping", SLEEPING),
     ("sleepingmove", SLEEPING_MOVE),
     ("osageChiyo", OSAGE_CHIYO),
