@@ -15,7 +15,7 @@ fn construction_pose_props_equal_every_captured_environment_row() {
         .map(|name| model(name))
         .collect();
     let props: Vec<_> = prop_models.iter().collect();
-    let mut registry = registry::build(store(), osaka(), &props).unwrap();
+    let mut registry = registry::build(store(), osaka(), &props, false).unwrap();
     registry.construction_pose.clear_prop_gate_written();
 
     for profile in ["queue-v34", "queue-v35"] {

@@ -2,6 +2,7 @@
 mod appearance;
 mod audio_events;
 mod ending_tv;
+mod hidden_content;
 mod persistence;
 mod shopping;
 mod simulation;

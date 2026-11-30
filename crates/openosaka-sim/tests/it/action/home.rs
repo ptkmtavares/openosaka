@@ -2,10 +2,10 @@
 //! rolling and the conga line.
 use super::{
     Case, actor, append, expected_walk_prefix, first_draw_at_or_above, float_token, seed_for_draw_at,
-    seed_for_first_draw, target_walk_prefix,
+    seed_for_first_draw, target_walk_prefix, tokens,
 };
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target};
+use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target, expand_script};
 
 fn furo_expected(origins: &[ActionOrigin<'_>], draws: [u16; 4]) -> Vec<(String, Vec<String>)> {
     let mut expected = target_walk_prefix("doorOut00", origins);
@@ -130,6 +130,20 @@ fn kotatsu_and_papa_makura<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>>
         }
     }
     cases
+}
+
+/// With hidden content the kotatsu's 15 s of sitting still (draw below 0.1) is the doze `kotatsu00` and 8 s of waiting.
+fn hidden_kotatsu<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let draw = first_draw_at_or_above(0.1) - 1;
+    let seed = seed_for_first_draw(draw);
+    let mut expected_rng = Rng::new(seed);
+    expected_rng.next_u15();
+    let mut expected = kotatsu_expected(origins, false, draw);
+    let at = expected.iter().position(|(name, _)| name == "wait").unwrap();
+    expected[at] = ("kotatsu00".to_string(), Vec::new());
+    expected.insert(at + 1, ("wait".to_string(), vec!["8000t".to_string()]));
+    let setup = Actor { hidden_content: true, ..actor(origins) };
+    vec![Case { key: "kotatsu", setup, seed, expected, expected_rng: expected_rng.state() }]
 }
 
 fn japanet<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
@@ -262,16 +276,41 @@ fn box_action<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     ]
 }
 
+/// With hidden content `chair` first draws: below 0.3 the desk sit, else the original's chair on the stream after that
+/// draw.
+fn hidden_chair<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let setup = Actor { hidden_content: true, ..actor(origins) };
+    let boundary = first_draw_at_or_above(0.3);
+    let sit_seed = seed_for_first_draw(boundary - 1);
+    let mut sit_rng = Rng::new(sit_seed);
+    sit_rng.next_u15();
+    let mut sit = target_walk_prefix("sitDown00", origins);
+    for name in ["sitDown00", "sit00", "chairUp00"] {
+        append(&mut sit, name, &[]);
+    }
+
+    let seed = seed_for_first_draw(boundary);
+    let mut rng = Rng::new(seed);
+    rng.next_u15();
+    let original = expand_script("chair", &actor(origins), &mut rng).unwrap();
+    vec![
+        Case { key: "chair", setup, seed: sit_seed, expected: sit, expected_rng: sit_rng.state() },
+        Case { key: "chair", setup, seed, expected: tokens(&original), expected_rng: rng.state() },
+    ]
+}
+
 pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     [
         eat_and_furo(origins),
         kotatsu_and_papa_makura(origins),
+        hidden_kotatsu(origins),
         japanet(origins),
         change(origins),
         wash(origins),
         simple_actions(origins),
         box_action(origins),
         chair_roll_conga(origins),
+        hidden_chair(origins),
     ]
     .into_iter()
     .flatten()

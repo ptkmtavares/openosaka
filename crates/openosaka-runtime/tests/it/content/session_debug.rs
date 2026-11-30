@@ -48,6 +48,32 @@ fn the_registry_names_a_command_accepts_are_listed() {
     assert!(items.windows(2).all(|pair| pair[0].key < pair[1].key), "sorted by key");
 }
 
+/// The pack's sit-down and sit exist only in a world with hidden content: refused without it, and with it they play
+/// through the production update, including the hand-off from one to the other.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_desk_sit_clips_play_only_in_a_world_with_hidden_content() {
+    for hidden_content in [false, true] {
+        let mut config = SessionConfig::new(7);
+        config.hidden_content = hidden_content;
+        Session::with(&content(), &config, |session| {
+            session.command(Command::SetAutonomy(false)).expect("autonomy off");
+            let first = Command::PlayClip { clip: "sitDown00".into(), duration_ms: 1500, timing: Timing::Now };
+            let forced = session.command(first);
+            assert_eq!(forced.is_ok(), hidden_content, "hidden_content {hidden_content}: {forced:?}");
+            if hidden_content {
+                let next = Command::PlayClip { clip: "sit00".into(), duration_ms: 1500, timing: Timing::Next };
+                session.command(next).expect("sit00 is accepted");
+                for action in ["sitDown00", "sit00"] {
+                    step_until(session, 3000, |state| state.action.as_deref() == Some(action))?;
+                }
+            }
+            Ok(())
+        })
+        .expect("the session runs");
+    }
+}
+
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_forced_action_runs_now_or_behind_the_queue() {

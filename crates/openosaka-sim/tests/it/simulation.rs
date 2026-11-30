@@ -13,7 +13,7 @@ use crate::support::synthetic;
 #[test]
 fn every_selectable_key_expands_to_registered_commands() {
     let (store, model) = (synthetic::world_store(), synthetic::osaka_model());
-    let built = openosaka_sim::registry::build(&store, &model, &[]).unwrap();
+    let built = openosaka_sim::registry::build(&store, &model, &[], false).unwrap();
     let keys = [
         "resleep",
         "wakeup",
@@ -61,6 +61,7 @@ fn every_selectable_key_expands_to_registered_commands() {
                 in_nightwear,
                 latest_history: None,
                 kotatsu_active: true,
+                hidden_content: false,
                 action_origins: &built.origins,
             };
             let commands = openosaka_sim::action::expand_script(key, &actor, &mut openosaka_sim::Rng::new(7)).unwrap();
@@ -79,7 +80,7 @@ fn every_selectable_key_expands_to_registered_commands() {
 #[test]
 fn wakeup_selection_matches_the_live_wake_receipt() {
     let (store, model) = (synthetic::world_store(), synthetic::osaka_model());
-    let built = openosaka_sim::registry::build(&store, &model, &[]).unwrap();
+    let built = openosaka_sim::registry::build(&store, &model, &[], false).unwrap();
     let objects = built.objects;
     let mut controller = Controller::default();
     assert!(controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &objects));
@@ -87,6 +88,7 @@ fn wakeup_selection_matches_the_live_wake_receipt() {
     let world = |seconds: f32| World {
         seconds,
         context_flag: false,
+        hidden_content: false,
         active: &active,
         candidate_registry: &[],
         chiyo_mimi: None,

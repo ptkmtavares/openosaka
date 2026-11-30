@@ -60,6 +60,8 @@ pub struct SessionConfig {
     pub visual: VisualOptions,
     /// `HirahiraMode`; `None` keeps the shipped default (`openosaka_config::DEFAULT_HIRAHIRA`).
     pub hirahira: Option<bool>,
+    /// `game.hidden_content`; a session plays the original unless it is set.
+    pub hidden_content: bool,
     /// `CameraMode` Automatic return timer; `None` keeps the shipped default (`openosaka_config::DEFAULT_CAMERA_AUTO`).
     pub camera_auto: Option<bool>,
     /// Start in `Window&Clip`, the square clipped canvas.
@@ -77,6 +79,7 @@ impl SessionConfig {
             start_routine: None,
             visual: VisualOptions::original(),
             hirahira: None,
+            hidden_content: false,
             camera_auto: None,
             clip: false,
         }

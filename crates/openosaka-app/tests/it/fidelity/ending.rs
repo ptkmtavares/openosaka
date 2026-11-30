@@ -72,6 +72,7 @@ fn drive(progression: &Progression) -> Drive {
         clock: WorldClock { seconds: 75_540.0, ..WorldClock::default() },
         hirahira: true,
         context_flag: false,
+        hidden_content: false,
     };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut drive = Drive::default();

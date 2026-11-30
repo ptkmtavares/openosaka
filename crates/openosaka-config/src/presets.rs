@@ -58,9 +58,10 @@ const HEIGHT_KEY: &str = "window.height";
 /// `frame.max_fps` is 60 and `frame.present_mode` is `immediate`, because a window that waits for the display follows
 /// its refresh rate (50 Hz would run the game slow) and only the internal limiter holds a fixed 60. The game refuses to
 /// start with a speed other than 1, so `game.speed` is set too. `game.autobuy` and `modern.interpolation` are off
-/// because the original had neither; interpolation only matters under modern pacing, and the preset leaves every
-/// `modern.*` key off together. The brightness, grading, upscale-filter, sharpen, antialiasing and post-process
-/// anti-aliasing keys return the picture to the original's unadjusted frames.
+/// because the original had neither, and `game.hidden_content` because the original never used the content it stores;
+/// interpolation only matters under modern pacing, and the preset leaves every `modern.*` key off together. The
+/// brightness, grading, upscale-filter, sharpen, antialiasing and post-process anti-aliasing keys return the picture to
+/// the original's unadjusted frames.
 /// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
 /// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
 /// `graphics.texture_compression`, `graphics.antialiasing`, `graphics.post_aa`, `graphics.upscale_filter`,
@@ -71,6 +72,7 @@ const ORIGINAL_TEXT: &str = r#"
 pacing = "original"
 speed = 1.0
 autobuy = false
+hidden_content = false
 
 [display]
 fit = "letterbox"
@@ -547,6 +549,7 @@ mod tests {
         assert!(
             !original.visual.smooth_transitions && !original.visual.secondary_physics && !original.graphics.mipmaps
         );
+        assert!(!original.hidden_content, "the original never used the content it stores");
         assert_eq!(
             (original.frame.max_fps, original.frame.present_mode),
             (Some(60), PresentMode::Immediate),

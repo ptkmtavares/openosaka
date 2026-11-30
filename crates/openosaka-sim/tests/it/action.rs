@@ -50,6 +50,7 @@ fn load_action_origins() -> Vec<ActionOrigin<'static>> {
         ("segwayOn01", "OSAKASEGWAYON01", "osakaSegwayOn01"),
         ("segwayOn00", "OSAKASEGWAYON00", "osakaSegwayOn00"),
         ("segwayOffPP02", "OSAKASEGWAYOFFPP02", "osakaSegwayOffPP02"),
+        ("sitDown00", "OSAKASITDOWN00", "osakaSitDown00"),
     ]
     .into_iter()
     .enumerate()
@@ -83,6 +84,7 @@ fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
         in_nightwear: false,
         latest_history: None,
         kotatsu_active: true,
+        hidden_content: false,
         action_origins,
     }
 }

@@ -26,7 +26,8 @@ struct Close {
 /// Seed 1 opens the TV shop on `houchou` (price 2850) at update 6350 (`tests/shopping.rs`); the accepted click
 /// buys it and the later close is the request boundary. Steps without a close must carry no request.
 fn buy_and_close(progression: &Progression) -> Close {
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut wallet_before = None;
     for _ in 0..9000 {

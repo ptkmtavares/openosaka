@@ -25,7 +25,7 @@ use super::error::WorldError;
 
 use openosaka_scene::physics::BodyEvent;
 use openosaka_scene::scene::PoseWrite;
-use openosaka_sim::{actor::ActorState, actor::ChainPose, registry::ENTRIES, simulation::Simulation};
+use openosaka_sim::{actor::ActorState, actor::ChainPose, registry, simulation::Simulation};
 
 use super::HEADING;
 use super::presentation::Presented;
@@ -56,6 +56,9 @@ pub(crate) struct PoseBoundary {
     pub(super) state: u8,
     pub(super) blending: bool,
     pub(super) walk: Option<([f32; 3], bool)>,
+    /// The current or pending action is one that really teleports Osaka (a door or teleporter clip, see
+    /// [`openosaka_sim::registry::teleports`]).
+    pub(super) teleports: bool,
 }
 
 impl PoseBoundary {
@@ -70,13 +73,11 @@ impl PoseBoundary {
                 .current()
                 .and_then(|index| sim.objects().walk_motion(index))
                 .map(|motion| (motion.target, motion.stopped)),
+            teleports: [controller.current(), controller.pending()]
+                .into_iter()
+                .flatten()
+                .any(|index| registry::teleports(sim.objects().name(index))),
         }
-    }
-
-    /// The current or pending action is one that really teleports Osaka (a door or teleporter clip, see
-    /// [`openosaka_sim::registry::Entry::teleports`]).
-    pub(super) fn teleports(&self) -> bool {
-        [self.current, self.pending].into_iter().flatten().any(|index| ENTRIES[index].teleports())
     }
 }
 
@@ -438,7 +439,7 @@ impl Transition {
     /// step (`before` and `after`), or one ended in the update before and no action has started since (the controller idles
     /// for an update between `doorIn00` and the next action, and the instance leaps in the first update of that next action).
     pub(super) fn teleport_step(&mut self, before: &PoseBoundary, after: &PoseBoundary) -> bool {
-        let teleport = before.teleports() || after.teleports() || self.teleport_gap;
+        let teleport = before.teleports || after.teleports || self.teleport_gap;
         self.teleport_gap = teleport && after.current.is_none();
         teleport
     }

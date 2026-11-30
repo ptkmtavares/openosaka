@@ -40,7 +40,7 @@ pub(crate) struct World<'a> {
 }
 
 pub(crate) fn world<'a>(hgm: &'a ModelAsset, props: &[&'a ModelAsset]) -> World<'a> {
-    let built = registry::build(store(), hgm, props).unwrap();
+    let built = registry::build(store(), hgm, props, false).unwrap();
     World {
         objects: built.objects,
         actor: ActorState::cold_start(built.construction_pose),
@@ -83,6 +83,7 @@ pub(crate) fn run(
         clock: WorldClock { seconds: clock.unwrap_or(WorldClock::default().seconds), ..WorldClock::default() },
         hirahira: true,
         context_flag: false,
+        hidden_content: false,
     };
     let mut sim = Simulation::new(store(), osaka(), &prop_refs, &progression.view(), start).unwrap();
     let mut cues = Vec::new();

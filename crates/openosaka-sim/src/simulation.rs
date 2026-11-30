@@ -30,6 +30,11 @@ const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
 /// Capacity the expansion scratch and the controller's queue start at: the commands of the longest script, with room to
 /// spare.
 const COMMANDS_HINT: usize = 64;
+/// Updates between two rings of the wind chime while the fan runs (4 s at 60 updates per second). Chosen; the original
+/// registers the `chime` cue (`0050d5c8`) and never fires it.
+const CHIME_PERIOD_UPDATES: u64 = 240;
+/// The clips during which the fan blows, so the wind chime rings: `senpuki00` and `senpuki01` of the `senpuki` script.
+const FAN_CLIPS: [&str; 2] = ["senpuki00", "senpuki01"];
 
 /// Actor-owned decision state read and written by root preparation.
 #[derive(Debug, Clone, Default)]
@@ -73,6 +78,8 @@ pub struct World<'a> {
     pub chiyo_mimi: Option<ChiyoMimiPredicates>,
     /// Stored action origins.
     pub action_origins: &'a [ActionOrigin<'a>],
+    /// `game.hidden_content`.
+    pub hidden_content: bool,
 }
 
 impl Brain {
@@ -188,6 +195,7 @@ fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
         kotatsu_active: (world.active)("kotatsu"),
         action_origins: world.action_origins,
         in_nightwear: brain.in_nightwear,
+        hidden_content: world.hidden_content,
     }
 }
 
@@ -387,6 +395,8 @@ pub struct Start {
     pub hirahira: bool,
     /// Provider byte `+14` (context virtual `+80`, `0045a0c0`); constructor value 0 (`0045a029`).
     pub context_flag: bool,
+    /// `game.hidden_content`: use content the original stores and never reaches. Not in the original.
+    pub hidden_content: bool,
 }
 
 /// Autonomous actor simulation: one [`step`](Self::step) per engine update callback.
@@ -396,6 +406,7 @@ pub struct Simulation<'a> {
     clock: WorldClock,
     lighting: Lighting,
     context_flag: bool,
+    hidden_content: bool,
     brain: Brain,
     controller: Controller,
     objects: Objects<'a>,
@@ -441,7 +452,7 @@ impl<'a> Simulation<'a> {
         progress: &ProgressView<'_>,
         start: Start,
     ) -> Result<Self, RegistryError> {
-        let registry = registry::build(store, model, props)?;
+        let registry = registry::build(store, model, props, start.hidden_content)?;
         let shop = Shop::new(store)?;
         let ending_roll_period = ending::roll_period(store)?;
         Ok(Self::from_parts(registry, shop, ending_roll_period, progress, start))
@@ -475,6 +486,7 @@ impl<'a> Simulation<'a> {
             clock: start.clock,
             lighting: start.clock.lighting(),
             context_flag: start.context_flag,
+            hidden_content: start.hidden_content,
             brain,
             controller,
             objects: registry.objects,
@@ -556,6 +568,7 @@ impl<'a> Simulation<'a> {
     pub fn step(&mut self, callback_ms: f32, input: ShopInput) -> Result<StepOutcome, SimulationError> {
         let outcome = self.update(callback_ms, input, false)?;
         self.sound.append_fires(&self.actor.pose, &self.items, self.actor.room_flag, &mut self.audio);
+        self.ring_chime();
         Ok(outcome)
     }
 
@@ -570,6 +583,18 @@ impl<'a> Simulation<'a> {
     /// The offline updates precede the observed session; online input and journal indices start at zero.
     pub fn begin_observed_routine(&mut self) {
         self.updates = 0;
+    }
+
+    /// With hidden content, the wind chime (`furin`) rings while the fan runs (`senpuki00`, `senpuki01`), once every
+    /// [`CHIME_PERIOD_UPDATES`]. Audio only: no state and no draw, so it never feeds back into the simulation.
+    fn ring_chime(&mut self) {
+        if !self.hidden_content || !self.updates.is_multiple_of(CHIME_PERIOD_UPDATES) || !self.items.active("furin") {
+            return;
+        }
+        let fan_running = self.controller.current().is_some_and(|index| FAN_CLIPS.contains(&self.objects.name(index)));
+        if fan_running {
+            self.audio.push(AudioEvent::Cue("chime"));
+        }
     }
 
     /// The update half of `00459880`. The ending scene updates first; a frozen frame stops there, skipping the
@@ -633,6 +658,7 @@ impl<'a> Simulation<'a> {
             candidate_registry: &self.items.candidates,
             chiyo_mimi: self.items.chiyo_mimi(),
             action_origins: &self.origins,
+            hidden_content: self.hidden_content,
         };
         if !self.scripted_only {
             self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;
@@ -748,6 +774,10 @@ impl<'a> Simulation<'a> {
     /// Menu `HirahiraMode` as last set ([`Self::set_hirahira`]).
     pub fn hirahira(&self) -> bool {
         self.hirahira
+    }
+    /// `game.hidden_content` as this world started with it.
+    pub fn hidden_content(&self) -> bool {
+        self.hidden_content
     }
 
     // Debug mutators. Each goes through a mechanism the simulation already has (the controller queue, the item

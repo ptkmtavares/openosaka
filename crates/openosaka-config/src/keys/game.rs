@@ -88,6 +88,13 @@ pub(super) static KEYS: &[Key] = &[
         "Controls which outfits Osaka can wear; off excludes some outfits.",
         |s| s.hirahira
     ),
+    bool_key!(
+        "game.hidden_content",
+        Scope::Shared,
+        "true",
+        "Osaka also uses content the original game stores and never reaches (a wind chime, a dozing kotatsu, a clean wake-up). Off plays only what the original played.",
+        |s| s.hidden_content
+    ),
     optional_bool_key!(
         "game.persistence",
         Scope::Shared,

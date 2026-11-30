@@ -107,6 +107,7 @@ fn a_modern_routine_replays_without_the_live_profile() {
         resolution: settings.resolution,
         camera_auto: None,
         hirahira: None,
+        hidden_content: false,
         menu: false,
         initialize: false,
         clip: false,

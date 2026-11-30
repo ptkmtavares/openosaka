@@ -55,7 +55,7 @@ A preset is a named group of settings applied together. Two are built in:
 
 | Preset | What it sets |
 |---|---|
-| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000`, all `graphics.*` and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
+| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `game.hidden_content = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000`, all `graphics.*` and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
 | `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
 
 ```sh
@@ -157,6 +157,7 @@ How the program runs.
 | `game.autobuy_windup_ms` | shared | `5000` | How long the offer stays open before autobuy clicks. |
 | `game.initialize` | install | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |
 | `game.hirahira` | shared | `true` | Filters which outfits Osaka can wear. See [Hirahira](#hirahira). |
+| `game.hidden_content` | shared | `true` | Osaka also uses content the original game stores and never reaches: the wind chime rings while the fan runs, she sometimes dozes at the kotatsu, wakes up with her eyes open or sits at the desk chair. `false` plays only what the original played. The `original` preset sets it to `false`. |
 | `game.persistence` | shared | `true` | Keep progress in the save that plays. |
 | `game.save` | shared | `"default"` | The save that plays: a name from `openosaka save list`. `openosaka save use NAME` sets it. See [Saves](Saves.md). |
 | `game.camera` | shared | `auto` | The automatic or the `manual` camera. |

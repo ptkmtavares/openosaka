@@ -46,7 +46,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
     let active = |key: &str| progression.owns(key);
     // All 177 registry objects in construction order on one running pose; the final pose is the
     // cold-start pose and each object's stored `+18` origin feeds `0044c840`.
-    let built = registry::build(store(), osaka(), &[]).unwrap();
+    let built = registry::build(store(), osaka(), &[], false).unwrap();
     let mut objects = built.objects;
     let origins = built.origins;
     let mut actor = ActorState::cold_start(built.construction_pose);
@@ -70,6 +70,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
         let world = World {
             seconds,
             context_flag: false,
+            hidden_content: false,
             active: &active,
             candidate_registry: &[],
             chiyo_mimi: None,

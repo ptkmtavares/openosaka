@@ -3,7 +3,7 @@
 
 use openosaka_sim::{
     items::{ItemKind, RECEIVERS},
-    registry::{ENTRIES, Kind},
+    registry::{ENTRIES, Entry, HIDDEN_ENTRIES, Kind},
 };
 
 use super::Needs;
@@ -196,17 +196,25 @@ pub fn items() -> Vec<ItemInfo> {
         .collect()
 }
 
-pub(super) fn clip_names() -> Vec<&'static str> {
-    ENTRIES
-        .iter()
+/// The registry entries of a session: the original's, and the hidden clips of a world that has `game.hidden_content`.
+fn entries(hidden_content: bool) -> impl Iterator<Item = &'static Entry> {
+    let hidden: &'static [Entry] = if hidden_content { &HIDDEN_ENTRIES } else { &[] };
+    ENTRIES.iter().chain(hidden)
+}
+
+pub(super) fn clip_names(hidden_content: bool) -> Vec<&'static str> {
+    entries(hidden_content)
         .filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
         .map(|entry| entry.action)
         .collect()
 }
 
-pub(super) fn known_action(name: &str) -> Result<&'static str, CommandError> {
-    ENTRIES.iter().find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
-        CommandError::UnknownAction { name: name.to_owned(), valid: ENTRIES.iter().map(|entry| entry.action).collect() }
+pub(super) fn known_action(name: &str, hidden_content: bool) -> Result<&'static str, CommandError> {
+    entries(hidden_content).find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
+        CommandError::UnknownAction {
+            name: name.to_owned(),
+            valid: entries(hidden_content).map(|entry| entry.action).collect(),
+        }
     })
 }
 

@@ -149,6 +149,7 @@ impl<'s> Session<'s> {
             resolution: Some(config.canvas.window_config()),
             camera_auto: config.camera_auto,
             hirahira: config.hirahira,
+            hidden_content: config.hidden_content,
             menu: false,
             initialize: false,
             clip: config.clip,
@@ -229,7 +230,7 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::ForceAction { action, params, timing } => {
-                let name = known_action(&action)?;
+                let name = known_action(&action, self.world.sim.hidden_content())?;
                 let params = Params::copy_of(&params).map_err(CommandError::Params)?;
                 self.force(name, params, timing);
                 Ok(())
@@ -298,9 +299,10 @@ impl<'s> Session<'s> {
     }
 
     fn play_clip(&mut self, clip: String, duration_ms: u32, timing: Timing) -> Result<(), CommandError> {
-        let name = known_action(&clip)?;
-        if !clip_names().contains(&name) {
-            return Err(CommandError::NotAClip { name: clip, valid: clip_names() });
+        let hidden_content = self.world.sim.hidden_content();
+        let name = known_action(&clip, hidden_content)?;
+        if !clip_names(hidden_content).contains(&name) {
+            return Err(CommandError::NotAClip { name: clip, valid: clip_names(hidden_content) });
         }
         let params = Params::copy_of(&[format!("{duration_ms}t")]).map_err(CommandError::Params)?;
         self.force(name, params, timing);

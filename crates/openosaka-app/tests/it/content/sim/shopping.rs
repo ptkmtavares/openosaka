@@ -18,7 +18,8 @@ fn element_gate(sim: &Simulation<'_>, key: &str) -> bool {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn item_element_gates_follow_the_reference_save() {
     let progression = Progression::reference();
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
     let sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     assert_eq!(sim.items().scene_element_gates().count(), 23);
     let lit: Vec<&str> = sim.items().scene_element_gates().filter(|(_, gate)| *gate).map(|(key, _)| key).collect();
@@ -31,7 +32,8 @@ fn item_element_gates_follow_the_reference_save() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn purchase_flips_the_item_element_gate_in_the_simulation() {
     let progression = Progression::reference();
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let before: Vec<(String, bool)> =
         sim.items().scene_element_gates().map(|(key, gate)| (key.to_string(), gate)).collect();

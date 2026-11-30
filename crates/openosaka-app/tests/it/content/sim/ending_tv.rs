@@ -8,7 +8,8 @@ use openosaka_sim::world::WorldClock;
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn ending_status_sets_the_tv_gates_at_startup() {
     let tv = model("TV");
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
     for (owned, crt, lcd) in [(false, 1.0, 0.0), (true, 0.0, 1.0)] {
         let progression = Progression::reference().with_status("ending", u32::from(owned));
         let sim = Simulation::new(store(), osaka(), &[&tv], &progression.view(), start).unwrap();

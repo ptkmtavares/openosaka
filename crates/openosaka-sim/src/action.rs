@@ -77,6 +77,10 @@ pub struct Actor<'a> {
     pub sleepiness: f32,
     /// Actor byte `+5d`, selecting the change script variant.
     pub in_nightwear: bool,
+    /// `game.hidden_content`: the scripts also use content the original stores and never reaches, and walk to the
+    /// origins of the hidden registry entries (`registry::HIDDEN_ENTRIES`), which the registry then must hold. Not in
+    /// the original.
+    pub hidden_content: bool,
     /// Latest selected-key history entry, if any.
     pub latest_history: Option<&'a str>,
     /// Registry `kotatsu` receiver activation (virtual `+18`).
@@ -259,6 +263,8 @@ enum Step {
     /// Actor byte `+5d` selects the steps (`change`): (set, clear). The only actor flag a script reads besides the
     /// ones the walk groups read themselves (`sleeping`, `kotatsu_active`).
     IfInNightwear(&'static [Step], &'static [Step]),
+    /// The steps of `game.hidden_content` on, or the original's steps when it is off: (on, off).
+    IfHiddenContent(&'static [Step], &'static [Step]),
     /// A shared run of steps (a prefix or suffix two scripts have in common).
     Seq(&'static [Step]),
 }
@@ -295,6 +301,7 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
                 out.push(Command { name, params: Params::floats(&[value as f32]) });
             }
             Step::IfInNightwear(set, clear) => run(if actor.in_nightwear { set } else { clear }, actor, rng, out)?,
+            Step::IfHiddenContent(on, off) => run(if actor.hidden_content { on } else { off }, actor, rng, out)?,
             Step::Seq(steps) => run(steps, actor, rng, out)?,
         }
     }

@@ -278,6 +278,8 @@ pub struct WorldSpec<'a> {
     pub camera_auto: Option<bool>,
     /// `HirahiraMode`; see [`Self::resolution`].
     pub hirahira: Option<bool>,
+    /// `game.hidden_content`: the actor also uses content the original stores and never reaches.
+    pub hidden_content: bool,
     /// Resolve the optional CONFIGMENU assets into [`WorldInput::menu`]. Window mode with a HUD flag only;
     /// the wallpaper never sets it and never needs those members.
     pub menu: bool,
@@ -511,6 +513,7 @@ where
             // The provider byte `+14` (`0045a0c0`) is constructed false and nothing native sets it; it is
             // never inferred from the WindowMode/CameraMode settings pair.
             context_flag: false,
+            hidden_content: spec.hidden_content,
         },
     };
     // Trial assembly keeps content failures retryable before handing the world to a frontend.

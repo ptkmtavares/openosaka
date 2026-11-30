@@ -68,6 +68,8 @@ pub struct Settings {
     pub autobuy: bool,
     /// Milliseconds the offer stays open before autobuy clicks.
     pub autobuy_windup_ms: u32,
+    /// `game.hidden_content`: Osaka also uses content the original stores and never reaches.
+    pub hidden_content: bool,
     /// Explicit modern override; `None` = [`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO) (on, the shipped original
     /// `SoundMode` 1).
     pub audio: Option<bool>,
@@ -126,6 +128,7 @@ impl Default for Settings {
             interpolation: true,
             autobuy: false,
             autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
+            hidden_content: true,
             audio: None,
             volume: MAX_VOLUME,
             mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN,

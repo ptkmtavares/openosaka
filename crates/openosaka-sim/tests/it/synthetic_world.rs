@@ -31,7 +31,8 @@ impl World {
 
     fn simulation(&self, seed: u32) -> Simulation<'_> {
         let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
-        let start = Start { seed, clock: WorldClock::default(), hirahira: false, context_flag: false };
+        let start =
+            Start { seed, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
         Simulation::new(&self.store, &self.model, &[], &progress, start).expect("synthetic world builds")
     }
 }
@@ -233,7 +234,8 @@ fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
     let store = synthetic::store(&groups);
     let model = synthetic::osaka_model();
     let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
 
     let error = Simulation::new(&store, &model, &[], &progress, start).err().expect("the build is refused");
     assert!(error.to_string().contains(missing), "{error}");

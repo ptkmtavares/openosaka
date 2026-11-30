@@ -31,6 +31,7 @@ pub(super) fn spec<'a>(
         resolution: Some(resolution),
         camera_auto: None,
         hirahira: None,
+        hidden_content: false,
         menu: false,
         initialize: false,
         clip: false,

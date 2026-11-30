@@ -111,7 +111,8 @@ fn drive(
 /// the purchase through the close timer.
 fn shop_run(drain_every: usize, miss_first: bool) -> Run {
     let progression = Progression::reference();
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     drive(&mut sim, "houchou", drain_every, miss_first, |run, index| {
         run.click.is_some_and(|click| index >= click + 600)
@@ -126,6 +127,7 @@ fn ending_run(drain_every: usize) -> Run {
         clock: WorldClock { seconds: 75_540.0, ..WorldClock::default() },
         hirahira: true,
         context_flag: false,
+        hidden_content: false,
     };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     drive(&mut sim, "ending", drain_every, false, |run, index| {

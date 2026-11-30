@@ -80,7 +80,7 @@ fn simulation(save: &SaveFile<'_>, start: Start) -> Simulation<'static> {
 /// Stored action origins (`0044c840`) of the registry, for the scripted expansions.
 static ORIGINS: LazyLock<Vec<ActionOrigin<'static>>> = LazyLock::new(|| {
     let props: Vec<&'static ModelAsset> = CONTENT.props.iter().collect();
-    registry::build(&STORE, &CONTENT.osaka, &props).expect("content registry").origins
+    registry::build(&STORE, &CONTENT.osaka, &props, false).expect("content registry").origins
 });
 
 fn reference_save() -> SaveFile<'static> {
@@ -214,7 +214,13 @@ fn run_flow(flow: Flow) -> Trace {
     let mut trace = Trace::default();
     match flow {
         Flow::Scripted(seed, keys) => {
-            let start = Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false };
+            let start = Start {
+                seed: SHOP_SEED,
+                clock: WorldClock::default(),
+                hirahira: true,
+                context_flag: false,
+                hidden_content: false,
+            };
             let mut sim = simulation(&reference_save(), start);
             sim.set_scripted_only(true);
             let mut rng = Rng::new(seed);
@@ -225,6 +231,7 @@ fn run_flow(flow: Flow) -> Trace {
                     in_nightwear: false,
                     latest_history: None,
                     kotatsu_active: false,
+                    hidden_content: false,
                     action_origins: &ORIGINS,
                 };
                 for command in expand_script(key, &actor, &mut rng).expect("expand script") {
@@ -248,7 +255,13 @@ fn run_flow(flow: Flow) -> Trace {
             let (save, start, wanted) = if matches!(flow, Flow::Shop) {
                 (
                     reference_save(),
-                    Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false },
+                    Start {
+                        seed: SHOP_SEED,
+                        clock: WorldClock::default(),
+                        hirahira: true,
+                        context_flag: false,
+                        hidden_content: false,
+                    },
                     None,
                 )
             } else {
@@ -259,6 +272,7 @@ fn run_flow(flow: Flow) -> Trace {
                         clock: WorldClock { seconds: ENDING_CLOCK, ..WorldClock::default() },
                         hirahira: true,
                         context_flag: false,
+                        hidden_content: false,
                     },
                     Some("ending"),
                 )
@@ -313,7 +327,13 @@ static TRACES: LazyLock<Vec<(&'static str, Trace)>> =
 
 /// One clip played alone from the construction state, until the controller is idle.
 fn clip_trace(action: &'static str) -> Trace {
-    let start = Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start = Start {
+        seed: SHOP_SEED,
+        clock: WorldClock::default(),
+        hirahira: true,
+        context_flag: false,
+        hidden_content: false,
+    };
     let mut sim = simulation(&reference_save(), start);
     sim.set_scripted_only(true);
     assert!(sim.push_command(&Command { name: action, params: Params::NONE }), "{action} rejected");

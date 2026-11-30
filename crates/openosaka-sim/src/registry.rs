@@ -53,10 +53,15 @@ pub struct Entry {
 /// instead of blending across the relocation; the simulation does not use it.
 const TELEPORTING: [&str; 5] = ["doorOut00", "doorIn00", "teleporter00", "teleporter01", "teleporter02"];
 
+/// Whether the action named `action` really teleports Osaka (see `TELEPORTING`); a name outside the registry does not.
+pub fn teleports(action: &str) -> bool {
+    TELEPORTING.contains(&action)
+}
+
 impl Entry {
     /// Whether this action really teleports Osaka (see `TELEPORTING`).
     pub fn teleports(&self) -> bool {
-        TELEPORTING.contains(&self.action)
+        teleports(self.action)
     }
 }
 
@@ -140,12 +145,14 @@ pub fn build<'a>(
     store: &openosaka_content::ContentStore,
     model: &'a openosaka_content::ModelAsset,
     props: &[&'a openosaka_content::ModelAsset],
+    hidden_content: bool,
 ) -> Result<Registry<'a>, RegistryError> {
     crate::action::initialise_scripts();
     let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props);
-    let mut objects: Vec<(&'static str, Box<dyn Action + 'a>)> = Vec::with_capacity(ENTRIES.len());
-    let mut origins = Vec::with_capacity(ENTRIES.len());
-    for entry in &ENTRIES {
+    let hidden: &[Entry] = if hidden_content { &HIDDEN_ENTRIES } else { &[] };
+    let mut objects: Vec<(&'static str, Box<dyn Action + 'a>)> = Vec::with_capacity(ENTRIES.len() + hidden.len());
+    let mut origins = Vec::with_capacity(ENTRIES.len() + hidden.len());
+    for entry in ENTRIES.iter().chain(hidden) {
         if let Some(object) = pose_free_object(entry.kind) {
             objects.push((entry.action, object));
             continue;
@@ -367,6 +374,14 @@ pub const ENTRIES: [Entry; 184] = [
     Entry { action: "iceCream02", group: "osakaIceCream02", kind: Kind::Clip { zero_root: true } },
     Entry { action: "iceCreamHandle00", group: "osakaIceCreamHandle00", kind: Kind::Wrapper },
     Entry { action: "iceCreamRelease00", group: "osakaIceCreamRelease00", kind: Kind::Wrapper },
+];
+
+/// Clips the pack stores and the original never registers, appended after [`ENTRIES`] when `game.hidden_content` is on:
+/// the sit-down and the sit at the desk. Source: `OSAKASITDOWN00` and `OSAKASIT00` in the asset catalogue (`004e4e44`,
+/// `004e4e38`).
+pub const HIDDEN_ENTRIES: [Entry; 2] = [
+    Entry { action: "sitDown00", group: "osakaSitDown00", kind: Kind::Clip { zero_root: true } },
+    Entry { action: "sit00", group: "osakaSit00", kind: Kind::Clip { zero_root: true } },
 ];
 
 /// One wrapper constructor call (`00403e90`): the `+7c` parent and `+80` child nodes the setter/retire hook

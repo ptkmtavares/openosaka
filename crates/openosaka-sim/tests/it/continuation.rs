@@ -12,7 +12,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
     let (store, hgm) = (synthetic::world_store(), synthetic::osaka_model());
     let hgm = &hgm;
     for case in 0..7 {
-        let mut built = registry::build(&store, hgm, &[]).unwrap();
+        let mut built = registry::build(&store, hgm, &[], false).unwrap();
         let mut actor = ActorState::cold_start(ChainPose::rest(hgm).unwrap());
         let mut controller = Controller::default();
         let name = if case == 1 {

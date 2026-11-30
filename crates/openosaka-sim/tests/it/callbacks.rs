@@ -36,7 +36,7 @@ fn registry_inserts_fade_and_six_callbacks_between_wait_and_stand() {
 #[test]
 fn fade_set_needs_seven_tokens_and_is_not_applied_when_short() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[]).unwrap();
+    let built = registry::build(&store, &model, &[], false).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "4"]), &mut actor).unwrap();
@@ -52,7 +52,7 @@ fn fade_set_needs_seven_tokens_and_is_not_applied_when_short() {
 #[test]
 fn fade_lifecycle_set_update_finish_boundaries() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[]).unwrap();
+    let built = registry::build(&store, &model, &[], false).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "2"]), &mut actor).unwrap();
@@ -70,7 +70,7 @@ fn fade_lifecycle_set_update_finish_boundaries() {
 #[test]
 fn fade_negative_elapsed_clamps_to_start_and_finishes() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[]).unwrap();
+    let built = registry::build(&store, &model, &[], false).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "2"]), &mut actor).unwrap();
@@ -82,7 +82,7 @@ fn fade_negative_elapsed_clamps_to_start_and_finishes() {
 #[test]
 fn callback_set_queues_each_call_and_update_finishes_at_once() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[]).unwrap();
+    let built = registry::build(&store, &model, &[], false).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut callback = CallbackAction::new(CallbackKind::Japanet);
     callback.set(&Params::NONE, &mut actor).unwrap();
@@ -103,7 +103,7 @@ fn callback_set_queues_each_call_and_update_finishes_at_once() {
 #[test]
 fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
     let (store, model) = content();
-    let mut built = registry::build(&store, &model, &[]).unwrap();
+    let mut built = registry::build(&store, &model, &[], false).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut controller = Controller::default();
     assert!(controller.push(&Command { name: "japanet", params: Params::NONE }, &built.objects));
@@ -147,7 +147,7 @@ fn eaten_clears_only_the_named_receiver_status() {
 #[test]
 fn room_out_sets_the_model_gate_or_moves_the_instance_out_of_the_room() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[]).unwrap();
+    let built = registry::build(&store, &model, &[], false).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     callbacks::room_out(&mut actor, &Params::NONE);
     assert_eq!(

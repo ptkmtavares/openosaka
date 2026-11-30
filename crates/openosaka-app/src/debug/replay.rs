@@ -75,6 +75,7 @@ pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfi
     };
     config.clip = windowed && settings.window.clip;
     config.hirahira = settings.hirahira;
+    config.hidden_content = settings.hidden_content;
     config.camera_auto = settings.camera_auto;
     config.visual = settings.visual;
     let mut temp = None;

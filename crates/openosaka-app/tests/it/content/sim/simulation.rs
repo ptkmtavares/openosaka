@@ -7,7 +7,8 @@ use openosaka_sim::world::WorldClock;
 /// Replays a fixed update window; the flag reports whether the ending scene ran in it.
 fn run(seed: u32, updates: usize) -> (Vec<[u32; 12]>, bool) {
     let progression = Progression::reference();
-    let start = Start { seed, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start =
+        Start { seed, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut states = Vec::with_capacity(updates);
     let mut ending_seen = false;
@@ -64,7 +65,8 @@ fn different_seeds_diverge() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn long_sleeve_install_hides_the_base_body_through_updates() {
     let progression = Progression::reference();
-    let start = Start { seed: 5, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start =
+        Start { seed: 5, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     assert_eq!(sim.clothing(), "pajamaOrange");
     for _ in 0..60 {

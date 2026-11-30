@@ -102,6 +102,7 @@ pub(in crate::debug) fn scripts(
                     in_nightwear,
                     latest_history: None,
                     kotatsu_active: false,
+                    hidden_content: false,
                     action_origins: origins,
                 };
                 let mut rng = openosaka_sim::Rng::new(FORCED_SEED.wrapping_add(draw * SEQUENCE_SEED_STEP));

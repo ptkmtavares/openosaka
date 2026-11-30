@@ -156,6 +156,7 @@ fn spec<'a>(content: &'a ContentStore, pointer: &'a CameraPointer) -> WorldSpec<
         resolution: Some(1),
         camera_auto: None,
         hirahira: None,
+        hidden_content: false,
         menu: false,
         initialize: false,
         clip: false,

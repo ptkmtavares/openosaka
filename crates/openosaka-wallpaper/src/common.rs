@@ -140,6 +140,7 @@ impl Run {
             resolution: self.settings.resolution,
             camera_auto: self.settings.camera_auto,
             hirahira: self.settings.hirahira,
+            hidden_content: self.settings.hidden_content,
             menu: false,
             initialize: false,
             clip: false,

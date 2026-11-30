@@ -33,6 +33,12 @@ const CONGA_02_CHANCE: f32 = 0.3;
 /// Upper bound (on the f64-widened draw) of the conga branch that selects `conga05`: the original compares in double
 /// precision there, so the bound is a double and not the widened binary32 0.6.
 const CONGA_05_CHANCE: f64 = 0.6;
+/// Draw below which `wakeup` is the clean wake-up (`sleepOut`, eyes open) instead of the drowsy one, with hidden content.
+/// Chosen for a rare variant; the original has no such draw.
+const CLEAN_WAKEUP_CHANCE: f32 = 0.25;
+/// Draw below which `chair` is the desk sit (`sitDown00`, `sit00`) instead of the original's chair or ride, with hidden
+/// content. Chosen; the original has no such draw.
+const DESK_SIT_CHANCE: f32 = 0.3;
 
 /// The draw is below `chance`.
 const fn below(chance: f32) -> Cond {
@@ -198,9 +204,10 @@ const ROLL: &[Step] = &[
     ]),
 ];
 
-/// 00447109..00447401: one draw picks the chair or the ride, a second the chair variant. After `chairRide00` the ride
-/// draws once more: below 0.5 it queues `chairRide00` again, below 0.7 `chairRide01`, else nothing. Source: `0044733d`.
-const CHAIR: &[Step] = &[Step::Draw(&[
+/// The original's `chair` (00447109..00447401): one draw picks the chair or the ride, a second the chair variant. After
+/// `chairRide00` the ride draws once more: below 0.5 it queues `chairRide00` again, below 0.7 `chairRide01`, else
+/// nothing. Source: `0044733d`.
+const ORIGINAL_CHAIR: &[Step] = &[Step::Draw(&[
     arm(
         below(P50),
         &[
@@ -224,6 +231,16 @@ const CHAIR: &[Step] = &[Step::Draw(&[
         ],
     ),
 ])];
+
+/// Sitting at the desk with `sitDown00` and `sit00` (the pack's `osakaSitDown00` and `osakaSit00`, which the original
+/// never registers), then `chairUp00` to stand.
+const DESK_SIT: &[Step] = &[walk_to("sitDown00", Blend::Both), cue("sitDown00"), cue("sit00"), cue("chairUp00")];
+
+/// The `chair` script: the original's, and with hidden content three in ten are the desk sit.
+const CHAIR: &[Step] = &[Step::IfHiddenContent(
+    &[Step::Draw(&[arm(below(DESK_SIT_CHANCE), DESK_SIT), arm(OTHERWISE, ORIGINAL_CHAIR)])],
+    ORIGINAL_CHAIR,
+)];
 
 /// Key 0x50d174 (eat), body 0044a610; no RNG.
 const EAT: &[Step] = &[Step::Seq(GO_OUT), emit("wait", &["15000t"]), Step::Seq(COME_BACK)];
@@ -523,7 +540,10 @@ const SEGWAY: &[Step] = &[
 const KOTATSU: &[Step] = &[
     Step::Seq(KOTATSU_IN),
     Step::Draw(&[
-        arm(below(P10), &[emit("wait", &["15000t"])]),
+        arm(
+            below(P10),
+            &[Step::IfHiddenContent(&[cue("kotatsu00"), emit("wait", &["8000t"])], &[emit("wait", &["15000t"])])],
+        ),
         arm(below(P50), &[cue("kotatsu03"), emit("kotatsu04", &["10000t"]), cue("kotatsu05")]),
         arm(below(P80), &[cue("kotatsu06"), emit("wait", &["15000t"]), cue("kotatsu07")]),
         arm(
@@ -582,8 +602,8 @@ const SLEEP: &[Step] = &[walk_to("sleepIn", Blend::Both), BLEND_40, cue("sleepIn
 /// Key 0x50d180 (resleep).
 const RESLEEP: &[Step] = &[cue("sleepOut01"), emit("wait", &["10000t"]), cue("sleepOut02"), emit("sleep", &["10000t"])];
 
-/// Key 0x50d178 (wakeup); two raw RNG draws reduced modulo five.
-const WAKEUP: &[Step] = &[
+/// The original's `wakeup` (key 0x50d178): two raw RNG draws reduced modulo five.
+const DROWSY_WAKEUP: &[Step] = &[
     cue("sleepOut01"),
     rolled("sleepOut03", 5, 0),
     cue("sleepOut05"),
@@ -593,6 +613,16 @@ const WAKEUP: &[Step] = &[
     cue("sleepOut09"),
     cue("sleepOutL09"),
 ];
+
+/// Waking up with her eyes open: `sleepOut` sits her up and stands her by the bed, `sleepOut09` and `sleepOutL09` end
+/// as the original's wake-up does.
+const CLEAN_WAKEUP: &[Step] = &[cue("sleepOut"), cue("sleepOut09"), cue("sleepOutL09")];
+
+/// Key 0x50d178 (wakeup): the original's drowsy wake-up; with hidden content one wake-up in four is the clean one.
+const WAKEUP: &[Step] = &[Step::IfHiddenContent(
+    &[Step::Draw(&[arm(below(CLEAN_WAKEUP_CHANCE), CLEAN_WAKEUP), arm(OTHERWISE, DROWSY_WAKEUP)])],
+    DROWSY_WAKEUP,
+)];
 
 /// Key 0x50d1a8 (sleeping): asm 0x446828..0x446884 pushes one `sleep 20000t`; no RNG.
 const SLEEPING: &[Step] = &[emit("sleep", &["20000t"])];

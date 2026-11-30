@@ -54,6 +54,36 @@ fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     cases
 }
 
+/// With hidden content `wakeup` first draws: below 0.25 the clean wake-up, else the original's drowsy one.
+fn hidden_wakeup<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+    let setup = Actor { hidden_content: true, ..actor(origins) };
+    let boundary = first_draw_at_or_above(0.25);
+    let clean_seed = seed_for_first_draw(boundary - 1);
+    let mut clean_rng = Rng::new(clean_seed);
+    clean_rng.next_u15();
+    let clean = ["sleepOut", "sleepOut09", "sleepOutL09"].map(|name| (name.to_string(), vec![])).to_vec();
+
+    let drowsy_seed = seed_for_first_draw(boundary);
+    let mut drowsy_rng = Rng::new(drowsy_seed);
+    drowsy_rng.next_u15();
+    let first = drowsy_rng.next_u15() % 5;
+    let second = drowsy_rng.next_u15() % 5;
+    let drowsy = vec![
+        ("sleepOut01".to_string(), vec![]),
+        ("sleepOut03".to_string(), vec![float_token(f32::from(first))]),
+        ("sleepOut05".to_string(), vec![]),
+        ("sleepOut06".to_string(), vec![]),
+        ("sleepOut07".to_string(), vec![]),
+        ("sleepOut08".to_string(), vec![float_token(f32::from(second))]),
+        ("sleepOut09".to_string(), vec![]),
+        ("sleepOutL09".to_string(), vec![]),
+    ];
+    vec![
+        Case { key: "wakeup", setup, seed: clean_seed, expected: clean, expected_rng: clean_rng.state() },
+        Case { key: "wakeup", setup, seed: drowsy_seed, expected: drowsy, expected_rng: drowsy_rng.state() },
+    ]
+}
+
 #[test]
 fn sleeping_fallback_consumes_no_rng() {
     let mut rng = Rng::new(42);
@@ -63,6 +93,7 @@ fn sleeping_fallback_consumes_no_rng() {
         in_nightwear: false,
         latest_history: None,
         kotatsu_active: false,
+        hidden_content: false,
         action_origins: &[],
     };
     assert_eq!(fallback_script(&asleep, &mut rng), "sleeping");
@@ -166,7 +197,7 @@ fn halfsleeping<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 }
 
 pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
-    [basic_sleep(origins), sleeping_move(origins), osage_chiyo(origins), halfsleeping(origins)]
+    [basic_sleep(origins), hidden_wakeup(origins), sleeping_move(origins), osage_chiyo(origins), halfsleeping(origins)]
         .into_iter()
         .flatten()
         .collect()

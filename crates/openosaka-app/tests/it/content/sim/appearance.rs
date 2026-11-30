@@ -11,7 +11,13 @@ use openosaka_sim::world::WorldClock;
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
     let progression = Progression::reference();
-    let start = Start { seed: 1_791_478_514, clock: WorldClock::default(), hirahira: true, context_flag: false };
+    let start = Start {
+        seed: 1_791_478_514,
+        clock: WorldClock::default(),
+        hirahira: true,
+        context_flag: false,
+        hidden_content: false,
+    };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
 
     assert_eq!(sim.clothing(), "clothTrainingA");
@@ -45,7 +51,7 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
 /// The close counts as a source writer call in both cases.
 fn close_the_houchou_offer(context_flag: bool) -> (bool, bool) {
     let progression = Progression::reference();
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag };
+    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag, hidden_content: false };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     assert!(sim.force_offer("houchou"));
     let mut clicked = false;

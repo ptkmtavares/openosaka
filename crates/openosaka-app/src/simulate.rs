@@ -128,6 +128,7 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         resolution: options.settings.resolution,
         camera_auto: options.settings.camera_auto,
         hirahira: options.settings.hirahira,
+        hidden_content: options.settings.hidden_content,
         menu: hud_allowed,
         initialize: windowed_run && options.settings.initialize,
         clip: windowed_run && options.settings.window.clip,
