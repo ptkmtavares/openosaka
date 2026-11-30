@@ -198,7 +198,8 @@ const ROLL: &[Step] = &[
     ]),
 ];
 
-/// 00447109..00447401: one draw picks the chair or the ride, a second the chair variant.
+/// 00447109..00447401: one draw picks the chair or the ride, a second the chair variant. After `chairRide00` the ride
+/// draws once more: below 0.5 it queues `chairRide00` again, below 0.7 `chairRide01`, else nothing. Source: `0044733d`.
 const CHAIR: &[Step] = &[Step::Draw(&[
     arm(
         below(P50),
@@ -214,7 +215,13 @@ const CHAIR: &[Step] = &[Step::Draw(&[
     ),
     arm(
         OTHERWISE,
-        &[walk_to("chairRideOn00", Blend::Both), cue("chairRideOn00"), cue("chairRide00"), cue("chairRideOff00")],
+        &[
+            walk_to("chairRideOn00", Blend::Both),
+            cue("chairRideOn00"),
+            cue("chairRide00"),
+            Step::Draw(&[arm(below(P50), &[cue("chairRide00")]), arm(below(P70), &[cue("chairRide01")])]),
+            cue("chairRideOff00"),
+        ],
     ),
 ])];
 

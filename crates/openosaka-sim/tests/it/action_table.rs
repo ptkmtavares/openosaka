@@ -389,7 +389,7 @@ const DIGESTS: [(&str, u64); 41] = [
     ("dance", 0xe2d5_3ed0_1d67_edb6),
     ("box", 0x7087_d383_0449_85db),
     ("roll", 0xe03b_c153_a889_eb8d),
-    ("chair", 0xb436_9cc8_ccb5_d791),
+    ("chair", 0x1d49_b56b_24d7_72c3),
     ("eat", 0x9470_efcf_67f6_58d2),
     ("furo", 0xe523_fb1f_0f84_8535),
     ("punchingBag", 0x97fc_f652_753d_daac),

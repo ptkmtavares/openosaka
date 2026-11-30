@@ -36,6 +36,9 @@ const ENDING_CLOCK: f32 = 75_540.0;
 const SHOP_SEED: u32 = 1;
 /// RNG seed of the scripted expansions; the value the reference was frozen with.
 const SCRIPT_SEED: u32 = 0x5eed_0007;
+/// RNG seed of the `sit` flow: both chair rides end at their last draw without a second `chairRide00` or a fall, the
+/// commands the reference was frozen with.
+const SIT_SEED: u32 = 0x5eed_0020;
 const MAX_STEPS: usize = 60_000;
 /// Updates kept after a flow's last event (purchase, scene hand-back, idle controller).
 const POST_STEPS: usize = 600;
@@ -181,8 +184,9 @@ impl Trace {
 
 #[derive(Debug, Clone, Copy)]
 enum Flow {
-    /// Root preparation off; the queue holds the expansions (`00445990`) of these `(key, sleeping)` scripts.
-    Scripted(&'static [(&'static str, bool)]),
+    /// Root preparation off; the queue holds the expansions (`00445990`) of these `(key, sleeping)` scripts, drawn from
+    /// the RNG seed.
+    Scripted(u32, &'static [(&'static str, bool)]),
     /// Autonomous seed-1 run with the reference save; the first TV shop offer is clicked.
     Shop,
     /// Autonomous controlled ending run; the `ending` offer is clicked and the scene runs to its hand-back.
@@ -191,10 +195,10 @@ enum Flow {
 
 /// Flows: walk, sit/sleep, TV, shop purchase and ending.
 const FLOWS: [(&str, Flow); 6] = [
-    ("walk", Flow::Scripted(&[("wash", false)])),
-    ("sit", Flow::Scripted(&[("chair", false), ("chair", false)])),
-    ("sleep", Flow::Scripted(&[("sleep", false), ("sleeping", true), ("wakeup", true)])),
-    ("tv_japanet", Flow::Scripted(&[("japanet", false)])),
+    ("walk", Flow::Scripted(SCRIPT_SEED, &[("wash", false)])),
+    ("sit", Flow::Scripted(SIT_SEED, &[("chair", false), ("chair", false)])),
+    ("sleep", Flow::Scripted(SCRIPT_SEED, &[("sleep", false), ("sleeping", true), ("wakeup", true)])),
+    ("tv_japanet", Flow::Scripted(SCRIPT_SEED, &[("japanet", false)])),
     ("shop_purchase", Flow::Shop),
     ("ending", Flow::Ending),
 ];
@@ -209,11 +213,11 @@ fn idle(sim: &Simulation<'_>) -> bool {
 fn run_flow(flow: Flow) -> Trace {
     let mut trace = Trace::default();
     match flow {
-        Flow::Scripted(keys) => {
+        Flow::Scripted(seed, keys) => {
             let start = Start { seed: SHOP_SEED, clock: WorldClock::default(), hirahira: true, context_flag: false };
             let mut sim = simulation(&reference_save(), start);
             sim.set_scripted_only(true);
-            let mut rng = Rng::new(SCRIPT_SEED);
+            let mut rng = Rng::new(seed);
             for &(key, sleeping) in keys {
                 let actor = Actor {
                     sleeping,

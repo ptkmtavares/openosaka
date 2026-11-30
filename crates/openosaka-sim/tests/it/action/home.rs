@@ -278,22 +278,41 @@ pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     .collect()
 }
 
+/// A seed whose first draw picks the ride (at or above 0.5) and whose second draw, the one after `chairRide00`, is
+/// `second`.
+fn ride_seed(second: u16) -> u32 {
+    let ride = first_draw_at_or_above(0.5);
+    (0..)
+        .find(|&seed| {
+            let mut rng = Rng::new(seed);
+            rng.next_u15() >= ride && rng.next_u15() == second
+        })
+        .unwrap()
+}
+
 fn chair_roll_conga<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let actor = actor(origins);
     let mut cases = Vec::new();
-    let mut expected_ride = target_walk_prefix("chairRideOn00", origins);
-    append(&mut expected_ride, "chairRideOn00", &[]);
-    append(&mut expected_ride, "chairRide00", &[]);
-    append(&mut expected_ride, "chairRideOff00", &[]);
-    let mut one_draw = Rng::new(2_028_533_313);
-    one_draw.next_u15();
-    cases.push(Case {
-        key: "chair",
-        setup: actor,
-        seed: 2_028_533_313,
-        expected: expected_ride,
-        expected_rng: one_draw.state(),
-    });
+    let (again, falls) = (first_draw_at_or_above(0.5), first_draw_at_or_above(0.7));
+    for (second, tail) in [
+        (again - 1, Some("chairRide00")),
+        (again, Some("chairRide01")),
+        (falls - 1, Some("chairRide01")),
+        (falls, None),
+    ] {
+        let seed = ride_seed(second);
+        let mut expected = target_walk_prefix("chairRideOn00", origins);
+        append(&mut expected, "chairRideOn00", &[]);
+        append(&mut expected, "chairRide00", &[]);
+        if let Some(tail) = tail {
+            append(&mut expected, tail, &[]);
+        }
+        append(&mut expected, "chairRideOff00", &[]);
+        let mut two_draws = Rng::new(seed);
+        two_draws.next_u15();
+        two_draws.next_u15();
+        cases.push(Case { key: "chair", setup: actor, seed, expected, expected_rng: two_draws.state() });
+    }
     let mut expected_down = target_walk_prefix("chairDown00", origins);
     append(&mut expected_down, "chairDown00", &[]);
     append(&mut expected_down, "chair02", &[]);
