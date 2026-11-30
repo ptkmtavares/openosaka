@@ -12,15 +12,13 @@ fn simulation(hidden_content: bool, progression: &Progression) -> Simulation<'st
     sim
 }
 
-/// The pack's sit-down and sit are registered only with the setting, so the original's registry is untouched.
+/// The pack's kotatsu crawl is registered only with the setting, so the original's registry is untouched.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn the_desk_sit_clips_exist_only_with_hidden_content() {
+fn the_hidden_clip_exists_only_with_hidden_content() {
     for hidden_content in [false, true] {
         let mut sim = simulation(hidden_content, &Progression::controlled(&[]));
-        for name in ["sitDown00", "sit00"] {
-            let accepted = sim.push_command(&Command { name, params: Params::NONE });
-            assert_eq!(accepted, hidden_content, "{name} with hidden_content {hidden_content}");
-        }
+        let accepted = sim.push_command(&Command { name: "kotatsu10", params: Params::NONE });
+        assert_eq!(accepted, hidden_content, "kotatsu10 with hidden_content {hidden_content}");
     }
 }

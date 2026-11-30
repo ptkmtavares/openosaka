@@ -54,33 +54,34 @@ fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     cases
 }
 
-/// With hidden content `wakeup` first draws: below 0.25 the clean wake-up, else the original's drowsy one.
-fn hidden_wakeup<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
+/// With hidden content `sleep` first draws: below 0.2 she sits on the edge of the bed, stands up, walks to a drawn spot
+/// and stands there before going to bed, else the original's bed-in on the stream after that draw.
+fn hidden_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let setup = Actor { hidden_content: true, ..actor(origins) };
-    let boundary = first_draw_at_or_above(0.25);
-    let clean_seed = seed_for_first_draw(boundary - 1);
-    let mut clean_rng = Rng::new(clean_seed);
-    clean_rng.next_u15();
-    let clean = ["sleepOut", "sleepOut09", "sleepOutL09"].map(|name| (name.to_string(), vec![])).to_vec();
+    let boundary = first_draw_at_or_above(0.2);
+    let bed_in = |tail: &[(&str, &[&str])]| {
+        let mut expected = target_walk_prefix("sleepIn", origins);
+        append(&mut expected, "blend", &["0.000000", "40.000000"]);
+        for (name, params) in tail {
+            append(&mut expected, name, params);
+        }
+        expected
+    };
+    let sit_seed = seed_for_first_draw(boundary - 1);
+    let mut sit_rng = Rng::new(sit_seed);
+    sit_rng.next_u15();
+    let (x, z) = coordinate_target(setup.kotatsu_active, &mut sit_rng);
+    let mut sit = bed_in(&[("sleepIn", &["2250t"]), ("sleepOut", &[])]);
+    sit.extend(walk_group(x, z, true, false));
+    append(&mut sit, "stand", &["2000t"]);
+    sit.extend(bed_in(&[("sleepIn", &[])]));
 
-    let drowsy_seed = seed_for_first_draw(boundary);
-    let mut drowsy_rng = Rng::new(drowsy_seed);
-    drowsy_rng.next_u15();
-    let first = drowsy_rng.next_u15() % 5;
-    let second = drowsy_rng.next_u15() % 5;
-    let drowsy = vec![
-        ("sleepOut01".to_string(), vec![]),
-        ("sleepOut03".to_string(), vec![float_token(f32::from(first))]),
-        ("sleepOut05".to_string(), vec![]),
-        ("sleepOut06".to_string(), vec![]),
-        ("sleepOut07".to_string(), vec![]),
-        ("sleepOut08".to_string(), vec![float_token(f32::from(second))]),
-        ("sleepOut09".to_string(), vec![]),
-        ("sleepOutL09".to_string(), vec![]),
-    ];
+    let seed = seed_for_first_draw(boundary);
+    let mut rng = Rng::new(seed);
+    rng.next_u15();
     vec![
-        Case { key: "wakeup", setup, seed: clean_seed, expected: clean, expected_rng: clean_rng.state() },
-        Case { key: "wakeup", setup, seed: drowsy_seed, expected: drowsy, expected_rng: drowsy_rng.state() },
+        Case { key: "sleep", setup, seed: sit_seed, expected: sit, expected_rng: sit_rng.state() },
+        Case { key: "sleep", setup, seed, expected: bed_in(&[("sleepIn", &[])]), expected_rng: rng.state() },
     ]
 }
 
@@ -197,7 +198,7 @@ fn halfsleeping<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 }
 
 pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
-    [basic_sleep(origins), hidden_wakeup(origins), sleeping_move(origins), osage_chiyo(origins), halfsleeping(origins)]
+    [basic_sleep(origins), hidden_sleep(origins), sleeping_move(origins), osage_chiyo(origins), halfsleeping(origins)]
         .into_iter()
         .flatten()
         .collect()

@@ -377,12 +377,9 @@ pub const ENTRIES: [Entry; 184] = [
 ];
 
 /// Clips the pack stores and the original never registers, appended after [`ENTRIES`] when `game.hidden_content` is on:
-/// the sit-down and the sit at the desk. Source: `OSAKASITDOWN00` and `OSAKASIT00` in the asset catalogue (`004e4e44`,
-/// `004e4e38`).
-pub const HIDDEN_ENTRIES: [Entry; 2] = [
-    Entry { action: "sitDown00", group: "osakaSitDown00", kind: Kind::Clip { zero_root: true } },
-    Entry { action: "sit00", group: "osakaSit00", kind: Kind::Clip { zero_root: true } },
-];
+/// the crawl at the kotatsu. Source: `OSAKAKOTATSU10` in the asset catalogue.
+pub const HIDDEN_ENTRIES: [Entry; 1] =
+    [Entry { action: "kotatsu10", group: "osakaKotatsu10", kind: Kind::Clip { zero_root: true } }];
 
 /// One wrapper constructor call (`00403e90`): the `+7c` parent and `+80` child nodes the setter/retire hook
 /// re-parents (`AddChild`, `00462fe0`) and argument 7 (`+78 == 0`: setter, else retire hook).

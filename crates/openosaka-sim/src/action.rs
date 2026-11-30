@@ -77,9 +77,8 @@ pub struct Actor<'a> {
     pub sleepiness: f32,
     /// Actor byte `+5d`, selecting the change script variant.
     pub in_nightwear: bool,
-    /// `game.hidden_content`: the scripts also use content the original stores and never reaches, and walk to the
-    /// origins of the hidden registry entries (`registry::HIDDEN_ENTRIES`), which the registry then must hold. Not in
-    /// the original.
+    /// `game.hidden_content`: the scripts also use content the original stores and never reaches (the clips of
+    /// `registry::HIDDEN_ENTRIES`, the rarer variants). Not in the original.
     pub hidden_content: bool,
     /// Latest selected-key history entry, if any.
     pub latest_history: Option<&'a str>,

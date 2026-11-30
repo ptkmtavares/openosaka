@@ -157,7 +157,7 @@ How the program runs.
 | `game.autobuy_windup_ms` | shared | `5000` | How long the offer stays open before autobuy clicks. |
 | `game.initialize` | install | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |
 | `game.hirahira` | shared | `true` | Filters which outfits Osaka can wear. See [Hirahira](#hirahira). |
-| `game.hidden_content` | shared | `true` | Osaka also uses content the original game stores and never reaches: she sometimes dozes at the kotatsu, wakes up with her eyes open, sits at the desk chair, or, rarely, goes out to answer the doorbell. `false` plays only what the original played. The `original` preset sets it to `false`. |
+| `game.hidden_content` | shared | `true` | Osaka also uses content the original game stores and never reaches: she sometimes dozes or crawls at the kotatsu, sits up and wanders the room before going to bed or, rarely, goes out to answer the doorbell. `false` plays only what the original played. The `original` preset sets it to `false`. |
 | `game.persistence` | shared | `true` | Keep progress in the save that plays. |
 | `game.save` | shared | `"default"` | The save that plays: a name from `openosaka save list`. `openosaka save use NAME` sets it. See [Saves](Saves.md). |
 | `game.camera` | shared | `auto` | The automatic or the `manual` camera. |

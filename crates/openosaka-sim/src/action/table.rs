@@ -33,12 +33,9 @@ const CONGA_02_CHANCE: f32 = 0.3;
 /// Upper bound (on the f64-widened draw) of the conga branch that selects `conga05`: the original compares in double
 /// precision there, so the bound is a double and not the widened binary32 0.6.
 const CONGA_05_CHANCE: f64 = 0.6;
-/// Draw below which `wakeup` is the clean wake-up (`sleepOut`, eyes open) instead of the drowsy one, with hidden content.
-/// Chosen for a rare variant; the original has no such draw.
-const CLEAN_WAKEUP_CHANCE: f32 = 0.25;
-/// Draw below which `chair` is the desk sit (`sitDown00`, `sit00`) instead of the original's chair or ride, with hidden
-/// content. Chosen; the original has no such draw.
-const DESK_SIT_CHANCE: f32 = 0.3;
+/// Draw below which going to bed first sits on the edge of the bed, stands up and wanders a moment, with hidden content.
+/// Chosen; the original has no such draw.
+const BED_HESITATE_CHANCE: f32 = 0.2;
 
 /// The draw is below `chance`.
 const fn below(chance: f32) -> Cond {
@@ -207,7 +204,7 @@ const ROLL: &[Step] = &[
 /// The original's `chair` (00447109..00447401): one draw picks the chair or the ride, a second the chair variant. After
 /// `chairRide00` the ride draws once more: below 0.5 it queues `chairRide00` again, below 0.7 `chairRide01`, else
 /// nothing. Source: `0044733d`.
-const ORIGINAL_CHAIR: &[Step] = &[Step::Draw(&[
+const CHAIR: &[Step] = &[Step::Draw(&[
     arm(
         below(P50),
         &[
@@ -231,16 +228,6 @@ const ORIGINAL_CHAIR: &[Step] = &[Step::Draw(&[
         ],
     ),
 ])];
-
-/// Sitting at the desk with `sitDown00` and `sit00` (the pack's `osakaSitDown00` and `osakaSit00`, which the original
-/// never registers), then `chairUp00` to stand.
-const DESK_SIT: &[Step] = &[walk_to("sitDown00", Blend::Both), cue("sitDown00"), cue("sit00"), cue("chairUp00")];
-
-/// The `chair` script: the original's, and with hidden content three in ten are the desk sit.
-const CHAIR: &[Step] = &[Step::IfHiddenContent(
-    &[Step::Draw(&[arm(below(DESK_SIT_CHANCE), DESK_SIT), arm(OTHERWISE, ORIGINAL_CHAIR)])],
-    ORIGINAL_CHAIR,
-)];
 
 /// Key 0x50d174 (eat), body 0044a610; no RNG.
 const EAT: &[Step] = &[Step::Seq(GO_OUT), emit("wait", &["15000t"]), Step::Seq(COME_BACK)];
@@ -536,6 +523,10 @@ const SEGWAY: &[Step] = &[
     cue("segwayOff02"),
 ];
 
+/// The crawl `kotatsu10` five times while she lies with her head down, in place of the 15 s of lying still. Source:
+/// the first pose of `osakaKotatsu10` is the last of `osakaKotatsu06` and its last is the first of `osakaKotatsu07`.
+const SNAIL: &[Step] = &[cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10")];
+
 /// 00449d87: kotatsu; its way in and out are shared with papaMakura, the draw after kotatsuIn00 picks the variant.
 const KOTATSU: &[Step] = &[
     Step::Seq(KOTATSU_IN),
@@ -545,7 +536,10 @@ const KOTATSU: &[Step] = &[
             &[Step::IfHiddenContent(&[cue("kotatsu00"), emit("wait", &["8000t"])], &[emit("wait", &["15000t"])])],
         ),
         arm(below(P50), &[cue("kotatsu03"), emit("kotatsu04", &["10000t"]), cue("kotatsu05")]),
-        arm(below(P80), &[cue("kotatsu06"), emit("wait", &["15000t"]), cue("kotatsu07")]),
+        arm(
+            below(P80),
+            &[cue("kotatsu06"), Step::IfHiddenContent(SNAIL, &[emit("wait", &["15000t"])]), cue("kotatsu07")],
+        ),
         arm(
             OTHERWISE,
             &[
@@ -597,13 +591,35 @@ const CHANGE: &[Step] = &[
 ];
 
 /// 00446734..00446760: walk to the stored sleepIn origin, then blend in.
-const SLEEP: &[Step] = &[walk_to("sleepIn", Blend::Both), BLEND_40, cue("sleepIn")];
+const BED_IN: &[Step] = &[walk_to("sleepIn", Blend::Both), BLEND_40, cue("sleepIn")];
+
+/// Going to bed: with hidden content she sometimes cannot settle. She sits on the edge of the bed (`sleepIn` cut at
+/// 2250 ms), stands up again (`sleepOut`), wanders to a spot of the room, stands there a moment and goes to bed as
+/// usual. Source: frame 135 of `osakaSleepIn00` and frame 0 of `osakaSleepOut00` are the same pose.
+const SLEEP: &[Step] = &[Step::IfHiddenContent(
+    &[Step::Draw(&[
+        arm(
+            below(BED_HESITATE_CHANCE),
+            &[
+                walk_to("sleepIn", Blend::Both),
+                BLEND_40,
+                emit("sleepIn", &["2250t"]),
+                cue("sleepOut"),
+                walk_drawn(Blend::Before),
+                emit("stand", &["2000t"]),
+                Step::Seq(BED_IN),
+            ],
+        ),
+        arm(OTHERWISE, BED_IN),
+    ])],
+    BED_IN,
+)];
 
 /// Key 0x50d180 (resleep).
 const RESLEEP: &[Step] = &[cue("sleepOut01"), emit("wait", &["10000t"]), cue("sleepOut02"), emit("sleep", &["10000t"])];
 
-/// The original's `wakeup` (key 0x50d178): two raw RNG draws reduced modulo five.
-const DROWSY_WAKEUP: &[Step] = &[
+/// Key 0x50d178 (wakeup): two raw RNG draws reduced modulo five.
+const WAKEUP: &[Step] = &[
     cue("sleepOut01"),
     rolled("sleepOut03", 5, 0),
     cue("sleepOut05"),
@@ -614,20 +630,11 @@ const DROWSY_WAKEUP: &[Step] = &[
     cue("sleepOutL09"),
 ];
 
-/// Waking up with her eyes open: `sleepOut` sits her up and stands her by the bed, `sleepOut09` and `sleepOutL09` end
-/// as the original's wake-up does.
-const CLEAN_WAKEUP: &[Step] = &[cue("sleepOut"), cue("sleepOut09"), cue("sleepOutL09")];
-
-/// `doorbell` (hidden content): selecting it rings the bell (`Selection::Doorbell`); she waits a moment, goes out to
-/// answer and comes back. Out of the room she does neither the bath nor the kitchen, so none of their sounds play.
+/// `doorbell` (hidden content): selecting it rings the bell (`Selection::Doorbell`); she stands a moment as if hearing
+/// it, goes out to answer and comes back. Out of the room she does neither the bath nor the kitchen, so none of their
+/// sounds play.
 const DOORBELL: &[Step] =
-    &[emit("wait", &["2500t"]), Step::Seq(GO_OUT), emit("wait", &["6000t"]), Step::Seq(COME_BACK)];
-
-/// Key 0x50d178 (wakeup): the original's drowsy wake-up; with hidden content one wake-up in four is the clean one.
-const WAKEUP: &[Step] = &[Step::IfHiddenContent(
-    &[Step::Draw(&[arm(below(CLEAN_WAKEUP_CHANCE), CLEAN_WAKEUP), arm(OTHERWISE, DROWSY_WAKEUP)])],
-    DROWSY_WAKEUP,
-)];
+    &[emit("stand", &["1500t"]), Step::Seq(GO_OUT), emit("wait", &["6000t"]), Step::Seq(COME_BACK)];
 
 /// Key 0x50d1a8 (sleeping): asm 0x446828..0x446884 pushes one `sleep 20000t`; no RNG.
 const SLEEPING: &[Step] = &[emit("sleep", &["20000t"])];

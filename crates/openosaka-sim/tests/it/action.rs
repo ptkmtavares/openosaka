@@ -50,7 +50,6 @@ fn load_action_origins() -> Vec<ActionOrigin<'static>> {
         ("segwayOn01", "OSAKASEGWAYON01", "osakaSegwayOn01"),
         ("segwayOn00", "OSAKASEGWAYON00", "osakaSegwayOn00"),
         ("segwayOffPP02", "OSAKASEGWAYOFFPP02", "osakaSegwayOffPP02"),
-        ("sitDown00", "OSAKASITDOWN00", "osakaSitDown00"),
     ]
     .into_iter()
     .enumerate()
