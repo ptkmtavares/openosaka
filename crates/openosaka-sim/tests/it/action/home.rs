@@ -133,14 +133,19 @@ fn kotatsu_and_papa_makura<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>>
 }
 
 /// With hidden content the kotatsu's 15 s of sitting still (draw below 0.1) is the doze `kotatsu00` and 8 s of waiting,
-/// and the 15 s of lying with the head down (draw 0.5 to 0.8) is five crawls `kotatsu10`.
+/// and the 15 s of lying with the head down (draw 0.5 to 0.8) is `kotatsu08`, four crawls `kotatsu10` and `kotatsu09`.
 fn hidden_kotatsu<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let setup = Actor { hidden_content: true, ..actor(origins) };
     let step = |name: &str, params: &[&str]| (name.to_string(), params.iter().map(|p| p.to_string()).collect());
     // The draw, and the steps that stand in for the original's first `wait`.
     let arms = [
         (first_draw_at_or_above(0.1) - 1, vec![step("kotatsu00", &[]), step("wait", &["8000t"])]),
-        (first_draw_at_or_above(0.5), vec![step("kotatsu10", &[]); 5]),
+        (
+            first_draw_at_or_above(0.5),
+            ["kotatsu08", "kotatsu10", "kotatsu10", "kotatsu10", "kotatsu10", "kotatsu09"]
+                .map(|name| step(name, &[]))
+                .to_vec(),
+        ),
     ];
     arms.into_iter()
         .map(|(draw, instead)| {

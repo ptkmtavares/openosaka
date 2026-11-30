@@ -523,9 +523,11 @@ const SEGWAY: &[Step] = &[
     cue("segwayOff02"),
 ];
 
-/// The crawl `kotatsu10` five times while she lies with her head down, in place of the 15 s of lying still. Source:
-/// the first pose of `osakaKotatsu10` is the last of `osakaKotatsu06` and its last is the first of `osakaKotatsu07`.
-const SNAIL: &[Step] = &[cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10")];
+/// The crawl while she lies with her head down, in place of the 15 s of lying still: `kotatsu08` poses her for it,
+/// `kotatsu10` four times, `kotatsu09` poses her back. Source: `osakaKotatsu06`, 08, 10, 09 and `osakaKotatsu07` each
+/// start in the pose the one before ends in.
+const SNAIL: &[Step] =
+    &[cue("kotatsu08"), cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu10"), cue("kotatsu09")];
 
 /// 00449d87: kotatsu; its way in and out are shared with papaMakura, the draw after kotatsuIn00 picks the variant.
 const KOTATSU: &[Step] = &[
