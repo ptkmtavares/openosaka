@@ -14,6 +14,7 @@ use openosaka_content::{ClipGroup, ModelAsset};
 use openosaka_core::curve::CachedCurve;
 use openosaka_core::math::Mat4;
 
+mod face;
 mod routine;
 
 /// One OSAKA group's controls resolved against the model04 HGM transform table.
@@ -551,6 +552,8 @@ pub struct ActorState<'a> {
     pub fade_color: Option<[f32; 4]>,
     /// Model `+134` written by `roomOut`: 1.0 in, 0.0 out. Initial value UNKNOWN, so `None`.
     pub room_flag: Option<f32>,
+    /// The `face` cue that runs, if any (hidden content). Not in the original.
+    face_cue: Option<face::FaceCue>,
 }
 
 /// Callback events the actor's buffer holds before it grows. The controller queues a few in one update and `Simulation`
@@ -567,6 +570,7 @@ impl<'a> ActorState<'a> {
             callbacks: Vec::with_capacity(CALLBACKS_HINT),
             fade_color: None,
             room_flag: None,
+            face_cue: None,
         }
     }
 }

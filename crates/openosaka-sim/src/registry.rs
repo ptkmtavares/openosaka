@@ -376,10 +376,13 @@ pub const ENTRIES: [Entry; 184] = [
     Entry { action: "iceCreamRelease00", group: "osakaIceCreamRelease00", kind: Kind::Wrapper },
 ];
 
-/// Clips the pack stores and the original never registers, appended after [`ENTRIES`] when `game.hidden_content` is on:
-/// the crawl at the kotatsu. Source: `OSAKAKOTATSU10` in the asset catalogue.
-pub const HIDDEN_ENTRIES: [Entry; 1] =
-    [Entry { action: "kotatsu10", group: "osakaKotatsu10", kind: Kind::Clip { zero_root: true } }];
+/// Entries the pack allows and the original never registers, appended after [`ENTRIES`] when `game.hidden_content` is on:
+/// the crawl at the kotatsu, whose clip the pack stores (source: `OSAKAKOTATSU10` in the asset catalogue), and the `face`
+/// callback that scripts use to show a face the clips do not select.
+pub const HIDDEN_ENTRIES: [Entry; 2] = [
+    Entry { action: "kotatsu10", group: "osakaKotatsu10", kind: Kind::Clip { zero_root: true } },
+    Entry { action: "face", group: "", kind: Kind::Callback(CallbackKind::Face) },
+];
 
 /// One wrapper constructor call (`00403e90`): the `+7c` parent and `+80` child nodes the setter/retire hook
 /// re-parents (`AddChild`, `00462fe0`) and argument 7 (`+78 == 0`: setter, else retire hook).

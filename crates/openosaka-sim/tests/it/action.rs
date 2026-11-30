@@ -1,5 +1,6 @@
 //! Script expansion of the actor's actions: commands and random draws on synthetic action origins.
 mod draws;
+mod faces;
 mod gadgets;
 mod home;
 mod kitchen;
@@ -182,6 +183,16 @@ fn action_group(origins: &[ActionOrigin<'_>], name: &str, pre: bool, post: bool)
 
 fn norm(draw: u16) -> f32 {
     f32::from(draw) * f32::from_bits(0x3800_0100)
+}
+
+/// The first seed whose first `N` draws, as fractions of one, satisfy `holds`.
+fn seed_where<const N: usize>(holds: impl Fn([f32; N]) -> bool) -> u32 {
+    (0..)
+        .find(|&seed| {
+            let mut rng = Rng::new(seed);
+            holds(std::array::from_fn(|_| norm(rng.next_u15())))
+        })
+        .unwrap()
 }
 
 fn numeric_pair(expected: &mut Vec<(String, Vec<String>)>, name: &str, x: f32, z: f32) {

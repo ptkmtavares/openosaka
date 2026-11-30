@@ -290,19 +290,32 @@ fn box_action<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     ]
 }
 
-/// The `doorbell` script: a moment standing, out of the door, a short wait and back; no draw.
+/// The `doorbell` script: one draw, below 0.6 she is astonished while she stands; then a moment standing, out of the
+/// door, a short wait and back.
 fn doorbell<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
-    let mut expected = Vec::new();
-    append(&mut expected, "stand", &["1500t"]);
-    expected.extend(target_walk_prefix("doorOut00", origins));
-    append(&mut expected, "doorOut00", &[]);
-    append(&mut expected, "roomOut", &["out"]);
-    append(&mut expected, "doorIn00", &[]);
-    append(&mut expected, "wait", &["6000t"]);
-    append(&mut expected, "doorOut00", &[]);
-    append(&mut expected, "roomOut", &["in"]);
-    append(&mut expected, "doorIn00", &[]);
-    vec![Case { key: "doorbell", setup: actor(origins), seed: 42, expected, expected_rng: 42 }]
+    let boundary = first_draw_at_or_above(0.6);
+    [(boundary - 1, true), (boundary, false)]
+        .into_iter()
+        .map(|(draw, startled)| {
+            let seed = seed_for_first_draw(draw);
+            let mut rng = Rng::new(seed);
+            rng.next_u15();
+            let mut expected = Vec::new();
+            if startled {
+                append(&mut expected, "face", &["0.000000", "4.000000", "1500.000000"]);
+            }
+            append(&mut expected, "stand", &["1500t"]);
+            expected.extend(target_walk_prefix("doorOut00", origins));
+            append(&mut expected, "doorOut00", &[]);
+            append(&mut expected, "roomOut", &["out"]);
+            append(&mut expected, "doorIn00", &[]);
+            append(&mut expected, "wait", &["6000t"]);
+            append(&mut expected, "doorOut00", &[]);
+            append(&mut expected, "roomOut", &["in"]);
+            append(&mut expected, "doorIn00", &[]);
+            Case { key: "doorbell", setup: actor(origins), seed, expected, expected_rng: rng.state() }
+        })
+        .collect()
 }
 
 pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {

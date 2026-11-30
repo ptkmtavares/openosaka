@@ -1,7 +1,7 @@
 //! Sleeping: lying down, waking up, sleeping in place, the sleeping moves and the half-asleep walk.
 use super::{
     Case, action_group, actor, append, first_draw_at_or_above, float_token, numeric_pair, seed_for_first_draw,
-    sleep_out_prefix, target_walk_prefix, walk_group,
+    seed_where, sleep_out_prefix, target_walk_prefix, walk_group,
 };
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target, fallback_script};
@@ -55,7 +55,8 @@ fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 }
 
 /// With hidden content `sleep` first draws: below 0.2 she sits on the edge of the bed, stands up, walks to a drawn spot
-/// and stands there before going to bed, else the original's bed-in on the stream after that draw.
+/// and stands there before going to bed (with `FACE_GLOOM` while she stands when one more draw is below 0.7), else the
+/// original's bed-in on the stream after that draw.
 fn hidden_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let setup = Actor { hidden_content: true, ..actor(origins) };
     let boundary = first_draw_at_or_above(0.2);
@@ -67,22 +68,30 @@ fn hidden_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
         }
         expected
     };
-    let sit_seed = seed_for_first_draw(boundary - 1);
-    let mut sit_rng = Rng::new(sit_seed);
-    sit_rng.next_u15();
-    let (x, z) = coordinate_target(setup.kotatsu_active, &mut sit_rng);
-    let mut sit = bed_in(&[("sleepIn", &["2250t"]), ("sleepOut", &[])]);
-    sit.extend(walk_group(x, z, true, false));
-    append(&mut sit, "stand", &["2000t"]);
-    sit.extend(bed_in(&[("sleepIn", &[])]));
+    // The hesitation's draws are the choice, the walk target's two, then the gloom draw.
+    let hesitating_seed = |gloomy: bool| seed_where(|[choice, _, _, gloom]| choice < 0.2 && (gloom < 0.7) == gloomy);
+    let mut cases = Vec::new();
+    for gloomy in [true, false] {
+        let seed = hesitating_seed(gloomy);
+        let mut rng = Rng::new(seed);
+        rng.next_u15();
+        let (x, z) = coordinate_target(setup.kotatsu_active, &mut rng);
+        rng.next_u15();
+        let mut sit = bed_in(&[("sleepIn", &["2250t"]), ("sleepOut", &[])]);
+        sit.extend(walk_group(x, z, true, false));
+        if gloomy {
+            append(&mut sit, "face", &["0.000000", "12.000000", "2000.000000"]);
+        }
+        append(&mut sit, "stand", &["2000t"]);
+        sit.extend(bed_in(&[("sleepIn", &[])]));
+        cases.push(Case { key: "sleep", setup, seed, expected: sit, expected_rng: rng.state() });
+    }
 
     let seed = seed_for_first_draw(boundary);
     let mut rng = Rng::new(seed);
     rng.next_u15();
-    vec![
-        Case { key: "sleep", setup, seed: sit_seed, expected: sit, expected_rng: sit_rng.state() },
-        Case { key: "sleep", setup, seed, expected: bed_in(&[("sleepIn", &[])]), expected_rng: rng.state() },
-    ]
+    cases.push(Case { key: "sleep", setup, seed, expected: bed_in(&[("sleepIn", &[])]), expected_rng: rng.state() });
+    cases
 }
 
 #[test]

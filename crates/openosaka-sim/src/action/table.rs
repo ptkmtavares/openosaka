@@ -36,6 +36,36 @@ const CONGA_05_CHANCE: f64 = 0.6;
 /// Draw below which going to bed first sits on the edge of the bed, stands up and wanders a moment, with hidden content.
 /// Chosen; the original has no such draw.
 const BED_HESITATE_CHANCE: f32 = 0.2;
+/// Draw below which the hidden doorbell startles her: a `FACE_ASTONISHED` while she stands. Chosen; the original has no
+/// such draw.
+const DOORBELL_STARTLE_CHANCE: f32 = 0.6;
+/// Draw below which she hesitates at the bed with a `FACE_GLOOM`, with hidden content. Chosen; the original has no such
+/// draw.
+const BED_GLOOM_CHANCE: f32 = 0.7;
+/// Draw below which the ice cream makes a `FACE_CAT_SMILE`, with hidden content. Chosen; the original has no such draw.
+const ICE_CREAM_PURR_CHANCE: f32 = 0.5;
+/// Draw below which a lick of ice cream is a brain freeze (`FACE_GLOOM`), with hidden content. Chosen; the original has no
+/// such draw.
+const ICE_CREAM_FREEZE_CHANCE: f32 = 0.15;
+/// Draw below which the chair tipping over shows `FACE_ASTONISHED`, with hidden content. Chosen; the original has no such
+/// draw.
+const CHAIR_FALL_FACE_CHANCE: f32 = 0.5;
+
+/// Face 4: eyes of plain white circles and a small round mouth. No clip selects it. Source: the face textures
+/// `OSAKA_FACE_1..12` rendered on the actor.
+const FACE_ASTONISHED: f32 = 4.0;
+/// Face 10: open eyes and a cat's "w" mouth. No clip selects it. Source: the face textures `OSAKA_FACE_1..12` rendered on
+/// the actor.
+const FACE_CAT_SMILE: f32 = 10.0;
+/// Face 12: eyes ">" "<", an open mouth and the upper face in shadow. No clip selects it. Source: the face textures
+/// `OSAKA_FACE_1..12` rendered on the actor.
+const FACE_GLOOM: f32 = 12.0;
+/// Milliseconds into `chairRide01` at which the face for the chair's fall starts, a little before the chair leaves upright
+/// (frame 580 at 60 per second). Source: the `chair` rotation track of `osakaChairRide01`, which leaves 0 at frame 600.
+const CHAIR_TIPS_MS: f32 = 9667.0;
+/// Milliseconds the chair takes to fall to the floor (frames 600 to 690). Source: the `chair` rotation track of
+/// `osakaChairRide01`, which reaches its lowest at frame 690.
+const CHAIR_FALL_MS: f32 = 1833.0;
 
 /// The draw is below `chance`.
 const fn below(chance: f32) -> Cond {
@@ -62,6 +92,11 @@ const fn cue(name: &'static str) -> Step {
 /// A command with literal text tokens.
 const fn emit(name: &'static str, params: &[&'static str]) -> Step {
     Step::Emit(name, Params::words(params))
+}
+
+/// The steps only when `game.hidden_content` is on; the original has none there.
+const fn hidden(steps: &'static [Step]) -> Step {
+    Step::IfHiddenContent(steps, &[])
 }
 
 /// A command with literal float parameters.
@@ -223,7 +258,19 @@ const CHAIR: &[Step] = &[Step::Draw(&[
             walk_to("chairRideOn00", Blend::Both),
             cue("chairRideOn00"),
             cue("chairRide00"),
-            Step::Draw(&[arm(below(P50), &[cue("chairRide00")]), arm(below(P70), &[cue("chairRide01")])]),
+            Step::Draw(&[
+                arm(below(P50), &[cue("chairRide00")]),
+                arm(
+                    below(P70),
+                    &[
+                        hidden(&[Step::Draw(&[arm(
+                            below(CHAIR_FALL_FACE_CHANCE),
+                            &[floats("face", &[CHAIR_TIPS_MS, FACE_ASTONISHED, CHAIR_FALL_MS])],
+                        )])]),
+                        cue("chairRide01"),
+                    ],
+                ),
+            ]),
             cue("chairRideOff00"),
         ],
     ),
@@ -420,8 +467,10 @@ const ICE_CREAM: &[Step] = &[
     Step::Seq(REIZOUKO_OPEN),
     cue("iceCreamHandle00"),
     Step::Seq(REIZOUKO_SIT),
+    hidden(&[Step::Draw(&[arm(below(ICE_CREAM_PURR_CHANCE), &[floats("face", &[0.0, FACE_CAT_SMILE, 5500.0])])])]),
     cue("iceCream00"),
     cue("iceCream02"),
+    hidden(&[Step::Draw(&[arm(below(ICE_CREAM_FREEZE_CHANCE), &[floats("face", &[0.0, FACE_GLOOM, 2000.0])])])]),
     cue("iceCream02"),
     emit("wait", &["3000t"]),
     cue("iceCream02"),
@@ -608,6 +657,7 @@ const SLEEP: &[Step] = &[Step::IfHiddenContent(
                 emit("sleepIn", &["2250t"]),
                 cue("sleepOut"),
                 walk_drawn(Blend::Before),
+                Step::Draw(&[arm(below(BED_GLOOM_CHANCE), &[floats("face", &[0.0, FACE_GLOOM, 2000.0])])]),
                 emit("stand", &["2000t"]),
                 Step::Seq(BED_IN),
             ],
@@ -633,10 +683,15 @@ const WAKEUP: &[Step] = &[
 ];
 
 /// `doorbell` (hidden content): selecting it rings the bell (`Selection::Doorbell`); she stands a moment as if hearing
-/// it, goes out to answer and comes back. Out of the room she does neither the bath nor the kitchen, so none of their
-/// sounds play.
-const DOORBELL: &[Step] =
-    &[emit("stand", &["1500t"]), Step::Seq(GO_OUT), emit("wait", &["6000t"]), Step::Seq(COME_BACK)];
+/// it, often astonished, goes out to answer and comes back. Out of the room she does neither the bath nor the kitchen, so
+/// none of their sounds play.
+const DOORBELL: &[Step] = &[
+    Step::Draw(&[arm(below(DOORBELL_STARTLE_CHANCE), &[floats("face", &[0.0, FACE_ASTONISHED, 1500.0])])]),
+    emit("stand", &["1500t"]),
+    Step::Seq(GO_OUT),
+    emit("wait", &["6000t"]),
+    Step::Seq(COME_BACK),
+];
 
 /// Key 0x50d1a8 (sleeping): asm 0x446828..0x446884 pushes one `sleep 20000t`; no RNG.
 const SLEEPING: &[Step] = &[emit("sleep", &["20000t"])];

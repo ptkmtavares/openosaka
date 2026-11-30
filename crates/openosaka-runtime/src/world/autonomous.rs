@@ -463,7 +463,7 @@ impl Autonomous<'_> {
                 self.scene.set_actor_gate(gate)?;
             }
             self.held.clear();
-            self.held.extend(actor.pose.held_texture_selector_values());
+            self.held.extend(actor.shown_texture_selectors());
             let dt = self.sim.last_dt();
             let step =
                 Step { boundary, reset_pose, gate_changed, teleport, dt, smooth: self.visual.smooth_transitions };
@@ -603,7 +603,7 @@ impl<'s> Autonomous<'s> {
         let lighting = *self.sim.lighting();
         self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
         self.held.clear();
-        self.held.extend(self.sim.actor().pose.held_texture_selector_values());
+        self.held.extend(self.sim.actor().shown_texture_selectors());
         let actor = self.sim.actor();
         let pose = actor.pose.osaka().iter().map(|transform| PoseWrite {
             scalars: *transform.scalars(),
