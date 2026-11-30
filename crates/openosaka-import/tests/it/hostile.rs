@@ -384,7 +384,9 @@ fn a_damaged_zip_is_refused_or_installed_without_panicking() {
         let (result, peak) = add(&damaged(&seeds, &case));
         within_ceiling(peak)?;
         if result.is_err() {
-            let left = tree_of(&scratch.mods());
+            // `.lock` is the writer's lock file; it stays by design.
+            let mut left = tree_of(&scratch.mods());
+            left.remove(".lock");
             prop_assert!(left.is_empty(), "a refused mod left {:?} behind", left.keys().collect::<Vec<_>>());
         }
         Ok(())
