@@ -159,7 +159,7 @@ fn mod_platform_world_sound_events_follow_real_dispatches() {
             events
                 .iter()
                 .filter_map(|event| match &event.kind {
-                    EventKind::Audio(cue) => Some(cue.clone()),
+                    EventKind::Audio(cue) => Some(*cue),
                     _ => None,
                 })
                 .collect::<Vec<_>>()

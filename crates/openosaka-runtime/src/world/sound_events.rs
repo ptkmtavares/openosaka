@@ -150,7 +150,8 @@ fn crosses(from: f32, to: f32, frame: u32) -> bool {
 }
 
 fn cycle_boundary(previous: Option<u64>, tick: u64, ticks: u32) -> bool {
-    tick % u64::from(ticks) == 0 && previous.map_or(tick == 0, |previous| previous.checked_add(1) == Some(tick))
+    tick.is_multiple_of(u64::from(ticks))
+        && previous.map_or(tick == 0, |previous| previous.checked_add(1) == Some(tick))
 }
 
 fn receiver(key: &str) -> Option<usize> {

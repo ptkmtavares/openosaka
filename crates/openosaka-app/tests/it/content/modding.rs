@@ -18,7 +18,7 @@ fn rename_starter(path: &Path, material: bool) {
         json["materials"][0]["name"] = "osaka2003E_m1".into();
     }
     let mut encoded = serde_json::to_vec(&json).unwrap();
-    while encoded.len() % 4 != 0 {
+    while !encoded.len().is_multiple_of(4) {
         encoded.push(b' ');
     }
     let length = 20 + encoded.len() + bytes.len() - 20 - json_len;
