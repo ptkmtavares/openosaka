@@ -116,7 +116,7 @@ fn weighted_index_by(len: usize, draw: u16, weight_at: impl Fn(usize) -> i32) ->
 }
 
 /// Weight of the hidden `doorbell` among the fallback records. It is the last record, which `weighted_index` gives
-/// `weight - 1` of the residuals, so a few picks in a few hundred. Chosen to make it rare; the original has no such
+/// `weight - 1` of the residuals, so about 2 in 230 fallback choices. Chosen to make it rare; the original has no such
 /// record.
 const DOORBELL_WEIGHT: i32 = 3;
 

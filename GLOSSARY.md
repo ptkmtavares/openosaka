@@ -23,7 +23,7 @@
 - **GpuContext** — `openosaka_render::GpuContext`, the wgpu device and shared resources used by presentation targets.
 - **Hair physics** — Source or modern motion of the hair guides; the modern solver and contacts live in [`physics/modern_hair`](crates/openosaka-scene/src/physics/modern_hair.rs).
 - **Hair view** — `HairView`, the guide and root positions in head space plus their penetration measurements, exposed by `Session::physics`.
-- **Hidden content** — Content the original stores and never reaches (an unscripted clip); `game.hidden_content` lets the action scripts play it (`Step::IfHiddenContent`, `registry::HIDDEN_ENTRIES`), and the `original` preset turns it off.
+- **Hidden content** — Content the original stores and never reaches (an unscripted clip, a sound the original never rings); `game.hidden_content` lets the action scripts play it (`Step::IfHiddenContent`, `registry::HIDDEN_ENTRIES`), and the `original` preset turns it off.
 - **Importer** — `openosaka_import::import_game`, the only conversion path from original game assets to base content.
 - **Item** — A receiver registered in `openosaka_sim::items::RECEIVERS`; saved records use `openosaka_content::save::SavedItem`.
 - **MCP server** — `openosaka debug mcp`, a stdio adapter over one owner thread and one `Session`; stdout is JSON-RPC only.

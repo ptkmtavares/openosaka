@@ -712,7 +712,8 @@ const CONGA: &[Step] = &[
     cue("congaOff00"),
 ];
 
-/// Every key the original's dispatch (`00445990`) builds a script for; a key outside it expands to nothing.
+/// Every key the original's dispatch (`00445990`) builds a script for, and the hidden `doorbell`; any other key expands
+/// to nothing.
 pub(super) const SCRIPTS: &[(&str, &[Step])] = &[
     ("stand", STAND),
     ("wash", WASH),

@@ -66,7 +66,7 @@ fn the_doorbell_is_a_rare_fallback_of_hidden_content() {
     };
     assert_eq!(rings(false), 0, "the original never picks it");
     let hidden = rings(true);
-    assert!((1..200).contains(&hidden), "{hidden} of 2000 fallbacks");
+    assert!((5..60).contains(&hidden), "{hidden} of 2000 fallbacks");
 }
 
 #[test]
