@@ -2,7 +2,7 @@
 //! the garment cloths and the overlays they need.
 use super::{
     APPEARANCE_TEXTURES_HINT, AUTONOMOUS_GARMENT_MODELS, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6,
-    CLOTH_TYPE7, CameraController, DynamicCloth, EndingScene, HAIR_NAMES, Hair, HashMap, ITEM_MODELS,
+    CLOTH_TYPE7, CameraController, DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, ITEM_MODELS,
     LIGHT_ROOT_SCALARS, LIGHT_TRANSFORM, NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering, PoseNodeId, PoseState,
     PrepareCache, ROOM_INSTANCE, SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, TIME_OF_DAY_GATE_OWNERS,
     append_actor_scene_queues, append_asset_scene_queues, camera_chain, contract, math, resolve_pose_node,
@@ -284,6 +284,7 @@ impl<'source> AutonomousScene<'source> {
             .max(ending.as_ref().map_or(0, |ending| ending.work.main.capacity() + ending.work.indicator.capacity()));
         let overlay_palette_rows = shop.as_ref().map_or(0, |shop| shop.work.palette_rows.capacity());
         let cache = PrepareCache::new(assets, &queue, cloths.len(), (overlay_draws, overlay_palette_rows));
+        let fan = Fan::find(assets, &pose);
         Ok(Self {
             assets,
             producer_id,
@@ -319,6 +320,7 @@ impl<'source> AutonomousScene<'source> {
                 hair_head_world: math::identity(),
                 hair_rest_in_head,
                 fk_memo: Vec::new(),
+                fan,
             },
             garments: super::GarmentState { cloths, cloth_parents, body: BodyEvent::Authoritative },
             overlays: super::Overlays { shop, ending, smoke_camera: None, pre_update_camera: None },

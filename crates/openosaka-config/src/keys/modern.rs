@@ -21,7 +21,7 @@ pub(super) static KEYS: &[Key] = &[
         "modern.secondary_physics",
         Scope::Shared,
         "true",
-        "The modern hair and dress physics, colliding with body, floor and furniture. Startup-only, presentation only.",
+        "The modern hair and dress physics, colliding with body, floor and furniture; the hair blows with the electric fan. Startup-only, presentation only.",
         |s| s.visual.secondary_physics
     ),
     bool_key!(

@@ -62,6 +62,9 @@ pub(crate) const NATURAL_FREQUENCY: f32 = 0.11;
 pub(crate) const DAMPING_RATIO: f32 = 0.8;
 /// Share of the bend one pass removes between the ends of a strand of two segments.
 const BEND_STIFFNESS: f32 = 0.2;
+/// How far the full wind of the fan holds a free guide off its rest, in reference lengths of the hair: the rods then
+/// swing a strand out to the side by about a right angle. Presentation only; tuned by eye on the fan's clips.
+const WIND_PUSH: f32 = 1.6;
 
 fn midpoint(a: Vec3, b: Vec3) -> Vec3 {
     math::scale(math::add(a, b), 0.5)
@@ -173,18 +176,24 @@ impl ModernHair {
     }
 
     /// One update: the roots move to `anchors`, the free guides integrate and, after each substep, `world` (the body
-    /// is drawn) holds them and the segment middles out of the shoulders, arms, torso and the room. Returns how many
+    /// is drawn) holds them and the segment middles out of the shoulders, arms, torso and the room. `wind` (its
+    /// length 0 to 1) is the air that moves the free guides off their rest. Returns how many
     /// strands were carried along with a relocating root.
     pub(crate) fn step(
         &mut self,
         hair: &mut Hair,
         anchors: [Vec3; ROOTS],
         head_world: &Mat4,
+        wind: Vec3,
         mut world: Option<&mut ColliderWorld>,
     ) -> usize {
         let (points, previous) = hair.state_mut();
-        for (rest, kept) in self.rest.iter_mut().zip(&self.rest_in_head) {
+        let push = math::scale(wind, WIND_PUSH * self.reference);
+        for (guide, (rest, kept)) in self.rest.iter_mut().zip(&self.rest_in_head).enumerate() {
             *rest = math::transform_position(*kept, head_world);
+            if self.loose[guide] {
+                *rest = math::add(*rest, push);
+            }
         }
         // The first update seeds the free guides where the head carries them, at rest: not in the pose the hair was built in
         // (the back strands would fall from it to hang for the first ~25 updates).
@@ -654,8 +663,8 @@ mod tests {
             let mut world = ColliderWorld::synthetic(&[], &[], BASE_ACTOR_REFERENCE);
             let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
             let mut modern = ModernHair::new(&hair, rest, clearance, face, world.reference_length());
-            modern.step(&mut hair, start, &identity, Some(&mut world));
-            assert_eq!(modern.step(&mut hair, moved, &head, Some(&mut world)), 1);
+            modern.step(&mut hair, start, &identity, [0.0; 3], Some(&mut world));
+            assert_eq!(modern.step(&mut hair, moved, &head, [0.0; 3], Some(&mut world)), 1);
             hair.points()[tip][0]
         };
         assert!(solve(None) < 1.0, "without a sweep the tip stays behind the moving face");
@@ -680,7 +689,7 @@ mod tests {
             let mut world = ColliderWorld::synthetic(&[], &[], BASE_ACTOR_REFERENCE);
             let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
             let mut modern = ModernHair::new(&hair, rest, clearance, face, world.reference_length());
-            modern.step(&mut hair, anchors, &head, Some(&mut world));
+            modern.step(&mut hair, anchors, &head, [0.0; 3], Some(&mut world));
             *hair.points()
         };
         let without = solve(None);
@@ -689,6 +698,37 @@ mod tests {
         assert!(with[joint][0] >= 0.2 && with[tip][0] >= 0.2, "{with:?}");
         assert!(midpoint(with[root], with[joint])[0] >= 0.2);
         assert_eq!(HAIR_ANCHORS.map(|i| with[i]), anchors);
+    }
+
+    #[test]
+    fn the_wind_holds_the_free_guides_along_it_and_leaves_the_roots() {
+        use crate::physics::colliders::BASE_ACTOR_REFERENCE;
+
+        let (root, joint) = HAIR_TOPOLOGY[0];
+        let tip = HAIR_TOPOLOGY[1].1;
+        let mut rest = [[10.0; 3]; GUIDES];
+        rest[root] = [0.0; 3];
+        rest[joint] = [0.0, -1.0, 0.0];
+        rest[tip] = [0.0, -2.0, 0.0];
+        let anchors = HAIR_ANCHORS.map(|i| rest[i]);
+        let head = math::identity();
+        let settle = |wind| {
+            let mut hair = Hair::new(rest, rest).unwrap();
+            let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
+            let mut modern = ModernHair::new(&hair, rest, clearance, None, BASE_ACTOR_REFERENCE);
+            for _ in 0..200 {
+                modern.step(&mut hair, anchors, &head, wind, None);
+            }
+            *hair.points()
+        };
+        let calm = settle([0.0; 3]);
+        let blown = settle([1.0, 0.0, 0.0]);
+        let half = settle([0.5, 0.0, 0.0]);
+        assert!(calm[tip][0].abs() < 1e-4, "{calm:?}");
+        assert!(blown[tip][0] > 0.2 && blown[joint][0] > 0.1, "{blown:?}");
+        assert!(half[tip][0] > 0.0 && half[tip][0] < blown[tip][0]);
+        assert!(blown[tip][1] > -2.0 && blown[tip][1] < -1.0, "the rods swing the strand out, they do not stretch it");
+        assert_eq!(HAIR_ANCHORS.map(|i| blown[i]), anchors);
     }
 
     fn face_wall() -> HairFace {

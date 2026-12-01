@@ -14,10 +14,12 @@ use super::{
 };
 
 mod build;
+mod fan;
 mod observe;
 mod pass;
 mod prepare;
 mod templates;
+use fan::Fan;
 pub use observe::{ClothShape, ClothView};
 use templates::{DrawKey, MatrixSpace, PrepareCache, TemplateInputs};
 
@@ -185,6 +187,8 @@ pub(super) struct HairState {
     pub(super) hair_rest_in_head: [Vec3; 16],
     /// Parent-chain memo of one `update`'s head/hair-anchor forward kinematics.
     pub(super) fk_memo: Vec<(usize, Mat4)>,
+    /// The electric fan whose wind the modern hair feels; `None` without its model.
+    fan: Option<Fan>,
 }
 
 pub(super) struct GarmentState {
@@ -720,7 +724,11 @@ impl<'source> AutonomousScene<'source> {
                 if drawn {
                     world.begin_tick(&self.pose, epoch, &mut self.hair_state.fk_memo)?;
                 }
-                hair.step(&mut self.hair_state.hair, anchors, &head_world, drawn.then_some(&mut *world));
+                let wind = match self.hair_state.fan.as_mut() {
+                    Some(fan) => fan.wind(&self.pose)?,
+                    None => [0.0; 3],
+                };
+                hair.step(&mut self.hair_state.hair, anchors, &head_world, wind, drawn.then_some(&mut *world));
                 world.record(started.elapsed(), true);
                 true
             }

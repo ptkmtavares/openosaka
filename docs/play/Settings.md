@@ -253,7 +253,7 @@ These improve on the original and change only how the game is presented, not the
 |---|---|---|---|
 | `modern.smooth_transitions` | shared | `true` | Blend between animations instead of snapping. |
 | `modern.smooth_lighting` | shared | `true` | Blend the room light changes. |
-| `modern.secondary_physics` | shared | `true` | The modern hair and dress physics, colliding with body, floor and furniture. |
+| `modern.secondary_physics` | shared | `true` | The modern hair and dress physics, colliding with body, floor and furniture. The hair also blows in the direction the electric fan points while its blade turns. |
 | `modern.interpolation` | window | `true` | Draw the in-between state of two game updates at the display rate (modern pacing only). |
 
 ### `[wallpaper]`
