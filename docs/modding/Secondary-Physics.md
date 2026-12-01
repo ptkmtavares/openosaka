@@ -76,7 +76,7 @@ write wins.
 | `max_push` | 0.1 to 16 | 1.5 |
 | `drag` | 0 to 2 | 0.5 |
 | `passes` | whole number, 1 to 4 | 1 |
-| `compression` | 0 to 1 | 0 |
+| `compression` | 0 to 1 | 0.05 |
 | `retain` | 0 to 1 | 0 |
 | `gravity` | `"shared"` or `"world"` | `"shared"` |
 | `swing` | object or `null` | see below |

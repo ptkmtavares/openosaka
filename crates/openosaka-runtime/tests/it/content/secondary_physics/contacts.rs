@@ -147,6 +147,35 @@ fn the_dress_of_a_lying_girl_stays_beside_her_body() {
     assert!(standing <= STRAY_LIMIT, "the dress strays {standing:.1} u in the reference run");
 }
 
+/// Least share of its reach the dress of a girl on her stomach keeps while she waits there (derived: the reach of a skirt
+/// spread over her hips and legs moves by a few units as it settles, where one that telescoped into its waist ring and dropped
+/// through her kept two thirds).
+const PRONE_REACH_KEPT: f32 = 0.85;
+
+/// She rolls onto her stomach and waits as the roll script has her (`roll01`, then a wait): the skirt stays spread over her
+/// instead of sliding off her hips and dropping through her to the floor.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_dress_of_a_girl_on_her_stomach_stays_spread_over_her() {
+    let force = |action: &str, params: &[&str]| Command::ForceAction {
+        action: action.into(),
+        params: params.iter().map(|&token| token.into()).collect(),
+        timing: Timing::Next,
+    };
+    let script = [clip("roll00", 2000), force("roll01", &[]), force("wait", &["15000t"])];
+    let prone = Scenario { name: "prone", ticks: run(true, &[], &script, 1300, false), not_before: 0 };
+    let waiting = prone.quiet("wait", 0);
+    assert!(waiting.len() > 300, "no waiting window: {waiting:?}");
+    let reach = |tick: &Tick| tick.cloth.first().map_or(0.0, |piece| piece.reach);
+    let (first, least) =
+        (reach(&prone.ticks[waiting.start]), prone.ticks[waiting].iter().map(reach).fold(f32::MAX, f32::min));
+    println!("prone: the dress reaches {first:.1} u when she starts waiting, {least:.1} u at the least after");
+    assert!(
+        least >= PRONE_REACH_KEPT * first,
+        "the dress shrinks from {first:.1} to {least:.1} u while she lies on her stomach"
+    );
+}
+
 /// Held poses against the bed, kotatsu and TV floor keep the hair and dress outside the room without shaking.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]

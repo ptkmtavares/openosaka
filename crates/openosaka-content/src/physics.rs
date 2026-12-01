@@ -339,7 +339,7 @@ mod tests {
         );
         assert_eq!(
             (skirt.compression, skirt.retain, skirt.gravity, skirt.meets),
-            (0.0, 0.0, Gravity::Shared, Meets::DRESS)
+            (0.05, 0.0, Gravity::Shared, Meets::DRESS)
         );
         assert_eq!(
             skirt.swing,

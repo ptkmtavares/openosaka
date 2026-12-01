@@ -57,8 +57,10 @@ const SKIRT_SLEEP_AFTER: u32 = 3;
 const SKIRT_SLEEP_SWING: [f32; 2] = [0.3, 0.02];
 /// Link passes per stage of the modern dress (the original runs one).
 const SKIRT_PASSES: u32 = 1;
-/// Share of a link's stiffness when it is compressed: cloth folds under its own weight instead of pushing back like a rod.
-const SKIRT_COMPRESSION: f32 = 0.0;
+/// Share of a link's stiffness when it is compressed: cloth folds under its own weight, but one that holds no share (or 0.02)
+/// telescopes into its waist ring and drops through a girl lying on her stomach, and this much keeps the skirt spread over
+/// her.
+const SKIRT_COMPRESSION: f32 = 0.05;
 /// Clearance the cloth keeps from a surface (the thickness of the drawn cloth).
 const SKIRT_CLEARANCE: f32 = 0.05;
 /// Share of the tangential speed a sliding dress contact removes (a garment rubs, it does not slide like ice).
