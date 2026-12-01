@@ -259,6 +259,9 @@ impl<'source> AutonomousScene<'source> {
         } else {
             None
         };
+        if let Some(fan) = &mut self.hair_state.fan {
+            fan.restart();
+        }
         for cloth in &mut self.garments.cloths {
             cloth.solver.restart_modern();
         }

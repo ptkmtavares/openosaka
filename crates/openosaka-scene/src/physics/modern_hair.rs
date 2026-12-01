@@ -14,6 +14,9 @@
 //! facing the body; room contacts keep the conservative half-width used for the candidate search.
 //! The head surface is swept from one drawn pose to the next, before the last room projection.
 //!
+//! The wind of the electric fan moves the rest position of every free guide, so the same oscillator holds the strands
+//! off the head along the wind.
+//!
 //! A strand whose root jumps farther than the world's carry distance (a share of the actor's reference length) in one update (a relocation, a pose cut) is carried along
 //! with it instead of being whipped across the room.
 use std::cell::OnceCell;
@@ -63,7 +66,7 @@ pub(crate) const DAMPING_RATIO: f32 = 0.8;
 /// Share of the bend one pass removes between the ends of a strand of two segments.
 const BEND_STIFFNESS: f32 = 0.2;
 /// How far the full wind of the fan holds a free guide off its rest, in reference lengths of the hair: the rods then
-/// swing a strand out to the side by about a right angle. Presentation only; tuned by eye on the fan's clips.
+/// swing a strand out to the side by about a right angle. A modern-only presentation value: the original has no wind.
 const WIND_PUSH: f32 = 1.6;
 
 fn midpoint(a: Vec3, b: Vec3) -> Vec3 {
@@ -176,9 +179,9 @@ impl ModernHair {
     }
 
     /// One update: the roots move to `anchors`, the free guides integrate and, after each substep, `world` (the body
-    /// is drawn) holds them and the segment middles out of the shoulders, arms, torso and the room. `wind` (its
-    /// length 0 to 1) is the air that moves the free guides off their rest. Returns how many
-    /// strands were carried along with a relocating root.
+    /// is drawn) holds them and the segment middles out of the shoulders, arms, torso and the room. `wind` (its length
+    /// 0 to 1) is the air that moves the free guides off their rest. Returns how many strands were carried along with
+    /// a relocating root.
     pub(crate) fn step(
         &mut self,
         hair: &mut Hair,
