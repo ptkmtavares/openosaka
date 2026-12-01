@@ -30,6 +30,11 @@ const COORDINATE_X_KOTATSU_OFFSET: f32 = 100.0;
 const COORDINATE_X_OFFSET: f32 = -200.0;
 /// Offset added to the scaled Z draw.
 const COORDINATE_Z_OFFSET: f32 = 100.0;
+/// The hidden-content pseudo-command that shows a face for a while: its parameters are a delay in milliseconds, then
+/// pairs of (face number, milliseconds). Like `blend` it is queued without a registry lookup, and the controller starts
+/// it together with the next action. Not in the original.
+pub(crate) const FACE_COMMAND: &str = "face";
+
 /// One queued command: original name literal plus its parameters, a plain value (see [`Params`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Command {

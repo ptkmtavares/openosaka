@@ -30,8 +30,6 @@ pub enum CallbackKind {
     Japanet,
     /// `ending`, name `0050851c`, callback `0044ddb0`.
     Ending,
-    /// `face`, a hidden-content callback the original does not have: shows a face for a while (`ActorState::show_face`).
-    Face,
 }
 
 impl CallbackKind {
@@ -44,7 +42,6 @@ impl CallbackKind {
             Self::Eaten => "eaten",
             Self::Japanet => "japanet",
             Self::Ending => "ending",
-            Self::Face => "face",
         }
     }
 }

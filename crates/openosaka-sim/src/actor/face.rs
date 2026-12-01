@@ -1,4 +1,4 @@
-//! The face a script shows for a while instead of the one her clip selects (the hidden `face` callback).
+//! The faces a script shows for a while instead of the one her clip selects (the hidden `face` command).
 
 use super::ActorState;
 use crate::action::{Params, Token};
@@ -45,25 +45,24 @@ impl FaceCue {
 }
 
 impl<'a> ActorState<'a> {
-    /// Starts the `face` cue `params`, replacing the one that runs.
+    /// Starts the `face` cue `params`. The cues that run together show the face of the one that started last and has a
+    /// face at this moment.
     pub(crate) fn show_face(&mut self, params: Params) {
-        self.face_cue = Some(FaceCue { params, elapsed: 0.0 });
+        self.face_cues.push(FaceCue { params, elapsed: 0.0 });
     }
 
-    /// Advances the cue by `dt` milliseconds and drops it when it is over.
+    /// Advances the cues by `dt` milliseconds and drops the ones that are over.
     pub(crate) fn advance_face(&mut self, dt: f32) {
-        if let Some(cue) = &mut self.face_cue {
+        for cue in &mut self.face_cues {
             cue.elapsed += dt;
-            if cue.elapsed >= cue.end() {
-                self.face_cue = None;
-            }
         }
+        self.face_cues.retain(|cue| cue.elapsed < cue.end());
     }
 
-    /// The held texture selectors as they are presented: the cue's face stands in for the clip's while it runs. The pose
+    /// The held texture selectors as they are presented: the cues' face stands in for the clip's while one runs. The pose
     /// itself keeps what the clips write.
     pub fn shown_texture_selectors(&self) -> impl Iterator<Item = (&'a str, f32)> + '_ {
-        let face = self.face_cue.and_then(|cue| cue.face());
+        let face = self.face_cues.iter().rev().find_map(FaceCue::face);
         self.pose
             .held_texture_selector_values()
             .map(move |(target, value)| (target, if target == FACE_TARGET { face.unwrap_or(value) } else { value }))

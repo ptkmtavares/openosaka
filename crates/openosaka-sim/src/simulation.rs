@@ -654,6 +654,7 @@ impl<'a> Simulation<'a> {
         if let Some(flag) = self.brain.world_flag_write.take() {
             self.clock.flag = flag;
         }
+        self.actor.advance_face(actor_dt);
         let kotatsu = active("kotatsu");
         let mut predicate = |state: &ActorState<'_>, context: &str, command: &Command| {
             command_predicate(state, context, command, kotatsu)
@@ -670,7 +671,6 @@ impl<'a> Simulation<'a> {
         } else {
             self.controller.update(actor_dt, &mut self.objects, &mut self.actor, &mut predicate)?;
         }
-        self.actor.advance_face(actor_dt);
         // The bodies queue nothing, so the events are read in place and the queue keeps its room.
         for index in 0..self.actor.callbacks.len() {
             let event = self.actor.callbacks[index];
@@ -705,7 +705,6 @@ impl<'a> Simulation<'a> {
                 self.apply_appearance_gates();
             }
             CallbackKind::ChangeAcce => callbacks::change_acce(&mut self.items, &event.params, &mut self.rng),
-            CallbackKind::Face => self.actor.show_face(event.params),
         }
     }
 

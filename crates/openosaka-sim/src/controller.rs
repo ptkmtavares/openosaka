@@ -1,7 +1,7 @@
 //! Original action controller (`00402170`), queue selector (`00401eb0`) and clip object
 //! (`00403040`/`004031f0`/`00403460`).
 //! Arithmetic follows the sampled live x87 control word `007f`.
-use crate::action::{Command, Params, Token};
+use crate::action::{Command, FACE_COMMAND, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
 use openosaka_content::{ClipGroup, ContentStore};
@@ -309,10 +309,10 @@ impl Controller {
         Self { queue: VecDeque::with_capacity(commands), ..Self::default() }
     }
 
-    /// Queue insertion `00401b60`: `blend` is enqueued without a lookup; any other name absent
-    /// from the registry is rejected (`AL=0`, `00401bb7`) and nothing is queued.
+    /// Queue insertion `00401b60`: `blend` is enqueued without a lookup, and so is the hidden-content `face`; any other
+    /// name absent from the registry is rejected (`AL=0`, `00401bb7`) and nothing is queued.
     pub fn push(&mut self, command: &Command, objects: &Objects<'_>) -> bool {
-        if command.name != "blend" && !objects.contains(command.name) {
+        if command.name != "blend" && command.name != FACE_COMMAND && !objects.contains(command.name) {
             return false;
         }
         self.queue.push_back(*command);
@@ -382,7 +382,7 @@ impl Controller {
         for node in &self.queue {
             if node.name == "blend" {
                 found = true;
-            } else {
+            } else if node.name != FACE_COMMAND {
                 return Ok((found, Some(objects.index(node.name)?)));
             }
         }
@@ -405,6 +405,12 @@ impl Controller {
                 self.blend_start = params.first().map_or(0.0, Token::number);
                 self.bound = params.get(1).map_or(0.0, Token::number);
                 self.blend = true;
+                index += 1;
+                continue;
+            }
+            if self.queue[index].name == FACE_COMMAND {
+                // Not an action: its cues start with the action it precedes, and it never takes part in a blend.
+                actor.show_face(self.queue[index].params);
                 index += 1;
                 continue;
             }

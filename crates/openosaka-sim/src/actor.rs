@@ -552,8 +552,8 @@ pub struct ActorState<'a> {
     pub fade_color: Option<[f32; 4]>,
     /// Model `+134` written by `roomOut`: 1.0 in, 0.0 out. Initial value UNKNOWN, so `None`.
     pub room_flag: Option<f32>,
-    /// The `face` cue that runs, if any (hidden content). Not in the original.
-    face_cue: Option<face::FaceCue>,
+    /// The `face` cues that run (hidden content). Not in the original.
+    face_cues: Vec<face::FaceCue>,
 }
 
 /// Callback events the actor's buffer holds before it grows. The controller queues a few in one update and `Simulation`
@@ -570,7 +570,7 @@ impl<'a> ActorState<'a> {
             callbacks: Vec::with_capacity(CALLBACKS_HINT),
             fade_color: None,
             room_flag: None,
-            face_cue: None,
+            face_cues: Vec::new(),
         }
     }
 }

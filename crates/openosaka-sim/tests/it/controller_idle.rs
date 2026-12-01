@@ -38,6 +38,36 @@ fn insertion_rejects_unregistered_names_but_queues_blend() {
     assert_eq!(controller.queue_names().collect::<Vec<_>>(), ["blend"]);
 }
 
+/// The hidden `face` is queued without a registry lookup and is no action: it starts with the action it precedes, not
+/// before, and takes no update of its own.
+#[test]
+fn a_face_cue_starts_with_the_action_it_precedes() {
+    let (store, model) = (synthetic::world_store(), synthetic::osaka_model());
+    let rest = ChainPose::rest(&model).unwrap();
+    let clip = store.load_anim("osakaStand01").unwrap();
+    let tracks = GroupTracks::new(&clip, &rest).unwrap();
+    let stored = rest.clone().construct(&tracks);
+    let mut objects = Objects::new(vec![("stand", Box::new(ClipAction::new(tracks, stored, false)))]);
+    let mut actor = ActorState::cold_start(rest);
+    assert!(actor.pose.seed_texture_selector("osaka_face", 1.0));
+    let shown = |actor: &ActorState<'_>| {
+        actor.shown_texture_selectors().find(|(target, _)| *target == "osaka_face").map(|(_, face)| face)
+    };
+    let mut controller = Controller::default();
+    let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
+    for command in [
+        Command { name: "stand", params: Params::words(&["1t"]) },
+        Command { name: "face", params: Params::floats(&[0.0, 4.0, 1000.0]) },
+        Command { name: "stand", params: Params::words(&["10000t"]) },
+    ] {
+        assert!(controller.push(&command, &objects));
+    }
+    controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
+    assert_eq!((shown(&actor), controller.queue_len()), (Some(1.0), 2));
+    controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
+    assert_eq!((shown(&actor), controller.queue_len(), controller.current()), (Some(4.0), 0, Some(0)));
+}
+
 #[test]
 fn witnesses_report_repeated_dispatches_and_completion_crossings() {
     let (store, model) = (synthetic::world_store(), synthetic::osaka_model());

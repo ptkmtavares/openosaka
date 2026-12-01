@@ -2,7 +2,7 @@
 //! rolling and the conga line.
 use super::{
     Case, actor, append, expected_walk_prefix, first_draw_at_or_above, float_token, seed_for_draw_at,
-    seed_for_first_draw, target_walk_prefix,
+    seed_for_first_draw, seed_where, target_walk_prefix,
 };
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target};
@@ -134,24 +134,30 @@ fn kotatsu_and_papa_makura<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>>
 
 /// With hidden content the kotatsu's 15 s of sitting still (draw below 0.1) is the doze `kotatsu00` and 8 s of waiting,
 /// and the 15 s of lying with the head down (draw 0.5 to 0.8) is `kotatsu08`, four crawls `kotatsu10` and `kotatsu09`.
+/// The draws before the arm (settling in) and after the crawl (rising) are at or above 0.35, so no face is queued.
+#[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
 fn hidden_kotatsu<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let setup = Actor { hidden_content: true, ..actor(origins) };
     let step = |name: &str, params: &[&str]| (name.to_string(), params.iter().map(|p| p.to_string()).collect());
-    // The draw, and the steps that stand in for the original's first `wait`.
-    let arms = [
-        (first_draw_at_or_above(0.1) - 1, vec![step("kotatsu00", &[]), step("wait", &["8000t"])]),
+    // The draw, the draws the script makes, the arm of the draw, and the steps that stand in for the original's first `wait`.
+    let arms: [(u16, usize, fn(f32) -> bool, Vec<_>); 2] = [
+        (first_draw_at_or_above(0.1) - 1, 2, |arm| arm < 0.1, vec![step("kotatsu00", &[]), step("wait", &["8000t"])]),
         (
             first_draw_at_or_above(0.5),
+            3,
+            |arm| (0.5..0.8).contains(&arm),
             ["kotatsu08", "kotatsu10", "kotatsu10", "kotatsu10", "kotatsu10", "kotatsu09"]
                 .map(|name| step(name, &[]))
                 .to_vec(),
         ),
     ];
     arms.into_iter()
-        .map(|(draw, instead)| {
-            let seed = seed_for_first_draw(draw);
+        .map(|(draw, draws, in_arm, instead)| {
+            let seed = seed_where(|[settle, arm, rise]| settle >= 0.35 && in_arm(arm) && (draws == 2 || rise >= 0.35));
             let mut expected_rng = Rng::new(seed);
-            expected_rng.next_u15();
+            for _ in 0..draws {
+                expected_rng.next_u15();
+            }
             let mut expected = kotatsu_expected(origins, false, draw);
             let at = expected.iter().position(|(name, _)| name == "wait").unwrap();
             expected.splice(at..=at, instead);
@@ -313,7 +319,8 @@ fn doorbell<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
             append(&mut expected, "doorOut00", &[]);
             append(&mut expected, "roomOut", &["in"]);
             append(&mut expected, "doorIn00", &[]);
-            Case { key: "doorbell", setup: actor(origins), seed, expected, expected_rng: rng.state() }
+            let setup = Actor { hidden_content: true, ..actor(origins) };
+            Case { key: "doorbell", setup, seed, expected, expected_rng: rng.state() }
         })
         .collect()
 }
