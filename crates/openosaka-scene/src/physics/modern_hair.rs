@@ -66,8 +66,15 @@ pub(crate) const DAMPING_RATIO: f32 = 0.8;
 /// Share of the bend one pass removes between the ends of a strand of two segments.
 const BEND_STIFFNESS: f32 = 0.2;
 /// How far the full wind of the fan holds a free guide off its rest, in reference lengths of the hair: the rods then
-/// swing a strand out to the side by about a right angle. A modern-only presentation value: the original has no wind.
-const WIND_PUSH: f32 = 1.6;
+/// swing a strand out to the side by more than a right angle. A modern-only presentation value: the original has no wind.
+const WIND_PUSH: f32 = 2.0;
+/// Radians per update of the gusts that make the strands sway in the wind: a little above the natural frequency of a
+/// guide ([`NATURAL_FREQUENCY`]), so a strand follows them with most of their amplitude.
+const GUST_FREQUENCY: f32 = 0.15;
+/// Share of the push a gust adds and takes away: the strands sway as far as the wind is strong.
+const GUST_SHARE: f32 = 0.9;
+/// Radians between the gusts of two neighbouring guides: the strands do not sway in step.
+const GUST_SPREAD: f32 = 0.9;
 
 fn midpoint(a: Vec3, b: Vec3) -> Vec3 {
     math::scale(math::add(a, b), 0.5)
@@ -82,6 +89,8 @@ pub(crate) struct ModernHair {
     loose: [bool; GUIDES],
     previous_anchors: Option<[Vec3; ROOTS]>,
     previous_head: Option<Mat4>,
+    /// Phase of the gusts, radians.
+    gust: f32,
     face: Option<HairFace>,
     /// Where the head carries each guide, in the frame of the head.
     rest_in_head: [Vec3; GUIDES],
@@ -153,6 +162,7 @@ impl ModernHair {
             root_of,
             loose,
             previous_head: None,
+            gust: 0.0,
             face,
             previous_anchors: None,
             rest_in_head,
@@ -192,10 +202,12 @@ impl ModernHair {
     ) -> usize {
         let (points, previous) = hair.state_mut();
         let push = math::scale(wind, WIND_PUSH * self.reference);
+        self.gust = (self.gust + GUST_FREQUENCY) % core::f32::consts::TAU;
         for (guide, (rest, kept)) in self.rest.iter_mut().zip(&self.rest_in_head).enumerate() {
             *rest = math::transform_position(*kept, head_world);
             if self.loose[guide] {
-                *rest = math::add(*rest, push);
+                let gust = 1.0 + GUST_SHARE * f64::from(self.gust + guide as f32 * GUST_SPREAD).sin() as f32;
+                *rest = math::add(*rest, math::scale(push, gust));
             }
         }
         // The first update seeds the free guides where the head carries them, at rest: not in the pose the hair was built in
@@ -732,6 +744,37 @@ mod tests {
         assert!(half[tip][0] > 0.0 && half[tip][0] < blown[tip][0]);
         assert!(blown[tip][1] > -2.0 && blown[tip][1] < -1.0, "the rods swing the strand out, they do not stretch it");
         assert_eq!(HAIR_ANCHORS.map(|i| blown[i]), anchors);
+    }
+
+    #[test]
+    fn the_strands_sway_as_far_as_the_wind_is_strong() {
+        use crate::physics::colliders::BASE_ACTOR_REFERENCE;
+
+        let (root, joint) = HAIR_TOPOLOGY[0];
+        let tip = HAIR_TOPOLOGY[1].1;
+        let mut rest = [[10.0; 3]; GUIDES];
+        rest[root] = [0.0; 3];
+        rest[joint] = [0.0, -1.0, 0.0];
+        rest[tip] = [0.0, -2.0, 0.0];
+        let anchors = HAIR_ANCHORS.map(|i| rest[i]);
+        let head = math::identity();
+        // How far the tip moves along the wind over a long blow once it has settled.
+        let sway = |wind: f32| {
+            let mut hair = Hair::new(rest, rest).unwrap();
+            let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
+            let mut modern = ModernHair::new(&hair, rest, clearance, None, BASE_ACTOR_REFERENCE);
+            let mut tips = Vec::new();
+            for update in 0..400 {
+                modern.step(&mut hair, anchors, &head, [wind, 0.0, 0.0], None);
+                if update >= 100 {
+                    tips.push(hair.points()[tip][0]);
+                }
+            }
+            tips.iter().copied().fold(f32::MIN, f32::max) - tips.iter().copied().fold(f32::MAX, f32::min)
+        };
+        let (calm, half, full) = (sway(0.0), sway(0.5), sway(1.0));
+        assert!(calm < 1e-4, "{calm}");
+        assert!(half > 0.02 && full > 1.5 * half, "{half} {full}");
     }
 
     fn face_wall() -> HairFace {
