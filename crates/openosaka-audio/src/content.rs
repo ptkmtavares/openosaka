@@ -36,8 +36,7 @@ fn recover(
         Some("base") | None => return Err(error),
         Some(id) => id.to_owned(),
     };
-    let Some(content_dir) = store.roots().first().and_then(|base| base.parent()) else { return Ok(None) };
-    recover_below(content_dir, store.mods_dir(), name, origin, error)
+    recover_below(store.content_dir(), store.mods_dir(), name, origin, error)
 }
 
 /// The layers below the mod `origin`, whose sound `name` failed with `error`, from the top down: the first that
@@ -51,7 +50,7 @@ fn recover_below(
 ) -> Result<Option<Member>, AudioError> {
     let logical = format!("sounds/{name}");
     loop {
-        eprintln!("mod `{origin}` sound `{name}` ignored: {error}");
+        eprintln!("audio: mod `{origin}` sound `{name}` ignored: {error}");
         let Ok(below) = openosaka_content::ContentStore::open_before(content_dir, mods_dir, &origin) else {
             return Ok(None);
         };
@@ -123,7 +122,7 @@ pub struct MusicSource {
     /// The layer that provides the track (`"base"` or a mod id), when the store knows it.
     origin: Option<String>,
     /// The content directory the layers below a mod are opened from (see [`recover_below`]).
-    content_dir: Option<PathBuf>,
+    content_dir: PathBuf,
     /// The `mods` directory of the store.
     mods_dir: PathBuf,
 }
@@ -135,7 +134,7 @@ impl MusicSource {
         Self {
             bytes: store.read_bytes(&logical, "opus"),
             origin: store.origin(&logical).map(str::to_owned),
-            content_dir: store.roots().first().and_then(|base| base.parent()).map(Path::to_path_buf),
+            content_dir: store.content_dir().to_path_buf(),
             mods_dir: store.mods_dir().to_path_buf(),
         }
     }
@@ -150,7 +149,6 @@ impl MusicSource {
         };
         let missing = AudioError::MissingMember(MUSIC_MEMBER);
         let Some(mod_id) = origin.filter(|id| id != "base") else { return Err(error) };
-        let Some(content_dir) = content_dir else { return Err(missing) };
         recover_below(&content_dir, &mods_dir, MUSIC_MEMBER, mod_id, error)?.ok_or(missing)
     }
 }

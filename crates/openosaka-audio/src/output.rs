@@ -56,9 +56,9 @@ impl Transport for Virtual {
 }
 
 /// Channels of a virtual output: stereo, like the sink of an ordinary machine.
-const VIRTUAL_CHANNELS: ChannelCount = ChannelCount::MIN.saturating_add(1);
+pub(crate) const VIRTUAL_CHANNELS: ChannelCount = ChannelCount::new(2).expect("nonzero channel count");
 /// Sample rate of a virtual output (the rate the game's cues are mixed for on most devices).
-const VIRTUAL_RATE: SampleRate = SampleRate::MIN.saturating_add(47_999);
+const VIRTUAL_RATE: SampleRate = SampleRate::new(48_000).expect("nonzero sample rate");
 
 /// An opened device: the mixer that voices join, and the stream that plays it. Dropping it closes the device.
 pub(crate) struct Live {
@@ -208,9 +208,7 @@ impl Output {
                     true
                 }
                 Err(error) => {
-                    eprintln!(
-                        "warning: audio: the output device could not be opened again, the game stays silent: {error}"
-                    );
+                    eprintln!("audio: the output device could not be opened again, the game stays silent: {error}");
                     self.state.set(State::Failed);
                     false
                 }
@@ -272,7 +270,7 @@ fn build(
             }
         }
     }
-    let on_error = |error: cpal::Error| eprintln!("audio stream error: {error}");
+    let on_error = |error: cpal::Error| eprintln!("audio: stream error: {error}");
     macro_rules! stream_of {
         ($($format:ident => $sample:ty),+ $(,)?) => {
             match format {

@@ -980,8 +980,8 @@ mod tests {
         use std::cell::{Cell, RefCell};
         use std::rc::Rc;
 
+        use rodio::SampleRate;
         use rodio::mixer::{MixerSource, mixer};
-        use rodio::{ChannelCount, SampleRate};
 
         use super::*;
         use crate::output::{Reopen, Virtual};
@@ -1025,7 +1025,7 @@ mod tests {
         }
 
         fn device(drain: &Drain) -> Live {
-            let channels = ChannelCount::MIN.saturating_add(1);
+            let channels = crate::output::VIRTUAL_CHANNELS;
             let rate = SampleRate::new(u32::try_from(FRAMES_PER_SECOND).unwrap()).unwrap();
             let (mixer, source) = mixer(channels, rate);
             *drain.borrow_mut() = Some(source);
