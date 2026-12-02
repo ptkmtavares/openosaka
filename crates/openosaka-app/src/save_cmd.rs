@@ -30,7 +30,10 @@ pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppEr
         SaveCommand::Create { name } => create(&saves, &name),
         SaveCommand::Copy { from, to } => copy(&saves, &from, &to),
         SaveCommand::Rename { from, to } => rename(args, &saves, &from, &to),
-        SaveCommand::Delete { name, yes } => delete(&saves, playing, &name, yes),
+        SaveCommand::Delete { name, yes } => {
+            let file_plays = file_save(args)?;
+            delete(&saves, playing, &file_plays, &name, yes)
+        }
         SaveCommand::Export { name, file } => export(&saves, &name, &file),
         SaveCommand::Import { file, name } => import(&saves, &file, &name),
     }
@@ -192,27 +195,35 @@ fn copy(saves: &Saves, from: &SaveName, to: &SaveName) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The persistent selection, without one-run overrides.
+fn file_save(args: &SettingsArgs) -> Result<SaveName, AppError> {
+    Ok(SettingsArgs { config: args.config.clone(), ..SettingsArgs::default() }.load_existing(None)?.game.save)
+}
+
 /// `save rename FROM TO`; the settings file follows when it names `FROM` as the save that plays.
 fn rename(args: &SettingsArgs, saves: &Saves, from: &SaveName, to: &SaveName) -> Result<(), AppError> {
-    // What the file alone says: `--set` and `--preset` are for one run and are not written back.
-    let file_plays = SettingsArgs { config: args.config.clone(), ..SettingsArgs::default() }
-        .load_existing(None)
-        .map(|settings| settings.game.save);
+    let file_plays = file_save(args)?;
     saves.rename(from, to)?;
-    println!("save `{from}` is now `{to}`");
-    if file_plays.is_ok_and(|plays| plays == *from) {
+    if file_plays == *from {
         let change =
             if to.as_str() == SaveName::DEFAULT { Change::Reset(SAVE_KEY) } else { Change::Set(SAVE_KEY, to.as_str()) };
-        let path = config_cmd::change_setting(args, change)?;
+        let path = config_cmd::change_setting(args, change).map_err(|error| {
+            let reason = match error {
+                AppError::Other(source) => source.to_string(),
+                _ => "settings update failed".to_owned(),
+            };
+            format!("save `{from}` was renamed to `{to}`, but {SAVE_KEY} could not be updated: {reason}; run `openosaka save use {to}` after fixing the settings error")
+        })?;
         println!("{SAVE_KEY} in {} now names `{to}`", path.display());
     }
+    println!("save `{from}` is now `{to}`");
     Ok(())
 }
 
 /// `save delete NAME`: refused for the save that plays, asked about before anything is deleted.
-fn delete(saves: &Saves, playing: &SaveName, name: &SaveName, yes: bool) -> Result<(), AppError> {
+fn delete(saves: &Saves, playing: &SaveName, file_plays: &SaveName, name: &SaveName, yes: bool) -> Result<(), AppError> {
     let info = saves.info(name)?;
-    if name == playing {
+    if name == playing || name == file_plays {
         return Err(
             format!("`{name}` is the save that plays ({SAVE_KEY}); `openosaka save use` another one first").into()
         );

@@ -121,6 +121,49 @@ fn use_picks_the_save_that_plays_and_a_rename_or_delete_never_leaves_it_dangling
 }
 
 #[test]
+fn delete_protects_both_persistent_and_overridden_selections() -> TestResult {
+    let scratch = Scratch::new("saves-delete-selections")?;
+    for name in ["alpha", "beta", "gamma"] {
+        save(&scratch, &["create", name])?;
+    }
+    save(&scratch, &["use", "alpha"])?;
+    for name in ["alpha", "beta"] {
+        let output = scratch.run(&["--set", "game.save=beta", "save", "delete", name, "--yes"])?;
+        assert!(!output.status.success(), "{name} was deleted");
+        assert!(stderr(&output).contains("is the save that plays"), "{}", stderr(&output));
+    }
+    let output = scratch.run(&["--set", "game.save=beta", "save", "delete", "gamma", "--yes"])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(listed(&scratch)?.0, ["alpha", "beta"]);
+    assert_eq!(listed(&scratch)?.1, "alpha");
+    Ok(())
+}
+
+#[test]
+fn rename_reports_recovery_when_settings_cannot_be_written() -> TestResult {
+    let scratch = Scratch::new("saves-rename-settings-error")?;
+    save(&scratch, &["create", "alpha"])?;
+    save(&scratch, &["use", "alpha"])?;
+    let path = scratch.settings();
+    let original = std::fs::read(&path)?;
+    let mut permissions = std::fs::metadata(&path)?.permissions();
+    let writable = permissions.clone();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions)?;
+    let output = scratch.run(&["save", "rename", "alpha", "beta"])?;
+    std::fs::set_permissions(&path, writable)?;
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("was renamed to `beta`"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("save use beta"), "{}", stderr(&output));
+    assert_eq!(std::fs::read(&path)?, original);
+    assert_eq!(listed(&scratch)?.0, ["beta"]);
+    assert_eq!(listed(&scratch)?.1, "alpha");
+    save(&scratch, &["use", "beta"])?;
+    assert_eq!(listed(&scratch)?.1, "beta");
+    Ok(())
+}
+
+#[test]
 fn a_save_leaves_as_a_file_and_comes_back_only_when_it_is_one() -> TestResult {
     let scratch = Scratch::new("saves-files")?;
     save(&scratch, &["create", "alpha"])?;
