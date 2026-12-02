@@ -1,6 +1,9 @@
+//! Scalar animation tracks and clip groups decoded from GLB animation data.
+
 use crate::model::{FLOAT, parse_glb_chunks, read_accessor_elements};
 use crate::{ContentError, Result};
 
+/// Name of the glTF extension containing scalar-track documents.
 const EXTENSION: &str = "OPENOSAKA_scalar_tracks";
 /// Plain transform target code in the scalar-track extension. Source: HGA control target type.
 pub(crate) const NODE_TARGET: u32 = 4;
@@ -14,8 +17,8 @@ fn required_u32(label: &str, value: &serde_json::Value, key: &str) -> Result<u32
         .ok_or_else(|| ContentError::Format(format!("{label}: missing {key}")))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Node, texture, or material that a scalar track animates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {
     /// A scene node.
     Node,
@@ -25,8 +28,8 @@ pub enum TargetKind {
     Material,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
 /// One segment of a scalar curve, with its duration and value terms.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CurveSegment {
     /// Segment duration. Decoding retains finite source values; decoration clips require a positive duration.
     pub duration: f32,
@@ -36,8 +39,8 @@ pub struct CurveSegment {
     pub base: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
 /// Animated scalar channel: one target property and the curve segments that drive it.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScalarTrack {
     /// Name of the node, texture, or material the track targets.
     pub target: String,
@@ -53,8 +56,8 @@ pub struct ScalarTrack {
     pub segments: Vec<CurveSegment>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
 /// Named group of scalar tracks that play over one period.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ClipGroup {
     /// Clip group name.
     pub name: String,

@@ -124,13 +124,14 @@ pub fn hash_file(path: &Path) -> Result<String> {
     Ok(hasher.finalize().to_hex().to_string())
 }
 
-/// Longest accepted mod id: the id pattern allows one leading character plus up to 63 more.
-const MAX_MOD_ID_LEN: usize = 64;
+/// Longest accepted slug: one leading character plus up to 63 more.
+pub(crate) const MAX_SLUG_LEN: usize = 64;
 
-/// `[a-z0-9][a-z0-9_-]{0,63}`; also the guarantee that an id is one plain path component.
-pub fn is_valid_mod_id(id: &str) -> bool {
+/// Whether `id` is a lowercase `[a-z0-9][a-z0-9_-]` slug of at most [`MAX_SLUG_LEN`] characters, which makes it one
+/// plain path component. Mod ids, decoration, clip and sound slugs, and requirement ids use it.
+pub fn is_valid_slug(id: &str) -> bool {
     let bytes = id.as_bytes();
-    (1..=MAX_MOD_ID_LEN).contains(&bytes.len())
+    (1..=MAX_SLUG_LEN).contains(&bytes.len())
         && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
         && bytes[1..].iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
 }
@@ -156,7 +157,7 @@ pub fn parse_order(text: &str) -> OrderFile {
         if id.is_empty() || id.starts_with('#') {
             continue;
         }
-        if !is_valid_mod_id(id) {
+        if !is_valid_slug(id) {
             warnings.push(format!("order.txt line {}: invalid mod id {id:?}, ignored", number + 1));
         } else if ids.iter().any(|seen| seen == id) {
             warnings

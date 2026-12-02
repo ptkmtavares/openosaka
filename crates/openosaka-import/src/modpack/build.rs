@@ -374,7 +374,7 @@ pub fn build(content_dir: &Path, mods_dir: &Path, id: Option<&str>) -> Result<Bu
     let Installed { mods: mut found, warnings } = installed(mods_dir)?;
     let listed = order::read(mods_dir)?;
     if let Some(id) = id {
-        if !openosaka_content::is_valid_mod_id(id) {
+        if !openosaka_content::is_valid_slug(id) {
             return Err(reject(format!("invalid mod ID: {id:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)")));
         }
         let Some((_, path)) = found.iter().find(|(found_id, _)| found_id == id) else {
@@ -390,7 +390,7 @@ pub fn build(content_dir: &Path, mods_dir: &Path, id: Option<&str>) -> Result<Bu
     found.sort_by_key(|(id, _)| listed.iter().position(|listed| listed == id).unwrap_or(usize::MAX));
     let mut outcome = BuildOutcome { warnings, ..BuildOutcome::default() };
     for (id, path) in found {
-        let built = if openosaka_content::is_valid_mod_id(&id) {
+        let built = if openosaka_content::is_valid_slug(&id) {
             build_path(content_dir, mods_dir, &id, &path)
         } else {
             Err(reject(format!("mod `{id}`: invalid folder or zip name (use `[a-z0-9][a-z0-9_-]{{0,63}}`)")))

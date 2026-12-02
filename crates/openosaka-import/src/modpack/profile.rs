@@ -104,7 +104,7 @@ pub fn apply_profile(content: &Path, mods: &Path, file: &Path) -> Result<bool> {
     }
     let mut seen = HashSet::new();
     for entry in &profile.mods {
-        if !openosaka_content::is_valid_mod_id(&entry.id)
+        if !openosaka_content::is_valid_slug(&entry.id)
             || !seen.insert(&entry.id)
             || entry.source_blake3.len() != 64
             || !entry.source_blake3.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))

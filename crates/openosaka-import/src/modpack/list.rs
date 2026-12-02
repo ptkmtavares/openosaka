@@ -105,7 +105,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     let sources: HashMap<String, PathBuf> = found.into_iter().collect();
     let mut ids = listed.clone();
     let mut extra: Vec<&String> =
-        sources.keys().filter(|id| openosaka_content::is_valid_mod_id(id) && !listed.contains(id)).collect();
+        sources.keys().filter(|id| openosaka_content::is_valid_slug(id) && !listed.contains(id)).collect();
     extra.sort();
     ids.extend(extra.into_iter().cloned());
 
@@ -200,7 +200,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     warnings.extend(
         sources
             .keys()
-            .filter(|id| !openosaka_content::is_valid_mod_id(id))
+            .filter(|id| !openosaka_content::is_valid_slug(id))
             .map(|id| format!("invalid installed name `{id}` ignored; rename it to its manifest ID")),
     );
     Ok(ListReport { mods, conflicts, warnings })

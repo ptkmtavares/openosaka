@@ -57,7 +57,7 @@ pub(super) fn allocate(mods: &Path, parent: &str, id: &str) -> Result<PathBuf> {
 }
 
 pub(super) fn validate_id(id: &str) -> Result<()> {
-    if !openosaka_content::is_valid_mod_id(id) {
+    if !openosaka_content::is_valid_slug(id) {
         return Err(reject(format!("invalid mod ID: {id:?}")));
     }
     Ok(())

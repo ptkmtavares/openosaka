@@ -56,7 +56,7 @@ fn save(mods: &Path, before: &str, after: &str) -> Result<bool> {
 pub(super) fn replace_order(mods: &Path, ids: &[String]) -> Result<bool> {
     let before = text(mods)?;
     let body = before.strip_prefix('\u{feff}').unwrap_or(&before);
-    let existing: Vec<_> = body.lines().map(line_id).filter(|line| openosaka_content::is_valid_mod_id(line)).collect();
+    let existing: Vec<_> = body.lines().map(line_id).filter(|line| openosaka_content::is_valid_slug(line)).collect();
     if existing.iter().copied().eq(ids.iter().map(String::as_str)) {
         return Ok(false);
     }
@@ -65,7 +65,7 @@ pub(super) fn replace_order(mods: &Path, ids: &[String]) -> Result<bool> {
     let mut after = bom.to_owned();
     let mut inserted = false;
     for line in body.split_inclusive('\n') {
-        if openosaka_content::is_valid_mod_id(line_id(line)) {
+        if openosaka_content::is_valid_slug(line_id(line)) {
             if !inserted {
                 for id in ids {
                     after.push_str(id);

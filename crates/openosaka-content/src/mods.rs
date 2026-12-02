@@ -1,7 +1,7 @@
 //! Shared, versioned contracts for mod manifests and room decorations.
 use crate::anim::{NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::model::NO_TEXTURE;
-use crate::{ClipGroup, ContentError, ModInfo, ModelAsset, Result, ShaderKind, TargetKind, is_valid_mod_id};
+use crate::{ClipGroup, ContentError, ModInfo, ModelAsset, Result, ShaderKind, TargetKind, is_valid_slug};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::num::{NonZeroU16, NonZeroU32};
@@ -94,10 +94,11 @@ impl ModManifest {
                 raw.api
             )));
         }
-        if !is_valid_mod_id(&raw.id) {
+        if !is_valid_slug(&raw.id) {
             return Err(ContentError::Contract(format!(
-                "mod.toml: invalid id {:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)",
-                raw.id
+                "mod.toml: invalid id {:?} (use `[a-z0-9][a-z0-9_-]{{0,{}}}`)",
+                raw.id,
+                crate::layers::MAX_SLUG_LEN - 1
             )));
         }
         for (key, value) in [("name", &raw.name), ("version", &raw.version)] {
@@ -116,7 +117,7 @@ impl ModManifest {
         }
         let mut seen = HashSet::new();
         for requirement in &raw.requires {
-            if !is_valid_mod_id(&requirement.id)
+            if !is_valid_slug(&requirement.id)
                 || requirement.id == raw.id
                 || !seen.insert(&requirement.id)
                 || requirement.version.as_ref().is_some_and(|v| v.trim().is_empty())
@@ -231,7 +232,7 @@ enum RawSoundEvent {
 /// Parses a strict sound-event declaration and qualifies its private names.
 pub fn parse_sound_event(id: &str, slug: &str, text: &str) -> Result<SoundEventBinding> {
     let error = |message: &str| ContentError::Contract(format!("sound-events/{id}/{slug}.toml: {message}"));
-    if !is_valid_mod_id(id) || !is_valid_mod_id(slug) {
+    if !is_valid_slug(id) || !is_valid_slug(slug) {
         return Err(error("invalid owner or slug"));
     }
     if text.len() > MAX_SOUND_EVENT_BYTES {
@@ -245,7 +246,7 @@ pub fn parse_sound_event(id: &str, slug: &str, text: &str) -> Result<SoundEventB
         }
         RawSoundEvent::ActionFrame { .. } => return Err(error("frame must be positive")),
         RawSoundEvent::DecorCycle { decor, clip, sound } => {
-            if !is_valid_mod_id(&decor) || !is_valid_mod_id(&clip) {
+            if !is_valid_slug(&decor) || !is_valid_slug(&clip) {
                 return Err(error("invalid decoration or clip slug"));
             }
             (SoundEventSelector::DecorCycle { decor: format!("{id}:{decor}"), clip }, sound)
@@ -255,7 +256,7 @@ pub fn parse_sound_event(id: &str, slug: &str, text: &str) -> Result<SoundEventB
         RawSoundEvent::ItemWorn { item, sound } => (SoundEventSelector::ItemWorn { item }, sound),
         RawSoundEvent::ItemShown { item, sound } => (SoundEventSelector::ItemShown { item }, sound),
     };
-    if !is_valid_mod_id(&sound) {
+    if !is_valid_slug(&sound) {
         return Err(error("invalid sound slug"));
     }
     Ok(SoundEventBinding { id: format!("{id}:{slug}"), member: format!("openosaka-mod/{id}/{sound}"), selector })
@@ -278,7 +279,7 @@ struct RawVariant {
 /// Parses a source or compiled decoration, expanding only names derived from its owner and slug.
 pub fn parse_decoration(id: &str, slug: &str, text: &str) -> Result<RoomDecoration> {
     let error = |message: &str| ContentError::Contract(format!("decor/{id}/{slug}.toml: {message}"));
-    if !is_valid_mod_id(id) || !is_valid_mod_id(slug) {
+    if !is_valid_slug(id) || !is_valid_slug(slug) {
         return Err(error("invalid owner or slug"));
     }
     if text.len() > MAX_DECORATION_BYTES {
@@ -297,7 +298,7 @@ pub fn parse_decoration(id: &str, slug: &str, text: &str) -> Result<RoomDecorati
             let mut seen = HashSet::new();
             let mut converted = Vec::with_capacity(variants.len());
             for variant in variants {
-                if !is_valid_mod_id(&variant.clip) || !seen.insert(variant.clip.clone()) {
+                if !is_valid_slug(&variant.clip) || !seen.insert(variant.clip.clone()) {
                     return Err(error(&format!("invalid or duplicate animation clip {:?}", variant.clip)));
                 }
                 if variant.weight.get() > MAX_VARIANT_WEIGHT {

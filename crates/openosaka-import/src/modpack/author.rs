@@ -16,7 +16,7 @@ static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 /// Creates an original-free material-patch project in a new directory.
 pub fn init(id: &str, directory: &Path) -> Result<()> {
-    if !openosaka_content::is_valid_mod_id(id) {
+    if !openosaka_content::is_valid_slug(id) {
         return Err(reject(format!("invalid mod ID: {id:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)")));
     }
     fs::create_dir(directory)?;
@@ -53,7 +53,7 @@ pub fn init(id: &str, directory: &Path) -> Result<()> {
 }
 /// Creates an original-free animated room decoration project.
 pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
-    if !openosaka_content::is_valid_mod_id(id) {
+    if !openosaka_content::is_valid_slug(id) {
         return Err(reject(format!("invalid mod ID: {id:?}")));
     }
     let model = starter_model()?;
@@ -103,7 +103,7 @@ pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
 
 /// Creates an original-free action-start sound event project.
 pub fn init_sound_event(id: &str, directory: &Path) -> Result<()> {
-    if !openosaka_content::is_valid_mod_id(id) {
+    if !openosaka_content::is_valid_slug(id) {
         return Err(reject(format!("invalid mod ID: {id:?}")));
     }
     let mut wav = Vec::new();
