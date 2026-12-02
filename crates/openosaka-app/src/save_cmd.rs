@@ -22,7 +22,7 @@ pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppEr
     let settings = args.load_existing(None)?;
     let dir = settings.saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
     let saves = Saves::open(&dir)?;
-    let playing = &settings.save;
+    let playing = &settings.game.save;
     match command {
         SaveCommand::List { json } => list(&saves, playing, json),
         SaveCommand::Show { name, json } => show(&saves, name.as_ref().unwrap_or(playing), playing, json),
@@ -197,7 +197,7 @@ fn rename(args: &SettingsArgs, saves: &Saves, from: &SaveName, to: &SaveName) ->
     // What the file alone says: `--set` and `--preset` are for one run and are not written back.
     let file_plays = SettingsArgs { config: args.config.clone(), ..SettingsArgs::default() }
         .load_existing(None)
-        .map(|settings| settings.save);
+        .map(|settings| settings.game.save);
     saves.rename(from, to)?;
     println!("save `{from}` is now `{to}`");
     if file_plays.is_ok_and(|plays| plays == *from) {

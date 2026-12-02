@@ -1,15 +1,14 @@
 //! The resolved settings: [`Settings`] and its defaults, the command-line [`Overrides`], loading and first-run creation
 //! of the file, the parser, and the warning for the old flat format.
 
-use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN,
-    DEFAULT_SPEED_PRESETS_MILLI, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, MILLI,
-};
 use crate::error::SettingsError;
-use crate::options::{Fit, Mode, Pacing, VisualOptions};
-use crate::paths::{IS_WINDOWS, SaveName, default_path, host_env};
+use crate::options::{Fit, Mode, VisualOptions};
+use crate::paths::{IS_WINDOWS, default_path, host_env};
 use crate::scope::{Address, locate};
-use crate::sections::{ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, WindowSettings};
+use crate::sections::{
+    AudioSettings, ColorSettings, ControlSettings, DebugSettings, DragSettings, FrameSettings, GameSettings,
+    GraphicsSettings, WallpaperSettings, WindowSettings,
+};
 use crate::write::SettingsWriteError;
 use crate::{keys, presets, write};
 use std::collections::BTreeSet;
@@ -31,6 +30,8 @@ pub struct Settings {
     /// File `mods`, resolved against the file's directory; `None` = `mods` next to the content directory
     /// ([`Settings::mods_dir`]).
     pub mods: Option<PathBuf>,
+    /// File `paths.saves`, resolved against the file's directory; `None` = `saves` in the default state directory.
+    pub saves: Option<PathBuf>,
     /// `[window]`: the startup window.
     pub window: WindowSettings,
     /// `[graphics]`: the renderer and the quality of the picture.
@@ -43,67 +44,27 @@ pub struct Settings {
     pub fit: Fit,
     /// Register a system tray icon when a desktop frontend starts.
     pub tray: bool,
-    /// Frame pacing mode.
-    pub pacing: Pacing,
+    /// Frontend selector: `openosaka` starts the wallpaper executable when it is `Wallpaper`.
+    pub mode: Mode,
     /// Startup-only presentation options.
     pub visual: VisualOptions,
     /// Menu "resolution" = original `WindowConfig` (canvas 640x480 / 800x600 / 1280x1024); `None` = the shipped
     /// default ([`DEFAULT_WINDOW_CONFIG`](crate::DEFAULT_WINDOW_CONFIG)).
     pub resolution: Option<u8>,
-    /// Menu "auto camera" = `CameraMode`; `None` = the shipped default (auto).
-    pub camera_auto: Option<bool>,
-    /// Menu "Hirahira" = `HirahiraMode`; `None` = the shipped default (on).
-    pub hirahira: Option<bool>,
-    /// Menu Initialize confirmed: the next window startup begins from the original fresh state (the original's
-    /// one-shot `ClearMode`, `00459712`) instead of the saved progression, then this key is written back `off`.
-    pub initialize: bool,
-    /// `game.speed` in thousandths (modern pacing only).
-    pub speed_milli: u32,
-    /// `game.speed_presets` in thousandths.
-    pub speed_presets: Vec<u32>,
+    /// `[game]`: the simulation, the original menu's settings and the save that plays.
+    pub game: GameSettings,
     /// `[controls]`: the bindings of every input.
     pub controls: ControlSettings,
     /// `[drag]`: what a pointer drag does (turns the camera, moves the window).
     pub drag: DragSettings,
     /// Present interpolated states between game updates (window, modern pacing).
     pub interpolation: bool,
-    /// Buy the shop offer automatically once the windup elapses.
-    pub autobuy: bool,
-    /// Milliseconds the offer stays open before autobuy clicks.
-    pub autobuy_windup_ms: u32,
-    /// `game.hidden_content`: Osaka also uses content the original stores and never reaches.
-    pub hidden_content: bool,
-    /// Explicit modern override; `None` = [`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO) (on, the shipped original
-    /// `SoundMode` 1).
-    pub audio: Option<bool>,
-    /// Master volume percent, 0..=100.
-    pub volume: u8,
-    /// `audio.mute_when_hidden`: the game is silent while its window is hidden or the wallpaper is paused.
-    pub mute_when_hidden: bool,
-    /// Frontend selector: `openosaka` starts the wallpaper executable when it is `Wallpaper`.
-    pub mode: Mode,
-    /// Wallpaper output name; `None` = all outputs.
-    pub wallpaper_output: Option<String>,
-    /// Seconds without user input before the wallpaper stops presenting (`0` = never).
-    pub wallpaper_idle_pause: u32,
-    /// `wallpaper.pause_on_battery`: the wallpaper stops drawing while the computer runs on battery.
-    pub wallpaper_pause_on_battery: bool,
-    /// `wallpaper.pause_on_power_saver`: the wallpaper stops drawing while the system's power-saving mode is on.
-    pub wallpaper_pause_on_power_saver: bool,
-    /// `wallpaper.pause_on_fullscreen`: the wallpaper stops drawing while another application runs full screen.
-    pub wallpaper_pause_on_fullscreen: bool,
-    /// File `game.persistence`; `None` = default (on for ordinary runs, off for headless/capture).
-    pub persistence: Option<bool>,
-    /// File `paths.saves`, resolved against the file's directory; `None` = `saves` in the default state directory.
-    pub saves: Option<PathBuf>,
-    /// `game.save`: the save that plays, a folder of the saves directory.
-    pub save: SaveName,
-    /// File `seed`; `None` = a fresh random seed per launch.
-    pub seed: Option<u32>,
-    /// `debug.journal`: record every play session.
-    pub journal: bool,
-    /// `debug.journal_keep`: how many recent session journals to keep.
-    pub journal_keep: u32,
+    /// `[audio]`: whether and how loudly the game sounds.
+    pub audio: AudioSettings,
+    /// `[wallpaper]`: the keys of the wallpaper frontend itself.
+    pub wallpaper: WallpaperSettings,
+    /// `[debug]`: the session journal.
+    pub debug: DebugSettings,
 }
 
 impl Default for Settings {
@@ -113,41 +74,23 @@ impl Default for Settings {
             surface: None,
             content: None,
             mods: None,
+            saves: None,
             window: WindowSettings::default(),
             graphics: GraphicsSettings::default(),
             color: ColorSettings::default(),
             frame: FrameSettings::default(),
             fit: Fit::ExpandBoth,
             tray: true,
-            pacing: Pacing::Modern,
+            mode: Mode::Window,
             visual: VisualOptions::default(),
             resolution: None,
-            camera_auto: None,
-            hirahira: None,
-            initialize: false,
-            speed_milli: MILLI,
-            speed_presets: DEFAULT_SPEED_PRESETS_MILLI.to_vec(),
+            game: GameSettings::default(),
             controls: ControlSettings::default(),
             drag: DragSettings::default(),
             interpolation: true,
-            autobuy: false,
-            autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
-            hidden_content: true,
-            audio: None,
-            volume: MAX_VOLUME,
-            mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN,
-            mode: Mode::Window,
-            wallpaper_output: None,
-            wallpaper_idle_pause: DEFAULT_WALLPAPER_IDLE_PAUSE_S,
-            wallpaper_pause_on_battery: DEFAULT_WALLPAPER_PAUSE,
-            wallpaper_pause_on_power_saver: DEFAULT_WALLPAPER_PAUSE,
-            wallpaper_pause_on_fullscreen: DEFAULT_WALLPAPER_PAUSE,
-            persistence: None,
-            saves: None,
-            save: SaveName::default(),
-            seed: None,
-            journal: DEFAULT_JOURNAL,
-            journal_keep: DEFAULT_JOURNAL_KEEP,
+            audio: AudioSettings::default(),
+            wallpaper: WallpaperSettings::default(),
+            debug: DebugSettings::default(),
         }
     }
 }
@@ -322,12 +265,12 @@ impl Settings {
                 ("frame.present_mode", self.frame.present_mode.as_str().to_owned()),
                 ("frame.max_fps", fps),
                 ("frame.battery_fps", self.frame.battery_fps.to_string()),
-                ("audio.enabled", self.audio.map_or("default", on).to_owned()),
-                ("audio.volume", self.volume.to_string()),
-                ("audio.mute_when_hidden", on(self.mute_when_hidden).to_owned()),
+                ("audio.enabled", self.audio.enabled.map_or("default", on).to_owned()),
+                ("audio.volume", self.audio.volume.to_string()),
+                ("audio.mute_when_hidden", on(self.audio.mute_when_hidden).to_owned()),
                 ("app.mode", self.mode.as_str().to_owned()),
-                ("wallpaper.output", self.wallpaper_output.as_deref().unwrap_or("all").to_owned()),
-                ("wallpaper.idle_pause_s", self.wallpaper_idle_pause.to_string()),
+                ("wallpaper.output", self.wallpaper.output.as_deref().unwrap_or("all").to_owned()),
+                ("wallpaper.idle_pause_s", self.wallpaper.idle_pause_s.to_string()),
             ],
         );
         let paths = lines("paths", &[("paths.content", self.content_path().display().to_string())]);
@@ -335,9 +278,9 @@ impl Settings {
         let persistence = lines(
             "persistence",
             &[
-                ("game.persistence", self.persistence.map_or("default", on).to_owned()),
+                ("game.persistence", self.game.persistence.map_or("default", on).to_owned()),
                 ("paths.saves", saves),
-                ("game.save", self.save.to_string()),
+                ("game.save", self.game.save.to_string()),
             ],
         );
         let source = self.source.as_ref().map_or("defaults".to_owned(), |path| path.display().to_string());

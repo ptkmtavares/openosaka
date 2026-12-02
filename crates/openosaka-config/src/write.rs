@@ -842,7 +842,7 @@ mod tests {
         fs::write(&f, "# head\n[audio]\nvolume = 10\n\n[frame]\n  latency = 2\r\n# tail").unwrap();
         let out = at(&f).update(&[Change::Set("audio.volume", "55"), Change::Set("frame.max_fps", "30")], &[]).unwrap();
         assert_eq!(
-            (out.volume, out.frame.max_fps, out.frame.latency, out.source.as_deref()),
+            (out.audio.volume, out.frame.max_fps, out.frame.latency, out.source.as_deref()),
             (55, Some(30), 2, Some(f.as_path()))
         );
         assert_eq!(
@@ -871,12 +871,12 @@ mod tests {
         let out = at(&f)
             .update(&[Change::Set("graphics.backend", "vulkan"), Change::Set("audio.volume", "40")], &[])
             .unwrap();
-        assert_eq!((out.graphics.backend, out.volume), (Backend::Vulkan, 40));
+        assert_eq!((out.graphics.backend, out.audio.volume), (Backend::Vulkan, 40));
         let text = fs::read_to_string(&f).unwrap();
         assert!(text.contains("\nbackend = \"vulkan\"\n") && text.contains("\nvolume = 40\n"), "{text}");
         assert!(!text.contains("# backend =") && !text.contains("# volume ="), "{text}");
         let back = at(&f).update(&[Change::Reset("graphics.backend"), Change::Reset("audio.volume")], &[]).unwrap();
-        assert_eq!((back.graphics.backend, back.volume), (Backend::Auto, 100));
+        assert_eq!((back.graphics.backend, back.audio.volume), (Backend::Auto, 100));
         assert_eq!(fs::read_to_string(&f).unwrap(), default_settings_text());
         // Resetting what is already at its default changes nothing.
         at(&f).update(&[Change::Reset("graphics.backend")], &[]).unwrap();
@@ -889,7 +889,7 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 5\nenabled = false\n").unwrap();
         let out = at(&f).update(&[Change::Reset("audio.volume")], &[]).unwrap();
-        assert_eq!((out.volume, out.audio), (100, Some(false)));
+        assert_eq!((out.audio.volume, out.audio.enabled), (100, Some(false)));
         assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\n# volume = 100\nenabled = false\n");
         // A key with no default is commented out bare.
         fs::write(&f, "[game]\nseed = 7\n").unwrap();
@@ -912,7 +912,7 @@ mod tests {
         // A key of another section with the same short name is left alone.
         fs::write(&f, "[wallpaper]\nidle_pause_s = 5\n[frame]\npresent_mode = \"immediate\"\n").unwrap();
         let out = at(&f).update(&[Change::Set("frame.present_mode", "mailbox")], &[]).unwrap();
-        assert!(out.frame.present_mode == crate::PresentMode::Mailbox && out.wallpaper_idle_pause == 5);
+        assert!(out.frame.present_mode == crate::PresentMode::Mailbox && out.wallpaper.idle_pause_s == 5);
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
             "[wallpaper]\nidle_pause_s = 5\n[frame]\npresent_mode = \"mailbox\"\n"
@@ -934,8 +934,8 @@ mod tests {
                 &[],
             )
             .unwrap();
-        assert_eq!(out.speed_presets, [500, 1000, 2000]);
-        assert!(out.autobuy);
+        assert_eq!(out.game.speed_presets, [500, 1000, 2000]);
+        assert!(out.game.autobuy);
         assert_eq!(out.controls.speed, Some(Binding::key(BoundKey::Q)));
         let text = fs::read_to_string(&f).unwrap();
         assert!(text.contains("speed_presets = [0.5, 1.0, 2.0]\n"), "{text}");
@@ -950,7 +950,7 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 5\n").unwrap();
         let out = at(&f).reset_all(&[]).unwrap();
-        assert_eq!((out.volume, out.source.as_deref()), (100, Some(f.as_path())));
+        assert_eq!((out.audio.volume, out.source.as_deref()), (100, Some(f.as_path())));
         assert_eq!(fs::read_to_string(&f).unwrap(), default_settings_text());
         fs::write(&f, "volume=1\nvolume=2\n").unwrap();
         at(&f).reset_all(&[]).unwrap();
@@ -1050,7 +1050,7 @@ mod tests {
         lock.try_lock().unwrap();
         assert!(matches!(at(&f).update(VOLUME_5, &[]), Err(SettingsWriteError::Busy { .. })));
         drop(lock);
-        assert_eq!(at(&f).update(VOLUME_5, &[]).unwrap().volume, 5);
+        assert_eq!(at(&f).update(VOLUME_5, &[]).unwrap().audio.volume, 5);
     }
 
     #[test]
@@ -1098,7 +1098,7 @@ mod tests {
         let g = s.file("settings.toml");
         fs::write(&g, "# c\n[audio]\nvolume = 10\n").unwrap();
         let before = fs::metadata(&g).unwrap().modified().unwrap();
-        assert_eq!(at(&g).update(&[Change::Set("audio.volume", "10")], &[]).unwrap().volume, 10);
+        assert_eq!(at(&g).update(&[Change::Set("audio.volume", "10")], &[]).unwrap().audio.volume, 10);
         assert_eq!(fs::metadata(&g).unwrap().modified().unwrap(), before);
         assert_eq!(fs::read_to_string(&g).unwrap(), "# c\n[audio]\nvolume = 10\n");
     }

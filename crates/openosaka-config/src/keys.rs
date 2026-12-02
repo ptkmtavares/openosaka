@@ -510,8 +510,8 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::WindowSettings;
     use crate::defaults::{DEFAULT_JOURNAL_KEEP, RESOLUTION_BIG};
+    use crate::{AudioSettings, GameSettings, WindowSettings};
 
     /// One or two sentences per key keep the settings file readable.
     const MAX_DOC_CHARS: usize = 160;
@@ -609,10 +609,13 @@ mod tests {
                 ..WindowSettings::default()
             },
             resolution: Some(RESOLUTION_BIG),
-            camera_auto: Some(true),
-            hirahira: Some(true),
-            audio: Some(true),
-            persistence: Some(true),
+            game: GameSettings {
+                camera_auto: Some(true),
+                hirahira: Some(true),
+                persistence: Some(true),
+                ..GameSettings::default()
+            },
+            audio: AudioSettings { enabled: Some(true), ..AudioSettings::default() },
             ..Settings::default()
         };
         assert_eq!(explicit, expected);
@@ -620,7 +623,7 @@ mod tests {
             let documented: toml::Table = format!("v = {}", key.default).parse().unwrap();
             assert_eq!(key.get(&explicit).as_ref(), documented.get("v"), "{}", key.name);
         }
-        assert_eq!(Settings::default().journal_keep, DEFAULT_JOURNAL_KEEP);
+        assert_eq!(Settings::default().debug.journal_keep, DEFAULT_JOURNAL_KEEP);
     }
 
     #[test]

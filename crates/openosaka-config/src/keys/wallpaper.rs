@@ -10,9 +10,9 @@ pub(super) static KEYS: &[Key] = &[
         "\"all\" | an output name",
         "\"all\"",
         "The output the wallpaper covers.",
-        |s| Some(text_value(s.wallpaper_output.as_deref().unwrap_or("all"))),
+        |s| Some(text_value(s.wallpaper.output.as_deref().unwrap_or("all"))),
         |s, value, _| {
-            s.wallpaper_output = match as_text(value)? {
+            s.wallpaper.output = match as_text(value)? {
                 "all" => None,
                 name => Some(name.to_owned()),
             };
@@ -28,27 +28,27 @@ pub(super) static KEYS: &[Key] = &[
         "300",
         "Seconds of user idleness before the wallpaper stops drawing and frees GPU resources; 0 never pauses.",
         u32,
-        |s| s.wallpaper_idle_pause
+        |s| s.wallpaper.idle_pause_s
     ),
     bool_key!(
         "wallpaper.pause_on_battery",
         Scope::Wallpaper,
         "true",
         "Stop drawing and free GPU memory while on battery; false keeps drawing.",
-        |s| s.wallpaper_pause_on_battery
+        |s| s.wallpaper.pause_on_battery
     ),
     bool_key!(
         "wallpaper.pause_on_power_saver",
         Scope::Wallpaper,
         "true",
         "Stop drawing and free GPU memory while the system's power-saving mode is on; false keeps drawing.",
-        |s| s.wallpaper_pause_on_power_saver
+        |s| s.wallpaper.pause_on_power_saver
     ),
     bool_key!(
         "wallpaper.pause_on_fullscreen",
         Scope::Wallpaper,
         "true",
         "Stop drawing while another application is full screen or a window covers the output; false keeps drawing.",
-        |s| s.wallpaper_pause_on_fullscreen
+        |s| s.wallpaper.pause_on_fullscreen
     ),
 ];

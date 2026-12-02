@@ -1,18 +1,20 @@
-//! The settings of the sections that group several fields: `[window]`, `[graphics]`, `[color]`, `[frame]`, `[drag]`
-//! and `[controls]`. A section of the file with more than one field of its own is one struct of
-//! [`Settings`](crate::Settings), so a new setting of a section is one field here, one entry in `keys/<section>.rs` and
-//! nothing else in the registry.
+//! The settings of the sections that group several fields: `[window]`, `[game]`, `[audio]`, `[wallpaper]`, `[debug]`,
+//! `[graphics]`, `[color]`, `[frame]`, `[drag]` and `[controls]`. A section of the file with more than one field of its
+//! own is one struct of [`Settings`](crate::Settings), so a new setting of a section is one field here, one entry in
+//! `keys/<section>.rs` and nothing else in the registry.
 
 use crate::defaults::{
-    DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_KEY, DEFAULT_CONTRAST_PERCENT, DEFAULT_EXIT_KEY,
-    DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_MAX_FPS, DEFAULT_MENU_KEY, DEFAULT_MIPMAP_BIAS_MILLI,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_KEY,
+    DEFAULT_CONTRAST_PERCENT, DEFAULT_EXIT_KEY, DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_JOURNAL,
+    DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS, DEFAULT_MENU_KEY, DEFAULT_MIPMAP_BIAS_MILLI, DEFAULT_MUTE_WHEN_HIDDEN,
     DEFAULT_REPORT_KEY, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, DEFAULT_SHIFT_KEY, DEFAULT_SHOP_KEY,
-    DEFAULT_SPEED_KEY, DEFAULT_STARTUP_HUD_MS, DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, RENDER_SCALE_UNIT,
+    DEFAULT_SPEED_KEY, DEFAULT_SPEED_PRESETS_MILLI, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_IDLE_PAUSE_S,
+    DEFAULT_WALLPAPER_PAUSE, DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, MAX_VOLUME, MILLI, RENDER_SCALE_UNIT,
 };
 use crate::error::SettingsError;
 use crate::{
-    Antialiasing, Backend, Binding, BoundKey, CameraSensitivity, Fullscreen, Gpu, Mode, PostAa, PresentMode,
-    SplashSource, TextureCompression, Trigger, UpscaleFilter, keys,
+    Antialiasing, Backend, Binding, BoundKey, CameraSensitivity, Fullscreen, Gpu, Mode, Pacing, PostAa, PresentMode,
+    SaveName, SplashSource, TextureCompression, Trigger, UpscaleFilter, keys,
 };
 
 /// `[window]`: the startup window.
@@ -47,6 +49,116 @@ impl Default for WindowSettings {
             splash: SplashSource::default(),
             startup_hud_ms: DEFAULT_STARTUP_HUD_MS,
         }
+    }
+}
+
+/// `[game]`: the simulation, the original menu's settings and the save that plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameSettings {
+    /// `game.seed`; `None` = a fresh random seed per launch.
+    pub seed: Option<u32>,
+    /// `game.pacing`: frame pacing mode.
+    pub pacing: Pacing,
+    /// `game.speed` in thousandths (modern pacing only).
+    pub speed_milli: u32,
+    /// `game.speed_presets` in thousandths.
+    pub speed_presets: Vec<u32>,
+    /// `game.autobuy`: buy the shop offer automatically once the windup elapses.
+    pub autobuy: bool,
+    /// `game.autobuy_windup_ms`: milliseconds the offer stays open before autobuy clicks.
+    pub autobuy_windup_ms: u32,
+    /// `game.initialize`: menu Initialize confirmed. The next window startup begins from the original fresh state (the
+    /// original's one-shot `ClearMode`, `00459712`) instead of the saved progression, then this key is written back
+    /// `off`.
+    pub initialize: bool,
+    /// `game.hirahira`: menu "Hirahira" = `HirahiraMode`; `None` = the shipped default (on).
+    pub hirahira: Option<bool>,
+    /// `game.camera`: menu "auto camera" = `CameraMode`; `None` = the shipped default (auto).
+    pub camera_auto: Option<bool>,
+    /// `game.hidden_content`: Osaka also uses content the original stores and never reaches.
+    pub hidden_content: bool,
+    /// `game.persistence`; `None` = default (on for ordinary runs, off for headless/capture).
+    pub persistence: Option<bool>,
+    /// `game.save`: the save that plays, a folder of the saves directory.
+    pub save: SaveName,
+}
+
+impl Default for GameSettings {
+    fn default() -> Self {
+        Self {
+            seed: None,
+            pacing: Pacing::Modern,
+            speed_milli: MILLI,
+            speed_presets: DEFAULT_SPEED_PRESETS_MILLI.to_vec(),
+            autobuy: false,
+            autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
+            initialize: false,
+            hirahira: None,
+            camera_auto: None,
+            hidden_content: true,
+            persistence: None,
+            save: SaveName::default(),
+        }
+    }
+}
+
+/// `[audio]`: whether and how loudly the game sounds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioSettings {
+    /// `audio.enabled`: explicit modern override; `None` = [`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO) (on, the shipped
+    /// original `SoundMode` 1).
+    pub enabled: Option<bool>,
+    /// `audio.volume`: master volume percent, 0..=100.
+    pub volume: u8,
+    /// `audio.mute_when_hidden`: the game is silent while its window is hidden or the wallpaper is paused.
+    pub mute_when_hidden: bool,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self { enabled: None, volume: MAX_VOLUME, mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN }
+    }
+}
+
+/// `[wallpaper]`: the keys of the wallpaper frontend itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WallpaperSettings {
+    /// `wallpaper.output`: the output (monitor) name; `None` = all outputs.
+    pub output: Option<String>,
+    /// `wallpaper.idle_pause_s`: seconds without user input before the wallpaper stops presenting (`0` = never).
+    pub idle_pause_s: u32,
+    /// `wallpaper.pause_on_battery`: the wallpaper stops drawing while the computer runs on battery.
+    pub pause_on_battery: bool,
+    /// `wallpaper.pause_on_power_saver`: the wallpaper stops drawing while the system's power-saving mode is on.
+    pub pause_on_power_saver: bool,
+    /// `wallpaper.pause_on_fullscreen`: the wallpaper stops drawing while another application runs full screen.
+    pub pause_on_fullscreen: bool,
+}
+
+impl Default for WallpaperSettings {
+    fn default() -> Self {
+        Self {
+            output: None,
+            idle_pause_s: DEFAULT_WALLPAPER_IDLE_PAUSE_S,
+            pause_on_battery: DEFAULT_WALLPAPER_PAUSE,
+            pause_on_power_saver: DEFAULT_WALLPAPER_PAUSE,
+            pause_on_fullscreen: DEFAULT_WALLPAPER_PAUSE,
+        }
+    }
+}
+
+/// `[debug]`: the session journal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebugSettings {
+    /// `debug.journal`: record every play session.
+    pub journal: bool,
+    /// `debug.journal_keep`: how many recent session journals to keep.
+    pub journal_keep: u32,
+}
+
+impl Default for DebugSettings {
+    fn default() -> Self {
+        Self { journal: DEFAULT_JOURNAL, journal_keep: DEFAULT_JOURNAL_KEEP }
     }
 }
 

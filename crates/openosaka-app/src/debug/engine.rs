@@ -285,7 +285,7 @@ fn prepare(
         None => {
             let mut config = SessionConfig::new(start.seed);
             config.visual = setup.visual;
-            config.hidden_content = setup.resolved.hidden_content;
+            config.hidden_content = setup.resolved.game.hidden_content;
             config.world_seconds = start.start_time;
             if let Some(canvas) = start.canvas {
                 config.canvas = canvas.canvas();

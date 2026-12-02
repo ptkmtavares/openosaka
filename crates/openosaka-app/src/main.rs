@@ -528,7 +528,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
     let wallpaper = if cfg!(feature = "wallpaper")
         && settings.tray
-        && settings.pacing == openosaka_config::Pacing::Modern
+        && settings.game.pacing == openosaka_config::Pacing::Modern
         && !developer.any()
         && world_seconds.is_none()
     {
@@ -548,13 +548,13 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     };
     let options = simulate::Options {
         content,
-        seed: seed.or(settings.seed),
+        seed: seed.or(settings.game.seed),
         backend: settings.graphics.backend,
         fit: settings.fit,
         headless_passes,
         capture,
         world_seconds,
-        pacing: settings.pacing,
+        pacing: settings.game.pacing,
         visual: settings.visual,
         clicks,
         size: settings.window.size,
@@ -562,8 +562,8 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         present_mode: settings.frame.present_mode,
         max_fps: settings.frame.max_fps,
         sysfs_root,
-        audio: settings.audio,
-        volume: settings.volume,
+        audio: settings.audio.enabled,
+        volume: settings.audio.volume,
         persistence,
         overrides,
         settings: settings.clone(),

@@ -67,7 +67,7 @@ impl App<'_, '_> {
 
     /// Jumps to the first preset above the current speed, wrapping to the first preset.
     pub(super) fn cycle_speed(&mut self) {
-        let presets = &self.settings.speed_presets;
+        let presets = &self.settings.game.speed_presets;
         let current = self.shared.speed_milli();
         let Some(next) = presets.iter().copied().find(|&preset| preset > current).or(presets.first().copied()) else {
             return;

@@ -1505,7 +1505,8 @@ mod tests {
                 );
             }
             let waited = shop.view().updates;
-            let windup = (openosaka_config::Settings::default().autobuy_windup_ms as f32 / INTERVAL_MS).ceil() as u32;
+            let windup =
+                (openosaka_config::Settings::default().game.autobuy_windup_ms as f32 / INTERVAL_MS).ceil() as u32;
             assert!(windup < waited, "the default windup of {windup} updates outlasts the offer clip of {waited}");
         }
 

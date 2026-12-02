@@ -86,8 +86,8 @@ pub(in crate::simulate) fn windowed<'s>(
                 switch_available: options.wallpaper.is_some() && wallpaper_supported(&display),
                 // The speed has no effect under original pacing.
                 speed: (options.pacing == Pacing::Modern).then(|| openosaka_desktop::tray::SpeedMenu {
-                    presets: settings.speed_presets.clone(),
-                    current: settings.speed_milli,
+                    presets: settings.game.speed_presets.clone(),
+                    current: settings.game.speed_milli,
                 }),
             };
             (proxy.clone(), options)
@@ -99,7 +99,7 @@ pub(in crate::simulate) fn windowed<'s>(
         (settings.window.startup_hud_ms > 0).then(|| load_splash(&settings.window.splash, input.content)).flatten();
     let startup = splash.is_some();
     let shared = Shared::new(startup);
-    shared.set_speed_milli(options.settings.speed_milli);
+    shared.set_speed_milli(options.settings.game.speed_milli);
     let (battery, pacer) = pacing::configure(options, &shared);
     let start = Instant::now();
     let capture_after = options.capture.as_ref().map(|(after, _)| *after);
@@ -177,7 +177,7 @@ pub(in crate::simulate) fn windowed<'s>(
             overrides: options.overrides.clone(),
             protected: super::settings_protected(&options.content, &options.settings),
             content,
-            clear_initialize: settings.initialize,
+            clear_initialize: settings.game.initialize,
             router: Router::new(settings.controls.clone()),
             notches: Notches::default(),
             touch: touch::Touches::default(),

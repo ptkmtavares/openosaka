@@ -177,7 +177,7 @@ impl Settings {
         env: impl Fn(&str) -> Option<OsString>,
         windows: bool,
     ) -> Result<Option<Persistence>, SettingsError> {
-        let on = cli.persistence.or(self.persistence).unwrap_or(!stateless);
+        let on = cli.persistence.or(self.game.persistence).unwrap_or(!stateless);
         if !on {
             if cli.recover_backup {
                 return Err(SettingsError::RecoverNeedsProfile);
@@ -188,6 +188,6 @@ impl Settings {
             return Err(SettingsError::StatelessProfile);
         }
         let saves = self.saves_dir(cli.saves_dir.clone(), env, windows)?;
-        Ok(Some(Persistence { saves, save: self.save.clone(), recover: cli.recover_backup }))
+        Ok(Some(Persistence { saves, save: self.game.save.clone(), recover: cli.recover_backup }))
     }
 }

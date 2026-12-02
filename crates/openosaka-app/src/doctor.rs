@@ -404,7 +404,7 @@ fn gpu_check(settings: &Settings) -> Check {
 fn audio_check(settings: &Settings) -> Check {
     match openosaka_runtime::probe_audio() {
         Ok(device) => Check::ok("audio", device),
-        Err(error) if settings.audio == Some(false) => {
+        Err(error) if settings.audio.enabled == Some(false) => {
             Check::ok("audio", format!("sound is off (audio.enabled = false); no output device opens: {error}"))
         }
         Err(error) => Check::new("audio", Status::Warn, format!("no sound output opens: {error}"))
@@ -439,7 +439,7 @@ fn wallpaper_check() -> Check {
 }
 
 fn journal_check(settings: Option<&Settings>) -> Check {
-    if settings.is_some_and(|settings| !settings.journal) {
+    if settings.is_some_and(|settings| !settings.debug.journal) {
         return Check::ok("journal", "the session journal is off (debug.journal = false)");
     }
     let Some(state) = default_state_dir(openosaka_config::host_env, openosaka_config::IS_WINDOWS) else {

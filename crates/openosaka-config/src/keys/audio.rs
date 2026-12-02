@@ -9,7 +9,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Shared,
         "true",
         "Sound on or off. Unset keeps the default: on (the original's SoundMode 1).",
-        |s| s.audio
+        |s| s.audio.enabled
     ),
     uint_key!(
         "audio.volume",
@@ -20,13 +20,13 @@ pub(super) static KEYS: &[Key] = &[
         "100",
         "Master volume in percent.",
         u8,
-        |s| s.volume
+        |s| s.audio.volume
     ),
     bool_key!(
         "audio.mute_when_hidden",
         Scope::Shared,
         "true",
         "Silence the game while its window is hidden or the wallpaper is paused, which also lets the game idle cheaply.",
-        |s| s.mute_when_hidden
+        |s| s.audio.mute_when_hidden
     ),
 ];

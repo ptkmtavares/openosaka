@@ -10,7 +10,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Install,
         "true",
         "Record every play session (inputs and state checks) so `openosaka debug replay` can reproduce it.",
-        |s| s.journal
+        |s| s.debug.journal
     ),
     uint_key!(
         "debug.journal_keep",
@@ -21,6 +21,6 @@ pub(super) static KEYS: &[Key] = &[
         "10",
         "How many of the most recent session journals are kept.",
         u32,
-        |s| s.journal_keep
+        |s| s.debug.journal_keep
     ),
 ];

@@ -525,7 +525,7 @@ mod tests {
         let original = applied(ORIGINAL, none);
         assert_eq!(
             (
-                original.pacing,
+                original.game.pacing,
                 original.visual.ui_scale,
                 original.fit,
                 original.window.splash.clone(),
@@ -536,7 +536,7 @@ mod tests {
         assert!(
             !original.visual.smooth_transitions && !original.visual.secondary_physics && !original.graphics.mipmaps
         );
-        assert!(!original.hidden_content, "the original never used the content it stores");
+        assert!(!original.game.hidden_content, "the original never used the content it stores");
         assert!(original.drag.window_move && !Settings::default().drag.window_move, "the original moved the window");
         assert_eq!(
             (original.frame.max_fps, original.frame.present_mode),
@@ -590,8 +590,8 @@ mod tests {
         );
         let absent = list(&scratch.join("absent")).unwrap();
         assert_eq!((absent.names, absent.ignored), (vec!["default".to_owned(), "original".to_owned()], vec![]));
-        assert_eq!(applied("quiet", &dir).volume, 30);
-        assert_eq!(applied(ORIGINAL, &dir).volume, Settings::default().volume, "the built-in preset wins");
+        assert_eq!(applied("quiet", &dir).audio.volume, 30);
+        assert_eq!(applied(ORIGINAL, &dir).audio.volume, Settings::default().audio.volume, "the built-in preset wins");
         assert!(is_built_in("original") && !is_built_in("quiet"));
     }
 
@@ -646,13 +646,16 @@ mod tests {
 
         let original = with(ORIGINAL, &[("game.pacing", "modern")]);
         assert_eq!(original.visual.ui_scale, UiScale::Original, "the preset wins over the file");
-        assert_eq!(original.pacing, Pacing::Modern, "--set wins over the preset");
+        assert_eq!(original.game.pacing, Pacing::Modern, "--set wins over the preset");
         assert_eq!(
-            (original.volume, original.frame.present_mode),
+            (original.audio.volume, original.frame.present_mode),
             (20, PresentMode::Immediate),
             "keys the preset does not name stay the file's"
         );
-        assert_eq!(original.speed_milli, 1000, "a speed other than 1 would stop the original pacing from starting");
+        assert_eq!(
+            original.game.speed_milli, 1000,
+            "a speed other than 1 would stop the original pacing from starting"
+        );
         assert_eq!(with(DEFAULT, &[]).fit, Fit::ExpandBoth, "default wins over the file like any preset");
         assert_eq!(with("art", &[]).window.splash, SplashSource::Image(scratch.join("art/s.png")));
     }
@@ -668,7 +671,7 @@ mod tests {
         let none = Path::new("/no/presets");
 
         let written = load(ORIGINAL, none).unwrap().write(&settings, &[]).unwrap();
-        assert_eq!(written.pacing, Pacing::Original);
+        assert_eq!(written.game.pacing, Pacing::Original);
         assert_eq!(Settings::load(Some(&config), None).unwrap(), written);
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.contains("\npacing = \"original\"\n") && text.contains("\nsplash = \"original\"\n"), "{text}");
@@ -725,8 +728,11 @@ mod tests {
 
         let mut back = Settings::default();
         parse("mine", &preset.to_toml()).unwrap().apply(&mut back, Path::new("/cfg")).unwrap();
-        assert_eq!((back.pacing, back.frame.present_mode, back.volume), (Pacing::Original, PresentMode::Immediate, 30));
-        assert_eq!(back.seed, None, "the machine's keys did not travel");
+        assert_eq!(
+            (back.game.pacing, back.frame.present_mode, back.audio.volume),
+            (Pacing::Original, PresentMode::Immediate, 30)
+        );
+        assert_eq!(back.game.seed, None, "the machine's keys did not travel");
     }
 
     /// Every kind of value survives `create` and a load beside the settings file: the keys read the same afterwards.
@@ -846,7 +852,7 @@ mod tests {
         create_file(&second, &dir, true, &[]).unwrap();
         let mut volume = Settings::default();
         load("mine", &dir).unwrap().apply(&mut volume, Path::new("/cfg")).unwrap();
-        assert_eq!(volume.volume, 70);
+        assert_eq!(volume.audio.volume, 70);
         let files: Vec<_> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
         assert_eq!(files, ["mine.toml"], "no staged file is left");
 

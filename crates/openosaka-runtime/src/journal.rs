@@ -170,7 +170,7 @@ impl Header {
             },
             mods: Vec::new(),
             fallback: None,
-            profile: ProfileInfo { dir: None, start_image: None, initialize: settings.initialize },
+            profile: ProfileInfo { dir: None, start_image: None, initialize: settings.game.initialize },
             warnings: Vec::new(),
         }
     }
@@ -207,7 +207,7 @@ impl JournalSpec {
         overrides: &openosaka_config::Overrides,
         warnings: Vec<String>,
     ) -> Option<Self> {
-        if !settings.journal {
+        if !settings.debug.journal {
             return None;
         }
         let Some(state) = openosaka_config::default_state_dir(openosaka_config::host_env, openosaka_config::IS_WINDOWS)
@@ -223,7 +223,7 @@ impl JournalSpec {
             .chain(overrides.content.iter().map(|content| format!("--content {}", content.display())))
             .collect();
         header.warnings = warnings;
-        Some(Self { dir: session_dir(&state), keep: settings.journal_keep as usize, header })
+        Some(Self { dir: session_dir(&state), keep: settings.debug.journal_keep as usize, header })
     }
 }
 

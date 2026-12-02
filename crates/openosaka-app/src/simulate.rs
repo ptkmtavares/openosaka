@@ -102,7 +102,7 @@ pub(crate) fn settings_protected(content: &std::path::Path, settings: &Settings)
 pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "window")]
     let began = Instant::now();
-    if options.pacing == Pacing::Original && options.settings.speed_milli != openosaka_config::MILLI {
+    if options.pacing == Pacing::Original && options.settings.game.speed_milli != openosaka_config::MILLI {
         return Err("game.speed applies only to game.pacing = \"modern\" (original is bound to the frame rate)".into());
     }
     if options.headless_passes.is_none() && options.settings.window.clip && options.fullscreen == Fullscreen::Borderless
@@ -126,20 +126,20 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         pacing: options.pacing,
         visual: options.visual,
         resolution: options.settings.resolution,
-        camera_auto: options.settings.camera_auto,
-        hirahira: options.settings.hirahira,
-        hidden_content: options.settings.hidden_content,
+        camera_auto: options.settings.game.camera_auto,
+        hirahira: options.settings.game.hirahira,
+        hidden_content: options.settings.game.hidden_content,
         menu: hud_allowed,
-        initialize: windowed_run && options.settings.initialize,
+        initialize: windowed_run && options.settings.game.initialize,
         clip: windowed_run && options.settings.window.clip,
         audio: options.audio,
         volume: options.volume,
-        mute_when_hidden: options.settings.mute_when_hidden,
+        mute_when_hidden: options.settings.audio.mute_when_hidden,
         headless: !windowed_run,
         clicks: options.clicks.clone(),
         pointer: &pointer,
         persistence: options.persistence.clone(),
-        autobuy_ms: options.settings.autobuy.then_some(options.settings.autobuy_windup_ms),
+        autobuy_ms: options.settings.game.autobuy.then_some(options.settings.game.autobuy_windup_ms),
         console: Console::to(&print_line),
         journal: options.journal.clone(),
     };

@@ -56,7 +56,8 @@ pub use paths::{
 };
 pub use scope::{Address, Scope, locate};
 pub use sections::{
-    ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, MENU_NAVIGATION_KEYS, WindowSettings,
+    AudioSettings, ColorSettings, ControlSettings, DebugSettings, DragSettings, FrameSettings, GameSettings,
+    GraphicsSettings, MENU_NAVIGATION_KEYS, WallpaperSettings, WindowSettings,
 };
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, Rejection, SettingsWriteError};
@@ -123,8 +124,8 @@ mod tests {
 
     #[test]
     fn seed_key_is_optional_u32() {
-        assert_eq!(parsed("").seed, None);
-        assert_eq!(parsed("[game]\nseed = 4294967295\n").seed, Some(u32::MAX));
+        assert_eq!(parsed("").game.seed, None);
+        assert_eq!(parsed("[game]\nseed = 4294967295\n").game.seed, Some(u32::MAX));
         for bad in ["seed = -1", "seed = 4294967296", "seed = \"abc\"", "seed = 1.5"] {
             assert!(parse(&format!("[game]\n{bad}\n"), base()).is_err(), "{bad:?}");
         }
@@ -135,7 +136,7 @@ mod tests {
     fn speed_and_autobuy_keys_parse_and_reject() {
         let d = parsed("");
         assert_eq!(
-            (d.speed_milli, d.controls.speed, d.autobuy, d.autobuy_windup_ms),
+            (d.game.speed_milli, d.controls.speed, d.game.autobuy, d.game.autobuy_windup_ms),
             (1000, Some(Binding::key(BoundKey::F9)), false, 5000)
         );
         assert!(d.interpolation && !parsed("[modern]\ninterpolation = false\n").interpolation);
@@ -144,10 +145,10 @@ mod tests {
             "[game]\nspeed = 1.5\nspeed_presets = [0.5, 3, 10000]\nautobuy = true\nautobuy_windup_ms = 0\n[controls]\nspeed_key = \"q\"\n",
         );
         assert_eq!(
-            (s.speed_milli, s.speed_presets.as_slice(), s.controls.speed),
+            (s.game.speed_milli, s.game.speed_presets.as_slice(), s.controls.speed),
             (1500, &[500, 3000, 10_000_000][..], Some(Binding::key(BoundKey::Q)))
         );
-        assert!(s.autobuy && s.autobuy_windup_ms == 0);
+        assert!(s.game.autobuy && s.game.autobuy_windup_ms == 0);
         assert_eq!(parsed("[controls]\nspeed_key = \"off\"\n").controls.speed, None);
         for bad in [
             "[game]\nspeed = 0",
@@ -174,9 +175,15 @@ mod tests {
     #[test]
     fn report_key_and_journal_keys_default_parse_and_reject() {
         let d = parsed("");
-        assert_eq!((d.controls.report, d.journal, d.journal_keep), (Some(Binding::key(BoundKey::F12)), true, 10));
+        assert_eq!(
+            (d.controls.report, d.debug.journal, d.debug.journal_keep),
+            (Some(Binding::key(BoundKey::F12)), true, 10)
+        );
         let s = parsed("[controls]\nreport_key = \"f10\"\n[debug]\njournal = false\njournal_keep = 3\n");
-        assert_eq!((s.controls.report, s.journal, s.journal_keep), (Some(Binding::key(BoundKey::F10)), false, 3));
+        assert_eq!(
+            (s.controls.report, s.debug.journal, s.debug.journal_keep),
+            (Some(Binding::key(BoundKey::F10)), false, 3)
+        );
         assert_eq!(parsed("[controls]\nreport_key = \"off\"\n").controls.report, None);
         for bad in ["[debug]\njournal_keep = 0", "[debug]\njournal_keep = 1001", "[debug]\njournal = \"on\""] {
             assert!(parse(&format!("{bad}\n"), base()).is_err(), "{bad}");
@@ -305,7 +312,7 @@ mod tests {
         let scratch = openosaka_testkit::Scratch::new("first-run-keep");
         let path = scratch.join("settings.toml");
         std::fs::write(&path, "[audio]\nvolume = 7\n").unwrap();
-        assert_eq!(Settings::load_or_create(Some(&path), None).unwrap().volume, 7);
+        assert_eq!(Settings::load_or_create(Some(&path), None).unwrap().audio.volume, 7);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[audio]\nvolume = 7\n");
     }
 
@@ -333,7 +340,7 @@ mod tests {
         }
         let path = locked.join("settings.toml");
         let loaded = Settings::load_or_create(Some(&path), None).unwrap();
-        assert_eq!(loaded.volume, Settings::default().volume);
+        assert_eq!(loaded.audio.volume, Settings::default().audio.volume);
         assert!(!path.exists());
     }
 
@@ -349,7 +356,7 @@ mod tests {
         assert!(warning.contains(&format!("settings now live in {}", toml.display())), "{warning}");
         std::fs::write(&toml, "").unwrap();
         assert_eq!(old_format_warning(&toml), None, "an existing settings.toml silences it");
-        assert_eq!(Settings::load(Some(&toml), None).unwrap().volume, Settings::default().volume);
+        assert_eq!(Settings::load(Some(&toml), None).unwrap().audio.volume, Settings::default().audio.volume);
     }
 
     #[test]
@@ -422,37 +429,37 @@ mod tests {
             "# note\n\n[graphics]\n  backend = \"vulkan\" \n[window]\nwidth = 1920\nheight = 1080\nfullscreen = \"borderless\"\n[frame]\npresent_mode = \"immediate\"\nlatency = 2\nmax_fps = 144\n[game]\npacing = \"original\"\n[audio]\nenabled = false\nvolume = 40\n",
         );
         assert_eq!(s.graphics.backend, Backend::Vulkan);
-        assert_eq!(s.pacing, Pacing::Original);
+        assert_eq!(s.game.pacing, Pacing::Original);
         assert_eq!(s.window.size, Some((1920, 1080)));
         assert_eq!(s.window.fullscreen, Fullscreen::Borderless);
-        assert!(s.frame.present_mode == PresentMode::Immediate && s.audio == Some(false));
-        assert_eq!((s.frame.max_fps, s.volume), (Some(144), 40));
+        assert!(s.frame.present_mode == PresentMode::Immediate && s.audio.enabled == Some(false));
+        assert_eq!((s.frame.max_fps, s.audio.volume), (Some(144), 40));
     }
 
     #[test]
     fn wallpaper_keys_default_and_parse() {
         let d = parsed("");
-        assert_eq!((d.mode, d.wallpaper_output.as_deref()), (Mode::Window, None));
+        assert_eq!((d.mode, d.wallpaper.output.as_deref()), (Mode::Window, None));
         let s = parsed("[app]\nmode = \"wallpaper\"\n[wallpaper]\noutput = \"DP-1\"\n");
-        assert_eq!((s.mode, s.wallpaper_output.as_deref()), (Mode::Wallpaper, Some("DP-1")));
+        assert_eq!((s.mode, s.wallpaper.output.as_deref()), (Mode::Wallpaper, Some("DP-1")));
         let s = parsed("[app]\nmode = \"window\"\n[wallpaper]\noutput = \"all\"\n");
-        assert_eq!((s.mode, s.wallpaper_output), (Mode::Window, None));
+        assert_eq!((s.mode, s.wallpaper.output), (Mode::Window, None));
         assert!(d.describe().contains("app.mode=window wallpaper.output=all wallpaper.idle_pause_s=300"));
-        assert_eq!(d.wallpaper_idle_pause, 300);
-        assert_eq!(parsed("[wallpaper]\nidle_pause_s = 0\n").wallpaper_idle_pause, 0);
-        assert_eq!(parsed("[wallpaper]\nidle_pause_s = 600\n").wallpaper_idle_pause, 600);
+        assert_eq!(d.wallpaper.idle_pause_s, 300);
+        assert_eq!(parsed("[wallpaper]\nidle_pause_s = 0\n").wallpaper.idle_pause_s, 0);
+        assert_eq!(parsed("[wallpaper]\nidle_pause_s = 600\n").wallpaper.idle_pause_s, 600);
     }
 
     #[test]
     fn wallpaper_pause_conditions_default_on_and_each_opts_out() {
         let d = Settings::default();
-        assert!(d.wallpaper_pause_on_battery && d.wallpaper_pause_on_power_saver && d.wallpaper_pause_on_fullscreen);
+        assert!(d.wallpaper.pause_on_battery && d.wallpaper.pause_on_power_saver && d.wallpaper.pause_on_fullscreen);
         let s = parsed("[wallpaper]\npause_on_battery = false\n");
-        assert!(!s.wallpaper_pause_on_battery && s.wallpaper_pause_on_power_saver && s.wallpaper_pause_on_fullscreen);
+        assert!(!s.wallpaper.pause_on_battery && s.wallpaper.pause_on_power_saver && s.wallpaper.pause_on_fullscreen);
         let s = parsed("[wallpaper]\npause_on_power_saver = false\n");
-        assert!(s.wallpaper_pause_on_battery && !s.wallpaper_pause_on_power_saver && s.wallpaper_pause_on_fullscreen);
+        assert!(s.wallpaper.pause_on_battery && !s.wallpaper.pause_on_power_saver && s.wallpaper.pause_on_fullscreen);
         let s = parsed("[wallpaper]\npause_on_fullscreen = false\n");
-        assert!(s.wallpaper_pause_on_battery && s.wallpaper_pause_on_power_saver && !s.wallpaper_pause_on_fullscreen);
+        assert!(s.wallpaper.pause_on_battery && s.wallpaper.pause_on_power_saver && !s.wallpaper.pause_on_fullscreen);
         assert!(
             refused("[wallpaper]\npause_on_battery = 1\n")
                 .starts_with("`wallpaper.pause_on_battery` must be true or false")
@@ -559,8 +566,8 @@ mod tests {
     fn max_fps_zero_is_uncapped_and_volume_is_bounded() {
         assert_eq!(parsed("[frame]\nmax_fps = 0\n").frame.max_fps, None);
         assert!(parse("[frame]\nmax_fps = -1\n", base()).is_err());
-        assert_eq!(parsed("[audio]\nvolume = 0\n").volume, 0);
-        assert_eq!(parsed("[audio]\nvolume = 100\n").volume, 100);
+        assert_eq!(parsed("[audio]\nvolume = 0\n").audio.volume, 0);
+        assert_eq!(parsed("[audio]\nvolume = 100\n").audio.volume, 100);
         assert!(parse("[audio]\nvolume = 101\n", base()).is_err());
         assert!(parse("[audio]\nvolume = -1\n", base()).is_err());
     }
@@ -620,9 +627,9 @@ mod tests {
 
     #[test]
     fn a_hidden_game_is_silent_unless_the_file_says_otherwise() {
-        assert!(Settings::default().mute_when_hidden);
-        assert!(parsed("[audio]\nvolume = 7\n").mute_when_hidden);
-        assert!(!parsed("[audio]\nmute_when_hidden = false\n").mute_when_hidden);
+        assert!(Settings::default().audio.mute_when_hidden);
+        assert!(parsed("[audio]\nvolume = 7\n").audio.mute_when_hidden);
+        assert!(!parsed("[audio]\nmute_when_hidden = false\n").audio.mute_when_hidden);
         assert!(
             refused("[audio]\nmute_when_hidden = 1\n").starts_with("`audio.mute_when_hidden` must be true or false")
         );
@@ -690,7 +697,7 @@ mod tests {
         };
         let s = file.clone().with_overrides(&overrides).unwrap();
         assert_eq!(s.content, Some(PathBuf::from("cli")));
-        assert_eq!((s.graphics.backend, s.pacing, s.volume), (Backend::OpenGl, Pacing::Original, 40));
+        assert_eq!((s.graphics.backend, s.game.pacing, s.audio.volume), (Backend::OpenGl, Pacing::Original, 40));
         let set_only = Overrides { set: vec![("paths.content".into(), "from-set".into())], ..Overrides::default() };
         assert_eq!(file.with_overrides(&set_only).unwrap().content, Some(PathBuf::from("from-set")));
         assert_eq!(Settings::default().with_overrides(&Overrides::default()).unwrap(), Settings::default());
@@ -765,10 +772,10 @@ mod tests {
     #[test]
     fn persistence_keys_default_and_parse() {
         let d = parsed("");
-        assert_eq!((d.persistence, d.saves, d.save.as_str()), (None, None, "default"));
+        assert_eq!((d.game.persistence, d.saves, d.game.save.as_str()), (None, None, "default"));
         let s = parsed("[game]\npersistence = false\nsave = \"second-run\"\n[paths]\nsaves = \"profile dir\"\n");
-        assert_eq!((s.persistence, s.saves), (Some(false), Some(PathBuf::from("/cfg dir/profile dir"))));
-        assert_eq!(s.save.as_str(), "second-run");
+        assert_eq!((s.game.persistence, s.saves), (Some(false), Some(PathBuf::from("/cfg dir/profile dir"))));
+        assert_eq!(s.game.save.as_str(), "second-run");
         assert!(refused("[game]\npersistence = \"yes\"\n").starts_with("`game.persistence` must be true or false"));
         assert!(refused("[paths]\nsaves = \"\"\n").starts_with("`paths.saves` must be a non-empty string"));
         for bad in ["", "Mine", "a/b", "../x", "con", "-x"] {
