@@ -142,9 +142,13 @@ fn summary(dir: &Path) -> String {
 /// Zips the session folder `session` with the doctor report into `out`.
 fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> {
     let parent = out.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let session_root = session.canonicalize()?;
+    if existing_ancestor(parent)?.starts_with(&session_root) {
+        return Err(format!("report output must be outside the session: {}", out.display()).into());
+    }
     fs::create_dir_all(parent)?;
     let parent = parent.canonicalize()?;
-    if parent.starts_with(session.canonicalize()?) {
+    if parent.starts_with(&session_root) {
         return Err(format!("report output must be outside the session: {}", out.display()).into());
     }
     let name = out.file_name().ok_or("report output has no file name")?;
@@ -167,6 +171,23 @@ fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dy
         drop(fs::remove_file(&stage));
     }
     result
+}
+
+/// Resolves the existing prefix before creating the remaining output directories.
+fn existing_ancestor(path: &Path) -> io::Result<PathBuf> {
+    let mut existing = std::path::absolute(path)?;
+    loop {
+        match fs::symlink_metadata(&existing) {
+            Ok(_) => return existing.canonicalize(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if !matches!(existing.components().next_back(), Some(std::path::Component::Normal(_))) {
+                    return Err(error);
+                }
+                existing.pop();
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 fn write_zip(session: &Path, args: &SettingsArgs, file: File) -> Result<(), Box<dyn Error>> {
@@ -233,6 +254,9 @@ mod tests {
         }
         assert!(zip.by_name(DOCTOR_ENTRY).is_ok());
         assert_eq!(fs::read_dir(&*scratch).unwrap().count(), 2);
+        let nested = scratch.join("new/nested/report.zip");
+        package(&session, &SettingsArgs::default(), &nested).unwrap();
+        assert!(zip::ZipArchive::new(File::open(nested).unwrap()).is_ok());
     }
 
     #[cfg(unix)]
@@ -273,6 +297,8 @@ mod tests {
         fs::write(&out, b"old report").unwrap();
         assert!(package(&session, &SettingsArgs::default(), &out).is_err());
         assert_eq!(fs::read(&out).unwrap(), b"old report");
+        assert!(package(&session, &SettingsArgs::default(), &session.join("new/nested/report.zip")).is_err());
+        assert!(!session.join("new").exists());
         assert_eq!(fs::read_dir(session.join("marks")).unwrap().count(), 1);
     }
 
@@ -286,7 +312,7 @@ mod tests {
         fs::create_dir_all(&session).unwrap();
         let alias = scratch.join("alias");
         symlink(&session, &alias).unwrap();
-        assert!(package(&session, &SettingsArgs::default(), &alias.join("report.zip")).is_err());
+        assert!(package(&session, &SettingsArgs::default(), &alias.join("new/nested/report.zip")).is_err());
         assert_eq!(fs::read_dir(&session).unwrap().count(), 0);
     }
 
