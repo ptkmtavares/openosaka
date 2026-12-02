@@ -15,6 +15,8 @@ pub const ELEMENT_ARRAY_BUFFER: u32 = 34963;
 pub const GLB_HEADER_LEN: usize = 12;
 /// Length of a GLB chunk header.
 pub const GLB_CHUNK_HEADER_LEN: usize = 8;
+/// Byte offset of the first JSON chunk's payload.
+const JSON_CHUNK_DATA: usize = GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN;
 
 /// Parses the JSON and optional binary chunk of a GLB.
 pub fn parse_glb_chunks<'a>(label: &str, bytes: &'a [u8]) -> Result<(Value, &'a [u8])> {
@@ -27,7 +29,7 @@ pub fn parse_glb_chunks_with_extra_chunks<'a>(
     bytes: &'a [u8],
     allow_extra: bool,
 ) -> Result<(Value, &'a [u8])> {
-    if bytes.len() < GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN || &bytes[0..4] != b"glTF" {
+    if bytes.len() < JSON_CHUNK_DATA || &bytes[0..4] != b"glTF" {
         return Err(ContentError::Format(format!("{label}: invalid GLB magic")));
     }
     let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
@@ -45,11 +47,11 @@ pub fn parse_glb_chunks_with_extra_chunks<'a>(
     if &bytes[16..20] != b"JSON" {
         return Err(ContentError::Format(format!("{label}: first GLB chunk is not JSON")));
     }
-    let json_end = (GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN)
+    let json_end = JSON_CHUNK_DATA
         .checked_add(json_len)
         .filter(|&end| end <= bytes.len())
         .ok_or_else(|| ContentError::Format(format!("{label}: JSON chunk exceeds GLB bounds")))?;
-    let json: Value = serde_json::from_slice(&bytes[GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN..json_end])
+    let json: Value = serde_json::from_slice(&bytes[JSON_CHUNK_DATA..json_end])
         .map_err(|e| ContentError::Format(format!("{label}: invalid GLB JSON: {e}")))?;
 
     let mut rest = &bytes[json_end..];
@@ -66,12 +68,15 @@ pub fn parse_glb_chunks_with_extra_chunks<'a>(
         if &rest[4..8] == b"BIN\0" && bin.is_none() {
             bin = Some(&rest[GLB_CHUNK_HEADER_LEN..end]);
         } else if !allow_extra {
-            return Err(ContentError::Format(format!("{label}: invalid BIN chunk header")));
+            let kind = u32::from_le_bytes([rest[4], rest[5], rest[6], rest[7]]);
+            let message = if &rest[4..8] == b"BIN\0" {
+                "duplicate BIN chunk".to_owned()
+            } else {
+                format!("unknown chunk type 0x{kind:08x}")
+            };
+            return Err(ContentError::Format(format!("{label}: {message}")));
         }
         rest = &rest[end..];
-        if !allow_extra && !rest.is_empty() {
-            return Err(ContentError::Format(format!("{label}: trailing GLB chunks")));
-        }
     }
     let bin = bin.unwrap_or_default();
     Ok((json, bin))
@@ -287,6 +292,28 @@ mod tests {
                     "{section}.{key}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn strict_reader_reports_duplicate_and_unknown_chunks() {
+        let make = |kinds: &[[u8; 4]]| {
+            let mut bytes = b"glTF".to_vec();
+            bytes.extend_from_slice(&2u32.to_le_bytes());
+            bytes.extend_from_slice(&(24u32 + 8 * kinds.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&4u32.to_le_bytes());
+            bytes.extend_from_slice(b"JSON{}  ");
+            for kind in kinds {
+                bytes.extend_from_slice(&0u32.to_le_bytes());
+                bytes.extend_from_slice(kind);
+            }
+            bytes
+        };
+        for (kinds, expected) in
+            [(vec![*b"BIN\0", *b"BIN\0"], "duplicate BIN chunk"), (vec![*b"WHAT"], "unknown chunk type")]
+        {
+            let error = parse_glb_chunks("test", &make(&kinds)).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
         }
     }
 }
