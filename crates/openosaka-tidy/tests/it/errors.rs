@@ -2,15 +2,11 @@
 
 use std::fs;
 
-use crate::support::{fail_on, manifests, relative, root, rust_files};
+use crate::support::{fail_on, manifests, relative, rust_files};
 
 /// The crates whose `pub` signatures may report `String` or boxed errors: the binaries report to a person, and this
 /// crate has no library code. Every other crate is a library and returns typed errors.
 const NOT_LIBRARIES: &[&str] = &["openosaka-app", "openosaka-tidy", "openosaka-wallpaper"];
-
-/// The library files whose `pub fn` still return `String` or boxed errors, each with the phase that removes the entry. Nothing
-/// may be added: a new error is a typed enum. Empty since the audits return `AuditError`.
-const STRING_ERRORS: &[(&str, &str)] = &[];
 
 /// The return type of the `fn` signature `signature` (`pub fn name<..>(..) -> Ret`), or `None` when it returns `()`.
 /// The parameter list is the first parenthesis group outside the generics.
@@ -79,6 +75,24 @@ fn untyped_errors(text: &str) -> Vec<(usize, String)> {
 }
 
 #[test]
+fn the_error_scan_detects_untyped_public_errors() {
+    for signature in [
+        "pub fn f() -> Result<(), String> {",
+        "pub fn f(\n x: i32,\n) -> Result<(), String> {",
+        "pub fn f() -> Result<(), Box<dyn Error + Send + Sync>> {",
+        "pub type R<T> = Result<T, String>;",
+        "pub struct MyError(pub String);",
+    ] {
+        assert!(!untyped_errors(signature).is_empty(), "{signature}");
+    }
+    for signature in
+        ["pub fn f(callback: impl Fn(i32) -> String) -> Option<String> {", "pub fn f() -> Result<(), MyError> {"]
+    {
+        assert!(untyped_errors(signature).is_empty(), "{signature}");
+    }
+}
+
+#[test]
 fn library_errors_are_typed() {
     let mut failures = vec![];
     for (name, (manifest, _)) in &manifests() {
@@ -90,17 +104,7 @@ fn library_errors_are_typed() {
         for file in files {
             let path = relative(&file);
             let found = untyped_errors(&fs::read_to_string(&file).expect("source file is readable"));
-            let listed = STRING_ERRORS.iter().any(|(entry, _)| *entry == path);
-            if found.is_empty() && listed {
-                failures.push(format!("{path}: listed in STRING_ERRORS but no longer returns a String or a boxed error; remove it from STRING_ERRORS"));
-            } else if !listed {
-                failures.extend(found.iter().map(|(line, signature)| format!("{path}:{line}: `{signature}` reports its error as a String or a Box<dyn Error>; return a typed error enum with a hand-written Display and Error (skill openosaka-code), or list the file in STRING_ERRORS with the phase that removes it")));
-            }
-        }
-    }
-    for (path, _) in STRING_ERRORS {
-        if !root().join(path).is_file() {
-            failures.push(format!("{path}: listed in STRING_ERRORS but missing; remove it from STRING_ERRORS"));
+            failures.extend(found.iter().map(|(line, signature)| format!("{path}:{line}: `{signature}` reports its error as a String or a Box<dyn Error>; return a typed error enum with a hand-written Display and Error")));
         }
     }
     fail_on(failures);
