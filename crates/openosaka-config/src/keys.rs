@@ -4,7 +4,9 @@
 //! file and [`Settings`]. The parser (`parse`), the writer (`Settings::update`), the generated default file
 //! ([`default_settings_text`]), `--set KEY=VALUE` and the `config` commands all go through this table; adding a
 //! setting means adding one entry here and its [`Settings`] field.
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use toml::Value;
 
@@ -433,12 +435,16 @@ pub fn keys() -> impl Iterator<Item = &'static Key> + Clone {
 
 /// The key `section.key`, if it exists.
 pub fn key(name: &str) -> Option<&'static Key> {
-    keys().find(|key| key.name == name)
+    static INDEX: LazyLock<HashMap<&'static str, &'static Key>> =
+        LazyLock::new(|| keys().map(|key| (key.name, key)).collect());
+    INDEX.get(name).copied()
 }
 
 /// The sections of the file, in order.
-pub(crate) fn sections() -> Vec<&'static str> {
-    SECTIONS.iter().filter_map(|keys| keys.first()).map(Key::section).collect()
+pub(crate) fn sections() -> &'static [&'static str] {
+    static NAMES: LazyLock<Vec<&'static str>> =
+        LazyLock::new(|| SECTIONS.iter().filter_map(|keys| keys.first()).map(Key::section).collect());
+    &NAMES
 }
 
 /// The keys of one section, without the section prefix, in order.

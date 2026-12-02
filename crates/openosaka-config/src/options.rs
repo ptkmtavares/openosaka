@@ -225,7 +225,7 @@ impl Fit {
 pub enum Mode {
     /// Ordinary windowed frontend (`openosaka-app`).
     Window,
-    /// Desktop wallpaper (plugin only).
+    /// The desktop wallpaper (`openosaka-wallpaper`).
     Wallpaper,
 }
 impl Mode {

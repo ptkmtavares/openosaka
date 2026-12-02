@@ -3,18 +3,19 @@
 
 use crate::defaults::{
     DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN,
-    DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, MILLI,
+    DEFAULT_SPEED_PRESETS_MILLI, DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, MILLI,
 };
 use crate::error::SettingsError;
 use crate::options::{Fit, Mode, Pacing, VisualOptions};
-use crate::paths::{SaveName, default_path};
+use crate::paths::{IS_WINDOWS, SaveName, default_path, host_env};
 use crate::scope::{Address, locate};
 use crate::sections::{ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, WindowSettings};
+use crate::write::SettingsWriteError;
 use crate::{keys, presets, write};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use toml::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Every key of the settings file, resolved; [`Settings::default`] is the shipped configuration.
@@ -79,7 +80,7 @@ pub struct Settings {
     pub volume: u8,
     /// `audio.mute_when_hidden`: the game is silent while its window is hidden or the wallpaper is paused.
     pub mute_when_hidden: bool,
-    /// Frontend selector; openosaka runs windowed and rejects `Wallpaper` (plugin only).
+    /// Frontend selector: `openosaka` starts the wallpaper executable when it is `Wallpaper`.
     pub mode: Mode,
     /// Wallpaper output name; `None` = all outputs.
     pub wallpaper_output: Option<String>,
@@ -125,7 +126,7 @@ impl Default for Settings {
             hirahira: None,
             initialize: false,
             speed_milli: MILLI,
-            speed_presets: vec![500, 1000, 2000, 4000, 10000],
+            speed_presets: DEFAULT_SPEED_PRESETS_MILLI.to_vec(),
             controls: ControlSettings::default(),
             drag: DragSettings::default(),
             interpolation: true,
@@ -163,18 +164,20 @@ pub struct Overrides {
 }
 
 impl Settings {
-    /// Load the explicit file (must exist) or the default-location file (absent = defaults). Without an explicit file, an
-    /// old `settings.conf` next to the missing default `settings.toml` is reported once with a `warning:` (it is not read).
-    /// `surface` is the frontend that will run: its own tables are applied over the shared ones.
+    /// Load the explicit file (must exist) or the default-location file (absent = defaults). `surface` is the
+    /// frontend that will run: its own tables are applied over the shared ones.
     pub fn load(explicit: Option<&Path>, surface: Option<Mode>) -> io::Result<Self> {
-        let (path, required) = match explicit {
-            Some(path) => (Some(path.to_path_buf()), true),
-            None => (default_path(|key| std::env::var_os(key), cfg!(windows)), false),
-        };
-        let Some(path) = path else { return Ok(Self { surface, ..Self::default() }) };
-        if explicit.is_none() {
-            warn_old_format(&path);
+        match explicit {
+            Some(path) => Self::load_file(path.to_path_buf(), true, surface),
+            None => match default_path(host_env, IS_WINDOWS) {
+                Some(path) => Self::load_file(path, false, surface),
+                None => Ok(Self { surface, ..Self::default() }),
+            },
         }
+    }
+
+    /// The settings of the file at `path`; an absent file is the defaults unless it is `required`.
+    fn load_file(path: PathBuf, required: bool, surface: Option<Mode>) -> io::Result<Self> {
         let text = match std::fs::read(&path) {
             Ok(bytes) => {
                 String::from_utf8(bytes).map_err(|_| invalid(SettingsError::NotUtf8 { path: path.clone() }))?
@@ -184,30 +187,35 @@ impl Settings {
             }
             Err(source) => return Err(io::Error::new(source.kind(), SettingsError::Read { path, source })),
         };
-        parse(&text, path.parent().unwrap_or(Path::new("")), surface)
-            .map(|mut settings| {
-                settings.source = Some(path.clone());
-                settings
-            })
-            .map_err(|source| invalid(SettingsError::File { path: path.clone(), source: Box::new(source) }))
+        match parse(&text, path.parent().unwrap_or(Path::new("")), surface) {
+            Ok(mut settings) => {
+                settings.source = Some(path);
+                Ok(settings)
+            }
+            Err(source) => Err(invalid(SettingsError::File { path, source: Box::new(source) })),
+        }
     }
 
     /// [`Settings::load`] for the frontends: a settings file that does not exist yet (the explicit one, else the
     /// default-location one) is first created from [`default_settings_text`](crate::default_settings_text), so the
-    /// first run leaves a documented file to edit. An existing file is never touched. Failing to create it prints a
-    /// `warning:` and the run goes on with the defaults.
+    /// first run leaves a documented file to edit. An existing file is never touched, and a file that another
+    /// frontend created at the same moment is the one that is read. Without an explicit file, an old `settings.conf`
+    /// next to the missing default `settings.toml` is reported with a `warning:` (it is not read). Failing to
+    /// create the file prints a `warning:` and the run goes on with the defaults.
     pub fn load_or_create(explicit: Option<&Path>, surface: Option<Mode>) -> io::Result<Self> {
-        let path = explicit.map(Path::to_path_buf).or_else(|| default_path(|key| std::env::var_os(key), cfg!(windows)));
+        let Some(path) = explicit.map(Path::to_path_buf).or_else(|| default_path(host_env, IS_WINDOWS)) else {
+            return Ok(Self { surface, ..Self::default() });
+        };
         if explicit.is_none()
-            && let Some(path) = &path
+            && let Some(warning) = old_format_warning(&path)
         {
-            warn_old_format(path);
+            eprintln!("{warning}");
         }
-        if let Some(path) =
-            path.filter(|path| matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound))
-        {
+        if matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound) {
             match write::create_default(&path) {
                 Ok(()) => eprintln!("settings file created: {}", path.display()),
+                // Another frontend created the file first: its content is what this run reads.
+                Err(SettingsWriteError::Busy { .. } | SettingsWriteError::Conflict { .. }) if path.exists() => {}
                 Err(error) => {
                     eprintln!(
                         "warning: could not create the settings file ({error}); running with the default settings"
@@ -216,16 +224,16 @@ impl Settings {
                 }
             }
         }
-        Self::load(explicit, surface)
+        Self::load_file(path, explicit.is_some(), surface)
     }
 
     /// Apply the command-line values over the file values: the preset, then every `--set` (registry-validated), then
     /// `--content`.
     pub fn with_overrides(mut self, overrides: &Overrides) -> Result<Self, SettingsError> {
         if let Some(name) = &overrides.preset {
-            let preset = presets::load(name, &self.presets_dir())?;
-            let base = self.config_dir().unwrap_or_default();
-            preset.apply(&mut self, &base)?;
+            let dir = self.config_dir().unwrap_or_default();
+            let preset = presets::load(name, &dir.join(presets::DIR))?;
+            preset.apply(&mut self, &dir)?;
         }
         for (name, text) in &overrides.set {
             let address = locate(name)?;
@@ -254,10 +262,11 @@ impl Settings {
     /// The directory of the settings file: the loaded file's, else the default location's; `None` when neither exists.
     /// Relative paths of a preset resolve against it, as the ones of the file do.
     pub fn config_dir(&self) -> Option<PathBuf> {
-        self.source.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| {
-            default_path(|key| std::env::var_os(key), cfg!(windows))
-                .and_then(|path| path.parent().map(Path::to_path_buf))
-        })
+        self.source
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .or_else(|| default_path(host_env, IS_WINDOWS).and_then(|path| path.parent().map(Path::to_path_buf)))
     }
 
     /// The directory of the user's presets: `presets` next to the settings file. It need not exist.
@@ -295,38 +304,55 @@ impl Settings {
 
     /// Requested (not renderer-resolved) values, one line per group.
     pub fn describe(&self) -> String {
-        let path = |p: &Option<PathBuf>| p.as_ref().map_or("unset".to_owned(), |p| p.display().to_string());
+        let on = |b: bool| if b { "on" } else { "off" };
+        let lines = |label: &str, fields: &[(&str, String)]| {
+            let fields: Vec<String> = fields.iter().map(|(name, value)| format!("{name}={value}")).collect();
+            format!("{label}: {}", fields.join(" "))
+        };
         let size = self.window.size.map_or("auto".to_owned(), |(w, h)| format!("{w}x{h}"));
         let fps = self.frame.max_fps.map_or("uncapped".to_owned(), |f| f.to_string());
-        let on = |b: bool| if b { "on" } else { "off" };
-        let audio = self.audio.map_or("default", on);
-        format!(
-            "settings: {}\nrequested: graphics.backend={} game.pacing={} display.fit={} window.size={} window.fullscreen={} frame.present_mode={} frame.max_fps={} frame.battery_fps={} audio.enabled={} audio.volume={} audio.mute_when_hidden={} app.mode={} wallpaper.output={} wallpaper.idle_pause_s={}\npaths: paths.content={}\npersistence: game.persistence={} paths.saves={} game.save={}",
-            self.source.as_ref().map_or("defaults".to_owned(), |p| p.display().to_string()),
-            format!("{:?}", self.graphics.backend).to_lowercase(),
-            format!("{:?}", self.pacing).to_lowercase(),
-            self.fit.as_str(),
-            size,
-            format!("{:?}", self.window.fullscreen).to_lowercase(),
-            self.frame.present_mode.as_str(),
-            fps,
-            self.frame.battery_fps,
-            audio,
-            self.volume,
-            on(self.mute_when_hidden),
-            format!("{:?}", self.mode).to_lowercase(),
-            self.wallpaper_output.as_deref().unwrap_or("all"),
-            self.wallpaper_idle_pause,
-            self.content_path().display(),
-            self.persistence.map_or("default", on),
-            path(&self.saves),
-            self.save,
-        )
+        let requested = lines(
+            "requested",
+            &[
+                ("graphics.backend", self.stated("graphics.backend")),
+                ("game.pacing", self.stated("game.pacing")),
+                ("display.fit", self.fit.as_str().to_owned()),
+                ("window.size", size),
+                ("window.fullscreen", self.stated("window.fullscreen")),
+                ("frame.present_mode", self.frame.present_mode.as_str().to_owned()),
+                ("frame.max_fps", fps),
+                ("frame.battery_fps", self.frame.battery_fps.to_string()),
+                ("audio.enabled", self.audio.map_or("default", on).to_owned()),
+                ("audio.volume", self.volume.to_string()),
+                ("audio.mute_when_hidden", on(self.mute_when_hidden).to_owned()),
+                ("app.mode", self.mode.as_str().to_owned()),
+                ("wallpaper.output", self.wallpaper_output.as_deref().unwrap_or("all").to_owned()),
+                ("wallpaper.idle_pause_s", self.wallpaper_idle_pause.to_string()),
+            ],
+        );
+        let paths = lines("paths", &[("paths.content", self.content_path().display().to_string())]);
+        let saves = self.saves.as_ref().map_or("unset".to_owned(), |path| path.display().to_string());
+        let persistence = lines(
+            "persistence",
+            &[
+                ("game.persistence", self.persistence.map_or("default", on).to_owned()),
+                ("paths.saves", saves),
+                ("game.save", self.save.to_string()),
+            ],
+        );
+        let source = self.source.as_ref().map_or("defaults".to_owned(), |path| path.display().to_string());
+        format!("settings: {source}\n{requested}\n{paths}\n{persistence}")
+    }
+
+    /// The text of the setting `name` as the file states it.
+    fn stated(&self, name: &str) -> String {
+        match keys::key(name).and_then(|key| key.get(self)) {
+            Some(Value::String(text)) => text,
+            Some(other) => other.to_string(),
+            None => String::new(),
+        }
     }
 }
-
-/// Whether the old-format warning was already printed by this process.
-static OLD_FORMAT_WARNED: AtomicBool = AtomicBool::new(false);
 
 /// Warns when `settings.toml` is absent and an unsupported flat `settings.conf` is present beside it.
 pub fn old_format_warning(settings: &Path) -> Option<String> {
@@ -338,15 +364,6 @@ pub fn old_format_warning(settings: &Path) -> Option<String> {
             settings.display()
         )
     })
-}
-
-/// Prints [`old_format_warning`] to stderr, once per process.
-fn warn_old_format(settings: &Path) {
-    if let Some(warning) = old_format_warning(settings)
-        && !OLD_FORMAT_WARNED.swap(true, Ordering::Relaxed)
-    {
-        eprintln!("{warning}");
-    }
 }
 
 fn invalid(error: SettingsError) -> io::Error {

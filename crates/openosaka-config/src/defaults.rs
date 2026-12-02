@@ -42,6 +42,8 @@ pub(crate) const DEFAULT_ZOOM_KEY: Binding = Binding::wheel();
 pub(crate) const DEFAULT_SHIFT_KEY: Binding = Binding::key(BoundKey::Shift);
 /// Shipped `controls.speed_key`.
 pub(crate) const DEFAULT_SPEED_KEY: Binding = Binding::key(BoundKey::F9);
+/// Shipped `game.speed_presets`, in thousandths: the speeds that the speed key cycles through.
+pub(crate) const DEFAULT_SPEED_PRESETS_MILLI: [u32; 5] = [500, 1000, 2000, 4000, 10_000];
 /// Shipped `window.startup_hud_ms`: long enough to see the startup window without holding the game back. The `original`
 /// preset restores the original's 5000 ms. Source: the original's `00458a40(0x1388)` call.
 pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 1500;
