@@ -466,10 +466,31 @@ impl Journal {
     }
 }
 
-/// Whether the session directory `dir` belongs to a process that is still running.
+/// Whether the session is running or its lock cannot be checked safely.
+///
+/// A missing lock denotes an unlocked session. Other I/O errors are reported and treated as running.
 pub fn is_running(dir: &Path) -> bool {
-    let Ok(file) = File::open(dir.join(LOCK_FILE)) else { return false };
-    matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock))
+    is_running_with(dir, File::try_lock_shared)
+}
+
+fn is_running_with(dir: &Path, try_lock: impl FnOnce(&File) -> Result<(), fs::TryLockError>) -> bool {
+    let path = dir.join(LOCK_FILE);
+    let file = match File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return false,
+        Err(error) => {
+            eprintln!("warning: cannot open session lock {}: {error}; keeping session", path.display());
+            return true;
+        }
+    };
+    match try_lock(&file) {
+        Ok(()) => false,
+        Err(fs::TryLockError::WouldBlock) => true,
+        Err(fs::TryLockError::Error(error)) => {
+            eprintln!("warning: cannot check session lock {}: {error}; keeping session", path.display());
+            true
+        }
+    }
 }
 
 /// `(unix seconds, pid)` of a session directory name `<unix>-<pid>`.
@@ -492,8 +513,8 @@ pub fn sessions(root: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, dir)| dir).collect()
 }
 
-/// Removes the oldest session directories under `root` beyond the newest `keep`; one that is still running stays.
-/// Best effort: a directory that cannot be removed stays too.
+/// Removes the oldest session directories under `root` beyond the newest `keep`; running sessions stay.
+/// Best effort: a directory whose lock cannot be checked or which cannot be removed stays too.
 pub fn prune(root: &Path, keep: usize) {
     let all = sessions(root);
     let excess = all.len().saturating_sub(keep);
@@ -700,6 +721,27 @@ mod tests {
         let error =
             parse_entries("{\"u\":1,\"paused\":true}\nnot json\n{\"u\":2,\"paused\":false}\n").expect_err("bad line");
         assert!(error.to_string().contains("line 2"), "{error}");
+    }
+
+    #[test]
+    fn lock_errors_keep_sessions() {
+        let scratch = Scratch::new("lock-error");
+        let dir = scratch.join("10-1");
+        fs::create_dir_all(&dir).expect("session");
+        fs::write(dir.join(LOCK_FILE), b"").expect("lock");
+        assert!(is_running_with(&dir, |_| Err(fs::TryLockError::Error(io::Error::other("lock failed")))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prune_keeps_sessions_with_inaccessible_locks() {
+        let scratch = Scratch::new("prune-lock-error");
+        let dir = scratch.join("10-1");
+        fs::create_dir_all(&dir).expect("session");
+        std::os::unix::fs::symlink(LOCK_FILE, dir.join(LOCK_FILE)).expect("looping lock symlink");
+        fs::write(dir.join("evidence"), b"keep").expect("evidence");
+        prune(&scratch, 0);
+        assert_eq!(fs::read(dir.join("evidence")).expect("session preserved"), b"keep");
     }
 
     #[test]
