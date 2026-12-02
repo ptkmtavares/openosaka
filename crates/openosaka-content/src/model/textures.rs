@@ -1,5 +1,6 @@
 //! The textures of a GLB: the logical name of a glTF texture and the model's texture records.
 use super::asset::TextureRecord;
+use super::glb::optional_index;
 use crate::{ContentError, Result};
 use serde_json::Value;
 
@@ -32,17 +33,11 @@ impl<'a> TextureNames<'a> {
         {
             return Ok(n.to_owned());
         }
-        let img_idx = tex
-            .get("source")
-            .and_then(Value::as_u64)
-            .or_else(|| {
-                tex.get("extensions")
-                    .and_then(|e| e.get("KHR_texture_basisu"))
-                    .and_then(|b| b.get("source"))
-                    .and_then(Value::as_u64)
-            })
-            .ok_or_else(|| ContentError::Format(format!("{label}: texture {tex_idx} has no source image")))?
-            as usize;
+        let img_idx = match optional_index(label, tex, "source")? {
+            Some(index) => index,
+            None => optional_index(label, &tex["extensions"]["KHR_texture_basisu"], "source")?
+                .ok_or_else(|| ContentError::Format(format!("{label}: texture {tex_idx} has no source image")))?,
+        };
         let img = gl_images
             .get(img_idx)
             .ok_or_else(|| ContentError::Format(format!("{label}: image index {img_idx} out of bounds")))?;

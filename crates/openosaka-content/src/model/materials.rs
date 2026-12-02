@@ -1,6 +1,6 @@
 //! The materials of a GLB: shader kind, source type, colour, texture and cloth definition.
 use super::asset::{ClothDef, MaterialDef, ShaderKind};
-use super::glb::parse_f32_array;
+use super::glb::{optional_index, parse_f32_array};
 use super::textures::TextureNames;
 use crate::{ContentError, Result};
 use serde_json::Value;
@@ -21,10 +21,8 @@ pub(super) fn read(label: &str, json: &Value, names: &TextureNames<'_>) -> Resul
             Some(v) => parse_f32_array::<4>(&here, v)?,
             None => [1.0, 1.0, 1.0, 1.0],
         };
-        let texture_name = match pbr.get("baseColorTexture").and_then(|t| t.get("index")).and_then(Value::as_u64) {
-            Some(idx) => Some(names.resolve(idx as usize)?),
-            None => None,
-        };
+        let texture_name =
+            optional_index(&here, &pbr["baseColorTexture"], "index")?.map(|index| names.resolve(index)).transpose()?;
         let resource = texture_name.clone().unwrap_or_else(|| "__NOTEX__".to_owned());
 
         let osaka = &gl_mat["extras"]["openosaka"];

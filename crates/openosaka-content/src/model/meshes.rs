@@ -1,12 +1,12 @@
 //! The meshes of a GLB: primitives, bone palettes and the repack of the vertex buffers into the runtime layouts.
 use super::asset::{GeometryDef, MaterialDef, MeshDef, PrimitiveMode, ShaderKind, SubmeshDef};
-use super::glb::{FLOAT, UNSIGNED_SHORT, f32_le, read_accessor_elements, u16_le};
+use super::glb::{FLOAT, UNSIGNED_SHORT, f32_le, optional_index, read_accessor_elements, u16_le};
 use crate::vertex::{ROOM, SKIN2, SKIN3, SKIN4, STATIC, vertex_layout};
 use crate::{ContentError, Result};
 use serde_json::Value;
 
-const MODE_TRIANGLES: u64 = 4;
-const MODE_TRIANGLE_STRIP: u64 = 5;
+const MODE_TRIANGLES: usize = 4;
+const MODE_TRIANGLE_STRIP: usize = 5;
 pub(crate) const MAX_PALETTE_JOINTS: usize = 28;
 /// Bytes of a tightly packed `vec3<f32>` attribute (3 components x 4 bytes).
 const VEC3_F32_BYTES: usize = 12;
@@ -36,7 +36,7 @@ pub(super) fn read(
 
         for (prim_idx, prim) in prims.iter().enumerate() {
             let here = format!("{label} mesh {mesh_name} primitive {prim_idx}");
-            let mode = match prim.get("mode").and_then(Value::as_u64).unwrap_or(MODE_TRIANGLES) {
+            let mode = match optional_index(&here, prim, "mode")?.unwrap_or(MODE_TRIANGLES) {
                 MODE_TRIANGLE_STRIP => PrimitiveMode::TriangleStrip,
                 MODE_TRIANGLES => PrimitiveMode::Triangles,
                 other => {
@@ -102,9 +102,9 @@ pub(super) fn read(
                 return Err(ContentError::Format(format!("{here}: attribute vertex count mismatch")));
             }
 
-            let color_elems = match attrs.get("COLOR_0").and_then(Value::as_u64) {
+            let color_elems = match optional_index(&here, attrs, "COLOR_0")? {
                 Some(acc) => {
-                    let els = read_accessor_elements(&here, json, bin, acc as usize, "VEC4", FLOAT, false)?;
+                    let els = read_accessor_elements(&here, json, bin, acc, "VEC4", FLOAT, false)?;
                     if els.len() != vertex_count {
                         return Err(ContentError::Format(format!("{here}: COLOR_0 count mismatch")));
                     }
@@ -112,29 +112,42 @@ pub(super) fn read(
                 }
                 None => None,
             };
+            for (name, elements) in [
+                ("POSITION", Some(&pos_elems)),
+                ("NORMAL", Some(&norm_elems)),
+                ("TEXCOORD_0", Some(&uv_elems)),
+                ("COLOR_0", color_elems.as_ref()),
+            ] {
+                if let Some(elements) = elements {
+                    for (vertex, element) in elements.iter().enumerate() {
+                        if element.as_chunks::<4>().0.iter().any(|word| !f32_le(word, 0).is_finite()) {
+                            return Err(ContentError::Contract(format!("{here} vertex {vertex}: non-finite {name}")));
+                        }
+                    }
+                }
+            }
 
-            let joints_acc = attrs.get("JOINTS_0").and_then(Value::as_u64);
-            let weights_acc = attrs.get("WEIGHTS_0").and_then(Value::as_u64);
+            let joints_acc = optional_index(&here, attrs, "JOINTS_0")?;
+            let weights_acc = optional_index(&here, attrs, "WEIGHTS_0")?;
 
             let (mask, stride, vertex_bytes, final_mat_idx) = match (joints_acc, weights_acc) {
                 (Some(j_acc), Some(w_acc)) => {
                     if skin_joint_names.is_empty() {
                         return Err(ContentError::Contract(format!("{here}: skinned primitive has no skin in model")));
                     }
-                    let j_elems =
-                        read_accessor_elements(&here, json, bin, j_acc as usize, "VEC4", UNSIGNED_SHORT, false)?;
-                    let w_elems = read_accessor_elements(&here, json, bin, w_acc as usize, "VEC4", FLOAT, false)?;
+                    let j_elems = read_accessor_elements(&here, json, bin, j_acc, "VEC4", UNSIGNED_SHORT, false)?;
+                    let w_elems = read_accessor_elements(&here, json, bin, w_acc, "VEC4", FLOAT, false)?;
                     if j_elems.len() != vertex_count || w_elems.len() != vertex_count {
                         return Err(ContentError::Format(format!("{here}: JOINTS_0/WEIGHTS_0 count mismatch")));
                     }
 
                     let default_lanes = if materials[base_mat_idx].shader == ShaderKind::Dynamic {
-                        if materials[base_mat_idx].source_type == 6 { 2u64 } else { 3u64 }
+                        if materials[base_mat_idx].source_type == 6 { 2usize } else { 3usize }
                     } else {
-                        4u64
+                        4usize
                     };
                     let lanes =
-                        prim["extras"]["openosaka"].get("influences").and_then(Value::as_u64).unwrap_or(default_lanes);
+                        optional_index(&here, &prim["extras"]["openosaka"], "influences")?.unwrap_or(default_lanes);
                     let ((mask, stride), lanes_u8) = match lanes {
                         2 => (SKIN2, 2u8),
                         3 => (SKIN3, 3u8),
@@ -220,13 +233,6 @@ pub(super) fn read(
                     let mut vbytes = vec![0u8; vertex_count * stride];
                     for v in 0..vertex_count {
                         let dst = &mut vbytes[v * stride..(v + 1) * stride];
-                        for k in 0..3 {
-                            if !f32_le(&pos_elems[v], k * 4).is_finite() || !f32_le(&norm_elems[v], k * 4).is_finite() {
-                                return Err(ContentError::Contract(format!(
-                                    "{here} vertex {v}: non-finite position or normal"
-                                )));
-                            }
-                        }
                         dst[layout.position..layout.position + VEC3_F32_BYTES].copy_from_slice(&pos_elems[v]);
                         dst[layout.normal..layout.normal + VEC3_F32_BYTES].copy_from_slice(&norm_elems[v]);
                         let w_byte_len = usize::from(lanes_u8) * 4;
@@ -363,4 +369,50 @@ pub(super) fn read(
         meshes.push(MeshDef { name: mesh_name, submeshes });
     }
     Ok((meshes, geometries))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn material(shader: ShaderKind) -> MaterialDef {
+        MaterialDef {
+            name: "material".into(),
+            shader,
+            source_type: 1,
+            resource: String::new(),
+            source_resource: String::new(),
+            rgba: [1.0; 4],
+            extra: None,
+            bone_names: Vec::new(),
+            cloth: None,
+            texture_name: None,
+        }
+    }
+
+    #[test]
+    fn rejects_nonfinite_vertex_attributes() {
+        let document = json!({
+            "meshes": [{"name": "mesh", "primitives": [{
+                "indices": 0, "material": 0,
+                "attributes": {"POSITION": 1, "NORMAL": 2, "TEXCOORD_0": 3, "COLOR_0": 4}
+            }]}],
+            "bufferViews": [{"byteLength": 50}],
+            "accessors": [
+                {"bufferView": 0, "byteOffset": 0, "componentType": 5123, "count": 1, "type": "SCALAR"},
+                {"bufferView": 0, "byteOffset": 2, "componentType": 5126, "count": 1, "type": "VEC3"},
+                {"bufferView": 0, "byteOffset": 14, "componentType": 5126, "count": 1, "type": "VEC3"},
+                {"bufferView": 0, "byteOffset": 26, "componentType": 5126, "count": 1, "type": "VEC2"},
+                {"bufferView": 0, "byteOffset": 34, "componentType": 5126, "count": 1, "type": "VEC4"}
+            ]
+        });
+        assert!(read("test", &document, &[0; 50], &mut vec![material(ShaderKind::Room)], &[]).is_ok());
+        for offset in [2, 14, 26, 34] {
+            let mut bytes = [0; 50];
+            bytes[offset..offset + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+            let error = read("test", &document, &bytes, &mut vec![material(ShaderKind::Room)], &[]).unwrap_err();
+            assert!(error.to_string().contains("non-finite"), "offset {offset}: {error}");
+        }
+    }
 }

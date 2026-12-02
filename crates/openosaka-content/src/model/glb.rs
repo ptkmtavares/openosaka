@@ -123,6 +123,19 @@ impl std::ops::Index<usize> for AccessorElements<'_> {
     }
 }
 
+/// Reads an optional non-negative integer without treating malformed values as absent.
+pub(super) fn optional_index(label: &str, value: &Value, key: &str) -> Result<Option<usize>> {
+    value
+        .get(key)
+        .map(|field| {
+            field
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| ContentError::Format(format!("{label}: invalid {key}")))
+        })
+        .transpose()
+}
+
 /// Reads a borrowed accessor; `packed_scalar` ignores the view stride for scalar model indices.
 pub fn read_accessor_elements<'a>(
     label: &str,
@@ -189,7 +202,7 @@ pub fn read_accessor_elements<'a>(
     let view = views
         .get(view_idx)
         .ok_or_else(|| ContentError::Format(format!("{label}: bufferView {view_idx} out of bounds")))?;
-    let view_offset = view.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let view_offset = optional_index(label, view, "byteOffset")?.unwrap_or(0);
     let view_len = view["byteLength"]
         .as_u64()
         .and_then(|v| usize::try_from(v).ok())
@@ -200,17 +213,14 @@ pub fn read_accessor_elements<'a>(
             bin.len()
         ))
     })?;
-    let stride = if packed_scalar && kind == "SCALAR" {
-        elem_size
-    } else {
-        view.get("byteStride").and_then(Value::as_u64).map_or(elem_size, |s| s as usize)
-    };
+    let declared_stride = optional_index(label, view, "byteStride")?;
+    let stride = if packed_scalar && kind == "SCALAR" { elem_size } else { declared_stride.unwrap_or(elem_size) };
     if stride < elem_size {
         return Err(ContentError::Format(format!(
             "{label}: bufferView {view_idx} byteStride {stride} < element size {elem_size}"
         )));
     }
-    let acc_offset = acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let acc_offset = optional_index(label, acc, "byteOffset")?.unwrap_or(0);
     let start = view_offset
         .checked_add(acc_offset)
         .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} offset overflow")))?;
@@ -253,4 +263,29 @@ pub(super) fn f32_le(bytes: &[u8], offset: usize) -> f32 {
 #[expect(clippy::expect_used, reason = "element width and component offset are validated by the caller")]
 pub(super) fn u16_le(bytes: &[u8], offset: usize) -> u16 {
     ByteReader::new(&bytes[offset..]).u16_le().expect("validated accessor element")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn optional_accessor_offsets_and_stride_reject_malformed_values() {
+        for (section, key) in
+            [("bufferViews", "byteOffset"), ("bufferViews", "byteStride"), ("accessors", "byteOffset")]
+        {
+            for bad in [json!(-1), json!(1.5), json!("1"), json!(null)] {
+                let mut document = json!({
+                    "bufferViews": [{"byteLength": 4}],
+                    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 1, "type": "SCALAR"}]
+                });
+                document[section][0][key] = bad;
+                assert!(
+                    read_accessor_elements("test", &document, &[0; 4], 0, "SCALAR", FLOAT, false).is_err(),
+                    "{section}.{key}"
+                );
+            }
+        }
+    }
 }
