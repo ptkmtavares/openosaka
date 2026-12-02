@@ -228,7 +228,7 @@ impl ControlSettings {
         self.camera.is_some() || self.shop.is_some() || self.zoom.is_some()
     }
 
-    /// Every binding with its `controls.*` key, the zoom last.
+    /// Every binding with its `controls.*` key.
     fn bindings(&self) -> [(&'static str, Option<Binding>); 8] {
         [
             ("controls.camera_key", self.camera),
@@ -264,7 +264,12 @@ impl ControlSettings {
         {
             return Err(SettingsError::ExitOnMenuKey);
         }
-        let shares = |first: &str, second: &str| first == "controls.camera_key" && second == "controls.shop_key";
+        let shares = |first: &str, second: &str| {
+            matches!(
+                (first, second),
+                ("controls.camera_key", "controls.shop_key") | ("controls.shop_key", "controls.camera_key")
+            )
+        };
         for (index, (first, binding)) in bound.iter().enumerate() {
             let Some(binding) = binding else { continue };
             if let Some((second, _)) =

@@ -126,7 +126,7 @@ fn invalid(message: impl fmt::Display) -> E {
 fn unsafe_path(path: &Path, reason: &'static str) -> E {
     E::UnsafePath { path: path.to_owned(), reason }
 }
-fn io_err(path: &Path, operation: &'static str, error: io::Error, publication: Publication) -> E {
+pub(crate) fn io_err(path: &Path, operation: &'static str, error: io::Error, publication: Publication) -> E {
     E::Io { path: path.to_owned(), operation, error, publication }
 }
 

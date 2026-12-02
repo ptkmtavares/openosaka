@@ -348,20 +348,21 @@ fn available(dir: &Path) -> Vec<String> {
 /// The built-in preset `name`.
 #[expect(clippy::expect_used, reason = "ORIGINAL_TEXT is a constant that the unit tests parse")]
 fn built_in(name: &str) -> Option<Preset> {
-    let original = || parse(ORIGINAL, ORIGINAL_TEXT).expect("the built-in original preset is valid");
+    static BUILT_INS: std::sync::LazyLock<(Preset, Preset)> = std::sync::LazyLock::new(|| {
+        let original = parse(ORIGINAL, ORIGINAL_TEXT).expect("the built-in original preset is valid");
+        let entries = original
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let value = entry.key.default_value()?;
+                Some(Entry { key: entry.key, mode: entry.mode, value, assignment: Assignment::Reset })
+            })
+            .collect();
+        (original, Preset { name: DEFAULT.to_owned(), entries })
+    });
     match name {
-        ORIGINAL => Some(original()),
-        DEFAULT => {
-            let entries = original()
-                .entries
-                .into_iter()
-                .filter_map(|entry| {
-                    let value = entry.key.default_value()?;
-                    Some(Entry { value, assignment: Assignment::Reset, ..entry })
-                })
-                .collect();
-            Some(Preset { name: DEFAULT.to_owned(), entries })
-        }
+        ORIGINAL => Some(BUILT_INS.0.clone()),
+        DEFAULT => Some(BUILT_INS.1.clone()),
         _ => None,
     }
 }
@@ -449,10 +450,6 @@ impl From<SettingsWriteError> for PresetFileError {
     }
 }
 
-fn io_failure(path: &Path, operation: &'static str, error: io::Error) -> SettingsWriteError {
-    SettingsWriteError::Io { path: path.to_owned(), operation, error, publication: Publication::NotPublished }
-}
-
 /// Writes `preset` as `NAME.toml` in `dir`, creating the directory, and returns the file. An existing file is an error
 /// unless `replace`, which swaps it in whole. `protected` are the roots (content, original game) the file may not be
 /// inside, as for the settings file.
@@ -469,7 +466,8 @@ pub fn create_file(
         .map_err(|source| SettingsError::PresetFile { path: path.clone(), source: Box::new(source) })?;
     let dest = write::resolve(&path, protected)?;
     let parent = dest.parent().unwrap_or(Path::new(""));
-    fs::create_dir_all(parent).map_err(|error| io_failure(parent, "create directory", error))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| write::io_err(parent, "create directory", error, Publication::NotPublished))?;
     let existing = fs::symlink_metadata(&dest).is_ok();
     if existing && !replace {
         return Err(PresetFileError::Exists { path: dest });
@@ -504,7 +502,7 @@ pub fn user_path(name: &str, dir: &Path) -> Result<PathBuf, SettingsError> {
 /// Removes the user preset `name` of `dir` and returns its file; the settings file is not touched.
 pub fn delete_file(name: &str, dir: &Path, protected: &[PathBuf]) -> Result<PathBuf, PresetFileError> {
     let dest = write::resolve(&user_path(name, dir)?, protected)?;
-    fs::remove_file(&dest).map_err(|error| io_failure(&dest, "delete", error))?;
+    fs::remove_file(&dest).map_err(|error| write::io_err(&dest, "delete", error, Publication::NotPublished))?;
     Ok(dest)
 }
 

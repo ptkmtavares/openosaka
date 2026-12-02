@@ -229,6 +229,10 @@ mod tests {
         settings: SettingsArgs,
         #[command(flatten)]
         persistence: PersistenceArgs,
+        #[arg(long)]
+        seed: Option<u32>,
+        #[arg(long)]
+        sysfs_root: Option<PathBuf>,
     }
 
     fn parse(args: &[&str]) -> Result<Probe, clap::Error> {
@@ -261,6 +265,16 @@ mod tests {
         let switch = text(switch_args(&probe.settings, Path::new("c"), None, None, None, crate::Mode::Window));
         assert!(switch.windows(2).any(|pair| pair == ["--preset", "original"]), "{switch:?}");
         assert!(parse(&["--preset", "Original"]).is_err() && parse(&["--preset", "a/b"]).is_err());
+    }
+
+    #[test]
+    fn frontend_arguments_preserve_seed_and_platform_power_root() {
+        let probe = parse(&["--preset", "original"]).unwrap();
+        let args = frontend_args(&probe.settings, Some(42), &probe.persistence, Some(Path::new("sys")));
+        let parsed = Probe::try_parse_from(std::iter::once(OsString::from("probe")).chain(args)).unwrap();
+        assert_eq!(parsed.settings.preset.as_deref(), Some("original"));
+        assert_eq!(parsed.seed, Some(42));
+        assert_eq!(parsed.sysfs_root.as_deref(), cfg!(target_os = "linux").then_some(Path::new("sys")));
     }
 
     #[test]
