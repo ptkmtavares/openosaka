@@ -8,8 +8,9 @@ openosaka
 
 This is the same as `openosaka play`. The first start creates the [settings file](Settings.md) with documented defaults
 and never overwrites an existing one. The startup window stays up until `window.startup_hud_ms` milliseconds have
-passed since the program started loading (5 seconds by default; `0` shows none). It shows the OpenOsaka splash unless
-[`window.splash`](Settings.md#window) picks the original's bitmap, a PNG of your own, or nothing.
+passed since the program started loading (1.5 seconds by default; the `original` preset uses 5 seconds; `0` shows none).
+It shows the OpenOsaka splash unless [`window.splash`](Settings.md#window) picks the original's bitmap, a PNG of your
+own, or nothing.
 
 Osaka lives in her room on her own. You do not steer her; you watch, move the camera, and decide what to buy when the TV
 shop makes an offer.
@@ -51,13 +52,16 @@ default) have passed and the balance covers it.
 | Input | What it does |
 |---|---|
 | Left click on the buy box (`controls.shop_key`) | Buys the open shop offer. |
-| Left drag inside the central circle (`controls.camera_key`; radius 0.35 of the shorter window side) | Orbits the camera. The cursor shows the rotate arrow. |
-| Left drag anywhere else in the window | Moves the window (the cursor shows the move arrows). Not while **Fix** is on. |
+| Left drag (`controls.camera_key`) | Orbits the camera across the whole window by default. The cursor shows the rotate arrow. |
 | Mouse wheel (`controls.zoom_key`), or Shift (`controls.shift_key`) and left drag | Adjusts the camera. |
 | Right click (`controls.menu_key`) | Opens the menu. |
 | `Esc` (`controls.exit_key`) | Saves and exits, even with the menu or a confirmation dialog open. |
 | `F9` (`controls.speed_key`) | Next speed preset, wrapping around; the speed is printed in the terminal. Modern pacing only. |
 | `F12` (`controls.report_key`) | Marks the moment with a screenshot for a [bug report](Troubleshooting.md). |
+
+With `drag.window_move = true` and `drag.camera_rotation = true` (as in `--preset original`), the central circle
+(radius 0.35 of the shorter window side) orbits the camera; dragging outside it moves the window and shows the move
+arrows, unless **Fix** is on. With camera rotation off, dragging moves the window everywhere.
 
 With the automatic camera (`game.camera = "auto"`, the default), the camera returns to its own work a short while
 after you stop touching it. With `"manual"` it stays where you leave it.
@@ -72,9 +76,9 @@ not open the menu; use the secondary mouse or trackpad click. If a menu is alrea
 
 ## The menu
 
-A right click pauses the game and slides the configuration panel in from the left. You can still drag the window
-outside the panel unless **Fix** is on. The panel shows Osaka's balance, your progress, and these rows (the filled
-star marks the current value):
+A right click pauses the game and slides the configuration panel in from the left. With `drag.window_move = true`, you
+can still drag the window outside the panel unless **Fix** is on. The panel shows Osaka's balance, your progress, and
+these rows (the filled star marks the current value):
 
 | Row | Choices |
 |---|---|
