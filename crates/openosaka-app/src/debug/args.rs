@@ -188,7 +188,7 @@ pub(crate) struct Variant {
 /// `NAME:KEY=VALUE[,KEY=VALUE...]`; the options may be empty (`NAME` or `NAME:`).
 fn parse_variant(text: &str) -> Result<Variant, String> {
     let (name, rest) = text.split_once(':').unwrap_or((text, ""));
-    if name.is_empty() || name.contains(['/', '\\']) {
+    if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\']) {
         return Err(format!("`{text}` needs a plain NAME before the colon"));
     }
     let options = rest.split(',').filter(|part| !part.is_empty()).map(parse_key_value).collect::<Result<_, _>>()?;
@@ -573,6 +573,7 @@ mod tests {
         );
         assert!(parse_variant("plain").unwrap().options.is_empty());
         assert!(parse_variant(":a=1").is_err() && parse_variant("x:a").is_err());
+        assert!(parse_variant(".").is_err() && parse_variant("..:a=1").is_err());
         assert_eq!(parse_crop("1,2,3,4").unwrap(), Crop { x: 1, y: 2, width: 3, height: 4 });
         assert!(parse_crop("1,2,3").is_err() && parse_crop("1,2,0,4").is_err());
     }

@@ -5,7 +5,7 @@
 use std::{
     fs::File,
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::Arc,
 };
 
@@ -64,11 +64,21 @@ impl Source {
     }
 
     fn read_bounded(&mut self, name: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
+        if name.is_empty() || !Path::new(name).components().all(|part| matches!(part, Component::Normal(_))) {
+            return Err(format!("invalid session member path {name:?}"));
+        }
         match self {
             Self::Dir(dir) => {
                 let path = dir.join(name);
-                match File::open(&path) {
-                    Ok(file) => read_limited(file, &path.display().to_string(), limit).map(Some),
+                match path.canonicalize() {
+                    Ok(resolved) => {
+                        let root = dir.canonicalize().map_err(|error| format!("{}: {error}", dir.display()))?;
+                        if !resolved.starts_with(root) {
+                            return Err(format!("session member {} is outside the session folder", path.display()));
+                        }
+                        let file = File::open(&resolved).map_err(|error| format!("{}: {error}", path.display()))?;
+                        read_limited(file, &path.display().to_string(), limit).map(Some)
+                    }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
                     Err(error) => Err(format!("{}: {error}", path.display())),
                 }
@@ -191,7 +201,25 @@ fn literal_value(literal: &str) -> Result<toml::Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_format, literal_value};
+    use super::{Source, check_format, literal_value};
+
+    #[test]
+    fn directory_members_cannot_escape_the_session() {
+        let scratch = openosaka_testkit::Scratch::fixture("bundle-path");
+        let root = scratch.join("session");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(scratch.join("secret"), b"secret").unwrap();
+        std::fs::write(root.join("inside"), b"inside").unwrap();
+        let mut source = Source::Dir(root.clone());
+        assert_eq!(source.read("inside").unwrap().unwrap(), b"inside");
+        assert!(source.read("../secret").is_err());
+        assert!(source.read(scratch.join("secret").to_str().unwrap()).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(scratch.join("secret"), root.join("link")).unwrap();
+            assert!(source.read("link").is_err());
+        }
+    }
 
     #[test]
     fn another_journal_format_is_refused_with_the_format() {

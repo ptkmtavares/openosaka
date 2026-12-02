@@ -42,7 +42,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
         args.variant.clone()
     };
     let mut names = BTreeSet::new();
-    if let Some(repeated) = variants.iter().find(|variant| !names.insert(variant.name.as_str())) {
+    if let Some(repeated) = variants.iter().find(|variant| !names.insert(variant.name.to_lowercase())) {
         return Err(format!("the variant `{}` is given twice", repeated.name).into());
     }
     let steps = load_scenario(args.scenario.as_deref(), "debug capture")?;

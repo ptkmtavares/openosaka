@@ -24,10 +24,10 @@ const DIFFERENCE_PIXEL: [u8; 4] = [255, 0, 0, 255];
 /// `debug compare`.
 pub(crate) fn run(args: CompareArgs) -> Result<(), Box<dyn Error>> {
     // Two files are compared whatever their names: they pair under the name of the first.
-    let single = (!args.a.is_dir() && !args.b.is_dir()).then(|| name_of(&args.a));
+    let single = (!args.a.is_dir() && !args.b.is_dir()).then(|| PathBuf::from(name_of(&args.a)));
     let (files_a, files_b) = (list(&args.a, single.as_deref())?, list(&args.b, single.as_deref())?);
-    let only_a: Vec<&String> = files_a.keys().filter(|path| !files_b.contains_key(*path)).collect();
-    let only_b: Vec<&String> = files_b.keys().filter(|path| !files_a.contains_key(*path)).collect();
+    let only_a: Vec<String> = files_a.keys().filter(|path| !files_b.contains_key(*path)).map(|p| p.display().to_string()).collect();
+    let only_b: Vec<String> = files_b.keys().filter(|path| !files_a.contains_key(*path)).map(|p| p.display().to_string()).collect();
     let mut files = Vec::new();
     for (relative, path_a) in &files_a {
         if let Some(path_b) = files_b.get(relative) {
@@ -61,13 +61,13 @@ pub(crate) fn run(args: CompareArgs) -> Result<(), Box<dyn Error>> {
 
 /// The files of `path` by relative path (`/` separated): a file is itself under `file_name` (default its own name), a
 /// folder is walked.
-fn list(path: &Path, file_name: Option<&str>) -> Result<BTreeMap<String, PathBuf>, String> {
+fn list(path: &Path, file_name: Option<&Path>) -> Result<BTreeMap<PathBuf, PathBuf>, String> {
     let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut files = BTreeMap::new();
     if metadata.is_dir() {
-        walk(path, "", &mut files)?;
+        walk(path, Path::new(""), &mut files)?;
     } else {
-        files.insert(file_name.map_or_else(|| name_of(path), str::to_owned), path.to_owned());
+        files.insert(file_name.map_or_else(|| PathBuf::from(name_of(path)), Path::to_path_buf), path.to_owned());
     }
     Ok(files)
 }
@@ -77,15 +77,16 @@ fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
-fn walk(folder: &Path, prefix: &str, files: &mut BTreeMap<String, PathBuf>) -> Result<(), String> {
+fn walk(folder: &Path, prefix: &Path, files: &mut BTreeMap<PathBuf, PathBuf>) -> Result<(), String> {
     let entries = fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     for entry in entries {
         let entry = entry.map_err(|error| format!("{}: {error}", folder.display()))?;
         let path = entry.path();
-        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
-        if path.is_dir() {
-            walk(&path, &format!("{name}/"), files)?;
-        } else {
+        let name = prefix.join(entry.file_name());
+        let kind = entry.file_type().map_err(|error| format!("{}: {error}", path.display()))?;
+        if kind.is_dir() {
+            walk(&path, &name, files)?;
+        } else if kind.is_file() {
             files.insert(name, path);
         }
     }
@@ -93,10 +94,10 @@ fn walk(folder: &Path, prefix: &str, files: &mut BTreeMap<String, PathBuf>) -> R
 }
 
 /// Compares the pair `relative` of the two inputs, by its kind.
-fn compare_file(relative: &str, a: &Path, b: &Path, args: &CompareArgs) -> Result<Value, String> {
+fn compare_file(relative: &Path, a: &Path, b: &Path, args: &CompareArgs) -> Result<Value, String> {
     let read = |path: &Path| fs::read(path).map_err(|error| format!("{}: {error}", path.display()));
     let (bytes_a, bytes_b) = (read(a)?, read(b)?);
-    let extension = Path::new(relative).extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let extension = relative.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
     let mut entry = match extension {
         "png" => png(relative, &bytes_a, &bytes_b, args)?,
         "jsonl" => jsonl(&bytes_a, &bytes_b),
@@ -104,7 +105,7 @@ fn compare_file(relative: &str, a: &Path, b: &Path, args: &CompareArgs) -> Resul
         _ => None,
     }
     .unwrap_or_else(|| json!({ "kind": "bytes", "identical": bytes_a == bytes_b }));
-    entry["path"] = json!(relative);
+    entry["path"] = json!(relative.display().to_string());
     Ok(entry)
 }
 
@@ -128,7 +129,7 @@ fn describe(file: &Value) -> String {
 }
 
 /// Compares two PNGs; `None` when either does not decode (the pair is then compared as bytes).
-fn png(relative: &str, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> Result<Option<Value>, String> {
+fn png(relative: &Path, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> Result<Option<Value>, String> {
     let (Ok(a), Ok(b)) = (Rgba::decode(bytes_a), Rgba::decode(bytes_b)) else {
         return Ok(None);
     };
@@ -169,7 +170,9 @@ fn png(relative: &str, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> Re
         })),
     });
     if let (Some(difference), Some(out), true) = (difference, args.out.as_ref(), differing > 0) {
-        let path = out.join(format!("{relative}.diff.png"));
+        let mut name = relative.as_os_str().to_os_string();
+        name.push(".diff.png");
+        let path = out.join(name);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
@@ -259,6 +262,18 @@ mod tests {
     use serde_json::json;
 
     use super::{MAX_POINTERS, differences};
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_walk_skips_symlink_cycles_and_keeps_non_utf8_names() {
+        use std::{ffi::OsString, os::unix::{ffi::OsStringExt, fs::symlink}};
+        let scratch = openosaka_testkit::Scratch::fixture("compare-paths");
+        std::fs::write(scratch.join(OsString::from_vec(vec![0xff])), b"a").unwrap();
+        std::fs::write(scratch.join(OsString::from_vec(vec![0xfe])), b"b").unwrap();
+        symlink(&*scratch, scratch.join("cycle")).unwrap();
+        let files = super::list(&scratch, None).unwrap();
+        assert_eq!(files.len(), 2);
+    }
 
     #[test]
     fn pointers_name_the_differing_values_and_stop_at_the_limit() {

@@ -39,6 +39,30 @@ impl Drop for TempProfile {
     }
 }
 
+impl TempProfile {
+    fn create() -> Result<Self, String> {
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        loop {
+            let dir = std::env::temp_dir().join(format!(
+                "openosaka-replay-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            let mut builder = fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            match builder.create(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(format!("{}: {error}", dir.display())),
+            }
+        }
+    }
+}
+
 /// Why a replay request did not complete.
 pub(super) enum Stop {
     /// The request is not possible in the world's current state; the world is as it was.
@@ -80,16 +104,10 @@ pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfi
     config.visual = settings.visual;
     let mut temp = None;
     if let Some(image) = &bundle.start_image {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "openosaka-replay-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        let persistence = Persistence::new(dir.clone(), SaveName::default());
+        let guard = TempProfile::create()?;
+        let persistence = Persistence::new(guard.0.clone(), SaveName::default());
         let profile = persistence.dir();
         fs::create_dir_all(&profile).map_err(|error| format!("{}: {error}", profile.display()))?;
-        let guard = TempProfile(dir);
         let save = profile.join(openosaka_runtime::persistence::PRIMARY);
         fs::write(&save, image).map_err(|error| format!("{}: {error}", save.display()))?;
         config.profile = Profile::Directory(persistence);

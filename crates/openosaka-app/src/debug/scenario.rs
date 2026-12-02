@@ -174,10 +174,11 @@ fn write_file(out: &Path, relative: &str, bytes: &[u8]) -> Result<(), String> {
 pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box<dyn Error>> {
     let text = fs::read_to_string(&args.scenario).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
     let steps = parse(&text).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
+    check_results_collision(&steps)?;
     let settings = settings_args.load(Some(openosaka_config::Mode::Window))?;
     let out = match args.out {
         Some(out) => out,
-        None => default_out(),
+        None => default_out()?,
     };
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let mut results = BufWriter::new(
@@ -195,15 +196,52 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box
     Ok(())
 }
 
-/// `openosaka-run-<unix time>` in the current directory.
-fn default_out() -> PathBuf {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
-    PathBuf::from(format!("openosaka-run-{seconds}"))
+fn check_results_collision(steps: &[Step]) -> Result<(), String> {
+    for step in steps {
+        if let Some(save) = &step.save {
+            let mut components = Path::new(save).components().filter(|part| !matches!(part, Component::CurDir));
+            if components.next().is_some_and(|part| part.as_os_str().eq_ignore_ascii_case(RESULTS_FILE))
+                && components.next().is_none()
+            {
+                return Err(format!("line {}: `save` conflicts with {RESULTS_FILE}", step.line));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Creates an unused `openosaka-run-<unix time>` directory in the current directory.
+fn default_out() -> Result<PathBuf, String> {
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_secs();
+    for suffix in 0_u64.. {
+        let name = if suffix == 0 {
+            format!("openosaka-run-{seconds}")
+        } else {
+            format!("openosaka-run-{seconds}-{suffix}")
+        };
+        let path = PathBuf::from(name);
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        }
+    }
+    unreachable!("output directory suffixes exhausted")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{check_results_collision, parse};
+
+    #[test]
+    fn results_log_cannot_be_a_scenario_save() {
+        for save in ["results.jsonl", "./results.jsonl", "RESULTS.JSONL"] {
+            let steps = parse(&format!(r#"{{"tool":"world_state","save":"{save}"}}"#)).unwrap();
+            assert!(check_results_collision(&steps).is_err());
+        }
+        let steps = parse(r#"{"tool":"world_state","save":"sub/results.jsonl"}"#).unwrap();
+        assert!(check_results_collision(&steps).is_ok());
+    }
 
     #[test]
     fn blank_and_comment_lines_are_skipped_and_line_numbers_count_them() {
