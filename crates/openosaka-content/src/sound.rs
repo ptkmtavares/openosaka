@@ -63,6 +63,39 @@ pub fn decode_opus_sound(name: &str, bytes: &[u8]) -> Result<Member> {
     decode_opus_sound_limited(name, bytes, MAX_DECODED_FRAMES)
 }
 
+struct OpusHead {
+    channels: u16,
+    layout: opus::Channels,
+    pre_skip: usize,
+}
+
+impl OpusHead {
+    fn parse(name: &str, data: &[u8]) -> Result<Self> {
+        const VERSION: usize = 8;
+        const CHANNELS: usize = 9;
+        const PRE_SKIP: usize = 10;
+        if data.len() < OPUS_HEAD_LEN || !data.starts_with(b"OpusHead") {
+            return Err(ContentError::Format(format!("sound {name}: invalid OpusHead header")));
+        }
+        if data[VERSION] != 1 {
+            return Err(ContentError::Format(format!("sound {name}: unsupported OpusHead version {}", data[VERSION])));
+        }
+        let (channels, layout) = match data[CHANNELS] {
+            1 => (1, opus::Channels::Mono),
+            2 => (2, opus::Channels::Stereo),
+            n => return Err(ContentError::Format(format!("sound {name}: unsupported channel count {n}"))),
+        };
+        if data[OPUS_MAPPING_FAMILY_INDEX] != 0 {
+            return Err(ContentError::Format(format!(
+                "sound {name}: unsupported channel mapping family {}",
+                data[OPUS_MAPPING_FAMILY_INDEX]
+            )));
+        }
+        let pre_skip = usize::from(u16::from_le_bytes([data[PRE_SKIP], data[PRE_SKIP + 1]]));
+        Ok(Self { channels, layout, pre_skip })
+    }
+}
+
 fn decode_opus_sound_limited(name: &str, bytes: &[u8], max_frames: usize) -> Result<Member> {
     let mut reader = PacketReader::new(Cursor::new(bytes));
 
@@ -71,34 +104,26 @@ fn decode_opus_sound_limited(name: &str, bytes: &[u8], max_frames: usize) -> Res
         .map_err(|e| ContentError::Format(format!("sound {name}: ogg read OpusHead: {e}")))?
         .ok_or_else(|| ContentError::Format(format!("sound {name}: empty ogg stream")))?;
 
-    if head.data.len() < OPUS_HEAD_LEN || &head.data[..8] != b"OpusHead" {
-        return Err(ContentError::Format(format!("sound {name}: invalid OpusHead header")));
-    }
-    if head.data[8] != 1 {
-        return Err(ContentError::Format(format!("sound {name}: unsupported OpusHead version {}", head.data[8])));
-    }
-    let (channels, layout) = match head.data[9] {
-        1 => (1u16, opus::Channels::Mono),
-        2 => (2u16, opus::Channels::Stereo),
-        n => {
-            return Err(ContentError::Format(format!("sound {name}: unsupported channel count {n}")));
-        }
-    };
-    let pre_skip = usize::from(u16::from_le_bytes([head.data[10], head.data[11]]));
-    if head.data[OPUS_MAPPING_FAMILY_INDEX] != 0 {
-        return Err(ContentError::Format(format!(
-            "sound {name}: unsupported channel mapping family {}",
-            head.data[OPUS_MAPPING_FAMILY_INDEX]
-        )));
-    }
+    let head = OpusHead::parse(name, &head.data)?;
 
     let tags = reader
         .read_packet()
         .map_err(|e| ContentError::Format(format!("sound {name}: ogg read OpusTags: {e}")))?
         .ok_or_else(|| ContentError::Format(format!("sound {name}: missing OpusTags packet")))?;
-    if tags.data.len() < 8 || &tags.data[..8] != b"OpusTags" {
+    if !tags.data.starts_with(b"OpusTags") {
         return Err(ContentError::Format(format!("sound {name}: invalid OpusTags packet")));
     }
+    decode_packets(name, bytes, max_frames, reader, head)
+}
+
+fn decode_packets(
+    name: &str,
+    bytes: &[u8],
+    max_frames: usize,
+    mut reader: PacketReader<Cursor<&[u8]>>,
+    head: OpusHead,
+) -> Result<Member> {
+    let OpusHead { channels, layout, pre_skip } = head;
 
     let mut decoder = opus::Decoder::new(OPUS_SAMPLE_RATE, layout)
         .map_err(|e| ContentError::Format(format!("sound {name}: opus decoder init: {e}")))?;
