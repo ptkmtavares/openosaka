@@ -139,7 +139,8 @@ fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dy
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
-    let written = write_zip(session, args, out);
+    let file = File::create(out)?;
+    let written = write_zip(session, args, file);
     if written.is_err() {
         // A half-written zip would look like a report.
         drop(fs::remove_file(out));
@@ -147,8 +148,8 @@ fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dy
     written
 }
 
-fn write_zip(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> {
-    let mut zip = ZipWriter::new(File::create(out)?);
+fn write_zip(session: &Path, args: &SettingsArgs, file: File) -> Result<(), Box<dyn Error>> {
+    let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     add_dir(&mut zip, session, "", options)?;
     zip.start_file(DOCTOR_ENTRY, options)?;
@@ -164,12 +165,19 @@ fn add_dir(
     prefix: &str,
     options: SimpleFileOptions,
 ) -> Result<(), Box<dyn Error>> {
+    if fs::symlink_metadata(dir)?.file_type().is_symlink() {
+        return Err(format!("session contains a symbolic link: {}", dir.display()).into());
+    }
     let mut entries = fs::read_dir(dir)?.collect::<io::Result<Vec<_>>>()?;
     entries.sort_by_key(fs::DirEntry::file_name);
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
-        if path.is_dir() {
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            return Err(format!("session contains a symbolic link: {}", path.display()).into());
+        }
+        if file_type.is_dir() {
             add_dir(zip, &path, &format!("{prefix}{name}/"), options)?;
         } else if name != LOCK_FILE {
             zip.start_file(format!("{prefix}{name}"), options)?;
@@ -182,6 +190,53 @@ fn add_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_packages_session_files() {
+        use std::io::Read;
+
+        let scratch = openosaka_testkit::Scratch::new("report-package");
+        let session = scratch.join("session");
+        fs::create_dir_all(session.join("marks")).unwrap();
+        fs::write(session.join("header.json"), b"header").unwrap();
+        fs::write(session.join("marks/mark.png"), b"image").unwrap();
+        let out = scratch.join("report.zip");
+        package(&session, &SettingsArgs::default(), &out).unwrap();
+
+        let mut zip = zip::ZipArchive::new(File::open(out).unwrap()).unwrap();
+        for (name, expected) in [("header.json", "header"), ("marks/mark.png", "image")] {
+            let mut content = String::new();
+            zip.by_name(name).unwrap().read_to_string(&mut content).unwrap();
+            assert_eq!(content, expected);
+        }
+        assert!(zip.by_name(DOCTOR_ENTRY).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn report_rejects_symlinks_and_removes_incomplete_zip() {
+        use std::os::unix::fs::symlink;
+
+        let scratch = openosaka_testkit::Scratch::new("report-symlinks");
+        let session = scratch.join("session");
+        fs::create_dir_all(&session).unwrap();
+        fs::write(session.join("a-normal"), b"session").unwrap();
+        let external = scratch.join("external");
+        fs::write(&external, b"private").unwrap();
+        let out = scratch.join("report.zip");
+        for (target, link) in [(&external, session.join("z-external")), (&session, session.join("z-cycle"))] {
+            symlink(target, &link).unwrap();
+            let error = package(&session, &SettingsArgs::default(), &out).unwrap_err();
+            assert!(error.to_string().contains("symbolic link"), "{error}");
+            assert!(error.to_string().contains(&link.display().to_string()), "{error}");
+            assert!(!out.exists(), "incomplete report must be removed");
+            fs::remove_file(link).unwrap();
+        }
+        let root_link = scratch.join("linked-session");
+        symlink(&session, &root_link).unwrap();
+        assert!(package(&root_link, &SettingsArgs::default(), &out).unwrap_err().to_string().contains("symbolic link"));
+        assert!(!out.exists(), "incomplete report must be removed");
+    }
 
     #[test]
     fn the_default_report_goes_where_the_trays_open_the_reports_folder() {
