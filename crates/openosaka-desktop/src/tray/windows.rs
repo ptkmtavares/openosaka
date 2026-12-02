@@ -62,7 +62,7 @@ impl NativeTray {
         let dispatch = Arc::new(dispatch);
         let callback = Arc::downgrade(&dispatch);
         let offered: Vec<u32> = speeds.iter().map(|&(milli, _)| milli).collect();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
             let Some(dispatch) = callback.upgrade() else { return };
             let id = event.id().as_ref();
             if let Some(&milli) = offered.iter().find(|&&milli| id == speed_id(milli)) {
@@ -73,7 +73,7 @@ impl NativeTray {
             }) {
                 dispatch(Pick::Entry(entry));
             }
-        }));
+        })));
         Ok(Self { _icon: icon, _dispatch: dispatch, speeds })
     }
 

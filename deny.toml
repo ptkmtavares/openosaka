@@ -49,10 +49,6 @@ multiple-versions = "deny"
 skip = [
     # basis-universal 0.3.1 (the latest; the importer's KTX2 encoder) still uses bitflags 1.
     { crate = "bitflags@1.3.2", reason = "basis-universal 0.3 pins bitflags 1" },
-    # blake3 1.8.7 (the latest) uses constant_time_eq 0.4; zip 9 uses 0.6.
-    { crate = "constant_time_eq@0.4.2", reason = "blake3 1.8 pins constant_time_eq 0.4" },
-    # winit 0.30's `ahash` feature pulls getrandom 0.3; zip and uuid use 0.4. Goes with the winit 0.31 upgrade.
-    { crate = "getrandom@0.3.4", reason = "winit 0.30 (via ahash) pins getrandom 0.3" },
     # wgpu-hal's gpu-allocator 0.28 uses hashbrown 0.16; the rest of wgpu 30 uses 0.17.
     { crate = "hashbrown@0.16.1", reason = "gpu-allocator 0.28 (wgpu-hal) pins hashbrown 0.16" },
     # png 0.18.1 (the latest) uses miniz_oxide 0.8; flate2 (zip) uses 0.9.
