@@ -3,7 +3,8 @@ use crate::{ContentError, Result};
 use openosaka_core::bytes::ByteReader;
 use serde_json::Value;
 
-pub(super) const UNSIGNED_SHORT: u32 = 5123;
+/// glTF unsigned 16-bit accessor component type.
+pub const UNSIGNED_SHORT: u32 = 5123;
 /// glTF floating-point accessor component type.
 pub const FLOAT: u32 = 5126;
 /// glTF vertex buffer target.

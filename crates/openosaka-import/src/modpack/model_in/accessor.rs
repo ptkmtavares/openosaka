@@ -7,9 +7,10 @@ use crate::modpack::reject;
 use serde_json::Value;
 use std::borrow::Cow;
 
-pub(super) use openosaka_content::model::glb::{ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, FLOAT as COMPONENT_FLOAT};
+pub(super) use openosaka_content::model::glb::{
+    ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, FLOAT as COMPONENT_FLOAT, UNSIGNED_SHORT,
+};
 use openosaka_content::model::glb::{AccessorElements, read_accessor_elements};
-pub(super) const UNSIGNED_SHORT: u32 = 5123;
 pub(super) const TRIANGLES: u64 = 4;
 pub(super) const TRIANGLE_STRIP: u64 = 5;
 /// glTF accessor component types (the OpenGL enum values stored in `componentType`).

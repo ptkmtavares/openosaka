@@ -3,6 +3,9 @@
 use std::collections::{BTreeMap, btree_map::Entry};
 
 use crate::original::hgm::{GeometryData, Hgm, Material, NodeReference};
+use openosaka_content::model::glb::{
+    ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, GLB_CHUNK_HEADER_LEN, GLB_HEADER_LEN, UNSIGNED_SHORT,
+};
 use openosaka_content::{VertexLayout, vertex_layout};
 use openosaka_core::math::bind_matrix;
 use serde_json::{Map, Number, Value, json};
@@ -10,18 +13,11 @@ use serde_json::{Map, Number, Value, json};
 use crate::vertex::{SkinLanes, field, skin_lanes};
 use crate::{ImportError, Result};
 
-const ARRAY_BUFFER: u32 = 34962;
-const ELEMENT_ARRAY_BUFFER: u32 = 34963;
-const UNSIGNED_SHORT: u32 = 5123;
 pub(crate) const FLOAT: u32 = 5126;
 /// Buffer views start on 4-byte boundaries, so every component type this writer emits (at most 4 bytes) is aligned.
 const BUFFER_VIEW_ALIGN: usize = 4;
 /// GLB chunks are padded to a 4-byte multiple (BIN with zeros, JSON with spaces); GLB 2.0 requires it.
 pub(crate) const GLB_CHUNK_ALIGN: usize = 4;
-/// GLB container header: `glTF` magic, version and total length, 12 bytes.
-const GLB_HEADER_LEN: usize = 12;
-/// GLB chunk header: chunk length and chunk type, 8 bytes.
-const GLB_CHUNK_HEADER_LEN: usize = 8;
 /// GLB container version written here (glTF 2.0).
 const GLB_VERSION: u32 = 2;
 /// Bytes in one `f32` component: the stride unit of the vertex layout.
