@@ -1,19 +1,24 @@
 //! The model contract the scene relies on, checked wherever a model is assembled: the loader, and the
 //! mod build for the layers it converts.
 
-use crate::model::MAX_PALETTE_JOINTS;
+use crate::model::{
+    GeometryDef, MAX_PALETTE_JOINTS, MaterialDef, MeshDef, SOURCE_TYPE_CLOTH_THREE_LANES, SOURCE_TYPE_CLOTH_TWO_LANES,
+    SOURCE_TYPE_SKINNED, SubmeshDef,
+};
 use crate::physics::MAX_LOOSE_POINTS;
 use crate::{ContentError, ModelAsset, Result};
 use std::collections::HashSet;
 
-/// The dynamic cloth source types the scene simulates and the vertex stride and influence lanes each reads: type 6 is 56-byte,
-/// two-lane vertices and type 7 is 60-byte, three-lane ones (`openosaka-scene` `secondary/cloth.rs`: `TYPE6_STRIDE`/`TYPE6_LANES`,
-/// `TYPE7_STRIDE`/`TYPE7_LANES`; `DynamicCloth::new` refuses any other layout).
-const CLOTH_LAYOUTS: [(u32, u32, u8); 2] = [(6, 56, 2), (7, 60, 3)];
+/// The dynamic cloth source types the scene simulates with the vertex stride and influence lanes each reads: the two-lane
+/// type has 56-byte vertices and the three-lane type 60-byte ones (`openosaka-scene` `secondary/cloth.rs`:
+/// `TYPE6_STRIDE`/`TYPE6_LANES`, `TYPE7_STRIDE`/`TYPE7_LANES`; `DynamicCloth::new` refuses any other layout).
+const CLOTH_LAYOUTS: [(u32, u32, u8); 2] =
+    [(SOURCE_TYPE_CLOTH_TWO_LANES, 56, 2), (SOURCE_TYPE_CLOTH_THREE_LANES, 60, 3)];
 
-/// The source type of the body material and the vertex stride of its geometry (four influence lanes) that the body skin of the
-/// collider world reads (`openosaka-scene` `body_skin.rs`: `BODY_MATERIAL_TYPE`; `BodySkin::new` refuses another stride).
-const BODY_TYPE: u32 = 4;
+/// The source type of the body material that the body skin of the collider world reads (`openosaka-scene`
+/// `body_skin.rs`: `BODY_MATERIAL_TYPE`).
+const BODY_TYPE: u32 = SOURCE_TYPE_SKINNED;
+/// The vertex stride of the body geometry, four influence lanes (`BodySkin::new` refuses another stride).
 const BODY_STRIDE: u32 = 64;
 
 /// The 16 hair guide transforms OSAKA must define; the secondary-motion simulation drives them by name.
@@ -70,17 +75,35 @@ pub fn validate_osaka_model(model: &ModelAsset) -> Result<()> {
 ///   [`PhysicsDef::validate`](crate::physics::PhysicsDef::validate)).
 pub fn validate_model(model: &ModelAsset) -> Result<()> {
     let name = &model.name;
-    let check_names = |kind: &str, names: &mut dyn Iterator<Item = &str>| {
-        let mut seen = HashSet::new();
-        for item in names {
-            if !seen.insert(item) {
-                return Err(ContentError::Contract(format!("{name}: duplicate {kind} name {item:?}")));
-            }
+    check_unique_names(name, "geometry", model.geometries.iter().map(|geometry| geometry.name.as_str()))?;
+    check_unique_names(name, "mesh", model.meshes.iter().map(|mesh| mesh.name.as_str()))?;
+    check_palettes(model)?;
+    let body = crate::physics::effective(model).body_mesh.as_deref();
+    for mesh in &model.meshes {
+        for submesh in &mesh.submeshes {
+            check_submesh(model, mesh, submesh, body)?;
         }
-        Ok(())
-    };
-    check_names("geometry", &mut model.geometries.iter().map(|geometry| geometry.name.as_str()))?;
-    check_names("mesh", &mut model.meshes.iter().map(|mesh| mesh.name.as_str()))?;
+    }
+    if let Some(physics) = &model.physics {
+        physics.validate(model)?;
+    }
+    Ok(())
+}
+
+/// Names that patches, volumes and clips resolve must be unambiguous.
+fn check_unique_names<'a>(model: &str, kind: &str, names: impl Iterator<Item = &'a str>) -> Result<()> {
+    let mut seen = HashSet::new();
+    for item in names {
+        if !seen.insert(item) {
+            return Err(ContentError::Contract(format!("{model}: duplicate {kind} name {item:?}")));
+        }
+    }
+    Ok(())
+}
+
+/// Palette size, dynamics bone and skin joints of every material.
+fn check_palettes(model: &ModelAsset) -> Result<()> {
+    let name = &model.name;
     let joints: HashSet<&str> =
         model.transforms.iter().filter(|t| t.bind_tail.is_some()).map(|t| t.name.as_str()).collect();
     for material in &model.materials {
@@ -108,75 +131,73 @@ pub fn validate_model(model: &ModelAsset) -> Result<()> {
             )));
         }
     }
-    let body = crate::physics::effective(model).body_mesh.as_deref();
-    for mesh in &model.meshes {
-        for submesh in &mesh.submeshes {
-            let here = format!("{name}/{}", mesh.name);
-            let material = model.materials.get(submesh.material_index).ok_or_else(|| {
-                ContentError::Contract(format!(
-                    "{here}: material index {} out of range ({} materials)",
-                    submesh.material_index,
-                    model.materials.len()
-                ))
-            })?;
-            let geometry = model.geometries.get(submesh.geometry_index).ok_or_else(|| {
-                ContentError::Contract(format!(
-                    "{here}: geometry index {} out of range ({} geometries)",
-                    submesh.geometry_index,
-                    model.geometries.len()
-                ))
-            })?;
-            if material.cloth.is_some() && geometry.vertex_count as usize > MAX_LOOSE_POINTS {
-                return Err(ContentError::Contract(format!(
-                    "{here}: cloth {} has {} vertices, at most {MAX_LOOSE_POINTS}",
-                    material.name, geometry.vertex_count
-                )));
-            }
-            if let Some(&(_, stride, lanes)) = CLOTH_LAYOUTS.iter().find(|(kind, ..)| *kind == material.source_type)
-                && geometry.stride != stride
-            {
-                return Err(ContentError::Contract(format!(
-                    "{here}: type {} cloth {} needs {stride}-byte vertices ({lanes} joint weights per vertex), {} has {} bytes: weight at most {lanes} joints per vertex, or set `extras.openosaka.influences` to {lanes} on the primitive",
-                    material.source_type, material.name, geometry.name, geometry.stride
-                )));
-            }
-            if let Some(cloth) = &material.cloth {
-                let linked = if cloth.groups.is_empty() {
-                    geometry
-                        .triangles_iter()
-                        .any(|triangle| triangle.iter().all(|&index| index < geometry.vertex_count))
-                } else {
-                    cloth.groups.iter().any(|group| !group.is_empty())
-                };
-                if !linked {
-                    return Err(ContentError::Contract(format!(
-                        "{here}: cloth {} has no link between vertices (`groups` lists no target and the geometry has no triangle to derive the links from)",
-                        material.name
-                    )));
-                }
-            }
-            if body.is_some_and(|body| body == mesh.name)
-                && material.source_type == BODY_TYPE
-                && geometry.stride != BODY_STRIDE
-            {
-                return Err(ContentError::Contract(format!(
-                    "{here}: the body skin reads {BODY_STRIDE}-byte vertices (four joint weights per vertex), {} ({}) has {} bytes: weight four joints per vertex, or set `extras.openosaka.influences` to 4 on the primitive",
-                    geometry.name, material.name, geometry.stride
-                )));
-            }
-            if let Some(cloth) = material.cloth.as_ref().filter(|cloth| !cloth.groups.is_empty())
-                && (cloth.groups.len() != geometry.vertex_count as usize
-                    || cloth.groups.iter().flatten().any(|&target| target >= geometry.vertex_count))
-            {
-                return Err(ContentError::Contract(format!(
-                    "{here}: cloth groups of {} do not match the {} vertices of {}",
-                    material.name, geometry.vertex_count, geometry.name
-                )));
-            }
-        }
+    Ok(())
+}
+
+/// One submesh: its material and geometry exist, cloth and body strides match what the scene reads.
+fn check_submesh(model: &ModelAsset, mesh: &MeshDef, submesh: &SubmeshDef, body: Option<&str>) -> Result<()> {
+    let here = format!("{}/{}", model.name, mesh.name);
+    let material = model.materials.get(submesh.material_index).ok_or_else(|| {
+        ContentError::Contract(format!(
+            "{here}: material index {} out of range ({} materials)",
+            submesh.material_index,
+            model.materials.len()
+        ))
+    })?;
+    let geometry = model.geometries.get(submesh.geometry_index).ok_or_else(|| {
+        ContentError::Contract(format!(
+            "{here}: geometry index {} out of range ({} geometries)",
+            submesh.geometry_index,
+            model.geometries.len()
+        ))
+    })?;
+    check_cloth(&here, material, geometry)?;
+    if body.is_some_and(|body| body == mesh.name) && material.source_type == BODY_TYPE && geometry.stride != BODY_STRIDE
+    {
+        return Err(ContentError::Contract(format!(
+            "{here}: the body skin reads {BODY_STRIDE}-byte vertices (four joint weights per vertex), {} ({}) has {} bytes: weight four joints per vertex, or set `extras.openosaka.influences` to 4 on the primitive",
+            geometry.name, material.name, geometry.stride
+        )));
     }
-    if let Some(physics) = &model.physics {
-        physics.validate(model)?;
+    Ok(())
+}
+
+/// The vertex count, stride, links and groups of a garment geometry.
+fn check_cloth(here: &str, material: &MaterialDef, geometry: &GeometryDef) -> Result<()> {
+    if material.cloth.is_some() && geometry.vertex_count as usize > MAX_LOOSE_POINTS {
+        return Err(ContentError::Contract(format!(
+            "{here}: cloth {} has {} vertices, at most {MAX_LOOSE_POINTS}",
+            material.name, geometry.vertex_count
+        )));
+    }
+    if let Some(&(_, stride, lanes)) = CLOTH_LAYOUTS.iter().find(|(kind, ..)| *kind == material.source_type)
+        && geometry.stride != stride
+    {
+        return Err(ContentError::Contract(format!(
+            "{here}: type {} cloth {} needs {stride}-byte vertices ({lanes} joint weights per vertex), {} has {} bytes: weight at most {lanes} joints per vertex, or set `extras.openosaka.influences` to {lanes} on the primitive",
+            material.source_type, material.name, geometry.name, geometry.stride
+        )));
+    }
+    let Some(cloth) = &material.cloth else { return Ok(()) };
+    let linked = if cloth.groups.is_empty() {
+        geometry.triangles_iter().any(|triangle| triangle.iter().all(|&index| index < geometry.vertex_count))
+    } else {
+        cloth.groups.iter().any(|group| !group.is_empty())
+    };
+    if !linked {
+        return Err(ContentError::Contract(format!(
+            "{here}: cloth {} has no link between vertices (`groups` lists no target and the geometry has no triangle to derive the links from)",
+            material.name
+        )));
+    }
+    if !cloth.groups.is_empty()
+        && (cloth.groups.len() != geometry.vertex_count as usize
+            || cloth.groups.iter().flatten().any(|&target| target >= geometry.vertex_count))
+    {
+        return Err(ContentError::Contract(format!(
+            "{here}: cloth groups of {} do not match the {} vertices of {}",
+            material.name, geometry.vertex_count, geometry.name
+        )));
     }
     Ok(())
 }

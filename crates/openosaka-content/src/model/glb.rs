@@ -111,6 +111,14 @@ impl<'a> AccessorElements<'a> {
         self.data.get(start..start + self.size)
     }
 
+    /// All elements as one slice when they are tightly packed.
+    pub fn contiguous(&self) -> Option<&'a [u8]> {
+        if self.stride != self.size {
+            return None;
+        }
+        self.data.get(self.start..self.start.checked_add(self.count.checked_mul(self.size)?)?)
+    }
+
     /// Visits elements in accessor order without allocating.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &'a [u8]> + '_ {
         (0..self.count).map(|index| {
@@ -264,11 +272,6 @@ pub(super) fn parse_f32_array<const N: usize>(label: &str, val: &Value) -> Resul
 #[expect(clippy::expect_used, reason = "element width and component offset are validated by the caller")]
 pub(super) fn f32_le(bytes: &[u8], offset: usize) -> f32 {
     ByteReader::new(&bytes[offset..]).f32_le().expect("validated accessor element")
-}
-
-#[expect(clippy::expect_used, reason = "element width and component offset are validated by the caller")]
-pub(super) fn u16_le(bytes: &[u8], offset: usize) -> u16 {
-    ByteReader::new(&bytes[offset..]).u16_le().expect("validated accessor element")
 }
 
 #[cfg(test)]

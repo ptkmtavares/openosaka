@@ -32,34 +32,58 @@ pub(crate) const SKIN3: (u32, usize) = (0x0dc3, 60);
 /// Four-weight skin geometry key: mask `0x0fc3`, stride 64 bytes. Source: HGM geometry records.
 pub(crate) const SKIN4: (u32, usize) = (0x0fc3, 64);
 
+const fn skin(stride: usize, lanes: u8) -> VertexLayout {
+    let weights_end = 24 + 4 * lanes as usize;
+    VertexLayout {
+        stride,
+        position: 0,
+        normal: 12,
+        color: None,
+        weights: Some((24, lanes)),
+        selectors: Some(weights_end),
+        uv: weights_end + 16,
+    }
+}
+
+/// The static layout: position, normal, UV.
+pub(crate) const STATIC_LAYOUT: VertexLayout =
+    VertexLayout { stride: STATIC.1, position: 0, normal: 12, color: None, weights: None, selectors: None, uv: 24 };
+/// The room layout: position, normal, RGBA colour, UV.
+pub(crate) const ROOM_LAYOUT: VertexLayout =
+    VertexLayout { stride: ROOM.1, position: 0, normal: 12, color: Some(24), weights: None, selectors: None, uv: 40 };
+
+/// A skinned layout with the offsets of its weights and bone selectors.
+pub(crate) struct SkinLayout {
+    /// `(mask, stride)` key of the layout.
+    pub(crate) key: (u32, usize),
+    /// Weight lanes per vertex.
+    pub(crate) lanes: u8,
+    /// Byte offset of the weights.
+    pub(crate) weights_at: usize,
+    /// Byte offset of the four bone selectors.
+    pub(crate) selectors_at: usize,
+    /// The full field layout.
+    pub(crate) layout: VertexLayout,
+}
+
+/// The skinned layout with `lanes` weight lanes; `None` unless that is 2, 3 or 4.
+pub(crate) const fn skin_layout(lanes: usize) -> Option<SkinLayout> {
+    let key = match lanes {
+        2 => SKIN2,
+        3 => SKIN3,
+        4 => SKIN4,
+        _ => return None,
+    };
+    let lanes = lanes as u8;
+    Some(SkinLayout { key, lanes, weights_at: 24, selectors_at: 24 + 4 * lanes as usize, layout: skin(key.1, lanes) })
+}
+
 /// Layouts the renderer qualifies (`openosaka-scene` `shader_family`): Room, Static, Skin4/3/2. Type6/7 cloth
 /// geometry shares the Skin2 (`0x0cc3`/56) and Skin3 (`0x0dc3`/60) layouts.
 pub const fn vertex_layout(mask: u32, stride: usize) -> Option<VertexLayout> {
-    const fn skin(stride: usize, lanes: u8) -> VertexLayout {
-        let weights_end = 24 + 4 * lanes as usize;
-        VertexLayout {
-            stride,
-            position: 0,
-            normal: 12,
-            color: None,
-            weights: Some((24, lanes)),
-            selectors: Some(weights_end),
-            uv: weights_end + 16,
-        }
-    }
     match (mask, stride) {
-        STATIC => {
-            Some(VertexLayout { stride, position: 0, normal: 12, color: None, weights: None, selectors: None, uv: 24 })
-        }
-        ROOM => Some(VertexLayout {
-            stride,
-            position: 0,
-            normal: 12,
-            color: Some(24),
-            weights: None,
-            selectors: None,
-            uv: 40,
-        }),
+        STATIC => Some(STATIC_LAYOUT),
+        ROOM => Some(ROOM_LAYOUT),
         SKIN4 => Some(skin(stride, 4)),
         SKIN3 => Some(skin(stride, 3)),
         SKIN2 => Some(skin(stride, 2)),

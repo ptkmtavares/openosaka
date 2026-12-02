@@ -3,6 +3,22 @@
 /// Source resource name denoting the game's untextured material.
 pub const NO_TEXTURE: &str = "__NOTEX__";
 
+/// Source material type of plain static geometry. Source: HGM material type word.
+pub(crate) const SOURCE_TYPE_STATIC: u32 = 1;
+/// Source material type of skinned geometry; the body skin reads it with four influences. Source: HGM material type word.
+pub(crate) const SOURCE_TYPE_SKINNED: u32 = 4;
+/// Source material type of room geometry. Source: HGM material type word.
+pub(crate) const SOURCE_TYPE_ROOM: u32 = 5;
+/// Source material type of dynamic cloth with two influence lanes per vertex. Source: HGM material type word.
+pub(crate) const SOURCE_TYPE_CLOTH_TWO_LANES: u32 = 6;
+/// Source material type of dynamic cloth with three influence lanes per vertex. Source: HGM material type word.
+pub(crate) const SOURCE_TYPE_CLOTH_THREE_LANES: u32 = 7;
+
+/// Influence lanes a dynamic material of `source_type` carries per vertex.
+pub(crate) const fn cloth_lanes(source_type: u32) -> usize {
+    if source_type == SOURCE_TYPE_CLOTH_TWO_LANES { 2 } else { 3 }
+}
+
 /// What a scene node points at: a transform or a mesh.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeReference {
