@@ -496,13 +496,12 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    /// Longest `doc` of a key, in characters. Source: one or two sentences per key keep the settings file readable.
-    const MAX_DOC_CHARS: usize = 160;
-
+    use super::*;
     use crate::WindowSettings;
     use crate::defaults::{DEFAULT_JOURNAL_KEEP, RESOLUTION_BIG};
 
-    use super::*;
+    /// One or two sentences per key keep the settings file readable.
+    const MAX_DOC_CHARS: usize = 160;
 
     fn base() -> &'static Path {
         Path::new("/cfg dir")

@@ -3,8 +3,8 @@
 
 use crate::{Binding, BoundKey, MouseButton};
 
-/// OpenOsaka uses the big canvas as a modern default. The original starts with `WindowConfig` 0 and `WindowMode` 0
-/// (a 640×640 clipped window). Source: `0045a130`.
+/// OpenOsaka uses the big canvas as a modern default. The original starts with a 640×480 canvas in a 640×640 clipped
+/// window (`WindowConfig` 0, `WindowMode` 0). Source: `0045a130`.
 pub const DEFAULT_WINDOW_CONFIG: u8 = RESOLUTION_BIG;
 /// The shipped default of `topmost`, the original's (`TopmostMode` 0). Source: `0045a130`.
 pub const DEFAULT_TOPMOST: bool = false;
@@ -60,11 +60,8 @@ pub(crate) const MAX_FRAME_LATENCY: u8 = 3;
 /// Highest `graphics.anisotropy`, and its default: the largest level wgpu accepts (`SamplerDescriptor::anisotropy_clamp`
 /// is 1 to 16). The level only applies with `graphics.mipmaps`, so the shipped frames do not change.
 pub(crate) const MAX_ANISOTROPY: u8 = 16;
-/// Shipped `graphics.mipmap_bias`, in thousandths of a mip level: one level sharper than the sampler's own choice. The
-/// room's walls minify the textures by about two to one at the canvas size, so the chain's own choice shows the
-/// wallpaper's pattern as a blur; one level back reads the sharper level the original's level-0 sampling read, and
-/// still averages what is minified more. Source: captures of the shipped content at the big canvas against its level-0
-/// frames.
+/// Shipped `graphics.mipmap_bias`, in thousandths: one level sharper than the sampler's choice.
+/// Source: captures of the shipped content at the big canvas against its level-0 frames.
 pub(crate) const DEFAULT_MIPMAP_BIAS_MILLI: i32 = -1000;
 /// Lowest and highest `graphics.mipmap_bias`, in thousandths: two levels either way, past which the textures are
 /// either mosaic or mush.
@@ -99,10 +96,7 @@ pub const DEFAULT_CONTRAST_PERCENT: u16 = 100;
 pub const DEFAULT_SATURATION_PERCENT: u16 = 100;
 /// Highest `color.contrast` and `color.saturation`: twice the shipped distance from mid grey or from the luma.
 pub(crate) const MAX_GRADE_PERCENT: u64 = 200;
-/// Shipped `frame.battery_fps`: while the computer runs on battery or in the power-saving mode the game presents at
-/// most this many frames per second, half the shipped `frame.max_fps`. The simulation keeps its own rate and the
-/// modern interpolation keeps the motion smooth, so what changes is how often a frame is drawn: the cost a battery
-/// pays most for. A modern setting, not part of the original.
+/// Shipped `frame.battery_fps`: a presentation cap that reduces power consumption when power saving is active.
 pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
 /// Shipped `wallpaper.idle_pause_s`, in seconds.
 pub(crate) const DEFAULT_WALLPAPER_IDLE_PAUSE_S: u32 = 300;

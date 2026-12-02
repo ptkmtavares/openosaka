@@ -52,22 +52,9 @@ const SPLASH_KEY: &str = "window.splash";
 const WIDTH_KEY: &str = "window.width";
 const HEIGHT_KEY: &str = "window.height";
 
-/// The keys of the `original` preset. It sets only what changes how the game is paced and drawn; machine settings
-/// (paths, backend, window, audio, controls) and the original's own menu choices stay the player's. Original pacing
-/// binds the game speed to the frame rate, so the frame rate must be the original's 60 updates per second on any display:
-/// `frame.max_fps` is 60 and `frame.present_mode` is `immediate`, because a window that waits for the display follows
-/// its refresh rate (50 Hz would run the game slow) and only the internal limiter holds a fixed 60. The game refuses to
-/// start with a speed other than 1, so `game.speed` is set too. `game.autobuy` and `modern.interpolation` are off
-/// because the original had neither, and `game.hidden_content` because the original never used the content it stores;
-/// interpolation only matters under modern pacing, and the preset leaves every `modern.*` key off together. The
-/// brightness, grading, upscale-filter, sharpen, antialiasing and post-process anti-aliasing keys return the picture to
-/// the original's unadjusted frames. `drag.window_move` is on because the original moved the window with a drag outside
-/// the camera's circle.
-/// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
-/// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
-/// `graphics.texture_compression`, `graphics.antialiasing`, `graphics.post_aa`, `graphics.upscale_filter`,
-/// `graphics.sharpen`, `color.brightness`, `color.gamma`, `color.contrast`, `color.saturation`, `window.splash`,
-/// `window.startup_hud_ms` and `drag.window_move` (`00459bf0`, as `cursor.rs` of the app transcribes it).
+/// Settings that restore the original pacing and presentation while preserving machine-specific paths, backend,
+/// window size, placement and shape, audio, controls, and the original's own menu choices.
+/// Source: `VisualOptions::original` and the registry's original-presentation settings.
 const ORIGINAL_TEXT: &str = r#"
 [game]
 pacing = "original"
