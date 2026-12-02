@@ -368,6 +368,16 @@ fn config_edit_accepts_editor_paths_and_arguments() -> TestResult {
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stdout(&scratch.run(&["config", "get", "audio.volume"])?).trim(), "5");
 
+    assert!(scratch.run(&["config", "set", "audio.volume", "4"])?.status.success());
+    let output = scratch
+        .command()
+        .current_dir(scratch.path())
+        .args(["config", "edit"])
+        .env("EDITOR", editor.file_name().expect("editor has a file name"))
+        .output()?;
+    assert!(output.status.success(), "relative editor: {}", stderr(&output));
+    assert_eq!(stdout(&scratch.run(&["config", "get", "audio.volume"])?).trim(), "5");
+
     let editor = scratch.path().join("editor.sh");
     std::fs::write(&editor, "#!/bin/sh\n[ \"$1\" = --wait ] || exit 1\nprintf '[audio]\\nvolume = 6\\n' > \"$2\"\n")?;
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755))?;

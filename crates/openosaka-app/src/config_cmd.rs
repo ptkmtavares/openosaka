@@ -505,7 +505,12 @@ fn editor_for(path: &Path) -> Result<OsString, AppError> {
 fn run_editor(editor: &std::ffi::OsStr, path: &Path) -> Result<(), AppError> {
     // A whole existing path takes precedence over a command with whitespace-separated arguments.
     let mut command = if Path::new(editor).is_file() {
-        process::Command::new(editor)
+        let path = Path::new(editor);
+        if path.components().count() == 1 && path.is_relative() {
+            process::Command::new(Path::new(".").join(path))
+        } else {
+            process::Command::new(path)
+        }
     } else {
         let editor = editor.to_string_lossy();
         let mut words = editor.split_whitespace();
