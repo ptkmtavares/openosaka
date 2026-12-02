@@ -308,7 +308,11 @@ fn repack_skinned(
         return Err(ContentError::Format(format!("{here}: JOINTS_0/WEIGHTS_0 count mismatch")));
     }
     let material = &materials[base_mat_idx];
-    let default_lanes = if material.shader == ShaderKind::Dynamic { cloth_lanes(material.source_type) } else { 4 };
+    let default_lanes = if material.shader == ShaderKind::Dynamic {
+        cloth_layout(material.source_type).map_or(3, |layout| layout.lanes)
+    } else {
+        4
+    };
     let lanes = optional_index(here, &prim["extras"]["openosaka"], "influences")?.unwrap_or(default_lanes);
     let skin = skin_layout(lanes)
         .ok_or_else(|| ContentError::Contract(format!("{here}: unsupported influence count {lanes}")))?;
