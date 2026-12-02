@@ -242,8 +242,8 @@ impl DynamicCloth {
         let motion = self.pinned_motion();
         let swing = (math::length(self.modern.swing.offset), math::length(self.modern.swing.speed));
         let quiet = math::length(motion) <= rest.motion
-            && swing.0 <= rest.swing[0]
-            && swing.1 <= rest.swing[1]
+            && swing.0 <= rest.swing.offset
+            && swing.1 <= rest.swing.speed
             && self.modern.sleep.moved <= rest.moved;
         if !quiet {
             self.modern.sleep = Sleep { moved: self.modern.sleep.moved, ..Sleep::default() };
@@ -890,7 +890,8 @@ mod tests {
         }
         let rest = &mut profile.sleep;
         (rest.motion, rest.moved, rest.drift) = (rest.motion * factor, rest.moved * factor, rest.drift * factor);
-        rest.swing = rest.swing.map(|value| value * factor);
+        rest.swing.offset *= factor;
+        rest.swing.speed *= factor;
         profile
     }
 

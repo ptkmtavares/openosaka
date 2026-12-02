@@ -1,5 +1,5 @@
 //! The skirt preset: the numbers the modern dress was tuned with, and the two garment presets built from them.
-use super::{Class, ClothProfile, Gravity, Meets, Silhouette, SkinHold, Sleep, Swing};
+use super::{Class, ClothProfile, Gravity, Meets, RestSwing, Silhouette, SkinHold, Sleep, Swing};
 
 /// No speed carries between stages, preventing shaking at contacts. Source: modern tuning.
 const SKIRT_RETAIN: f32 = 0.0;
@@ -37,7 +37,7 @@ const SKIRT_SLEEP_DRIFT: f32 = 0.1;
 /// Updates at rest before sleep. Source: modern tuning.
 const SKIRT_SLEEP_AFTER: u32 = 3;
 /// Swing offset and speed thresholds for sleep, in units and units per update. Source: modern tuning.
-const SKIRT_SLEEP_SWING: [f32; 2] = [0.3, 0.02];
+const SKIRT_SLEEP_SWING: RestSwing = RestSwing { offset: 0.3, speed: 0.02 };
 /// Link passes per stage. Source: the original runs one pass.
 const SKIRT_PASSES: u32 = 1;
 /// Share of compressed link stiffness retained to keep the skirt spread. Source: modern tuning.

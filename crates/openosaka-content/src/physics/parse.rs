@@ -3,7 +3,7 @@
 use super::skirt::{SKIRT_SILHOUETTE_HOLD, SKIRT_SKIN, SKIRT_SWING};
 use super::{
     CapsuleDef, ClothProfile, Cut, Gravity, HAIR_STRANDS, HairDef, MAX_CAPSULES, MAX_CLOTH_PROFILES, MAX_NAME,
-    MAX_VOLUMES, Meets, NodeCapsule, NodePhysics, PhysicsDef, Silhouette, SkinHold, Sleep, Swing, VolumeDef,
+    MAX_VOLUMES, Meets, NodeCapsule, NodePhysics, PhysicsDef, RestSwing, Silhouette, SkinHold, Sleep, Swing, VolumeDef,
 };
 use crate::{ContentError, Result};
 use serde_json::{Map, Value};
@@ -418,9 +418,10 @@ fn parse_sleep(value: &Value, base: Sleep, label: &str) -> Result<Sleep> {
     let swing = match map.get("swing") {
         None => base.swing,
         Some(value) => match value.as_array().map(Vec::as_slice) {
-            Some([offset, speed]) => {
-                [number(offset, SLEEP_MOVE, label, "swing")? as f32, number(speed, SLEEP_MOVE, label, "swing")? as f32]
-            }
+            Some([offset, speed]) => RestSwing {
+                offset: number(offset, SLEEP_MOVE, label, "swing")? as f32,
+                speed: number(speed, SLEEP_MOVE, label, "swing")? as f32,
+            },
             _ => return fail(label, "swing", "must be [offset, speed]"),
         },
     };

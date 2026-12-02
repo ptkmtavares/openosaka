@@ -154,6 +154,15 @@ pub struct SkinHold {
     pub tightness: f32,
 }
 
+/// Swing thresholds below which a garment may sleep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RestSwing {
+    /// Maximum offset, in units.
+    pub offset: f32,
+    /// Maximum speed, in units per update.
+    pub speed: f32,
+}
+
 /// When a garment goes to sleep (its stages are skipped, its points kept).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sleep {
@@ -166,7 +175,7 @@ pub struct Sleep {
     /// Updates running at rest before it sleeps.
     pub after: u32,
     /// Offset (units) and speed (units per update) of the swing under which it counts as at rest.
-    pub swing: [f32; 2],
+    pub swing: RestSwing,
 }
 
 /// How a cloth garment behaves in the modern physics. [`ClothProfile::skirt`] is today's dress to the last digit.
