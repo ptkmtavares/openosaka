@@ -14,7 +14,7 @@ const BASE_JSON: &str = include_str!("../physics_base.json");
 static BASE: LazyLock<HashMap<String, PhysicsDef>> = LazyLock::new(|| {
     #[expect(
         clippy::expect_used,
-        reason = "the embedded descriptor is a compile-time constant that the_base_descriptor_transcribes_the_old_tables parses"
+        reason = "the embedded descriptor is a compile-time constant checked by the embedded_descriptor_parses test"
     )]
     let map = parse_base().expect("physics_base.json is a valid descriptor");
     map

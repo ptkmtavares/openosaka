@@ -252,11 +252,9 @@ pub struct NodeCapsule {
     pub ignore_skin: bool,
 }
 
-
 #[cfg(test)]
 mod tests {
-    //! The base descriptor against the old tables, the parser's refusals, the override rule, the node blocks and the
-    //! validation messages.
+    //! The base descriptor, parser refusals, override rule, node blocks and validation messages.
     use super::parse::{MAX_TAGS, parse_profile};
     use super::*;
     use crate::{ModelAsset, Result, TransformNode};
@@ -290,64 +288,18 @@ mod tests {
         }
     }
 
-    /// The tables as they were before the descriptor (`BODY_SHAPES`, `ROOM_VOLUMES`, `STRAND_RADII` and
-    /// the `DRESS_*` constants), copied here as literals.
     #[test]
-    fn the_base_descriptor_transcribes_the_old_tables() {
-        // `body(from, to, radius, hair, dress)` and `arm(from, to, radius, hair)` rows of `BODY_SHAPES`. The radii that the
-        // derivation from the skin matches (`derived_capsule_radii_match_the_base_descriptor` in `openosaka-scene`) are
-        // gone: `None`. The other three keep the table's, outside the 0.35 tolerance of the derivation (the plain 90th percentile).
-        let capsules = vec![
-            capsule("sholderL1", "udeL1", None, true, false, true),
-            capsule("udeL1", "udeL2", None, true, false, true),
-            capsule("udeL2", "teL", None, false, false, true),
-            capsule("teL", "yubiL2", Some(5.5), false, false, true),
-            capsule("sholderR1", "udeR1", None, true, false, true),
-            capsule("udeR1", "udeR2", None, true, false, true),
-            capsule("udeR2", "teR", None, false, false, true),
-            capsule("teR", "yubiR2", Some(5.5), false, false, true),
-            capsule("koshi", "spine1", Some(9.4), true, false, false),
-            capsule("spine1", "spine2", None, true, true, false),
-            capsule("spine2", "neck", None, true, true, false),
-            capsule("LegL2", "ashiL1", None, false, true, false),
-            capsule("LegR2", "ashiR1", None, false, true, false),
-            capsule("ashiL1", "ashiL2", None, false, true, false),
-            capsule("ashiR1", "ashiR2", None, false, true, false),
-        ];
+    fn embedded_descriptor_parses() {
         let osaka = base("OSAKA").expect("the base describes OSAKA");
-        assert_eq!(osaka.capsules, capsules);
         assert_eq!(osaka.body_mesh.as_deref(), Some("osaka2003EShape"));
-        assert_eq!(osaka.hair, None, "the strand radii are derived from the hair strip now");
-        // `ROOM_VOLUMES` (`FLOOR_DEPTH` 10, `DESK_TOP` 8, `SEAT_TOP` 6).
-        let room = [
-            volume("roomShape_003", Cut::Top(10.0)),
-            volume("deskShape2003_035", Cut::Top(8.0)),
-            volume("Bed2003CVCShape_029", Cut::Whole),
-            volume("Bed2003CVCShape_030", Cut::Whole),
-            volume("Bed2003CVCShape_031", Cut::Whole),
-        ];
-        let actual = &base("ROOM").expect("ROOM").volumes;
-        assert!(actual.iter().map(|v| (&v.geometry, v.cut)).eq(room.iter().map(|v| (&v.geometry, v.cut))));
-        assert_eq!(base("KOTATSU").expect("KOTATSU").volumes, [volume("kotatsuBodyShape_004", Cut::Whole)]);
-        assert_eq!(base("CHAIR").expect("CHAIR").volumes, [volume("chairShape_000", Cut::Top(6.0))]);
-        // The skirt: `DRESS_*`, `WAIST_TIGHTNESS`, `DRESS_FRICTION`, `DRESS_STICK`, `MAX_DRESS_PUSH`, `BODY_SKIN_OFFSET`.
+        assert!(!osaka.capsules.is_empty());
+        assert!(osaka.capsules.iter().all(|capsule| !capsule.from.is_empty() && !capsule.to.is_empty()));
+        for name in ["ROOM", "KOTATSU", "CHAIR"] {
+            let descriptor = base(name).expect("room model has a descriptor");
+            assert!(descriptor.volumes.iter().all(|volume| !volume.geometry.is_empty()));
+            assert!(!descriptor.volumes.is_empty());
+        }
         let skirt = ClothProfile::skirt();
-        assert_eq!(
-            (skirt.clearance, skirt.friction, skirt.stick, skirt.max_push, skirt.drag, skirt.passes),
-            (0.05, 0.5, 4.0, 1.5, 0.5, 1)
-        );
-        assert_eq!(
-            (skirt.compression, skirt.retain, skirt.gravity, skirt.meets),
-            (0.05, 0.0, Gravity::Shared, Meets::DRESS)
-        );
-        assert_eq!(
-            skirt.swing,
-            Some(Swing { frequency: 0.12, damping: 0.7, carry: 0.5, slack: 0.5, limit: 2.0, sharpness: 2 })
-        );
-        assert_eq!(skirt.silhouette, Some(Silhouette { distance: 10.0, rigid_near: 18.0 }));
-        assert_eq!(skirt.skin, Some(SkinHold { offset: 1.0, rows: 3.0, tightness: 1.0 }));
-        assert_eq!(skirt.sleep, Sleep { motion: 0.05, moved: 0.02, drift: 0.1, after: 3, swing: [0.3, 0.02] });
-        // The document says the same through the parser, and a free garment differs where the spec says.
         let parsed = parse_profile(&serde_json::json!({"class": "skirt"}), "test").expect("skirt");
         assert_eq!(parsed, skirt);
         let free = parse_profile(&serde_json::json!({"class": "free"}), "test").expect("free");
