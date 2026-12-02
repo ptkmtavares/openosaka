@@ -11,7 +11,10 @@ use std::{
     fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use openosaka_config::{REPORTS_DIR, cli::SettingsArgs, default_state_dir};
@@ -27,6 +30,8 @@ const PRIVACY: &str = "It contains your settings, file paths and save progress; 
 
 /// The settings arguments of this process, kept for the crash hook (which has nothing else to find the settings with).
 static ARGS: OnceLock<SettingsArgs> = OnceLock::new();
+/// Distinguishes report stages created by this process.
+static REPORT_STAGES: AtomicU64 = AtomicU64::new(0);
 
 /// Remembers the settings arguments for [`on_crash`]; the first call wins.
 pub(crate) fn remember(args: &SettingsArgs) {
@@ -136,16 +141,32 @@ fn summary(dir: &Path) -> String {
 
 /// Zips the session folder `session` with the doctor report into `out`.
 fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> {
-    if let Some(parent) = out.parent() {
-        fs::create_dir_all(parent)?;
+    let parent = out.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let parent = parent.canonicalize()?;
+    if parent.starts_with(session.canonicalize()?) {
+        return Err(format!("report output must be outside the session: {}", out.display()).into());
     }
-    let file = File::create(out)?;
-    let written = write_zip(session, args, file);
-    if written.is_err() {
-        // A half-written zip would look like a report.
-        drop(fs::remove_file(out));
+    let name = out.file_name().ok_or("report output has no file name")?;
+    let stage = parent.join(format!(
+        ".{}.{}.{}.stage",
+        name.to_string_lossy(),
+        std::process::id(),
+        REPORT_STAGES.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(&stage)?;
+    let result = write_zip(session, args, file).and_then(|()| {
+        fs::rename(&stage, parent.join(name))?;
+        Ok(())
+    });
+    if result.is_err() {
+        drop(fs::remove_file(&stage));
     }
-    written
+    result
 }
 
 fn write_zip(session: &Path, args: &SettingsArgs, file: File) -> Result<(), Box<dyn Error>> {
@@ -154,7 +175,7 @@ fn write_zip(session: &Path, args: &SettingsArgs, file: File) -> Result<(), Box<
     add_dir(&mut zip, session, "", options)?;
     zip.start_file(DOCTOR_ENTRY, options)?;
     zip.write_all(serde_json::to_string_pretty(&doctor::Report::collect(args, false).to_json())?.as_bytes())?;
-    zip.finish()?;
+    zip.finish()?.sync_all()?;
     Ok(())
 }
 
@@ -201,6 +222,7 @@ mod tests {
         fs::write(session.join("header.json"), b"header").unwrap();
         fs::write(session.join("marks/mark.png"), b"image").unwrap();
         let out = scratch.join("report.zip");
+        fs::write(&out, b"old report").unwrap();
         package(&session, &SettingsArgs::default(), &out).unwrap();
 
         let mut zip = zip::ZipArchive::new(File::open(out).unwrap()).unwrap();
@@ -210,6 +232,7 @@ mod tests {
             assert_eq!(content, expected);
         }
         assert!(zip.by_name(DOCTOR_ENTRY).is_ok());
+        assert_eq!(fs::read_dir(&*scratch).unwrap().count(), 2);
     }
 
     #[cfg(unix)]
@@ -224,18 +247,47 @@ mod tests {
         let external = scratch.join("external");
         fs::write(&external, b"private").unwrap();
         let out = scratch.join("report.zip");
+        fs::write(&out, b"previous report").unwrap();
         for (target, link) in [(&external, session.join("z-external")), (&session, session.join("z-cycle"))] {
             symlink(target, &link).unwrap();
             let error = package(&session, &SettingsArgs::default(), &out).unwrap_err();
             assert!(error.to_string().contains("symbolic link"), "{error}");
             assert!(error.to_string().contains(&link.display().to_string()), "{error}");
-            assert!(!out.exists(), "incomplete report must be removed");
+            assert_eq!(fs::read(&out).unwrap(), b"previous report");
             fs::remove_file(link).unwrap();
         }
         let root_link = scratch.join("linked-session");
         symlink(&session, &root_link).unwrap();
         assert!(package(&root_link, &SettingsArgs::default(), &out).unwrap_err().to_string().contains("symbolic link"));
-        assert!(!out.exists(), "incomplete report must be removed");
+        assert_eq!(fs::read(&out).unwrap(), b"previous report");
+        assert_eq!(fs::read(&external).unwrap(), b"private");
+        assert_eq!(fs::read_dir(&*scratch).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn report_rejects_output_inside_session() {
+        let scratch = openosaka_testkit::Scratch::new("report-inside-session");
+        let session = scratch.join("session");
+        fs::create_dir_all(session.join("marks")).unwrap();
+        let out = session.join("marks/report.zip");
+        fs::write(&out, b"old report").unwrap();
+        assert!(package(&session, &SettingsArgs::default(), &out).is_err());
+        assert_eq!(fs::read(&out).unwrap(), b"old report");
+        assert_eq!(fs::read_dir(session.join("marks")).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn report_rejects_output_through_a_link_to_session() {
+        use std::os::unix::fs::symlink;
+
+        let scratch = openosaka_testkit::Scratch::new("report-linked-output");
+        let session = scratch.join("session");
+        fs::create_dir_all(&session).unwrap();
+        let alias = scratch.join("alias");
+        symlink(&session, &alias).unwrap();
+        assert!(package(&session, &SettingsArgs::default(), &alias.join("report.zip")).is_err());
+        assert_eq!(fs::read_dir(&session).unwrap().count(), 0);
     }
 
     #[test]
