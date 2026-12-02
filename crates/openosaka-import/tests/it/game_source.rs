@@ -114,7 +114,8 @@ fn the_shallowest_executable_is_the_root_and_equals_go_by_name() {
 
 #[test]
 fn folder_and_zip_root_selection_respects_their_search_depths() {
-    let cases: &[(&str, &[(&str, &[u8])], Option<&[u8]>, &[u8])] = &[
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a [u8])], Option<&'a [u8]>, &'a [u8]);
+    let cases: &[Case<'_>] = &[
         ("root", &[("tsu_han.exe", b"root"), ("a/tsu_han.exe", b"child")], Some(b"root"), b"root"),
         ("siblings", &[("b/tsu_han.exe", b"b"), ("a/tsu_han.exe", b"a")], Some(b"a"), b"a"),
         ("boundary", &[("a/tsu_han.exe", b"a"), ("a/b/tsu_han.exe", b"deep")], Some(b"a"), b"a"),
@@ -127,7 +128,9 @@ fn folder_and_zip_root_selection_respects_their_search_depths() {
         folder_of(&folder, entries);
         let zip = zip_of(&scratch, "game.zip", entries);
         match folder_expected {
-            Some(bytes) => assert_eq!(GameSource::open(&folder).unwrap().read("tsu_han.exe").unwrap(), *bytes, "{name}"),
+            Some(bytes) => {
+                assert_eq!(GameSource::open(&folder).unwrap().read("tsu_han.exe").unwrap(), *bytes, "{name}")
+            }
             None => assert!(matches!(GameSource::open(&folder), Err(ImportError::NotTheGame(_))), "{name}"),
         }
         assert_eq!(GameSource::open(&zip).unwrap().read("tsu_han.exe").unwrap(), *zip_expected, "{name}");
