@@ -72,7 +72,8 @@ wins over the file, and `--set` wins over the preset. `openosaka --preset NAME c
 
 Your own presets are files `presets/NAME.toml` in the folder of the settings file. A preset file has the sections and
 keys of the settings file and lists only what the preset sets; every value is checked as in the settings file. A name is
-made of lowercase letters, digits, `-` and `_`, and cannot be `default` or `original`. A `.toml` file there whose name
+made of at most 64 lowercase letters, digits, `-` and `_`, starts with a letter or digit, cannot be a Windows device
+name such as `con`, and cannot be `default` or `original`. A `.toml` file there whose name
 does not follow these rules is never read, and `openosaka config preset list` prints a `warning:` line for it. A
 relative path in a preset, such as a `window.splash` image, resolves against the settings file's folder. For example,
 `presets/quiet.toml`:

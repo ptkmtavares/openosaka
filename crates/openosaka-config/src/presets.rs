@@ -234,8 +234,7 @@ pub fn is_built_in(name: &str) -> bool {
     BUILT_IN.contains(&name)
 }
 
-/// Whether `name` can name a preset: lowercase ASCII letters, digits, `-` and `_`, starting with a letter or digit, and
-/// not a Windows device name. It is then a file stem on every platform and never a path or an option.
+/// Whether `name` follows the shared save and preset naming rules.
 pub(crate) fn check_name(name: &str) -> Result<(), SettingsError> {
     if names::is_name(name) { Ok(()) } else { Err(SettingsError::BadPresetName { name: name.to_owned() }) }
 }
@@ -262,8 +261,7 @@ pub fn load(name: &str, dir: &Path) -> Result<Preset, SettingsError> {
 pub enum IgnoredReason {
     /// Its name is a built-in preset, which always wins.
     BuiltIn,
-    /// Its name cannot name a preset: lowercase ASCII letters, digits, `-` and `_` only, starting with a letter or digit,
-    /// and not a Windows device name.
+    /// Its name does not follow the shared save and preset naming rules.
     InvalidName,
 }
 

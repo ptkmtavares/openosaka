@@ -177,12 +177,12 @@ pub enum SettingsError {
         /// What is wrong with it.
         source: Box<SettingsError>,
     },
-    /// A preset name that is not lowercase ASCII letters, digits, `-` and `_`, or that starts with `-` or `_`.
+    /// A preset name that does not meet the shared save and preset naming rules.
     BadPresetName {
         /// The name as written.
         name: String,
     },
-    /// A save name that is not lowercase ASCII letters, digits, `-` and `_`, or that starts with `-` or `_`.
+    /// A save name that does not meet the shared save and preset naming rules.
     BadSaveName {
         /// The name as written.
         name: String,
@@ -325,11 +325,11 @@ impl fmt::Display for SettingsError {
             Self::File { path, source } => write!(f, "settings file {}: {source}", path.display()),
             Self::BadPresetName { name } => write!(
                 f,
-                "`{name}` is not a preset name: use lowercase letters, digits, `-` and `_`, starting with a letter or digit, and not a Windows device name such as `con`"
+                "`{name}` is not a preset name: use at most 64 lowercase letters, digits, `-` and `_`, starting with a letter or digit, and not a Windows device name such as `con`"
             ),
             Self::BadSaveName { name } => write!(
                 f,
-                "`{name}` is not a save name: use lowercase letters, digits, `-` and `_`, starting with a letter or digit, and not a Windows device name such as `con`"
+                "`{name}` is not a save name: use at most 64 lowercase letters, digits, `-` and `_`, starting with a letter or digit, and not a Windows device name such as `con`"
             ),
             Self::UnknownPreset { name, available } => {
                 write!(f, "unknown preset `{name}`; presets: {}", available.join(", "))

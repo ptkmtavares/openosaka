@@ -65,9 +65,8 @@ impl UserFolders {
     }
 }
 
-/// The name of a save: the folder of the saves directory that holds it. The same rule as a preset name (lowercase
-/// letters, digits, `-` and `_`, starting with a letter or digit, not a Windows device name), so it is never a path or an
-/// option.
+/// The name of a save: up to 64 lowercase ASCII letters, digits, `-` and `_`, starting with a letter or digit and
+/// excluding Windows device names. Presets use the same rule.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SaveName(String);
 

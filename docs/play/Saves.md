@@ -4,7 +4,8 @@ A save is the progress of one game: your balance and what you own. OpenOsaka can
 name, and `openosaka save` manages them. The game saves into the one that plays on its own; the commands below make,
 copy, rename, delete and switch between them.
 
-Names are lowercase letters, digits, `-` and `_`, starting with a letter or digit: `main`, `no-spoilers`, `try_2`.
+Names are at most 64 lowercase letters, digits, `-` and `_`, starting with a letter or digit, and cannot be a Windows
+device name such as `con`: `main`, `no-spoilers`, `try_2`.
 
 ```sh
 openosaka save list                        # every save: balance, items owned, when it was last saved, which one plays
