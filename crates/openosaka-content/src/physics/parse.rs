@@ -251,13 +251,8 @@ fn parse_capsule(value: &Value, label: &str) -> Result<CapsuleDef> {
         Some(value) => string(value, label, "from")?,
         None => return fail(label, "from", "is required"),
     };
-    Ok(CapsuleDef {
-        from: name("from")?,
-        to: name("to")?,
-        radius: map.get("radius").map(|v| number(v, CAPSULE_RADIUS, label, "radius").map(|r| r as f32)).transpose()?,
-        meets: map.get("meets").map(|v| parse_meets(v, label)).transpose()?,
-        ignore_skin: map.get("ignore_skin").map_or(Ok(false), |v| flag(v, label, "ignore_skin"))?,
-    })
+    let node = capsule_attributes(map, label)?;
+    Ok(CapsuleDef { from, to: node.to, radius: node.radius, meets: node.meets, ignore_skin: node.ignore_skin })
 }
 
 fn parse_volume(value: &Value, label: &str) -> Result<VolumeDef> {
