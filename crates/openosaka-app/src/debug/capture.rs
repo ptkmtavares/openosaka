@@ -73,18 +73,22 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
             run.step_to(update).map_err(|error| format!("variant `{}`: {error}", variant.name))?;
             let png =
                 run.capture().map_err(|error| format!("variant `{}` at update {update}: {error}", variant.name))?;
-            let cell = decode(&png)?;
-            let cell = match args.crop {
-                Some(crop) => crop_cell(&cell, crop)?,
-                None => cell,
+            let cell = if args.crop.is_some() || args.sheet {
+                let cell = decode(&png)?;
+                Some(match args.crop {
+                    Some(crop) => crop_cell(&cell, crop)?,
+                    None => cell,
+                })
+            } else {
+                None
             };
             let file = format!("{}/u{update}.png", variant.name);
             fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
             let path = args.out.join(&file);
             // Without a crop the renderer's own bytes are kept.
-            match args.crop {
-                Some(_) => cell.save(&path)?,
-                None => fs::write(&path, &png).map_err(|error| format!("{}: {error}", path.display()))?,
+            match (&cell, args.crop) {
+                (Some(cell), Some(_)) => cell.save(&path)?,
+                _ => fs::write(&path, &png).map_err(|error| format!("{}: {error}", path.display()))?,
             }
             manifest.push(json!({
                 "variant": variant.name,
@@ -92,9 +96,13 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
                 "file": file,
                 "pose_digest": run.state["pose_digest"],
             }));
-            row.push(cell);
+            if args.sheet && let Some(cell) = cell {
+                row.push(cell);
+            }
         }
-        rows.push(row);
+        if args.sheet {
+            rows.push(row);
+        }
     }
     drop(client);
 
