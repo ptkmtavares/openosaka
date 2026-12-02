@@ -15,8 +15,8 @@ pub fn default_path(env: impl Fn(&str) -> Option<OsString>, windows: bool) -> Op
     if windows {
         return set("APPDATA").map(|dir| PathBuf::from(dir).join("OpenOsaka").join("settings.toml"));
     }
-    let base = match set("XDG_CONFIG_HOME") {
-        Some(dir) => PathBuf::from(dir),
+    let base = match set("XDG_CONFIG_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute()) {
+        Some(dir) => dir,
         None => PathBuf::from(set("HOME")?).join(".config"),
     };
     Some(base.join("openosaka").join("settings.toml"))

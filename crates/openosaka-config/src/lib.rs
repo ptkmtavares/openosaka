@@ -724,9 +724,6 @@ mod tests {
 
     #[test]
     fn default_path_selection() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |key: &str| pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| OsString::from(v))
-        };
         let tail = Path::new("openosaka").join("settings.toml");
         assert_eq!(
             default_path(env(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/h")]), false),
@@ -734,6 +731,10 @@ mod tests {
         );
         assert_eq!(
             default_path(env(&[("XDG_CONFIG_HOME", ""), ("HOME", "/h")]), false),
+            Some(Path::new("/h/.config").join(&tail))
+        );
+        assert_eq!(
+            default_path(env(&[("XDG_CONFIG_HOME", "relative"), ("HOME", "/h")]), false),
             Some(Path::new("/h/.config").join(&tail))
         );
         assert_eq!(default_path(env(&[]), false), None);
