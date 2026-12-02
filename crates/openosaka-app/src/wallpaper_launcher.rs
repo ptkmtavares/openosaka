@@ -1,7 +1,7 @@
 //! Windows desktop entry point for the wallpaper.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 mod launcher_support;
 
 fn main() {
