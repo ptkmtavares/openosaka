@@ -49,7 +49,7 @@ fn the_shipped_bindings_are_the_windows_inputs() {
         ("escape", &plain, key(BoundKey::Escape), vec![Exit]),
         ("speed key", &plain, key(BoundKey::F9), vec![Speed]),
         ("report key", &plain, key(BoundKey::F12), vec![Report]),
-        ("shift key (held besides itself: nothing)", &shifted, key(BoundKey::Shift), vec![Shift]),
+        ("shift key with shift held still fires its plain binding", &shifted, key(BoundKey::Shift), vec![Shift]),
         ("a key nothing is bound to", &plain, key(BoundKey::Q), vec![]),
     ] {
         assert_eq!(pressed(router, trigger), expected, "{name}");
