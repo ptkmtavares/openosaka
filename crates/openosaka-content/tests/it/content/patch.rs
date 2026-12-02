@@ -5,18 +5,25 @@ use openosaka_content::contract::{HAIR_NAMES, validate_model, validate_osaka_mod
 use openosaka_content::model::decode_glb_model;
 use openosaka_content::patch::{apply_material_patch, apply_mesh_patch};
 use openosaka_content::{ContentError, ContentStore, GeometryDef, MaterialDef, ModelAsset};
+use std::sync::LazyLock;
+
+static OSAKA: LazyLock<ModelAsset> = LazyLock::new(|| store().load_model("OSAKA").expect("OSAKA"));
+static OSAKA_GLB: LazyLock<Vec<u8>> = LazyLock::new(|| store().read_bytes("models/OSAKA", "glb").expect("OSAKA glb"));
 
 fn store() -> ContentStore {
     ContentStore::open(base_content()).expect("open base content")
 }
 
 fn osaka_glb() -> Vec<u8> {
-    store().read_bytes("models/OSAKA", "glb").expect("OSAKA glb")
+    OSAKA_GLB.clone()
 }
 
 fn contract(error: ContentError) -> String {
     match error {
         ContentError::Contract(message) => message,
+        layer @ ContentError::Layer { .. } if matches!(&layer, ContentError::Layer { source, .. } if matches!(source.as_ref(), ContentError::Contract(_))) => {
+            layer.to_string()
+        }
         other => panic!("expected a contract error, got {other:?}"),
     }
 }
@@ -66,7 +73,7 @@ fn every_base_model_satisfies_the_contract() {
 
 /// A material patch gives `maruKage_m0` the colour `expected` computes from its old one and changes nothing else.
 fn check_material_patch(case: &str, toml: &str, expected: Recolor) {
-    let before = store().load_model("OSAKA").expect("OSAKA");
+    let before = OSAKA.clone();
     let mut after = before.clone();
     apply_material_patch(&mut after, toml).expect(case);
 
@@ -101,7 +108,7 @@ fn material_patch_changes_only_the_named_material() {
 
 /// A refused material patch is a contract or format error that mentions `mention` and leaves the model alone.
 fn check_material_patch_refused(case: &str, toml: &str, mention: &str) {
-    let mut model = store().load_model("OSAKA").expect("OSAKA");
+    let mut model = OSAKA.clone();
     let before = model.clone();
     let error = apply_material_patch(&mut model, toml).expect_err(case);
     assert!(matches!(error, ContentError::Contract(_) | ContentError::Format(_)), "{case}: {error}");
@@ -114,15 +121,19 @@ fn check_material_patch_refused(case: &str, toml: &str, mention: &str) {
 fn material_patch_bad_names_keys_and_values_are_errors() {
     const CASES: &[(&str, &str, &str)] = &[
         ("unknown material", "[[material]]\nname = \"noSuchMaterial\"\nalpha = 0.5\n", "noSuchMaterial"),
-        ("unknown key", "[[material]]\nname = \"maruKage_m0\"\ntransparency = 0.5\n", ""),
-        ("unknown table", "[[mesh]]\nname = \"maruKage_m0\"\n", ""),
-        ("missing name", "[[material]]\nalpha = 0.5\n", ""),
-        ("alpha above one", "[[material]]\nname = \"maruKage_m0\"\nalpha = 1.5\n", ""),
-        ("rgba alpha below zero", "[[material]]\nname = \"maruKage_m0\"\nrgba = [1.0, 1.0, 1.0, -0.5]\n", ""),
-        ("rgba of three", "[[material]]\nname = \"maruKage_m0\"\nrgba = [1.0, 1.0, 1.0]\n", ""),
-        ("nan", "[[material]]\nname = \"maruKage_m0\"\nrgba = [nan, 1.0, 1.0, 1.0]\n", ""),
-        ("texture outside textures/", "[[material]]\nname = \"maruKage_m0\"\ntexture = \"ui/splash\"\n", ""),
-        ("not toml", "[[material\n", ""),
+        ("unknown key", "[[material]]\nname = \"maruKage_m0\"\ntransparency = 0.5\n", "transparency"),
+        ("unknown table", "[[mesh]]\nname = \"maruKage_m0\"\n", "mesh"),
+        ("missing name", "[[material]]\nalpha = 0.5\n", "name"),
+        ("alpha above one", "[[material]]\nname = \"maruKage_m0\"\nalpha = 1.5\n", "alpha 1.5"),
+        ("rgba alpha below zero", "[[material]]\nname = \"maruKage_m0\"\nrgba = [1.0, 1.0, 1.0, -0.5]\n", "rgba"),
+        ("rgba of three", "[[material]]\nname = \"maruKage_m0\"\nrgba = [1.0, 1.0, 1.0]\n", "rgba"),
+        ("nan", "[[material]]\nname = \"maruKage_m0\"\nrgba = [nan, 1.0, 1.0, 1.0]\n", "rgba"),
+        (
+            "texture outside textures/",
+            "[[material]]\nname = \"maruKage_m0\"\ntexture = \"ui/splash\"\n",
+            "textures/<name>",
+        ),
+        ("not toml", "[[material\n", "materials patch"),
     ];
     for (case, toml, mention) in CASES {
         check_material_patch_refused(case, toml, mention);
@@ -145,7 +156,7 @@ fn material_texture_swaps_the_record_and_must_exist() {
     tree.order("tex\n");
     let store = tree.open_real();
     assert!(store.warnings().is_empty(), "{:?}", store.warnings());
-    let base = self::store().load_model("OSAKA").expect("base OSAKA");
+    let base = OSAKA.clone();
     let patched = store.load_model("OSAKA").expect("patched OSAKA");
 
     for (old, new) in base.materials.iter().zip(&patched.materials) {
@@ -172,8 +183,25 @@ fn material_texture_swaps_the_record_and_must_exist() {
         )],
     );
     tree.order("tex\n");
-    let error = contract(tree.open_real().load_model("OSAKA").expect_err("missing texture"));
-    assert!(error.contains("NO_SUCH") && error.contains("`tex`"), "{error}");
+    let error = tree.open_real().load_model("OSAKA").expect_err("missing texture");
+    assert!(
+        matches!(&error, ContentError::Layer { source, .. } if matches!(source.as_ref(), ContentError::Missing(_)))
+    );
+    assert!(error.to_string().contains("NO_SUCH") && error.to_string().contains("`tex`"), "{error}");
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn patch_failures_preserve_the_underlying_error_kind() {
+    let tree = Tree::new("patch-error-kind");
+    install_files(&tree, "bad", &[("models/OSAKA.materials", "toml", vec![0xff])]);
+    tree.order("bad");
+    let store = tree.open_real();
+    let error = store.load_model("OSAKA").expect_err("invalid patch encoding");
+    assert!(matches!(error, ContentError::Layer { source, .. } if matches!(*source, ContentError::Format(_))));
+    std::fs::remove_file(tree.built("bad").join("models/OSAKA.materials.toml")).expect("remove patch");
+    let error = store.load_model("OSAKA").expect_err("missing patch file");
+    assert!(matches!(error, ContentError::Layer { source, .. } if matches!(*source, ContentError::Io(_))));
 }
 
 #[test]
@@ -200,7 +228,7 @@ fn material_texture_a_mod_ships_gets_a_new_record() {
     assert_eq!(material.texture_name.as_deref(), Some("my_hair"));
     let record = model.textures.iter().find(|r| r.name == material.source_resource).expect("record");
     assert_eq!((record.logical.as_deref(), record.filename.as_str()), (Some("my_hair"), "my_hair.tga"));
-    assert_eq!(model.textures.len(), self::store().load_model("OSAKA").expect("OSAKA").textures.len() + 1);
+    assert_eq!(model.textures.len(), OSAKA.textures.len() + 1);
     assert!(store.load_texture("my_hair").is_ok());
 }
 
@@ -208,7 +236,7 @@ fn material_texture_a_mod_ships_gets_a_new_record() {
 /// mesh, reindexes, keeps every other mesh, and loads the same through a mod layer.
 fn check_hair_patch(factor: usize, suffix: &str) {
     let case = format!("factor {factor}, suffix {suffix:?}");
-    let before = store().load_model("OSAKA").expect("OSAKA");
+    let before = OSAKA.clone();
     let mut after = before.clone();
     apply_mesh_patch(&mut after, &hair_patch(factor, suffix)).expect(&case);
     validate_model(&after).expect(&case);
@@ -379,7 +407,7 @@ fn mesh_patch_the_base_cannot_take_is_an_error() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn merged_osaka_missing_hair_guide_is_error() {
     assert_eq!(HAIR_NAMES.len(), 16);
-    let osaka = store().load_model("OSAKA").expect("OSAKA");
+    let osaka = OSAKA.clone();
     validate_osaka_model(&osaka).expect("base OSAKA satisfies the contract");
     for required in ["osakaRoot", "DynamicsBone", "hairBackRBe"] {
         let mut broken = osaka.clone();
@@ -404,7 +432,7 @@ fn merged_osaka_missing_hair_guide_is_error() {
 
 /// `validate_model` refuses `OSAKA` after `damage`, with an error that mentions `mention`.
 fn check_model_refused(case: &str, damage: Damage, mention: &str) {
-    let mut model = store().load_model("OSAKA").expect("OSAKA");
+    let mut model = OSAKA.clone();
     damage(&mut model);
     let error = validate_model(&model).expect_err(case);
     assert!(error.to_string().contains(mention), "{case}: {error}");
@@ -417,12 +445,12 @@ fn validate_model_checks_indices_and_bones() {
         (
             "geometry index out of range",
             |model| model.meshes[0].submeshes[0].geometry_index = model.geometries.len(),
-            "",
+            "geometry index",
         ),
         (
             "material index out of range",
             |model| model.meshes[0].submeshes[0].material_index = model.materials.len(),
-            "",
+            "material index",
         ),
         (
             "unknown bone in a palette",

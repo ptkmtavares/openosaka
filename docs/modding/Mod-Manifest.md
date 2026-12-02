@@ -27,7 +27,7 @@ All four keys are required.
   name.
 - `mod.toml` must be UTF-8 and at most 64 KiB.
 - An `id` with capital letters (`"Blue-Dress"`) is refused:
-  `invalid ID "Blue-Dress" (use [a-z0-9][a-z0-9_-]{0,63})`.
+  `invalid id "Blue-Dress" (use [a-z0-9][a-z0-9_-]{0,63})`.
 
 ## Dependencies (API 2)
 

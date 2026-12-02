@@ -30,11 +30,11 @@ fn check_refused(case: &str, text: &str, names: &[&str]) {
 #[test]
 fn a_manifest_with_a_bad_id_api_or_behavior_section_is_refused() {
     for bad in ["Bad", "-x", "_x", "", "a b", "a/b", "../x", &"a".repeat(65), "a\u{e7}ucar"] {
-        check_refused(&format!("id {bad:?}"), &mod_toml(bad), &["ID", "invalid"]);
+        check_refused(&format!("id {bad:?}"), &mod_toml(bad), &["invalid id"]);
     }
     let with_behavior = format!("{}\n[behavior]\nscript = \"x.lua\"\n", mod_toml("x"));
     let cases: [(&str, &str, &[&str]); 7] = [
-        ("api 3", "api = 3\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api = 3", "api = 1"]),
+        ("api 3", "api = 3\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api = 3", "expected 1 or 2"]),
         ("no api", "id = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api"]),
         ("string api", "api = \"1\"\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api"]),
         ("behavior", &with_behavior, &["[behavior]"]),

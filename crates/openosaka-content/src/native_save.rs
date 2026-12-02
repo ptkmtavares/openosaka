@@ -47,8 +47,8 @@ impl fmt::Display for FaultKind {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
 /// Errors from reading a native save.
+#[derive(Debug, PartialEq, Eq)]
 pub enum NativeSaveError {
     /// Well-formed envelope naming a schema this build does not implement.
     UnsupportedVersion(u32),
@@ -93,8 +93,8 @@ fn reject_input(error: NativeSaveError) -> NativeSaveError {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
 /// Decoded native save: camera words, balance and saved items.
+#[derive(Debug, PartialEq, Eq)]
 pub struct NativeSave<'a> {
     /// Four camera words, checked by `check_words`.
     pub camera_words: [u32; 4],
@@ -307,4 +307,3 @@ pub fn encode_native_save(progress: &ProgressView<'_>) -> Result<Vec<u8>, Native
     out[16..20].copy_from_slice(&crc.to_le_bytes());
     Ok(out)
 }
-

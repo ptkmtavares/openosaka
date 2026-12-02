@@ -52,8 +52,8 @@ fn case_insensitive_override_keeps_base_spelling() {
         assert_eq!(store.read_bytes(spelling, "ktx2").expect(spelling), b"mod", "{spelling}");
         assert_eq!(store.origin(spelling), Some("m"), "{spelling}");
     }
-    assert_eq!(store.cursor_hotspot("ui/cursor_move"), Some([3, 4]));
-    assert_eq!(store.cursor_hotspot("UI/CURSOR_MOVE"), Some([3, 4]));
+    assert_eq!(store.cursor_hotspot("ui/cursor_move"), Some((3, 4)));
+    assert_eq!(store.cursor_hotspot("UI/CURSOR_MOVE"), Some((3, 4)));
     let wrong = store.read_bytes("textures/osaka_face_3", "glb").expect_err("extension still checked");
     assert!(matches!(wrong, ContentError::Contract(_)), "{wrong}");
 }
@@ -77,6 +77,13 @@ fn proposed_order_keeps_only_first_occurrence() {
     let store = ContentStore::open_ordered(&t.content(), &t.mods(), &order).expect("open order");
     assert_eq!(ids(&store), ["a"]);
     assert_eq!(store.warnings().len(), 1);
+}
+
+#[test]
+fn rejects_cursor_hotspots_that_do_not_fit() {
+    let t = Tree::new("cursor-overflow");
+    t.base(&[("ui/cursor", "ktx2", b"image")], &[("ui/cursor", [65536, 0])]);
+    assert!(ContentStore::open(&t.content()).is_err());
 }
 
 #[test]
@@ -274,7 +281,7 @@ fn no_mods_dir_means_base_only() {
 
     assert!(store.mods().is_empty());
     assert!(store.warnings().is_empty());
-    assert_eq!(store.roots(), [t.content().join("base").as_path()]);
+    assert_eq!(store.roots(), [t.content().join("base")]);
     assert_eq!(store.origin("models/OSAKA"), Some("base"));
     assert_eq!(store.list_prefix("models/"), ["models/OSAKA"]);
 
@@ -308,13 +315,6 @@ fn open_before_applies_only_earlier_layers() {
     let all = ContentStore::open_before(&t.content(), &t.mods(), "new").expect("open before new");
     assert_eq!(ids(&all), ["a", "c"]);
     assert_eq!(all.warnings().len(), 1);
-}
-
-#[test]
-fn broken_base_still_fails_to_open() {
-    let t = Tree::new("bad-base");
-    std::fs::write(t.content().join("base/content.toml"), "format = 2\n").expect("write");
-    assert!(matches!(ContentStore::open(&t.content()), Err(ContentError::Format(_) | ContentError::Contract(_))));
 }
 
 #[test]

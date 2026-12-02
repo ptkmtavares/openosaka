@@ -6,13 +6,12 @@ use crate::mods::{
 };
 use crate::mods::{MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventBinding, SoundEventSelector, parse_sound_event};
 use crate::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
-use crate::{
-    ClipGroup, ClipMask, ContentError, CursorImage, DecodedSound, DecodedTexture, ModInfo, ModelAsset, Result,
-};
+use crate::{ClipGroup, ClipMask, ContentError, CursorImage, DecodedTexture, Member, ModInfo, ModelAsset, Result};
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -31,21 +30,23 @@ struct Resource {
 #[derive(Deserialize)]
 struct CursorEntry {
     logical: String,
-    hotspot: [u32; 2],
+    hotspot: (u16, u16),
 }
 
 fn is_safe_relative(rel: &str) -> bool {
-    if rel.is_empty() || rel.contains('\\') {
-        return false;
-    }
-    let mut has_component = false;
-    for part in rel.split('/') {
-        if part.is_empty() || part == "." || part == ".." {
+    rel.split('/').all(|part| {
+        if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':']) || part.ends_with([' ', '.']) {
             return false;
         }
-        has_component = true;
-    }
-    has_component && Path::new(rel).components().all(|c| matches!(c, Component::Normal(_)))
+        let stem = part.split('.').next().unwrap_or("");
+        if ["CON", "PRN", "AUX", "NUL"].iter().any(|reserved| stem.eq_ignore_ascii_case(reserved)) {
+            return false;
+        }
+        let bytes = stem.as_bytes();
+        !(bytes.len() == 4
+            && (bytes[..3].eq_ignore_ascii_case(b"COM") || bytes[..3].eq_ignore_ascii_case(b"LPT"))
+            && matches!(bytes[3], b'1'..=b'9'))
+    })
 }
 
 /// Hex length of a BLAKE3 digest: 32 bytes at two hex characters each.
@@ -55,10 +56,16 @@ fn is_hex64(s: &str) -> bool {
     s.len() == BLAKE3_HEX_LEN && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
-/// One layer's validated `content.toml`: resources `(logical, file, ext)` and cursor hotspots.
+struct ManifestResource {
+    logical: String,
+    file: String,
+    ext: String,
+}
+
+/// One layer's validated resources and cursor hotspots.
 struct LayerManifest {
-    resources: Vec<(String, String, String)>,
-    cursors: Vec<(String, [u32; 2])>,
+    resources: Vec<ManifestResource>,
+    cursors: Vec<(String, (u16, u16))>,
 }
 
 /// Reads and validates `<root>/content.toml` (format 1); the base and every mod layer share it.
@@ -109,7 +116,7 @@ fn read_layer_manifest(root: &Path) -> Result<LayerManifest> {
         }
         let ext = ext.to_owned();
         exact.insert(res.logical.clone());
-        resources.push((res.logical, res.file, ext));
+        resources.push(ManifestResource { logical: res.logical, file: res.file, ext });
     }
 
     let mut cursors = Vec::with_capacity(manifest.cursors.len());
@@ -183,7 +190,7 @@ pub struct ContentStore {
     /// ASCII-lowercase name -> canonical spelling.
     canonical: BTreeMap<String, String>,
     /// ASCII-lowercase name -> hotspot of the last layer that declared one.
-    cursors: BTreeMap<String, [u32; 2]>,
+    cursors: BTreeMap<String, (u16, u16)>,
     /// ASCII-lowercase `models/<NAME>` -> layer -> that layer's patches of the model.
     patches: BTreeMap<String, BTreeMap<usize, LayerPatch>>,
 }
@@ -239,7 +246,7 @@ impl ContentStore {
         store.merge(0, base);
         let (ids, mut warnings, stop_before) = match layers {
             Layers::BaseOnly => return Ok(store),
-            Layers::Ordered(ids) => (ids.to_vec(), Vec::new(), None),
+            Layers::Ordered(ids) => (Cow::Borrowed(ids), Vec::new(), None),
             Layers::All | Layers::Before(_) => {
                 let crate::OrderFile { ids, warnings } = match std::fs::read_to_string(mods_dir.join("order.txt")) {
                     Ok(text) => parse_order(&text),
@@ -253,20 +260,20 @@ impl ContentStore {
                     Layers::Before(id) => Some(id),
                     _ => None,
                 };
-                (ids, warnings, before)
+                (Cow::Owned(ids), warnings, before)
             }
         };
         let mut seen = BTreeSet::new();
-        for id in ids {
+        for id in ids.iter() {
             if stop_before == Some(id.as_str()) {
                 break;
             }
-            if !seen.insert(id.clone()) {
+            if !seen.insert(id.as_str()) {
                 warnings.push(format!("mod `{id}` is listed again, the first position is kept"));
                 continue;
             }
-            match load_layer(mods_dir, &id, &store.mods) {
-                Ok((info, manifest, decorations, sound_events)) => {
+            match load_layer(mods_dir, id, &store.mods) {
+                Ok(LoadedLayer { info, manifest, decorations, sound_events }) => {
                     store.roots.push(info.root.clone());
                     store.mods.push(info);
                     store.merge(store.roots.len() - 1, manifest);
@@ -282,7 +289,7 @@ impl ContentStore {
 
     /// Applies one validated layer: later layers win by lowercase key, the first spelling stays canonical.
     fn merge(&mut self, layer: usize, manifest: LayerManifest) {
-        for (logical, file, ext) in manifest.resources {
+        for ManifestResource { logical, file, ext } in manifest.resources {
             let lower = logical.to_ascii_lowercase();
             if let Some((model, is_meshes)) = patch_target(&lower) {
                 let slot = self.patches.entry(model).or_default().entry(layer).or_default();
@@ -393,8 +400,8 @@ impl ContentStore {
     }
 
     /// The base directory followed by every applied layer's directory.
-    pub fn roots(&self) -> Vec<&Path> {
-        self.roots.iter().map(PathBuf::as_path).collect()
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.roots
     }
 
     /// The directory containing the base content.
@@ -414,7 +421,7 @@ impl ContentStore {
     }
 
     /// Hotspot of a cursor image in texels, if the content table lists one.
-    pub fn cursor_hotspot(&self, logical: &str) -> Option<[u32; 2]> {
+    pub fn cursor_hotspot(&self, logical: &str) -> Option<(u16, u16)> {
         self.cursors.get(&logical.to_ascii_lowercase()).copied()
     }
 
@@ -486,14 +493,8 @@ impl ContentStore {
         let short = short_name(name, "ui/");
         let logical = format!("ui/{short}");
         let bytes = self.read_bytes(&logical, "ktx2")?;
-        let raw_hotspot = self.cursor_hotspot(&logical).ok_or_else(|| {
+        let (hx, hy) = self.cursor_hotspot(&logical).ok_or_else(|| {
             ContentError::Contract(format!("cursor {logical:?} has no hotspot entry in content.toml"))
-        })?;
-        let hx = u16::try_from(raw_hotspot[0]).map_err(|_| {
-            ContentError::Contract(format!("cursor {logical:?} hotspot x={} overflows u16", raw_hotspot[0]))
-        })?;
-        let hy = u16::try_from(raw_hotspot[1]).map_err(|_| {
-            ContentError::Contract(format!("cursor {logical:?} hotspot y={} overflows u16", raw_hotspot[1]))
         })?;
         let tex = crate::texture::decode_ktx2_rgba(&bytes)?;
         if u32::from(hx) >= tex.width || u32::from(hy) >= tex.height {
@@ -515,7 +516,7 @@ impl ContentStore {
     }
 
     /// Decodes the Opus sound `sounds/<name>`.
-    pub fn load_sound(&self, name: &str) -> Result<DecodedSound> {
+    pub fn load_sound(&self, name: &str) -> Result<Member> {
         let short = short_name(name, "sounds/");
         let logical = format!("sounds/{short}");
         let bytes = self.read_bytes(&logical, "opus")?;
@@ -525,8 +526,7 @@ impl ContentStore {
     /// The model, with the `<NAME>.meshes.glb` and then the `<NAME>.materials.toml` of every layer from the one
     /// that provides the model's GLB upward applied in layer order (a later layer that replaces the whole model
     /// discards the patches of the layers below it; a patch in the providing layer applies on top of its GLB),
-    /// checked against the model contract ([`validate_model`], and the OSAKA scene contract). A patch that fails here
-    /// passed the mod build when it was built, so it is a contract violation.
+    /// checked against the model contract ([`validate_model`], and the OSAKA scene contract).
     pub fn load_model(&self, name: &str) -> Result<ModelAsset> {
         let short = short_name(name, "models/");
         let logical = format!("models/{short}");
@@ -540,7 +540,7 @@ impl ContentStore {
                         0 => "base".to_owned(),
                         n => format!("mod `{}`", self.mods[n - 1].id),
                     };
-                    ContentError::Contract(format!("{owner}: {logical}: {reason}"))
+                    ContentError::Layer { layer: owner, logical: logical.clone(), source: Box::new(reason) }
                 })?;
             }
         }
@@ -552,47 +552,38 @@ impl ContentStore {
     }
 
     /// One layer's meshes patch, then its materials patch; the reason it cannot apply, if any.
-    fn apply_layer_patch(
-        &self,
-        model: &mut ModelAsset,
-        layer: usize,
-        patch: &LayerPatch,
-    ) -> std::result::Result<(), String> {
-        let read = |(file, ext): &(String, String), expected: &str| {
+    fn apply_layer_patch(&self, model: &mut ModelAsset, layer: usize, patch: &LayerPatch) -> Result<()> {
+        let read = |(file, ext): &(String, String), expected: &str| -> Result<Vec<u8>> {
             if ext != expected {
-                return Err(format!("{file}: expected a .{expected} file"));
+                return Err(ContentError::Contract(format!("{file}: expected a .{expected} file")));
             }
-            std::fs::read(self.roots[layer].join(file)).map_err(|e| format!("{file}: {e}"))
-        };
-        let reason = |e: ContentError| match e {
-            ContentError::Io(e) => e.to_string(),
-            ContentError::Format(m) | ContentError::Missing(m) | ContentError::Contract(m) => m,
+            Ok(std::fs::read(self.roots[layer].join(file))?)
         };
         if let Some(meshes) = &patch.meshes {
             let bytes = read(meshes, "glb")?;
-            let patch = crate::model::decode_glb_model(&format!("{}.meshes", model.name), &bytes).map_err(reason)?;
+            let patch = crate::model::decode_glb_model(&format!("{}.meshes", model.name), &bytes)?;
             let known = model.textures.len();
-            apply_mesh_patch(model, &patch).map_err(reason)?;
+            apply_mesh_patch(model, &patch)?;
             for logical in model.textures[known..].iter().filter_map(|record| record.logical.as_deref()) {
                 self.require_texture(logical)?;
             }
         }
         if let Some(materials) = &patch.materials {
             let bytes = read(materials, "toml")?;
-            let text = String::from_utf8(bytes).map_err(|e| format!("{}: {e}", materials.0))?;
-            let patches = MaterialPatch::parse(&text).map_err(reason)?;
+            let text = String::from_utf8(bytes).map_err(|e| ContentError::Format(format!("{}: {e}", materials.0)))?;
+            let patches = MaterialPatch::parse(&text)?;
             for logical in patches.iter().filter_map(MaterialPatch::texture_logical) {
                 self.require_texture(logical)?;
             }
-            apply_material_patches(model, &patches).map_err(reason)?;
+            apply_material_patches(model, &patches)?;
         }
         Ok(())
     }
 
-    fn require_texture(&self, logical: &str) -> std::result::Result<(), String> {
+    fn require_texture(&self, logical: &str) -> Result<()> {
         match self.entry(&format!("textures/{logical}")) {
             Some((_, entry)) if entry.ext == "ktx2" => Ok(()),
-            _ => Err(format!("texture textures/{logical} does not exist")),
+            _ => Err(ContentError::Missing(format!("texture textures/{logical} does not exist"))),
         }
     }
 
@@ -618,11 +609,14 @@ fn patch_target(lower: &str) -> Option<(String, bool)> {
 
 /// One mod layer: everything that must hold for the game to apply `<mods>/.built/<id>`, else why not. The source
 /// is hashed last (after `mod.toml` and `content.toml` were read) so a layer that is broken anyway costs nothing.
-fn load_layer(
-    mods_dir: &Path,
-    id: &str,
-    admitted: &[ModInfo],
-) -> std::result::Result<(ModInfo, LayerManifest, Vec<RoomDecoration>, Vec<SoundEventBinding>), String> {
+struct LoadedLayer {
+    info: ModInfo,
+    manifest: LayerManifest,
+    decorations: Vec<RoomDecoration>,
+    sound_events: Vec<SoundEventBinding>,
+}
+
+fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::Result<LoadedLayer, String> {
     let rebuild = format!("run `openosaka mod build {id}`");
     let built = mods_dir.join(".built").join(id);
     if !built.is_dir() {
@@ -664,12 +658,12 @@ fn load_layer(
     }
     let decorations = read_decorations(&built, id, info.api, &manifest)?;
     let sound_events = read_sound_events(&built, id, info.api, &manifest, &decorations)?;
-    Ok((
-        ModInfo { id: info.id, name: info.name, version: info.version, root: built },
+    Ok(LoadedLayer {
+        info: ModInfo { id: info.id, name: info.name, version: info.version, root: built },
         manifest,
         decorations,
         sound_events,
-    ))
+    })
 }
 
 fn declarations<'a>(
@@ -682,7 +676,7 @@ fn declarations<'a>(
     let kind = format!("{namespace}/");
     let owner = format!("{namespace}/{id}/");
     let mut entries = Vec::new();
-    for (logical, file, ext) in &manifest.resources {
+    for ManifestResource { logical, file, ext } in &manifest.resources {
         if !logical.get(..kind.len()).is_some_and(|part| part.eq_ignore_ascii_case(&kind)) {
             continue;
         }
@@ -691,7 +685,7 @@ fn declarations<'a>(
             .filter(|part| part.eq_ignore_ascii_case(&owner))
             .and_then(|_| logical.get(owner.len()..))
             .ok_or_else(|| format!("{logical}: wrong {namespace} owner"))?;
-        if ext != "toml" || !crate::is_valid_mod_id(slug) {
+        if ext != "toml" || !crate::is_valid_slug(slug) {
             return Err(format!("{logical}: invalid {namespace} resource"));
         }
         entries.push((logical.as_str(), file.as_str()));
@@ -714,10 +708,11 @@ fn read_declaration(root: &Path, file: &str, max: usize) -> std::result::Result<
 }
 
 fn has_owned_file(manifest: &LayerManifest, root: &Path, logical: &str, extension: &str) -> bool {
-    manifest
-        .resources
-        .iter()
-        .any(|(name, file, ext)| name.eq_ignore_ascii_case(logical) && ext == extension && root.join(file).is_file())
+    manifest.resources.iter().any(|resource| {
+        resource.logical.eq_ignore_ascii_case(logical)
+            && resource.ext == extension
+            && root.join(&resource.file).is_file()
+    })
 }
 
 fn read_decorations(
@@ -788,6 +783,10 @@ fn read_sound_events(
 mod tests {
     use super::*;
 
+    fn resource(logical: &str, file: &str, ext: &str) -> ManifestResource {
+        ManifestResource { logical: logical.into(), file: file.into(), ext: ext.into() }
+    }
+
     #[test]
     fn mod_decoration_layer_admission_requires_owned_companions() {
         let scratch = openosaka_testkit::Scratch::new("decor-admission");
@@ -800,14 +799,14 @@ mod tests {
         std::fs::write(scratch.join("bob.glb"), b"clip").expect("clip");
         let mut manifest = LayerManifest {
             resources: vec![
-                ("Decor/A/lamp".into(), "lamp.toml".into(), "toml".into()),
-                ("Models/openosaka-mod/a/decor/lamp".into(), "model.glb".into(), "glb".into()),
+                resource("Decor/A/lamp", "lamp.toml", "toml"),
+                resource("Models/openosaka-mod/a/decor/lamp", "model.glb", "glb"),
             ],
             cursors: Vec::new(),
         };
         assert!(read_decorations(&scratch, "a", 1, &manifest).is_err());
         assert!(read_decorations(&scratch, "a", 2, &manifest).is_err());
-        manifest.resources.push(("anims/openosaka-mod/a/decor/lamp/bob".into(), "bob.glb".into(), "glb".into()));
+        manifest.resources.push(resource("anims/openosaka-mod/a/decor/lamp/bob", "bob.glb", "glb"));
         assert_eq!(read_decorations(&scratch, "a", 2, &manifest).expect("valid declaration")[0].id, "a:lamp");
         assert!(read_decorations(&scratch, "b", 2, &manifest).is_err());
     }
@@ -819,15 +818,15 @@ mod tests {
             .expect("declaration");
         std::fs::write(scratch.join("tap.opus"), b"sound").expect("sound");
         let mut manifest = LayerManifest {
-            resources: vec![("Sound-Events/A/start".into(), "event.toml".into(), "toml".into())],
+            resources: vec![resource("Sound-Events/A/start", "event.toml", "toml")],
             cursors: Vec::new(),
         };
         assert!(read_sound_events(&scratch, "a", 1, &manifest, &[]).is_err());
         assert!(read_sound_events(&scratch, "a", 2, &manifest, &[]).is_err());
-        manifest.resources.push(("sounds/openosaka-mod/a/tap".into(), "tap.opus".into(), "opus".into()));
+        manifest.resources.push(resource("sounds/openosaka-mod/a/tap", "tap.opus", "opus"));
         let bindings = read_sound_events(&scratch, "a", 2, &manifest, &[]).expect("valid event");
         assert_eq!(bindings[0].member, "openosaka-mod/a/tap");
-        manifest.resources.push(("sound-events/a/duplicate".into(), "event.toml".into(), "toml".into()));
+        manifest.resources.push(resource("sound-events/a/duplicate", "event.toml", "toml"));
         assert!(read_sound_events(&scratch, "a", 2, &manifest, &[]).is_err());
     }
 }

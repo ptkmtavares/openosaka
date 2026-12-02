@@ -17,7 +17,7 @@ fn opens_imported_base_and_lists_all_categories() {
     }
 
     for cursor in ["ui/cursor_move", "ui/cursor_rotate", "ui/cursor_pay"] {
-        assert_eq!(store.cursor_hotspot(cursor), Some([15, 15]), "cursor {cursor}");
+        assert_eq!(store.cursor_hotspot(cursor), Some((15, 15)), "cursor {cursor}");
     }
     assert_eq!(store.cursor_hotspot("ui/splash"), None);
 

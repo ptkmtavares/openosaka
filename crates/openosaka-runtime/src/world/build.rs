@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use openosaka_content::save::ProgressView;
@@ -533,13 +533,8 @@ fn open_profile(
     setup: &SceneSetup,
 ) -> Result<(Option<ProfileStore>, profile::Source), profile::ProfileError> {
     // Content roots and mod sources must remain outside the profile's reach.
-    let protected: Vec<PathBuf> = spec
-        .content
-        .roots()
-        .into_iter()
-        .map(Path::to_path_buf)
-        .chain([spec.content.mods_dir().to_path_buf()])
-        .collect();
+    let protected: Vec<PathBuf> =
+        spec.content.roots().iter().cloned().chain([spec.content.mods_dir().to_path_buf()]).collect();
     let (store, source_save) = profile::open(spec.persistence.as_ref(), &protected, setup, spec.console)?;
     let source_save =
         if spec.initialize { profile::Source::native(Arc::new(profile::fresh_image(setup)?)) } else { source_save };

@@ -3,8 +3,8 @@
 /// Source resource name denoting the game's untextured material.
 pub const NO_TEXTURE: &str = "__NOTEX__";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// What a scene node points at: a transform or a mesh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeReference {
     /// Index into `transforms`.
     Transform(usize),
@@ -12,8 +12,8 @@ pub enum NodeReference {
     Mesh(usize),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Node of the scene tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneNode {
     /// Node name.
     pub name: String,
@@ -27,8 +27,8 @@ pub struct SceneNode {
     pub reference: NodeReference,
 }
 
-#[derive(Debug, Clone, PartialEq)]
 /// A transform node: a name plus its transform scalars.
+#[derive(Debug, Clone, PartialEq)]
 pub struct TransformNode {
     /// Transform name.
     pub name: String,
@@ -40,8 +40,8 @@ pub struct TransformNode {
     pub bind_tail: Option<[f32; 12]>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Shader family a material is drawn with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShaderKind {
     /// Room geometry.
     Room,
@@ -53,8 +53,8 @@ pub enum ShaderKind {
     Dynamic,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Cloth simulation data for a material.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClothDef {
     /// Cloth kind code from the source.
     pub kind: u32,
@@ -66,8 +66,8 @@ pub struct ClothDef {
     pub dynamics_bone: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
 /// A material of the model.
+#[derive(Debug, Clone, PartialEq)]
 pub struct MaterialDef {
     /// Material name.
     pub name: String,
@@ -107,8 +107,8 @@ pub struct TextureRecord {
     pub fields: [u32; 6],
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Primitive topology of a geometry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveMode {
     /// Triangle strip.
     TriangleStrip,
@@ -116,8 +116,8 @@ pub enum PrimitiveMode {
     Triangles,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Vertex and index data for one draw geometry.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeometryDef {
     /// Geometry name.
     pub name: String,
@@ -173,8 +173,8 @@ impl GeometryDef {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// One submesh: a material and a geometry of a mesh.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubmeshDef {
     /// Name of the material this submesh uses.
     pub material: String,
@@ -186,8 +186,8 @@ pub struct SubmeshDef {
     pub geometry_index: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// A named mesh made of submeshes.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeshDef {
     /// Mesh name.
     pub name: String,
@@ -195,8 +195,8 @@ pub struct MeshDef {
     pub submeshes: Vec<SubmeshDef>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
 /// A decoded model: its scene graph, materials, geometry, meshes, and texture records.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModelAsset {
     /// Model name.
     pub name: String,

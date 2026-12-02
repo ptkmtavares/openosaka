@@ -6,7 +6,7 @@ use crate::{ContentError, GeometryDef, MaterialDef, ModelAsset, Result, SubmeshD
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
-/// The `fields` words every imported texture record has but the face's (observed on all of OSAKA's records).
+/// Words for a patch-added texture record; their roles are unknown. Source: HGM texture table.
 const TEXTURE_RECORD_FIELDS: [u32; 6] = [2, 2, 2, 0, 0, 0];
 
 /// One `[[material]]` entry of `models/<NAME>.materials.toml`; it applies to every material of the model named
@@ -106,35 +106,39 @@ pub fn apply_material_patches(model: &mut ModelAsset, patches: &[MaterialPatch])
             if let Some(alpha) = patch.alpha {
                 material.rgba[3] = alpha;
             }
-            if let Some((record, logical)) = &texture {
-                material.texture_name = Some(logical.clone());
-                material.resource.clone_from(logical);
-                material.source_resource.clone_from(record);
+            if let Some(index) = texture {
+                let record = &model.textures[index];
+                if let Some(logical) = &record.logical {
+                    material.texture_name = Some(logical.clone());
+                    material.resource.clone_from(logical);
+                    material.source_resource.clone_from(&record.name);
+                }
             }
         }
     }
     Ok(())
 }
 
-/// The record naming texture `logical` (spelled as the record spells it), added when the model has none:
-/// `(record name, logical)`.
-fn texture_record(model: &mut ModelAsset, logical: &str) -> (String, String) {
-    if let Some(record) =
-        model.textures.iter().find(|record| record.logical.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(logical)))
+/// Returns the index of the matching texture record, creating one when needed.
+fn texture_record(model: &mut ModelAsset, logical: &str) -> usize {
+    if let Some(index) = model
+        .textures
+        .iter()
+        .position(|record| record.logical.as_deref().is_some_and(|value| value.eq_ignore_ascii_case(logical)))
     {
-        return (record.name.clone(), record.logical.clone().unwrap_or_default());
+        return index;
     }
     let mut name = logical.to_owned();
     while model.textures.iter().any(|record| record.name == name) {
         name.push('_');
     }
     model.textures.push(TextureRecord {
-        name: name.clone(),
+        name,
         filename: format!("{logical}.tga"),
         logical: Some(logical.to_owned()),
         fields: TEXTURE_RECORD_FIELDS,
     });
-    (name, logical.to_owned())
+    model.textures.len() - 1
 }
 
 /// Replaces, for every mesh of `patch`, the submeshes of the mesh of `base` with the same name. The patch's
@@ -350,4 +354,24 @@ fn drop_unused<T>(items: &mut Vec<T>, candidates: &HashSet<usize>, used: &HashSe
         keep
     });
     remap
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn material_patch_checks_values_and_texture_paths() {
+        for (text, accepted) in [
+            ("[[material]]\nname = 'body'\nalpha = 0.5", true),
+            ("[[material]]\nname = 'body'\ntexture = 'textures/coat'", true),
+            ("[[material]]\nname = ''", false),
+            ("[[material]]\nname = 'body'\nalpha = 1.5", false),
+            ("[[material]]\nname = 'body'\nrgba = [nan, 1.0, 1.0, 1.0]", false),
+            ("[[material]]\nname = 'body'\ntexture = 'textures/../coat'", false),
+            ("[[material]]\nname = 'body'\nunknown = 1", false),
+        ] {
+            assert_eq!(MaterialPatch::parse(text).is_ok(), accepted, "{text}");
+        }
+    }
 }

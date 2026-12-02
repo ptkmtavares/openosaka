@@ -11,6 +11,15 @@ pub enum ContentError {
     Missing(String),
     /// Imported content breaks the expected contract.
     Contract(String),
+    /// A model patch failed in a particular content layer.
+    Layer {
+        /// Layer that supplied the patch.
+        layer: String,
+        /// Model logical name.
+        logical: String,
+        /// Underlying read, format or contract failure.
+        source: Box<ContentError>,
+    },
 }
 
 /// Result with [`ContentError`] as the default error type.
@@ -23,6 +32,7 @@ impl fmt::Display for ContentError {
             Self::Format(m) => write!(f, "format error: {m}"),
             Self::Missing(m) => write!(f, "missing resource: {m}"),
             Self::Contract(m) => write!(f, "contract violation: {m}"),
+            Self::Layer { layer, logical, source } => write!(f, "{layer}: {logical}: {source}"),
         }
     }
 }
@@ -31,6 +41,7 @@ impl std::error::Error for ContentError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(e) => Some(e),
+            Self::Layer { source, .. } => Some(source),
             _ => None,
         }
     }

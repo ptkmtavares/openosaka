@@ -31,6 +31,8 @@ cursors = []
         ("nested-parent-file", "models/OSAKA", "models/../../x.glb"),
         ("abs-file", "models/OSAKA", "/etc/passwd.glb"),
         ("backslash-file", "models/OSAKA", r"models\\OSAKA.glb"),
+        ("stream-file", "models/OSAKA", "models/OSAKA.glb:stream"),
+        ("device-file", "models/CON", "models/CON.glb"),
         ("parent-logical", "../OSAKA", "models/OSAKA.glb"),
         ("mismatch-file", "models/OSAKA", "models/OTHER.glb"),
     ] {

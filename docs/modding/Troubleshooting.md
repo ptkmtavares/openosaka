@@ -49,7 +49,7 @@ and what they mean:
 |---|---|
 | `mod.toml: api is unsupported` | Use an API version supported by this OpenOsaka build. |
 | `invalid mod.toml: unknown field ...` | Remove the key; the manifest takes only `api`, `id`, `name` and `version`. |
-| `mod.toml: invalid ID "Bad" (use ...)` | Use lowercase letters, digits, `_` and `-` ([Mod-Manifest](Mod-Manifest.md)). |
+| `mod.toml: invalid id "Bad" (use ...)` | Use lowercase letters, digits, `_` and `-` ([Mod-Manifest](Mod-Manifest.md)). |
 | `mod <id> is already installed at ...; edit it there and run openosaka mod build <id>, or remove it first` | `mod add` never overwrites. Rebuild the installed copy, or remove it ([Installing-Mods](Installing-Mods.md)). |
 | `notes.dat: unrecognized file (accepted: ...)` | The file is in a place or format a mod does not take. Move it to `models/`, `anims/`, `textures/`, `ui/` or `sounds/`, or convert it. Documentation belongs at the root and must be named `README*`, `LICENSE*`, `CREDITS*`, `*.md` or `*.txt`. |
 | `models/OSAKA: contract violation: OSAKA: materials patch names "x", which is not a material of the model` | A material patch names a material the model does not have. Material names are case-sensitive; take them from the model ([Material-Patches](Material-Patches.md)). |
