@@ -4,13 +4,22 @@
 use crate::save::{ItemKey, ProgressView, SavedItem};
 use std::fmt;
 
+/// Eight-byte signature identifying a native profile.
 const MAGIC: &[u8; 8] = b"OPENOSV\0";
+/// Schema version written by this encoder.
 const SCHEMA: u32 = 1;
+/// Magic, schema, payload length and checksum.
 const HEADER: usize = 20;
 /// Maximum number of saved items in one native save.
 pub const MAX_ITEMS: usize = 255;
+/// Largest key representable by the record's one-byte length.
 const MAX_KEY: usize = 255;
+/// Four camera words, balance and item count.
 const FIXED_PAYLOAD: usize = 24;
+/// A record needs a length byte, a nonempty key and a status word.
+const MIN_RECORD: usize = 1 + 1 + 4;
+/// Largest item status accepted by the native profile.
+const MAX_STATUS: u32 = 2;
 /// 20 header + 24 fixed + 255 * (1 + 255 + 4).
 pub const MAX_FILE_SIZE: usize = HEADER + FIXED_PAYLOAD + MAX_ITEMS * (1 + MAX_KEY + 4);
 
@@ -27,6 +36,17 @@ pub enum FaultKind {
     Unsupported,
 }
 
+impl fmt::Display for FaultKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Truncated => "truncated",
+            Self::InvalidLength => "invalid length",
+            Self::InvalidPayload => "invalid payload",
+            Self::Unsupported => "unsupported",
+        })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 /// Errors from reading a native save.
 pub enum NativeSaveError {
@@ -41,18 +61,37 @@ pub enum NativeSaveError {
         /// Name of the field that failed.
         field: &'static str,
     },
+    /// Input cannot be encoded as a native save.
+    Rejected {
+        /// Failure category.
+        kind: FaultKind,
+        /// Name of the field that failed.
+        field: &'static str,
+    },
 }
 
 impl fmt::Display for NativeSaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedVersion(version) => write!(f, "unsupported native save version {version}"),
-            Self::Invalid { offset, kind, field } => write!(f, "{kind:?} at +0x{offset:x}: {field}"),
+            Self::Invalid { offset, kind, field } => write!(f, "{kind} at +0x{offset:x}: {field}"),
+            Self::Rejected { kind, field } => write!(f, "{kind}: {field}"),
         }
     }
 }
 
 impl std::error::Error for NativeSaveError {}
+
+fn rejected(kind: FaultKind, field: &'static str) -> NativeSaveError {
+    NativeSaveError::Rejected { kind, field }
+}
+
+fn reject_input(error: NativeSaveError) -> NativeSaveError {
+    match error {
+        NativeSaveError::Invalid { kind, field, .. } => rejected(kind, field),
+        other => other,
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 /// Decoded native save: camera words, balance and saved items.
@@ -140,9 +179,9 @@ fn crc32(chunks: [&[u8]; 2]) -> u32 {
     !crc
 }
 
-fn check_words(words: &[u32; 4]) -> Result<(), NativeSaveError> {
-    if words.iter().any(|word| !f32::from_bits(*word).is_finite()) {
-        return Err(invalid(0, FaultKind::InvalidPayload, "non-finite camera word"));
+fn check_words(words: &[u32; 4], offset: usize) -> Result<(), NativeSaveError> {
+    if let Some(index) = words.iter().position(|word| !f32::from_bits(*word).is_finite()) {
+        return Err(invalid(offset + index * 4, FaultKind::InvalidPayload, "non-finite camera word"));
     }
     Ok(())
 }
@@ -160,7 +199,7 @@ fn check_key(key: &[u8], offset: usize) -> Result<(), NativeSaveError> {
 }
 
 fn check_status(status: u32, offset: usize) -> Result<(), NativeSaveError> {
-    if status > 2 {
+    if status > MAX_STATUS {
         return Err(invalid(offset, FaultKind::InvalidPayload, "item status"));
     }
     Ok(())
@@ -202,10 +241,10 @@ pub fn parse_native_save(bytes: &[u8]) -> Result<NativeSave<'_>, NativeSaveError
     for slot in &mut camera_words {
         *slot = reader.u32("camera word")?;
     }
-    check_words(&camera_words)?;
+    check_words(&camera_words, HEADER)?;
     let balance = reader.u32("balance")?;
     let count = reader.u32("item count")? as usize;
-    if count > MAX_ITEMS || count > reader.remaining() / 6 {
+    if count > MAX_ITEMS || count > reader.remaining() / MIN_RECORD {
         return Err(reader.fault(FaultKind::InvalidLength, "item count"));
     }
     let mut items = Vec::with_capacity(count);
@@ -215,7 +254,7 @@ pub fn parse_native_save(bytes: &[u8]) -> Result<NativeSave<'_>, NativeSaveError
         let key = reader.take(length, "item key")?;
         check_key(key, at)?;
         let status = reader.u32("item status")?;
-        check_status(status, at)?;
+        check_status(status, at + 1 + length)?;
         // <=255 items: quadratic duplicate scan is bounded and allocation-free.
         if items.iter().any(|prev: &SavedItem| prev.key == ItemKey::Ansi(key)) {
             return Err(invalid(at, FaultKind::InvalidPayload, "duplicate item key"));
@@ -228,29 +267,25 @@ pub fn parse_native_save(bytes: &[u8]) -> Result<NativeSave<'_>, NativeSaveError
 
 /// Encodes after full validation; records are emitted sorted by key bytes (canonical order).
 pub fn encode_native_save(progress: &ProgressView<'_>) -> Result<Vec<u8>, NativeSaveError> {
-    check_words(&progress.camera_words)?;
+    check_words(&progress.camera_words, 0).map_err(reject_input)?;
     let items = progress.items;
     if items.len() > MAX_ITEMS {
-        return Err(invalid(0, FaultKind::InvalidLength, "item count"));
+        return Err(rejected(FaultKind::InvalidLength, "item count"));
     }
     let mut payload = FIXED_PAYLOAD;
-    let mut order = [0u8; MAX_ITEMS];
-    for (index, item) in items.iter().enumerate() {
+    let mut sorted = Vec::with_capacity(items.len());
+    for item in items {
         let ItemKey::Ansi(key) = item.key else {
-            return Err(invalid(0, FaultKind::Unsupported, "UTF-16 item key"));
+            return Err(rejected(FaultKind::Unsupported, "UTF-16 item key"));
         };
-        check_key(key, 0)?;
-        check_status(item.status, 0)?;
+        check_key(key, 0).map_err(reject_input)?;
+        check_status(item.status, 0).map_err(reject_input)?;
         payload += 5 + key.len();
-        order[index] = index as u8;
+        sorted.push((key, item.status));
     }
-    let order = &mut order[..items.len()];
-    let bytes_of = |index: u8| match items[index as usize].key {
-        ItemKey::Ansi(key) | ItemKey::Utf16Le(key) => key,
-    };
-    order.sort_unstable_by_key(|index| bytes_of(*index));
-    if order.windows(2).any(|pair| bytes_of(pair[0]) == bytes_of(pair[1])) {
-        return Err(invalid(0, FaultKind::InvalidPayload, "duplicate item key"));
+    sorted.sort_unstable_by_key(|(key, _)| *key);
+    if sorted.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err(rejected(FaultKind::InvalidPayload, "duplicate item key"));
     }
 
     let mut out = Vec::with_capacity(HEADER + payload);
@@ -263,34 +298,13 @@ pub fn encode_native_save(progress: &ProgressView<'_>) -> Result<Vec<u8>, Native
     }
     out.extend_from_slice(&progress.balance.to_le_bytes());
     out.extend_from_slice(&(items.len() as u32).to_le_bytes());
-    for index in order.iter() {
-        let key = bytes_of(*index);
+    for (key, status) in sorted {
         out.push(key.len() as u8);
         out.extend_from_slice(key);
-        out.extend_from_slice(&items[*index as usize].status.to_le_bytes());
+        out.extend_from_slice(&status.to_le_bytes());
     }
     let crc = crc32([&out[8..16], &out[HEADER..]]);
     out[16..20].copy_from_slice(&crc.to_le_bytes());
     Ok(out)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn allows_up_to_255_items_in_native_save() {
-        let keys: Vec<String> = (0..120).map(|i| format!("modItem_{i:03}")).collect();
-        let items: Vec<SavedItem<'_>> = keys
-            .iter()
-            .enumerate()
-            .map(|(i, k)| SavedItem { key: ItemKey::Ansi(k.as_bytes()), status: (i % 3) as u32 })
-            .collect();
-        let view = ProgressView { camera_words: [0x3f80_0000, 0, 0, 0], balance: 12_345, items: &items };
-        let bytes = encode_native_save(&view).expect("encode 120 items");
-        let parsed = parse_native_save(&bytes).expect("parse 120 items");
-        assert_eq!(parsed.balance, 12_345);
-        assert_eq!(parsed.items.len(), 120);
-        assert_eq!(parsed.items, items);
-    }
-}

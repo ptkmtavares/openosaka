@@ -53,9 +53,19 @@ fn record(key: &[u8], status: u32) -> Vec<u8> {
 
 fn kind(error: NativeSaveError) -> FaultKind {
     match error {
-        NativeSaveError::Invalid { kind, .. } => kind,
+        NativeSaveError::Invalid { kind, .. } | NativeSaveError::Rejected { kind, .. } => kind,
         other => panic!("unexpected {other:?}"),
     }
+}
+
+#[test]
+fn errors_report_the_actual_field_or_rejected_input() {
+    let camera = envelope(1, &payload([0, 0, f32::NAN.to_bits(), 0], 0, &[]));
+    assert!(matches!(parse_native_save(&camera), Err(NativeSaveError::Invalid { offset: 28, .. })));
+    let status = envelope(1, &payload([0; 4], 1, &record(b"chair", 3)));
+    assert!(matches!(parse_native_save(&status), Err(NativeSaveError::Invalid { offset: 50, .. })));
+    let items = [item(b"chair", 3)];
+    assert!(matches!(encode_native_save(&view(&items)), Err(NativeSaveError::Rejected { .. })));
 }
 
 #[test]

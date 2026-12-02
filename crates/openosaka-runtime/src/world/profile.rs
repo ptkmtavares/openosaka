@@ -101,7 +101,9 @@ impl From<StoreError> for ProfileError {
 pub(crate) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
     let save = parse_native_save(bytes).map_err(|error| match error {
         NativeSaveError::UnsupportedVersion(version) => ValidationError::UnsupportedVersion(version),
-        invalid @ NativeSaveError::Invalid { .. } => ValidationError::Invalid(invalid.to_string()),
+        invalid @ (NativeSaveError::Invalid { .. } | NativeSaveError::Rejected { .. }) => {
+            ValidationError::Invalid(invalid.to_string())
+        }
     })?;
     validate_native(&save.items).map_err(|error| ValidationError::Invalid(error.to_string()))?;
     setup.validate_committed_camera(save.camera_words).map_err(|error| ValidationError::Invalid(error.to_string()))
