@@ -15,7 +15,7 @@ pub use asset::{
     ShaderKind, SubmeshDef, TextureRecord, TransformNode,
 };
 pub(crate) use asset::{SOURCE_TYPE_CLOTH_THREE_LANES, SOURCE_TYPE_CLOTH_TWO_LANES, SOURCE_TYPE_SKINNED};
-pub(crate) use glb::{FLOAT, parse_glb_chunks, read_accessor_elements};
+pub(crate) use glb::{AccessorRequest, AccessorType, ComponentType, parse_glb_chunks, read_accessor_elements};
 pub(crate) use meshes::MAX_PALETTE_JOINTS;
 
 use crate::Result;

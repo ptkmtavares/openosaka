@@ -1,7 +1,7 @@
 //! The node tree of a GLB: scene nodes and transforms, their parents and roots, and the skin that gives the joint
 //! transforms their bind pose.
 use super::asset::{NodeReference, SceneNode, TransformNode};
-use super::glb::{FLOAT, f32_le, parse_f32_array, read_accessor_elements};
+use super::glb::{AccessorRequest, AccessorType, ComponentType, f32_le, parse_f32_array, read_accessor_elements};
 use crate::anim::{NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentError, Result};
 use serde_json::Value;
@@ -219,7 +219,13 @@ pub(super) fn bind_skin(label: &str, json: &Value, bin: &[u8], graph: &mut Scene
             .as_u64()
             .and_then(|v| usize::try_from(v).ok())
             .ok_or_else(|| ContentError::Format(format!("{label}: skin missing inverseBindMatrices")))?;
-        let ibm_elems = read_accessor_elements(label, json, bin, ibm_acc, "MAT4", FLOAT, false)?;
+        let ibm_elems = read_accessor_elements(
+            label,
+            json,
+            bin,
+            ibm_acc,
+            AccessorRequest::new(AccessorType::Mat4, ComponentType::Float),
+        )?;
         if ibm_elems.len() != joints.len() {
             return Err(ContentError::Format(format!(
                 "{label}: inverseBindMatrices count {} != joints count {}",

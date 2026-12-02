@@ -20,15 +20,135 @@ const JSON_CHUNK_DATA: usize = GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN;
 
 /// Parses the JSON and optional binary chunk of a GLB.
 pub fn parse_glb_chunks<'a>(label: &str, bytes: &'a [u8]) -> Result<(Value, &'a [u8])> {
-    parse_glb_chunks_with_extra_chunks(label, bytes, false)
+    parse_glb_chunks_with(label, bytes, ChunkPolicy::Strict)
 }
 
-/// Parses a GLB, optionally ignoring unknown and duplicate chunks after the JSON chunk.
-pub fn parse_glb_chunks_with_extra_chunks<'a>(
-    label: &str,
-    bytes: &'a [u8],
-    allow_extra: bool,
-) -> Result<(Value, &'a [u8])> {
+/// How a GLB reader treats the chunks after the JSON chunk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChunkPolicy {
+    /// At most one `BIN` chunk and nothing else.
+    Strict,
+    /// Unknown and duplicate chunks are skipped.
+    IgnoreExtra,
+}
+
+/// Element shape of an accessor (the glTF `type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessorType {
+    /// One component.
+    Scalar,
+    /// Two components.
+    Vec2,
+    /// Three components.
+    Vec3,
+    /// Four components.
+    Vec4,
+    /// A 4x4 matrix, sixteen components.
+    Mat4,
+}
+
+impl AccessorType {
+    /// The glTF `type` string.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Scalar => "SCALAR",
+            Self::Vec2 => "VEC2",
+            Self::Vec3 => "VEC3",
+            Self::Vec4 => "VEC4",
+            Self::Mat4 => "MAT4",
+        }
+    }
+
+    /// The shape named by a glTF `type` string, when this reader supports it.
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Scalar, Self::Vec2, Self::Vec3, Self::Vec4, Self::Mat4].into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// Components per element.
+    pub const fn components(self) -> usize {
+        match self {
+            Self::Scalar => 1,
+            Self::Vec2 => 2,
+            Self::Vec3 => 3,
+            Self::Vec4 => 4,
+            Self::Mat4 => 16,
+        }
+    }
+}
+
+/// Component type of an accessor (the glTF `componentType`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComponentType {
+    /// Signed 8-bit integer.
+    Byte,
+    /// Unsigned 8-bit integer.
+    UnsignedByte,
+    /// Signed 16-bit integer.
+    Short,
+    /// Unsigned 16-bit integer.
+    UnsignedShort,
+    /// Unsigned 32-bit integer.
+    UnsignedInt,
+    /// 32-bit float.
+    Float,
+}
+
+impl ComponentType {
+    /// The glTF `componentType` code.
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::Byte => 5120,
+            Self::UnsignedByte => 5121,
+            Self::Short => 5122,
+            Self::UnsignedShort => UNSIGNED_SHORT,
+            Self::UnsignedInt => 5125,
+            Self::Float => FLOAT,
+        }
+    }
+
+    /// The component type with glTF `componentType` code `code`.
+    pub fn from_code(code: u32) -> Option<Self> {
+        [Self::Byte, Self::UnsignedByte, Self::Short, Self::UnsignedShort, Self::UnsignedInt, Self::Float]
+            .into_iter()
+            .find(|component| component.code() == code)
+    }
+
+    /// Bytes per component.
+    pub const fn width(self) -> usize {
+        match self {
+            Self::Byte | Self::UnsignedByte => 1,
+            Self::Short | Self::UnsignedShort => 2,
+            Self::UnsignedInt | Self::Float => 4,
+        }
+    }
+}
+
+/// What an accessor must be to be read: its shape and component type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccessorRequest {
+    /// Required element shape.
+    pub kind: AccessorType,
+    /// Required component type.
+    pub component: ComponentType,
+    /// Scalar model indices ignore the buffer view's stride.
+    pub packed_scalar: bool,
+}
+
+impl AccessorRequest {
+    /// A request that honours the buffer view's stride.
+    pub const fn new(kind: AccessorType, component: ComponentType) -> Self {
+        Self { kind, component, packed_scalar: false }
+    }
+
+    /// The same request, ignoring the buffer view's stride of a scalar accessor.
+    pub const fn packed(self) -> Self {
+        Self { packed_scalar: true, ..self }
+    }
+}
+
+/// Parses a GLB, with `policy` for the chunks after the JSON chunk.
+pub fn parse_glb_chunks_with<'a>(label: &str, bytes: &'a [u8], policy: ChunkPolicy) -> Result<(Value, &'a [u8])> {
+    let allow_extra = policy == ChunkPolicy::IgnoreExtra;
     if bytes.len() < JSON_CHUNK_DATA || &bytes[0..4] != b"glTF" {
         return Err(ContentError::Format(format!("{label}: invalid GLB magic")));
     }
@@ -150,16 +270,15 @@ pub(super) fn optional_index(label: &str, value: &Value, key: &str) -> Result<Op
         .transpose()
 }
 
-/// Reads a borrowed accessor; `packed_scalar` ignores the view stride for scalar model indices.
+/// Reads a borrowed accessor that must match `request`.
 pub fn read_accessor_elements<'a>(
     label: &str,
     json: &Value,
     bin: &'a [u8],
     accessor_idx: usize,
-    expected_type: &str,
-    expected_component: u32,
-    packed_scalar: bool,
+    request: AccessorRequest,
 ) -> Result<AccessorElements<'a>> {
+    let AccessorRequest { kind: expected_kind, component: expected_component, packed_scalar } = request;
     let accessors = json["accessors"]
         .as_array()
         .ok_or_else(|| ContentError::Format(format!("{label}: missing accessors array")))?;
@@ -169,39 +288,23 @@ pub fn read_accessor_elements<'a>(
     let kind = acc["type"]
         .as_str()
         .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} missing type")))?;
-    if kind != expected_type {
+    if kind != expected_kind.name() {
         return Err(ContentError::Format(format!(
-            "{label}: accessor {accessor_idx} has type {kind:?}, expected {expected_type:?}"
+            "{label}: accessor {accessor_idx} has type {kind:?}, expected {:?}",
+            expected_kind.name()
         )));
     }
     let comp_type = acc["componentType"]
         .as_u64()
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} missing componentType")))?;
-    if comp_type != expected_component {
+    if comp_type != expected_component.code() {
         return Err(ContentError::Format(format!(
-            "{label}: accessor {accessor_idx} has componentType {comp_type}, expected {expected_component}"
+            "{label}: accessor {accessor_idx} has componentType {comp_type}, expected {}",
+            expected_component.code()
         )));
     }
-    let components = match kind {
-        "SCALAR" => 1usize,
-        "VEC2" => 2,
-        "VEC3" => 3,
-        "VEC4" => 4,
-        "MAT4" => 16,
-        _ => {
-            return Err(ContentError::Format(format!("{label}: unsupported accessor type {kind:?}")));
-        }
-    };
-    let comp_width = match comp_type {
-        5120 | 5121 => 1usize,
-        5122 | UNSIGNED_SHORT => 2,
-        5125 | FLOAT => 4,
-        _ => {
-            return Err(ContentError::Format(format!("{label}: unsupported componentType {comp_type}")));
-        }
-    };
-    let elem_size = components * comp_width;
+    let elem_size = expected_kind.components() * expected_component.width();
     let count = acc["count"]
         .as_u64()
         .and_then(|v| usize::try_from(v).ok())
@@ -228,7 +331,11 @@ pub fn read_accessor_elements<'a>(
         ))
     })?;
     let declared_stride = optional_index(label, view, "byteStride")?;
-    let stride = if packed_scalar && kind == "SCALAR" { elem_size } else { declared_stride.unwrap_or(elem_size) };
+    let stride = if packed_scalar && expected_kind == AccessorType::Scalar {
+        elem_size
+    } else {
+        declared_stride.unwrap_or(elem_size)
+    };
     if stride < elem_size {
         return Err(ContentError::Format(format!(
             "{label}: bufferView {view_idx} byteStride {stride} < element size {elem_size}"
@@ -291,7 +398,14 @@ mod tests {
                 });
                 document[section][0][key] = bad;
                 assert!(
-                    read_accessor_elements("test", &document, &[0; 4], 0, "SCALAR", FLOAT, false).is_err(),
+                    read_accessor_elements(
+                        "test",
+                        &document,
+                        &[0; 4],
+                        0,
+                        AccessorRequest::new(AccessorType::Scalar, ComponentType::Float)
+                    )
+                    .is_err(),
                     "{section}.{key}"
                 );
             }

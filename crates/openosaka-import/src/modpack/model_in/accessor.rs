@@ -10,7 +10,9 @@ use std::borrow::Cow;
 pub(super) use openosaka_content::model::glb::{
     ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, FLOAT as COMPONENT_FLOAT, UNSIGNED_SHORT,
 };
-use openosaka_content::model::glb::{AccessorElements, read_accessor_elements};
+use openosaka_content::model::glb::{
+    AccessorElements, AccessorRequest, AccessorType, ComponentType, read_accessor_elements,
+};
 pub(super) const TRIANGLES: u64 = 4;
 pub(super) const TRIANGLE_STRIP: u64 = 5;
 /// glTF accessor component types (the OpenGL enum values stored in `componentType`).
@@ -97,21 +99,18 @@ impl Doc<'_> {
             )));
         }
         let kind = found.get("type").and_then(Value::as_str).unwrap_or_default();
-        let ncomp = match kind {
-            "SCALAR" => 1usize,
-            "VEC2" => 2,
-            "VEC3" => 3,
-            "VEC4" => 4,
-            "MAT4" => 16,
-            _ => return Err(reject(format!("{this}: unsupported type `{kind}`"))),
+        let Some(accessor_type) = AccessorType::parse(kind) else {
+            return Err(reject(format!("{this}: unsupported type `{kind}`")));
         };
+        let ncomp = accessor_type.components();
         if !kinds.contains(&kind) {
             return Err(reject(format!("{this} is {kind}, expected one of {}", kinds.join(" or "))));
         }
-        let component = index(found.get("componentType"))
+        let component_type = index(found.get("componentType"))
             .and_then(|c| u32::try_from(c).ok())
-            .filter(|c| matches!(*c, COMPONENT_BYTE..=UNSIGNED_SHORT | COMPONENT_UNSIGNED_INT | COMPONENT_FLOAT))
+            .and_then(ComponentType::from_code)
             .ok_or_else(|| reject(format!("{this}: invalid componentType")))?;
+        let component = component_type.code();
         let count = index(found.get("count")).ok_or_else(|| reject(format!("{this}: invalid `count`")))?;
         if count == 0 {
             return Err(reject(format!("{this} has no elements")));
@@ -134,21 +133,22 @@ impl Doc<'_> {
         {
             return Err(reject(format!("{this}: invalid byteOffset")));
         }
-        let width = match component {
-            COMPONENT_BYTE | COMPONENT_UNSIGNED_BYTE => 1,
-            COMPONENT_SHORT | UNSIGNED_SHORT => 2,
-            _ => crate::model::F32_BYTES,
-        };
-        let element = ncomp * width;
-        if kind != "SCALAR"
+        let element = ncomp * component_type.width();
+        if accessor_type != AccessorType::Scalar
             && view
                 .get("byteStride")
                 .is_some_and(|v| index(Some(v)).is_none_or(|stride| !(element..=MAX_BYTE_STRIDE).contains(&stride)))
         {
             return Err(reject(format!("{this}: invalid byteStride for bufferView {view_index}")));
         }
-        let elements = read_accessor_elements(here, self.json, buffer, idx, kind, component, true)
-            .map_err(|e| reject(e.to_string()))?;
+        let elements = read_accessor_elements(
+            here,
+            self.json,
+            buffer,
+            idx,
+            AccessorRequest::new(accessor_type, component_type).packed(),
+        )
+        .map_err(|e| reject(e.to_string()))?;
         Ok(Raw { elements, count, component, ncomp, normalized })
     }
 

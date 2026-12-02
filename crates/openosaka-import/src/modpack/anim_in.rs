@@ -13,7 +13,9 @@
 //! The input is a mod's file: nothing in here may panic (the release profile aborts), so every index is a `get`,
 //! every offset a checked sum, and every number is checked finite before it reaches a curve.
 
-use openosaka_content::model::glb::{parse_glb_chunks_with_extra_chunks, read_accessor_elements};
+use openosaka_content::model::glb::{
+    AccessorRequest, AccessorType, ChunkPolicy, ComponentType, parse_glb_chunks_with, read_accessor_elements,
+};
 use openosaka_core::bytes::ByteReader;
 use serde_json::{Value, json};
 
@@ -132,7 +134,7 @@ pub(super) struct Gltf<'a> {
 
 impl<'a> Gltf<'a> {
     pub(super) fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let (json, bin) = parse_glb_chunks_with_extra_chunks("animation", bytes, true)
+        let (json, bin) = parse_glb_chunks_with("animation", bytes, ChunkPolicy::IgnoreExtra)
             .map_err(|e| reject(format!("not a valid GLB: {e}")))?;
         if !json.is_object() {
             return Err(reject("not a valid GLB: JSON must be an object"));
@@ -145,21 +147,17 @@ impl<'a> Gltf<'a> {
     }
 
     /// Floats of an accessor (`SCALAR`, `VEC3` or `VEC4` of FLOAT, `count * components` values), through its view's stride.
-    fn accessor(&self, accessor: usize, kind: &str, label: &str) -> Result<Vec<f32>> {
+    fn accessor(&self, accessor: usize, kind: AccessorType, label: &str) -> Result<Vec<f32>> {
         let here = format!("{label}: accessor {accessor}");
-        let width = match kind {
-            "SCALAR" => 1usize,
-            "VEC3" => 3,
-            _ => 4,
-        };
+        let width = kind.components();
         let found = self.array("accessors").get(accessor).ok_or_else(|| reject(format!("{here} does not exist")))?;
         if found.get("sparse").is_some() {
             return Err(reject(format!(
                 "{here} is sparse (`sparse`), which is unsupported; export keys without a sparse accessor"
             )));
         }
-        if found.get("type").and_then(Value::as_str) != Some(kind) {
-            return Err(reject(format!("{here} must be {kind}")));
+        if found.get("type").and_then(Value::as_str) != Some(kind.name()) {
+            return Err(reject(format!("{here} must be {}", kind.name())));
         }
         if found.get("componentType").and_then(Value::as_u64) != Some(u64::from(FLOAT)) {
             return Err(reject(format!(
@@ -184,8 +182,14 @@ impl<'a> Gltf<'a> {
             return Err(reject(format!("{here}: invalid byteStride")));
         }
 
-        let elements = read_accessor_elements(label, &self.json, self.bin, accessor, kind, FLOAT, false)
-            .map_err(|e| reject(e.to_string()))?;
+        let elements = read_accessor_elements(
+            label,
+            &self.json,
+            self.bin,
+            accessor,
+            AccessorRequest::new(kind, ComponentType::Float),
+        )
+        .map_err(|e| reject(e.to_string()))?;
         let mut values = Vec::with_capacity(count * width);
         for i in 0..count {
             let element = elements.get(i).ok_or_else(|| reject(format!("{here} extends past the BIN chunk")))?;
@@ -323,14 +327,17 @@ fn read_channel_keys(
 ) -> Result<Channel> {
     let accessor_of =
         |key: &str| index(sampler.get(key)).ok_or_else(|| reject(format!("{here}: sampler has no `{key}`")));
-    let times = gltf.accessor(accessor_of("input")?, "SCALAR", here)?;
+    let times = gltf.accessor(accessor_of("input")?, AccessorType::Scalar, here)?;
     *total_keys += times.len();
     if *total_keys > MAX_TOTAL_KEYS {
         return Err(reject(format!("{here}: animation exceeds {MAX_TOTAL_KEYS} total keys")));
     }
     let width = if path == Path::Rotation { QUATERNION_WIDTH } else { PATH_COMPONENTS };
-    let mut values =
-        gltf.accessor(accessor_of("output")?, if width == QUATERNION_WIDTH { "VEC4" } else { "VEC3" }, here)?;
+    let mut values = gltf.accessor(
+        accessor_of("output")?,
+        if width == QUATERNION_WIDTH { AccessorType::Vec4 } else { AccessorType::Vec3 },
+        here,
+    )?;
     if values.len() / width != times.len() {
         return Err(reject(format!("{here}: {} key times and {} values", times.len(), values.len() / width)));
     }

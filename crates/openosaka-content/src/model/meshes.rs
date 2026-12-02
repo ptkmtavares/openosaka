@@ -1,6 +1,8 @@
 //! The meshes of a GLB: primitives, bone palettes and the repack of the vertex buffers into the runtime layouts.
 use super::asset::{GeometryDef, MaterialDef, MeshDef, PrimitiveMode, ShaderKind, SubmeshDef, cloth_lanes};
-use super::glb::{AccessorElements, FLOAT, UNSIGNED_SHORT, optional_index, read_accessor_elements};
+use super::glb::{
+    AccessorElements, AccessorRequest, AccessorType, ComponentType, optional_index, read_accessor_elements,
+};
 use crate::vertex::{ROOM, ROOM_LAYOUT, STATIC, STATIC_LAYOUT, SkinLayout, VertexLayout, skin_layout};
 use crate::{ContentError, Result};
 use serde_json::Value;
@@ -144,7 +146,13 @@ fn required_index(here: &str, value: &Value, key: &str) -> Result<usize> {
 /// Reads the index, position, normal, UV and colour accessors of a primitive and checks them against each other.
 fn read_primitive_source<'a>(here: &str, json: &Value, bin: &'a [u8], prim: &Value) -> Result<PrimitiveSource<'a>> {
     let indices_accessor = required_index(here, prim, "indices")?;
-    let indices = read_accessor_elements(here, json, bin, indices_accessor, "SCALAR", UNSIGNED_SHORT, false)?;
+    let indices = read_accessor_elements(
+        here,
+        json,
+        bin,
+        indices_accessor,
+        AccessorRequest::new(AccessorType::Scalar, ComponentType::UnsignedShort),
+    )?;
     if indices.is_empty() {
         return Err(ContentError::Contract(format!("{here}: empty index stream")));
     }
@@ -155,7 +163,13 @@ fn read_primitive_source<'a>(here: &str, json: &Value, bin: &'a [u8], prim: &Val
 
     let attrs = &prim["attributes"];
     let position_accessor = required_index(here, attrs, "POSITION")?;
-    let positions = read_accessor_elements(here, json, bin, position_accessor, "VEC3", FLOAT, false)?;
+    let positions = read_accessor_elements(
+        here,
+        json,
+        bin,
+        position_accessor,
+        AccessorRequest::new(AccessorType::Vec3, ComponentType::Float),
+    )?;
     let vertex_count = positions.len();
     if vertex_count == 0 {
         return Err(ContentError::Contract(format!("{here}: empty vertex stream")));
@@ -167,15 +181,33 @@ fn read_primitive_source<'a>(here: &str, json: &Value, bin: &'a [u8], prim: &Val
         }
     }
     let normal_accessor = required_index(here, attrs, "NORMAL")?;
-    let normals = read_accessor_elements(here, json, bin, normal_accessor, "VEC3", FLOAT, false)?;
+    let normals = read_accessor_elements(
+        here,
+        json,
+        bin,
+        normal_accessor,
+        AccessorRequest::new(AccessorType::Vec3, ComponentType::Float),
+    )?;
     let uv_accessor = required_index(here, attrs, "TEXCOORD_0")?;
-    let uvs = read_accessor_elements(here, json, bin, uv_accessor, "VEC2", FLOAT, false)?;
+    let uvs = read_accessor_elements(
+        here,
+        json,
+        bin,
+        uv_accessor,
+        AccessorRequest::new(AccessorType::Vec2, ComponentType::Float),
+    )?;
     if normals.len() != vertex_count || uvs.len() != vertex_count {
         return Err(ContentError::Format(format!("{here}: attribute vertex count mismatch")));
     }
     let colors = optional_index(here, attrs, "COLOR_0")?
         .map(|accessor| {
-            let colors = read_accessor_elements(here, json, bin, accessor, "VEC4", FLOAT, false)?;
+            let colors = read_accessor_elements(
+                here,
+                json,
+                bin,
+                accessor,
+                AccessorRequest::new(AccessorType::Vec4, ComponentType::Float),
+            )?;
             if colors.len() != vertex_count {
                 return Err(ContentError::Format(format!("{here}: COLOR_0 count mismatch")));
             }
@@ -258,8 +290,20 @@ fn repack_skinned(
     if skin_joint_names.is_empty() {
         return Err(ContentError::Contract(format!("{here}: skinned primitive has no skin in model")));
     }
-    let j_elems = read_accessor_elements(here, json, bin, joints, "VEC4", UNSIGNED_SHORT, false)?;
-    let w_elems = read_accessor_elements(here, json, bin, weights, "VEC4", FLOAT, false)?;
+    let j_elems = read_accessor_elements(
+        here,
+        json,
+        bin,
+        joints,
+        AccessorRequest::new(AccessorType::Vec4, ComponentType::UnsignedShort),
+    )?;
+    let w_elems = read_accessor_elements(
+        here,
+        json,
+        bin,
+        weights,
+        AccessorRequest::new(AccessorType::Vec4, ComponentType::Float),
+    )?;
     if j_elems.len() != source.vertex_count || w_elems.len() != source.vertex_count {
         return Err(ContentError::Format(format!("{here}: JOINTS_0/WEIGHTS_0 count mismatch")));
     }
