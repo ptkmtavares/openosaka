@@ -2,6 +2,7 @@ use openosaka_content::native_save::{
     FaultKind, MAX_FILE_SIZE, NativeSaveError, encode_native_save, parse_native_save,
 };
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
+use openosaka_testkit::crc32_reference as crc;
 
 const WORDS: [u32; 4] = [0x3f80_0000, 0x8000_0000, 0x0000_0000, 0xc0a0_0000]; // 1.0, -0.0, +0.0, -5.0
 
@@ -11,17 +12,6 @@ fn item(key: &[u8], status: u32) -> SavedItem<'_> {
 
 fn view<'a>(items: &'a [SavedItem<'a>]) -> ProgressView<'a> {
     ProgressView { camera_words: WORDS, balance: 7940, items }
-}
-
-fn crc(bytes: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
 }
 
 /// Envelope with a correct CRC around an arbitrary payload, for forging structural faults.

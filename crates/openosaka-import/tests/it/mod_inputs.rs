@@ -5,19 +5,9 @@ use crate::support::mod_inputs::{Img, gradient, ktx2_format, sine, sound, textur
 use crate::support::modpack::{Scratch, error};
 use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::texture::decode_ktx2_rgba;
+use openosaka_testkit::crc32_reference as crc32;
 use proptest::prelude::*;
 use proptest::sample::select;
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
-}
 
 fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = (data.len() as u32).to_be_bytes().to_vec();
