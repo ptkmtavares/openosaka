@@ -3,14 +3,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::{AudioError, require_cues, validate_member};
-use openosaka_content::{ContentError, DecodedSound, MUSIC_MEMBER, Member};
+use openosaka_content::{ContentError, MUSIC_MEMBER, Member};
 
 /// Validates a decoded sound as a playable member: nonzero channels, rate and length.
-fn member_from(sound: DecodedSound) -> Result<Member, AudioError> {
-    let member =
-        Member { name: sound.name, channels: sound.channels, sample_rate: sound.sample_rate, samples: sound.samples };
-    validate_member(&member)?;
-    Ok(member)
+fn member_from(sound: Member) -> Result<Member, AudioError> {
+    validate_member(&sound)?;
+    Ok(sound)
 }
 
 /// Decodes the Opus bytes of the member `name`.

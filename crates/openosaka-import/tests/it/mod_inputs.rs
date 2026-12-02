@@ -38,7 +38,7 @@ fn png_declaring(width: u32, height: u32) -> Vec<u8> {
     png
 }
 
-fn decoded(opus: &[u8]) -> openosaka_content::DecodedSound {
+fn decoded(opus: &[u8]) -> openosaka_content::Member {
     decode_opus_sound("test", opus).expect("the output is Ogg Opus the runtime reads")
 }
 
@@ -50,7 +50,7 @@ fn sound_bytes(scratch: &Scratch, name: &str, bytes: &[u8]) -> Vec<u8> {
     sound(scratch, "sounds/x", name, bytes).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-fn sound_stereo(scratch: &Scratch, interleaved: &[i16]) -> openosaka_content::DecodedSound {
+fn sound_stereo(scratch: &Scratch, interleaved: &[i16]) -> openosaka_content::Member {
     decoded(&sound_bytes(scratch, "stereo.wav", &wav(2, 22_050, interleaved)))
 }
 

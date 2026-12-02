@@ -26,28 +26,14 @@ const OGG_GRANULE_END: usize = 14;
 /// decode to 120 ms, so the decoded size is bounded here rather than by the file size.
 pub const MAX_DECODED_FRAMES: usize = 10 * 60 * OPUS_SAMPLE_RATE as usize;
 
-/// Decoded 48 kHz PCM audio clip (`samples` interleaved by `channels`).
+/// A named sound member with interleaved PCM16 samples for import and playback.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodedSound {
+pub struct Member {
     /// Member name the sound was decoded from.
     pub name: String,
     /// Interleaved channel count.
     pub channels: u16,
     /// Sample rate in Hz (48000 for decoded Opus).
-    pub sample_rate: u32,
-    /// Interleaved PCM16 samples.
-    pub samples: Vec<i16>,
-}
-
-/// One sound member of the content: interleaved little-endian PCM16 samples (what the playback engine buffers and the
-/// importer encodes).
-#[derive(Debug)]
-pub struct Member {
-    /// Member name, as the cue tables spell it.
-    pub name: String,
-    /// Interleaved channel count.
-    pub channels: u16,
-    /// Sample rate in Hz.
     pub sample_rate: u32,
     /// Interleaved PCM16 samples.
     pub samples: Vec<i16>,
@@ -73,11 +59,11 @@ impl std::fmt::Display for AudioError {
 impl std::error::Error for AudioError {}
 
 /// Decodes an Opus sound member, bounded by [`MAX_DECODED_FRAMES`].
-pub fn decode_opus_sound(name: &str, bytes: &[u8]) -> Result<DecodedSound> {
+pub fn decode_opus_sound(name: &str, bytes: &[u8]) -> Result<Member> {
     decode_opus_sound_limited(name, bytes, MAX_DECODED_FRAMES)
 }
 
-fn decode_opus_sound_limited(name: &str, bytes: &[u8], max_frames: usize) -> Result<DecodedSound> {
+fn decode_opus_sound_limited(name: &str, bytes: &[u8], max_frames: usize) -> Result<Member> {
     let mut reader = PacketReader::new(Cursor::new(bytes));
 
     let head = reader
@@ -169,7 +155,7 @@ fn decode_opus_sound_limited(name: &str, bytes: &[u8], max_frames: usize) -> Res
     // The padding of the last packet is given back, so a long track holds only its samples.
     pcm.shrink_to_fit();
 
-    Ok(DecodedSound { name: name.to_owned(), channels, sample_rate: OPUS_SAMPLE_RATE, samples: pcm })
+    Ok(Member { name: name.to_owned(), channels, sample_rate: OPUS_SAMPLE_RATE, samples: pcm })
 }
 
 /// Frames the last Ogg page of `bytes` announces, if it is an end-of-stream page (RFC 3533, section 6: the capture
