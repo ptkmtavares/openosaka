@@ -8,8 +8,8 @@ const OPUS_SAMPLE_RATE: u32 = 48_000;
 const OPUS_HEAD_LEN: usize = 19;
 /// Byte offset of the channel mapping family in an `OpusHead` packet (RFC 7845, section 5.1).
 const OPUS_MAPPING_FAMILY_INDEX: usize = 18;
-/// Maximum Opus packet duration (120 ms at 48 kHz) in frames per channel.
-const MAX_FRAME_SAMPLES: usize = 5760;
+/// Maximum Opus packet duration (120 ms at 48 kHz), in PCM frames.
+const MAX_PACKET_FRAMES: usize = 5760;
 /// The capture pattern that opens every Ogg page (RFC 3533, section 6).
 const OGG_CAPTURE: &[u8; 4] = b"OggS";
 /// Offset of the stream structure version in an Ogg page header (RFC 3533, section 6); always 0.
@@ -120,8 +120,8 @@ fn decode_opus_sound_limited(name: &str, bytes: &[u8], max_frames: usize) -> Res
     let ch = usize::from(channels);
     // A granule is untrusted: limit the initial reservation and let genuine long streams grow as decoded.
     let announced = announced_frames(bytes).map_or(0, |frames| frames.min(max_frames).min(OPUS_SAMPLE_RATE as usize));
-    let mut pcm: Vec<i16> = Vec::with_capacity((announced + MAX_FRAME_SAMPLES) * ch);
-    let mut buf = vec![0i16; MAX_FRAME_SAMPLES * ch];
+    let mut pcm: Vec<i16> = Vec::with_capacity((announced + MAX_PACKET_FRAMES) * ch);
+    let mut buf = vec![0i16; MAX_PACKET_FRAMES * ch];
     let mut decoded_frames = 0usize;
     // The pre-skip samples still to drop from the start of the output.
     let mut skip = pre_skip * ch;
