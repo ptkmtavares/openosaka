@@ -79,6 +79,10 @@ impl NodePhysics {
 fn parse_node_capsule(value: &Value, label: &str) -> Result<NodeCapsule> {
     let map = object(value, label)?;
     only(map, &["to", "radius", "meets", "ignore_skin"], label)?;
+    capsule_attributes(map, label)
+}
+
+fn capsule_attributes(map: &Map<String, Value>, label: &str) -> Result<NodeCapsule> {
     Ok(NodeCapsule {
         to: match map.get("to") {
             Some(value) => string(value, label, "to")?,
@@ -243,9 +247,9 @@ fn parse_meets(value: &Value, label: &str) -> Result<Meets> {
 fn parse_capsule(value: &Value, label: &str) -> Result<CapsuleDef> {
     let map = object(value, label)?;
     only(map, &["from", "to", "radius", "meets", "ignore_skin"], label)?;
-    let name = |key: &str| match map.get(key) {
-        Some(value) => string(value, label, key),
-        None => fail(label, key, "is required"),
+    let from = match map.get("from") {
+        Some(value) => string(value, label, "from")?,
+        None => return fail(label, "from", "is required"),
     };
     Ok(CapsuleDef {
         from: name("from")?,
