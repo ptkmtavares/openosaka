@@ -569,6 +569,13 @@ mod tests {
                     assert_eq!(key.get(&settings), Some(Value::String((*value).to_owned())), "{}", key.name);
                 }
             }
+            match key.kind {
+                Kind::UInt { min, max } if key.values.starts_with("integer ") && key.values.contains("..=") => {
+                    assert_eq!(key.values, format!("integer {min}..={max}"), "{}", key.name);
+                }
+                Kind::Bool => assert_eq!(key.values, "true | false", "{}", key.name),
+                _ => {}
+            }
         }
     }
 
