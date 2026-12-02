@@ -37,10 +37,6 @@ pub(super) const WORKER_STACK_BYTES: usize = 16 << 20;
 const DAY_SECONDS: f32 = 86_400.0;
 
 /// What the world thread was started with.
-#[cfg_attr(
-    not(feature = "window"),
-    expect(dead_code, reason = "the renderer settings are read by the offscreen renderer, which needs `window`")
-)]
 pub(super) struct Setup {
     /// The imported content, or why there is none (reported when a world starts, not before).
     pub content: Result<PathBuf, String>,
