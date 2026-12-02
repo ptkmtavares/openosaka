@@ -39,6 +39,7 @@ impl ClipMask {
     /// run starts are floored, ends are ceiled, and equal adjacent rows are merged.
     pub fn rectangles(&self, size: (u32, u32)) -> Vec<(u32, u32, u32, u32)> {
         if self.width == 0
+            || self.height == 0
             || self.rows.len() != self.height as usize
             || self.rows.iter().flatten().any(|&(start, end)| start > end || end > self.width)
         {
@@ -120,6 +121,7 @@ mod tests {
     fn malformed_masks_do_not_panic() {
         for mask in [
             ClipMask::new(0, 1, vec![vec![(0, 0)]]),
+            ClipMask::new(1, 0, vec![]),
             ClipMask::new(1, 2, vec![vec![(0, 1)]]),
             ClipMask::new(1, 1, vec![vec![(1, 0)]]),
         ] {
