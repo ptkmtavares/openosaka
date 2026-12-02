@@ -6,7 +6,7 @@ use crate::physics::{
 };
 use crate::{ContentError, Result};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// The model's physics descriptor assembled from the `extras.openosaka.physics` of its materials (a cloth profile for that
 /// material) and nodes (a capsule from the node, a volume of the geometries of its mesh, the body skin = its mesh); `None`
@@ -33,7 +33,7 @@ pub(super) fn physics_of(
         Ok(())
     };
     let mut def = PhysicsDef::default();
-    let mut volume_geometries: HashSet<&str> = HashSet::new();
+    let mut volume_geometries = HashMap::new();
     let mut found = false;
     for gl_mat in json.get("materials").and_then(Value::as_array).into_iter().flatten() {
         let Some(block) = gl_mat.pointer("/extras/openosaka/physics") else { continue };
@@ -79,7 +79,15 @@ pub(super) fn physics_of(
                 })?;
             if let Some(cut) = node.volume {
                 for submesh in &mesh.submeshes {
-                    if volume_geometries.insert(submesh.geometry.as_str()) {
+                    if let Some(previous) = volume_geometries.get(submesh.geometry.as_str()) {
+                        if *previous != cut {
+                            return Err(ContentError::Contract(format!(
+                                "{here}: geometry {} has conflicting volume cuts",
+                                submesh.geometry
+                            )));
+                        }
+                    } else {
+                        volume_geometries.insert(submesh.geometry.as_str(), cut);
                         if def.volumes.len() == MAX_VOLUMES {
                             return Err(too_many(&here, "volumes", MAX_VOLUMES));
                         }
@@ -97,4 +105,32 @@ pub(super) fn physics_of(
         }
     }
     Ok(found.then_some(def))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::SubmeshDef;
+    use serde_json::json;
+
+    #[test]
+    fn shared_volume_geometry_rejects_conflicting_cuts() {
+        let meshes = vec![MeshDef {
+            name: "mesh".into(),
+            submeshes: vec![SubmeshDef {
+                material: String::new(),
+                geometry: "shared".into(),
+                material_index: 0,
+                geometry_index: 0,
+            }],
+        }];
+        let document = |second| {
+            json!({"nodes": [
+                {"name": "a", "mesh": 0, "extras": {"openosaka": {"physics": {"volume": "whole"}}}},
+                {"name": "b", "mesh": 0, "extras": {"openosaka": {"physics": {"volume": second}}}}
+            ]})
+        };
+        assert!(physics_of("test", &document(json!("whole")), &[], &meshes).is_ok());
+        assert!(physics_of("test", &document(json!({"top": 2})), &[], &meshes).is_err());
+    }
 }
