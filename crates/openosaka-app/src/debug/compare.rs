@@ -26,8 +26,8 @@ pub(crate) fn run(args: CompareArgs) -> Result<(), Box<dyn Error>> {
     // Two files are compared whatever their names: they pair under the name of the first.
     let single = (!args.a.is_dir() && !args.b.is_dir()).then(|| PathBuf::from(name_of(&args.a)));
     let (files_a, files_b) = (list(&args.a, single.as_deref())?, list(&args.b, single.as_deref())?);
-    let only_a: Vec<String> = files_a.keys().filter(|path| !files_b.contains_key(*path)).map(|p| p.display().to_string()).collect();
-    let only_b: Vec<String> = files_b.keys().filter(|path| !files_a.contains_key(*path)).map(|p| p.display().to_string()).collect();
+    let only_a: Vec<String> = files_a.keys().filter(|path| !files_b.contains_key(*path)).map(|p| report_path(p)).collect();
+    let only_b: Vec<String> = files_b.keys().filter(|path| !files_a.contains_key(*path)).map(|p| report_path(p)).collect();
     let mut files = Vec::new();
     for (relative, path_a) in &files_a {
         if let Some(path_b) = files_b.get(relative) {
@@ -59,8 +59,7 @@ pub(crate) fn run(args: CompareArgs) -> Result<(), Box<dyn Error>> {
     if identical { Ok(()) } else { Err("the inputs differ".into()) }
 }
 
-/// The files of `path` by relative path (`/` separated): a file is itself under `file_name` (default its own name), a
-/// folder is walked.
+/// The files of `path` by native relative path: a file is itself under `file_name` (default its own name), a folder is walked.
 fn list(path: &Path, file_name: Option<&Path>) -> Result<BTreeMap<PathBuf, PathBuf>, String> {
     let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut files = BTreeMap::new();
@@ -77,6 +76,10 @@ fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
+fn report_path(path: &Path) -> String {
+    path.components().map(|component| component.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
 fn walk(folder: &Path, prefix: &Path, files: &mut BTreeMap<PathBuf, PathBuf>) -> Result<(), String> {
     let entries = fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     for entry in entries {
@@ -86,7 +89,7 @@ fn walk(folder: &Path, prefix: &Path, files: &mut BTreeMap<PathBuf, PathBuf>) ->
         let kind = entry.file_type().map_err(|error| format!("{}: {error}", path.display()))?;
         if kind.is_dir() {
             walk(&path, &name, files)?;
-        } else if kind.is_file() {
+        } else if kind.is_file() || (kind.is_symlink() && path.is_file()) {
             files.insert(name, path);
         }
     }
@@ -105,7 +108,7 @@ fn compare_file(relative: &Path, a: &Path, b: &Path, args: &CompareArgs) -> Resu
         _ => None,
     }
     .unwrap_or_else(|| json!({ "kind": "bytes", "identical": bytes_a == bytes_b }));
-    entry["path"] = json!(relative.display().to_string());
+    entry["path"] = json!(report_path(relative));
     Ok(entry)
 }
 

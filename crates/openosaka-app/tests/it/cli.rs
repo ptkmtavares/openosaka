@@ -722,6 +722,54 @@ fn debug_compare_reports_the_differing_pixel_and_json_pointer() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "debug")]
+#[test]
+fn debug_compare_reports_nested_relative_paths() -> TestResult {
+    let scratch = Scratch::new("debug-compare-nested")?;
+    let (a, b) = (scratch.path().join("a"), scratch.path().join("b"));
+    for folder in [&a, &b] {
+        std::fs::create_dir_all(folder.join("nested"))?;
+    }
+    std::fs::write(a.join("nested/shared.txt"), b"a")?;
+    std::fs::write(b.join("nested/shared.txt"), b"b")?;
+    std::fs::write(a.join("nested/only-a.txt"), b"a")?;
+    std::fs::write(b.join("nested/only-b.txt"), b"b")?;
+    let output = scratch.run(&["debug", "compare", &a.to_string_lossy(), &b.to_string_lossy(), "--json"])?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(report["only_a"], serde_json::json!(["nested/only-a.txt"]));
+    assert_eq!(report["only_b"], serde_json::json!(["nested/only-b.txt"]));
+    assert_eq!(report["files"][0]["path"], "nested/shared.txt");
+    assert_eq!(report["files"][0]["identical"], false);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[cfg(unix)]
+#[test]
+fn debug_compare_follows_file_links_but_not_directory_links() -> TestResult {
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::new("debug-compare-links")?;
+    let (a, b) = (scratch.path().join("a"), scratch.path().join("b"));
+    std::fs::create_dir_all(&a)?;
+    std::fs::create_dir_all(&b)?;
+    let (target_a, target_b) = (scratch.path().join("target-a"), scratch.path().join("target-b"));
+    std::fs::write(&target_a, b"a")?;
+    std::fs::write(&target_b, b"b")?;
+    symlink(&target_a, a.join("linked.txt"))?;
+    symlink(&target_b, b.join("linked.txt"))?;
+    symlink(&a, a.join("cycle"))?;
+    symlink(&b, b.join("cycle"))?;
+    let output = scratch.run(&["debug", "compare", &a.to_string_lossy(), &b.to_string_lossy(), "--json"])?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(report["files"].as_array().map(Vec::len), Some(1));
+    assert_eq!(report["files"][0]["path"], "linked.txt");
+    assert_eq!(report["files"][0]["identical"], false);
+    Ok(())
+}
+
 /// A word that is no command and no file is a mistyped command: clap's usage error (status 2) with its suggestion. It
 /// must not reach the opening of paths, which may show a message box that a developer's desktop or a Windows runner
 /// would wait on.
