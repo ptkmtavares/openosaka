@@ -11,8 +11,8 @@ pub enum TextureLevels {
     /// Every level of the file (`mipmaps=on`).
     #[default]
     Chain,
-    /// Level 0 only: the original's one-level footprint (`mipmaps=off`, the default), a quarter less decode work and a
-    /// third less memory than the chain.
+    /// Level 0 only: the original's one-level footprint (`mipmaps=off`, the default), roughly a quarter less decode
+    /// work and memory than a full mip chain.
     Base,
 }
 
@@ -308,8 +308,8 @@ pub fn decode_ktx2_rgba_levels(bytes: &[u8], levels: TextureLevels) -> Result<De
         (None, Some(ktx2::ColorModel::UASTC)) => {
             for (i, level) in levels.enumerate() {
                 let (lw, lh) = (level_side(width, i), level_side(height, i));
-                let (bx, by) = (lw.div_ceil(4), lh.div_ceil(4));
-                let expected_blocks = u64::from(bx) * u64::from(by) * 16;
+                let (bx, by) = (lw.div_ceil(BC7_BLOCK_SIDE), lh.div_ceil(BC7_BLOCK_SIDE));
+                let expected_blocks = u64::from(bx) * u64::from(by) * BC7_BLOCK_BYTES;
                 let rgba_bytes = u64::from(lw) * u64::from(lh) * 4;
                 charge(&mut budget, expected_blocks + rgba_bytes)?;
                 let raw = decompress_level(header.supercompression_scheme, level, expected_blocks)?;
