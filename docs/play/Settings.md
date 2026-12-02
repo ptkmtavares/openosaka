@@ -30,6 +30,10 @@ openosaka config explain [graphics.backend] # accepted values, default and docum
 openosaka config path | edit               # print the file; open it in $VISUAL/$EDITOR and check it afterwards
 ```
 
+For both edit commands, a nonempty `VISUAL` takes precedence over `EDITOR`. If its entire value is an existing file,
+it is used as the editor path, including any spaces. Otherwise, the value is split on whitespace into a program and
+arguments (for example, `code -w`); quotes are not interpreted. The file to edit is appended as the last argument.
+
 `openosaka config explain` is the authoritative reference of every key, accepted values and defaults; the tables below
 are a summary of it.
 

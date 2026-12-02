@@ -503,12 +503,19 @@ fn editor_for(path: &Path) -> Result<OsString, AppError> {
 
 /// Runs `editor` on `path` and waits.
 fn run_editor(editor: &std::ffi::OsStr, path: &Path) -> Result<(), AppError> {
-    // The variable may hold a command with arguments (`code -w`).
-    let editor = editor.to_string_lossy().into_owned();
-    let mut words = editor.split_whitespace().map(OsString::from);
-    let program = words.next().ok_or("the editor command is empty")?;
-    let status = process::Command::new(&program)
-        .args(words)
+    // A whole existing path takes precedence over a command with whitespace-separated arguments.
+    let mut command = if Path::new(editor).is_file() {
+        process::Command::new(editor)
+    } else {
+        let editor = editor.to_string_lossy();
+        let mut words = editor.split_whitespace();
+        let program = words.next().ok_or("the editor command is empty")?;
+        let mut command = process::Command::new(program);
+        command.args(words);
+        command
+    };
+    let program = command.get_program().to_os_string();
+    let status = command
         .arg(path)
         .status()
         .map_err(|error| format!("starting the editor {}: {error}", program.to_string_lossy()))?;

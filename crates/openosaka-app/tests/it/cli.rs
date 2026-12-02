@@ -320,7 +320,7 @@ fn config_preset_edit_needs_an_editor_and_one_of_your_presets() -> TestResult {
 #[cfg(unix)]
 fn editor_writing(scratch: &Scratch, content: &str) -> Result<std::path::PathBuf, Box<dyn Error>> {
     use std::os::unix::fs::PermissionsExt;
-    let script = scratch.path().join("editor.sh");
+    let script = scratch.path().join("editor with spaces.sh");
     std::fs::write(&script, format!("#!/bin/sh\nprintf '%s' '{content}' > \"$1\"\n"))?;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
     Ok(script)
@@ -350,6 +350,31 @@ fn config_preset_edit_opens_the_editor_and_checks_the_result() -> TestResult {
     let failed = edit(Path::new("false"))?;
     assert_eq!(failed.status.code(), Some(1));
     assert!(stderr(&failed).contains("ended with"), "{}", stderr(&failed));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn config_edit_accepts_editor_paths_and_arguments() -> TestResult {
+    use std::os::unix::{ffi::OsStringExt, fs::PermissionsExt};
+
+    let scratch = Scratch::new("config-editor")?;
+    let mut name = b"editor ".to_vec();
+    name.push(0xff);
+    let editor = scratch.path().join(std::ffi::OsString::from_vec(name));
+    std::fs::write(&editor, "#!/bin/sh\nprintf '[audio]\\nvolume = 5\\n' > \"$1\"\n")?;
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755))?;
+    let output = scratch.command().args(["config", "edit"]).env("EDITOR", &editor).output()?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&scratch.run(&["config", "get", "audio.volume"])?).trim(), "5");
+
+    let editor = scratch.path().join("editor.sh");
+    std::fs::write(&editor, "#!/bin/sh\n[ \"$1\" = --wait ] || exit 1\nprintf '[audio]\\nvolume = 6\\n' > \"$2\"\n")?;
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755))?;
+    let command = format!("{} --wait", editor.display());
+    let output = scratch.command().args(["config", "edit"]).env("VISUAL", command).output()?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&scratch.run(&["config", "get", "audio.volume"])?).trim(), "6");
     Ok(())
 }
 
