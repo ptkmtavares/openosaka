@@ -288,6 +288,16 @@ mod tests {
         assert_eq!(settings, defaults);
     }
 
+    #[test]
+    fn failed_first_run_creation_keeps_the_frontend_for_overrides() {
+        let scratch = openosaka_testkit::Scratch::new("first-run-surface");
+        let path = scratch.join("tsu_han.cfg");
+        let settings = Settings::load_or_create(Some(&path), Some(Mode::Wallpaper)).unwrap();
+        let overrides =
+            Overrides { set: vec![("wallpaper.controls.camera_key".into(), "off".into())], ..Overrides::default() };
+        assert!(settings.with_overrides(&overrides).unwrap().controls.camera.is_none());
+    }
+
     /// An existing file is never rewritten; a file that cannot be created is a warning, not an error.
     #[test]
     fn load_or_create_keeps_an_existing_file_and_survives_a_write_failure() {

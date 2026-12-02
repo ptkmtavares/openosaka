@@ -171,7 +171,7 @@ impl Settings {
             Some(path) => (Some(path.to_path_buf()), true),
             None => (default_path(|key| std::env::var_os(key), cfg!(windows)), false),
         };
-        let Some(path) = path else { return Ok(Self::default()) };
+        let Some(path) = path else { return Ok(Self { surface, ..Self::default() }) };
         if explicit.is_none() {
             warn_old_format(&path);
         }
@@ -179,7 +179,9 @@ impl Settings {
             Ok(bytes) => {
                 String::from_utf8(bytes).map_err(|_| invalid(SettingsError::NotUtf8 { path: path.clone() }))?
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound && !required => return Ok(Self::default()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound && !required => {
+                return Ok(Self { surface, ..Self::default() });
+            }
             Err(source) => return Err(io::Error::new(source.kind(), SettingsError::Read { path, source })),
         };
         parse(&text, path.parent().unwrap_or(Path::new("")), surface)
@@ -210,7 +212,7 @@ impl Settings {
                     eprintln!(
                         "warning: could not create the settings file ({error}); running with the default settings"
                     );
-                    return Ok(Self::default());
+                    return Ok(Self { surface, ..Self::default() });
                 }
             }
         }
