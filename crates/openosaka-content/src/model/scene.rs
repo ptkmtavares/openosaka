@@ -2,8 +2,13 @@
 //! transforms their bind pose.
 use super::asset::{NodeReference, SceneNode, TransformNode};
 use super::glb::{FLOAT, f32_le, parse_f32_array, read_accessor_elements};
+use crate::anim::{NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentError, Result};
 use serde_json::Value;
+/// Default transform attribute when a GLB does not provide one. Source: HGM node attribute.
+const DEFAULT_ATTRIBUTE: u32 = 1;
+/// Scene-node attribute used for a mesh. Source: HGM node attribute.
+const MESH_ATTRIBUTE: u32 = 2;
 
 /// The scene graph read from the document, with the maps from glTF node indices to what they became.
 pub(super) struct SceneGraph<'a> {
@@ -65,8 +70,11 @@ impl SceneGraph<'_> {
                 }
                 NodeReference::Mesh(mesh_idx)
             } else {
-                let attr =
-                    osaka.get("attribute").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).unwrap_or(1);
+                let attr = osaka
+                    .get("attribute")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(DEFAULT_ATTRIBUTE);
                 let scalars = if let Some(rest) = osaka.get("rest") {
                     parse_f32_array::<9>(&here, rest)?
                 } else {
@@ -92,8 +100,8 @@ impl SceneGraph<'_> {
             };
 
             let node_attr = match reference {
-                NodeReference::Mesh(_) => 2,
-                NodeReference::Transform(_) => 4,
+                NodeReference::Mesh(_) => MESH_ATTRIBUTE,
+                NodeReference::Transform(_) => NODE_TARGET,
             };
             nodes.push(SceneNode {
                 name: node_name,
@@ -251,7 +259,7 @@ pub(super) fn bind_skin(label: &str, json: &Value, bin: &[u8], graph: &mut Scene
                 }
                 transforms[t_idx].bind_tail =
                     Some([m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13], m[2], m[6], m[10], m[14]]);
-                nodes[s_idx].attribute = 11;
+                nodes[s_idx].attribute = SKIN_JOINT_TARGET;
             }
         }
     }

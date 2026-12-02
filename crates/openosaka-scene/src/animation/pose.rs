@@ -850,7 +850,6 @@ mod tests {
                     target_type,
                     component,
                     curve_name: curve_name.into(),
-                    mode: 0,
                     segments: vec![CurveSegment { duration: 10.0, delta: 0.0, base: value }],
                 })
                 .collect(),

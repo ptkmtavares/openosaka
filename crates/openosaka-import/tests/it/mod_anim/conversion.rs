@@ -232,7 +232,7 @@ fn roundtrip_decodes_with_decode_glb_anim_and_is_finite() {
     let got: Vec<(&str, usize)> = clip.tracks.iter().map(|t| (t.target.as_str(), t.component as usize)).collect();
     assert_eq!(got, expected);
     for track in &clip.tracks {
-        assert_eq!((track.target_type, track.mode), (4, 0));
+        assert_eq!(track.target_type, 4);
         assert!(!track.curve_name.is_empty());
         assert!(!track.segments.is_empty());
         assert!(

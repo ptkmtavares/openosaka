@@ -65,7 +65,7 @@ fn all_185_anim_groups_match_hga_period_and_segments_bit_for_bit() {
                 assert_eq!(track.target_type, control.target_type);
                 assert_eq!(track.component, control.component);
                 assert_eq!(track.curve_name, control.curve);
-                assert_eq!(track.mode, curve.mode);
+                assert_eq!(curve.mode, 0);
 
                 let expected_kind = match (control.target_type, control.component) {
                     (4 | 11, 0..=8 | 13) => TargetKind::Node,

@@ -2,6 +2,17 @@ use crate::model::{FLOAT, parse_glb_chunks, read_accessor_elements};
 use crate::{ContentError, Result};
 
 const EXTENSION: &str = "OPENOSAKA_scalar_tracks";
+/// Plain transform target code in the scalar-track extension. Source: HGA control target type.
+pub(crate) const NODE_TARGET: u32 = 4;
+/// Skin joint target code in the scalar-track extension. Source: HGA control target type.
+pub(crate) const SKIN_JOINT_TARGET: u32 = 11;
+
+fn required_u32(label: &str, value: &serde_json::Value, key: &str) -> Result<u32> {
+    value[key]
+        .as_u64()
+        .and_then(|number| u32::try_from(number).ok())
+        .ok_or_else(|| ContentError::Format(format!("{label}: missing {key}")))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Node, texture, or material that a scalar track animates.
@@ -38,8 +49,6 @@ pub struct ScalarTrack {
     pub component: u32,
     /// Name of the source curve.
     pub curve_name: String,
-    /// Source curve mode code.
-    pub mode: u32,
     /// Curve segments, in time order.
     pub segments: Vec<CurveSegment>,
 }
@@ -106,23 +115,14 @@ pub fn decode_glb_anim(group: &str, bytes: &[u8]) -> Result<ClipGroup> {
             .ok_or_else(|| ContentError::Format(format!("{here}: invalid target name")))?
             .to_owned();
 
-        let target_type = tr["target_type"]
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok())
-            .ok_or_else(|| ContentError::Format(format!("{here}: missing target_type")))?;
-        let component = tr["component"]
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok())
-            .ok_or_else(|| ContentError::Format(format!("{here}: missing component")))?;
+        let target_type = required_u32(&here, tr, "target_type")?;
+        let component = required_u32(&here, tr, "component")?;
         let curve_name = tr["curve"]
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| ContentError::Format(format!("{here}: missing curve name")))?
             .to_owned();
-        let mode = tr["mode"]
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok())
-            .ok_or_else(|| ContentError::Format(format!("{here}: missing mode")))?;
+        let mode = required_u32(&here, tr, "mode")?;
         if mode != 0 {
             return Err(ContentError::Contract(format!("{here}: unsupported curve mode {mode}")));
         }
@@ -146,7 +146,7 @@ pub fn decode_glb_anim(group: &str, bytes: &[u8]) -> Result<ClipGroup> {
             segments.push(CurveSegment { duration, delta, base });
         }
 
-        tracks.push(ScalarTrack { target, target_kind, target_type, component, curve_name, mode, segments });
+        tracks.push(ScalarTrack { target, target_kind, target_type, component, curve_name, segments });
     }
 
     Ok(ClipGroup { name: group.to_owned(), period, tracks })

@@ -1,8 +1,11 @@
 //! Shared, versioned contracts for mod manifests and room decorations.
+use crate::anim::{NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ClipGroup, ContentError, ModelAsset, Result, ShaderKind, TargetKind, is_valid_mod_id};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::num::{NonZeroU16, NonZeroU32};
+/// Translation, rotation and scale each expose three scalar channels.
+const TRS_COMPONENTS: u32 = 9;
 
 /// Maximum size of a decoration declaration in bytes.
 pub const MAX_DECORATION_BYTES: usize = 16 * 1024;
@@ -393,11 +396,11 @@ pub fn validate_decoration_clip(model: &ModelAsset, clip: &ClipGroup) -> Result<
         let Some(node) = nodes.next() else {
             return Err(fail(&format!("missing target {}", track.target)));
         };
-        let tag = if node.bind_tail.is_some() { 11 } else { 4 };
+        let tag = if node.bind_tail.is_some() { SKIN_JOINT_TARGET } else { NODE_TARGET };
         if nodes.next().is_some()
             || track.target_kind != TargetKind::Node
             || track.target_type != tag
-            || track.component > 8
+            || track.component >= TRS_COMPONENTS
             || !seen.insert((&track.target, track.component))
             || track.segments.is_empty()
         {
@@ -502,7 +505,6 @@ mod tests {
                 target_type: 4,
                 component: 1,
                 curve_name: "y".into(),
-                mode: 0,
                 segments: vec![crate::CurveSegment { duration: 1.0, delta: 1.0, base: 0.0 }],
             }],
         };
