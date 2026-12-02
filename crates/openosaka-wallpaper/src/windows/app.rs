@@ -122,11 +122,11 @@ impl<'a, 's> App<'a, 's> {
             device_events: 0,
             events_since: Instant::now(),
             started: false,
-            wanted: run.settings.wallpaper_output.clone(),
+            wanted: run.settings.wallpaper.output.clone(),
             pause: Pause {
                 inputs: PauseInputs::default(),
-                idle_after: (run.settings.wallpaper_idle_pause > 0)
-                    .then(|| Duration::from_secs(u64::from(run.settings.wallpaper_idle_pause))),
+                idle_after: (run.settings.wallpaper.idle_pause_s > 0)
+                    .then(|| Duration::from_secs(u64::from(run.settings.wallpaper.idle_pause_s))),
                 poll_due: Instant::now(),
             },
             desktop: Desktop {
