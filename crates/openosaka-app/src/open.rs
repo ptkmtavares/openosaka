@@ -13,8 +13,6 @@ use zip::ZipArchive;
 use crate::cli::ImportArgs;
 use crate::import::{self, Carry, SaveImport};
 
-/// The manifest every mod holds at its root (`openosaka_import::modpack`).
-
 /// What a path handed to the program is. The order is the order they are opened in: a mod needs the game's content, so
 /// the game comes first whatever order a file manager lists a selection in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -36,7 +36,7 @@ pub use model::{
     ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
     SubmeshDef, TextureRecord, TransformNode,
 };
-pub use sound::{AudioError, DecodedSound, Member};
+pub use sound::{AudioError, Member};
 pub use store::ContentStore;
 pub use texture::{Bc7Texture, DecodedTexture, TextureImage, TextureLevels};
 pub use ui::{ClipMask, CursorImage};
