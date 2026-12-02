@@ -91,7 +91,7 @@ pub(super) fn source(mods: &Path, id: &str) -> Result<PathBuf> {
     }
 }
 pub(super) fn check_built(mods: &Path, id: &str, create: bool) -> Result<PathBuf> {
-    let root = mods.join(".built");
+    let root = mods.join(openosaka_content::BUILT_DIR);
     if create {
         directory(&root)?;
     } else {

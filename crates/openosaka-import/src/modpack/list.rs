@@ -86,7 +86,7 @@ fn read_mod_manifest(path: &Path) -> Option<ContentManifest> {
 
 /// Whether the layer is missing or was built from a different source.
 fn needs_build(mods_dir: &Path, id: &str, source: Option<&PathBuf>) -> bool {
-    let built = mods_dir.join(".built").join(id);
+    let built = openosaka_content::built_dir(mods_dir, id);
     let Ok(record) = BuildRecord::read(&built) else { return true };
     source.is_some_and(|source| matches!(record.is_fresh(source), Ok(false)))
 }
@@ -117,9 +117,9 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     let mut applied_order = 0usize;
     for id in ids {
         let position = listed.iter().position(|listed| *listed == id).map(|index| index + 1);
-        let built = mods_dir.join(".built").join(&id);
+        let built = openosaka_content::built_dir(mods_dir, &id);
         let applied = store.mods().iter().find(|info| info.id == id);
-        let info = std::fs::read_to_string(built.join("mod.toml"))
+        let info = std::fs::read_to_string(built.join(openosaka_content::MANIFEST_FILE))
             .ok()
             .and_then(|text| ModManifest::parse(&text).ok())
             .or_else(|| {
@@ -143,18 +143,19 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
                 .map_or_else(|| "the game did not apply the layer".to_owned(), str::to_owned);
             ModState::Ignored(reason)
         };
-        let mut resources: Vec<ListedResource> = read_mod_manifest(&built.join("content.toml"))
-            .map(|manifest| {
-                manifest
-                    .resources
-                    .into_iter()
-                    .map(|r| ListedResource {
-                        replaces_base: base.contains(&target(&r.logical.to_ascii_lowercase())),
-                        logical: r.logical,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut resources: Vec<ListedResource> =
+            read_mod_manifest(&built.join(openosaka_content::CONTENT_MANIFEST_FILE))
+                .map(|manifest| {
+                    manifest
+                        .resources
+                        .into_iter()
+                        .map(|r| ListedResource {
+                            replaces_base: base.contains(&target(&r.logical.to_ascii_lowercase())),
+                            logical: r.logical,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
         resources.sort_by(|a, b| a.logical.cmp(&b.logical));
         if state == ModState::Ok {
             for resource in &resources {

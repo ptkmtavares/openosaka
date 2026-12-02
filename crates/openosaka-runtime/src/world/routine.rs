@@ -152,7 +152,10 @@ fn identity(content: &ContentStore, hirahira: bool) -> std::io::Result<blake3::H
     }
     hash.update(&[u8::from(hirahira)]);
     for (index, root) in content.roots().iter().enumerate() {
-        for name in ["content.toml"].into_iter().chain((index != 0).then_some("build.toml")) {
+        for name in [openosaka_content::CONTENT_MANIFEST_FILE]
+            .into_iter()
+            .chain((index != 0).then_some(openosaka_content::BUILD_RECORD_FILE))
+        {
             let bytes = openosaka_core::fs::read_bounded(&root.join(name), 16 << 20)?;
             hash.update(blake3::hash(&bytes).as_bytes());
         }

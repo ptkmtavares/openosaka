@@ -73,7 +73,7 @@ pub fn export_profile(content: &Path, mods: &Path, file: &Path) -> Result<()> {
             return Err(reject("profile destination is inside a mod source"));
         }
     }
-    for name in [".built", ".recovery", ".transactions"] {
+    for name in [openosaka_content::BUILT_DIR, ".recovery", ".transactions"] {
         let path = mods.join(name);
         if path.exists() && parent.starts_with(fs::canonicalize(path)?) {
             return Err(reject(format!("profile destination is inside {name}")));

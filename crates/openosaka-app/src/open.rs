@@ -14,7 +14,6 @@ use crate::cli::ImportArgs;
 use crate::import::{self, Carry, SaveImport};
 
 /// The manifest every mod holds at its root (`openosaka_import::modpack`).
-const MOD_MANIFEST: &str = "mod.toml";
 
 /// What a path handed to the program is. The order is the order they are opened in: a mod needs the game's content, so
 /// the game comes first whatever order a file manager lists a selection in.
@@ -32,13 +31,13 @@ enum Kind {
 /// for `mod add` (`openosaka_import::modpack`).
 fn holds_mod_manifest(path: &Path) -> bool {
     if path.is_dir() {
-        return path.join(MOD_MANIFEST).is_file();
+        return path.join(openosaka_content::MANIFEST_FILE).is_file();
     }
     path.extension().is_some_and(|extension| extension == "zip")
         && File::open(path)
             .ok()
             .and_then(|file| ZipArchive::new(file).ok())
-            .is_some_and(|mut archive| archive.by_name(MOD_MANIFEST).is_ok())
+            .is_some_and(|mut archive| archive.by_name(openosaka_content::MANIFEST_FILE).is_ok())
 }
 
 /// What `path` is, or why it is none of the three. The game and the mod are told by what is in them first: a `.dat` is

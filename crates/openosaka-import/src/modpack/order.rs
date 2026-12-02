@@ -14,7 +14,7 @@ pub enum RelativeOrder<'a> {
 }
 
 fn text(mods: &Path) -> Result<String> {
-    let path = mods.join("order.txt");
+    let path = mods.join(openosaka_content::ORDER_FILE);
     transaction::check_file(&path)?;
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
@@ -49,7 +49,7 @@ fn save(mods: &Path, before: &str, after: &str) -> Result<bool> {
     if before == after {
         return Ok(false);
     }
-    openosaka_core::fs::replace_file(&mods.join("order.txt"), after.as_bytes())?;
+    openosaka_core::fs::replace_file(&mods.join(openosaka_content::ORDER_FILE), after.as_bytes())?;
     Ok(true)
 }
 

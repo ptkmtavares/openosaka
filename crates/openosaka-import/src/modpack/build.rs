@@ -6,7 +6,7 @@
 //! rebuild keeps the previous layer.
 
 use super::anim_in::{convert_nodes, has_exact_tracks};
-use super::install::{LIMITS, MANIFEST_FILE, ModSource};
+use super::install::{LIMITS, ModSource};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
@@ -22,7 +22,7 @@ use openosaka_content::mods::{
 };
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use openosaka_content::sound::decode_opus_sound;
-use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, ModelAsset, SourceHash};
+use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
 use openosaka_sim::{
     items::{ItemKind, RECEIVERS},
@@ -343,7 +343,7 @@ pub(super) fn installed(mods_dir: &Path) -> Result<Installed> {
             }
         };
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name == "order.txt" {
+        if name.starts_with('.') || name == openosaka_content::ORDER_FILE {
             continue;
         }
         let path = entry.path();

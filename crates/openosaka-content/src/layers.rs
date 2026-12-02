@@ -7,8 +7,23 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-/// Version of the build record written to `build.toml`.
+/// Version of the build record written to [`BUILD_RECORD_FILE`].
 pub const BUILD_API: u32 = 1;
+/// The load order of the mods, in the mods directory.
+pub const ORDER_FILE: &str = "order.txt";
+/// The directory of the mods directory that holds the converted layers, one folder per mod id.
+pub const BUILT_DIR: &str = ".built";
+/// What a converted layer was built from, in its folder.
+pub const BUILD_RECORD_FILE: &str = "build.toml";
+/// The manifest of a mod, in its source and in its converted layer.
+pub const MANIFEST_FILE: &str = "mod.toml";
+/// The resource table of a layer, in its folder.
+pub const CONTENT_MANIFEST_FILE: &str = "content.toml";
+
+/// The folder of the converted layer of mod `id`.
+pub fn built_dir(mods_dir: &Path, id: &str) -> PathBuf {
+    mods_dir.join(BUILT_DIR).join(id)
+}
 
 /// A mod layer applied on top of the base content.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,14 +62,14 @@ pub struct BuildRecord {
 impl BuildRecord {
     /// Reads `<built_dir>/build.toml`; a missing file is an [`ContentError::Io`] with kind `NotFound`.
     pub fn read(built_dir: &Path) -> Result<Self> {
-        let path = built_dir.join("build.toml");
+        let path = built_dir.join(BUILD_RECORD_FILE);
         let text = std::fs::read_to_string(&path)?;
         toml::from_str(&text).map_err(|e| ContentError::Format(format!("{}: {e}", path.display())))
     }
 
     /// Writes `<built_dir>/build.toml`, creating the directory when needed.
     pub fn write(&self, built_dir: &Path) -> Result<()> {
-        let path = built_dir.join("build.toml");
+        let path = built_dir.join(BUILD_RECORD_FILE);
         let text = toml::to_string(self).map_err(|e| ContentError::Format(format!("{}: {e}", path.display())))?;
         std::fs::create_dir_all(built_dir)?;
         std::fs::write(path, text)?;

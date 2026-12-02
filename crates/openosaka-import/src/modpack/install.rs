@@ -40,7 +40,7 @@ pub(super) const LIMITS: Limits =
 /// `mod.toml` is read whole; a real one is a few lines.
 const MANIFEST_MAX: u64 = 64 << 10;
 
-pub(super) const MANIFEST_FILE: &str = "mod.toml";
+use openosaka_content::MANIFEST_FILE;
 
 enum Kind {
     Folder(PathBuf),

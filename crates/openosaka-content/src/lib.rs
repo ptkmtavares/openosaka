@@ -28,7 +28,10 @@ pub use anim::{ClipGroup, CurveSegment, ScalarTrack, TargetKind};
 pub use contract::OSAKA_ROOT_SCALE;
 pub use cue::{CUES, MUSIC_MEMBER, cue_member};
 pub use error::{ContentError, Result};
-pub use layers::{BUILD_API, BuildRecord, ModInfo, OrderFile, SourceHash, hash_file, is_valid_slug, parse_order};
+pub use layers::{
+    BUILD_API, BUILD_RECORD_FILE, BUILT_DIR, BuildRecord, CONTENT_MANIFEST_FILE, MANIFEST_FILE, ModInfo, ORDER_FILE,
+    OrderFile, SourceHash, built_dir, hash_file, is_valid_slug, parse_order,
+};
 pub use model::{
     ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
     SubmeshDef, TextureRecord, TransformNode,

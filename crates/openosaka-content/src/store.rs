@@ -70,7 +70,7 @@ struct LayerManifest {
 
 /// Reads and validates `<root>/content.toml` (format 1); the base and every mod layer share it.
 fn read_layer_manifest(root: &Path) -> Result<LayerManifest> {
-    let manifest_path = root.join("content.toml");
+    let manifest_path = root.join(crate::CONTENT_MANIFEST_FILE);
     let text = std::fs::read_to_string(&manifest_path)?;
     let manifest: Manifest =
         toml::from_str(&text).map_err(|e| ContentError::Format(format!("{}: {e}", manifest_path.display())))?;
@@ -248,7 +248,8 @@ impl ContentStore {
             Layers::BaseOnly => return Ok(store),
             Layers::Ordered(ids) => (Cow::Borrowed(ids), Vec::new(), None),
             Layers::All | Layers::Before(_) => {
-                let crate::OrderFile { ids, warnings } = match std::fs::read_to_string(mods_dir.join("order.txt")) {
+                let crate::OrderFile { ids, warnings } = match std::fs::read_to_string(mods_dir.join(crate::ORDER_FILE))
+                {
                     Ok(text) => parse_order(&text),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::OrderFile::default(),
                     Err(e) => crate::OrderFile {
@@ -618,7 +619,7 @@ struct LoadedLayer {
 
 fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::Result<LoadedLayer, String> {
     let rebuild = format!("run `openosaka mod build {id}`");
-    let built = mods_dir.join(".built").join(id);
+    let built = crate::built_dir(mods_dir, id);
     if !built.is_dir() {
         return Err(format!("no converted layer; {rebuild}"));
     }
@@ -641,7 +642,7 @@ fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::R
     } else {
         return Err(format!("source `{id}` or `{id}.zip` not found in {}; {rebuild}", mods_dir.display()));
     };
-    let toml_path = built.join("mod.toml");
+    let toml_path = built.join(crate::MANIFEST_FILE);
     let info: ModManifest = std::fs::read_to_string(&toml_path)
         .map_err(|e| format!("{}: {e}", toml_path.display()))
         .and_then(|text| ModManifest::parse(&text).map_err(|e| format!("{}: {e}", toml_path.display())))?;

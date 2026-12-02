@@ -55,7 +55,7 @@ impl ContentWriter {
             cursors,
         };
         let text = toml::to_string(&manifest).map_err(|e| ImportError::Format(format!("content.toml: {e}")))?;
-        std::fs::write(self.dir.join("content.toml"), text)?;
+        std::fs::write(self.dir.join(openosaka_content::CONTENT_MANIFEST_FILE), text)?;
         Ok(manifest)
     }
 }
