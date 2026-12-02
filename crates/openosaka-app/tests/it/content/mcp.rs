@@ -67,6 +67,33 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
 }
 
 #[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn stop_reports_profile_publication() {
+    use std::fs;
+
+    use crate::support::mcp::{Scratch, Server};
+
+    let scratch = Scratch::new("stop-publication");
+    let profile = openosaka_testkit::Scratch::new("mcp-stop-profile");
+    let mut server = Server::start(&scratch.settings(), Some(&openosaka_testkit::content()));
+    server.initialize();
+    server.json("world_start", json!({ "seed": 7, "profile": profile.as_ref() }));
+    server.json("set_actor", json!({ "money": 12345 }));
+    server.json("world_step", json!({ "passes": 1 }));
+    assert_eq!(server.json("world_stop", json!({}))["stopped"], true);
+    let restarted = server.json("world_start", json!({ "seed": 7, "profile": profile.as_ref() }));
+    assert_eq!(restarted["state"]["money"], 12345);
+
+    let primary = profile.join("default/save.openosaka");
+    fs::rename(&primary, profile.join("saved-copy")).expect("move primary aside");
+    fs::create_dir(&primary).expect("block publication");
+    let (failed, content) = server.tool("world_stop", json!({}));
+    let text = content[0]["text"].as_str().expect("error text");
+    assert!(failed && text.contains("final save"), "{text}");
+    server.finish();
+}
+
+#[test]
 #[cfg(unix)]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn failed_replacements_keep_the_running_world() {

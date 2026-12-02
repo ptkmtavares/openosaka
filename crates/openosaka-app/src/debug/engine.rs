@@ -123,6 +123,14 @@ pub(super) struct Job {
 type Prepared = (ContentStore, SessionConfig, Option<replay::TempProfile>);
 type Pending = ((StartRequest, Prepared), oneshot::Sender<Answer>);
 
+enum ReplyKind {
+    Starting,
+    Stopping,
+    Failed,
+}
+
+type DeferredReply = (oneshot::Sender<Answer>, ReplyKind);
+
 /// Why a request failed: a refusal leaves the world as it was; a fatal error ended it.
 enum Failure {
     Refused(String),
@@ -192,7 +200,7 @@ fn run_world(
     reply: oneshot::Sender<Answer>,
 ) -> Option<Pending> {
     let (content, config, _temp) = prepared;
-    let mut reply = Some(reply);
+    let mut reply = Some((reply, ReplyKind::Starting));
     let mut next = None;
     let (mut cursor, run_to) = match start.replay {
         Some(ReplayStart { bundle, run, until }) => (Some(Cursor::new(bundle)), run.then_some(until)),
@@ -201,15 +209,15 @@ fn run_world(
     let result = Session::with(&content, &config, |session| {
         // Dropped before the world ends: the renderer keys its resources on the session's assets.
         let mut capture = capture::Capture::new(setup);
-        if let Some(reply) = reply.take() {
+        if let Some((start_reply, _)) = reply.take() {
             let started = match cursor.as_mut() {
                 Some(cursor) => start_replay(cursor, session, setup, &content, run_to, config.seed),
                 None => Ok(json!({ "started": true, "seed": start.seed, "state": view::state(&session.state()) })),
             };
             match started {
-                Ok(answer) => drop(reply.send(Ok(Output::Json(answer)))),
+                Ok(answer) => drop(start_reply.send(Ok(Output::Json(answer)))),
                 Err(message) => {
-                    drop(reply.send(Err(message.clone())));
+                    reply = Some((start_reply, ReplyKind::Failed));
                     return Err(SessionError::new(message));
                 }
             }
@@ -224,14 +232,14 @@ fn run_world(
                     Err(message) => drop(job.reply.send(Err(message))),
                 },
                 Request::Stop => {
-                    drop(job.reply.send(Ok(Output::Json(json!({ "stopped": true })))));
+                    reply = Some((job.reply, ReplyKind::Stopping));
                     return Ok(());
                 }
                 request => match handle(setup, session, &mut capture, &mut cursor, request) {
                     Ok(output) => drop(job.reply.send(Ok(output))),
                     Err(Failure::Refused(message)) => drop(job.reply.send(Err(message))),
                     Err(Failure::Fatal(message)) => {
-                        drop(job.reply.send(Err(message.clone())));
+                        reply = Some((job.reply, ReplyKind::Failed));
                         return Err(SessionError::new(message));
                     }
                 },
@@ -244,18 +252,26 @@ fn run_world(
 
 fn finish_world<T>(
     result: Result<(), SessionError>,
-    mut reply: Option<oneshot::Sender<Answer>>,
+    reply: Option<DeferredReply>,
     next: Option<(T, oneshot::Sender<Answer>)>,
 ) -> Option<(T, oneshot::Sender<Answer>)> {
     if let Err(error) = result {
         if let Some((_, reply)) = next {
             drop(reply.send(Err(format!("ending the previous world: {error}"))));
-        } else if let Some(reply) = reply.take() {
-            drop(reply.send(Err(format!("starting the world: {error}"))));
+        } else if let Some((reply, kind)) = reply {
+            let message = match kind {
+                ReplyKind::Starting => format!("starting the world: {error}"),
+                ReplyKind::Stopping => format!("ending the world: {error}"),
+                ReplyKind::Failed => error.to_string(),
+            };
+            drop(reply.send(Err(message)));
         } else {
             eprintln!("openosaka: the world ended: {error}");
         }
         return None;
+    }
+    if let Some((reply, ReplyKind::Stopping)) = reply {
+        drop(reply.send(Ok(Output::Json(json!({ "stopped": true })))));
     }
     next
 }
@@ -504,6 +520,33 @@ pub(super) type Jobs = Sender<Job>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_reports_the_final_save_result() {
+        for succeeds in [true, false] {
+            let (reply, mut answer) = oneshot::channel();
+            assert!(matches!(answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+            let result = if succeeds {
+                Ok(())
+            } else {
+                Err(openosaka_runtime::WorldError::FinalSave(openosaka_runtime::ProfileError::Store(
+                    openosaka_runtime::persistence::StoreError::Io {
+                        path: "profile".into(),
+                        operation: "write",
+                        source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+                        publication: openosaka_runtime::persistence::Publication::NotPublished,
+                    },
+                ))
+                .into())
+            };
+            finish_world::<()>(result, Some((reply, ReplyKind::Stopping)), None);
+            match answer.try_recv().expect("stop receives an answer") {
+                Ok(Output::Json(value)) if succeeds => assert_eq!(value["stopped"], true),
+                Err(message) if !succeeds => assert!(message.contains("final save:"), "{message}"),
+                _ => panic!("stop must report the final save result"),
+            }
+        }
+    }
 
     #[test]
     fn replacement_waits_for_previous_world_to_finish() {
