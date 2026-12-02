@@ -747,7 +747,7 @@ fn debug_compare_reports_nested_relative_paths() -> TestResult {
 #[cfg(feature = "debug")]
 #[cfg(unix)]
 #[test]
-fn debug_compare_follows_file_links_but_not_directory_links() -> TestResult {
+fn debug_compare_follows_file_links() -> TestResult {
     use std::os::unix::fs::symlink;
 
     let scratch = Scratch::new("debug-compare-links")?;
@@ -759,14 +759,36 @@ fn debug_compare_follows_file_links_but_not_directory_links() -> TestResult {
     std::fs::write(&target_b, b"b")?;
     symlink(&target_a, a.join("linked.txt"))?;
     symlink(&target_b, b.join("linked.txt"))?;
-    symlink(&a, a.join("cycle"))?;
-    symlink(&b, b.join("cycle"))?;
     let output = scratch.run(&["debug", "compare", &a.to_string_lossy(), &b.to_string_lossy(), "--json"])?;
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     let report: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(report["files"].as_array().map(Vec::len), Some(1));
     assert_eq!(report["files"][0]["path"], "linked.txt");
     assert_eq!(report["files"][0]["identical"], false);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[cfg(unix)]
+#[test]
+fn debug_compare_refuses_directory_links_and_cycles() -> TestResult {
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::new("debug-compare-directory-links")?;
+    let (a, b, target) = (scratch.path().join("a"), scratch.path().join("b"), scratch.path().join("target"));
+    for folder in [&a, &b, &target] {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(target.join("content.txt"), b"content")?;
+    for (name, destination) in [("linked", &target), ("cycle", &a)] {
+        let link = a.join(name);
+        symlink(destination, &link)?;
+        let output = scratch.run(&["debug", "compare", &a.to_string_lossy(), &b.to_string_lossy(), "--json"])?;
+        assert!(!output.status.success(), "{name}");
+        assert!(stderr(&output).contains("directory symlinks cannot be compared"), "{name}: {}", stderr(&output));
+        assert!(output.stdout.is_empty(), "{name}: {}", stdout(&output));
+        std::fs::remove_file(link)?;
+    }
     Ok(())
 }
 

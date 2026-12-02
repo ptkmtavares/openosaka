@@ -89,7 +89,15 @@ fn walk(folder: &Path, prefix: &Path, files: &mut BTreeMap<PathBuf, PathBuf>) ->
         let kind = entry.file_type().map_err(|error| format!("{}: {error}", path.display()))?;
         if kind.is_dir() {
             walk(&path, &name, files)?;
-        } else if kind.is_file() || (kind.is_symlink() && path.is_file()) {
+        } else if kind.is_symlink() {
+            let target = fs::metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            if target.is_dir() {
+                return Err(format!("{}: directory symlinks cannot be compared", path.display()));
+            }
+            if target.is_file() {
+                files.insert(name, path);
+            }
+        } else if kind.is_file() {
             files.insert(name, path);
         }
     }
@@ -268,12 +276,11 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn folder_walk_skips_symlink_cycles_and_keeps_non_utf8_names() {
-        use std::{ffi::OsString, os::unix::{ffi::OsStringExt, fs::symlink}};
+    fn folder_walk_keeps_non_utf8_names() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
         let scratch = openosaka_testkit::Scratch::fixture("compare-paths");
         std::fs::write(scratch.join(OsString::from_vec(vec![0xff])), b"a").unwrap();
         std::fs::write(scratch.join(OsString::from_vec(vec![0xfe])), b"b").unwrap();
-        symlink(&*scratch, scratch.join("cycle")).unwrap();
         let files = super::list(&scratch, None).unwrap();
         assert_eq!(files.len(), 2);
     }
