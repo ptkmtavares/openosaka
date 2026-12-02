@@ -393,7 +393,9 @@ mod tests {
         for extension in ["KHR_texture_transform", "KHR_materials_variants", "KHR_draco_mesh_compression"] {
             let json = serde_json::json!({"asset":{"version":"2.0"},"extensionsRequired":[extension]});
             let error = read_gltf("model", false, json.to_string().as_bytes(), &|_| Ok(vec![]), &|_| Ok(false))
-                .err().unwrap().to_string();
+                .err()
+                .unwrap()
+                .to_string();
             assert!(error.contains(extension), "{error}");
         }
         assert!(check_extensions(&serde_json::json!({"extensionsRequired":["KHR_texture_basisu"]})).is_ok());

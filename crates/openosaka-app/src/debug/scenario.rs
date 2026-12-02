@@ -214,11 +214,8 @@ fn check_results_collision(steps: &[Step]) -> Result<(), String> {
 fn default_out() -> Result<PathBuf, String> {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_secs();
     for suffix in 0_u64.. {
-        let name = if suffix == 0 {
-            format!("openosaka-run-{seconds}")
-        } else {
-            format!("openosaka-run-{seconds}-{suffix}")
-        };
+        let name =
+            if suffix == 0 { format!("openosaka-run-{seconds}") } else { format!("openosaka-run-{seconds}-{suffix}") };
         let path = PathBuf::from(name);
         match fs::create_dir(&path) {
             Ok(()) => return Ok(path),

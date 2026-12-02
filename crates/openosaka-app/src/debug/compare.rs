@@ -26,8 +26,10 @@ pub(crate) fn run(args: CompareArgs) -> Result<(), Box<dyn Error>> {
     // Two files are compared whatever their names: they pair under the name of the first.
     let single = (!args.a.is_dir() && !args.b.is_dir()).then(|| PathBuf::from(name_of(&args.a)));
     let (files_a, files_b) = (list(&args.a, single.as_deref())?, list(&args.b, single.as_deref())?);
-    let only_a: Vec<String> = files_a.keys().filter(|path| !files_b.contains_key(*path)).map(|p| report_path(p)).collect();
-    let only_b: Vec<String> = files_b.keys().filter(|path| !files_a.contains_key(*path)).map(|p| report_path(p)).collect();
+    let only_a: Vec<String> =
+        files_a.keys().filter(|path| !files_b.contains_key(*path)).map(|p| report_path(p)).collect();
+    let only_b: Vec<String> =
+        files_b.keys().filter(|path| !files_a.contains_key(*path)).map(|p| report_path(p)).collect();
     let mut files = Vec::new();
     for (relative, path_a) in &files_a {
         if let Some(path_b) = files_b.get(relative) {

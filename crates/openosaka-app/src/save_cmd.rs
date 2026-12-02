@@ -221,7 +221,13 @@ fn rename(args: &SettingsArgs, saves: &Saves, from: &SaveName, to: &SaveName) ->
 }
 
 /// `save delete NAME`: refused for the save that plays, asked about before anything is deleted.
-fn delete(saves: &Saves, playing: &SaveName, file_plays: &SaveName, name: &SaveName, yes: bool) -> Result<(), AppError> {
+fn delete(
+    saves: &Saves,
+    playing: &SaveName,
+    file_plays: &SaveName,
+    name: &SaveName,
+    yes: bool,
+) -> Result<(), AppError> {
     let info = saves.info(name)?;
     if name == playing || name == file_plays {
         return Err(

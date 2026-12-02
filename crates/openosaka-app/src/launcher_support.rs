@@ -27,10 +27,7 @@ fn capture_stderr(mut stderr: impl std::io::Read) -> Vec<u8> {
 
 fn diagnostic(tail: &[u8]) -> std::borrow::Cow<'_, str> {
     // A bounded tail may begin in the middle of a UTF-8 character.
-    let start = tail
-        .iter()
-        .position(|byte| byte & 0xc0 != 0x80)
-        .unwrap_or(tail.len());
+    let start = tail.iter().position(|byte| byte & 0xc0 != 0x80).unwrap_or(tail.len());
     String::from_utf8_lossy(&tail[start..])
 }
 
@@ -58,11 +55,7 @@ pub(crate) fn run(executable: &str) {
             let tail = child.stderr.take().map(capture_stderr).unwrap_or_default();
             match child.wait() {
                 Ok(status) if status.success() => return,
-                Ok(_)
-                    if tail
-                        .windows(ERROR_SHOWN_MARKER.len())
-                        .any(|part| part == ERROR_SHOWN_MARKER) =>
-                {
+                Ok(_) if tail.windows(ERROR_SHOWN_MARKER.len()).any(|part| part == ERROR_SHOWN_MARKER) => {
                     return;
                 }
                 Ok(status) if diagnostic(&tail).trim().is_empty() => {

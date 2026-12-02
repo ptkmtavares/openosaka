@@ -106,6 +106,9 @@ mod tests {
         for uri in ["file%+f.bin", "file%-f.bin", "file%2.bin", "file%GG.bin", "%2e%2e/file"] {
             assert!(read_uri(uri, &|_| Ok(vec![]), "buffer").is_err(), "{uri}");
         }
-        assert_eq!(read_uri("file%20name.bin", &|path| Ok(path.as_bytes().to_vec()), "buffer").unwrap(), b"file name.bin");
+        assert_eq!(
+            read_uri("file%20name.bin", &|path| Ok(path.as_bytes().to_vec()), "buffer").unwrap(),
+            b"file name.bin"
+        );
     }
 }

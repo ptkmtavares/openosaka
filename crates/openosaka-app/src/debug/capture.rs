@@ -100,7 +100,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
                 "file": file,
                 "pose_digest": run.state["pose_digest"],
             }));
-            if args.sheet && let Some(cell) = cell {
+            if args.sheet
+                && let Some(cell) = cell
+            {
                 row.push(cell);
             }
         }

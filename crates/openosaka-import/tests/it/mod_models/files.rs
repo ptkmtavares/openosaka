@@ -128,10 +128,9 @@ fn optional_basis_texture_uses_a_supported_source() {
             &[("prop.gltf", &text), ("prop.bin", &gl.bin.data), ("fallback.png", core), ("basis.ktx2", basis)],
         )
     };
-    for (case, core, basis) in [
-        ("PNG fallback", png.as_slice(), bad_ktx.as_slice()),
-        ("KTX2 extension", jpeg.as_slice(), ktx.as_slice()),
-    ] {
+    for (case, core, basis) in
+        [("PNG fallback", png.as_slice(), bad_ktx.as_slice()), ("KTX2 extension", jpeg.as_slice(), ktx.as_slice())]
+    {
         let result = convert(&document, core, basis).unwrap_or_else(|error| panic!("{case}: {error}"));
         assert_eq!(decoded(&result).geometries.len(), 1, "{case}");
     }

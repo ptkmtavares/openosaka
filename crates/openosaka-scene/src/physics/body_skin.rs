@@ -143,7 +143,9 @@ impl BodySkin {
                 let lanes = openosaka_content::vertex_layout(geometry.mask, stride)
                     .and_then(|layout| layout.weights)
                     .map(|(_, lanes)| usize::from(lanes))
-                    .ok_or_else(|| contract(format!("body skin: {} has an unsupported vertex layout", geometry.name)))?;
+                    .ok_or_else(|| {
+                        contract(format!("body skin: {} has an unsupported vertex layout", geometry.name))
+                    })?;
                 let first = u32::try_from(all.len()).map_err(|_| contract("body skin: too many vertices".into()))?;
                 let rows = geometry.vertex_bytes.chunks_exact(stride);
                 let count = rows.len().min(geometry.vertex_count as usize);
@@ -626,15 +628,10 @@ mod tests {
                 geometry(mask, lanes, &[1.0, 2.0, 3.0], &[0, 1, 2, 0, 1, 3, 0, 1, 4]),
                 geometry(mask, lanes, &[4.0, 5.0, 6.0], &[0, 1, 2, 0, 1, 3]),
             ]);
-            let pose = PoseState::from_scene_assets(
-                &assets,
-                [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
-                [1.0; 3],
-            )
-            .unwrap();
-            let skin = BodySkin::new(&assets, &pose, 0, "body", &[], &Lengths::of(BASE_ACTOR_REFERENCE))
-                .unwrap()
-                .unwrap();
+            let pose =
+                PoseState::from_scene_assets(&assets, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0; 3]).unwrap();
+            let skin =
+                BodySkin::new(&assets, &pose, 0, "body", &[], &Lengths::of(BASE_ACTOR_REFERENCE)).unwrap().unwrap();
             let mesh = skin.mesh();
             assert_eq!(
                 mesh.vertices.iter().map(|(position, _)| position[0]).collect::<Vec<_>>(),
