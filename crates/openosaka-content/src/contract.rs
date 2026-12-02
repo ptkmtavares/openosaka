@@ -2,18 +2,11 @@
 //! mod build for the layers it converts.
 
 use crate::model::{
-    GeometryDef, MAX_PALETTE_JOINTS, MaterialDef, MeshDef, SOURCE_TYPE_CLOTH_THREE_LANES, SOURCE_TYPE_CLOTH_TWO_LANES,
-    SOURCE_TYPE_SKINNED, SubmeshDef,
+    ClothLayout, GeometryDef, MAX_PALETTE_JOINTS, MaterialDef, MeshDef, SOURCE_TYPE_SKINNED, SubmeshDef, cloth_layout,
 };
 use crate::physics::MAX_LOOSE_POINTS;
 use crate::{ContentError, ModelAsset, Result};
 use std::collections::HashSet;
-
-/// The dynamic cloth source types the scene simulates with the vertex stride and influence lanes each reads: the two-lane
-/// type has 56-byte vertices and the three-lane type 60-byte ones (`openosaka-scene` `secondary/cloth.rs`:
-/// `TYPE6_STRIDE`/`TYPE6_LANES`, `TYPE7_STRIDE`/`TYPE7_LANES`; `DynamicCloth::new` refuses any other layout).
-const CLOTH_LAYOUTS: [(u32, u32, u8); 2] =
-    [(SOURCE_TYPE_CLOTH_TWO_LANES, 56, 2), (SOURCE_TYPE_CLOTH_THREE_LANES, 60, 3)];
 
 /// The source type of the body material that the body skin of the collider world reads (`openosaka-scene`
 /// `body_skin.rs`: `BODY_MATERIAL_TYPE`).
@@ -170,7 +163,7 @@ fn check_cloth(here: &str, material: &MaterialDef, geometry: &GeometryDef) -> Re
             material.name, geometry.vertex_count
         )));
     }
-    if let Some(&(_, stride, lanes)) = CLOTH_LAYOUTS.iter().find(|(kind, ..)| *kind == material.source_type)
+    if let Some(ClothLayout { stride, lanes }) = cloth_layout(material.source_type)
         && geometry.stride != stride
     {
         return Err(ContentError::Contract(format!(

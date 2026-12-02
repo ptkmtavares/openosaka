@@ -14,7 +14,7 @@ pub use asset::{
     ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NO_TEXTURE, NodeReference, PrimitiveMode, SceneNode,
     ShaderKind, SubmeshDef, TextureRecord, TransformNode,
 };
-pub(crate) use asset::{SOURCE_TYPE_CLOTH_THREE_LANES, SOURCE_TYPE_CLOTH_TWO_LANES, SOURCE_TYPE_SKINNED};
+pub(crate) use asset::{ClothLayout, SOURCE_TYPE_SKINNED, cloth_layout};
 pub(crate) use glb::{AccessorRequest, AccessorType, ComponentType, parse_glb_chunks, read_accessor_elements};
 pub(crate) use meshes::MAX_PALETTE_JOINTS;
 

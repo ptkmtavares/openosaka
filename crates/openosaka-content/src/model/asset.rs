@@ -14,9 +14,22 @@ pub(crate) const SOURCE_TYPE_CLOTH_TWO_LANES: u32 = 6;
 /// Source material type of dynamic cloth with three influence lanes per vertex. Source: HGM material type word.
 pub(crate) const SOURCE_TYPE_CLOTH_THREE_LANES: u32 = 7;
 
-/// Influence lanes a dynamic material of `source_type` carries per vertex.
-pub(crate) const fn cloth_lanes(source_type: u32) -> usize {
-    if source_type == SOURCE_TYPE_CLOTH_TWO_LANES { 2 } else { 3 }
+/// The vertex stride and influence lanes the scene's cloth solver reads for a dynamic source type: the two-lane type has
+/// 56-byte vertices and the three-lane type 60-byte ones (`DynamicCloth::new` refuses any other layout). `None` for
+/// every other source type.
+pub(crate) const fn cloth_layout(source_type: u32) -> Option<ClothLayout> {
+    match source_type {
+        SOURCE_TYPE_CLOTH_TWO_LANES => Some(ClothLayout { stride: 56, lanes: 2 }),
+        SOURCE_TYPE_CLOTH_THREE_LANES => Some(ClothLayout { stride: 60, lanes: 3 }),
+        _ => None,
+    }
+}
+
+/// Vertex stride in bytes and influence lanes per vertex of a dynamic source type.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ClothLayout {
+    pub(crate) stride: u32,
+    pub(crate) lanes: usize,
 }
 
 /// What a scene node points at: a transform or a mesh.

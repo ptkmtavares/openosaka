@@ -1,5 +1,5 @@
 //! The meshes of a GLB: primitives, bone palettes and the repack of the vertex buffers into the runtime layouts.
-use super::asset::{GeometryDef, MaterialDef, MeshDef, PrimitiveMode, ShaderKind, SubmeshDef, cloth_lanes};
+use super::asset::{GeometryDef, MaterialDef, MeshDef, PrimitiveMode, ShaderKind, SubmeshDef, cloth_layout};
 use super::glb::{
     AccessorElements, AccessorRequest, AccessorType, ComponentType, optional_index, read_accessor_elements,
 };
