@@ -259,10 +259,11 @@ mod tests {
 
     #[test]
     fn malformed_opus_stream_end_is_rejected() {
-        for (pre_skip, granule, eos, expected) in [
-            (100, 50, true, "smaller than pre_skip"),
-            (0, 2000, true, "fewer than final granule"),
-            (0, 960, false, "missing EOS"),
+        for (pre_skip, granule, eos, trailing, expected) in [
+            (100, 50, true, false, "smaller than pre_skip"),
+            (0, 2000, true, false, "fewer than final granule"),
+            (0, 960, false, false, "missing EOS"),
+            (0, 960, true, true, "trailing packet after EOS"),
         ] {
             let mut header = b"OpusHead".to_vec();
             header.extend_from_slice(&[1, 1]);
@@ -276,7 +277,10 @@ mod tests {
             writer.write_packet(header, 1, PacketWriteEndInfo::EndPage, 0).unwrap();
             writer.write_packet(b"OpusTags".to_vec(), 1, PacketWriteEndInfo::EndPage, 0).unwrap();
             let end = if eos { PacketWriteEndInfo::EndStream } else { PacketWriteEndInfo::EndPage };
-            writer.write_packet(packet, 1, end, granule).unwrap();
+            writer.write_packet(packet.clone(), 1, end, granule).unwrap();
+            if trailing {
+                writer.write_packet(packet, 1, PacketWriteEndInfo::EndStream, granule).unwrap();
+            }
             let error = decode_opus_sound("bad", &writer.into_inner()).unwrap_err();
             assert!(error.to_string().contains(expected), "{error}");
         }
