@@ -81,11 +81,8 @@ impl ClipMask {
 pub fn decode_clip_mask(bytes: &[u8], expected_size: u32) -> Result<ClipMask> {
     // The header dimensions are checked against `expected_size` before any level is decoded.
     let (width, height, values) = decode_ktx2_r8_level0(bytes, Some(expected_size))?;
-    let w = width as usize;
-    let h = height as usize;
-    let mut rows = Vec::with_capacity(h);
-    for y in 0..h {
-        let row_bytes = &values[y * w..(y + 1) * w];
+    let mut rows = Vec::with_capacity(height as usize);
+    for row_bytes in values.chunks_exact(width as usize) {
         let mut runs = Vec::new();
         let mut start: Option<u32> = None;
         for (x, &v) in row_bytes.iter().enumerate() {
