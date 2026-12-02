@@ -28,7 +28,7 @@ pub enum TargetKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 /// One segment of a scalar curve, with its duration and value terms.
 pub struct CurveSegment {
-    /// Segment duration.
+    /// Segment duration. Decoding retains finite source values; decoration clips require a positive duration.
     pub duration: f32,
     /// Value change over the segment.
     pub delta: f32,
