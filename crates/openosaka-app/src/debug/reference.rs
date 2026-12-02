@@ -25,8 +25,26 @@ use winit::{
 };
 
 const RERENDERS_PER_PHASE: u32 = 3;
-// Bound retries because Winit lacks unocclusion events on Wayland and Windows.
+/// Poll skipped frames because Winit lacks unocclusion events on Wayland and Windows.
 const SKIPPED_FRAME_RETRY_DELAY: Duration = Duration::from_millis(100);
+/// Give a temporarily occluded window time to recover without leaving a capture running indefinitely.
+const SKIPPED_FRAME_RETRY_LIMIT: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+struct SkippedFrames {
+    since: Option<Instant>,
+}
+
+impl SkippedFrames {
+    fn retry(&mut self, now: Instant) -> bool {
+        let since = *self.since.get_or_insert(now);
+        now.duration_since(since) < SKIPPED_FRAME_RETRY_LIMIT
+    }
+
+    fn presented(&mut self) {
+        self.since = None;
+    }
+}
 
 pub(crate) use sample::Sample;
 
@@ -69,6 +87,7 @@ pub(crate) fn run(
         width,
         height,
         retry_deadline: None,
+        skipped_frames: SkippedFrames::default(),
         frame_index: 0,
         native_display: None,
         actual_backend: None,
@@ -113,6 +132,7 @@ struct NativeApp<'source, 'app> {
     width: u32,
     height: u32,
     retry_deadline: Option<Instant>,
+    skipped_frames: SkippedFrames,
     native_display: Option<&'static str>,
     actual_backend: Option<String>,
     device_name: Option<String>,
@@ -297,7 +317,11 @@ impl NativeApp<'_, '_> {
             return;
         }
         if frame.skipped_occluded || frame.skipped_timeout {
-            self.schedule_retry(event_loop);
+            if self.skipped_frames.retry(Instant::now()) {
+                self.schedule_retry(event_loop);
+            } else {
+                self.fail(event_loop, format!("timed out waiting for an unoccluded frame in {phase} phase"));
+            }
             return;
         }
         if !frame.submitted || !frame.presented {
@@ -313,6 +337,7 @@ impl NativeApp<'_, '_> {
             );
             return;
         }
+        self.skipped_frames.presented();
         if frame.width != size.width || frame.height != size.height {
             self.fail(
                 event_loop,
@@ -510,5 +535,21 @@ fn backend_preference_name(backend: &Backend) -> &'static str {
         Backend::Vulkan => "vulkan",
         Backend::Dx12 => "dx12",
         Backend::OpenGl => "opengl",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skipped_frames_time_out_but_presented_frames_reset_the_deadline() {
+        let start = Instant::now();
+        let mut skipped = SkippedFrames::default();
+        assert!(skipped.retry(start));
+        assert!(!skipped.retry(start + SKIPPED_FRAME_RETRY_LIMIT));
+        skipped.presented();
+        assert!(skipped.retry(start + SKIPPED_FRAME_RETRY_LIMIT));
+        assert!(!skipped.retry(start + 2 * SKIPPED_FRAME_RETRY_LIMIT));
     }
 }

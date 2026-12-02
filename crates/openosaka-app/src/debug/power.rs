@@ -486,12 +486,21 @@ fn spawned(args: &PowerArgs, interval: Duration, requested: Duration) -> Result<
         measure(Some(pid), interval, requested, args.threads, &mut running)
     };
     // The command is stopped before a failure of the measurement is reported, so it never outlives this run.
-    let exited = child.try_wait()?;
-    if exited.is_none() {
+    let exited = stop_child(&mut child, |child| child.try_wait())?;
+    Ok(Spawned { report: report?, pid, exited })
+}
+
+/// Reaps a finished child, or stops and reaps it even if querying its status fails.
+fn stop_child(
+    child: &mut std::process::Child,
+    status: impl FnOnce(&mut std::process::Child) -> io::Result<Option<std::process::ExitStatus>>,
+) -> io::Result<Option<std::process::ExitStatus>> {
+    let exited = status(child);
+    if !matches!(exited, Ok(Some(_))) {
         drop(child.kill());
         drop(child.wait());
     }
-    Ok(Spawned { report: report?, pid, exited })
+    exited
 }
 
 /// Whether the program is the wallpaper plugin, which asks for the low-power adapter where the window asks for the
@@ -619,6 +628,21 @@ mod tests {
     use openosaka_testkit::Scratch;
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn spawned_child_is_reaped_on_status_error_and_when_running() {
+        for fail in [false, true] {
+            let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+            let result = stop_child(&mut child, |child| {
+                if fail { Err(io::Error::other("status unavailable")) } else { child.try_wait() }
+            });
+            assert_eq!(result.is_err(), fail);
+            assert!(child.try_wait().unwrap().is_some());
+        }
+        let mut child = Command::new("true").spawn().unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(stop_child(&mut child, |child| child.try_wait()).unwrap(), Some(status));
+    }
 
     /// The text of a `status` file with the counters the figures read.
     fn status(voluntary: u64, nonvoluntary: u64, rss: u64, peak: u64) -> String {
