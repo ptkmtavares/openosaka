@@ -673,7 +673,7 @@ impl<'source> AutonomousScene<'source> {
         // `fresh_fk(koshi)` with the animated OSAKA ancestors taken from the source; the static remainder is shared.
         let mut chain = match self.camera_tail {
             Some(tail) => self.pose.fresh_fk(tail)?,
-            None => math::identity(),
+            None => math::IDENTITY,
         };
         for &index in self.camera_chain.iter().rev() {
             let mut scalars = (source.scalars)(index);

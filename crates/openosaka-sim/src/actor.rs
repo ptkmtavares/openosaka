@@ -88,13 +88,9 @@ impl GroupTracks<'_> {
     }
 
     /// Root translation x/y/z and yaw (components 0, 1, 2, 4) at `query`; an absent channel is zero.
-    #[expect(
-        clippy::expect_used,
-        reason = "GroupTracks::new builds every curve with from_segments, which rejects empty curves; sample is then infallible"
-    )]
     fn root_sample(&self, query: f32) -> ([f32; 3], f32) {
         let sample = |slot: Option<usize>| match slot {
-            Some(index) => self.channels[index].curve.sample(query).expect("validated cached curve sampling"),
+            Some(index) => self.channels[index].curve.sample(query),
             None => 0.0,
         };
         let [x, y, z, yaw] = self.root_channels.map(sample);
@@ -434,13 +430,9 @@ impl<'a> ChainPose<'a> {
     }
 
     /// Group application `0045d3f0` with dispatch `0045c8a0..0045c925`.
-    #[expect(
-        clippy::expect_used,
-        reason = "GroupTracks::new builds every curve with from_segments, which rejects empty curves; sample is then infallible"
-    )]
     pub fn apply(&mut self, tracks: &GroupTracks<'_>, query: f32, additive: bool, weight: f32) {
         for channel in &tracks.channels {
-            let sample = channel.curve.sample(query).expect("validated cached curve sampling");
+            let sample = channel.curve.sample(query);
             match channel.target {
                 TrackTarget::Transform(index) if channel.component < 9 || channel.component == 13 => {
                     let slot = if channel.component == 13 { 9 } else { channel.component };

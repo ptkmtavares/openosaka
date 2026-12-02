@@ -256,13 +256,13 @@ impl<'source> AutonomousScene<'source> {
                     .iter()
                     .map(|binding| pose.node_for_transform(binding.asset, binding.transform))
                     .collect::<Result<Vec<_>, _>>()?;
-                let palette_scratch = vec![math::identity(); material.bone_names.len()];
+                let palette_scratch = vec![math::IDENTITY; material.bone_names.len()];
                 cloths.push(AutonomousCloth { asset_index, geometry_index, solver, bones, palette_scratch });
             }
         }
         let palette_capacity =
             assets.assets.iter().flat_map(|asset| asset.material_bones.iter().map(Vec::len)).max().unwrap_or(0);
-        let palette_scratch = vec![math::identity(); palette_capacity];
+        let palette_scratch = vec![math::IDENTITY; palette_capacity];
         let ending = shop
             .filter(|_| assets.assets.iter().any(|asset| asset.name == "ENDROLL"))
             .map(|clips| EndingScene::new(assets, &pose, &clips.roll))
@@ -317,7 +317,7 @@ impl<'source> AutonomousScene<'source> {
                 hair,
                 secondary_force: crate::physics::DEFAULT_FORCE,
                 hair_override_at_consume: [false; 7],
-                hair_head_world: math::identity(),
+                hair_head_world: math::IDENTITY,
                 hair_rest_in_head,
                 fk_memo: Vec::new(),
                 fan,

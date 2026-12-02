@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(components(8, &without), 2, "the triangles alone leave the two quads apart");
         assert_eq!(components(8, &all), 1, "the welds make one cloth");
         // The welds rest at zero length once the cloth is seeded, which is what keeps the copies together.
-        let palettes = [math::identity(); 2];
+        let palettes = [math::IDENTITY; 2];
         cloth.initialize(&palettes).unwrap();
         for &(a, b) in &welds {
             let pair = cloth.pairs.iter().find(|pair| (pair.b, pair.a) == (a, b)).unwrap();
@@ -179,7 +179,7 @@ mod tests {
         }
         let mut force = DEFAULT_FORCE;
         for update in 0..60 {
-            let sway = [math::identity(), identity_with_x((update as f32 * 0.2).sin() * 3.0)];
+            let sway = [math::IDENTITY, identity_with_x((update as f32 * 0.2).sin() * 3.0)];
             cloth.update(ClothFrame { palettes: &sway, parents: far_parents(), elapsed_ms: 16.7 }, &mut force).unwrap();
         }
         let points = cloth.current_points();
@@ -205,10 +205,10 @@ mod tests {
         let all = links(&cloth);
         assert!(all.contains(&(0, 1)) && all.contains(&(0, 2)), "a star around the first copy: {all:?}");
         let mut force = DEFAULT_FORCE;
-        let palettes = [math::identity(); 2];
+        let palettes = [math::IDENTITY; 2];
         cloth.initialize(&palettes).unwrap();
         for update in 0..40 {
-            let sway = [math::identity(), identity_with_x((update as f32 * 0.3).sin() * 2.0)];
+            let sway = [math::IDENTITY, identity_with_x((update as f32 * 0.3).sin() * 2.0)];
             cloth.update(ClothFrame { palettes: &sway, parents: far_parents(), elapsed_ms: 16.7 }, &mut force).unwrap();
             let points = cloth.current_points();
             assert_eq!((points[1], points[2]), (points[0], points[0]), "update {update}: the copies are one point");
@@ -224,7 +224,7 @@ mod tests {
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
         assert!(links(&cloth).contains(&(0, 1)), "the copies are welded: {:?}", links(&cloth));
         let big = |x: f32| {
-            let mut matrix = math::identity();
+            let mut matrix = math::IDENTITY;
             (matrix[0], matrix[5], matrix[10], matrix[12]) = (16.0, 16.0, 16.0, x);
             matrix
         };

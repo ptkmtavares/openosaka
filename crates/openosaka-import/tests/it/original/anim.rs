@@ -299,7 +299,7 @@ fn sampled_rotation_error_is_bounded() {
             let rest = rest(name);
             let exact = |t: f32| -> Vec<f64> {
                 let comp = |i: usize| match &comps[i] {
-                    Some(c) => c.sample(t).unwrap(),
+                    Some(c) => c.sample(t),
                     None => rest.unwrap()[i],
                 };
                 match channel["target"]["path"].as_str().unwrap() {

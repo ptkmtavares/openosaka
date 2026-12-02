@@ -131,13 +131,13 @@ mod tests {
     }
 
     pub(super) fn identity_with_x(x: f32) -> Mat4 {
-        let mut matrix = openosaka_core::math::identity();
+        let mut matrix = openosaka_core::math::IDENTITY;
         matrix[12] = x;
         matrix
     }
 
     pub(super) fn far_parents() -> ColliderParents {
-        let mut matrix = openosaka_core::math::identity();
+        let mut matrix = openosaka_core::math::IDENTITY;
         matrix[13] = 1000.0;
         ColliderParents { koshi: matrix, leg_l1: matrix, leg_r1: matrix }
     }
@@ -146,7 +146,7 @@ mod tests {
     // its serialized local TRS or any of the other five helpers.
     pub(super) fn helper_parent(index: usize, down: Vec3) -> Mat4 {
         let local = helper_local(index);
-        let mut world = math::identity();
+        let mut world = math::IDENTITY;
         world[4] = -down[0];
         world[5] = -down[1];
         world[6] = -down[2];

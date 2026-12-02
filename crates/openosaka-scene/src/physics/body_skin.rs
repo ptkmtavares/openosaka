@@ -158,7 +158,7 @@ impl BodySkin {
             return Ok(None);
         }
         let ignored = below(&nodes, ignored, |node| pose.source_parent(node).ok().flatten());
-        let palettes = vec![math::identity(); nodes.len()];
+        let palettes = vec![math::IDENTITY; nodes.len()];
         let count = all.len() as u32;
         triangles.retain(|t| t.iter().all(|&index| index < count));
         Ok(Some(Self { nodes, palettes, all, triangles, ignored, lengths: *lengths }))
@@ -546,7 +546,7 @@ mod tests {
             [0.0, 100.0].into_iter().flat_map(|x| (0..6).map(move |y| vertex(x, y as f32))).collect();
         BodySkin {
             nodes: vec![PoseNodeId::for_test(0)],
-            palettes: vec![math::identity()],
+            palettes: vec![math::IDENTITY],
             all,
             triangles: Vec::new(),
             ignored: vec![false],

@@ -113,7 +113,7 @@ fn run_profile(profile: &str) {
     }
     assert_eq!(cache_count, 358);
     if profile == "v33" {
-        assert_eq!(curves["osakaWalk04_ashiL2_rx"].0.sample(2.0).unwrap().to_bits(), 0xb77ba882);
+        assert_eq!(curves["osakaWalk04_ashiL2_rx"].0.sample(2.0).to_bits(), 0xb77ba882);
     }
     let identity_scalars = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     let mut pose = PoseState::from_scene_assets(&scene, identity_scalars, [f32::from_bits(1099253678); 3]).unwrap();
@@ -149,7 +149,7 @@ fn run_profile(profile: &str) {
     let mut hair: Option<Hair> = None;
     let mut secondary_force = openosaka_scene::physics::DEFAULT_FORCE;
     let mut anchors = [[0.0; 3]; 7];
-    let mut head = math::identity();
+    let mut head = math::IDENTITY;
     let mut camera_poses: HashMap<&str, Mat4> = HashMap::new();
     let mut views: HashMap<&str, Mat4> = HashMap::new();
     let mut globals: HashMap<u64, Mat4> = HashMap::new();
@@ -170,7 +170,7 @@ fn run_profile(profile: &str) {
         match fields[0] {
             "pose" => {
                 let (curve, control) = &curves[fields[2]];
-                let value = curve.sample(f32::from_bits(fields[3].parse().unwrap())).unwrap();
+                let value = curve.sample(f32::from_bits(fields[3].parse().unwrap()));
                 compare(&[value], expected[2], &context);
                 if control.component < 9 {
                     let node = pose.find_node(osaka, &control.target).unwrap();
@@ -277,7 +277,7 @@ fn run_profile(profile: &str) {
                 counts[4] += 1;
             }
             "provider" => {
-                let global = math::multiply(&camera_poses[fields[2]], &math::identity());
+                let global = math::multiply(&camera_poses[fields[2]], &math::IDENTITY);
                 let view = math::inverse(&global).unwrap();
                 compare(&view, expected[2], &context);
                 if fields[2] == "main" {
@@ -426,7 +426,7 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
         EPSILON,
     ))
     .unwrap();
-    let auxiliary_global = math::multiply(&auxiliary_local, &math::identity());
+    let auxiliary_global = math::multiply(&auxiliary_local, &math::IDENTITY);
     let auxiliary_view = math::inverse(&auxiliary_global).unwrap();
     let mut queue = CameraProviderQueue::with_capacity(1);
     let mut completed_updates = 0usize;
@@ -485,7 +485,7 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
                     let prepared = queue.prepare_provider(&camera).unwrap();
                     compare(&prepared.view, expected[2], &context);
                     compare(camera.setter_local().unwrap(), expected[3], &format!("{context} local"));
-                    let global = math::multiply(camera.setter_local().unwrap(), &math::identity());
+                    let global = math::multiply(camera.setter_local().unwrap(), &math::IDENTITY);
                     compare(&global, expected[4], &format!("{context} global"));
                 } else {
                     compare(&auxiliary_view, expected[2], &context);

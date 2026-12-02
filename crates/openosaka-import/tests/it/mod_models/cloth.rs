@@ -127,16 +127,16 @@ fn assert_the_seam_split_cloth_stays_welded(model: &ModelAsset) {
         .expect("cloth");
     assert!(solver.loose().iter().any(|loose| *loose) && solver.loose().iter().any(|loose| !*loose));
     let far = {
-        let mut matrix = openosaka_core::math::identity();
+        let mut matrix = openosaka_core::math::IDENTITY;
         matrix[13] = 1000.0;
         matrix
     };
     let parents = openosaka_scene::physics::ColliderParents { koshi: far, leg_l1: far, leg_r1: far };
     let mut force = [0.0; 3];
     for update in 0..60 {
-        let mut sway = openosaka_core::math::identity();
+        let mut sway = openosaka_core::math::IDENTITY;
         sway[12] = (update as f32 * 0.2).sin() * 3.0;
-        let palettes = [openosaka_core::math::identity(), sway, sway];
+        let palettes = [openosaka_core::math::IDENTITY, sway, sway];
         let frame = openosaka_scene::physics::ClothFrame { palettes: &palettes, parents, elapsed_ms: 16.7 };
         solver.update(frame, &mut force).expect("the solver steps");
     }

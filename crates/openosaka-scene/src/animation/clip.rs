@@ -262,7 +262,7 @@ impl<'a> CachedClip<'a> {
         for &index in &group.control_indices {
             let control = self.controls[index];
             if let CachedTarget::Unsupported { target, target_type: TargetKind::Texture, component } = control.target {
-                samples.push((target, component.code(), self.curves[control.curve].sample(query)?));
+                samples.push((target, component.code(), self.curves[control.curve].sample(query)));
             }
         }
         Ok(())
@@ -297,7 +297,7 @@ impl<'a> CachedClip<'a> {
                 component: Channel::Material(MATERIAL_TRANSPARENCY_COMPONENT),
             } = control.target
             {
-                samples.push((target, self.curves[control.curve].sample(query)?));
+                samples.push((target, self.curves[control.curve].sample(query)));
             }
         }
         Ok(())
@@ -351,11 +351,11 @@ impl<'a> CachedClip<'a> {
             let control = self.controls[index];
             match control.target {
                 CachedTarget::Scalar { node, component } => {
-                    let value = self.curves[control.curve].sample(query)?;
+                    let value = self.curves[control.curve].sample(query);
                     pose.set_component(node, component, value)?
                 }
                 CachedTarget::RenderGate { node } => {
-                    let value = self.curves[control.curve].sample(query)?;
+                    let value = self.curves[control.curve].sample(query);
                     pose.set_render_gate(node, value)?
                 }
                 CachedTarget::Unsupported { .. } if skip_unsupported => {}

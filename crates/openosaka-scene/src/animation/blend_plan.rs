@@ -217,7 +217,7 @@ impl BlendPlan {
         }
         let holds = |kind: u8, from_rows: &[[f32; 4]; 4], to_rows: &[[f32; 4]; 4]| {
             let holds = |camera: &CameraMatrices, rows: &[[f32; 4]; 4]| {
-                composed_rows(kind, &math::identity(), &camera.view, &camera.projection) == *rows
+                composed_rows(kind, &math::IDENTITY, &camera.view, &camera.projection) == *rows
             };
             holds(&from.camera, from_rows) && holds(&to.camera, to_rows)
         };
@@ -302,7 +302,7 @@ impl BlendPlan {
             blend::mix_all(&from.camera.projection, &to.camera.projection, t),
         );
         out.pv_rows = if self.pv_holds {
-            composed_rows(1, &math::identity(), &view, &projection)
+            composed_rows(1, &math::IDENTITY, &view, &projection)
         } else {
             blend::mix_rows(&from.pv_rows, &to.pv_rows, t)
         };

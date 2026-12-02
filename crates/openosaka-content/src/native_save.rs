@@ -147,7 +147,7 @@ impl<'a> Cursor<'a> {
     }
 
     fn finish(&self) -> Result<(), NativeSaveError> {
-        if self.reader.finish() { Ok(()) } else { Err(self.fault(FaultKind::InvalidLength, "unconsumed payload")) }
+        if self.reader.is_finished() { Ok(()) } else { Err(self.fault(FaultKind::InvalidLength, "unconsumed payload")) }
     }
 }
 

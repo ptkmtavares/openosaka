@@ -220,7 +220,7 @@ impl Capturer {
                     assert!(p < bone, "bone {bone} parent {p} not evaluated first");
                     (self.world[p], self.relative[p])
                 }
-                None => (instance, openosaka_core::math::identity()),
+                None => (instance, openosaka_core::math::IDENTITY),
             };
             let matrix = multiply(&local, &parent);
             self.world[bone] = matrix;

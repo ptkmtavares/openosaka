@@ -213,7 +213,7 @@ impl DynamicCloth {
             output_vertices,
             spare_outputs,
             previous_colliders: None,
-            previous_dynamic: math::identity(),
+            previous_dynamic: math::IDENTITY,
             initialized: false,
             loose,
             modern,
@@ -656,12 +656,12 @@ mod tests {
         let (geometry, material) = cloth_fixture(&bytes, &descriptor);
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
         let mut force = DEFAULT_FORCE;
-        cloth.initialize(&[identity_with_x(2.0), math::identity()]).unwrap();
+        cloth.initialize(&[identity_with_x(2.0), math::IDENTITY]).unwrap();
         assert_eq!(cloth.current_points(), cloth.previous_points());
         let outcome = cloth
             .update(
                 ClothFrame {
-                    palettes: &[identity_with_x(2.0), math::identity()],
+                    palettes: &[identity_with_x(2.0), math::IDENTITY],
                     parents: far_parents(),
                     elapsed_ms: 50.0,
                 },
@@ -682,13 +682,13 @@ mod tests {
         let mut parents = far_parents();
         parents.leg_l1 = helper_parent(0, [3.0, 4.0, 12.0]);
         let mut force = DEFAULT_FORCE;
-        let palettes = [math::identity(); 2];
+        let palettes = [math::IDENTITY; 2];
         let cold = cloth.update(ClothFrame { palettes: &palettes, parents, elapsed_ms: 50.0 }, &mut force).unwrap();
         assert_eq!(cold.temporal_stage_count, 0);
         assert_ne!(force, DEFAULT_FORCE, "helper side effect precedes cold seed");
         let cold_force = force;
         parents.leg_r1 = helper_parent(1, [-12.0, 4.0, 3.0]);
-        let moved = [math::identity(), identity_with_x(4.0)];
+        let moved = [math::IDENTITY, identity_with_x(4.0)];
         let reset = cloth.update(ClothFrame { palettes: &moved, parents, elapsed_ms: 50.0 }, &mut force).unwrap();
         assert!(reset.reset);
         assert_eq!(reset.temporal_stage_count, 0);
@@ -717,7 +717,7 @@ mod tests {
         let descriptor = words(&[1, u32::MAX, u32::MAX]);
         let (geometry, material) = cloth_fixture(&bytes, &descriptor);
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
-        let palettes = [math::identity(); 2];
+        let palettes = [math::IDENTITY; 2];
         let mut force = DEFAULT_FORCE;
         cloth.update(ClothFrame { palettes: &palettes, parents: far_parents(), elapsed_ms: 0.0 }, &mut force).unwrap();
         let mut parents = far_parents();
@@ -764,8 +764,8 @@ mod tests {
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
 
         let mut parents = far_parents();
-        parents.koshi = math::identity();
-        let palettes = [math::identity(); 2];
+        parents.koshi = math::IDENTITY;
+        let palettes = [math::IDENTITY; 2];
         let mut force = [0.0; 3];
         cloth.update(ClothFrame { palettes: &palettes, parents, elapsed_ms: 0.0 }, &mut force).unwrap();
 
@@ -820,13 +820,13 @@ mod tests {
         material.bone_names.swap(0, 1);
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
         let mut force = DEFAULT_FORCE;
-        let incomplete = [openosaka_core::math::identity()];
+        let incomplete = [openosaka_core::math::IDENTITY];
         assert!(
             cloth
                 .update(ClothFrame { palettes: &incomplete, parents: far_parents(), elapsed_ms: 0.0 }, &mut force)
                 .is_err()
         );
-        let complete = [openosaka_core::math::identity(); 2];
+        let complete = [openosaka_core::math::IDENTITY; 2];
         cloth.update(ClothFrame { palettes: &complete, parents: far_parents(), elapsed_ms: 0.0 }, &mut force).unwrap();
         let current = cloth.current_points().to_vec();
         let previous = cloth.previous_points().to_vec();
@@ -854,12 +854,12 @@ mod tests {
         let (geometry, material) = cloth_fixture(&bytes, &descriptor);
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
         let mut force = DEFAULT_FORCE;
-        let initial_palettes = [openosaka_core::math::identity(), openosaka_core::math::identity()];
+        let initial_palettes = [openosaka_core::math::IDENTITY, openosaka_core::math::IDENTITY];
         cloth
             .update(ClothFrame { palettes: &initial_palettes, parents: far_parents(), elapsed_ms: 0.0 }, &mut force)
             .unwrap();
         let previous = cloth.previous_points().to_vec();
-        let moved_palettes = [openosaka_core::math::identity(), identity_with_x(4.0)];
+        let moved_palettes = [openosaka_core::math::IDENTITY, identity_with_x(4.0)];
 
         let outcome = cloth
             .update(ClothFrame { palettes: &moved_palettes, parents: far_parents(), elapsed_ms: 50.0 }, &mut force)
@@ -897,7 +897,7 @@ mod tests {
             let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
             let mut force = DEFAULT_FORCE;
             let colliders = source_colliders(far_parents(), &mut force, [true; 2]);
-            let cold = [openosaka_core::math::identity(); 2];
+            let cold = [openosaka_core::math::IDENTITY; 2];
             update_without_contacts(
                 &mut cloth,
                 ClothFrame { palettes: &cold, parents: far_parents(), elapsed_ms: 0.0 },
@@ -908,7 +908,7 @@ mod tests {
             .unwrap();
             let mut resets = Vec::new();
             for x in [4.0_f32, 8.0, 12.0, 72.0] {
-                let palettes = [openosaka_core::math::identity(), identity_with_x(x)];
+                let palettes = [openosaka_core::math::IDENTITY, identity_with_x(x)];
                 let outcome = update_without_contacts(
                     &mut cloth,
                     ClothFrame { palettes: &palettes, parents: far_parents(), elapsed_ms: 50.0 },
@@ -945,7 +945,7 @@ mod tests {
             let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
             let mut force = DEFAULT_FORCE;
             let colliders = source_colliders(far_parents(), &mut force, [true; 2]);
-            let cold = [openosaka_core::math::identity(); 2];
+            let cold = [openosaka_core::math::IDENTITY; 2];
             update_without_contacts(
                 &mut cloth,
                 ClothFrame { palettes: &cold, parents: far_parents(), elapsed_ms: 0.0 },
@@ -1027,7 +1027,7 @@ mod tests {
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
         let mut force = DEFAULT_FORCE;
         let mut update = |cloth: &mut DynamicCloth, shift: f32| {
-            let palettes = [math::identity(), identity_with_x(shift)];
+            let palettes = [math::IDENTITY, identity_with_x(shift)];
             cloth
                 .update(ClothFrame { palettes: &palettes, parents: far_parents(), elapsed_ms: 50.0 }, &mut force)
                 .unwrap();

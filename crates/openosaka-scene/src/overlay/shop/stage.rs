@@ -29,7 +29,7 @@ pub(crate) fn overlay_projection(viewport: (u32, u32)) -> Mat4 {
 }
 
 pub(crate) fn overlay_view() -> Mat4 {
-    let mut view = math::identity();
+    let mut view = math::IDENTITY;
     view[14] = VIEW_DEPTH;
     view
 }
@@ -91,7 +91,7 @@ pub(super) fn item_world(scale: f32, centre: [f32; 3], spin: f32, root: [f32; 2]
     let (sin, cos) = spin.sin_cos();
     let rows =
         [[tilt_cos * cos, tilt_sin, -tilt_cos * sin], [-tilt_sin * cos, tilt_cos, tilt_sin * sin], [sin, 0.0, cos]];
-    let mut matrix = math::identity();
+    let mut matrix = math::IDENTITY;
     for (row, values) in rows.iter().enumerate() {
         for (column, value) in values.iter().enumerate() {
             matrix[row * 4 + column] = value * scale;
@@ -121,7 +121,7 @@ pub(super) fn pose_locals_into(
         let id = pose.node_for_scene_node(asset, index)?;
         let local = match model.nodes[index].reference {
             NodeReference::Transform(_) => math::local_matrix(&pose.local_scalars(id)?),
-            _ => math::identity(),
+            _ => math::IDENTITY,
         };
         out.push((local, rest_visible(model, index, group) || pose.render_enabled(id)?));
     }

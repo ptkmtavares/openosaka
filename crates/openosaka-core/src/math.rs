@@ -1,14 +1,14 @@
 //! Portable SDK vector and matrix math with explicit binary32 operation ordering.
 
+use crate::CoreError;
+
 /// Three-component `f32` vector.
 pub type Vec3 = [f32; 3];
 /// 4x4 `f32` matrix, row-major: points are row vectors and the translation sits in elements 12..=14.
 pub type Mat4 = [f32; 16];
 
 /// Identity matrix.
-pub fn identity() -> Mat4 {
-    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-}
+pub const IDENTITY: Mat4 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
 /// Matrix product `a * b`, row-major like the rest of the module.
 pub fn multiply(a: &Mat4, b: &Mat4) -> Mat4 {
@@ -26,39 +26,43 @@ pub fn multiply(a: &Mat4, b: &Mat4) -> Mat4 {
 }
 
 /// Node-local transform from `[tx, ty, tz, rx, ry, rz, sx, sy, sz]`: translation, Euler angles in radians, then scale.
+/// The angles are negated, and sine and cosine are taken in `f64` and rounded to `f32` where the original rounds.
 pub fn local_matrix(values: &[f32; 9]) -> Mat4 {
     let [tx, ty, tz, rx, ry, rz, xx, yy, zz] = *values;
-    let sx = (-(rx as f64)).sin() as f32;
-    let sy = (-(ry as f64)).sin() as f32;
-    let sz = (-(rz as f64)).sin() as f32;
-    let cx = (-(rx as f64)).cos();
-    let cy = (-(ry as f64)).cos();
-    let cz = (-(rz as f64)).cos();
+    let [xx, yy, zz] = [xx, yy, zz].map(f64::from);
+    let [rx, ry, rz] = [rx, ry, rz].map(|angle| -f64::from(angle));
+    let sx = rx.sin() as f32;
+    let sy = ry.sin() as f32;
+    let sz = rz.sin() as f32;
+    let cx = rx.cos();
+    let cy = ry.cos();
+    let cz = rz.cos();
+    let [sx_wide, sy_wide, sz_wide] = [sx, sy, sz].map(f64::from);
 
-    let cz_x = (cz * xx as f64) as f32;
-    let sz_x = (sz as f64 * xx as f64) as f32;
-    let cz_sy = (cz * sy as f64) as f32;
-    let cz_sy_sx = (cz_sy as f64 * sx as f64) as f32;
-    let sz_cx = (sz as f64 * cx) as f32;
+    let cz_x = (cz * xx) as f32;
+    let sz_x = (sz_wide * xx) as f32;
+    let cz_sy = (cz * sy_wide) as f32;
+    let cz_sy_sx = (f64::from(cz_sy) * sx_wide) as f32;
+    let sz_cx = (sz_wide * cx) as f32;
     let cz_cx = (cz * cx) as f32;
-    let sz_sy = (sz as f64 * sy as f64) as f32;
-    let sz_sy_sx = (sz_sy as f64 * sx as f64) as f32;
-    let cy_y = (cy * yy as f64) as f32;
-    let sz_sx = (sz as f64 * sx as f64) as f32;
-    let cz_sy_cx = (cz_sy as f64 * cx) as f32;
-    let sz_sy_cx = (sz_sy as f64 * cx) as f32;
-    let cz_sx = (cz * sx as f64) as f32;
+    let sz_sy = (sz_wide * sy_wide) as f32;
+    let sz_sy_sx = (f64::from(sz_sy) * sx_wide) as f32;
+    let cy_y = (cy * yy) as f32;
+    let sz_sx = (sz_wide * sx_wide) as f32;
+    let cz_sy_cx = (f64::from(cz_sy) * cx) as f32;
+    let sz_sy_cx = (f64::from(sz_sy) * cx) as f32;
+    let cz_sx = (cz * sx_wide) as f32;
     let cy_cx = (cy * cx) as f32;
 
-    let m0 = (cz_x as f64 * cy) as f32;
-    let m1 = -((sz_x as f64 * cy) as f32);
-    let m2 = (sy as f64 * xx as f64) as f32;
-    let m4 = (((cz_sy_sx + sz_cx) as f64) * yy as f64) as f32;
-    let m5 = (((cz_cx - sz_sy_sx) as f64) * yy as f64) as f32;
-    let m6 = -((cy_y as f64 * sx as f64) as f32);
-    let m8 = (((sz_sx - cz_sy_cx) as f64) * zz as f64) as f32;
-    let m9 = (((sz_sy_cx + cz_sx) as f64) * zz as f64) as f32;
-    let m10 = (cy_cx as f64 * zz as f64) as f32;
+    let m0 = (f64::from(cz_x) * cy) as f32;
+    let m1 = -((f64::from(sz_x) * cy) as f32);
+    let m2 = (sy_wide * xx) as f32;
+    let m4 = (f64::from(cz_sy_sx + sz_cx) * yy) as f32;
+    let m5 = (f64::from(cz_cx - sz_sy_sx) * yy) as f32;
+    let m6 = -((f64::from(cy_y) * sx_wide) as f32);
+    let m8 = (f64::from(sz_sx - cz_sy_cx) * zz) as f32;
+    let m9 = (f64::from(sz_sy_cx + cz_sx) * zz) as f32;
+    let m10 = (f64::from(cy_cx) * zz) as f32;
 
     [m0, m1, m2, 0.0, m4, m5, m6, 0.0, m8, m9, m10, 0.0, tx, ty, tz, 1.0]
 }
@@ -73,13 +77,13 @@ pub fn bind_matrix(tail: &[f32; 12]) -> Mat4 {
 
 /// Collider-helper transform: `translation` with Euler `angles` in radians, composed as `Rx · Ry · Rz`.
 pub fn helper_matrix(translation: Vec3, angles: Vec3) -> Mat4 {
-    let [x, y, z] = angles;
-    let cx = (x as f64).cos() as f32;
-    let cy = (y as f64).cos() as f32;
-    let cz = (z as f64).cos() as f32;
-    let sx = (x as f64).sin() as f32;
-    let sy = (y as f64).sin() as f32;
-    let sz = (z as f64).sin() as f32;
+    let [x, y, z] = angles.map(f64::from);
+    let cx = x.cos() as f32;
+    let cy = y.cos() as f32;
+    let cz = z.cos() as f32;
+    let sx = x.sin() as f32;
+    let sy = y.sin() as f32;
+    let sz = z.sin() as f32;
 
     let rx = [1.0, 0.0, 0.0, 0.0, 0.0, cx, sx, 0.0, 0.0, -sx, cx, 0.0, 0.0, 0.0, 0.0, 1.0];
     let ry = [cy, 0.0, -sy, 0.0, 0.0, 1.0, 0.0, 0.0, sy, 0.0, cy, 0.0, 0.0, 0.0, 0.0, 1.0];
@@ -115,11 +119,12 @@ fn rotate_lanes([a, b, c, d]: [f32; 4]) -> [f32; 4] {
     [b, c, d, a]
 }
 
-/// Inverse of `matrix`, or an error when its determinant is zero or not finite.
-pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
-    // Paired-column cofactor expansion. Keep each multiply/add/subtract stored
-    // separately: factoring the 3x3 determinants changes rounding and signed
-    // zero. Observable grouping: copied Runtime 0048e0ea..0048e303.
+/// Inverse of `matrix`, or an error when its determinant is zero, not finite, or so small that its reciprocal is not
+/// finite.
+///
+/// Paired-column cofactor expansion; every multiply, add and subtract is rounded on its own, because factoring the 3x3
+/// determinants changes the rounding and the sign of zero. Source: Runtime `0048e0ea..0048e303`.
+pub fn inverse(matrix: &Mat4) -> Result<Mat4, CoreError> {
     let c0 = [matrix[0], matrix[4], matrix[8], matrix[12]];
     let c1 = [matrix[9], matrix[13], matrix[1], matrix[5]];
     let c2 = [matrix[2], matrix[6], matrix[10], matrix[14]];
@@ -136,10 +141,11 @@ pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
     let terms = lane_product(c0, minor0);
     let determinant = (terms[1] + terms[3]) + (terms[0] + terms[2]);
     if determinant == 0.0 {
-        return Err(crate::CoreError::SingularMatrix);
+        return Err(CoreError::SingularMatrix);
     }
-    if !determinant.is_finite() {
-        return Err(crate::CoreError::NonFiniteDeterminant);
+    let reciprocal = 1.0 / determinant;
+    if !determinant.is_finite() || !reciprocal.is_finite() {
+        return Err(CoreError::NonFiniteDeterminant);
     }
 
     let p01 = adjacent_pairs(lane_product(c0, c1));
@@ -160,7 +166,6 @@ pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
         lane_subtract(lane_subtract(lane_product(p01, c2_half), partial3), lane_product(half_pairs(p01), c2_half));
     let minor3 = lane_add(lane_product(half_pairs(p02), c1), lane_subtract(partial3, lane_product(p02, c1)));
 
-    let reciprocal = 1.0 / determinant;
     let mut result = [0.0; 16];
     for (row, minor) in [minor0, minor1, minor2, minor3].iter().enumerate() {
         for column in 0..4 {
@@ -172,10 +177,7 @@ pub fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
 
 /// Unit vector along `vector`, or zero when its squared length is below `epsilon`.
 pub fn normalize(vector: Vec3, epsilon: f32) -> Vec3 {
-    let x2 = vector[0] * vector[0];
-    let y2 = vector[1] * vector[1];
-    let z2 = vector[2] * vector[2];
-    let square = (x2 + y2) + z2;
+    let square = dot(vector, vector);
     if epsilon > square {
         return [0.0; 3];
     }
@@ -183,19 +185,20 @@ pub fn normalize(vector: Vec3, epsilon: f32) -> Vec3 {
     [vector[0] * factor, vector[1] * factor, vector[2] * factor]
 }
 
+fn column_products(vector: Vec3, matrix: &Mat4, column: usize) -> [f32; 3] {
+    [vector[0] * matrix[column], vector[1] * matrix[4 + column], vector[2] * matrix[8 + column]]
+}
+
 fn transform_component(vector: Vec3, matrix: &Mat4, column: usize) -> f32 {
-    let t0 = vector[0] * matrix[column];
-    let t1 = vector[1] * matrix[4 + column];
-    let t2 = vector[2] * matrix[8 + column];
+    let [t0, t1, t2] = column_products(vector, matrix, column);
     (t0 + t1) + t2
 }
 
-/// SDK Float4 point transform (4649d0), retaining w without perspective division.
+/// Float4 point transform, retaining w without perspective division; the translation row is added to the last product
+/// before the final sum. Source: SDK `004649d0`.
 pub fn transform_point4(vector: Vec3, matrix: &Mat4) -> [f32; 4] {
     std::array::from_fn(|column| {
-        let t0 = vector[0] * matrix[column];
-        let t1 = vector[1] * matrix[4 + column];
-        let t2 = vector[2] * matrix[8 + column];
+        let [t0, t1, t2] = column_products(vector, matrix, column);
         (t0 + t1) + (t2 + matrix[12 + column])
     })
 }
@@ -264,19 +267,22 @@ pub fn length(vector: Vec3) -> f32 {
     dot(vector, vector).sqrt()
 }
 
-/// Right-handed view matrix from `eye` toward `target`, with `up` steering the roll.
+/// Right-handed view matrix from `eye` toward `target`, with `up` steering the roll. A zero-length view direction or
+/// roll axis (below `epsilon`) yields a zero axis rather than an error.
 pub fn look_at_rh(eye: Vec3, target: Vec3, up: Vec3, epsilon: f32) -> Mat4 {
-    let z = normalize([eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]], epsilon);
+    let z = normalize(sub(eye, target), epsilon);
     let x = normalize(cross(up, z), epsilon);
     let y = cross(z, x);
     [x[0], y[0], z[0], 0.0, x[1], y[1], z[1], 0.0, x[2], y[2], z[2], 0.0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1.0]
 }
 
 /// Right-handed perspective projection with vertical field of view `fov` in radians; depth maps to 0..=1.
+/// Domain: finite `fov` in `(0, pi)`, non-zero `aspect`, `near != far`; outside it the divisions give infinities or NaN
+/// that are not reported.
 pub fn projection(fov: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     let half_angle = fov * 0.5;
-    let cosine = (half_angle as f64).cos() as f32;
-    let sine = (half_angle as f64).sin() as f32;
+    let cosine = f64::from(half_angle).cos() as f32;
+    let sine = f64::from(half_angle).sin() as f32;
     let cotangent = cosine / sine;
     let depth = far / (near - far);
     let mut result = [0.0; 16];
@@ -288,14 +294,16 @@ pub fn projection(fov: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     result
 }
 
-/// Matrix from the rotation between directions `a` and `b` (neither is normalized), then `translation`.
+/// Matrix from the rotation taking direction `a` to direction `b`, then `translation`. A rotation only when `a` and `b`
+/// are unit vectors that are not opposite; other inputs are not normalized and give the source's scaled, non-orthonormal
+/// result, and opposite directions divide by zero into NaN.
 pub fn quat_matrix(a: Vec3, b: Vec3, translation: Vec3) -> Mat4 {
-    let cross = cross(a, b);
-    let dot = (a[2] * b[2] + a[1] * b[1]) + a[0] * b[0];
-    let denominator = ((dot + 1.0) * 2.0).sqrt();
-    let x = cross[0] / denominator;
-    let y = cross[1] / denominator;
-    let z = cross[2] / denominator;
+    let axis = cross(a, b);
+    let cosine = dot_zyx(a, b);
+    let denominator = ((cosine + 1.0) * 2.0).sqrt();
+    let x = axis[0] / denominator;
+    let y = axis[1] / denominator;
+    let z = axis[2] / denominator;
     let w = denominator * 0.5;
     let xx = x * x;
     let yy = y * y;
@@ -331,22 +339,32 @@ pub fn quat_matrix(a: Vec3, b: Vec3, translation: Vec3) -> Mat4 {
 /// Returns `(cos, sin)` using Cody-Waite quadrant reduction and the SDK lane polynomials.
 /// NaN outputs do not specify a payload or sign. Source: SDK `004986a0`, dispatch `00515284` → `0048e620`.
 pub fn sdk_sincos(angle: f32) -> (f32, f32) {
-    const C100: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
-    const C110: [f32; 4] = [1.0, -0.5, 1.0, -0.5];
-    const C120: [f32; 4] = [-0.16666655, 0.041666646, -0.16666655, 0.041666646];
-    const C130: [f32; 4] = [0.00833216, -0.0013887316, 0.00833216, -0.0013887316];
-    const C140: [f32; 4] = [-0.00019515282, 0.000024433157, -0.00019515282, 0.000024433157];
-    const C180: f32 = 8_388_608.0;
-    const C190: [f32; 4] = [1.5703125, 0.0004837513, 7.5495336e-8, 2.563344e-12];
-    const C1A0: f32 = 0.63661975;
+    /// Added to the polynomial result: 0 for the sine lanes and 1 for the cosine lanes. Source: SDK `004986a0` constant vector `C100`.
+    const SIN_COS_BIAS: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+    /// Degree-0 polynomial coefficients, sine then cosine: 1 and -1/2. Source: SDK `004986a0` constant vector `C110`.
+    const POLY_0: [f32; 4] = [1.0, -0.5, 1.0, -0.5];
+    /// Degree-1 polynomial coefficients, about -1/3! and 1/4!. Source: SDK `004986a0` constant vector `C120`.
+    const POLY_1: [f32; 4] = [-0.16666655, 0.041666646, -0.16666655, 0.041666646];
+    /// Degree-2 polynomial coefficients, about 1/5! and -1/6!. Source: SDK `004986a0` constant vector `C130`.
+    const POLY_2: [f32; 4] = [0.00833216, -0.0013887316, 0.00833216, -0.0013887316];
+    /// Degree-3 polynomial coefficients, about -1/7! and 1/8!. Source: SDK `004986a0` constant vector `C140`.
+    const POLY_3: [f32; 4] = [-0.00019515282, 0.000024433157, -0.00019515282, 0.000024433157];
+    /// 2^23: adding it rounds a small non-negative value to an integer held in the low mantissa bits. Source: SDK `004986a0` constant vector `C180`.
+    const ROUND_TO_INTEGER: f32 = 8_388_608.0;
+    /// pi/2 split into four decreasing parts, subtracted in turn from the angle (Cody-Waite reduction). Source: SDK `004986a0` constant vector `C190`.
+    const HALF_PI_PARTS: [f32; 4] = [1.5703125, 0.0004837513, 7.5495336e-8, 2.563344e-12];
+    /// 2/pi, the quadrant count per radian. Source: SDK `004986a0` constant vector `C1A0`.
+    const TWO_OVER_PI: f32 = 0.63661975;
+    /// The sign bit of a binary32.
     const SIGN: u32 = 0x8000_0000;
+    /// The mantissa bits of a binary32, where the rounded quadrant count sits. Source: SDK `004986a0` constant vector `C170`.
     const MANTISSA: u32 = 0x007f_ffff;
 
     let sign = angle.to_bits() & SIGN;
     let magnitude = f32::from_bits(angle.to_bits() & !SIGN);
-    let biased = magnitude * C1A0 + C180;
-    let quadrant = biased - C180;
-    let mut split = lane_product(C190, [quadrant; 4]);
+    let biased = magnitude * TWO_OVER_PI + ROUND_TO_INTEGER;
+    let quadrant = biased - ROUND_TO_INTEGER;
+    let mut split = lane_product(HALF_PI_PARTS, [quadrant; 4]);
     let mut reduced = lane_subtract([magnitude; 4], split);
     for _ in 0..3 {
         split = rotate_lanes(split);
@@ -358,13 +376,13 @@ pub fn sdk_sincos(angle: f32) -> (f32, f32) {
     let odd = integer & 1;
     let sin_sign = (((integer - odd) & 2) << 30) ^ sign;
     let cos_sign = ((integer + odd) & 2) << 30;
-    let mut polynomial = lane_product(C140, square);
-    for constant in [C130, C120] {
+    let mut polynomial = lane_product(POLY_3, square);
+    for constant in [POLY_2, POLY_1] {
         polynomial = lane_product(lane_add(polynomial, constant), square);
     }
-    polynomial = lane_add(polynomial, C110);
+    polynomial = lane_add(polynomial, POLY_0);
     let unpacked = [reduced[0], square[0], reduced[1], square[1]];
-    let values = lane_add(lane_product(polynomial, unpacked), C100);
+    let values = lane_add(lane_product(polynomial, unpacked), SIN_COS_BIAS);
     let [cos, sin, ..] = if odd == 0 { adjacent_pairs(values) } else { values };
     (f32::from_bits(cos.to_bits() ^ cos_sign), f32::from_bits(sin.to_bits() ^ sin_sign))
 }
@@ -379,7 +397,7 @@ mod tests {
 
     #[test]
     fn identity_has_sdk_row_vector_layout() {
-        assert_eq!(identity(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,]);
+        assert_eq!(IDENTITY, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,]);
     }
 
     #[test]
@@ -442,18 +460,20 @@ mod tests {
     }
 
     #[test]
-    fn inverse_reports_singular_input_with_context() {
+    fn inverse_refuses_a_singular_matrix() {
         let singular = [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0];
-        let error = inverse(&singular).unwrap_err().to_string();
-        assert!(error.contains("inverse") && error.contains("singular"), "{error}");
+        assert_eq!(inverse(&singular), Err(CoreError::SingularMatrix));
     }
 
     #[test]
-    fn inverse_refuses_an_overflowing_determinant_instead_of_returning_zeros() {
-        let mut matrix = identity();
-        matrix[0] = f32::MAX;
-        matrix[5] = f32::MAX;
-        assert_eq!(inverse(&matrix), Err(crate::CoreError::NonFiniteDeterminant));
+    fn inverse_refuses_a_determinant_without_a_finite_inverse() {
+        // Overflowing determinant, and a subnormal one whose reciprocal overflows.
+        for (first, second) in [(f32::MAX, f32::MAX), (1.0e-45, 1.0)] {
+            let mut matrix = IDENTITY;
+            matrix[0] = first;
+            matrix[5] = second;
+            assert_eq!(inverse(&matrix), Err(CoreError::NonFiniteDeterminant), "{first:e} {second:e}");
+        }
     }
 
     #[test]
@@ -470,13 +490,19 @@ mod tests {
         assert_eq!(normalize([0.01, 0.0, 0.0], 0.001), [0.0; 3]);
     }
 
-    #[test]
-    fn transform_position_uses_homogeneous_refinement_grouping() {
-        let mut matrix = identity();
+    /// The identity with a projective w column and a translation, so the w sum differs between the two groupings.
+    fn homogeneous_matrix() -> Mat4 {
+        let mut matrix = IDENTITY;
         matrix[3] = 0.25;
         matrix[7] = 0.125;
         matrix[12] = 1.0;
         matrix[15] = 0.5;
+        matrix
+    }
+
+    #[test]
+    fn transform_position_uses_homogeneous_refinement_grouping() {
+        let matrix = homogeneous_matrix();
         let vector = [2.0, 1.0, 0.0];
         let w = ((vector[0] * matrix[3] + vector[1] * matrix[7]) + vector[2] * matrix[11]) + matrix[15];
         let reciprocal = 1.0 / w;
@@ -486,18 +512,13 @@ mod tests {
 
     #[test]
     fn light_point_transform_keeps_homogeneous_w_without_refining_it() {
-        let mut matrix = identity();
-        matrix[3] = 0.25;
-        matrix[7] = 0.125;
-        matrix[12] = 1.0;
-        matrix[15] = 0.5;
-        assert_eq!(transform_point4([2.0, 1.0, 0.0], &matrix), [3.0, 1.0, 0.0, 1.125]);
-        assert_eq!(transform_point4([12.0, 300.0, 0.0], &identity()), [12.0, 300.0, 0.0, 1.0]);
+        assert_eq!(transform_point4([2.0, 1.0, 0.0], &homogeneous_matrix()), [3.0, 1.0, 0.0, 1.125]);
+        assert_eq!(transform_point4([12.0, 300.0, 0.0], &IDENTITY), [12.0, 300.0, 0.0, 1.0]);
     }
 
     #[test]
     fn transform_normal_ignores_translation() {
-        let mut matrix = identity();
+        let mut matrix = IDENTITY;
         matrix[12..15].copy_from_slice(&[91.0, -32.0, 17.0]);
         assert_eq!(transform_normal([1.0, 2.0, 3.0], &matrix), [1.0, 2.0, 3.0]);
     }
@@ -541,10 +562,10 @@ mod tests {
         assert_eq!(lerp([0.0; 3], [2.0, 4.0, 6.0], 0.5), [1.0, 2.0, 3.0]);
     }
 
-    // Previous implementation, kept independent of the portable lane operations.
+    // SSE oracle: the instruction sequence the portable code replaces, compared bit for bit in `portable_lanes_match_sse`.
     #[cfg(target_arch = "x86_64")]
     mod sse_reference {
-        use super::{Mat4, Vec3};
+        use super::{CoreError, Mat4, Vec3};
 
         use core::arch::x86_64::{
             __m128, _mm_add_epi32, _mm_add_ps, _mm_and_ps, _mm_andnot_ps, _mm_castps_si128, _mm_castsi128_ps,
@@ -597,7 +618,7 @@ mod tests {
         }
 
         /// Inverse of `matrix`, or an error when its determinant is zero.
-        pub(super) fn inverse(matrix: &Mat4) -> Result<Mat4, crate::CoreError> {
+        pub(super) fn inverse(matrix: &Mat4) -> Result<Mat4, CoreError> {
             // Paired-column cofactor expansion. Keep each multiply/add/subtract stored
             // separately: factoring the 3x3 determinants changes rounding and signed
             // zero. Observable grouping: copied Runtime 0048e0ea..0048e303.
@@ -618,10 +639,11 @@ mod tests {
             let terms = lane_product(c0, minor0);
             let determinant = (terms[1] + terms[3]) + (terms[0] + terms[2]);
             if determinant == 0.0 {
-                return Err(crate::CoreError::SingularMatrix);
+                return Err(CoreError::SingularMatrix);
             }
-            if !determinant.is_finite() {
-                return Err(crate::CoreError::NonFiniteDeterminant);
+            let reciprocal = 1.0 / determinant;
+            if !determinant.is_finite() || !reciprocal.is_finite() {
+                return Err(CoreError::NonFiniteDeterminant);
             }
 
             let p01 = adjacent_pairs(lane_product(c0, c1));
@@ -644,7 +666,6 @@ mod tests {
             );
             let minor3 = lane_add(lane_product(half_pairs(p02), c1), lane_subtract(partial3, lane_product(p02, c1)));
 
-            let reciprocal = 1.0 / determinant;
             let mut result = [0.0; 16];
             for (row, minor) in [minor0, minor1, minor2, minor3].iter().enumerate() {
                 for column in 0..4 {
@@ -817,6 +838,83 @@ mod tests {
                 "angle {angle:?} ({:#010x})",
                 angle.to_bits()
             );
+        }
+    }
+
+    /// Bits of the matrices built through the platform's `f64` sine and cosine. A libm whose last bit differs would
+    /// change these on one platform only.
+    #[test]
+    fn libm_dependent_matrices_keep_their_bits() {
+        let locals: [([f32; 9], [u32; 16]); 3] = [
+            (
+                [1.5, -2.25, 3.0, 0.3, -1.2, 2.7, 1.1, 0.9, 1.3],
+                [
+                    3199762624, 1043230834, 1065564970, 0, 3188902452, 3210878428, 1036345493, 0, 1067120558,
+                    3189173185, 1055287746, 0, 1069547520, 3222274048, 1077936128, 1065353216,
+                ],
+            ),
+            (
+                [0.0, 0.0, 0.0, 3.1, -0.0072, 6.2, 1.0, 1.0, 1.0],
+                [
+                    1065294769, 3182045631, 1005317492, 0, 3182076318, 3212763973, 1026183029, 0, 997418246,
+                    3173788820, 3212821920, 0, 0, 0, 0, 1065353216,
+                ],
+            ),
+            (
+                [-10.0, 4.5, 0.25, -2.4, 0.77, 1.9, 0.5, 2.0, 1.0],
+                [
+                    3186469323, 1051585144, 3199350251, 0, 1071222070, 3201533822, 3212330938, 0, 3203550272,
+                    3207872996, 3204941219, 0, 3240099840, 1083179008, 1048576000, 1065353216,
+                ],
+            ),
+        ];
+        for (values, bits) in locals {
+            assert_eq!(local_matrix(&values).map(f32::to_bits), bits, "{values:?}");
+        }
+
+        let helpers: [([f32; 3], [u32; 16]); 3] = [
+            (
+                [0.5, -1.0, 2.5],
+                [
+                    3202195401, 1051037414, 1062693540, 0, 3192839040, 3211905844, 1048879155, 0, 1063315380,
+                    3178036664, 1056097556, 0, 1065353216, 1073741824, 1077936128, 1065353216,
+                ],
+            ),
+            (
+                [3.1, 0.001, -6.0],
+                [
+                    1064684976, 1049563016, 3129152110, 0, 1049556251, 3212154505, 1026183313, 0, 1009689332,
+                    3173297337, 3212822346, 0, 1065353216, 1073741824, 1077936128, 1065353216,
+                ],
+            ),
+            (
+                [1.2, 2.2, -0.3],
+                [
+                    3205492078, 1043469954, 3209623966, 0, 1062450389, 1039983950, 3205262053, 0, 999398400,
+                    3212450787, 3193593258, 0, 1065353216, 1073741824, 1077936128, 1065353216,
+                ],
+            ),
+        ];
+        for (angles, bits) in helpers {
+            assert_eq!(helper_matrix([1.0, 2.0, 3.0], angles).map(f32::to_bits), bits, "{angles:?}");
+        }
+
+        let projections: [([f32; 4], [u32; 16]); 3] = [
+            (
+                [0.9, 1.333, 0.1, 100.0],
+                [1069992170, 0, 0, 0, 0, 1074036086, 0, 0, 0, 0, 3212845261, 3212836864, 0, 0, 3184329032, 0],
+            ),
+            (
+                [1.2, 0.75, 0.5, 40.0],
+                [1073313400, 0, 0, 0, 0, 1069226202, 0, 0, 0, 0, 3212943049, 3212836864, 0, 0, 3204554441, 0],
+            ),
+            (
+                [0.35, 2.0, 1.0, 1000.0],
+                [1077214358, 0, 0, 0, 0, 1085602966, 0, 0, 0, 0, 3212845261, 3212836864, 0, 0, 3212845261, 0],
+            ),
+        ];
+        for ([fov, aspect, near, far], bits) in projections {
+            assert_eq!(projection(fov, aspect, near, far).map(f32::to_bits), bits, "{fov} {aspect} {near} {far}");
         }
     }
 }

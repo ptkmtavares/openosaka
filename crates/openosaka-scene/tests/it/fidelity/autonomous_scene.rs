@@ -299,7 +299,7 @@ fn run_autonomous_equivalence(profile: &str) {
                         if curve.name() != row[2] {
                             continue;
                         }
-                        let value = curve.sample(query).unwrap();
+                        let value = curve.sample(query);
                         for control in clip.controls().iter().filter(|control| control.curve == curve_index) {
                             let target_index = |node| {
                                 (0..transforms.len())

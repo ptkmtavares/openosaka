@@ -470,7 +470,7 @@ impl<'source> MenuScene<'source> {
     /// which is how the constructor and `0042b460` position dialogs and glyphs.
     fn world(&self, node: usize, overrides: &[(usize, [f32; 2])]) -> Mat4 {
         let model = self.model();
-        let mut world = math::identity();
+        let mut world = math::IDENTITY;
         let mut current = Some(node);
         while let Some(index) = current {
             if let NodeReference::Transform(transform) = model.nodes[index].reference {

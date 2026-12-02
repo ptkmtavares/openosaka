@@ -8,7 +8,7 @@
 use crate::controller::Clip;
 use openosaka_core::curve::CachedCurve;
 use openosaka_core::math::{
-    Mat4, Vec3, identity, inverse, local_matrix, multiply, normalize, sdk_sincos, transform_position,
+    IDENTITY, Mat4, Vec3, inverse, local_matrix, multiply, normalize, sdk_sincos, transform_position,
 };
 
 /// Walk action object state (vtable `004e3674`): clip `+58..+60`, position `+64..+6c`,
@@ -109,7 +109,7 @@ pub fn sample_chain(
         let curve =
             CachedCurve::from_segments(&track.curve_name, track.segments.iter().map(|s| (s.duration, s.delta, s.base)))
                 .ok()?;
-        chain[node][track.component as usize] = curve.sample(query).ok()?;
+        chain[node][track.component as usize] = curve.sample(query);
     }
     Some(chain)
 }
@@ -118,7 +118,7 @@ pub fn sample_chain(
 const NORMALIZE_EPSILON: f32 = 1.4210855e-14;
 
 fn translation(vector: Vec3) -> Mat4 {
-    let mut matrix = identity();
+    let mut matrix = IDENTITY;
     matrix[12..15].copy_from_slice(&vector);
     matrix
 }
@@ -140,7 +140,7 @@ where
 {
     let chain = chain.into_iter();
     let last = chain.len().saturating_sub(1);
-    let mut matrix = identity();
+    let mut matrix = IDENTITY;
     for (index, values) in chain.enumerate() {
         let local = if index == last { translation([values[0], values[1], values[2]]) } else { local_matrix(values) };
         matrix = multiply(&local, &matrix);

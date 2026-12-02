@@ -343,11 +343,11 @@ mod tests {
     fn contact_is_bounded_and_uses_imported_facing_not_an_axis() {
         let face = HairFace::new(
             core::iter::once([[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]].map(|p| (p, [1.0, 0.0, 0.0]))),
-            &math::identity(),
-            &math::identity(),
+            &math::IDENTITY,
+            &math::IDENTITY,
         )
         .unwrap();
-        let identity = math::identity();
+        let identity = math::IDENTITY;
         let frame = FaceFrame::new(&identity, &identity);
         let (normal, gap) = frame.contact(&face, [-0.2, 0.5, 0.5], 0.5, None).unwrap();
         assert!((normal[0] - 1.0).abs() < 1e-6);

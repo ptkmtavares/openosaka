@@ -302,7 +302,7 @@ impl<'source> AutonomousScene<'source> {
                                 }
                                 draw.palette_rows = palette_start..work.palette_rows.len();
                                 // The secondary skinned draw has identity world; its item placement lives in the palette.
-                                draw.world = math::identity();
+                                draw.world = math::IDENTITY;
                                 draw.light_index = 2;
                                 draw.ambient = self.gates.time_of_day_vectors[1];
                                 draw.object_light_position = main_light.world_position;

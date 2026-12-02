@@ -1,4 +1,5 @@
-#![expect(clippy::assign_op_pattern, reason = "bit-exact source arithmetic: keep the original form")]
+//! Precomputed HGA scalar curves with segment lookup and extrapolation.
+
 use std::borrow::Cow;
 
 use crate::CoreError;
@@ -37,23 +38,25 @@ impl<'a> CachedCurve<'a> {
         source_segments: impl IntoIterator<Item = (f32, f32, f32)>,
     ) -> Result<Self, CoreError> {
         let name = name.into();
-        let iter = source_segments.into_iter();
+        let mut iter = source_segments.into_iter();
+        let Some((duration, delta, base)) = iter.next() else {
+            return Err(CoreError::EmptyCurve { name: name.into_owned() });
+        };
+        let first = CachedSegment { start: 0.0, duration, delta, base };
+        let Some((second_duration, second_delta, second_base)) = iter.next() else {
+            return Ok(Self { name, segments: Segments::Single(first) });
+        };
         let (lower, _) = iter.size_hint();
-        let mut segments = Vec::with_capacity(lower);
-        let mut start = 0.0_f32;
+        let mut segments = Vec::with_capacity(lower + 2);
+        let mut start = first.start + first.duration;
+        segments.push(first);
+        segments.push(CachedSegment { start, duration: second_duration, delta: second_delta, base: second_base });
+        start += second_duration;
         for (duration, delta, base) in iter {
             segments.push(CachedSegment { start, duration, delta, base });
-            start = start + duration;
+            start += duration;
         }
-        if segments.is_empty() {
-            return Err(CoreError::EmptyCurve { name: name.into_owned() });
-        }
-        let segments = if segments.len() == 1 {
-            Segments::Single(segments[0])
-        } else {
-            Segments::Many(segments.into_boxed_slice())
-        };
-        Ok(Self { name, segments })
+        Ok(Self { name, segments: Segments::Many(segments.into_boxed_slice()) })
     }
 
     /// Name the curve was built with, for diagnostics.
@@ -70,7 +73,7 @@ impl<'a> CachedCurve<'a> {
     }
 
     /// Samples the inclusive segment boundary and extrapolates from the final segment.
-    pub fn sample(&self, query: f32) -> Result<f32, CoreError> {
+    pub fn sample(&self, query: f32) -> f32 {
         let segment = match &self.segments {
             Segments::Single(segment) => *segment,
             Segments::Many(segments) => {
@@ -82,7 +85,7 @@ impl<'a> CachedCurve<'a> {
         let elapsed = query - segment.start;
         let fraction = elapsed / segment.duration;
         let change = fraction * segment.delta;
-        Ok(change + segment.base)
+        change + segment.base
     }
 }
 
@@ -91,14 +94,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn single_segment_curve_inlines_without_heap_allocation() {
+    fn single_segment_curve_samples_constant_and_extrapolates() {
         let curve = CachedCurve::from_segments("constant", [(2.0, 0.0, 5.0)]).unwrap();
         assert_eq!(curve.segments().len(), 1);
         assert_eq!(curve.segments()[0].start, 0.0);
         assert_eq!(curve.segments()[0].duration, 2.0);
-        assert_eq!(curve.sample(0.0).unwrap(), 5.0);
-        assert_eq!(curve.sample(1.0).unwrap(), 5.0);
-        assert_eq!(curve.sample(3.0).unwrap(), 5.0);
+        assert_eq!(curve.sample(0.0), 5.0);
+        assert_eq!(curve.sample(1.0), 5.0);
+        assert_eq!(curve.sample(3.0), 5.0);
     }
 
     #[test]
@@ -107,9 +110,18 @@ mod tests {
         assert_eq!(curve.segments().len(), 2);
         assert_eq!(curve.segments()[0].start, 0.0);
         assert_eq!(curve.segments()[1].start, 2.0);
-        assert_eq!(curve.sample(1.0).unwrap(), 3.0);
-        assert_eq!(curve.sample(2.0).unwrap(), 10.0);
-        assert_eq!(curve.sample(5.0).unwrap(), 16.0);
+        assert_eq!(curve.sample(1.0), 3.0);
+        assert_eq!(curve.sample(2.0), 10.0);
+        assert_eq!(curve.sample(5.0), 16.0);
+    }
+
+    #[test]
+    fn segment_starts_accumulate_durations() {
+        let curve = CachedCurve::from_segments("three", [(2.0, 0.0, 1.0), (3.0, 0.0, 2.0), (4.0, 0.0, 3.0)]).unwrap();
+        let starts: Vec<f32> = curve.segments().iter().map(|segment| segment.start).collect();
+        assert_eq!(starts, [0.0, 2.0, 5.0]);
+        assert_eq!(curve.sample(4.9), 2.0);
+        assert_eq!(curve.sample(5.0), 3.0);
     }
 
     #[test]

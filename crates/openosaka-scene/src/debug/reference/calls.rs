@@ -154,7 +154,7 @@ impl<'source> SceneState<'source> {
             .get(provider)
             .copied()
             .ok_or_else(|| contract(format!("{context}: provider {provider:?} has no generated setter pose")))?;
-        let view = math::inverse(&math::multiply(&local, &math::identity()))
+        let view = math::inverse(&math::multiply(&local, &math::IDENTITY))
             .map_err(|error| contract(format!("{context} provider view: {error}")))?;
         if provider == "main" {
             let projection = self
@@ -177,7 +177,7 @@ impl<'source> SceneState<'source> {
                 self.current_camera = Some(camera);
             }
         } else {
-            let projection = self.current_projection.unwrap_or_else(math::identity);
+            let projection = self.current_projection.unwrap_or(math::IDENTITY);
             self.camera_providers.insert(format!("{phase}/{provider}"), CameraMatrices { projection, view });
         }
         Ok(())
@@ -286,9 +286,7 @@ impl<'source> SceneState<'source> {
                 let mut found_control = false;
                 for control in clip.controls().iter().filter(|control| control.curve == curve_index) {
                     found_control = true;
-                    let value = curve
-                        .sample(query)
-                        .map_err(|error| contract(format!("{context} curve {curve_name}: {error}")))?;
+                    let value = curve.sample(query);
                     match control.target {
                         CachedTarget::Scalar { node, component } => self
                             .pose

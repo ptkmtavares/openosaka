@@ -604,7 +604,7 @@ mod tests {
             u32::MAX,
         ]);
         let (geometry, material) = cloth_fixture(&vertex_bytes(&rows), &descriptor);
-        let identity = math::identity();
+        let identity = math::IDENTITY;
         let turned = [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         let world_pose = |koshi, leg| ColliderParents { koshi, leg_l1: leg, leg_r1: leg };
         let palettes = [identity; 2];
@@ -804,7 +804,7 @@ mod tests {
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
         let mut force = DEFAULT_FORCE;
         let colliders = source_colliders(far_parents(), &mut force, [true; 2]);
-        let cold = [openosaka_core::math::identity(); 2];
+        let cold = [openosaka_core::math::IDENTITY; 2];
         update_without_contacts(
             &mut cloth,
             ClothFrame { palettes: &cold, parents: far_parents(), elapsed_ms: 0.0 },
@@ -852,11 +852,11 @@ mod tests {
         let mut cloth = DynamicCloth::new(&geometry, &material, &ClothProfile::skirt()).unwrap();
         let mut force = [0.0; 3];
         let colliders = source_colliders(far_parents(), &mut force, [false; 2]);
-        let cold = [openosaka_core::math::identity(); 2];
+        let cold = [openosaka_core::math::IDENTITY; 2];
         let frame = |palettes, elapsed_ms| ClothFrame { palettes, parents: far_parents(), elapsed_ms };
         update_without_contacts(&mut cloth, frame(&cold, 0.0), BodyEvent::Authoritative, [0.0; 3], &colliders).unwrap();
         // A quarter turn about the vertical axis, both bones.
-        let mut turn = openosaka_core::math::identity();
+        let mut turn = openosaka_core::math::IDENTITY;
         turn[0] = 0.0;
         turn[2] = -1.0;
         turn[8] = 1.0;
@@ -921,7 +921,7 @@ mod tests {
         let mut history = Vec::new();
         for update in 0..60_u8 {
             let walked = f32::from(update.min(30)) * 0.1 * factor;
-            let palettes = [identity_with_x(walked), math::identity()];
+            let palettes = [identity_with_x(walked), math::IDENTITY];
             let frame = ClothFrame { palettes: &palettes, parents: far_parents(), elapsed_ms: 50.0 };
             cloth.update_modern(frame, BodyEvent::Authoritative, force, &colliders, true, &mut world).unwrap();
             history.push(cloth.current_points().to_vec());

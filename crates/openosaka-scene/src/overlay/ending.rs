@@ -234,9 +234,9 @@ fn puff_world(puff: &SmokePuff, node: &Mat4, eye: Vec3) -> Mat4 {
     let billboard = shortest_arc_rotation([0.0, 0.0, 1.0], toward_eye);
     let (sin, cos) = f64::from(puff.angle).sin_cos();
     let (sin, cos) = (sin as f32, cos as f32);
-    let mut spin = math::identity();
+    let mut spin = math::IDENTITY;
     (spin[0], spin[1], spin[4], spin[5]) = (cos, sin, -sin, cos);
-    let mut scale = math::identity();
+    let mut scale = math::IDENTITY;
     (scale[0], scale[5]) = (puff.size, puff.size);
     let world = math::multiply(&billboard, &local);
     let world = math::multiply(&spin, &world);
@@ -255,7 +255,7 @@ fn shortest_arc_rotation(a: Vec3, d: Vec3) -> Mat4 {
     let (xx, yy, zz) = (x * x, y * y, z * z);
     let (yx, zx, zy) = (y * x, z * x, z * y);
     let (wx, wy, wz) = (w * x, w * y, w * z);
-    let mut matrix = math::identity();
+    let mut matrix = math::IDENTITY;
     matrix[0] = 1.0 - (yy + zz) * 2.0;
     matrix[1] = (yx + wz) * 2.0;
     matrix[2] = (zx - wy) * 2.0;
@@ -541,7 +541,7 @@ fn push_mask<'source>(
     draws: &mut Vec<PreparedDraw<'source, 'source>>,
 ) -> Result<(), SceneError> {
     let model = &*MASK;
-    let world = math::identity();
+    let world = math::IDENTITY;
     let matrix = math::multiply(&math::multiply(&world, view), projection);
     let (_, white) = tv_overlay::texture_index(assets, "WHITETEX")?;
     let pass = if alpha == 1.0 { QueuePass::Primary } else { QueuePass::Secondary };
@@ -676,7 +676,7 @@ mod tests {
                         alpha: (LIFETIME - age) * 0.1,
                     };
                     // The node is the identity here: the capture's world matrix is `... * T(position)`.
-                    let world = puff_world(&puff, &math::identity(), eye);
+                    let world = puff_world(&puff, &math::IDENTITY, eye);
                     openosaka_testkit::words_close_at_unit_scale(&world.map(f32::to_bits), &draw[..16])
                 })
             });

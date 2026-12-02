@@ -286,7 +286,7 @@ impl<'source> SceneState<'source> {
             hair: None,
             secondary_force: crate::physics::DEFAULT_FORCE,
             hair_anchors: [[0.0; 3]; 7],
-            hair_head: math::identity(),
+            hair_head: math::IDENTITY,
             hair_overrides: None,
             cloth_updated: false,
             hair_integrations: 0,
@@ -542,9 +542,9 @@ fn reference_cloth(assets: &SceneAssets) -> Result<ReferenceCloth, SceneError> {
         .ok_or_else(|| contract("DYNAMICSCLOTHPINK: required type-7 submesh is missing".into()))?;
     let profile = openosaka_content::physics::ClothProfile::skirt();
     let cloth = Some(DynamicCloth::new(&garment.geometries[cloth_submesh.geometry_index], cloth_material, &profile)?);
-    let cloth_palette_scratch = vec![math::identity(); cloth_material.bone_names.len()];
+    let cloth_palette_scratch = vec![math::IDENTITY; cloth_material.bone_names.len()];
     let palette_capacity =
         assets.assets.iter().flat_map(|asset| asset.material_bones.iter().map(Vec::len)).max().unwrap_or(0);
-    let palette_scratch = vec![math::identity(); palette_capacity];
+    let palette_scratch = vec![math::IDENTITY; palette_capacity];
     Ok((cloth, cloth_palette_scratch, palette_scratch))
 }

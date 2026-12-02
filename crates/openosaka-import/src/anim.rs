@@ -62,13 +62,13 @@ fn target_kind(target_type: u32, component: u32) -> Option<&'static str> {
 
 /// Exact value of curve `c` at `t` as seen from the segment that *ends* at `t` (the left limit); equals
 /// `sample(t)` wherever the curve is continuous.
-fn left_limit(c: &CachedCurve<'_>, t: f32) -> Result<f32> {
-    let exact = c.sample(t).map_err(core)?;
+fn left_limit(c: &CachedCurve<'_>, t: f32) -> f32 {
+    let exact = c.sample(t);
     let segments = c.segments();
     let before = segments.partition_point(|s| s.start < t);
-    let Some(s) = before.checked_sub(1).map(|i| segments[i]) else { return Ok(exact) };
+    let Some(s) = before.checked_sub(1).map(|i| segments[i]) else { return exact };
     let value = (t - s.start) / s.duration * s.delta + s.base;
-    Ok(if value.is_finite() { value } else { exact })
+    if value.is_finite() { value } else { exact }
 }
 
 /// The nine TRS scalars of one node: driven curves, otherwise the rest value.
@@ -78,25 +78,25 @@ struct Drive<'c, 'a> {
 }
 
 impl Drive<'_, '_> {
-    fn comp(&self, i: usize, t: f32, outgoing: bool) -> Result<f32> {
+    fn comp(&self, i: usize, t: f32, outgoing: bool) -> f32 {
         match self.curves[i] {
             Some(c) if outgoing => left_limit(c, t),
-            Some(c) => c.sample(t).map_err(core),
-            None => Ok(self.rest.map_or(0.0, |rest| rest[i])),
+            Some(c) => c.sample(t),
+            None => self.rest.map_or(0.0, |rest| rest[i]),
         }
     }
 
     /// Value of one glTF path at `t` (`[x, y, z, w]`; `w` unused for translation/scale).
-    fn value(&self, first: usize, width: usize, t: f32, outgoing: bool) -> Result<[f32; 4]> {
+    fn value(&self, first: usize, width: usize, t: f32, outgoing: bool) -> [f32; 4] {
         let mut v = [0.0; 4];
         if width == QUATERNION_WIDTH {
-            v = rotation(self.comp(3, t, outgoing)?, self.comp(4, t, outgoing)?, self.comp(5, t, outgoing)?);
+            v = rotation(self.comp(3, t, outgoing), self.comp(4, t, outgoing), self.comp(5, t, outgoing));
         } else {
             for (k, slot) in v.iter_mut().take(3).enumerate() {
-                *slot = self.comp(first + k, t, outgoing)?;
+                *slot = self.comp(first + k, t, outgoing);
             }
         }
-        Ok(v)
+        v
     }
 }
 
@@ -151,7 +151,7 @@ fn refine(
     }
     let mut swing = 0.0f32;
     for i in 3..6 {
-        swing = swing.max((drive.comp(i, tb, true)? - drive.comp(i, ta, false)?).abs());
+        swing = swing.max((drive.comp(i, tb, true) - drive.comp(i, ta, false)).abs());
     }
     let mut close = swing <= MAX_SWING;
     for u in [0.25, 0.5, 0.75] {
@@ -159,7 +159,7 @@ fn refine(
             break;
         }
         let t = ta + (tb - ta) * u as f32;
-        let exact = drive.value(ROTATION_FIRST, QUATERNION_WIDTH, t, false)?;
+        let exact = drive.value(ROTATION_FIRST, QUATERNION_WIDTH, t, false);
         close = t <= ta
             || t >= tb
             || angle_deg(exact, slerp(qa, qb, f64::from(t - ta) / f64::from(tb - ta))) <= ROTATION_TOLERANCE_DEG;
@@ -170,7 +170,7 @@ fn refine(
     if depth >= MAX_DEPTH {
         return Err(ImportError::Contract(format!("rotation preview exceeds {MAX_DEPTH} subdivisions at t={tm}")));
     }
-    let exact_mid = drive.value(ROTATION_FIRST, QUATERNION_WIDTH, tm, false)?;
+    let exact_mid = drive.value(ROTATION_FIRST, QUATERNION_WIDTH, tm, false);
     refine(drive, (ta, qa), (tm, exact_mid), depth + 1, out)?;
     out.push((tm, exact_mid));
     refine(drive, (tm, exact_mid), (tb, qb), depth + 1, out)
@@ -198,8 +198,8 @@ fn path_keys(drive: &Drive<'_, '_>, first: usize, width: usize) -> Result<Option
     times.dedup();
     let mut raw: Vec<(f32, [f32; 4])> = Vec::with_capacity(times.len());
     for (i, &t) in times.iter().enumerate() {
-        let incoming = drive.value(first, width, t, false)?;
-        let outgoing = drive.value(first, width, t, true)?;
+        let incoming = drive.value(first, width, t, false);
+        let outgoing = drive.value(first, width, t, true);
         if i == 0 {
             raw.push((t, incoming));
         } else if i + 1 == times.len() {

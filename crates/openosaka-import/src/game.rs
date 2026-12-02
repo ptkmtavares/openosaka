@@ -157,7 +157,7 @@ pub fn import_game(game: &GameSource, content: &Path) -> Result<ImportOutcome> {
     let result = build(game, &tmp).and_then(|manifest| {
         let old = content.join(format!("base.old-{}", std::process::id()));
         let leftover = replace_dir(&tmp, &content.join("base"), &old)?;
-        warnings.extend(leftover.map(|e| {
+        warnings.extend(leftover.leftover_backup.map(|e| {
             format!("new base installed, but the previous one could not be removed from {}: {e}", old.display())
         }));
         Ok(manifest)

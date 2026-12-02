@@ -732,7 +732,7 @@ impl<'a> PoseState<'a> {
             return Ok(matrix);
         }
         match node.kind {
-            NodeKind::MeshGroup => Ok(math::identity()),
+            NodeKind::MeshGroup => Ok(math::IDENTITY),
             NodeKind::IdentityRoot | NodeKind::Imported { .. } | NodeKind::ActorRoot => {
                 let bits = node.scalars.map(f32::to_bits);
                 if let Some((cached, matrix)) = node.local_cache.get()
@@ -880,8 +880,8 @@ mod tests {
         let cached = CachedCurve::from_segments("boundary", [(2.0, 4.0, 1.0), (3.0, 6.0, 10.0)]).unwrap();
 
         assert_eq!(cached.segments()[1].start, 2.0);
-        assert_eq!(cached.sample(2.0).unwrap().to_bits(), 10.0_f32.to_bits());
-        assert_eq!(cached.sample(5.0).unwrap().to_bits(), 16.0_f32.to_bits());
+        assert_eq!(cached.sample(2.0).to_bits(), 10.0_f32.to_bits());
+        assert_eq!(cached.sample(5.0).to_bits(), 16.0_f32.to_bits());
     }
 
     #[test]
@@ -906,8 +906,8 @@ mod tests {
         assert_ne!(root_trans, render_root);
         assert_eq!(pose.node_name(mesh_group).unwrap(), "meshGroup");
         assert_ne!(mesh_group, mesh_group_transform);
-        assert_eq!(pose.fresh_fk(root_trans).unwrap(), openosaka_core::math::identity());
-        assert_eq!(pose.fresh_fk(render_root).unwrap(), openosaka_core::math::identity());
+        assert_eq!(pose.fresh_fk(root_trans).unwrap(), openosaka_core::math::IDENTITY);
+        assert_eq!(pose.fresh_fk(render_root).unwrap(), openosaka_core::math::IDENTITY);
         assert_eq!(pose.fresh_actor_fk(actor).unwrap()[12], 10.0);
         assert_eq!(pose.node_for_transform(0, 2).unwrap(), extra);
         assert!(pose.bind(pose.node_for_transform(0, 2).unwrap()).is_err());

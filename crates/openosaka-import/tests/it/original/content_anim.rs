@@ -91,8 +91,8 @@ fn all_185_anim_groups_match_hga_period_and_segments_bit_for_bit() {
 
                 for step in 0..100 {
                     let t = clip.period * (step as f32 / 99.0);
-                    let got_val = got_cached.sample(t).expect("sample got");
-                    let want_val = want_cached.sample(t).expect("sample want");
+                    let got_val = got_cached.sample(t);
+                    let want_val = want_cached.sample(t);
                     assert_eq!(
                         got_val.to_bits(),
                         want_val.to_bits(),

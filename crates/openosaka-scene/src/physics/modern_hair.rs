@@ -638,7 +638,7 @@ mod tests {
     fn the_front_strip_clears_the_body_on_its_contact_side() {
         let mut shape = StrandClearance::from_radii([4.0; SEGMENTS]);
         shape.front_offsets[0] = vec![[1.0, 0.0, 0.0], [-2.0, 0.0, 0.0], [0.0, 0.0, 4.0]];
-        let pose = HeadContact::new(math::identity());
+        let pose = HeadContact::new(math::IDENTITY);
         let (root, tip) = HAIR_TOPOLOGY[0];
         let mut points = [[0.0; 3]; GUIDES];
         points[tip] = [0.0, 1.0, 0.0];
@@ -673,7 +673,7 @@ mod tests {
         let mut moved = start;
         let back_root = HAIR_ANCHORS.len() - 1;
         moved[back_root][0] += 10.0;
-        let identity = math::identity();
+        let identity = math::IDENTITY;
         let mut head = identity;
         head[12] = 2.0;
         let solve = |face| {
@@ -700,7 +700,7 @@ mod tests {
         rest[joint] = [-0.1, -1.0, 0.0];
         rest[tip] = [-0.1, -2.0, 0.0];
         let anchors = HAIR_ANCHORS.map(|i| rest[i]);
-        let head = math::identity();
+        let head = math::IDENTITY;
         let face = face_wall();
         let solve = |face| {
             let mut hair = Hair::new(rest, rest).unwrap();
@@ -729,7 +729,7 @@ mod tests {
         rest[joint] = [0.0, -1.0, 0.0];
         rest[tip] = [0.0, -2.0, 0.0];
         let anchors = HAIR_ANCHORS.map(|i| rest[i]);
-        let head = math::identity();
+        let head = math::IDENTITY;
         let settle = |wind| {
             let mut hair = Hair::new(rest, rest).unwrap();
             let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
@@ -760,7 +760,7 @@ mod tests {
         rest[joint] = [0.0, -1.0, 0.0];
         rest[tip] = [0.0, -2.0, 0.0];
         let anchors = HAIR_ANCHORS.map(|i| rest[i]);
-        let head = math::identity();
+        let head = math::IDENTITY;
         // How far the tip moves along the wind over a long blow once it has settled, and the least it ever is along it.
         let sway = |wind: f32| {
             let mut hair = Hair::new(rest, rest).unwrap();
@@ -784,7 +784,7 @@ mod tests {
     }
 
     fn face_wall() -> HairFace {
-        let head = math::identity();
+        let head = math::IDENTITY;
         let wall = [[0.0, -8.0, -8.0], [0.0, 8.0, -8.0], [0.0, 0.0, 8.0]];
         HairFace::new(core::iter::once(wall.map(|p| (p, [1.0, 0.0, 0.0]))), &head, &head).unwrap()
     }

@@ -115,6 +115,6 @@ impl<'a> Reader<'a> {
         Ok(count)
     }
     pub(crate) fn finish(&self) -> Result<(), FormatError> {
-        if self.cursor.finish() { Ok(()) } else { Err(self.error(ErrorKind::InvalidLength, "unconsumed payload")) }
+        if self.cursor.is_finished() { Ok(()) } else { Err(self.error(ErrorKind::InvalidLength, "unconsumed payload")) }
     }
 }

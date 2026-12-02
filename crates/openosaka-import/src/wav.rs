@@ -34,7 +34,7 @@ pub(crate) fn chunks(data: &[u8]) -> impl Iterator<Item = Result<(&[u8], &[u8]),
                 return Some(Err(FormatError::Padding));
             }
         }
-        if reader.finish() {
+        if reader.is_finished() {
             return None;
         }
         let Some(tag) = reader.take(4) else {

@@ -152,7 +152,7 @@ impl Curves {
         let mut out = [f32::NAN; 9];
         for (target, component, curve) in &self.tracks {
             if target == node && *component < 9 {
-                out[*component] = curve.sample(t).expect("sample");
+                out[*component] = curve.sample(t);
             }
         }
         out

@@ -65,13 +65,21 @@ fn mod_management_update_and_failed_remove_preserve_the_previous_data() {
     assert_eq!(fs::read_to_string(updated.previous_source.join("README.txt")).unwrap(), "old");
     assert_eq!(fs::read_to_string(mods.join("a/README.txt")).unwrap(), "new");
     let order = fs::read(mods.join("order.txt")).unwrap();
-    let stage = mods.join(format!(".order.txt.{}.stage", std::process::id()));
-    fs::create_dir(&stage).unwrap();
+    // Occupy every stage name the order write can take, so that write fails after the mod was set aside.
+    let stages: Vec<_> = (0..64)
+        .map(|n| {
+            let stage = mods.join(format!(".order.txt.{}.{n}.stage", std::process::id()));
+            fs::create_dir(&stage).unwrap();
+            stage
+        })
+        .collect();
     assert!(modpack::remove(&mods, "a").is_err());
     assert_eq!(fs::read(mods.join("order.txt")).unwrap(), order);
     assert_eq!(fs::read_to_string(mods.join("a/README.txt")).unwrap(), "new");
     assert!(mods.join(".built/a/build.toml").is_file());
-    fs::remove_dir(stage).unwrap();
+    for stage in stages {
+        fs::remove_dir(stage).unwrap();
+    }
     let removed = modpack::remove(&mods, "a").unwrap();
     assert_eq!(fs::read_to_string(removed.previous_source.join("README.txt")).unwrap(), "new");
 }

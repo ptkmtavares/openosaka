@@ -50,7 +50,7 @@ impl CameraController {
         let azimuth = f64::from(x).atan2(f64::from(z)) as f32;
         let azimuth = azimuth - MANUAL_SCALE * mouse_dx as f32;
         let elevation = elevation + MANUAL_SCALE * mouse_dy as f32;
-        let mut translation = math::identity();
+        let mut translation = math::IDENTITY;
         translation[12..15].copy_from_slice(&eye);
         let pose =
             math::multiply(&source_rotation_x(elevation), &math::multiply(&source_rotation_y(azimuth), &translation));

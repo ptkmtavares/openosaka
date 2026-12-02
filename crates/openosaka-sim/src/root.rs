@@ -6,10 +6,10 @@
     clippy::neg_cmp_op_on_partial_ord,
     reason = "bit-exact source arithmetic: keep the original form"
 )]
-use openosaka_core::math::{Mat4, Vec3, identity, multiply, sdk_sincos, transform_position};
+use openosaka_core::math::{IDENTITY, Mat4, Vec3, multiply, sdk_sincos, transform_position};
 
 fn translation(vector: Vec3) -> Mat4 {
-    let mut matrix = identity();
+    let mut matrix = IDENTITY;
     matrix[12..15].copy_from_slice(&vector);
     matrix
 }

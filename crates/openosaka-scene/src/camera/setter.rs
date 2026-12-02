@@ -29,7 +29,7 @@ impl CameraController {
         let pose = self
             .pose_for(committed)
             .map_err(|error| contract(format!("committed camera words {words:08x?} derive no setter pose: {error}")))?;
-        let view = math::inverse(&math::multiply(&pose.local, &math::identity()))
+        let view = math::inverse(&math::multiply(&pose.local, &math::IDENTITY))
             .map_err(|error| contract(format!("committed camera words {words:08x?} derive no view matrix: {error}")))?;
         if [&pose.local, &pose.projection, &view].iter().any(|matrix| matrix.iter().any(|value| !value.is_finite())) {
             return Err(contract(format!("committed camera words {words:08x?} derive a non-finite matrix")));
@@ -58,7 +58,7 @@ impl CameraController {
     /// (what a setter run now would produce): the camera as it stands before the next `update`.
     pub fn committed_matrices(&self) -> Result<CameraMatrices, SceneError> {
         let pose = self.pose_for(self.committed)?;
-        let view = math::inverse(&math::multiply(&pose.local, &math::identity()))?;
+        let view = math::inverse(&math::multiply(&pose.local, &math::IDENTITY))?;
         Ok(CameraMatrices { projection: pose.projection, view })
     }
 
@@ -85,7 +85,7 @@ impl CameraController {
     /// Produce the current provider V from the most recently generated setter.
     pub fn provider_matrices(&self) -> Result<CameraMatrices, SceneError> {
         let pose = self.pose.ok_or(SceneError::Order("camera provider requested before a camera setter"))?;
-        let global = math::multiply(&pose.local, &math::identity());
+        let global = math::multiply(&pose.local, &math::IDENTITY);
         let view = math::inverse(&global)?;
         Ok(CameraMatrices { projection: pose.projection, view })
     }
