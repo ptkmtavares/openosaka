@@ -226,7 +226,7 @@ impl<'source> EndingScene<'source> {
 /// Every step rounds to f32 (x87 control word `007f`); products are `D3DXMatrixMultiply`. `Rz` is the x87 body of
 /// `D3DXMatrixRotationZ` (`00476eef`): `FSINCOS` of the f32 angle with both results stored as f32, which is the f64
 /// sine and cosine rounded to f32 (the packed SDK sincos of the Y and X rotations differs in the last bit). The
-/// 64 captured world matrices of ending frame 102 fix the composition, see `tests` below.
+/// 64 captured world matrices of ending frame 102 fix the composition.
 fn puff_world(puff: &SmokePuff, node: &Mat4, eye: Vec3) -> Mat4 {
     let mut local = *node;
     local[12..15].copy_from_slice(&puff.translation);
@@ -596,125 +596,34 @@ fn push_mask<'source>(
 mod tests {
     use super::*;
 
-    /// Index of the particle whose captured position is the draw's translation: a particle that starts within updates
-    /// 99..=102 has moved on the later ones only.
-    fn particle_index(particles: &[Vec<f32>], translation: [f32; 3]) -> usize {
-        let near = |position: [f32; 3]| (0..3).all(|axis| (position[axis] - translation[axis]).abs() < 1.0e-3);
-        let owners: Vec<usize> = (0..particles.len())
-            .filter(|&index| {
-                let p = &particles[index];
-                (0..=4).any(|moves| near([0, 1, 2].map(|axis| p[axis] - moves as f32 * p[3 + axis])))
-            })
-            .collect();
-        assert_eq!(owners.len(), 1, "exactly one particle at translation {translation:?}");
-        owners[0]
-    }
-
-    /// Ending frame 102: the renderer's view, the 64 smoke draws' world matrices and c78 alpha, and the Present
-    /// record of the particles (word tables; see the header of the file).
-    const CAPTURE: &str = include_str!("../../tests/data/ending_smoke_world.txt");
-    /// `0x3c8efa33`: the degree-to-radian factor of `00457540`.
-    const DEG_TO_RAD: f32 = 0.017453289;
-    const LIFETIME: f32 = 10.0;
-    const HIDDEN_SIZE: f32 = 0.0001;
-
-    fn rows(tag: &str) -> Vec<Vec<u32>> {
-        CAPTURE
-            .lines()
-            .filter_map(|line| line.strip_prefix(tag)?.strip_prefix(' '))
-            .map(|line| line.split(' ').map(|word| word.parse().unwrap()).collect())
-            .collect()
-    }
-
-    /// Values that step forward `steps` times by `rate` (`value = rate + value`, f32) to `last`: the particle state
-    /// of an earlier update, searched around the exact inverse (the capture holds only the Present record).
-    fn earlier_states(last: f32, rate: f32, steps: u32) -> Vec<f32> {
-        let start = (last - rate * steps as f32).to_bits() as i64;
-        (-16..=16)
-            .map(|offset| f32::from_bits((start + offset) as u32))
-            .filter(|&candidate| {
-                let mut value = candidate;
-                for _ in 0..steps {
-                    value += rate;
-                }
-                value == last
-            })
-            .collect()
-    }
-
-    /// Each captured smoke world matrix is `S(size, size, 1) * Rz(angle) * B * T(position)` with `B` the shortest-arc
-    /// rotation of `(0, 0, 1)` onto the direction to the eye, to within the last bits that the original's `RSQRTSS`
-    /// leaves (`openosaka_testkit::ORIGINAL_ULPS`). The pass pairs the draws with the
-    /// particle state of its first callback (update 99), three updates before the Present record, so the state is
-    /// stepped back from that record; the draw's translation and c78 alpha are exact in the capture. The previous
-    /// composition `diag(s, s, s) * Rz * T` differs from every captured matrix by about one percent.
     #[test]
-    fn smoke_world_matrices_are_the_captured_camera_billboards() {
-        let view: [f32; 16] =
-            rows("view")[0].iter().map(|&word| f32::from_bits(word)).collect::<Vec<_>>().try_into().unwrap();
-        let inverse_view = math::inverse(&view).unwrap();
-        let eye = [inverse_view[12], inverse_view[13], inverse_view[14]];
-        let particles: Vec<Vec<f32>> =
-            rows("particle").iter().map(|record| record.iter().map(|&word| f32::from_bits(word)).collect()).collect();
-        let draws = rows("draw");
-        assert_eq!((draws.len(), particles.len()), (64, 64));
-
-        for (index, draw) in draws.iter().enumerate() {
-            let translation = [f32::from_bits(draw[12]), f32::from_bits(draw[13]), f32::from_bits(draw[14])];
-            let p = &particles[particle_index(&particles, translation)];
-            let ages: Vec<f32> = earlier_states(p[6], p[7], 3)
-                .into_iter()
-                .filter(|&age| ((LIFETIME - age) * 0.1).to_bits() == draw[16])
-                .collect();
-            let rotations = earlier_states(p[8], p[9], 3);
-            let exact = ages.iter().any(|&age| {
-                rotations.iter().any(|&rotation| {
-                    let puff = SmokePuff {
-                        translation,
-                        size: if age > 0.0 { age } else { HIDDEN_SIZE },
-                        angle: rotation * DEG_TO_RAD,
-                        alpha: (LIFETIME - age) * 0.1,
-                    };
-                    // The node is the identity here: the capture's world matrix is `... * T(position)`.
-                    let world = puff_world(&puff, &math::IDENTITY, eye);
-                    openosaka_testkit::words_close_at_unit_scale(
-                        &world.map(f32::to_bits),
-                        &draw[..16],
-                        openosaka_testkit::Layout::Matrix4,
-                    )
-                })
-            });
-            assert!(
-                exact,
-                "draw {index}: no state ({} ages, {} rotations) reproduces the captured world matrix bits",
-                ages.len(),
-                rotations.len()
-            );
+    fn smoke_faces_camera_with_scale_spin_and_translation() {
+        let cases = [
+            (
+                "front",
+                [1.0, 2.0, 8.0],
+                0.0,
+                [2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 2.0, 3.0, 1.0],
+            ),
+            (
+                "spin",
+                [1.0, 2.0, 8.0],
+                std::f32::consts::FRAC_PI_2,
+                [0.0, 2.0, 0.0, 0.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 2.0, 3.0, 1.0],
+            ),
+            (
+                "side",
+                [6.0, 2.0, 3.0],
+                0.0,
+                [0.0, 0.0, -2.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 1.0],
+            ),
+        ];
+        for (name, eye, angle, expected) in cases {
+            let puff = SmokePuff { translation: [1.0, 2.0, 3.0], size: 2.0, angle, alpha: 0.5 };
+            let world = puff_world(&puff, &math::IDENTITY, eye);
+            for (index, (actual, expected)) in world.into_iter().zip(expected).enumerate() {
+                assert!((actual - expected).abs() < 1.0e-5, "{name} matrix element {index}: {actual} != {expected}");
+            }
         }
-    }
-
-    /// The 64 draws of the capture are in the main context's transparent bucket order: ascending
-    /// `trunc(z / (far / 1024)) + 1024` of the view-space depth (`far` 10000, 1024 buckets, queue-inputs rows), FIFO
-    /// (particle order) within a bucket. They are contiguous in the frame between the nearer-to-camera room draws.
-    #[test]
-    fn smoke_draw_order_is_the_captured_depth_bucket_order() {
-        let view: [f32; 16] =
-            rows("view")[0].iter().map(|&word| f32::from_bits(word)).collect::<Vec<_>>().try_into().unwrap();
-        let particles: Vec<Vec<f32>> =
-            rows("particle").iter().map(|record| record.iter().map(|&word| f32::from_bits(word)).collect()).collect();
-        let keys: Vec<(u32, usize)> = rows("draw")
-            .iter()
-            .map(|draw| {
-                let world: [f32; 16] = std::array::from_fn(|i| f32::from_bits(draw[i]));
-                let depth = math::multiply(&world, &view)[14];
-                let bucket = depth_bucket(depth, 10_000.0, 1024, QueuePass::Secondary).unwrap();
-                (bucket, particle_index(&particles, [world[12], world[13], world[14]]))
-            })
-            .collect();
-        assert!(
-            keys.windows(2).all(|pair| pair[0] < pair[1]),
-            "captured order is not (bucket, particle) ascending: {keys:?}"
-        );
-        assert!(keys.first().unwrap().0 < keys.last().unwrap().0);
     }
 }

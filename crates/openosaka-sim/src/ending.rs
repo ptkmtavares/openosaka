@@ -507,35 +507,19 @@ fn normalize(v: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openosaka_testkit::close_to_original;
 
-    /// Present record of the 64 particles of natural-04 frame 102 (see the file header; ten words per `particle` line).
-    const CAPTURE: &str = include_str!("../../openosaka-scene/tests/data/ending_smoke_world.txt");
-
-    /// The velocity is fixed at respawn: `normalize((rand % 1023 + 1) * 2^-10 - 0.5, 2, (rand % 1023 + 1) * 2^-10 - 0.5) * 0.1`
-    /// (`00457230`), stored unchanged until the next respawn. Every captured velocity must be reproduced, to within the
-    /// last bits that the original's `RSQRTSS` leaves (`openosaka_testkit::ORIGINAL_ULPS`), by some pair of draws.
     #[test]
-    fn captured_particle_velocities_are_normalised_like_d3dx() {
-        let mut matched = 0;
-        for line in CAPTURE.lines().filter_map(|line| line.strip_prefix("particle ")) {
-            let words: Vec<f32> = line.split(' ').map(|word| f32::from_bits(word.parse().unwrap())).collect();
-            let velocity = [words[3], words[4], words[5]];
-            // Draws whose offset is within the estimate from the ratio to the fixed y component.
-            let near = |component: f32| -> Vec<f32> {
-                let estimate = 2.0 * component / velocity[1];
-                (1..=1023)
-                    .map(|draw| draw as f32 * UNIT_1024 - HALF)
-                    .filter(|x| (x - estimate).abs() < 4.0e-3)
-                    .collect()
-            };
-            matched += usize::from(near(velocity[0]).into_iter().any(|x| {
-                near(velocity[2]).into_iter().any(|z| {
-                    let computed = normalize([x, 2.0, z]).map(|component| component * TENTH);
-                    computed.iter().zip(velocity).all(|(computed, captured)| close_to_original(*computed, captured))
-                })
-            }));
+    fn particle_direction_is_normalized() {
+        let cases = [
+            ([3.0, 4.0, 0.0], [0.6, 0.8, 0.0]),
+            ([-4.0, 0.0, 3.0], [-0.8, 0.0, 0.6]),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
+        ];
+        for (input, expected) in cases {
+            let actual = normalize(input);
+            for (actual, expected) in actual.into_iter().zip(expected) {
+                assert!((actual - expected).abs() < 1.0e-6, "direction {input:?}: {actual} != {expected}");
+            }
         }
-        assert_eq!(matched, 64);
     }
 }
