@@ -216,13 +216,10 @@ fn run_world(
         }
         while let Ok(job) = jobs.recv() {
             match job.request {
-                Request::Start(replacement) => {
-                    match prepare(setup, &replacement) {
-                        Ok(prepared) => {
-                            next = Some((replacement, prepared, job.reply));
-                            return Ok(());
-                        }
-                        Err(message) => drop(job.reply.send(Err(message))),
+                Request::Start(replacement) => match prepare(setup, &replacement) {
+                    Ok(prepared) => {
+                        next = Some((replacement, prepared, job.reply));
+                        return Ok(());
                     }
                 }
                 Request::Stop => {
