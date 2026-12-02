@@ -8,6 +8,9 @@ pub struct Notches(f64);
 impl Notches {
     /// Adds `notches` (positive is up) and takes the whole notches there are now; the fraction stays.
     pub fn push(&mut self, notches: f64) -> i32 {
+        if !notches.is_finite() {
+            return 0;
+        }
         self.0 += notches;
         let whole = self.0.trunc();
         self.0 -= whole;

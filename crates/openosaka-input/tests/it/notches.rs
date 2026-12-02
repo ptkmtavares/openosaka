@@ -11,6 +11,7 @@ fn a_fraction_of_a_notch_waits_for_the_rest() {
         ("two and a half", &[2.5, 0.5], &[2, 1]),
         ("down", &[-1.5, -0.5], &[-1, -1]),
         ("up then down cancel", &[0.6, -0.6], &[0, 0]),
+        ("non-finite input is ignored", &[0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.5], &[0, 0, 0, 0, 1]),
     ] {
         let mut notches = Notches::default();
         let got: Vec<i32> = steps.iter().map(|step| notches.push(*step)).collect();
