@@ -11,8 +11,8 @@ use crate::defaults::{
 };
 use crate::error::SettingsError;
 use crate::{
-    Antialiasing, Backend, Binding, BoundKey, CameraSensitivity, Fullscreen, Mode, PostAa, PresentMode, SplashSource,
-    TextureCompression, Trigger, UpscaleFilter, keys,
+    Antialiasing, Backend, Binding, BoundKey, CameraSensitivity, Fullscreen, Gpu, Mode, PostAa, PresentMode,
+    SplashSource, TextureCompression, Trigger, UpscaleFilter, keys,
 };
 
 /// `[window]`: the startup window.
@@ -56,7 +56,7 @@ pub struct GraphicsSettings {
     /// `graphics.backend`: renderer backend preference.
     pub backend: Backend,
     /// `graphics.gpu`: which GPU renders (the frontend's preference, a power preference, or an adapter by name).
-    pub gpu: crate::Gpu,
+    pub gpu: Gpu,
     /// `graphics.mipmaps`: scene textures upload and sample their whole mip chain (off: level 0 only, the original's
     /// one-level footprint).
     pub mipmaps: bool,
@@ -86,7 +86,7 @@ impl Default for GraphicsSettings {
     fn default() -> Self {
         Self {
             backend: Backend::Auto,
-            gpu: crate::Gpu::Auto,
+            gpu: Gpu::Auto,
             mipmaps: false,
             texture_compression: TextureCompression::Auto,
             antialiasing: Antialiasing::Off,

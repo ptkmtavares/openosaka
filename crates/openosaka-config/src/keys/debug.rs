@@ -2,8 +2,7 @@
 
 use super::{Key, Scope};
 
-/// Highest `debug.journal_keep`.
-const MAX_JOURNAL_KEEP: u64 = 1000;
+use crate::defaults::MAX_JOURNAL_KEEP;
 
 pub(super) static KEYS: &[Key] = &[
     bool_key!(

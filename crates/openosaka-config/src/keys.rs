@@ -121,8 +121,7 @@ impl Key {
                 _ => None,
             },
             Kind::UInt { .. } => text.parse::<i64>().ok().map(Value::Integer),
-            Kind::Float => text.parse::<f64>().ok().map(Value::Float),
-            Kind::Scale { .. } | Kind::SignedScale { .. } => text.parse::<f64>().ok().map(Value::Float),
+            Kind::Float | Kind::Scale { .. } | Kind::SignedScale { .. } => text.parse::<f64>().ok().map(Value::Float),
             Kind::FloatList => parse_list(text),
             Kind::Enum(_) | Kind::Path | Kind::Text | Kind::Binding => None,
         };
@@ -269,6 +268,10 @@ fn milli_of(value: &Value) -> Result<u32, SettingsError> {
 }
 
 fn milli_value(milli: u32) -> Value {
+    Value::Float(f64::from(milli) / f64::from(SPEED_SCALE))
+}
+
+fn signed_milli_value(milli: i32) -> Value {
     Value::Float(f64::from(milli) / f64::from(SPEED_SCALE))
 }
 
@@ -431,18 +434,19 @@ pub fn key(name: &str) -> Option<&'static Key> {
 }
 
 /// The sections of the file, in order.
-pub fn sections() -> Vec<&'static str> {
+pub(crate) fn sections() -> Vec<&'static str> {
     SECTIONS.iter().filter_map(|keys| keys.first()).map(Key::section).collect()
 }
 
 /// The keys of one section, without the section prefix, in order.
-pub fn section_keys(section: &str) -> Vec<&'static str> {
+#[cfg(test)]
+pub(crate) fn section_keys(section: &str) -> Vec<&'static str> {
     keys().filter(|key| key.section() == section).map(Key::short_name).collect()
 }
 
 /// The error for an unknown `section.key`; its message lists the keys of the section, or the sections when that is
 /// unknown.
-pub fn unknown_key(name: &str) -> SettingsError {
+pub(crate) fn unknown_key(name: &str) -> SettingsError {
     SettingsError::UnknownKey { name: name.to_owned() }
 }
 

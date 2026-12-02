@@ -110,6 +110,8 @@ pub(crate) const DEFAULT_REPORT_KEY: Binding = Binding::key(BoundKey::F12);
 pub(crate) const DEFAULT_JOURNAL: bool = true;
 /// Shipped `debug.journal_keep`: the number of recent session journals kept.
 pub(crate) const DEFAULT_JOURNAL_KEEP: u32 = 10;
+/// Caps retained journals to avoid unbounded disk usage.
+pub(crate) const MAX_JOURNAL_KEEP: u64 = 1000;
 
 /// Settings-file pairs of a `WindowMode` (0 = clipped window, 1 = plain window, 2 = borderless fullscreen): the
 /// mapping of the in-game menu's `Shape` row, shared with `openosaka import`.

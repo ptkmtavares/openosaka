@@ -1,13 +1,11 @@
 //! The `[graphics]` section of the registry: the renderer backend and the quality of the picture.
 
-use toml::Value;
-
-use super::{Key, Kind, Scope, as_float, entry, milli_of, milli_value, mismatch, signed_milli};
+use super::{Key, Kind, Scope, as_float, entry, milli_of, milli_value, mismatch, signed_milli, signed_milli_value};
 use crate::defaults::{
     MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_RENDER_SCALE_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI,
     MIN_RENDER_SCALE_MILLI,
 };
-use crate::{Antialiasing, Backend, PostAa, TextureCompression, UpscaleFilter};
+use crate::{Antialiasing, Backend, Gpu, PostAa, TextureCompression, UpscaleFilter};
 
 pub(super) static KEYS: &[Key] = &[
     enum_key!(
@@ -31,18 +29,18 @@ pub(super) static KEYS: &[Key] = &[
         "Which GPU renders: auto, high-performance, low-power, or part of an adapter name (see `openosaka doctor`). Falls back to auto if not found. Startup-only.",
         |s| {
             Some(match &s.graphics.gpu {
-                crate::Gpu::Auto => super::text_value(crate::Gpu::AUTO),
-                crate::Gpu::HighPerformance => super::text_value(crate::Gpu::HIGH_PERFORMANCE),
-                crate::Gpu::LowPower => super::text_value(crate::Gpu::LOW_POWER),
-                crate::Gpu::Named(name) => super::text_value(name),
+                Gpu::Auto => super::text_value(Gpu::AUTO),
+                Gpu::HighPerformance => super::text_value(Gpu::HIGH_PERFORMANCE),
+                Gpu::LowPower => super::text_value(Gpu::LOW_POWER),
+                Gpu::Named(name) => super::text_value(name),
             })
         },
         |s, value, _| {
             s.graphics.gpu = match super::as_text(value)? {
-                crate::Gpu::AUTO => crate::Gpu::Auto,
-                crate::Gpu::HIGH_PERFORMANCE => crate::Gpu::HighPerformance,
-                crate::Gpu::LOW_POWER => crate::Gpu::LowPower,
-                name => crate::Gpu::Named(name.to_owned()),
+                Gpu::AUTO => Gpu::Auto,
+                Gpu::HIGH_PERFORMANCE => Gpu::HighPerformance,
+                Gpu::LOW_POWER => Gpu::LowPower,
+                name => Gpu::Named(name.to_owned()),
             };
             Ok(())
         },
@@ -105,7 +103,7 @@ pub(super) static KEYS: &[Key] = &[
         "number -2..=2",
         "-1.0",
         "Mip level offset for scene textures: negative is sharper, positive softer, 0 is the sampler's choice. Only with graphics.mipmaps. Startup-only.",
-        |s| Some(Value::Float(f64::from(s.graphics.mipmap_bias_milli) / 1000.0)),
+        |s| Some(signed_milli_value(s.graphics.mipmap_bias_milli)),
         |s, value, _| {
             s.graphics.mipmap_bias_milli = signed_milli(as_float(value)?).ok_or_else(|| mismatch(value))?;
             Ok(())

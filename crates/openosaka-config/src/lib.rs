@@ -296,29 +296,42 @@ mod tests {
         assert!(settings.with_overrides(&overrides).unwrap().controls.camera.is_none());
     }
 
-    /// An existing file is never rewritten; a file that cannot be created is a warning, not an error.
+    /// An existing file is never rewritten.
     #[test]
-    fn load_or_create_keeps_an_existing_file_and_survives_a_write_failure() {
+    fn load_or_create_keeps_an_existing_file() {
         let scratch = openosaka_testkit::Scratch::new("first-run-keep");
         let path = scratch.join("settings.toml");
         std::fs::write(&path, "[audio]\nvolume = 7\n").unwrap();
         assert_eq!(Settings::load_or_create(Some(&path), None).unwrap().volume, 7);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[audio]\nvolume = 7\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let locked = scratch.join("locked");
-            std::fs::create_dir(&locked).unwrap();
-            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
-            let unwritable = locked.join("settings.toml");
-            let loaded = Settings::load_or_create(Some(&unwritable), None).unwrap();
-            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-            assert_eq!(loaded.volume, Settings::default().volume);
-            assert!(
-                !unwritable.exists() || std::fs::read_to_string(&unwritable).unwrap() == default_settings_text(),
-                "root may write anyway"
-            );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_or_create_uses_defaults_when_creation_is_forbidden() {
+        use std::os::unix::fs::PermissionsExt;
+
+        struct RestorePermissions(std::path::PathBuf);
+        impl Drop for RestorePermissions {
+            fn drop(&mut self) {
+                let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+            }
         }
+
+        let scratch = openosaka_testkit::Scratch::new("first-run-locked");
+        let locked = scratch.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let _restore = RestorePermissions(locked.clone());
+        let probe = locked.join("probe");
+        if std::fs::File::create(&probe).is_ok() {
+            std::fs::remove_file(probe).unwrap();
+            return;
+        }
+        let path = locked.join("settings.toml");
+        let loaded = Settings::load_or_create(Some(&path), None).unwrap();
+        assert_eq!(loaded.volume, Settings::default().volume);
+        assert!(!path.exists());
     }
 
     /// The old flat file is never read: a missing `settings.toml` next to a `settings.conf` only yields a warning.

@@ -1,4 +1,4 @@
-//! The `[game]` section of the registry: gameplay-facing choices: seed, pacing, speed, the original menu settings, autobuy and the saves.
+//! The `[game]` section of the registry: seed, pacing, speed, the original menu settings, autobuy and the saves.
 
 use toml::Value;
 

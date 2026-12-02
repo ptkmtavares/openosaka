@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use toml::Value;
 
+use crate::defaults::SPEED_SCALE;
 use crate::{Mode, Scope, keys};
 
 /// What a settings key accepts, for the message of a value that does not fit.
@@ -50,11 +51,9 @@ impl fmt::Display for Expectation {
             Self::Bool => f.write_str("true or false"),
             Self::UInt { min, max } => write!(f, "an integer {min}..={max}"),
             Self::Number => f.write_str("a number > 0"),
-            Self::Scale { min_milli, max_milli } => {
-                write!(f, "a number {}..={}", f64::from(*min_milli) / 1000.0, f64::from(*max_milli) / 1000.0)
-            }
+            Self::Scale { min_milli, max_milli } => milli_range(f, f64::from(*min_milli), f64::from(*max_milli)),
             Self::SignedScale { min_milli, max_milli } => {
-                write!(f, "a number {}..={}", f64::from(*min_milli) / 1000.0, f64::from(*max_milli) / 1000.0)
+                milli_range(f, f64::from(*min_milli), f64::from(*max_milli))
             }
             Self::NumberList => f.write_str("a non-empty array of numbers > 0"),
             Self::OneOf(values) => {
@@ -70,6 +69,10 @@ impl fmt::Display for Expectation {
             ),
         }
     }
+}
+
+fn milli_range(f: &mut fmt::Formatter<'_>, min: f64, max: f64) -> fmt::Result {
+    write!(f, "a number {}..={}", min / f64::from(SPEED_SCALE), max / f64::from(SPEED_SCALE))
 }
 
 /// Why settings text, a settings file, a `--set` option or the profile options are rejected.
