@@ -118,7 +118,7 @@ pub struct AudioSetup<'s> {
 impl AudioSetup<'_> {
     /// Source `PlaySegmentEx` flags 0 (primary segment): a new voice replaces the previous one
     /// (a deliberate modern-presentation choice; the replacement itself is documentation-derived, LIKELY).
-    pub fn open(self) -> Result<openosaka_audio::Audio, openosaka_content::AudioError> {
+    pub fn open(self) -> Result<openosaka_audio::Audio, openosaka_audio::AudioError> {
         let members = openosaka_audio::load_content_members(self.content)?;
         openosaka_audio::Audio::open(self.enabled, self.volume, openosaka_audio::VoicePolicy::ReplacePrimary, members)
     }

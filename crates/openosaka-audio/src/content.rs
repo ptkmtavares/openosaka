@@ -1,30 +1,26 @@
 //! Loads the decoded sound members from the open content (`sounds/<name>.opus`).
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use openosaka_content::{AudioError, DecodedSound, MUSIC_MEMBER, Member};
+use crate::{AudioError, require_cues, validate_member};
+use openosaka_content::{ContentError, DecodedSound, MUSIC_MEMBER, Member};
 
 /// Validates a decoded sound as a playable member: nonzero channels, rate and length.
 fn member_from(sound: DecodedSound) -> Result<Member, AudioError> {
-    if sound.channels == 0 || sound.sample_rate == 0 || sound.samples.is_empty() {
-        return Err(AudioError::Wav(format!(
-            "{}: channels={} sample_rate={} samples={} must be nonzero",
-            sound.name,
-            sound.channels,
-            sound.sample_rate,
-            sound.samples.len()
-        )));
-    }
-    Ok(Member { name: sound.name, channels: sound.channels, sample_rate: sound.sample_rate, samples: sound.samples })
+    let member =
+        Member { name: sound.name, channels: sound.channels, sample_rate: sound.sample_rate, samples: sound.samples };
+    validate_member(&member)?;
+    Ok(member)
 }
 
 /// Decodes the Opus bytes of the member `name`.
 fn decode_member(name: &str, bytes: &[u8]) -> Result<Member, AudioError> {
-    member_from(openosaka_content::sound::decode_opus_sound(name, bytes).map_err(|e| AudioError::Pack(e.to_string()))?)
+    member_from(openosaka_content::sound::decode_opus_sound(name, bytes)?)
 }
 
 /// Loads one `sounds/<name>.opus` member from `store`.
 fn load_member(store: &openosaka_content::ContentStore, name: &str) -> Result<Member, AudioError> {
-    member_from(store.load_sound(name).map_err(|e| AudioError::Pack(e.to_string()))?)
+    member_from(store.load_sound(name)?)
 }
 
 /// A sound of a mod that fails to load never stops the others: it is reported on stderr and the member is what the
@@ -84,28 +80,35 @@ pub fn load_content_members(store: &openosaka_content::ContentStore) -> Result<V
         .collect();
     let has_music = all.contains(&MUSIC_MEMBER);
     let names: Vec<&str> = all.into_iter().filter(|&name| name != MUSIC_MEMBER).collect();
-    let chunk = names.len().div_ceil(DECODE_THREADS).max(1);
-    let results: Vec<(&str, Result<Member, AudioError>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = names
-            .chunks(chunk)
-            .map(|slice| {
-                scope.spawn(move || slice.iter().map(|&name| (name, load_member(store, name))).collect::<Vec<_>>())
+    let next = AtomicUsize::new(0);
+    let mut results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..DECODE_THREADS.min(names.len()))
+            .map(|_| {
+                let names = &names;
+                let next = &next;
+                scope.spawn(move || {
+                    let mut results = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&name) = names.get(index) else { break };
+                        results.push((index, load_member(store, name)));
+                    }
+                    results
+                })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect()
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect::<Vec<_>>()
     });
+    results.sort_unstable_by_key(|(index, _)| *index);
     let mut members = Vec::with_capacity(results.len());
-    for (name, res) in results {
+    for (index, res) in results {
+        let name = names[index];
         match res {
             Ok(member) => members.push(member),
             Err(error) => members.extend(recover(store, name, error)?),
         }
     }
-    for required in openosaka_content::CUES.iter().map(|&(_, member)| member) {
-        if !members.iter().any(|m| m.name == required) {
-            return Err(AudioError::MissingMember(required));
-        }
-    }
+    require_cues(&members)?;
     if !has_music {
         return Err(AudioError::MissingMember(MUSIC_MEMBER));
     }
@@ -115,8 +118,8 @@ pub fn load_content_members(store: &openosaka_content::ContentStore) -> Result<V
 /// What decoding the ending track needs, copied out of the store: the store is borrowed and a thread needs owned
 /// data, and reading the file is the only part that touches the store. [`MusicSource::decode`] then runs anywhere.
 pub struct MusicSource {
-    /// The track of the layer that provides it as read (a read failure is kept as its text).
-    bytes: Result<Vec<u8>, String>,
+    /// The track of the layer that provides it, or the error reading it.
+    bytes: Result<Vec<u8>, ContentError>,
     /// The layer that provides the track (`"base"` or a mod id), when the store knows it.
     origin: Option<String>,
     /// The content directory the layers below a mod are opened from (see [`recover_below`]).
@@ -130,7 +133,7 @@ impl MusicSource {
     pub fn from_store(store: &openosaka_content::ContentStore) -> Self {
         let logical = format!("sounds/{MUSIC_MEMBER}");
         Self {
-            bytes: store.read_bytes(&logical, "opus").map_err(|error| error.to_string()),
+            bytes: store.read_bytes(&logical, "opus"),
             origin: store.origin(&logical).map(str::to_owned),
             content_dir: store.roots().first().and_then(|base| base.parent()).map(Path::to_path_buf),
             mods_dir: store.mods_dir().to_path_buf(),
@@ -141,7 +144,7 @@ impl MusicSource {
     /// that fails falls back to the layers below it, the base track that fails is an error.
     pub fn decode(self) -> Result<Member, AudioError> {
         let Self { bytes, origin, content_dir, mods_dir } = self;
-        let error = match bytes.map_err(AudioError::Pack).and_then(|bytes| decode_member(MUSIC_MEMBER, &bytes)) {
+        let error = match bytes.map_err(AudioError::from).and_then(|bytes| decode_member(MUSIC_MEMBER, &bytes)) {
             Ok(member) => return Ok(member),
             Err(error) => error,
         };

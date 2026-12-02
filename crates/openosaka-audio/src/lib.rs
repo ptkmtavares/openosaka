@@ -21,7 +21,7 @@ pub use pulse::export_pulse_server;
 use std::cell::{Cell, RefCell};
 
 pub use content::{MusicSource, load_content_members, load_music_member};
-use openosaka_content::{AudioError, CUES, MUSIC_MEMBER, Member, cue_member};
+use openosaka_content::{CUES, ContentError, MUSIC_MEMBER, Member, cue_member};
 
 use output::{Live, Output, State};
 use rodio::{ChannelCount, Player, SampleRate, Source};
@@ -30,6 +30,57 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use voice::{Track, Voice, VoiceRole};
+
+/// Failure to load playable audio or open an output device.
+#[derive(Debug)]
+pub enum AudioError {
+    /// Imported sound content could not be read or decoded.
+    Content(ContentError),
+    /// A decoded member has no channels, rate, or samples.
+    InvalidMember {
+        /// Name of the invalid member.
+        name: String,
+        /// Number of interleaved channels.
+        channels: u16,
+        /// Sample rate in Hz.
+        sample_rate: u32,
+        /// Number of interleaved samples.
+        samples: usize,
+    },
+    /// A cue or music member required by the source tables is absent.
+    MissingMember(&'static str),
+    /// No output device could be opened.
+    Device,
+}
+
+impl std::fmt::Display for AudioError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Content(error) => error.fmt(f),
+            Self::InvalidMember { name, channels, sample_rate, samples } => write!(
+                f,
+                "audio member {name}: channels={channels} sample_rate={sample_rate} samples={samples} must be nonzero"
+            ),
+            Self::MissingMember(name) => write!(f, "audio member {name} required by the source cue table is absent"),
+            Self::Device => f.write_str("no audio output could be opened"),
+        }
+    }
+}
+
+impl std::error::Error for AudioError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Content(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<ContentError> for AudioError {
+    fn from(error: ContentError) -> Self {
+        Self::Content(error)
+    }
+}
 
 /// A join of the ending-track decode that waits longer than this at `PlayMusic` is printed to stderr: the decode
 /// (about 250 ms) starts at `Download`, 1261 updates earlier, so a wait means the run is fast-forwarded. Our
@@ -61,12 +112,9 @@ pub enum VoicePolicy {
     Parallel,
 }
 
-/// Clears room for one new voice according to `policy`.
-fn make_room<V>(policy: VoicePolicy, voices: &mut Vec<V>, finished: impl Fn(&V) -> bool) {
-    match policy {
-        VoicePolicy::ReplacePrimary => voices.clear(),
-        VoicePolicy::Parallel => voices.retain(|voice| !finished(voice)),
-    }
+/// Prunes finished voices and replaces primary voices unless they are exempt.
+fn make_room<V>(policy: VoicePolicy, voices: &mut Vec<V>, finished: impl Fn(&V) -> bool, exempt: impl Fn(&V) -> bool) {
+    voices.retain(|voice| !finished(voice) && (policy == VoicePolicy::Parallel || exempt(voice)));
 }
 
 /// Audio playback engine: prepared PCM buffers and the voices playing them; silent when disabled.
@@ -254,33 +302,49 @@ impl Source for Pcm16 {
     }
 }
 
-/// Rejects what the duration math below would divide by zero on, and takes the samples of `member` without copying.
+/// Validates a member before loading or preparing it for playback.
+fn validate_member(member: &Member) -> Result<(ChannelCount, SampleRate), AudioError> {
+    if let (Some(channels), Some(sample_rate), false) =
+        (NonZero::new(member.channels), NonZero::new(member.sample_rate), member.samples.is_empty())
+    {
+        return Ok((channels, sample_rate));
+    }
+    Err(AudioError::InvalidMember {
+        name: member.name.clone(),
+        channels: member.channels,
+        sample_rate: member.sample_rate,
+        samples: member.samples.len(),
+    })
+}
+
+/// Takes the samples of `member` without copying.
 fn prepare(member: Member) -> Result<(String, Pcm16), AudioError> {
-    let (Some(channels), Some(sample_rate)) = (NonZero::new(member.channels), NonZero::new(member.sample_rate)) else {
-        return Err(AudioError::Wav(format!(
-            "{}: channels={} sample_rate={} must be nonzero",
-            member.name, member.channels, member.sample_rate
-        )));
-    };
+    let (channels, sample_rate) = validate_member(&member)?;
     let duration_ns =
-        1_000_000_000u64 * member.samples.len() as u64 / u64::from(sample_rate.get()) / u64::from(channels.get());
+        NANOS_PER_SECOND * member.samples.len() as u128 / u128::from(sample_rate.get()) / u128::from(channels.get());
     let pcm = Pcm16 {
         data: Arc::new(member.samples),
         pos: 0,
         channels,
         sample_rate,
-        duration: Duration::from_nanos(duration_ns),
+        duration: Duration::from_nanos(u64::try_from(duration_ns).unwrap_or(u64::MAX)),
     };
     Ok((member.name, pcm))
 }
 
-/// The prepared buffers of `members`, the first of each name; every cue member must be there.
-fn prepare_all(members: Vec<Member>) -> Result<Vec<(String, Pcm16)>, AudioError> {
+/// Rejects a set of members missing a required cue.
+fn require_cues(members: &[Member]) -> Result<(), AudioError> {
     for name in CUES.iter().map(|&(_, member)| member) {
         if !members.iter().any(|member| member.name == name) {
             return Err(AudioError::MissingMember(name));
         }
     }
+    Ok(())
+}
+
+/// The prepared buffers of `members`, the first of each name; every cue member must be there.
+fn prepare_all(members: Vec<Member>) -> Result<Vec<(String, Pcm16)>, AudioError> {
+    require_cues(&members)?;
     let mut buffers: Vec<(String, Pcm16)> = Vec::with_capacity(members.len());
     for member in members {
         if buffers.iter().any(|(prepared, _)| *prepared == member.name) {
@@ -614,7 +678,7 @@ impl Audio {
             let Some(now) = music_at else { return false };
             let track = Track::start(buffer, now, !self.paused.get());
             let mut silent = self.silent.borrow_mut();
-            make_room(self.policy, &mut *silent, |track| track.finished(now));
+            make_room(self.policy, &mut *silent, |track| track.finished(now), |_| false);
             silent.push(track);
             return true;
         }
@@ -637,12 +701,12 @@ impl Audio {
         let Some(mixer) = output.mixer() else { return false };
         self.idle_since.set(None);
         let mut voices = self.voices.borrow_mut();
-        voices.retain(|voice| {
-            !voice.player.empty()
-                && !(role != VoiceRole::Supplementary
-                    && voice.role != VoiceRole::Supplementary
-                    && self.policy == VoicePolicy::ReplacePrimary)
-        });
+        make_room(
+            self.policy,
+            &mut *voices,
+            |voice| voice.player.empty(),
+            |voice| role == VoiceRole::Supplementary || voice.role == VoiceRole::Supplementary,
+        );
         if role == VoiceRole::Supplementary
             && voices.iter().filter(|voice| voice.role == VoiceRole::Supplementary).count() >= MAX_MOD_EFFECT_VOICES
             && let Some(oldest) = voices.iter().position(|voice| voice.role == VoiceRole::Supplementary)
@@ -675,14 +739,14 @@ mod tests {
     #[test]
     fn replace_primary_drops_every_previous_voice_even_unfinished() {
         let mut voices = vec![1, 2, 3];
-        make_room(VoicePolicy::ReplacePrimary, &mut voices, |_| false);
+        make_room(VoicePolicy::ReplacePrimary, &mut voices, |_| false, |_| false);
         assert!(voices.is_empty());
     }
 
     #[test]
     fn parallel_keeps_unfinished_voices_and_prunes_finished() {
         let mut voices = vec![1, 2, 3, 4];
-        make_room(VoicePolicy::Parallel, &mut voices, |v| v % 2 == 0);
+        make_room(VoicePolicy::Parallel, &mut voices, |v| v % 2 == 0, |_| false);
         assert_eq!(voices, [1, 3]);
     }
 
@@ -718,8 +782,8 @@ mod tests {
             bad[0].channels = channels;
             bad[0].sample_rate = sample_rate;
             match Audio::open(false, 100, VoicePolicy::Parallel, bad) {
-                Err(AudioError::Wav(_)) => {}
-                other => panic!("expected Wav error, got {:?}", other.err()),
+                Err(AudioError::InvalidMember { .. }) => {}
+                other => panic!("expected invalid member error, got {:?}", other.err()),
             }
         }
     }
@@ -867,7 +931,7 @@ mod tests {
     #[test]
     fn a_failed_or_unusable_decode_leaves_no_music() {
         let mut audio = audio_without_music();
-        audio.load_music_with(|| Err(AudioError::Pack("no such file".into())));
+        audio.load_music_with(|| Err(AudioError::Content(ContentError::Missing("music".into()))));
         assert!(!audio.play_music(Instant::now()));
         assert!(!audio.has_music());
         let mut silent = music(vec![0; 4]);

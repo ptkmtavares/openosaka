@@ -86,9 +86,14 @@ fn x11_server() -> Option<String> {
     String::from_utf8(property.value).ok()
 }
 
-/// `(PULSE_SERVER, PULSE_COOKIE)` values cpal's host needs to reach the server libpulse would use; `None` when
-/// the environment already works for it or nothing is found.
-fn resolve() -> (Option<String>, Option<String>) {
+/// Values cpal's host needs to reach the server libpulse would use.
+struct PulseEnv {
+    server: Option<String>,
+    cookie: Option<String>,
+}
+
+/// Resolves values missing or unsuitable in the current environment.
+fn resolve() -> PulseEnv {
     let files = client_conf_files();
     let env_server = std::env::var("PULSE_SERVER").ok();
     let server = match env_server.as_deref() {
@@ -101,12 +106,12 @@ fn resolve() -> (Option<String>, Option<String>) {
     let server = server
         .map(|path| format!("unix:{}", path.display()))
         .filter(|value| env_server.as_deref() != Some(value.as_str()));
-    let cookie = std::env::var_os("PULSE_COOKIE")
-        .is_none()
-        .then(|| conf_value(&files, "cookie-file"))
-        .flatten()
-        .filter(|path| Path::new(path).exists());
-    (server, cookie)
+    let cookie = if std::env::var_os("PULSE_COOKIE").is_some() {
+        None
+    } else {
+        conf_value(&files, "cookie-file").filter(|path| Path::new(path).exists())
+    };
+    PulseEnv { server, cookie }
 }
 
 /// Exports what `resolve` finds so cpal's PulseAudio host connects where `pactl` does.
@@ -114,7 +119,7 @@ fn resolve() -> (Option<String>, Option<String>) {
 /// # Safety
 /// Mutates the process environment: call before any other thread exists (first thing in `main`).
 pub unsafe fn export_pulse_server() {
-    let (server, cookie) = resolve();
+    let PulseEnv { server, cookie } = resolve();
     // SAFETY: the caller guarantees the process is still single-threaded.
     unsafe {
         if let Some(server) = server {
@@ -136,7 +141,7 @@ mod tests {
         let socket = dir.join("native");
         std::fs::write(&socket, b"").unwrap();
         let s = socket.display();
-        assert_eq!(socket_in(&format!("{s}")), Some(socket.clone()));
+        assert_eq!(socket_in(&s.to_string()), Some(socket.clone()));
         assert_eq!(socket_in(&format!("unix:{s}")), Some(socket.clone()));
         assert_eq!(socket_in(&format!("tcp:host:4713 /nonexistent {{abc}}unix:{s}")), Some(socket.clone()));
         assert_eq!(socket_in("tcp:localhost /nonexistent"), None);

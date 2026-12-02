@@ -1,7 +1,9 @@
 //! Why a world could not be built, advanced or ended.
 use std::fmt;
 
-use openosaka_content::{AudioError, ContentError};
+#[cfg(feature = "audio")]
+use openosaka_audio::AudioError;
+use openosaka_content::ContentError;
 use openosaka_core::CoreError;
 use openosaka_scene::SceneError;
 use openosaka_sim::{
@@ -30,6 +32,7 @@ pub enum WorldError {
     /// A curve or a matrix operation failed.
     Core(CoreError),
     /// The audio engine could not load its sounds or open the output.
+    #[cfg(feature = "audio")]
     Audio(AudioError),
     /// The window canvas or its clip mask is unavailable.
     Canvas(CanvasError),
@@ -61,6 +64,7 @@ impl fmt::Display for WorldError {
             Self::Routine(error) => error.fmt(f),
             Self::Scene(error) => error.fmt(f),
             Self::Core(error) => error.fmt(f),
+            #[cfg(feature = "audio")]
             Self::Audio(error) => error.fmt(f),
             Self::Canvas(error) => error.fmt(f),
             Self::Profile(error) => error.fmt(f),
@@ -84,6 +88,7 @@ impl std::error::Error for WorldError {
             Self::Routine(error) => Some(error),
             Self::Scene(error) => Some(error),
             Self::Core(error) => Some(error),
+            #[cfg(feature = "audio")]
             Self::Audio(error) => Some(error),
             Self::Canvas(error) => Some(error),
             Self::Profile(error) | Self::FinalSave(error) => Some(error),
@@ -112,7 +117,9 @@ from_source! {
     RoutineError => Routine,
     SceneError => Scene,
     CoreError => Core,
-    AudioError => Audio,
     CanvasError => Canvas,
     ProfileError => Profile,
 }
+
+#[cfg(feature = "audio")]
+from_source! { AudioError => Audio }

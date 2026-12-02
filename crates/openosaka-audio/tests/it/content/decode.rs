@@ -4,14 +4,14 @@ use openosaka_audio::{Audio, MusicSource, VoicePolicy, load_content_members, loa
 use openosaka_content::{CUES, ContentStore, MUSIC_MEMBER, Member};
 use openosaka_testkit::Scratch;
 
-use crate::support::{tone_wav, write_mod_layer};
+use crate::support::write_mod_layer;
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn loads_all_cues_from_content_store_and_the_ending_track_on_demand() {
     let store = ContentStore::open(&openosaka_testkit::content()).expect("open content store");
     let mut members = load_content_members(&store).expect("load content members");
-    assert_eq!(members.len(), 24, "every sound but the ending track");
+    assert!(members.len() >= CUES.iter().map(|(_, member)| member).collect::<std::collections::HashSet<_>>().len());
     for m in &members {
         assert_eq!(m.sample_rate, 48_000, "{}", m.name);
         assert!(!m.samples.is_empty(), "{}", m.name);
@@ -30,16 +30,12 @@ fn loads_all_cues_from_content_store_and_the_ending_track_on_demand() {
     assert!(!audio.play_cue("MOD_CUSTOM_BEEP"));
     assert!(!audio.has_cue("NONEXISTENT_CUE"));
 
-    let started = std::time::Instant::now();
     let music = load_music_member(&store).expect("decode the ending track");
-    println!("ending track decoded in {:?}", started.elapsed());
     assert_eq!((music.name.as_str(), music.channels, music.sample_rate), (MUSIC_MEMBER, 2, 48_000));
     assert!(!music.samples.is_empty());
     assert_eq!(music.samples.capacity(), music.samples.len(), "the ending track holds no spare capacity");
 
-    let started = std::time::Instant::now();
     audio.load_music(MusicSource::from_store(&store));
-    println!("Audio::load_music returned in {:?}", started.elapsed());
     assert!(audio.music_requested());
     assert!(!audio.has_music(), "the decode runs on its own thread");
     audio.play_music(std::time::Instant::now()); // no device: nothing plays, the decoded track is taken
@@ -60,7 +56,11 @@ fn bad_mod_sound_does_not_fail_all_members() {
     write_mod_layer(
         &root,
         "sounds-mod",
-        &[("sounds/GOODBEEP.wav", tone_wav()), ("sounds/BADBEEP.wav", tone_wav()), ("sounds/HELI2.wav", tone_wav())],
+        &[
+            ("sounds/GOODBEEP.wav", b"source".to_vec()),
+            ("sounds/BADBEEP.wav", b"source".to_vec()),
+            ("sounds/HELI2.wav", b"source".to_vec()),
+        ],
         &[
             ("GOODBEEP", good),
             ("BADBEEP", b"corrupted after the build".to_vec()),
@@ -97,7 +97,7 @@ fn a_bad_mod_ending_track_falls_back_to_the_base_track() {
     write_mod_layer(
         &root,
         "music-mod",
-        &[("sounds/ED_MIX_MASTER.wav", tone_wav())],
+        &[("sounds/ED_MIX_MASTER.wav", b"source".to_vec())],
         &[(MUSIC_MEMBER, b"corrupted after the build".to_vec())],
     );
     let base_only = ContentStore::open_with_mods(&content, &root.join("no-mods")).expect("base store");

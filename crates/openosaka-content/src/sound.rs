@@ -53,17 +53,13 @@ pub struct Member {
     pub samples: Vec<i16>,
 }
 
-/// Failure to load sound members or open the audio output.
+/// Failure to read an original sound pack or its WAV members.
 #[derive(Debug)]
 pub enum AudioError {
     /// Pack file unreadable, wrong length, or span table not tiling the pack.
     Pack(String),
     /// A member is not strict RIFF/WAVE PCM16.
     Wav(String),
-    /// A cue or music member required by the source tables was not supplied.
-    MissingMember(&'static str),
-    /// No output device could be opened; each failed attempt was printed.
-    Device,
 }
 
 impl std::fmt::Display for AudioError {
@@ -71,8 +67,6 @@ impl std::fmt::Display for AudioError {
         match self {
             Self::Pack(why) => write!(f, "audio pack: {why}"),
             Self::Wav(why) => write!(f, "audio member: {why}"),
-            Self::MissingMember(name) => write!(f, "audio member {name} required by the source cue table is absent"),
-            Self::Device => write!(f, "no audio output could be opened"),
         }
     }
 }
