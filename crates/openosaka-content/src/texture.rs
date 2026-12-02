@@ -401,7 +401,9 @@ pub fn decode_ktx2_r8_level0(bytes: &[u8], expected_size: Option<u32>) -> Result
     }
     let level = reader.levels().next().ok_or_else(|| ContentError::Format("ktx2 has no level 0".into()))?;
     let expected = u64::from(width) * u64::from(height);
-    charge(&mut 0, expected)?;
+    if expected > MAX_DECODED_BYTES {
+        return Err(ContentError::Format(format!("ktx2 decodes to more than {MAX_DECODED_BYTES} bytes")));
+    }
     let raw = decompress_level(header.supercompression_scheme, level, expected)?;
     Ok((width, height, raw))
 }
@@ -417,31 +419,19 @@ mod tests {
     /// A minimal KTX2: header, `level_count` index entries each pointing at `data` with `uncompressed` length, an
     /// empty DFD section.
     fn ktx2(format: u32, (w, h): (u32, u32), level_count: u32, scheme: u32, data: &[u8], uncompressed: u64) -> Vec<u8> {
-        let n = level_count.max(1) as usize;
-        let dfd_offset = 80 + n * 24;
-        let data_offset = dfd_offset + 4;
-        let mut out = KTX2_IDENTIFIER.to_vec();
-        for word in [format, 1, w, h, 0, 0, 1, level_count, scheme, dfd_offset as u32, 4, 0, 0] {
-            out.extend_from_slice(&word.to_le_bytes());
-        }
-        out.extend_from_slice(&0u64.to_le_bytes());
-        out.extend_from_slice(&0u64.to_le_bytes());
-        for _ in 0..n {
-            out.extend_from_slice(&(data_offset as u64).to_le_bytes());
-            out.extend_from_slice(&(data.len() as u64).to_le_bytes());
-            out.extend_from_slice(&uncompressed.to_le_bytes());
-        }
-        out.extend_from_slice(&4u32.to_le_bytes());
-        out.extend_from_slice(data);
-        out.push(0);
-        out
+        let levels = vec![(data, uncompressed); level_count.max(1) as usize];
+        build_ktx2(format, (w, h), level_count, scheme, &levels)
     }
 
     /// An uncompressed RGBA8 KTX2 whose level `i` holds `levels[i].0` and declares `levels[i].1` uncompressed bytes.
     fn ktx2_chain((w, h): (u32, u32), levels: &[(&[u8], u64)]) -> Vec<u8> {
+        build_ktx2(RGBA8, (w, h), levels.len() as u32, 0, levels)
+    }
+
+    fn build_ktx2(format: u32, (w, h): (u32, u32), level_count: u32, scheme: u32, levels: &[(&[u8], u64)]) -> Vec<u8> {
         let dfd_offset = 80 + levels.len() * 24;
         let mut out = KTX2_IDENTIFIER.to_vec();
-        for word in [RGBA8, 1, w, h, 0, 0, 1, levels.len() as u32, 0, dfd_offset as u32, 4, 0, 0] {
+        for word in [format, 1, w, h, 0, 0, 1, level_count, scheme, dfd_offset as u32, 4, 0, 0] {
             out.extend_from_slice(&word.to_le_bytes());
         }
         out.extend_from_slice(&[0; 16]);
@@ -479,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_small_texture_still_decodes() {
+    fn a_valid_small_texture_decodes() {
         let pixels = [7u8; 2 * 2 * 4];
         let texture = decode_ktx2_rgba(&ktx2(RGBA8, (2, 2), 1, 0, &pixels, 16)).unwrap();
         assert_eq!((texture.width, texture.height, texture.base_rgba()), (2, 2, &pixels[..]));
