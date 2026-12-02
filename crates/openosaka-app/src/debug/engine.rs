@@ -121,7 +121,7 @@ pub(super) struct Job {
 }
 
 type Prepared = (ContentStore, SessionConfig, Option<replay::TempProfile>);
-type Pending = (StartRequest, Prepared, oneshot::Sender<Answer>);
+type Pending = ((StartRequest, Prepared), oneshot::Sender<Answer>);
 
 /// Why a request failed: a refusal leaves the world as it was; a fatal error ended it.
 enum Failure {
@@ -151,7 +151,7 @@ fn serve(setup: &Setup, jobs: &Receiver<Job>) {
     let mut pending = None;
     loop {
         let (start, prepared, reply) = match pending.take() {
-            Some(next) => next,
+            Some(((start, prepared), reply)) => (start, prepared, reply),
             None => match wait_for_start(setup, jobs) {
                 Some((start, reply)) => match prepare(setup, &start) {
                     Ok(prepared) => (start, prepared, reply),
@@ -218,7 +218,7 @@ fn run_world(
             match job.request {
                 Request::Start(replacement) => match prepare(setup, &replacement) {
                     Ok(prepared) => {
-                        next = Some((replacement, prepared, job.reply));
+                        next = Some(((replacement, prepared), job.reply));
                         return Ok(());
                     }
                     Err(message) => drop(job.reply.send(Err(message))),
@@ -239,11 +239,23 @@ fn run_world(
         }
         Ok(())
     });
+    finish_world(result, reply, next)
+}
+
+fn finish_world<T>(
+    result: Result<(), SessionError>,
+    mut reply: Option<oneshot::Sender<Answer>>,
+    next: Option<(T, oneshot::Sender<Answer>)>,
+) -> Option<(T, oneshot::Sender<Answer>)> {
     if let Err(error) = result {
-        match reply.take() {
-            Some(reply) => drop(reply.send(Err(format!("starting the world: {error}")))),
-            None => eprintln!("openosaka: the world ended: {error}"),
+        if let Some((_, reply)) = next {
+            drop(reply.send(Err(format!("ending the previous world: {error}"))));
+        } else if let Some(reply) = reply.take() {
+            drop(reply.send(Err(format!("starting the world: {error}"))));
+        } else {
+            eprintln!("openosaka: the world ended: {error}");
         }
+        return None;
     }
     next
 }
@@ -488,3 +500,35 @@ mod capture {
 
 /// Sender half the server clones per call.
 pub(super) type Jobs = Sender<Job>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacement_waits_for_previous_world_to_finish() {
+        let (reply, mut answer) = oneshot::channel();
+        let error = openosaka_runtime::WorldError::FinalSave(openosaka_runtime::ProfileError::Store(
+            openosaka_runtime::persistence::StoreError::Io {
+                path: "profile".into(),
+                operation: "write",
+                source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+                publication: openosaka_runtime::persistence::Publication::NotPublished,
+            },
+        ));
+        let result = finish_world(Err(error.into()), None, Some((7, reply)));
+        assert!(result.is_none(), "a failed final save must not start the replacement");
+        let Err(message) = answer.try_recv().expect("the replacement receives an answer") else {
+            panic!("the replacement must receive an error");
+        };
+        assert!(message.contains("final save:"), "{message}");
+
+        let (reply, mut answer) = oneshot::channel();
+        let Some((seed, reply)) = finish_world(Ok(()), None, Some((7, reply))) else {
+            panic!("a successful final save must allow the replacement");
+        };
+        assert_eq!(seed, 7);
+        drop(reply.send(Ok(Output::Json(json!({ "started": true })))));
+        assert!(matches!(answer.try_recv(), Ok(Ok(Output::Json(_)))));
+    }
+}
