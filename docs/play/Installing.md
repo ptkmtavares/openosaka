@@ -64,8 +64,8 @@ launcher on earlier Windows versions, or `openosaka setup`). With no imported
 content, a bare start opens the guided setup:
 
 1. A message asks whether your copy of the game is a **folder** or a **`.zip` file**.
-2. A file dialog lets you choose it. The folder or zip must contain `tsu_han.exe` directly or inside one immediate
-   subfolder. If several copies are present, the shallowest wins; ties go by name.
+2. A file dialog lets you choose it. A folder must contain `tsu_han.exe` directly or inside one immediate subfolder;
+   a zip can contain it at any depth. If several copies are present, the shallowest wins; ties go by name.
 3. If the game holds a saved game (`tsu_han.dat`) or settings (`tsu_han.cfg`), a question asks whether to bring them over.
 4. The import runs. It takes a minute or two and shows nothing while it works; a message tells you when it is done, and
    the game starts (after `openosaka setup` or a dropped game, it does not).

@@ -18,9 +18,10 @@ const MAX_MEMBER_BYTES: u64 = 256 << 20;
 /// Most entries a game zip may hold (our choice: the original has a dozen files; this bounds the member index).
 const MAX_ENTRIES: usize = 100_000;
 
-/// The original game: a folder, or a `.zip` that holds one. The root is where `tsu_han.exe` is, either directly in
-/// the supplied folder or zip, or in one immediate subfolder. The shallowest root wins; ties go by name. Names in a
-/// zip match and sort without regard to ASCII case; in a folder, matching and sorting follow the file system and paths.
+/// The original game: a folder, or a `.zip` that holds one. The root is where `tsu_han.exe` is. A folder is searched
+/// directly and one subfolder deep, without traversing the whole tree; a zip's member index is searched at any depth.
+/// The shallowest root wins; ties go by name. Zip names match and sort without regard to ASCII case; in a folder,
+/// matching and sorting follow the file system and paths.
 #[derive(Debug)]
 pub struct GameSource {
     /// What the user gave: the folder, or the `.zip` file.
@@ -85,11 +86,10 @@ impl GameSource {
             .filter(|name| !name.ends_with('/'))
             .map(|name| (name.replace('\\', "/").to_ascii_lowercase(), name.into_owned()))
             .collect();
-        // Search the same depths as folders; the shallowest root wins, then the first by name.
+        // The shallowest folder wins; of equals, the first by name.
         let root = files
             .iter()
             .filter_map(|(key, _)| key.strip_suffix(MARKER).filter(|prefix| prefix.is_empty() || prefix.ends_with('/')))
-            .filter(|prefix| prefix.matches('/').count() <= 1)
             .min_by(|a, b| a.matches('/').count().cmp(&b.matches('/').count()).then_with(|| a.cmp(b)))
             .ok_or_else(|| ImportError::NotTheGame(path.to_path_buf()))?
             .to_owned();
