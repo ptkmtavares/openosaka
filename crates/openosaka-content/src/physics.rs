@@ -6,7 +6,6 @@
 //! replaces the entry of its name wholesale (`effective`). `PhysicsDef::parse` reads the JSON schema of the design
 //! (`extras.openosaka.physics`, documented in `docs/modding/Secondary-Physics.md`) with every number range-checked and every unknown key refused.
 //!
-//! Lengths are in world units, the units the constants below were measured in.
 mod embedded;
 mod parse;
 mod skirt;
@@ -21,6 +20,9 @@ pub const HAIR_STRANDS: usize = 9;
 pub const MAX_CAPSULES: usize = 26;
 /// Most room volumes one model's descriptor may hold: one bit of a point's mask each (`MAX_VOLUMES` of `openosaka-scene`).
 pub const MAX_VOLUMES: usize = 64;
+/// Most vertices a cloth geometry may have, well below the collider world's `u16` point-index limit.
+/// Source: the largest base cloth, ETONADRESS, has 437 vertices.
+pub const MAX_LOOSE_POINTS: usize = 4096;
 /// Most cloth profiles one model's descriptor may hold: far more than a model has cloth materials.
 pub const MAX_CLOTH_PROFILES: usize = 64;
 /// Longest bone, mesh, geometry or material name (bytes) the descriptor accepts: hostile input must not allocate megabytes per name.
@@ -84,6 +86,7 @@ pub struct VolumeDef {
     /// How much of its bounds the volume keeps.
     pub cut: Cut,
     /// How far modern cloth may depress the top surface, in world units. Hair sees the full height.
+    /// This field is available in the embedded descriptor; glTF node volumes always use zero.
     pub cloth_sink: f32,
 }
 
@@ -223,7 +226,7 @@ impl PhysicsDef {
     }
 }
 
-/// What the `physics` of one glTF node says (spec 8.2): the node's own capsule, that its mesh is a room volume, that its mesh
+/// What the `physics` of one glTF node says: the node's own capsule, that its mesh is a room volume, that its mesh
 /// is the body skin. [`decode_glb_model`](crate::model::decode_glb_model) assembles the nodes' and materials' blocks into the
 /// model's [`PhysicsDef`].
 #[derive(Clone, Debug, PartialEq)]
@@ -249,10 +252,6 @@ pub struct NodeCapsule {
     pub ignore_skin: bool,
 }
 
-/// Most vertices a cloth geometry may have: every one may be a loose point of the dress. About nine times the largest base
-/// garment (437 vertices, `ETONADRESS`, measured on the imported content) and far under the 65 535 the collider world's `u16`
-/// point indices address.
-pub const MAX_LOOSE_POINTS: usize = 4096;
 
 #[cfg(test)]
 mod tests {

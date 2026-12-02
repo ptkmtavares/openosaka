@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 pub(super) const MAX_TAGS: usize = 2;
 
 impl ClothProfile {
-    /// Reads the `physics` block of a cloth material (spec 8.1): `class` picks the preset, every other field overrides it,
+    /// Reads the `physics` block of a cloth material: `class` picks the preset, every other field overrides it,
     /// every number is range-checked and an unknown key is an error naming it; `label` names the material in the errors.
     pub fn parse(value: &Value, label: &str) -> Result<Self> {
         parse_profile(value, label)
@@ -64,7 +64,7 @@ impl PhysicsDef {
 
 impl NodePhysics {
     /// Reads `{"capsule": {"to", "radius", "meets", "ignore_skin"}, "volume": .., "body": true}`; `volume` is `"whole"`,
-    /// `{"top": units}` or `{"cut": "whole" | {"top": units}}` (spec 8.2 and 8.3 spell it both ways). Booleans may be `1`/`0`.
+    /// `{"top": units}` or `{"cut": "whole" | {"top": units}}`. Booleans may be `1`/`0`.
     /// Every number is range-checked and an unknown key is an error naming it; `label` names the node in the errors.
     pub fn parse(value: &Value, label: &str) -> Result<Self> {
         let map = object(value, label)?;
@@ -118,19 +118,19 @@ const CUT_TOP: Range = (0.01, 100.0);
 const CLOTH_SINK: Range = (0.0, CUT_TOP.1);
 /// Half-width of a hair strand (units): the fitted ones are 0.96 to 5.58.
 const STRAND_RADIUS: Range = (0.0, 32.0);
-/// Spec 8.1.
+/// Cloth clearance from a surface in world units.
 const CLEARANCE: Range = (0.0, 2.0);
-/// Spec 8.1.
+/// Share of tangential speed removed by friction, from zero to one.
 const FRICTION: Range = (0.0, 1.0);
-/// Spec 8.1.
+/// Maximum ratio of tangential displacement to push for a sticking contact.
 const STICK: Range = (0.0, 16.0);
-/// Spec 8.1.
+/// Maximum body-shape push per substep in world units.
 const MAX_PUSH: Range = (0.1, 16.0);
-/// Spec 8.1.
+/// Share of pinned-point travel available for additional push.
 const DRAG: Range = (0.0, 2.0);
-/// Spec 8.1.
+/// Number of link passes per stage.
 const PASSES: Range = (1.0, 4.0);
-/// Spec 8.1.
+/// Fraction of stiffness or speed retained, from zero to one.
 const SHARE: Range = (0.0, 1.0);
 /// Natural frequency of the swing (radians per update).
 const SWING_FREQUENCY: Range = (0.0, 1.0);
