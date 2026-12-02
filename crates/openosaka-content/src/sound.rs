@@ -258,6 +258,31 @@ mod tests {
     }
 
     #[test]
+    fn malformed_opus_stream_end_is_rejected() {
+        for (pre_skip, granule, eos, expected) in [
+            (100, 50, true, "smaller than pre_skip"),
+            (0, 2000, true, "fewer than final granule"),
+            (0, 960, false, "missing EOS"),
+        ] {
+            let mut header = b"OpusHead".to_vec();
+            header.extend_from_slice(&[1, 1]);
+            header.extend_from_slice(&u16::to_le_bytes(pre_skip));
+            header.extend_from_slice(&OPUS_SAMPLE_RATE.to_le_bytes());
+            header.extend_from_slice(&[0, 0, 0]);
+            let mut encoder =
+                opus::Encoder::new(OPUS_SAMPLE_RATE, opus::Channels::Mono, opus::Application::Audio).unwrap();
+            let packet = encoder.encode_vec(&[0i16; 960], 4000).unwrap();
+            let mut writer = PacketWriter::new(Vec::new());
+            writer.write_packet(header, 1, PacketWriteEndInfo::EndPage, 0).unwrap();
+            writer.write_packet(b"OpusTags".to_vec(), 1, PacketWriteEndInfo::EndPage, 0).unwrap();
+            let end = if eos { PacketWriteEndInfo::EndStream } else { PacketWriteEndInfo::EndPage };
+            writer.write_packet(packet, 1, end, granule).unwrap();
+            let error = decode_opus_sound("bad", &writer.into_inner()).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
     fn decoding_stops_at_the_frame_cap() {
         let stream = silence(5);
         assert_eq!(decode_opus_sound("ok", &stream).unwrap().samples.len(), 5 * 960);
