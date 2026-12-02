@@ -102,7 +102,7 @@ pub(crate) fn settings_protected(content: &std::path::Path, settings: &Settings)
 pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "window")]
     let began = Instant::now();
-    if options.pacing == Pacing::Original && options.settings.speed_milli != 1000 {
+    if options.pacing == Pacing::Original && options.settings.speed_milli != openosaka_config::MILLI {
         return Err("game.speed applies only to game.pacing = \"modern\" (original is bound to the frame rate)".into());
     }
     if options.headless_passes.is_none() && options.settings.window.clip && options.fullscreen == Fullscreen::Borderless

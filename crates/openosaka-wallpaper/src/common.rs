@@ -169,7 +169,7 @@ impl WallpaperCli {
         let settings = self.settings.load(Some(openosaka_config::Mode::Wallpaper))?;
         let warnings: Vec<String> = old_format.into_iter().collect();
         let persistence = settings
-            .persistence(self.persistence.into_cli(), false, |key| std::env::var_os(key), cfg!(windows))
+            .persistence(&self.persistence, false, |key| std::env::var_os(key), cfg!(windows))
             .map_err(invalid)?;
         let journal = JournalSpec::for_play(
             "wallpaper",

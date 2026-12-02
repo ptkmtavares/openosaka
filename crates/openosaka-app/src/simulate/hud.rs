@@ -341,7 +341,13 @@ impl App<'_, '_> {
             MenuSetting::Resolution(value) => {
                 vec![("display.resolution", ["small", "medium", "big"][usize::from(value.min(2))])]
             }
-            MenuSetting::Shape(mode) => openosaka_config::window_mode_pairs(mode).to_vec(),
+            MenuSetting::Shape(mode) => match openosaka_config::WindowMode::try_from(mode) {
+                Ok(mode) => mode.pairs().to_vec(),
+                Err(error) => {
+                    self.report(&error.to_string());
+                    return;
+                }
+            },
             MenuSetting::Fix(value) => vec![("window.fix_position", on(value))],
             MenuSetting::Topmost(value) => vec![("window.topmost", on(value))],
             MenuSetting::Camera(value) => vec![("game.camera", if value { "auto" } else { "manual" })],

@@ -32,18 +32,6 @@ pub enum UiScale {
     Original,
 }
 
-impl std::str::FromStr for UiScale {
-    type Err = ();
-
-    fn from_str(value: &str) -> Result<Self, ()> {
-        match value {
-            "proportional" => Ok(Self::Proportional),
-            "original" => Ok(Self::Original),
-            _ => Err(()),
-        }
-    }
-}
-
 /// Startup-only presentation choices; original fixtures explicitly opt out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VisualOptions {
@@ -117,20 +105,6 @@ pub enum Backend {
     Dx12,
     /// OpenGL.
     OpenGl,
-}
-
-impl std::str::FromStr for Backend {
-    type Err = ();
-
-    fn from_str(value: &str) -> Result<Self, ()> {
-        match value {
-            "auto" => Ok(Self::Auto),
-            "vulkan" => Ok(Self::Vulkan),
-            "dx12" => Ok(Self::Dx12),
-            "opengl" => Ok(Self::OpenGl),
-            _ => Err(()),
-        }
-    }
 }
 
 /// Whether the renderer may keep scene textures compressed on the GPU.
@@ -242,20 +216,6 @@ impl Fit {
             Self::ExpandHorizontal => "expand-horizontal",
             Self::ExpandVertical => "expand-vertical",
             Self::ExpandBoth => "expand-both",
-        }
-    }
-}
-
-impl std::str::FromStr for Fit {
-    type Err = ();
-
-    fn from_str(value: &str) -> Result<Self, ()> {
-        match value {
-            "letterbox" => Ok(Self::Letterbox),
-            "expand-horizontal" => Ok(Self::ExpandHorizontal),
-            "expand-vertical" => Ok(Self::ExpandVertical),
-            "expand-both" => Ok(Self::ExpandBoth),
-            _ => Err(()),
         }
     }
 }

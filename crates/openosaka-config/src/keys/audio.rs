@@ -15,7 +15,7 @@ pub(super) static KEYS: &[Key] = &[
         "audio.volume",
         Scope::Shared,
         0,
-        MAX_VOLUME as u64,
+        MAX_VOLUME,
         "integer 0..=100",
         "100",
         "Master volume in percent.",

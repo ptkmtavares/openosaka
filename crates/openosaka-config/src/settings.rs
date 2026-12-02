@@ -3,7 +3,7 @@
 
 use crate::defaults::{
     DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_JOURNAL, DEFAULT_JOURNAL_KEEP, DEFAULT_MUTE_WHEN_HIDDEN,
-    DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, SPEED_SCALE,
+    DEFAULT_WALLPAPER_IDLE_PAUSE_S, DEFAULT_WALLPAPER_PAUSE, MAX_VOLUME, MILLI,
 };
 use crate::error::SettingsError;
 use crate::options::{Fit, Mode, Pacing, VisualOptions};
@@ -124,7 +124,7 @@ impl Default for Settings {
             camera_auto: None,
             hirahira: None,
             initialize: false,
-            speed_milli: SPEED_SCALE,
+            speed_milli: MILLI,
             speed_presets: vec![500, 1000, 2000, 4000, 10000],
             controls: ControlSettings::default(),
             drag: DragSettings::default(),

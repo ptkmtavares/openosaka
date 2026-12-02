@@ -11,7 +11,9 @@ use std::{
 };
 
 use openosaka_config::{
-    Change, PersistenceCli, SaveName, Settings, cli::SettingsArgs, defined_keys, window_mode_pairs,
+    Change, SaveName, Settings, WindowMode,
+    cli::{PersistenceArgs, SettingsArgs},
+    defined_keys,
 };
 use openosaka_runtime::{persistence::PRIMARY, saves::Saves};
 
@@ -26,7 +28,7 @@ fn save_target(
 ) -> Result<Option<openosaka_config::Persistence>, String> {
     settings
         .persistence(
-            PersistenceCli { saves_dir: cli_saves_dir, ..PersistenceCli::default() },
+            &PersistenceArgs { saves_dir: cli_saves_dir, ..PersistenceArgs::default() },
             false,
             |key| std::env::var_os(key),
             cfg!(windows),
@@ -86,8 +88,8 @@ fn cfg_changes(values: &[i32], defined: &BTreeSet<String>) -> (Vec<(&'static str
     all.push(("game.hirahira", on(values[9] == 1)));
     all.push(("window.fix_position", on(values[4] != 0)));
     all.push(("window.topmost", on(values[3] != 0)));
-    match u8::try_from(values[2]) {
-        Ok(mode @ 0..=2) => all.extend(window_mode_pairs(mode)),
+    match u8::try_from(values[2]).ok().and_then(|mode| WindowMode::try_from(mode).ok()) {
+        Some(mode) => all.extend(mode.pairs()),
         _ => warnings.push(format!("tsu_han.cfg WindowMode={} is not 0/1/2; fullscreen/clip not written", values[2])),
     }
     // The window shape is one setting (window.fullscreen + window.clip): a user-set half keeps both halves untouched.

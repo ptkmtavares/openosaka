@@ -2,14 +2,14 @@
 
 use toml::Value;
 
-use super::{Key, Kind, Scope, as_text, as_u32, entry, text_value};
+use super::{Key, Kind, Scope, U32_MAX, as_text, as_u32, entry, text_value};
 use crate::{Fullscreen, SplashSource};
 
 pub(super) static KEYS: &[Key] = &[
     entry(
         "window.width",
         Scope::Window,
-        Kind::UInt { min: 1, max: u32::MAX as u64 },
+        Kind::UInt { min: 1, max: U32_MAX },
         "integer > 0",
         "800",
         "Initial window width in physical pixels; set together with window.height.",
@@ -28,7 +28,7 @@ pub(super) static KEYS: &[Key] = &[
     entry(
         "window.height",
         Scope::Window,
-        Kind::UInt { min: 1, max: u32::MAX as u64 },
+        Kind::UInt { min: 1, max: U32_MAX },
         "integer > 0",
         "600",
         "Initial window height in physical pixels; set together with window.width.",
@@ -104,7 +104,7 @@ pub(super) static KEYS: &[Key] = &[
         "window.startup_hud_ms",
         Scope::Window,
         0,
-        u32::MAX as u64,
+        u32::MAX,
         "integer milliseconds, 0 = none",
         "1500",
         "How long the startup window stays up, in milliseconds from the start of loading; 0 shows none.",

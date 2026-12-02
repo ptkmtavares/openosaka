@@ -23,7 +23,7 @@ pub(super) static KEYS: &[Key] = &[
         "wallpaper.idle_pause_s",
         Scope::Wallpaper,
         0,
-        u32::MAX as u64,
+        u32::MAX,
         "integer seconds, 0 = never",
         "300",
         "Seconds of user idleness before the wallpaper stops drawing and frees GPU resources; 0 never pauses.",

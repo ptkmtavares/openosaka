@@ -158,8 +158,8 @@ struct PauseControl {
 
 /// Largest number of unapplied menu commands; the menu sends at most one per click.
 const MAX_COMMANDS: usize = 8;
-/// [`Shared::speed_milli`] value of the original game speed (thousandths).
-pub(super) const ORIGINAL_SPEED_MILLI: u32 = 1000;
+/// [`Shared::speed_milli`] value of the original game speed.
+pub(super) const ORIGINAL_SPEED_MILLI: u32 = openosaka_config::MILLI;
 
 impl<'s> Shared<'s> {
     /// An empty mailbox; the pass thread starts paused when `initially_paused`.

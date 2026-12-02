@@ -1,6 +1,7 @@
 //! Where things live: the default settings file and state directory, the saves directory, the name of the save that
 //! plays, and the persistence options (`--persistence`, `--saves-dir`, `--recover-backup`) resolved into a profile.
 
+use crate::cli::PersistenceArgs;
 use crate::{Settings, SettingsError, names};
 use std::ffi::OsString;
 use std::fmt;
@@ -109,18 +110,6 @@ impl std::str::FromStr for SaveName {
     }
 }
 
-/// Persistence options of the command line (`--persistence on|off`, `--saves-dir PATH`,
-/// `--recover-backup`), shared by every frontend.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PersistenceCli {
-    /// `--persistence` value; `None` when not given.
-    pub mode: Option<bool>,
-    /// `--saves-dir` value.
-    pub saves_dir: Option<PathBuf>,
-    /// `--recover-backup` was given.
-    pub recover: bool,
-}
-
 /// The directory that holds the saves, one folder per save, and the folder where a single profile may sit directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavesDir {
@@ -175,22 +164,22 @@ impl Settings {
     /// error, never a silent skip or a user-profile access. `--recover-backup` needs an enabled profile.
     pub fn persistence(
         &self,
-        cli: PersistenceCli,
+        cli: &PersistenceArgs,
         stateless: bool,
         env: impl Fn(&str) -> Option<OsString>,
         windows: bool,
     ) -> Result<Option<Persistence>, SettingsError> {
-        let on = cli.mode.or(self.persistence).unwrap_or(!stateless);
+        let on = cli.persistence.or(self.persistence).unwrap_or(!stateless);
         if !on {
-            if cli.recover {
+            if cli.recover_backup {
                 return Err(SettingsError::RecoverNeedsProfile);
             }
             return Ok(None);
         }
-        if stateless && (cli.mode != Some(true) || cli.saves_dir.is_none()) {
+        if stateless && (cli.persistence != Some(true) || cli.saves_dir.is_none()) {
             return Err(SettingsError::StatelessProfile);
         }
-        let saves = self.saves_dir(cli.saves_dir, env, windows)?;
-        Ok(Some(Persistence { saves, save: self.save.clone(), recover: cli.recover }))
+        let saves = self.saves_dir(cli.saves_dir.clone(), env, windows)?;
+        Ok(Some(Persistence { saves, save: self.save.clone(), recover: cli.recover_backup }))
     }
 }

@@ -55,13 +55,10 @@ impl App<'_, '_> {
     /// A key press while the menu panel is open: the fixed navigation keys. Exit and every other input go through the
     /// bindings (`App::trigger`).
     pub(super) fn menu_key_pressed(&mut self, code: KeyCode, repeat: bool) {
-        let key = match code {
-            KeyCode::Tab if self.router.modifiers().shift => Key::Previous,
-            KeyCode::Tab | KeyCode::ArrowRight | KeyCode::ArrowDown => Key::Next,
-            KeyCode::ArrowLeft | KeyCode::ArrowUp => Key::Previous,
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space if !repeat => Key::Activate,
-            _ => return,
-        };
+        let Some(key) = menu_navigation(code, self.router.modifiers().shift) else { return };
+        if repeat && matches!(key, Key::Activate) {
+            return;
+        }
         if self.hud.as_ref().is_some_and(|hud| hud.menu.accepts_input()) {
             let outcome = self.hud.as_mut().map(|hud| hud.menu.key(key)).unwrap_or_default();
             self.handle(outcome);
@@ -77,6 +74,18 @@ impl App<'_, '_> {
         };
         self.set_speed(next);
     }
+}
+
+/// The menu panel's reading of a key press: `None` for a key the panel does not use. These are the keys the exit
+/// binding may not take (`openosaka_config::MENU_NAVIGATION_KEYS`).
+fn menu_navigation(code: KeyCode, shift: bool) -> Option<Key> {
+    Some(match code {
+        KeyCode::Tab if shift => Key::Previous,
+        KeyCode::Tab | KeyCode::ArrowRight | KeyCode::ArrowDown => Key::Next,
+        KeyCode::ArrowLeft | KeyCode::ArrowUp => Key::Previous,
+        KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => Key::Activate,
+        _ => return None,
+    })
 }
 
 /// The physical keys a binding can name, each with the key it is. A key not listed here is no binding's.
@@ -172,5 +181,17 @@ mod tests {
             assert!(KEYS[..index].iter().all(|(earlier, _)| earlier != code), "{code:?} is listed twice");
         }
         assert_eq!(bound_key(KeyCode::NumpadEnter), None);
+    }
+
+    /// The keys the menu panel navigates with are exactly the keys the exit binding may not take.
+    #[test]
+    fn the_menu_navigation_keys_are_the_ones_the_exit_binding_refuses() {
+        for (code, key) in KEYS {
+            assert_eq!(
+                menu_navigation(code, false).is_some(),
+                openosaka_config::MENU_NAVIGATION_KEYS.contains(&key),
+                "{code:?}"
+            );
+        }
     }
 }

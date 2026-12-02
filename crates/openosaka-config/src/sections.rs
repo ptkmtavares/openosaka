@@ -210,9 +210,9 @@ impl Default for ControlSettings {
     }
 }
 
-/// The keys of the menu panel's fixed navigation (`openosaka-app`'s `menu_key_pressed`): the exit binding may not take
-/// one, or it would shadow the panel's own use of it.
-const MENU_NAVIGATION_KEYS: [BoundKey; 7] = [
+/// The keys of the menu panel's fixed navigation: the exit binding may not take one, or it would shadow the panel's own
+/// use of it. The app's menu reads exactly these keys.
+pub const MENU_NAVIGATION_KEYS: [BoundKey; 7] = [
     BoundKey::Tab,
     BoundKey::Enter,
     BoundKey::Space,

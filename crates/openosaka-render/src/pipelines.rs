@@ -165,7 +165,7 @@ pub(crate) fn create_scene_pipelines(
     } else {
         format!(
             "textureSampleBias(source_texture, source_sampler, input.uv, {:.3})",
-            f64::from(mip_bias_milli) / 1000.0
+            f64::from(mip_bias_milli) / f64::from(openosaka_config::MILLI)
         )
     };
     let source = include_str!("shaders/scene.wgsl")

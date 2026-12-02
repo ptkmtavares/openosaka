@@ -9,7 +9,7 @@ use std::{
 
 use clap::Args;
 
-use crate::{Mode, Overrides, Persistence, PersistenceCli, Settings, SettingsError, locate, presets};
+use crate::{Mode, Overrides, Persistence, Settings, SettingsError, locate, presets};
 
 /// The settings every frontend reads: the file, the content directory, a preset and `--set` overrides.
 /// Precedence: defaults < file < the tables of the running frontend in the file < `--preset` < `--set` < `--content`.
@@ -107,13 +107,6 @@ fn parse_on_off(text: &str) -> Result<bool, SettingsError> {
         "on" => Ok(true),
         "off" => Ok(false),
         _ => Err(SettingsError::NotOnOff),
-    }
-}
-
-impl PersistenceArgs {
-    /// The options as [`Settings::persistence`] takes them.
-    pub fn into_cli(self) -> PersistenceCli {
-        PersistenceCli { mode: self.persistence, saves_dir: self.saves_dir, recover: self.recover_backup }
     }
 }
 
@@ -278,12 +271,12 @@ mod tests {
     }
 
     #[test]
-    fn persistence_flags_become_the_cli_values() {
-        let cli =
-            parse(&["--persistence", "off", "--saves-dir", "d", "--recover-backup"]).unwrap().persistence.into_cli();
-        assert_eq!(cli, PersistenceCli { mode: Some(false), saves_dir: Some("d".into()), recover: true });
+    fn persistence_flags_parse_to_their_values() {
+        let cli = parse(&["--persistence", "off", "--saves-dir", "d", "--recover-backup"]).unwrap().persistence;
+        assert_eq!((cli.persistence, cli.saves_dir, cli.recover_backup), (Some(false), Some("d".into()), true));
         assert!(parse(&["--persistence", "maybe"]).is_err());
-        assert_eq!(parse(&[]).unwrap().persistence.into_cli(), PersistenceCli::default());
+        let none = parse(&[]).unwrap().persistence;
+        assert_eq!((none.persistence, none.saves_dir, none.recover_backup), (None, None, false));
     }
 
     /// The frontend that takes over must play the save the first one played, wherever the settings say it is.

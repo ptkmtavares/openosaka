@@ -41,8 +41,8 @@ pub use binding::{Binding, BindingError, BoundKey, Modifier, Modifiers, MouseBut
 pub use defaults::{
     DEFAULT_AUDIO, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_AUTO, DEFAULT_CONTRAST_PERCENT, DEFAULT_FIX_POSITION,
     DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_HIRAHIRA, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT,
-    DEFAULT_TOPMOST, DEFAULT_WINDOW_CONFIG, LOGICAL_VIEWPORT_HEIGHT, MAX_RENDER_SCALE_MILLI, MAX_SHARPEN_PERCENT,
-    RENDER_SCALE_UNIT, window_mode_pairs,
+    DEFAULT_TOPMOST, DEFAULT_WINDOW_CONFIG, InvalidWindowMode, LOGICAL_VIEWPORT_HEIGHT, MAX_RENDER_SCALE_MILLI,
+    MAX_SHARPEN_PERCENT, MILLI, RENDER_SCALE_UNIT, WindowMode,
 };
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
@@ -51,11 +51,12 @@ pub use options::{
     TextureCompression, UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{
-    Persistence, PersistenceCli, REPORTS_DIR, SaveName, SavesDir, UserFolders, default_path, default_reports_dir,
-    default_state_dir,
+    Persistence, REPORTS_DIR, SaveName, SavesDir, UserFolders, default_path, default_reports_dir, default_state_dir,
 };
 pub use scope::{Address, Scope, locate};
-pub use sections::{ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, WindowSettings};
+pub use sections::{
+    ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, MENU_NAVIGATION_KEYS, WindowSettings,
+};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};
 
@@ -64,6 +65,7 @@ mod tests {
     //! The settings parser and its errors, the overrides, the first-run file, and the persistence and path rules.
 
     use super::*;
+    use crate::cli::PersistenceArgs;
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
@@ -365,48 +367,34 @@ mod tests {
         assert!(parse("[graphics]\nmipmaps = true\nmipmaps = false\n", base()).is_err());
     }
 
+    /// Every enum key of `[graphics]`: the default, every accepted value and the refused ones.
     #[test]
-    fn texture_compression_defaults_to_auto_and_takes_auto_or_off() {
-        assert_eq!(Settings::default().graphics.texture_compression, TextureCompression::Auto);
-        assert_eq!(parsed("").graphics.texture_compression, TextureCompression::Auto);
-        assert_eq!(
-            parsed("[graphics]\ntexture_compression = \"auto\"\n").graphics.texture_compression,
-            TextureCompression::Auto
-        );
-        assert_eq!(
-            parsed("[graphics]\ntexture_compression = \"off\"\n").graphics.texture_compression,
-            TextureCompression::Off
-        );
-        assert_eq!(
-            refused("[graphics]\ntexture_compression = \"bc7\"\n"),
-            "`graphics.texture_compression` must be \"auto\" or \"off\" (found \"bc7\")"
-        );
-        assert!(parse("[graphics]\ntexture_compression = true\n", base()).is_err());
-    }
-
-    #[test]
-    fn antialiasing_defaults_to_off_and_takes_the_msaa_levels() {
-        assert_eq!(Settings::default().graphics.antialiasing, Antialiasing::Off);
-        assert_eq!(parsed("").graphics.antialiasing, Antialiasing::Off);
-        assert_eq!(parsed("[graphics]\nantialiasing = \"msaa2\"\n").graphics.antialiasing, Antialiasing::Msaa2);
-        assert_eq!(parsed("[graphics]\nantialiasing = \"msaa8\"\n").graphics.antialiasing, Antialiasing::Msaa8);
-        assert_eq!(parsed("[graphics]\nantialiasing = \"off\"\n").graphics.antialiasing, Antialiasing::Off);
-        assert!(refused("[graphics]\nantialiasing = \"msaa16\"\n").contains("`graphics.antialiasing` must be"));
-        assert!(parse("[graphics]\nantialiasing = 4\n", base()).is_err());
-    }
-
-    #[test]
-    fn post_aa_defaults_to_off_and_takes_off_fxaa_or_smaa() {
-        assert_eq!(Settings::default().graphics.post_aa, PostAa::Off);
-        assert_eq!(parsed("").graphics.post_aa, PostAa::Off);
-        assert_eq!(parsed("[graphics]\npost_aa = \"fxaa\"\n").graphics.post_aa, PostAa::Fxaa);
-        assert_eq!(parsed("[graphics]\npost_aa = \"smaa\"\n").graphics.post_aa, PostAa::Smaa);
-        assert_eq!(parsed("[graphics]\npost_aa = \"off\"\n").graphics.post_aa, PostAa::Off);
+    fn graphics_enum_keys_default_accept_their_values_and_refuse_the_rest() {
+        let value = |settings: &Settings, key: &str| keys::key(key).unwrap().get(settings).unwrap();
+        for (name, rejected) in [
+            ("graphics.texture_compression", ["\"bc7\"", "true"]),
+            ("graphics.antialiasing", ["\"msaa16\"", "4"]),
+            ("graphics.post_aa", ["\"taa\"", "true"]),
+        ] {
+            let key = keys::key(name).unwrap();
+            let (section, short) = name.split_once('.').unwrap();
+            let default = key.default_value().unwrap();
+            assert_eq!(value(&parsed(""), name), default, "{name} default");
+            let toml::Value::String(first) = &default else { panic!("{name} is a text key") };
+            let accepted = key.values.split(" | ").map(|text| text.trim_matches('"').to_owned());
+            for choice in accepted.chain([first.clone()]) {
+                let settings = parsed(&format!("[{section}]\n{short} = \"{choice}\"\n"));
+                assert_eq!(value(&settings, name), toml::Value::String(choice.clone()), "{name} = {choice}");
+            }
+            for bad in rejected {
+                let error = parse(&format!("[{section}]\n{short} = {bad}\n"), base()).unwrap_err().to_string();
+                assert!(error.starts_with(&format!("`{name}` must be")), "{name} = {bad}: {error}");
+            }
+        }
         assert_eq!(
             refused("[graphics]\npost_aa = \"taa\"\n"),
             "`graphics.post_aa` must be \"off\", \"fxaa\" or \"smaa\" (found \"taa\")"
         );
-        assert!(parse("[graphics]\npost_aa = true\n", base()).is_err());
     }
 
     /// The proportional UI viewport is 480 high at the canvas aspect, so every `WindowConfig` canvas of the same
@@ -554,7 +542,6 @@ mod tests {
         ] {
             let settings = parsed(&format!("[display]\nfit = \"{name}\"\n"));
             assert_eq!(settings.fit, fit, "{name}");
-            assert_eq!(name.parse(), Ok(fit), "{name}");
             assert!(settings.describe().contains(&format!("display.fit={name} ")));
         }
     }
@@ -764,10 +751,11 @@ mod tests {
 
     #[test]
     fn window_mode_pairs_use_the_dotted_keys() {
-        assert_eq!(window_mode_pairs(0), [("window.fullscreen", "windowed"), ("window.clip", "on")]);
-        assert_eq!(window_mode_pairs(2), [("window.fullscreen", "borderless"), ("window.clip", "off")]);
-        for mode in 0..=2 {
-            for (name, text) in window_mode_pairs(mode) {
+        assert_eq!(WindowMode::Clipped.pairs(), [("window.fullscreen", "windowed"), ("window.clip", "on")]);
+        assert_eq!(WindowMode::Borderless.pairs(), [("window.fullscreen", "borderless"), ("window.clip", "off")]);
+        assert!(WindowMode::try_from(3).is_err());
+        for mode in [WindowMode::Clipped, WindowMode::Plain, WindowMode::Borderless] {
+            for (name, text) in mode.pairs() {
                 assert!(keys::key(name).is_some_and(|key| key.parse_cli(text).is_ok()), "{name}={text}");
             }
         }
@@ -817,42 +805,42 @@ mod tests {
 
     fn resolve(
         file: &str,
-        cli: PersistenceCli,
+        cli: PersistenceArgs,
         stateless: bool,
         vars: &[(&str, &str)],
     ) -> Result<Option<Persistence>, SettingsError> {
-        parsed(file).persistence(cli, stateless, env(vars), false)
+        parsed(file).persistence(&cli, stateless, env(vars), false)
     }
 
     #[test]
     fn ordinary_runs_default_on_with_the_state_root_and_explicit_off_wins() {
         let state = Path::new(ABSOLUTE).join("openosaka");
-        let on = resolve("", PersistenceCli::default(), false, STATE).unwrap().unwrap();
+        let on = resolve("", PersistenceArgs::default(), false, STATE).unwrap().unwrap();
         assert_eq!(on.dir(), state.join("saves").join("default"));
         assert_eq!(on.saves.legacy, Some(state), "a profile directly in the state directory is the one to adopt");
         assert!(!on.recover);
-        let file_dir = resolve("[paths]\nsaves = \"p\"\n", PersistenceCli::default(), false, STATE).unwrap().unwrap();
+        let file_dir = resolve("[paths]\nsaves = \"p\"\n", PersistenceArgs::default(), false, STATE).unwrap().unwrap();
         assert_eq!(file_dir.saves.root, PathBuf::from("/cfg dir/p"));
         assert_eq!(file_dir.saves.legacy, None, "a directory the user chose has nothing to adopt");
-        let cli_dir = PersistenceCli { saves_dir: Some("c".into()), ..Default::default() };
+        let cli_dir = PersistenceArgs { saves_dir: Some("c".into()), ..Default::default() };
         assert_eq!(
             resolve("[paths]\nsaves = \"p\"\n", cli_dir, false, STATE).unwrap().unwrap().saves.root,
             PathBuf::from("c")
         );
-        assert!(resolve("[game]\npersistence = false\n", PersistenceCli::default(), false, STATE).unwrap().is_none());
-        let cli_on = PersistenceCli { mode: Some(true), ..Default::default() };
+        assert!(resolve("[game]\npersistence = false\n", PersistenceArgs::default(), false, STATE).unwrap().is_none());
+        let cli_on = PersistenceArgs { persistence: Some(true), ..Default::default() };
         assert!(resolve("[game]\npersistence = false\n", cli_on, false, STATE).unwrap().is_some());
-        let cli_off = PersistenceCli { mode: Some(false), ..Default::default() };
+        let cli_off = PersistenceArgs { persistence: Some(false), ..Default::default() };
         assert!(resolve("", cli_off, false, STATE).unwrap().is_none());
-        let error = resolve("", PersistenceCli::default(), false, &[]).unwrap_err().to_string();
+        let error = resolve("", PersistenceArgs::default(), false, &[]).unwrap_err().to_string();
         assert!(error.contains("--saves-dir"), "{error}");
     }
 
     #[test]
     fn the_save_of_the_run_is_a_folder_of_the_saves_directory() {
-        let named = resolve("[game]\nsave = \"second\"\n", PersistenceCli::default(), false, STATE).unwrap().unwrap();
+        let named = resolve("[game]\nsave = \"second\"\n", PersistenceArgs::default(), false, STATE).unwrap().unwrap();
         assert_eq!(named.dir(), Path::new(ABSOLUTE).join("openosaka").join("saves").join("second"));
-        let cli = PersistenceCli { saves_dir: Some("c".into()), ..Default::default() };
+        let cli = PersistenceArgs { saves_dir: Some("c".into()), ..Default::default() };
         assert_eq!(
             resolve("[game]\nsave = \"second\"\n", cli, false, STATE).unwrap().unwrap().dir(),
             Path::new("c/second")
@@ -861,26 +849,26 @@ mod tests {
 
     #[test]
     fn headless_and_capture_never_reach_a_profile_without_explicit_cli_on_and_saves_dir() {
-        assert!(resolve("", PersistenceCli::default(), true, STATE).unwrap().is_none());
+        assert!(resolve("", PersistenceArgs::default(), true, STATE).unwrap().is_none());
         // An implicitly loaded `game.persistence = true` (file) is an error, with or without a file saves directory.
         for file in ["[game]\npersistence = true\n", "[game]\npersistence = true\n[paths]\nsaves = \"p\"\n"] {
-            let error = resolve(file, PersistenceCli::default(), true, STATE).unwrap_err().to_string();
+            let error = resolve(file, PersistenceArgs::default(), true, STATE).unwrap_err().to_string();
             assert!(error.contains("--persistence on"));
-            let dir_only = PersistenceCli { saves_dir: Some("d".into()), ..Default::default() };
+            let dir_only = PersistenceArgs { saves_dir: Some("d".into()), ..Default::default() };
             assert!(resolve(file, dir_only, true, STATE).is_err());
-            let on_only = PersistenceCli { mode: Some(true), ..Default::default() };
+            let on_only = PersistenceArgs { persistence: Some(true), ..Default::default() };
             assert!(resolve(file, on_only, true, STATE).is_err());
         }
-        let explicit = PersistenceCli { mode: Some(true), saves_dir: Some("d".into()), ..Default::default() };
+        let explicit = PersistenceArgs { persistence: Some(true), saves_dir: Some("d".into()), ..Default::default() };
         assert_eq!(resolve("", explicit, true, STATE).unwrap().unwrap().dir(), Path::new("d/default"));
         // An explicit off keeps the stateless behavior even over a file `true`.
-        let off = PersistenceCli { mode: Some(false), ..Default::default() };
+        let off = PersistenceArgs { persistence: Some(false), ..Default::default() };
         assert!(resolve("[game]\npersistence = true\n", off, true, STATE).unwrap().is_none());
     }
 
     #[test]
     fn recover_needs_persistence_and_carries_through() {
-        let recover = PersistenceCli { recover: true, ..Default::default() };
+        let recover = PersistenceArgs { recover_backup: true, ..Default::default() };
         let on = resolve("", recover.clone(), false, STATE).unwrap().unwrap();
         assert!(on.recover);
         assert!(

@@ -2,14 +2,14 @@
 
 use toml::Value;
 
-use super::{Key, Kind, Scope, as_text, as_u32, entry, milli_of, milli_value, mismatch, text_value};
+use super::{Key, Kind, Scope, U32_MAX, as_text, as_u32, entry, milli_of, milli_value, mismatch, text_value};
 use crate::{Pacing, SaveName};
 
 pub(super) static KEYS: &[Key] = &[
     entry(
         "game.seed",
         Scope::Shared,
-        Kind::UInt { min: 0, max: u32::MAX as u64 },
+        Kind::UInt { min: 0, max: U32_MAX },
         "integer 0..=4294967295",
         "",
         "Game RNG seed. When unset, each launch picks a random one and prints it (`--seed N` overrides).",
@@ -67,7 +67,7 @@ pub(super) static KEYS: &[Key] = &[
         "game.autobuy_windup_ms",
         Scope::Shared,
         0,
-        u32::MAX as u64,
+        u32::MAX,
         "integer milliseconds",
         "5000",
         "Milliseconds the offer stays open (the shop jingle plays) before autobuy clicks.",

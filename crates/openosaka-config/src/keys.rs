@@ -8,9 +8,12 @@ use std::path::Path;
 
 use toml::Value;
 
-use crate::defaults::SPEED_SCALE;
+use crate::defaults::MILLI;
 use crate::error::{Expectation, SettingsError};
 use crate::{Binding, Scope, Settings};
+
+/// The largest value of a `u32` setting, as the registry limits are `u64`.
+const U32_MAX: u64 = u32::MAX as u64;
 
 /// Width of the comment lines of the generated default file.
 const WRAP_COLUMNS: usize = 100;
@@ -220,13 +223,13 @@ fn parse_list(text: &str) -> Option<Value> {
 
 /// A number that may be negative in thousandths (resolution 0.001); `None` when it does not fit.
 pub(crate) fn signed_milli(value: f64) -> Option<i32> {
-    let milli = (value * f64::from(SPEED_SCALE)).round();
+    let milli = (value * f64::from(MILLI)).round();
     (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&milli).then_some(milli as i32)
 }
 
 /// A multiplier > 0 in thousandths (resolution 0.001).
 pub(crate) fn speed_milli(value: f64) -> Option<u32> {
-    let milli = (value * f64::from(SPEED_SCALE)).round();
+    let milli = (value * f64::from(MILLI)).round();
     (1.0..=f64::from(u32::MAX)).contains(&milli).then_some(milli as u32)
 }
 
@@ -268,11 +271,11 @@ fn milli_of(value: &Value) -> Result<u32, SettingsError> {
 }
 
 fn milli_value(milli: u32) -> Value {
-    Value::Float(f64::from(milli) / f64::from(SPEED_SCALE))
+    Value::Float(f64::from(milli) / f64::from(MILLI))
 }
 
 fn signed_milli_value(milli: i32) -> Value {
-    Value::Float(f64::from(milli) / f64::from(SPEED_SCALE))
+    Value::Float(f64::from(milli) / f64::from(MILLI))
 }
 
 fn text_value(text: &str) -> Value {
@@ -348,7 +351,7 @@ macro_rules! uint_key {
         $crate::keys::entry(
             $name,
             $scope,
-            $crate::keys::Kind::UInt { min: $min, max: $max },
+            $crate::keys::Kind::UInt { min: $min, max: $max as u64 },
             $values,
             $default,
             $doc,

@@ -2,7 +2,7 @@
 
 use toml::Value;
 
-use super::{Key, Kind, Scope, as_u32, entry};
+use super::{Key, Kind, Scope, U32_MAX, as_u32, entry};
 use crate::PresentMode;
 use crate::defaults::MAX_FRAME_LATENCY;
 
@@ -23,7 +23,7 @@ pub(super) static KEYS: &[Key] = &[
         "frame.latency",
         Scope::Shared,
         1,
-        MAX_FRAME_LATENCY as u64,
+        MAX_FRAME_LATENCY,
         "integer 1..=3",
         "1",
         "Frames the GPU may queue ahead of the display: lower is less input latency, higher is smoother.",
@@ -33,7 +33,7 @@ pub(super) static KEYS: &[Key] = &[
     entry(
         "frame.max_fps",
         Scope::Shared,
-        Kind::UInt { min: 0, max: u32::MAX as u64 },
+        Kind::UInt { min: 0, max: U32_MAX },
         "integer, 0 = uncapped (the wallpaper: the display rate)",
         "60",
         "Presentation frame cap; 0 is uncapped, and on the wallpaper the display rate. With original pacing it is the game speed.",
@@ -47,7 +47,7 @@ pub(super) static KEYS: &[Key] = &[
         "frame.battery_fps",
         Scope::Shared,
         0,
-        u32::MAX as u64,
+        u32::MAX,
         "integer, 0 = no cap",
         "30",
         "Frame cap on battery or in power-saving mode, at most frame.max_fps; 0 is no cap. Modern pacing only.",

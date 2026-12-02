@@ -8,7 +8,11 @@ use std::{
     process,
 };
 
-use openosaka_config::{Mode, PersistenceCli, SaveName, Settings, cli::SettingsArgs, default_state_dir};
+use openosaka_config::{
+    Mode, SaveName, Settings,
+    cli::{PersistenceArgs, SettingsArgs},
+    default_state_dir,
+};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
     journal::content_fingerprint,
@@ -256,7 +260,7 @@ fn mods_check(settings: &Settings, content: &Path) -> Check {
 
 fn profile_check(settings: &Settings) -> Check {
     let persistence =
-        settings.persistence(PersistenceCli::default(), false, |key| std::env::var_os(key), cfg!(windows));
+        settings.persistence(&PersistenceArgs::default(), false, |key| std::env::var_os(key), cfg!(windows));
     let persistence = match persistence {
         Ok(Some(persistence)) => persistence,
         Ok(None) => return Check::ok("profile", "progress is not saved (game.persistence = false)"),

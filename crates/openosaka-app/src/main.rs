@@ -490,7 +490,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     // The profile is resolved first: a bad persistence request ends the run before any content or profile is touched.
     let headless_passes = developer.headless;
     let persistence = settings.persistence(
-        persistence_args.clone().into_cli(),
+        &persistence_args,
         headless_passes.is_some() || capture.is_some(),
         |key| std::env::var_os(key),
         cfg!(windows),

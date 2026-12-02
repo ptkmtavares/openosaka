@@ -24,13 +24,10 @@ pub const DEFAULT_HIRAHIRA: bool = true;
 pub(crate) const RESOLUTION_SMALL: u8 = 0;
 pub(crate) const RESOLUTION_MEDIUM: u8 = 1;
 pub(crate) const RESOLUTION_BIG: u8 = 2;
-/// Shipped `WindowMode` codes: clipped speech-bubble window and borderless fullscreen.
-const WINDOW_MODE_CLIPPED: u8 = 0;
-const WINDOW_MODE_BORDERLESS: u8 = 2;
 /// Height of the logical 2D viewport for `ui_scale=proportional`.
 pub const LOGICAL_VIEWPORT_HEIGHT: u32 = 480;
-/// Speed multipliers are stored in thousandths: `1000` is the original rate.
-pub(crate) const SPEED_SCALE: u32 = 1000;
+/// Thousandths in `1.0`: speeds, render scales and mip biases are stored in them, so `1000` is the original rate.
+pub const MILLI: u32 = 1000;
 /// Shipped `controls.exit_key`: the window closes, saving, on Escape.
 pub(crate) const DEFAULT_EXIT_KEY: Binding = Binding::key(BoundKey::Escape);
 /// Shipped `controls.menu_key`: the right button opens the in-game menu.
@@ -67,8 +64,8 @@ pub(crate) const DEFAULT_MIPMAP_BIAS_MILLI: i32 = -1000;
 /// either mosaic or mush.
 pub(crate) const MIN_MIPMAP_BIAS_MILLI: i32 = -2000;
 pub(crate) const MAX_MIPMAP_BIAS_MILLI: i32 = 2000;
-/// Thousandths in a scale of `1.0`: `graphics.render_scale` is stored in them, as the game speed is.
-pub const RENDER_SCALE_UNIT: u32 = 1000;
+/// The `graphics.render_scale` of `1.0`: every pixel of the rectangle the 3D view is shown in.
+pub const RENDER_SCALE_UNIT: u32 = MILLI;
 /// Lowest `graphics.render_scale`, in thousandths: a quarter of the size in each direction, the 3D view at one sixteenth
 /// of the pixels. Below that the upscaled image is too coarse to be a picture of the room, and a typo such as `0.025`
 /// is refused instead of drawing a few dozen pixels.
@@ -80,7 +77,7 @@ pub const MAX_RENDER_SCALE_MILLI: u32 = 2000;
 /// Neutral 3D and UI brightness in percent: colours are shown without adjustment.
 pub const DEFAULT_BRIGHTNESS_PERCENT: u16 = 100;
 /// Highest 3D or UI brightness: twice the RGB intensity.
-pub(crate) const MAX_BRIGHTNESS_PERCENT: u64 = 200;
+pub(crate) const MAX_BRIGHTNESS_PERCENT: u8 = 200;
 /// Neutral `graphics.sharpen`: the 3D view is not sharpened. Source: the shipped frames, which the original draws unfiltered.
 pub const DEFAULT_SHARPEN_PERCENT: u8 = 0;
 /// Highest `graphics.sharpen` in percent: full strength of the present pass's contrast-adaptive sharpening.
@@ -95,7 +92,7 @@ pub const DEFAULT_CONTRAST_PERCENT: u16 = 100;
 /// Neutral `color.saturation` in percent: colours keep their distance from their luma.
 pub const DEFAULT_SATURATION_PERCENT: u16 = 100;
 /// Highest `color.contrast` and `color.saturation`: twice the shipped distance from mid grey or from the luma.
-pub(crate) const MAX_GRADE_PERCENT: u64 = 200;
+pub(crate) const MAX_GRADE_PERCENT: u8 = 200;
 /// Shipped `frame.battery_fps`: a presentation cap that reduces power consumption when power saving is active.
 pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
 /// Shipped `wallpaper.idle_pause_s`, in seconds.
@@ -111,13 +108,50 @@ pub(crate) const DEFAULT_JOURNAL: bool = true;
 /// Shipped `debug.journal_keep`: the number of recent session journals kept.
 pub(crate) const DEFAULT_JOURNAL_KEEP: u32 = 10;
 /// Caps retained journals to avoid unbounded disk usage.
-pub(crate) const MAX_JOURNAL_KEEP: u64 = 1000;
+pub(crate) const MAX_JOURNAL_KEEP: u32 = 1000;
 
-/// Settings-file pairs of a `WindowMode` (0 = clipped window, 1 = plain window, 2 = borderless fullscreen): the
-/// mapping of the in-game menu's `Shape` row, shared with `openosaka import`.
-pub fn window_mode_pairs(mode: u8) -> [(&'static str, &'static str); 2] {
-    [
-        ("window.fullscreen", if mode == WINDOW_MODE_BORDERLESS { "borderless" } else { "windowed" }),
-        ("window.clip", if mode == WINDOW_MODE_CLIPPED { "on" } else { "off" }),
-    ]
+/// The original window presentation selected by the in-game menu. Source: `0045a130`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowMode {
+    /// A clipped speech-bubble window.
+    Clipped,
+    /// A plain window.
+    Plain,
+    /// A borderless fullscreen window.
+    Borderless,
+}
+
+/// A `WindowMode` code outside the original's three choices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidWindowMode(pub u8);
+
+impl std::fmt::Display for InvalidWindowMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown window mode {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidWindowMode {}
+
+impl TryFrom<u8> for WindowMode {
+    type Error = InvalidWindowMode;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(Self::Clipped),
+            1 => Ok(Self::Plain),
+            2 => Ok(Self::Borderless),
+            _ => Err(InvalidWindowMode(value)),
+        }
+    }
+}
+
+impl WindowMode {
+    /// Settings-file values for the original menu's `Shape` row.
+    pub const fn pairs(self) -> [(&'static str, &'static str); 2] {
+        [
+            ("window.fullscreen", if matches!(self, Self::Borderless) { "borderless" } else { "windowed" }),
+            ("window.clip", if matches!(self, Self::Clipped) { "on" } else { "off" }),
+        ]
+    }
 }

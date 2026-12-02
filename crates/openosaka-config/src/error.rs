@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use toml::Value;
 
-use crate::defaults::SPEED_SCALE;
+use crate::defaults::MILLI;
 use crate::{Mode, Scope, keys};
 
 /// What a settings key accepts, for the message of a value that does not fit.
@@ -72,7 +72,7 @@ impl fmt::Display for Expectation {
 }
 
 fn milli_range(f: &mut fmt::Formatter<'_>, min: f64, max: f64) -> fmt::Result {
-    write!(f, "a number {}..={}", min / f64::from(SPEED_SCALE), max / f64::from(SPEED_SCALE))
+    write!(f, "a number {}..={}", min / f64::from(MILLI), max / f64::from(MILLI))
 }
 
 /// Why settings text, a settings file, a `--set` option or the profile options are rejected.
@@ -255,7 +255,8 @@ impl fmt::Display for SettingsError {
                 });
                 let (prefix, key) = own.unwrap_or(("", name.as_str()));
                 let (section, _) = key.split_once('.').unwrap_or((key, ""));
-                if keys::sections().contains(&section) && key.contains('.') {
+                let sections = keys::sections();
+                if sections.contains(&section) && key.contains('.') {
                     let table = if prefix.is_empty() { section.to_owned() } else { format!("{prefix}.{section}") };
                     // A frontend's table accepts only the keys the frontends share.
                     let listed: Vec<&str> = keys::keys()
@@ -267,7 +268,7 @@ impl fmt::Display for SettingsError {
                     write!(
                         f,
                         "unknown key `{name}`; keys look like `section.key`, sections: {}",
-                        keys::sections().join(", ")
+                        sections.join(", ")
                     )
                 }
             }
