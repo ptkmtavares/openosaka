@@ -21,6 +21,13 @@ impl TextureLevels {
     pub const fn for_mipmaps(mipmaps: bool) -> Self {
         if mipmaps { Self::Chain } else { Self::Base }
     }
+
+    fn count(self, available: usize) -> usize {
+        match self {
+            Self::Chain => available,
+            Self::Base => 1,
+        }
+    }
 }
 
 /// Decoded RGBA8 linear top-left texture with the mip levels its decode kept (`mips[0]` is the base level).
@@ -91,16 +98,10 @@ impl TextureImage {
     /// Parses the KTX2 header and data-format descriptor of `bytes` and scans level 0 for alpha texels only when the
     /// format allows them (UASTC RGB files are provably opaque without decoding).
     pub fn from_ktx2(bytes: Vec<u8>) -> Result<Self> {
-        let reader = ktx2::Reader::new(&bytes).map_err(|e| ContentError::Format(format!("ktx2 parse: {e:?}")))?;
-        let header = reader.header();
-        let (width, height) = validate_2d_header(&header)?;
-        validate_level_count(reader.levels().len(), width, height)?;
+        let (reader, header, (width, height)) = open_ktx2(&bytes)?;
         let uastc = matches!((header.format, reader.color_model()), (None, Some(ktx2::ColorModel::UASTC)));
         let alpha = match (header.format, reader.color_model()) {
-            (Some(ktx2::Format::R8G8B8A8_UNORM), _) => {
-                let decoded = decode_ktx2_rgba_levels(&bytes, TextureLevels::Base)?;
-                decoded.base_rgba().as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX)
-            }
+            (Some(ktx2::Format::R8G8B8A8_UNORM), _) => has_alpha(&bytes)?,
             (None, Some(ktx2::ColorModel::UASTC)) => {
                 let rgb_only = reader.dfd_blocks().iter().any(|b| match b {
                     ktx2::dfd::Block::Basic(basic) => {
@@ -110,12 +111,7 @@ impl TextureImage {
                     }
                     _ => false,
                 });
-                if rgb_only {
-                    false
-                } else {
-                    let decoded = decode_ktx2_rgba_levels(&bytes, TextureLevels::Base)?;
-                    decoded.base_rgba().as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX)
-                }
+                if rgb_only { false } else { has_alpha(&bytes)? }
             }
             (fmt, model) => {
                 return Err(ContentError::Format(format!("unsupported ktx2 format {fmt:?} (color model {model:?})")));
@@ -185,6 +181,21 @@ pub const MAX_DIMENSION: u32 = 16384;
 pub const MAX_LEVELS: usize = 32;
 /// Largest accepted total of decoded bytes (supercompressed levels and RGBA output) per texture.
 pub const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
+
+type OpenedKtx2<'a> = (ktx2::Reader<&'a [u8]>, ktx2::Header, (u32, u32));
+
+fn open_ktx2(bytes: &[u8]) -> Result<OpenedKtx2<'_>> {
+    let reader = ktx2::Reader::new(bytes).map_err(|e| ContentError::Format(format!("ktx2 parse: {e}")))?;
+    let header = reader.header();
+    let size = validate_2d_header(&header)?;
+    validate_level_count(reader.levels().len(), size.0, size.1)?;
+    Ok((reader, header, size))
+}
+
+fn has_alpha(bytes: &[u8]) -> Result<bool> {
+    let decoded = decode_ktx2_rgba_levels(bytes, TextureLevels::Base)?;
+    Ok(decoded.base_rgba().as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX))
+}
 
 fn validate_2d_header(header: &ktx2::Header) -> Result<(u32, u32)> {
     let (w, h) = (header.pixel_width, header.pixel_height);
@@ -284,15 +295,9 @@ pub fn decode_ktx2_rgba(bytes: &[u8]) -> Result<DecodedTexture> {
 /// Decodes a KTX2 texture to RGBA8, transcoding only the levels `levels` keeps: the levels a texture does not use are
 /// never decompressed or transcoded.
 pub fn decode_ktx2_rgba_levels(bytes: &[u8], levels: TextureLevels) -> Result<DecodedTexture> {
-    let reader = ktx2::Reader::new(bytes).map_err(|e| ContentError::Format(format!("ktx2 parse: {e:?}")))?;
-    let header = reader.header();
-    let (width, height) = validate_2d_header(&header)?;
+    let (reader, header, (width, height)) = open_ktx2(bytes)?;
     let available = reader.levels();
-    validate_level_count(available.len(), width, height)?;
-    let kept = match levels {
-        TextureLevels::Chain => available.len(),
-        TextureLevels::Base => 1,
-    };
+    let kept = levels.count(available.len());
     let levels = available.take(kept);
     let mut mips = Vec::with_capacity(kept);
     let mut budget = 0u64;
@@ -340,9 +345,7 @@ pub fn decode_ktx2_rgba_levels(bytes: &[u8], levels: TextureLevels) -> Result<De
 /// waiting to be rewritten, so nothing is decoded to pixels. The sides must be multiples of the block side (a BC7
 /// texture is a whole number of blocks); a level smaller than a block (the 2x2 and 1x1 ends of a chain) is one block.
 fn transcode_ktx2_bc7(bytes: &[u8], levels: TextureLevels) -> Result<Bc7Texture> {
-    let reader = ktx2::Reader::new(bytes).map_err(|e| ContentError::Format(format!("ktx2 parse: {e:?}")))?;
-    let header = reader.header();
-    let (width, height) = validate_2d_header(&header)?;
+    let (reader, header, (width, height)) = open_ktx2(bytes)?;
     if !width.is_multiple_of(BC7_BLOCK_SIDE) || !height.is_multiple_of(BC7_BLOCK_SIDE) {
         return Err(ContentError::Format(format!("a {width}x{height} texture is not a whole number of BC7 blocks")));
     }
@@ -354,11 +357,7 @@ fn transcode_ktx2_bc7(bytes: &[u8], levels: TextureLevels) -> Result<Bc7Texture>
         )));
     }
     let available = reader.levels();
-    validate_level_count(available.len(), width, height)?;
-    let kept = match levels {
-        TextureLevels::Chain => available.len(),
-        TextureLevels::Base => 1,
-    };
+    let kept = levels.count(available.len());
     let mut mips = Vec::with_capacity(kept);
     let mut budget = 0u64;
     for (i, level) in available.take(kept).enumerate() {
@@ -389,9 +388,7 @@ fn transcode_ktx2_bc7(bytes: &[u8], levels: TextureLevels) -> Result<Bc7Texture>
 /// Level 0 of an `R8_UNORM` KTX2. With `expected_size`, the header must be `expected_size` squared before anything is
 /// decoded.
 pub fn decode_ktx2_r8_level0(bytes: &[u8], expected_size: Option<u32>) -> Result<(u32, u32, Vec<u8>)> {
-    let reader = ktx2::Reader::new(bytes).map_err(|e| ContentError::Format(format!("ktx2 parse: {e:?}")))?;
-    let header = reader.header();
-    let (width, height) = validate_2d_header(&header)?;
+    let (reader, header, (width, height)) = open_ktx2(bytes)?;
     if let Some(size) = expected_size
         && (width != size || height != size)
     {
@@ -402,7 +399,6 @@ pub fn decode_ktx2_r8_level0(bytes: &[u8], expected_size: Option<u32>) -> Result
     if header.format != Some(ktx2::Format::R8_UNORM) {
         return Err(ContentError::Format(format!("expected R8_UNORM ktx2, got {:?}", header.format)));
     }
-    validate_level_count(reader.levels().len(), width, height)?;
     let level = reader.levels().next().ok_or_else(|| ContentError::Format("ktx2 has no level 0".into()))?;
     let expected = u64::from(width) * u64::from(height);
     charge(&mut 0, expected)?;
