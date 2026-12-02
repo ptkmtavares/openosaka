@@ -70,6 +70,17 @@ pub fn validate_osaka_model(model: &ModelAsset) -> Result<()> {
 ///   [`PhysicsDef::validate`](crate::physics::PhysicsDef::validate)).
 pub fn validate_model(model: &ModelAsset) -> Result<()> {
     let name = &model.name;
+    let check_names = |kind: &str, names: &mut dyn Iterator<Item = &str>| {
+        let mut seen = HashSet::new();
+        for item in names {
+            if !seen.insert(item) {
+                return Err(ContentError::Contract(format!("{name}: duplicate {kind} name {item:?}")));
+            }
+        }
+        Ok(())
+    };
+    check_names("geometry", &mut model.geometries.iter().map(|geometry| geometry.name.as_str()))?;
+    check_names("mesh", &mut model.meshes.iter().map(|mesh| mesh.name.as_str()))?;
     let joints: HashSet<&str> =
         model.transforms.iter().filter(|t| t.bind_tail.is_some()).map(|t| t.name.as_str()).collect();
     for material in &model.materials {
