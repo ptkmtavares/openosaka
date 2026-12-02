@@ -126,6 +126,31 @@ fn relative_drag_tracks_the_displayed_scene_extent() {
     }
 }
 
+/// The canvas region on `WIDE` is 1350 pixels for 800 camera units, so 8 units are about 13.5 pixels.
+#[test]
+fn a_shop_press_stays_a_click_up_to_the_slop() {
+    for (name, jitter, clicks) in
+        [("under the slop", 13.3, true), ("over the slop", 13.7, false), ("no jitter", 0.0, true)]
+    {
+        let (mut mouse, pointer) = rig();
+        mouse.press(LEFT, spot(0, WIDE, 960.0, 540.0));
+        mouse.at(spot(0, WIDE, 960.0 + jitter, 540.0));
+        mouse.release(LEFT);
+        assert_eq!(click(&pointer).is_some(), clicks, "{name}");
+    }
+}
+
+#[test]
+fn a_relative_drag_before_the_canvas_is_known_only_follows_the_cursor() {
+    let pointer = Arc::new(CameraPointer::default());
+    let mut mouse = Mouse::new(Arc::clone(&pointer), Fit::Letterbox, ControlSettings::default());
+    mouse.press(LEFT, spot(0, WIDE, 0.0, 0.0));
+    mouse.at(spot(0, WIDE, 135.0, 108.0));
+    let input = pointer.take();
+    assert_eq!((input.mouse_dx, input.mouse_dy), (0, 0));
+    assert_eq!(pointer.last_position(), Some((135.0, 108.0)));
+}
+
 #[test]
 fn relative_wheel_delivers_fractional_notches_and_continuous_pixels() {
     let (mut mouse, pointer) = rig_with(|controls| controls.camera_sensitivity = CameraSensitivity::Relative);
@@ -186,14 +211,18 @@ fn the_wheel_zooms_by_its_binding() {
 }
 
 #[test]
-fn a_fraction_of_a_notch_waits_for_its_notch() {
-    let (mut mouse, pointer) = rig();
+fn only_the_original_sensitivity_waits_for_whole_notches() {
+    let (mut original, pointer) = rig();
     for step in [0.4, 0.4] {
-        mouse.wheel(step);
+        original.wheel(step);
         assert_eq!(pointer.take().wheel, 0);
     }
-    mouse.wheel(0.4);
+    original.wheel(0.4);
     assert_eq!(pointer.take().wheel, 120);
+
+    let (mut relative, pointer) = rig_with(|controls| controls.camera_sensitivity = CameraSensitivity::Relative);
+    relative.wheel(0.4);
+    assert_eq!(pointer.take().wheel, 48);
 }
 
 #[test]

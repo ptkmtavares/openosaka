@@ -21,17 +21,17 @@ use openosaka_render::{scene_layout, ui_pixel};
 use openosaka_runtime::CameraPointer;
 
 use crate::notches::Notches;
-use crate::router::{Action, Router};
+use crate::router::{Action, Router, ZoomDirection};
 
-/// Legacy camera motion units across the displayed scene.
+/// Camera motion units across the displayed scene: the source camera's motion scale at its 800-pixel reference width.
 const CAMERA_WIDTH: f64 = 800.0;
-/// Legacy camera motion units down the displayed scene.
+/// Camera motion units down the displayed scene: the source camera's motion scale at its 600-pixel reference height.
 const CAMERA_HEIGHT: f64 = 600.0;
-/// Logical scroll pixels per notch, mapped to the original's 120 wheel units.
-const SCROLL_PIXELS_PER_NOTCH: f64 = 120.0;
-/// The original camera's wheel units per notch.
+/// The original camera's wheel units per notch. A logical scroll pixel counts as one wheel unit, so a notch is 120
+/// pixels of continuous scroll.
 const WHEEL_UNITS_PER_NOTCH: f64 = 120.0;
-/// A small pointer jitter does not turn a shop click into a drag, in reference camera units.
+/// Pointer displacement, in camera motion units, up to which a shop press stays a click rather than a drag. A design
+/// value, not one of the original's.
 const CLICK_SLOP: f64 = 8.0;
 
 /// The cursor over one output: which output, how big its surface is, and where the cursor is on it, in physical pixels.
@@ -68,8 +68,9 @@ impl Mouse {
     /// A mouse that writes into `pointer` what `controls` bind, with the canvas fitted to a surface by `fit`; the canvas
     /// is set by `set_canvas`.
     pub fn new(pointer: Arc<CameraPointer>, fit: Fit, controls: ControlSettings) -> Self {
+        let sensitivity = controls.camera_sensitivity;
         Self {
-            sensitivity: controls.camera_sensitivity,
+            sensitivity,
             pointer,
             router: Router::new(controls),
             fit,
@@ -110,11 +111,16 @@ impl Mouse {
         if !self.active {
             return;
         }
+        // The size of the canvas region on this surface, in pixels; only a held button or a pending click uses it.
+        let region = (self.holding.is_some() || self.shop_press.is_some())
+            .then(|| scene_layout(self.canvas, spot.surface, self.fit))
+            .flatten()
+            .map(|((.., width, height), _)| (f64::from(width), f64::from(height)));
         if let Some((_, start)) = self.shop_press {
             let moved = start.output != spot.output
-                || scene_layout(self.canvas, spot.surface, self.fit).is_none_or(|((.., width, height), _)| {
-                    let dx = (spot.position.0 - start.position.0) * CAMERA_WIDTH / f64::from(width);
-                    let dy = (spot.position.1 - start.position.1) * CAMERA_HEIGHT / f64::from(height);
+                || region.is_none_or(|(width, height)| {
+                    let dx = (spot.position.0 - start.position.0) * CAMERA_WIDTH / width;
+                    let dy = (spot.position.1 - start.position.1) * CAMERA_HEIGHT / height;
                     dx.hypot(dy) > CLICK_SLOP
                 });
             if moved {
@@ -124,17 +130,18 @@ impl Mouse {
         if self.holding.is_some()
             && let Some(last) = self.last.filter(|last| last.output == spot.output)
         {
-            let (mut dx, mut dy) = (spot.position.0 - last.position.0, spot.position.1 - last.position.1);
-            if self.sensitivity == CameraSensitivity::Relative {
-                let Some(((.., width, height), _)) = scene_layout(self.canvas, spot.surface, self.fit) else {
-                    self.pointer.position(spot.position.0, spot.position.1);
-                    self.last = Some(spot);
-                    return;
-                };
-                dx *= CAMERA_WIDTH / f64::from(width);
-                dy *= CAMERA_HEIGHT / f64::from(height);
+            let (dx, dy) = (spot.position.0 - last.position.0, spot.position.1 - last.position.1);
+            // Relative motion needs the layout; without a canvas there is no scale to apply.
+            let motion = match (self.sensitivity, region) {
+                (CameraSensitivity::Original, _) => Some((dx, dy)),
+                (CameraSensitivity::Relative, Some((width, height))) => {
+                    Some((dx * (CAMERA_WIDTH / width), dy * (CAMERA_HEIGHT / height)))
+                }
+                (CameraSensitivity::Relative, None) => None,
+            };
+            if let Some((dx, dy)) = motion {
+                self.pointer.motion(dx, dy);
             }
-            self.pointer.motion(dx, dy);
         }
         self.pointer.position(spot.position.0, spot.position.1);
         self.last = Some(spot);
@@ -194,7 +201,7 @@ impl Mouse {
 
     /// The wheel turned by `notches` (positive is up).
     pub fn wheel(&mut self, notches: f64) {
-        let Some(direction) = self.router.zoom().filter(|_| self.active) else { return };
+        let Some(direction) = self.router.zoom().filter(|_| self.active).map(ZoomDirection::sign) else { return };
         match self.sensitivity {
             CameraSensitivity::Original => {
                 let whole = self.notches.push(direction * notches);
@@ -208,8 +215,8 @@ impl Mouse {
 
     /// Continuous scroll in logical pixels (positive is up), independent of discrete wheel sensitivity.
     pub fn scroll_pixels(&mut self, pixels: f64) {
-        if let Some(direction) = self.router.zoom().filter(|_| self.active) {
-            self.pointer.wheel_units(direction * pixels * WHEEL_UNITS_PER_NOTCH / SCROLL_PIXELS_PER_NOTCH);
+        if let Some(direction) = self.router.zoom().filter(|_| self.active).map(ZoomDirection::sign) {
+            self.pointer.wheel_units(direction * pixels);
         }
     }
 

@@ -195,7 +195,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 self.trigger(event_loop, Trigger::Button(button), state == ElementState::Pressed, false, menu_visible);
             }
             WindowEvent::MouseWheel { delta, .. } if !menu_visible => {
-                if let Some(direction) = self.router.zoom() {
+                if let Some(direction) = self.router.zoom().map(openosaka_input::ZoomDirection::sign) {
                     match delta {
                         MouseScrollDelta::LineDelta(_, lines) => {
                             if self.settings.controls.camera_sensitivity == CameraSensitivity::Original {

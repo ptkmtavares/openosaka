@@ -45,6 +45,27 @@ impl Action {
     }
 }
 
+const _: () = assert!(Action::ALL.len() <= u8::BITS as usize, "`Inputs` holds one bit per action in a `u8`");
+
+/// Which way the wheel zooms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoomDirection {
+    /// Rolling the wheel up zooms in.
+    Normal,
+    /// The `zoom_inverted` setting: rolling the wheel up zooms out.
+    Inverted,
+}
+
+impl ZoomDirection {
+    /// The factor a wheel turn is multiplied by: `1.0`, or `-1.0` when inverted.
+    pub const fn sign(self) -> f64 {
+        match self {
+            Self::Normal => 1.0,
+            Self::Inverted => -1.0,
+        }
+    }
+}
+
 /// A set of actions: what one trigger starts or ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inputs(u8);
@@ -139,12 +160,12 @@ impl Router {
             .fold(Inputs::default(), |ended, (action, _)| ended.with(action))
     }
 
-    /// Which way the wheel zooms now: `Some(1.0)`, or `Some(-1.0)` when the zoom is inverted, if the zoom binding is
-    /// the wheel and its modifiers are held; `None` when the wheel does nothing.
-    pub fn zoom(&self) -> Option<f64> {
+    /// Which way the wheel zooms now, if the zoom binding is the wheel and its modifiers are held; `None` when the wheel
+    /// does nothing.
+    pub fn zoom(&self) -> Option<ZoomDirection> {
         self.controls
             .zoom
             .filter(|binding| binding.trigger == Trigger::Wheel && binding.modifiers.within(self.held))
-            .map(|_| if self.controls.zoom_inverted { -1.0 } else { 1.0 })
+            .map(|_| if self.controls.zoom_inverted { ZoomDirection::Inverted } else { ZoomDirection::Normal })
     }
 }

@@ -2,7 +2,7 @@
 
 use openosaka_config::{Binding, BoundKey, ControlSettings, Modifiers, MouseButton, Trigger};
 use openosaka_input::Action::{Camera, Exit, Menu, Report, Shift, Shop, Speed};
-use openosaka_input::{Action, Router};
+use openosaka_input::{Action, Router, ZoomDirection};
 
 const SHIFT: Modifiers = Modifiers { shift: true, ctrl: false, alt: false };
 const CTRL: Modifiers = Modifiers { shift: false, ctrl: true, alt: false };
@@ -118,11 +118,11 @@ fn the_wheel_zooms_when_its_modifiers_are_held() {
     let ctrl_wheel = |controls: &mut ControlSettings| controls.zoom = bound("ctrl+wheel");
     let inverted = |controls: &mut ControlSettings| controls.zoom_inverted = true;
     for (name, router, expected) in [
-        ("plain", router(Modifiers::NONE, |_| {}), Some(1.0)),
-        ("plain with a modifier held too", router(SHIFT, |_| {}), Some(1.0)),
+        ("plain", router(Modifiers::NONE, |_| {}), Some(ZoomDirection::Normal)),
+        ("plain with a modifier held too", router(SHIFT, |_| {}), Some(ZoomDirection::Normal)),
         ("ctrl+wheel without ctrl", router(Modifiers::NONE, ctrl_wheel), None),
-        ("ctrl+wheel with ctrl", router(CTRL, ctrl_wheel), Some(1.0)),
-        ("inverted", router(Modifiers::NONE, inverted), Some(-1.0)),
+        ("ctrl+wheel with ctrl", router(CTRL, ctrl_wheel), Some(ZoomDirection::Normal)),
+        ("inverted", router(Modifiers::NONE, inverted), Some(ZoomDirection::Inverted)),
     ] {
         assert_eq!(router.zoom(), expected, "{name}");
     }
