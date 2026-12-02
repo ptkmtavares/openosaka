@@ -70,6 +70,11 @@ impl SceneGraph<'_> {
                 let scalars = if let Some(rest) = osaka.get("rest") {
                     parse_f32_array::<9>(&here, rest)?
                 } else {
+                    if gl_node.get("rotation").is_some() || gl_node.get("matrix").is_some() {
+                        return Err(ContentError::Contract(format!(
+                            "{here}: rotation or matrix requires extras.openosaka.rest"
+                        )));
+                    }
                     let t = match gl_node.get("translation") {
                         Some(v) => parse_f32_array::<3>(&here, v)?,
                         None => [0.0, 0.0, 0.0],
@@ -269,5 +274,15 @@ mod tests {
         assert!(check_acyclic("model", &[node(None), node(Some(0)), node(Some(1))]).is_ok());
         assert!(check_acyclic("model", &[node(Some(1)), node(Some(2)), node(Some(1))]).is_err());
         assert!(check_acyclic("model", &[node(Some(0))]).is_err());
+    }
+
+    #[test]
+    fn transforms_without_rest_reject_unconverted_rotation_and_matrix() {
+        for property in [serde_json::json!({"rotation": [0, 0, 0, 1]}), serde_json::json!({"matrix": vec![1; 16]})] {
+            let mut node = property;
+            node["name"] = serde_json::json!("node");
+            let document = serde_json::json!({"nodes": [node], "scenes": [{"nodes": [0]}]});
+            assert!(read("test", &document).is_err());
+        }
     }
 }

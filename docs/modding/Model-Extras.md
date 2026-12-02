@@ -66,6 +66,9 @@ on a primitive from Blender; the converter infers all three.
 A node that has a mesh is written as a transform node and a mesh node under it named `<name>Shape`. The capsule of its `physics`
 stays on the transform (the bone) and `volume` and `body` go to the mesh node.
 
+For GLBs already in the game's format, a transform node without `rest` may use `translation` and `scale`, but must
+not contain `rotation` or `matrix`; supply `rest` for those transforms. The mod converter supplies it for ordinary glTF.
+
 ## What the reader does with the rest
 
 - A GLB written by `openosaka import` (its `asset.generator` starts with `openosaka-import`) is in the game's format already and is only
