@@ -51,7 +51,7 @@ enum Op<'a> {
 /// What is known about the settings file after a failed write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Publication {
-    /// The previous file is untouched (our own stage was removed).
+    /// The previous file is untouched; an unpublished stage may remain.
     NotPublished,
     /// The new content is in place; only a follow-up step (directory sync, stage cleanup) failed.
     Published,
@@ -149,10 +149,10 @@ impl Settings {
     /// read-only settings file is refused (`UnsafePath`). The returned settings use the same path
     /// base as [`Settings::load`], so they equal a reload of the file.
     pub fn update(&self, changes: &[Change<'_>], protected: &[PathBuf]) -> Result<Settings, SettingsWriteError> {
-        let path = self.write_path()?;
         if changes.is_empty() {
-            return Ok(self.clone()); // no-op: never creates or rewrites a file
+            return Ok(self.clone());
         }
+        let path = self.write_path()?;
         update_file_from(&path, "", Op::Changes(changes), &self.roots(protected), self.surface)
     }
 
