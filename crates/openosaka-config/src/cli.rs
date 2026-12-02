@@ -9,7 +9,7 @@ use std::{
 
 use clap::Args;
 
-use crate::{Mode, Overrides, PersistenceCli, Settings, SettingsError, locate, presets};
+use crate::{Mode, Overrides, Persistence, PersistenceCli, Settings, SettingsError, locate, presets};
 
 /// The settings every frontend reads: the file, the content directory, a preset and `--set` overrides.
 /// Precedence: defaults < file < the tables of the running frontend in the file < `--preset` < `--set` < `--content`.
@@ -84,9 +84,7 @@ impl SettingsArgs {
     }
 
     fn with_overrides(&self, settings: Settings) -> io::Result<Settings> {
-        settings
-            .with_overrides(&self.overrides())
-            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
+        settings.with_overrides(&self.overrides()).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
     }
 }
 
@@ -133,12 +131,18 @@ pub fn frontend_args(
         persistence.persistence,
         persistence.saves_dir.as_deref(),
         sysfs_root,
-        false,
+        Handover::Start,
     );
     if persistence.recover_backup {
         args.push("--recover-backup".into());
     }
     args
+}
+
+#[derive(Clone, Copy)]
+enum Handover {
+    Start,
+    Switch,
 }
 
 fn shared_frontend_args(
@@ -148,7 +152,7 @@ fn shared_frontend_args(
     persistence: Option<bool>,
     saves_dir: Option<&Path>,
     sysfs_root: Option<&Path>,
-    switching: bool,
+    handover: Handover,
 ) -> Vec<OsString> {
     let mut args = Vec::new();
     if let Some(config) = &settings.config {
@@ -161,7 +165,7 @@ fn shared_frontend_args(
         args.extend(["--preset".into(), preset.into()]);
     }
     for (key, value) in &settings.set {
-        if switching && matches!(key.as_str(), "app.mode" | "game.initialize") {
+        if matches!(handover, Handover::Switch) && matches!(key.as_str(), "app.mode" | "game.initialize") {
             continue;
         }
         args.extend(["--set".into(), format!("{key}={value}").into()]);
@@ -188,9 +192,9 @@ pub fn switch_args(
     settings: &SettingsArgs,
     content: &Path,
     seed: Option<u32>,
-    persistence: Option<&crate::Persistence>,
+    persistence: Option<&Persistence>,
     sysfs_root: Option<&Path>,
-    mode: crate::Mode,
+    mode: Mode,
 ) -> Vec<OsString> {
     let mut args = shared_frontend_args(
         settings,
@@ -199,11 +203,11 @@ pub fn switch_args(
         Some(persistence.is_some()),
         persistence.map(|p| p.saves.root.as_path()),
         sysfs_root,
-        true,
+        Handover::Switch,
     );
     let mode = match mode {
-        crate::Mode::Window => "app.mode=window",
-        crate::Mode::Wallpaper => "app.mode=wallpaper",
+        Mode::Window => "app.mode=window",
+        Mode::Wallpaper => "app.mode=wallpaper",
     };
     args.extend(["--set".into(), mode.into(), "--set".into(), "game.initialize=false".into()]);
     if let Some(persistence) = persistence {

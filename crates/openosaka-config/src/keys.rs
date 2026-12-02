@@ -276,11 +276,11 @@ fn text_value(text: &str) -> Value {
     Value::String(text.to_owned())
 }
 
-fn path_value(path: &Option<std::path::PathBuf>) -> Option<Value> {
-    path.as_ref().map(|path| Value::String(path.to_string_lossy().into_owned()))
+fn path_value(path: Option<&Path>) -> Option<Value> {
+    path.map(|path| Value::String(path.to_string_lossy().into_owned()))
 }
 
-fn binding_value(binding: &Option<Binding>) -> Option<Value> {
+fn binding_value(binding: Option<Binding>) -> Option<Value> {
     Some(text_value(&binding.map_or_else(|| "off".to_owned(), |binding| binding.to_string())))
 }
 
@@ -312,7 +312,7 @@ macro_rules! binding_key {
             "a key (F9, Escape, Q), mouse:left|right|middle or wheel, with ctrl+, alt+, shift+; or off",
             $default,
             $doc,
-            |$s| $crate::keys::binding_value(&$place),
+            |$s| $crate::keys::binding_value($place),
             |$s, value, _| {
                 $place = $crate::keys::binding_of(value)?;
                 Ok(())
@@ -614,7 +614,11 @@ mod tests {
             text.contains("\n[graphics]\n")
                 && text.contains("# Values: \"auto\" | \"vulkan\" | \"dx12\" | \"opengl\"\n")
         );
-        assert!(text.lines().all(|line| line.len() <= WRAP_COLUMNS + 20 || line.starts_with("# Values")), "{text}");
+        for key in keys() {
+            for line in wrap(key.doc, WRAP_COLUMNS - 2) {
+                assert!(line.chars().count() <= WRAP_COLUMNS - 2 || !line.contains(' '), "{}: {line}", key.name);
+            }
+        }
     }
 
     #[test]

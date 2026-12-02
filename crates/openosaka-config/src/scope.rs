@@ -4,7 +4,6 @@ use crate::Mode;
 use crate::error::SettingsError;
 use crate::keys::{self, Key};
 
-
 /// Who reads a setting. Every key of the registry has one, and it is what the user sees in `config explain`, in the
 /// generated settings file and in the settings documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
