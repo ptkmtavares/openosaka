@@ -1,8 +1,6 @@
 //! Project settings file, CLI primitives and the shared `Backend`/`Fit`/`Mode`/`Pacing` enums, used by every frontend.
-//! Modules: `defaults` (the shipped constants), `options` (the shared enums), `settings` (the resolved settings and the
-//! parser), `paths` (default locations and persistence), `keys` (the settings registry), `presets` (named groups of
-//! settings), `cli` (argument helpers), `write` (the only writer of the modern settings file). Depends on no other
-//! `osaka-*` crate.
+//! The registry, parser, writer, presets, paths and CLI share the binding, option, scope, section, default and error
+//! definitions in this crate. It depends on no other `openosaka-*` crate.
 //!
 //! The file is TOML in sections (`[paths]`, `[app]`, `[game]`, `[window]`, `[display]`, `[graphics]`, `[color]`,
 //! `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[drag]`, `[debug]`). Every setting is one
@@ -408,6 +406,8 @@ mod tests {
             [(640, 480), (800, 600), (1280, 1024)].map(|canvas| proportional.ui_viewport(canvas)),
             [(640, 480), (640, 480), (600, 480)],
         );
+        assert_eq!(proportional.ui_viewport((640, 0)), (640, 0));
+        assert_eq!(proportional.ui_viewport((u32::MAX, 1)), (u32::MAX, 480));
         let original = VisualOptions::original();
         assert_eq!(original.ui_viewport((1280, 1024)), (1280, 1024));
         assert_eq!(parsed("[display]\nui_scale = \"original\"\n").visual.ui_scale, UiScale::Original);

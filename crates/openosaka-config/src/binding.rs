@@ -13,7 +13,7 @@ macro_rules! bound_keys {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum BoundKey {
             $(
-                #[doc = $name]
+                #[doc = concat!("The `", $name, "` key.")]
                 $variant,
             )*
         }
@@ -201,10 +201,11 @@ impl Binding {
 
     /// The binding a setting text names; `Ok(None)` is `off`.
     pub fn parse(text: &str) -> Result<Option<Self>, BindingError> {
+        let text = text.trim();
         if text.eq_ignore_ascii_case("off") {
             return Ok(None);
         }
-        let mut parts = text.split('+');
+        let mut parts = text.split('+').map(str::trim);
         let trigger_text = parts.next_back().filter(|part| !part.is_empty()).ok_or(BindingError::Empty)?;
         let mut modifiers = Modifiers::NONE;
         for part in parts {
@@ -306,6 +307,7 @@ mod tests {
             ("mouse:right", "mouse:right"),
             ("shift+mouse:left", "shift+mouse:left"),
             ("Shift+Ctrl+F1", "ctrl+shift+F1"),
+            (" shift + ctrl + F1 ", "ctrl+shift+F1"),
             ("alt+wheel", "alt+wheel"),
         ] {
             let binding = bound(text).unwrap_or_else(|| panic!("{text} is off"));
@@ -314,6 +316,7 @@ mod tests {
         }
         assert_eq!(bound("off"), None);
         assert_eq!(bound("OFF"), None);
+        assert_eq!(bound(" off "), None);
     }
 
     #[test]
@@ -321,6 +324,7 @@ mod tests {
         for (text, error) in [
             ("", BindingError::Empty),
             ("shift+", BindingError::Empty),
+            ("shift+  ", BindingError::Empty),
             ("F13", BindingError::UnknownTrigger("F13".into())),
             ("F0", BindingError::UnknownTrigger("F0".into())),
             ("ab", BindingError::UnknownTrigger("ab".into())),

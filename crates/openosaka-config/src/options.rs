@@ -76,9 +76,10 @@ impl VisualOptions {
     pub const fn ui_viewport(&self, canvas: (u32, u32)) -> (u32, u32) {
         match self.ui_scale {
             UiScale::Original => canvas,
+            UiScale::Proportional if canvas.1 == 0 => canvas,
             UiScale::Proportional => {
                 let width = (canvas.0 as u64 * LOGICAL_VIEWPORT_HEIGHT as u64 + canvas.1 as u64 / 2) / canvas.1 as u64;
-                (width as u32, LOGICAL_VIEWPORT_HEIGHT)
+                (if width > u32::MAX as u64 { u32::MAX } else { width as u32 }, LOGICAL_VIEWPORT_HEIGHT)
             }
         }
     }
@@ -90,15 +91,13 @@ impl Default for VisualOptions {
             smooth_transitions: true,
             smooth_lighting: true,
             ui_scale: UiScale::Proportional,
-            // On with the other modern options since its gates passed; `original()`
-            // stays off, byte for byte the original's motion.
             secondary_physics: true,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Window placement on the display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fullscreen {
     /// A normal window on the desktop.
     Windowed,
@@ -261,8 +260,8 @@ impl std::str::FromStr for Fit {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Frontend that runs the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// Ordinary windowed frontend (`openosaka-app`).
     Window,

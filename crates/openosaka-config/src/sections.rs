@@ -23,7 +23,7 @@ pub struct WindowSettings {
     /// `window.fullscreen`: window or borderless placement.
     pub fullscreen: Fullscreen,
     /// `window.clip`: the "speech bubble" shape (`WindowMode` 0, `Window&Clip`), the square canvas shaped by the
-    /// original's clipper mask; X11 only for now. The wallpaper ignores it.
+    /// original's clipper mask; X11 only. The wallpaper ignores it.
     pub clip: bool,
     /// `window.fix_position`: menu "fix window position" (`FixMode`), window mode; X11 or Windows only. `None` = the
     /// shipped default (off).
@@ -145,7 +145,7 @@ impl Default for FrameSettings {
         Self {
             present_mode: PresentMode::Fifo,
             latency: DEFAULT_FRAME_LATENCY,
-            max_fps: DEFAULT_MAX_FPS.into(),
+            max_fps: Some(DEFAULT_MAX_FPS),
             battery_fps: DEFAULT_BATTERY_FPS,
         }
     }
