@@ -268,6 +268,18 @@ pub enum Mode {
     /// Desktop wallpaper (plugin only).
     Wallpaper,
 }
+impl Mode {
+    /// Both frontends, in the order the file lists their tables.
+    pub const ALL: [Mode; 2] = [Mode::Window, Mode::Wallpaper];
+
+    /// The name of the frontend: the table of the settings file that overrides the shared settings for it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Mode::Window => "window",
+            Mode::Wallpaper => "wallpaper",
+        }
+    }
+}
 
 /// What the startup window shows (`window.splash`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

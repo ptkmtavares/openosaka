@@ -225,9 +225,15 @@ fn the_documentation_states_the_scope_of_every_key() {
         // | `section.key` | scope | default | meaning |, or two keys in the first cell: | `a.x`, `a.y` | scope | ...
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();
         let (Some(names), Some(scope)) = (cells.get(1), cells.get(2)) else { continue };
+        if !matches!(*scope, "install" | "shared" | "window" | "wallpaper") {
+            continue;
+        }
         for name in names.split(',').filter_map(|name| name.trim().strip_prefix('`')?.strip_suffix('`')) {
             documented.insert(name, *scope);
         }
+    }
+    for name in documented.keys() {
+        assert!(keys::key(name).is_some(), "documented key {name} is not in the registry");
     }
     for key in keys::keys() {
         assert_eq!(documented.get(key.name), Some(&key.scope.as_str()), "{}", key.name);
