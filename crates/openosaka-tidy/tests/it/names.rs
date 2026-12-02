@@ -10,27 +10,10 @@
 
 use std::fs;
 
-use crate::support::{non_test_lines, root};
+use crate::support::{non_test_lines, root, rust_files};
 
-/// The sources scanned, below `crates/openosaka-scene/src/`.
-const SOURCES: [&str; 16] = [
-    "physics.rs",
-    "physics/body_skin.rs",
-    "physics/cloth.rs",
-    "physics/cloth/derived.rs",
-    "physics/cloth/modern.rs",
-    "physics/colliders.rs",
-    "physics/colliders/garment.rs",
-    "physics/colliders/shapes.rs",
-    "physics/colliders/volumes.rs",
-    "physics/colliders/world.rs",
-    "physics/hair.rs",
-    "physics/helper_colliders.rs",
-    "physics/links.rs",
-    "physics/modern_hair.rs",
-    "physics/prepared.rs",
-    "physics/solver.rs",
-];
+/// Frozen original cloth is not modern physics.
+const EXCLUDED: &[&str] = &["physics/cloth/source.rs"];
 
 /// The name-like literals the modern code may have: none. Every body bone, room mesh, body mesh and strand radius it
 /// names comes from the models' physics descriptors (`openosaka_content::physics`), and the actor is the scene's own
@@ -86,10 +69,16 @@ fn the_name_scan_sees_names_and_skips_sentences() {
 #[test]
 fn modern_physics_names_no_assets() {
     let src = root().join("crates/openosaka-scene/src");
-    let mut found: Vec<String> = SOURCES
+    let mut sources = vec![src.join("physics.rs")];
+    rust_files(&src.join("physics"), &mut sources);
+    for path in EXCLUDED {
+        assert!(src.join(path).is_file(), "excluded physics source is missing: {path}");
+    }
+    let mut found: Vec<String> = sources
         .iter()
+        .filter(|path| !EXCLUDED.iter().any(|excluded| **path == src.join(excluded)))
         .flat_map(|path| {
-            let text = fs::read_to_string(src.join(path)).expect("scanned source is readable");
+            let text = fs::read_to_string(path).expect("scanned source is readable");
             let code: Vec<&str> = text.lines().take(non_test_lines(&text)).collect();
             names(&code.join("\n"))
         })

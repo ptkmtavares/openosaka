@@ -70,10 +70,12 @@ pub(crate) fn relative(path: &Path) -> String {
 
 pub(crate) fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("directory is readable") {
-        let path = entry.expect("directory entry").path();
-        if path.is_dir() {
+        let entry = entry.expect("directory entry");
+        let path = entry.path();
+        let kind = entry.file_type().expect("directory entry type");
+        if kind.is_dir() && entry.file_name() != "target" {
             rust_files(&path, out);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
+        } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "rs") {
             out.push(path);
         }
     }
