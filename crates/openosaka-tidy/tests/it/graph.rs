@@ -25,7 +25,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
         ],
     ),
     ("openosaka-audio", &["openosaka-content"]),
-    ("openosaka-config", &[]),
+    ("openosaka-config", &["openosaka-core"]),
     ("openosaka-content", &["openosaka-core"]),
     ("openosaka-core", &[]),
     ("openosaka-desktop", &[]),

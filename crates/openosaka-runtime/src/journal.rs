@@ -428,13 +428,7 @@ impl Journal {
     /// Writes the resolved modern start routine before the session runs, without changing the profile.
     /// A temporary file keeps incomplete bytes out of the replay member.
     pub fn write_start_routine(&self, bytes: &[u8]) -> io::Result<()> {
-        let temporary = self.dir.join("start.routine.tmp");
-        let result =
-            fs::write(&temporary, bytes).and_then(|()| fs::rename(&temporary, self.dir.join(START_ROUTINE_FILE)));
-        if result.is_err() {
-            drop(fs::remove_file(temporary));
-        }
-        result
+        openosaka_core::fs::replace_file(&self.dir.join(START_ROUTINE_FILE), bytes)
     }
 
     /// The session directory.

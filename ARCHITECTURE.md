@@ -24,6 +24,7 @@ graph TD
     app -. debug .-> scene
     wallpaper --> config & content & desktop & input & render & runtime & scene
     input --> config & render & runtime
+    config --> core
     runtime --> config & content & core & scene & sim
     runtime -. audio .-> audio
     render --> config & content & core & scene
@@ -38,7 +39,7 @@ graph TD
 |---|---|---|
 | `core` | Checked bytes, scalar source math, curves, file I/O and stack formatting | Other workspace crates |
 | `content` | Asset types, native saves, resource layering and shared GLB, texture and sound readers | Importer, platform, GPU or audio I/O |
-| `config` | Settings, shared CLI arguments and user paths | Other workspace crates |
+| `config` | Settings, shared CLI arguments and user paths | Workspace crates other than `core` |
 | `desktop` | Branded icon decoding, native tray menus, native file and message dialogs (`dialogs`, on `rfd`) and the Windows console attachment | Simulation, runtime or renderer |
 | `sim` | Gameplay state, action dispatch, RNG, economy and the game clock | Scene, runtime, importer, or platform and presentation code |
 | `scene` | Animation, camera, overlays, secondary physics and immutable presentation snapshots | Simulation, runtime, importer or GPU/windowing |

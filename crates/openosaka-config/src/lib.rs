@@ -1,6 +1,6 @@
 //! Project settings file, CLI primitives and the shared `Backend`/`Fit`/`Mode`/`Pacing` enums, used by every frontend.
 //! The registry, parser, writer, presets, paths and CLI share the binding, option, scope, section, default and error
-//! definitions in this crate. It depends on no other `openosaka-*` crate.
+//! definitions in this crate. It depends on no other `openosaka-*` crate than `openosaka-core`.
 //!
 //! The file is TOML in sections (`[paths]`, `[app]`, `[game]`, `[window]`, `[display]`, `[graphics]`, `[color]`,
 //! `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[drag]`, `[debug]`). Every setting is one

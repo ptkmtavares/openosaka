@@ -11,16 +11,15 @@
 //! lock different files.
 //! Supported local filesystems only; no defence against a hostile same-user process racing the
 //! directory, no claim of power-loss durability, and a hard link to a protected file is not detected.
-#[cfg(unix)]
-use std::fs::File;
 use std::{
     collections::BTreeMap,
     fmt,
     fs::{self, OpenOptions},
-    io::{self, Write},
+    io,
     path::{Component, Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
+
+use openosaka_core::fs::{Outcome, StepError, publish_stage, stage_file, sync_dir};
 
 use super::{IS_WINDOWS, Settings, SettingsError, default_path, default_settings_text, host_env, keys, parse};
 use crate::{Address, Mode, locate};
@@ -335,7 +334,7 @@ fn update_file_from(
     if original.is_some() && updated == text {
         return Ok(settings); // nothing to change: no stage, no publication
     }
-    publish_update(dir, &name, &updated, &dest, original.as_deref())?;
+    publish_update(dir, &updated, &dest, original.as_deref())?;
     drop(lock);
     Ok(settings)
 }
@@ -392,14 +391,8 @@ fn current_text<'a>(
 }
 
 /// Stages `updated`, checks that no outside writer touched the file since `original` was read, and publishes it.
-fn publish_update(
-    dir: &Path,
-    name: &str,
-    updated: &str,
-    dest: &Path,
-    original: Option<&[u8]>,
-) -> Result<(), SettingsWriteError> {
-    let stage = stage(dir, name, updated.as_bytes(), dest, original.is_some())?;
+fn publish_update(dir: &Path, updated: &str, dest: &Path, original: Option<&[u8]>) -> Result<(), SettingsWriteError> {
+    let stage = stage(dest, updated.as_bytes(), original.is_some())?;
     #[cfg(test)]
     BEFORE_PUBLISH.with(|h| h.borrow().as_ref().map(|f| f()));
     match read_current(dest) {
@@ -413,9 +406,7 @@ fn publish_update(
         }
     }
     publish(&stage, dest, original.is_some())?;
-    #[cfg(unix)]
-    File::open(dir).and_then(|d| d.sync_all()).map_err(|e| io_err(dir, "sync directory", e, Publication::Published))?;
-    Ok(())
+    sync_dir(dir).map_err(|e| io_err(dir, "sync directory", e, Publication::Published))
 }
 
 /// Absolute, canonical-parent settings path outside every protected root.
@@ -731,62 +722,27 @@ fn plan_one(
     Ok(())
 }
 
-static STAGES: AtomicU64 = AtomicU64::new(0);
-
-/// Owned `create_new` stage, fully written and synced; removed again on failure.
-pub(crate) fn stage(
-    dir: &Path,
-    name: &str,
-    bytes: &[u8],
-    dest: &Path,
-    replace: bool,
-) -> Result<PathBuf, SettingsWriteError> {
-    let path = dir.join(format!(".{name}.{}.{}.stage", std::process::id(), STAGES.fetch_add(1, Ordering::Relaxed)));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    if replace {
-        // never more permissive than the file being replaced while content is written
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+/// Core's step error in the settings writer's terms.
+fn step(error: StepError) -> SettingsWriteError {
+    if error.operation == "publish" && error.error.kind() == io::ErrorKind::AlreadyExists {
+        return SettingsWriteError::Conflict { path: error.path };
     }
-    let mut file = options.open(&path).map_err(|e| io_err(&path, "create stage", e, Publication::NotPublished))?;
-    let result = (|| {
-        if replace {
-            // keep the mode of the file being replaced, before any content is written
-            let perms = fs::metadata(dest).map_err(|e| ("inspect settings file", e))?.permissions();
-            fs::set_permissions(&path, perms).map_err(|e| ("set stage permissions", e))?;
-        }
-        file.write_all(bytes).map_err(|e| ("write stage", e))?;
-        file.sync_all().map_err(|e| ("sync stage", e))
-    })();
-    drop(file);
-    if let Err((operation, e)) = result {
-        let _ = fs::remove_file(&path);
-        return Err(io_err(&path, operation, e, Publication::NotPublished));
-    }
-    Ok(path)
+    let publication = match error.outcome {
+        Outcome::Untouched => Publication::NotPublished,
+        Outcome::Published => Publication::Published,
+        Outcome::Unverified => Publication::StateUnverified,
+    };
+    io_err(&error.path, error.operation, error.error, publication)
 }
 
-/// `replace`: std rename over the existing file; otherwise no-replace hard link + stage unlink.
+/// Owned stage next to `dest`, fully written and synced; removed again on failure.
+pub(crate) fn stage(dest: &Path, bytes: &[u8], replace: bool) -> Result<PathBuf, SettingsWriteError> {
+    stage_file(dest, bytes, replace).map_err(step)
+}
+
+/// `replace`: rename over the existing file; otherwise no-replace hard link + stage unlink.
 pub(crate) fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), SettingsWriteError> {
-    if replace {
-        return fs::rename(stage, dest).map_err(|e| {
-            if cfg!(windows) {
-                return io_err(dest, "replace", e, Publication::StateUnverified);
-            }
-            let _ = fs::remove_file(stage);
-            io_err(dest, "replace", e, Publication::NotPublished)
-        });
-    }
-    if let Err(e) = fs::hard_link(stage, dest) {
-        let _ = fs::remove_file(stage);
-        return Err(if e.kind() == io::ErrorKind::AlreadyExists {
-            SettingsWriteError::Conflict { path: dest.to_owned() }
-        } else {
-            io_err(dest, "publish", e, Publication::NotPublished)
-        });
-    }
-    fs::remove_file(stage).map_err(|e| io_err(stage, "remove stage", e, Publication::Published))
+    publish_stage(stage, dest, replace).map_err(step)
 }
 
 #[cfg(test)]

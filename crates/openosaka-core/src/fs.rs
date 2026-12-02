@@ -21,34 +21,132 @@ pub fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 /// Stage names handed out in this process, so concurrent replacements of one destination never share a stage.
 static STAGES: AtomicU64 = AtomicU64::new(0);
 
+/// What is known about the destination after a failed step of a staged replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The destination is as it was; an unpublished stage may remain.
+    Untouched,
+    /// The new content is in place; only a follow-up step (removing the stage) failed.
+    Published,
+    /// A Windows rename failed: neither published nor rolled back is claimed, and the stage is left in place.
+    Unverified,
+}
+
+/// A failed step of [`stage_file`] or [`publish_stage`].
+#[derive(Debug)]
+pub struct StepError {
+    /// The file the step worked on.
+    pub path: PathBuf,
+    /// The step that failed, e.g. `"write stage"`.
+    pub operation: &'static str,
+    /// The I/O error of the step.
+    pub error: io::Error,
+    /// What is known about the destination.
+    pub outcome: Outcome,
+}
+
+impl fmt::Display for StepError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}: {}", self.operation, self.path.display(), self.error)
+    }
+}
+
+impl std::error::Error for StepError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+/// Writes `bytes` to a new stage file next to `dest`, synced, and returns its path. With `replace` the stage takes the
+/// permissions of the existing `dest` and stays private (Unix) until it has them. A stage that already exists, left by
+/// a crashed process whose id was reused, fails the call and is never touched; a stage this call made is removed again
+/// when a step fails.
+pub fn stage_file(dest: &Path, bytes: &[u8], replace: bool) -> Result<PathBuf, StepError> {
+    let failed = |path: &Path, operation, error| StepError {
+        path: path.to_owned(),
+        operation,
+        error,
+        outcome: Outcome::Untouched,
+    };
+    let name = dest.file_name().map_or_else(|| "file".into(), |name| name.to_string_lossy());
+    let stage =
+        dest.with_file_name(format!(".{name}.{}.{}.stage", std::process::id(), STAGES.fetch_add(1, Ordering::Relaxed)));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if replace {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    let mut file = options.open(&stage).map_err(|error| failed(&stage, "create stage", error))?;
+    let result = (|| {
+        if replace {
+            match fs::metadata(dest) {
+                Ok(existing) => {
+                    file.set_permissions(existing.permissions()).map_err(|e| ("set stage permissions", e))?
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(("inspect file to replace", error)),
+            }
+        }
+        file.write_all(bytes).map_err(|e| ("write stage", e))?;
+        file.sync_all().map_err(|e| ("sync stage", e))
+    })();
+    drop(file);
+    match result {
+        Ok(()) => Ok(stage),
+        Err((operation, error)) => {
+            let _ = fs::remove_file(&stage);
+            Err(failed(&stage, operation, error))
+        }
+    }
+}
+
+/// Puts the stage of [`stage_file`] at `dest`. With `replace` it is renamed over whatever is there; otherwise it is hard
+/// linked, which fails with `ErrorKind::AlreadyExists` instead of replacing a file that appeared meanwhile, and the
+/// stage is unlinked. The stage is removed when the step fails, except after a failed Windows rename.
+pub fn publish_stage(stage: &Path, dest: &Path, replace: bool) -> Result<(), StepError> {
+    let failed =
+        |path: &Path, operation, error, outcome| StepError { path: path.to_owned(), operation, error, outcome };
+    if replace {
+        return fs::rename(stage, dest).map_err(|error| {
+            if cfg!(windows) {
+                return failed(dest, "replace", error, Outcome::Unverified);
+            }
+            let _ = fs::remove_file(stage);
+            failed(dest, "replace", error, Outcome::Untouched)
+        });
+    }
+    if let Err(error) = fs::hard_link(stage, dest) {
+        let _ = fs::remove_file(stage);
+        return Err(failed(dest, "publish", error, Outcome::Untouched));
+    }
+    fs::remove_file(stage).map_err(|error| failed(stage, "remove stage", error, Outcome::Published))
+}
+
+/// Syncs the directory entry of a published name where the platform allows it (Unix); an empty `dir` is the current
+/// directory.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    return File::open(if dir.as_os_str().is_empty() { Path::new(".") } else { dir })?.sync_all();
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
 /// Replaces `dest` with `bytes`. The bytes are written and synced to a stage file next to `dest` (with the permissions
 /// of the file it replaces), renamed over it, and the directory entry is synced where the platform allows it. A reader
 /// sees the old file or the complete new one; when the write or the rename fails the stage is removed and `dest` is as
 /// it was. A stage that already exists, left by a crashed process whose id was reused, fails the call and is never
 /// touched.
 pub fn replace_file(dest: &Path, bytes: &[u8]) -> io::Result<()> {
-    let name = dest.file_name().map_or_else(|| "file".into(), |name| name.to_string_lossy());
-    let stage =
-        dest.with_file_name(format!(".{name}.{}.{}.stage", std::process::id(), STAGES.fetch_add(1, Ordering::Relaxed)));
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&stage)?;
-    let result = (|| {
-        file.write_all(bytes)?;
-        if let Ok(existing) = fs::metadata(dest) {
-            file.set_permissions(existing.permissions())?;
-        }
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&stage, dest)
-    })();
-    if result.is_err() {
+    let stage = stage_file(dest, bytes, dest.exists()).map_err(|step| step.error)?;
+    publish_stage(&stage, dest, true).map_err(|step| {
         let _ = fs::remove_file(&stage);
-        return result;
-    }
-    #[cfg(unix)]
-    if let Some(parent) = dest.parent() {
-        File::open(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?.sync_all()?;
-    }
-    Ok(())
+        step.error
+    })?;
+    dest.parent().map_or(Ok(()), sync_dir)
 }
 
 /// Why [`replace_dir`] failed.
@@ -197,6 +295,25 @@ mod tests {
         let dir = Scratch::new("core-replace-file-missing");
         assert!(replace_file(&dir.join("absent/file"), b"x").is_err());
         assert_eq!(fs::read_dir(&*dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_no_replace_publication_links_the_stage_in_or_keeps_the_file_that_appeared_meanwhile() {
+        let dir = Scratch::new("core-publish-no-replace");
+        let dest = dir.join("new.txt");
+        let stage = stage_file(&dest, b"mine", false).unwrap();
+        publish_stage(&stage, &dest, false).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"mine");
+        assert_eq!(fs::read_dir(&*dir).unwrap().count(), 1, "the stage is unlinked");
+
+        let stage = stage_file(&dest, b"later", false).unwrap();
+        let error = publish_stage(&stage, &dest, false).unwrap_err();
+        assert_eq!(
+            (error.operation, error.error.kind(), error.outcome),
+            ("publish", io::ErrorKind::AlreadyExists, Outcome::Untouched)
+        );
+        assert_eq!(fs::read(&dest).unwrap(), b"mine");
+        assert_eq!(fs::read_dir(&*dir).unwrap().count(), 1, "the refused stage is removed");
     }
 
     fn directory(root: &Path, name: &str, marker: &[u8]) -> PathBuf {

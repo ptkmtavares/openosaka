@@ -474,8 +474,7 @@ pub fn create_file(
     }
     // The settings writer's own stage and publication: a unique staged file, fully written and synced, then swapped in or
     // linked in without replacing, so a reader never sees half a preset and a file that appeared meanwhile is kept.
-    let file_name = dest.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let staged = write::stage(parent, &file_name, text.as_bytes(), &dest, existing)?;
+    let staged = write::stage(&dest, text.as_bytes(), existing)?;
     match write::publish(&staged, &dest, existing) {
         Ok(()) => Ok(dest),
         Err(SettingsWriteError::Conflict { path }) => Err(PresetFileError::Exists { path }),

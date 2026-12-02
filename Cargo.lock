@@ -2235,6 +2235,7 @@ name = "openosaka-config"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "openosaka-core",
  "openosaka-testkit",
  "toml",
 ]
