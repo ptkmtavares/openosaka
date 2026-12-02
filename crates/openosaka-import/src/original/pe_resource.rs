@@ -58,52 +58,57 @@ fn le32(bytes: &[u8], at: usize, field: &'static str) -> Result<u32, FormatError
 /// First data bytes of resource `(kind, id)` (first language).
 pub fn find_resource(pe: &[u8], kind: u32, id: u32) -> Result<&[u8], FormatError> {
     let header = le32(pe, PE_HEADER_POINTER_OFFSET, "e_lfanew")? as usize;
-    if pe.get(header..header + 4) != Some(b"PE\0\0") {
+    let add = |a: usize, b: usize| {
+        a.checked_add(b).ok_or_else(|| error(a, ErrorKind::InvalidReference, "PE offset overflow"))
+    };
+    if pe.get(header..add(header, 4)?) != Some(b"PE\0\0") {
         return Err(error(header, ErrorKind::InvalidPayload, "PE signature"));
     }
-    let count = le16(pe, header + 6, "section count")? as usize;
-    let optional = le16(pe, header + 20, "optional header size")? as usize;
-    let table = header + 24 + optional;
-    let rva_to_file = |rva: u32| -> Result<usize, FormatError> {
+    let count = le16(pe, add(header, 6)?, "section count")? as usize;
+    let optional = le16(pe, add(header, 20)?, "optional header size")? as usize;
+    let table = add(add(header, 24)?, optional)?;
+    let rva_to_file = |rva: u32, length: usize| -> Result<usize, FormatError> {
         for index in 0..count {
-            let at = table + 40 * index;
-            let (size, address, raw_size, raw) = (
-                le32(pe, at + 8, "section")?,
-                le32(pe, at + 12, "section")?,
-                le32(pe, at + 16, "section")?,
-                le32(pe, at + 20, "section")?,
+            let at = add(table, 40 * index)?;
+            let (address, raw_size, raw) = (
+                le32(pe, add(at, 12)?, "section")?,
+                le32(pe, add(at, 16)?, "section")?,
+                le32(pe, add(at, 20)?, "section")?,
             );
-            if rva >= address && rva - address < size.max(raw_size) {
-                return Ok((rva - address + raw) as usize);
+            if let Some(offset) = rva.checked_sub(address)
+                && offset < raw_size
+                && length <= (raw_size - offset) as usize
+            {
+                return add(raw as usize, offset as usize);
             }
         }
-        Err(error(rva as usize, ErrorKind::InvalidReference, "resource RVA outside every section"))
+        Err(error(rva as usize, ErrorKind::InvalidReference, "resource RVA outside section data"))
     };
     // PE32 data directory 2 (resources) sits at optional header + 96 + 2 * 8.
-    let directory = le32(pe, header + 24 + 96 + 16, "resource directory")?;
+    let directory = le32(pe, add(header, 24 + 96 + 16)?, "resource directory")?;
     if directory == 0 {
         return Err(error(header, ErrorKind::InvalidReference, "no resource directory"));
     }
-    let root = rva_to_file(directory)?;
+    let root = rva_to_file(directory, 1)?;
     // One level: the entry of `wanted` (`None` = first) in the directory at `at`; returns its offset field.
     let entry = |at: usize, wanted: Option<u32>| -> Result<u32, FormatError> {
-        let named = le16(pe, at + 12, "named entries")? as usize;
-        let ids = le16(pe, at + 14, "id entries")? as usize;
+        let named = le16(pe, add(at, 12)?, "named entries")? as usize;
+        let ids = le16(pe, add(at, 14)?, "id entries")? as usize;
         for index in named..named + ids {
-            let slot = at + 16 + 8 * index;
+            let slot = add(add(at, 16)?, 8 * index)?;
             if wanted.is_none_or(|wanted| le32(pe, slot, "resource id").is_ok_and(|found| found == wanted)) {
-                return le32(pe, slot + 4, "resource offset");
+                return le32(pe, add(slot, 4)?, "resource offset");
             }
         }
         Err(error(at, ErrorKind::InvalidReference, "resource not found"))
     };
     let kind_dir = entry(root, Some(kind))?;
-    let id_dir = entry(root + (kind_dir & 0x7fff_ffff) as usize, Some(id))?;
-    let language = entry(root + (id_dir & 0x7fff_ffff) as usize, None)?;
-    let data = root + language as usize;
-    let (rva, size) = (le32(pe, data, "data rva")?, le32(pe, data + 4, "data size")? as usize);
-    let start = rva_to_file(rva)?;
-    pe.get(start..start + size).ok_or_else(|| error(start, ErrorKind::Truncated, "resource data"))
+    let id_dir = entry(add(root, (kind_dir & 0x7fff_ffff) as usize)?, Some(id))?;
+    let language = entry(add(root, (id_dir & 0x7fff_ffff) as usize)?, None)?;
+    let data = add(root, language as usize)?;
+    let (rva, size) = (le32(pe, data, "data rva")?, le32(pe, add(data, 4)?, "data size")? as usize);
+    let start = rva_to_file(rva, size)?;
+    pe.get(start..add(start, size)?).ok_or_else(|| error(start, ErrorKind::Truncated, "resource data"))
 }
 
 /// The startup bitmap: bottom-up 24bpp DIB, colour key `(0, 255, 0)` becomes transparent.
@@ -178,6 +183,25 @@ pub fn cursor(pe: &[u8], group: u32) -> Result<Cursor, FormatError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hostile_resource_rvas_do_not_wrap_or_use_virtual_padding() {
+        let mut pe = vec![0u8; 512];
+        pe[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        pe[0x40..0x44].copy_from_slice(b"PE\0\0");
+        pe[0x46..0x48].copy_from_slice(&1u16.to_le_bytes());
+        pe[0x54..0x56].copy_from_slice(&0xe0u16.to_le_bytes());
+        let table = 0x40 + 24 + 0xe0;
+        pe[table + 8..table + 12].copy_from_slice(&0x100u32.to_le_bytes());
+        pe[table + 12..table + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[table + 16..table + 20].copy_from_slice(&0x100u32.to_le_bytes());
+        pe[table + 20..table + 24].copy_from_slice(&0xfffffff0u32.to_le_bytes());
+        pe[0x40 + 24 + 96 + 16..0x40 + 24 + 96 + 20].copy_from_slice(&0x1020u32.to_le_bytes());
+        assert!(find_resource(&pe, RT_BITMAP, 1).is_err());
+        pe[table + 16..table + 20].copy_from_slice(&0x10u32.to_le_bytes());
+        pe[table + 20..table + 24].copy_from_slice(&0u32.to_le_bytes());
+        assert!(find_resource(&pe, RT_BITMAP, 1).is_err());
+    }
 
     /// The original `tsu_han.exe` bytes (read only, never executed): tier 2, `OPENOSAKA_ORIGINAL` names the game directory.
     fn exe() -> Vec<u8> {
