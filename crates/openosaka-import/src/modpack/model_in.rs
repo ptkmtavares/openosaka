@@ -100,6 +100,7 @@ pub(super) fn convert_bytes(
     let model = match ext {
         "glb" | "gltf" => {
             if ext == "glb" && already_runtime_format(bytes) {
+                reader::check_extensions(&Gltf::parse(bytes)?.json)?;
                 check(name, bytes)?;
                 return Ok(Converted { glb: bytes.to_vec(), textures: Vec::new() });
             }
@@ -122,7 +123,7 @@ fn check(name: &str, glb: &[u8]) -> Result<()> {
     if model.physics.is_some() && name.to_ascii_lowercase().ends_with(".meshes") {
         return Err(reject(format!(
             "{name}: a mesh patch cannot carry `physics` (it is read from the whole model: ship `models/{}.glb`)",
-            name.trim_end_matches(".meshes").trim_end_matches(".MESHES")
+            &name[..name.len() - ".meshes".len()]
         )));
     }
     validate_model(&model).map_err(|e| reject(e.to_string()))

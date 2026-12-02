@@ -12,6 +12,9 @@ pub(super) fn percent_decode(text: &str) -> Option<String> {
     while let Some(&b) = bytes.get(at) {
         if b == b'%' {
             let hex = bytes.get(at + 1..at + 3)?;
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
             out.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
             at += 3;
         } else {
@@ -92,4 +95,17 @@ pub(super) fn read_uri(uri: &str, files: Files, what: &str) -> Result<Vec<u8>> {
         return Err(reject(format!("{what}: `data:` URI exceeds the 256 MiB limit")));
     }
     base64(payload).ok_or_else(|| reject(format!("{what}: invalid base64 in `data:` URI")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbour_rejects_malformed_percent_escapes() {
+        for uri in ["file%+f.bin", "file%-f.bin", "file%2.bin", "file%GG.bin", "%2e%2e/file"] {
+            assert!(read_uri(uri, &|_| Ok(vec![]), "buffer").is_err(), "{uri}");
+        }
+        assert_eq!(read_uri("file%20name.bin", &|path| Ok(path.as_bytes().to_vec()), "buffer").unwrap(), b"file name.bin");
+    }
 }

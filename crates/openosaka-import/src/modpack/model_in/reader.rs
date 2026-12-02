@@ -115,15 +115,21 @@ pub(super) fn read_gltf(
     if !version.starts_with("2.") && version != "2" {
         return Err(reject(format!("only glTF 2.x is supported (version `{version}`)")));
     }
-    for required in
-        gltf.json.get("extensionsRequired").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
-    {
-        if ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_mesh_quantization"].contains(&required) {
-            return Err(reject(format!("required extension `{required}` is unsupported; export without it")));
-        }
-    }
+    check_extensions(&gltf.json)?;
     let doc = Doc { json: &gltf.json, buffers: load_buffers(&gltf, is_glb, files)? };
     Reader::new(name, &doc, files, osaka_joints).run()
+}
+
+pub(super) fn check_extensions(json: &Value) -> Result<()> {
+    let Some(required) = json.get("extensionsRequired") else { return Ok(()) };
+    let required = required.as_array().ok_or_else(|| reject("extensionsRequired must be an array of strings"))?;
+    for extension in required {
+        let extension = extension.as_str().ok_or_else(|| reject("extensionsRequired must contain only strings"))?;
+        if extension != "KHR_texture_basisu" {
+            return Err(reject(format!("required extension `{extension}` is unsupported; export without it")));
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct Reader<'a, 'd> {
@@ -220,8 +226,8 @@ impl<'a, 'd> Reader<'a, 'd> {
             .array("textures")
             .get(tex)
             .ok_or_else(|| reject(format!("{here}: texture {tex} does not exist")))?;
-        let source = index(texture.get("source"))
-            .or_else(|| index(texture.pointer("/extensions/KHR_texture_basisu/source")))
+        let source = index(texture.pointer("/extensions/KHR_texture_basisu/source"))
+            .or_else(|| index(texture.get("source")))
             .ok_or_else(|| reject(format!("{here}: texture {tex} has no image")))?;
         if let Some(&done) = self.images.get(&source) {
             return Ok(done);
@@ -287,5 +293,22 @@ impl<'a, 'd> Reader<'a, 'd> {
             .zip(end)
             .and_then(|(s, e)| buffer.get(s..e))
             .ok_or_else(|| reject(format!("{what}: bufferView {view} extends past the end of the buffer")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn required_extensions_are_not_silently_ignored() {
+        for extension in ["KHR_texture_transform", "KHR_materials_variants", "KHR_draco_mesh_compression"] {
+            let json = serde_json::json!({"asset":{"version":"2.0"},"extensionsRequired":[extension]});
+            let error = read_gltf("model", false, json.to_string().as_bytes(), &|_| Ok(vec![]), &|_| Ok(false))
+                .err().unwrap().to_string();
+            assert!(error.contains(extension), "{error}");
+        }
+        assert!(check_extensions(&serde_json::json!({"extensionsRequired":["KHR_texture_basisu"]})).is_ok());
+        assert!(check_extensions(&serde_json::json!({"extensionsRequired":[42]})).is_err());
     }
 }
