@@ -21,11 +21,15 @@ pub struct VertexLayout {
     pub uv: usize,
 }
 
-// Qualified source geometry keys, shared by the GLB repacker and the layout decoder.
+/// Static geometry key: mask `0x0803`, stride 32 bytes. Source: HGM geometry records.
 pub(crate) const STATIC: (u32, usize) = (0x0803, 32);
+/// Room geometry key: mask `0x0813`, stride 48 bytes. Source: HGM geometry records.
 pub(crate) const ROOM: (u32, usize) = (0x0813, 48);
+/// Two-weight skin geometry key: mask `0x0cc3`, stride 56 bytes. Source: HGM geometry records.
 pub(crate) const SKIN2: (u32, usize) = (0x0cc3, 56);
+/// Three-weight skin geometry key: mask `0x0dc3`, stride 60 bytes. Source: HGM geometry records.
 pub(crate) const SKIN3: (u32, usize) = (0x0dc3, 60);
+/// Four-weight skin geometry key: mask `0x0fc3`, stride 64 bytes. Source: HGM geometry records.
 pub(crate) const SKIN4: (u32, usize) = (0x0fc3, 64);
 
 /// Layouts the renderer qualifies (`openosaka-scene` `shader_family`): Room, Static, Skin4/3/2. Type6/7 cloth
