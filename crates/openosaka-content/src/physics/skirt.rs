@@ -1,8 +1,6 @@
 //! The skirt preset: the numbers the modern dress was tuned with, and the two garment presets built from them.
 use super::{Class, ClothProfile, Gravity, Meets, Silhouette, SkinHold, Sleep, Swing};
 
-// The skirt preset: the numbers the modern dress was tuned with.
-
 /// The modern dress keeps no speed from one stage to the next, like the original (a point squeezed between a link and a
 /// surface must not trade speed with them: that shakes). Its inertia is the body's: see [`SKIRT_FREQUENCY`].
 const SKIRT_RETAIN: f32 = 0.0;
@@ -13,26 +11,19 @@ const SKIRT_RETAIN: f32 = 0.0;
 const SKIRT_FREQUENCY: f32 = 0.12;
 /// How much more than the loose points are actually displaced the skirt's oscillator may hold (units).
 const SKIRT_SLACK: f32 = 0.5;
-/// Damping ratio of the skirt: 0.7 swings back past its rest by about 5% (one short swing at most; 0.5 would be 16%).
+/// Damping ratio of the skirt, allowing one short swing around rest. Source: modern tuning.
 const SKIRT_DAMPING: f32 = 0.7;
-/// The share of the pinned points' motion that the loose points ride in addition to the swing. The links (which fold) and the
-/// pins alone let the skirt lag 9.3 units behind a walking body; riding half of its motion brings the trail to the original's
-/// neighbourhood (7.6 units: the skirt stays a skirt, where 10 units left a flap with the legs showing). Steep: 0.55 gives
-/// 5.4 units with a 35% overshoot.
+/// Share of pinned-point motion carried by the loose points, reducing the skirt's trail. Source: modern tuning.
 const SKIRT_CARRY: f32 = 0.5;
 /// How sharply the skirt's swing and carry follow only the level motion of the body: the horizontal share of the motion
 /// squared this many times (2: a body sinking as fast as it moves back drives a quarter of it).
 const SKIRT_SHARPNESS: i32 = 2;
-/// How much deeper than [`SKIRT_MAX_PUSH`] the body may push a point it drags along, as a share of how far it carries the
-/// pinned points in the update: a hip swinging into the cloth takes the points the links pull with it, which the fixed cap alone
-/// left inside the body (measured on the chair, the walk and the turns). Half: one share higher and a squeezed pose (the
-/// kotatsu) shakes when the clip moves the body.
+/// Share of pinned-point travel available for pushing dragged points beyond the fixed cap. Source: modern tuning.
 const SKIRT_DRAG: f32 = 0.5;
 /// Largest motion of the pinned points per update (units) that drives the skirt: twice a run (about 1 unit), so that a body
 /// dropping onto a bed, or a smoothed glide of the presented body (up to 20 units in one update), cannot kick it harder.
 const SKIRT_MOTION_LIMIT: f32 = 2.0;
-/// Farthest a loose point of the dress is allowed from the surface of the nearest body shape (units): a skirt on a lying
-/// girl is held beside her instead of falling out onto the mattress (40.8 u without it).
+/// Maximum distance from the body silhouette, keeping a lying skirt near the body. Source: modern tuning.
 const SKIRT_SILHOUETTE: f32 = 10.0;
 /// How many links from the pins the dress takes to be pushed out of the skin in full. The rows next to the pins already
 /// stand where the animation puts the waist; the skin is a plane through the vertices around the point, and across the narrow
@@ -73,15 +64,13 @@ const SKIRT_STICK: f32 = 4.0;
 /// dress travels in a substep is already behind the shape (the dress dragged across it by its links) and is left there, not
 /// yanked across.
 const SKIRT_MAX_PUSH: f32 = 1.5;
-/// How much closer to the body the shapes let the points next to the pins of the dress than the points far from them (units,
-/// off the shape's contact distance, tapering with the skin share to nothing). The shapes are fitted at the 90th percentile of
-/// the skin, so they stand the first rows of the skirt off the waist (3.3 units off the skin against the original's 2.8);
-/// the skin pass catches what goes through.
+/// Contact-distance reduction near the pins, tapering with the skin share. Source: modern tuning.
 const SKIRT_TIGHTNESS: f32 = 1.0;
 /// How far outside the skin of the body mesh a point of the dress is held, on top of its clearance (units): a thin cloth over
 /// the skin, enough for the coarse mesh's chords.
 const SKIRT_SKIN_OFFSET: f32 = 1.0;
 
+/// Oscillator parameters of the skirt preset. Source: modern tuning.
 pub(super) const SKIRT_SWING: Swing = Swing {
     frequency: SKIRT_FREQUENCY,
     damping: SKIRT_DAMPING,
@@ -90,8 +79,10 @@ pub(super) const SKIRT_SWING: Swing = Swing {
     limit: SKIRT_MOTION_LIMIT,
     sharpness: SKIRT_SHARPNESS,
 };
+/// Body silhouette tether of the skirt preset. Source: modern tuning.
 pub(super) const SKIRT_SILHOUETTE_HOLD: Silhouette =
     Silhouette { distance: SKIRT_SILHOUETTE, rigid_near: SKIRT_RIGID_NEAR };
+/// Skin hold parameters of the skirt preset. Source: modern tuning.
 pub(super) const SKIRT_SKIN: SkinHold =
     SkinHold { offset: SKIRT_SKIN_OFFSET, rows: SKIRT_SKIN_ROWS, tightness: SKIRT_TIGHTNESS };
 
