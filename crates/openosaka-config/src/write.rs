@@ -3,14 +3,18 @@
 //! Single-writer, whole-file publication: lock `<file>.lock` (advisory, never waited on), read the
 //! current bytes, edit only the requested `key = value` lines of their `[section]` (comments, other keys,
 //! indentation and line endings are kept; a commented-out default line is replaced in place, a key that is in
-//! neither form is inserted at the end of its section, a missing section is appended), validate the result with the real [`parse`], stage
-//! it next to the file (`create_new`, synced), re-read the file to detect an outside writer, then
-//! publish (Unix: atomic `rename`, new file: no-replace hard link) and request a directory sync.
+//! neither form is inserted at the end of its section, a missing section is appended; a file that spells a table or
+//! key any other way, such as `[ audio ]` or a quoted key, is refused rather than edited), validate the result with
+//! the real [`parse`], stage it next to the file (`create_new`, synced), re-read the file to detect an outside
+//! writer, then publish (Unix: atomic `rename`, new file: no-replace hard link) and request a directory sync.
+//! The lock file stays beside the settings file: deleting it while another writer holds it would let two writers
+//! lock different files.
 //! Supported local filesystems only; no defence against a hostile same-user process racing the
 //! directory, no claim of power-loss durability, and a hard link to a protected file is not detected.
 #[cfg(unix)]
 use std::fs::File;
 use std::{
+    collections::BTreeMap,
     fmt,
     fs::{self, OpenOptions},
     io::{self, Write},
@@ -18,7 +22,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use super::{Settings, default_path, default_settings_text, keys, parse};
+use super::{IS_WINDOWS, Settings, SettingsError, default_path, default_settings_text, host_env, keys, parse};
 use crate::{Address, Mode, locate};
 
 /// One requested edit of the settings file.
@@ -59,15 +63,96 @@ pub enum Publication {
     StateUnverified,
 }
 
+impl fmt::Display for Publication {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotPublished => "the previous file is untouched",
+            Self::Published => "the new file is in place",
+            Self::StateUnverified => "the file may or may not have been replaced",
+        })
+    }
+}
+
+/// Why a settings update was refused before anything was written.
 #[derive(Debug)]
+pub enum Rejection {
+    /// A change names no key, or a key with surrounding whitespace or control characters.
+    BadKey {
+        /// The key as given.
+        name: String,
+    },
+    /// A change value with surrounding whitespace or control characters.
+    BadValue {
+        /// The key of the change.
+        name: String,
+        /// The value as given.
+        value: String,
+    },
+    /// Two changes name the same key.
+    DuplicateChange {
+        /// The key.
+        name: String,
+    },
+    /// The file states the key's table or the key in a form the line editor does not follow (`[ audio ]`, a quoted or
+    /// dotted key, an inline table), so editing would state it twice.
+    Unsupported {
+        /// The key of the change.
+        name: String,
+    },
+    /// The registry refuses the key or its value.
+    Change {
+        /// What is wrong.
+        source: Box<SettingsError>,
+    },
+    /// The file as it is now is not valid UTF-8 or does not parse.
+    CurrentFile {
+        /// What is wrong.
+        source: Box<SettingsError>,
+    },
+    /// The text the changes would produce does not parse.
+    Result {
+        /// What is wrong.
+        source: Box<SettingsError>,
+    },
+}
+
+impl fmt::Display for Rejection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadKey { name } => write!(f, "bad key {name:?}"),
+            Self::BadValue { name, value } => {
+                write!(f, "bad value {value:?} for {name}: surrounding whitespace or control characters")
+            }
+            Self::DuplicateChange { name } => write!(f, "duplicate change for {name:?}"),
+            Self::Unsupported { name } => write!(
+                f,
+                "{name}: the file states its table or key in a form the settings writer cannot edit; use `[table]` and `key = value`"
+            ),
+            Self::Change { source } => write!(f, "{source}"),
+            Self::CurrentFile { source } => write!(f, "current {source}"),
+            Self::Result { source } => write!(f, "result rejected: {source}"),
+        }
+    }
+}
+
+impl std::error::Error for Rejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Change { source } | Self::CurrentFile { source } | Self::Result { source } => Some(source.as_ref()),
+            _ => None,
+        }
+    }
+}
+
 /// Why a settings write failed; each variant says what is known about the file afterwards.
+#[derive(Debug)]
 pub enum SettingsWriteError {
     /// No loaded file and no default location (`XDG_CONFIG_HOME`/`HOME`, `APPDATA`).
     NoPath,
     /// Rejected change, or the current/resulting text does not parse; nothing was written.
     Invalid {
-        /// Why the change or the resulting text was rejected.
-        message: String,
+        /// Why the change or the text was rejected.
+        reason: Rejection,
     },
     /// Symlink, special entry, `tsu_han.cfg`, or inside/aliasing a protected root.
     UnsafePath {
@@ -103,31 +188,61 @@ impl fmt::Display for SettingsWriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoPath => write!(f, "no settings file loaded and no default settings location"),
-            Self::Invalid { message } => write!(f, "settings update rejected: {message}"),
+            Self::Invalid { reason } => write!(f, "settings update rejected: {reason}"),
             Self::UnsafePath { path, reason } => write!(f, "refusing settings path {}: {reason}", path.display()),
             Self::Busy { path } => write!(f, "settings file is being updated by another session ({})", path.display()),
             Self::Conflict { path } => {
                 write!(f, "settings file {} changed during the update; not written", path.display())
             }
             Self::Io { path, operation, error, publication } => {
-                write!(f, "settings {operation} {}: {error} ({publication:?})", path.display())
+                write!(f, "settings {operation} {}: {error} ({publication})", path.display())
             }
         }
     }
 }
 
-impl std::error::Error for SettingsWriteError {}
-
-use SettingsWriteError as E;
-
-fn invalid(message: impl fmt::Display) -> E {
-    E::Invalid { message: message.to_string() }
+impl std::error::Error for SettingsWriteError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Invalid { reason } => Some(reason),
+            Self::Io { error, .. } => Some(error),
+            _ => None,
+        }
+    }
 }
-fn unsafe_path(path: &Path, reason: &'static str) -> E {
-    E::UnsafePath { path: path.to_owned(), reason }
+
+fn invalid(reason: Rejection) -> SettingsWriteError {
+    SettingsWriteError::Invalid { reason }
 }
-pub(crate) fn io_err(path: &Path, operation: &'static str, error: io::Error, publication: Publication) -> E {
-    E::Io { path: path.to_owned(), operation, error, publication }
+
+/// The registry's refusal of a change.
+fn bad_change(source: SettingsError) -> SettingsWriteError {
+    invalid(Rejection::Change { source: Box::new(source) })
+}
+
+/// A refusal of the file as it is now.
+fn current_file(source: SettingsError) -> SettingsWriteError {
+    invalid(Rejection::CurrentFile { source: Box::new(source) })
+}
+
+/// A refusal of the text the changes would produce.
+fn bad_result(source: SettingsError) -> SettingsWriteError {
+    invalid(Rejection::Result { source: Box::new(source) })
+}
+
+/// A refusal of the settings path itself.
+fn unsafe_path(path: &Path, reason: &'static str) -> SettingsWriteError {
+    SettingsWriteError::UnsafePath { path: path.to_owned(), reason }
+}
+
+/// A failed I/O step on `path` and what is known about the file afterwards.
+pub(crate) fn io_err(
+    path: &Path,
+    operation: &'static str,
+    error: io::Error,
+    publication: Publication,
+) -> SettingsWriteError {
+    SettingsWriteError::Io { path: path.to_owned(), operation, error, publication }
 }
 
 #[cfg(test)]
@@ -165,15 +280,16 @@ impl Settings {
     }
 
     /// The file the writer targets: the loaded file, else the default-location file.
-    fn write_path(&self) -> Result<PathBuf, E> {
+    fn write_path(&self) -> Result<PathBuf, SettingsWriteError> {
         match &self.source {
             Some(path) => Ok(path.clone()),
-            None => default_path(|key| std::env::var_os(key), cfg!(windows))
-                .filter(|path| path.is_absolute())
-                .ok_or(E::NoPath),
+            None => {
+                default_path(host_env, IS_WINDOWS).filter(|path| path.is_absolute()).ok_or(SettingsWriteError::NoPath)
+            }
         }
     }
 
+    /// The roots the settings file must not live in: `protected` and the loaded content directory.
     fn roots(&self, protected: &[PathBuf]) -> Vec<PathBuf> {
         let mut roots = protected.to_vec();
         roots.extend(self.content.iter().cloned());
@@ -182,7 +298,7 @@ impl Settings {
 }
 
 /// Writes the commented default settings to `path` when no file exists there yet; never replaces a file.
-pub(crate) fn create_default(path: &Path) -> Result<(), E> {
+pub(crate) fn create_default(path: &Path) -> Result<(), SettingsWriteError> {
     update_file_from(path, &default_settings_text(), Op::Changes(&[]), &[], None).map(drop)
 }
 
@@ -193,23 +309,39 @@ fn update_file_from(
     op: Op<'_>,
     protected: &[PathBuf],
     surface: Option<Mode>,
-) -> Result<Settings, E> {
+) -> Result<Settings, SettingsWriteError> {
     // Same base as `Settings::load`, so the result equals a reload of the published file.
     let base = path.parent().unwrap_or(Path::new(""));
     check_op(op)?;
     let dest = resolve(path, protected)?;
-    let dir = dest.parent().ok_or_else(|| unsafe_path(&dest, "settings path has no parent"))?.to_owned();
-    let name = dest
-        .file_name()
-        .ok_or_else(|| unsafe_path(&dest, "settings path has no file name"))?
-        .to_string_lossy()
-        .into_owned();
+    let dir = dest.parent().ok_or_else(|| unsafe_path(&dest, "settings path has no parent"))?;
+    let name = dest.file_name().ok_or_else(|| unsafe_path(&dest, "settings path has no file name"))?.to_string_lossy();
     if matches!(fs::symlink_metadata(&dest), Err(e) if e.kind() == io::ErrorKind::NotFound) {
         // absent file: reject an unparsable result before creating any directory or lock
-        parse(&apply(initial, op, surface)?, base, surface).map_err(|m| invalid(format!("result rejected: {m}")))?;
+        parse(&apply(initial, op, surface)?, base, surface).map_err(bad_result)?;
     }
-    fs::create_dir_all(&dir).map_err(|e| io_err(&dir, "create directory", e, Publication::NotPublished))?;
+    fs::create_dir_all(dir).map_err(|e| io_err(dir, "create directory", e, Publication::NotPublished))?;
 
+    let lock = acquire_lock(dir, &name)?;
+    let original = read_writable(&dest)?;
+    let text = current_text(&dest, original.as_deref(), op, initial)?;
+    if matches!(op, Op::Changes(_)) {
+        parse(text, base, surface)
+            .map_err(|source| current_file(SettingsError::File { path: dest.clone(), source: Box::new(source) }))?;
+    }
+    let updated = apply(text, op, surface)?;
+    let mut settings = parse(&updated, base, surface).map_err(bad_result)?;
+    settings.source = Some(path.to_owned());
+    if original.is_some() && updated == text {
+        return Ok(settings); // nothing to change: no stage, no publication
+    }
+    publish_update(dir, &name, &updated, &dest, original.as_deref())?;
+    drop(lock);
+    Ok(settings)
+}
+
+/// Takes the advisory `<name>.lock` of the settings file in `dir`, creating it; a held lock is never waited on.
+fn acquire_lock(dir: &Path, name: &str) -> Result<fs::File, SettingsWriteError> {
     let lock_path = dir.join(format!("{name}.lock"));
     check_entry(&lock_path)?;
     let lock = OpenOptions::new()
@@ -222,62 +354,72 @@ fn update_file_from(
         return Err(unsafe_path(&lock_path, "not a regular file"));
     }
     match lock.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => return Err(E::Busy { path: lock_path }),
-        Err(fs::TryLockError::Error(e)) => return Err(io_err(&lock_path, "lock", e, Publication::NotPublished)),
+        Ok(()) => Ok(lock),
+        Err(fs::TryLockError::WouldBlock) => Err(SettingsWriteError::Busy { path: lock_path }),
+        Err(fs::TryLockError::Error(e)) => Err(io_err(&lock_path, "lock", e, Publication::NotPublished)),
     }
+}
 
-    let original = read_current(&dest)?;
+/// The bytes of the settings file, `None` when it is absent; a read-only file is refused.
+fn read_writable(dest: &Path) -> Result<Option<Vec<u8>>, SettingsWriteError> {
+    let original = read_current(dest)?;
     if original.is_some()
-        && fs::metadata(&dest)
-            .map_err(|e| io_err(&dest, "inspect", e, Publication::NotPublished))?
+        && fs::metadata(dest)
+            .map_err(|e| io_err(dest, "inspect", e, Publication::NotPublished))?
             .permissions()
             .readonly()
     {
-        return Err(unsafe_path(&dest, "settings file is read-only"));
+        return Err(unsafe_path(dest, "settings file is read-only"));
     }
-    let text = match (&original, op) {
-        // A reset replaces whatever is there, even a file that no longer parses.
-        (Some(bytes), Op::Replace(_)) => std::str::from_utf8(bytes).unwrap_or(""),
-        (Some(bytes), Op::Changes(_)) => {
-            std::str::from_utf8(bytes).map_err(|_| invalid(format!("{}: not valid UTF-8", dest.display())))?
-        }
-        (None, _) => initial,
-    };
-    if matches!(op, Op::Changes(_)) {
-        parse(text, base, surface).map_err(|m| invalid(format!("current file {}: {m}", dest.display())))?;
-    }
-    let updated = apply(text, op, surface)?;
-    let mut settings = parse(&updated, base, surface).map_err(|m| invalid(format!("result rejected: {m}")))?;
-    settings.source = Some(path.to_owned());
-    if original.is_some() && updated == text {
-        return Ok(settings); // nothing to change: no stage, no publication
-    }
+    Ok(original)
+}
 
-    let stage = stage(&dir, &name, updated.as_bytes(), &dest, original.is_some())?;
+/// The text an update starts from: the file as it is, else `initial`.
+fn current_text<'a>(
+    dest: &Path,
+    original: Option<&'a [u8]>,
+    op: Op<'_>,
+    initial: &'a str,
+) -> Result<&'a str, SettingsWriteError> {
+    match (original, op) {
+        // A reset replaces whatever is there, even a file that no longer parses.
+        (Some(bytes), Op::Replace(_)) => Ok(std::str::from_utf8(bytes).unwrap_or("")),
+        (Some(bytes), Op::Changes(_)) => {
+            std::str::from_utf8(bytes).map_err(|_| current_file(SettingsError::NotUtf8 { path: dest.to_owned() }))
+        }
+        (None, _) => Ok(initial),
+    }
+}
+
+/// Stages `updated`, checks that no outside writer touched the file since `original` was read, and publishes it.
+fn publish_update(
+    dir: &Path,
+    name: &str,
+    updated: &str,
+    dest: &Path,
+    original: Option<&[u8]>,
+) -> Result<(), SettingsWriteError> {
+    let stage = stage(dir, name, updated.as_bytes(), dest, original.is_some())?;
     #[cfg(test)]
     BEFORE_PUBLISH.with(|h| h.borrow().as_ref().map(|f| f()));
-    match read_current(&dest) {
-        Ok(now) if now == original => {}
+    match read_current(dest) {
+        Ok(now) if now.as_deref() == original => {}
         other => {
             let _ = fs::remove_file(&stage); // our own unique stage
             return Err(match other {
-                Ok(_) => E::Conflict { path: dest },
+                Ok(_) => SettingsWriteError::Conflict { path: dest.to_owned() },
                 Err(error) => error,
             });
         }
     }
-    publish(&stage, &dest, original.is_some())?;
+    publish(&stage, dest, original.is_some())?;
     #[cfg(unix)]
-    File::open(&dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| io_err(&dir, "sync directory", e, Publication::Published))?;
-    drop(lock);
-    Ok(settings)
+    File::open(dir).and_then(|d| d.sync_all()).map_err(|e| io_err(dir, "sync directory", e, Publication::Published))?;
+    Ok(())
 }
 
 /// Absolute, canonical-parent settings path outside every protected root.
-pub(crate) fn resolve(path: &Path, protected: &[PathBuf]) -> Result<PathBuf, E> {
+pub(crate) fn resolve(path: &Path, protected: &[PathBuf]) -> Result<PathBuf, SettingsWriteError> {
     let abs = std::path::absolute(path).map_err(|e| io_err(path, "resolve path", e, Publication::NotPublished))?;
     let name = match abs.components().next_back() {
         Some(Component::Normal(name)) => name.to_owned(),
@@ -323,7 +465,7 @@ pub(crate) fn resolve(path: &Path, protected: &[PathBuf]) -> Result<PathBuf, E> 
 }
 
 /// Refuse symlink/special/directory entries; absent is fine.
-fn check_entry(path: &Path) -> Result<(), E> {
+fn check_entry(path: &Path) -> Result<(), SettingsWriteError> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_file() => Ok(()),
         Ok(m) if m.is_symlink() => {
@@ -335,7 +477,7 @@ fn check_entry(path: &Path) -> Result<(), E> {
     }
 }
 
-fn read_current(path: &Path) -> Result<Option<Vec<u8>>, E> {
+fn read_current(path: &Path) -> Result<Option<Vec<u8>>, SettingsWriteError> {
     check_entry(path)?;
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -345,51 +487,52 @@ fn read_current(path: &Path) -> Result<Option<Vec<u8>>, E> {
 }
 
 /// Pure request checks; run before any filesystem side effect.
-fn check_op(op: Op<'_>) -> Result<(), E> {
+fn check_op(op: Op<'_>) -> Result<(), SettingsWriteError> {
     match op {
         Op::Replace(_) => Ok(()),
         Op::Changes(changes) => check_changes(changes),
     }
 }
 
-fn check_changes(changes: &[Change<'_>]) -> Result<(), E> {
+fn check_changes(changes: &[Change<'_>]) -> Result<(), SettingsWriteError> {
     for (i, change) in changes.iter().enumerate() {
         let name = change.name();
         if name.is_empty() || name != name.trim() || name.chars().any(char::is_control) {
-            return Err(invalid(format!("bad key {name:?}")));
+            return Err(invalid(Rejection::BadKey { name: name.to_owned() }));
         }
-        let key = locate(name).map_err(invalid)?.key;
+        let key = locate(name).map_err(bad_change)?.key;
         if let Change::Set(_, value) = change {
             if *value != value.trim() || value.chars().any(char::is_control) {
-                return Err(invalid(format!(
-                    "bad value {value:?} for {name}: surrounding whitespace or control characters"
-                )));
+                return Err(invalid(Rejection::BadValue { name: name.to_owned(), value: (*value).to_owned() }));
             }
-            key.parse_cli(value).map_err(invalid)?;
+            key.parse_cli(value).map_err(bad_change)?;
         }
         if changes[..i].iter().any(|earlier| earlier.name() == name) {
-            return Err(invalid(format!("duplicate change for {name:?}")));
+            return Err(invalid(Rejection::DuplicateChange { name: name.to_owned() }));
         }
     }
     Ok(())
 }
 
 /// The text `op` produces from `text`. `op` must have passed [`check_op`].
-fn apply(text: &str, op: Op<'_>, surface: Option<Mode>) -> Result<String, E> {
+fn apply(text: &str, op: Op<'_>, surface: Option<Mode>) -> Result<String, SettingsWriteError> {
     match op {
         Op::Replace(replacement) => Ok(replacement.to_owned()),
         Op::Changes(changes) => edit(text, changes, surface),
     }
 }
 
-/// Applies the changes one after another; everything else is kept byte for byte.
-fn edit(text: &str, changes: &[Change<'_>], surface: Option<Mode>) -> Result<String, E> {
+/// Plans every change against the lines of `text` and applies them in one pass; everything else is kept byte for
+/// byte.
+fn edit(text: &str, changes: &[Change<'_>], surface: Option<Mode>) -> Result<String, SettingsWriteError> {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut out = text.to_owned();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut spelling = Spelling { text, parsed: None };
+    let mut edits = Edits::default();
     for change in changes {
-        out = edit_one(&out, change, eol, surface)?;
+        plan_one(&lines, change, eol, surface, &mut spelling, &mut edits)?;
     }
-    Ok(out)
+    Ok(edits.render(&lines, eol))
 }
 
 /// `[table]` at the start of the line (after whitespace): the table name, which is dotted for the table of a frontend
@@ -448,81 +591,156 @@ fn find(lines: &[&str], table: &str, short: &str) -> Found {
     found
 }
 
+/// What the changes do to the lines of the file, decided against the original lines.
+#[derive(Default)]
+struct Edits {
+    /// Lines that become another line (`Some`) or disappear (`None`), by index.
+    lines: BTreeMap<usize, Option<String>>,
+    /// Lines inserted after a line, by index, in change order.
+    after: BTreeMap<usize, String>,
+    /// Tables the file lacks with their lines, appended in change order.
+    tables: Vec<(String, String)>,
+}
+
+impl Edits {
+    /// The file's lines with the edits applied.
+    fn render(&self, lines: &[&str], eol: &str) -> String {
+        let mut out = String::new();
+        let end_line = |out: &mut String| {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str(eol);
+            }
+        };
+        for (index, raw) in lines.iter().enumerate() {
+            match self.lines.get(&index) {
+                Some(Some(line)) => out.push_str(line),
+                Some(None) => {}
+                None => out.push_str(raw),
+            }
+            if let Some(added) = self.after.get(&index) {
+                end_line(&mut out);
+                out.push_str(added);
+            }
+        }
+        for (table, body) in &self.tables {
+            if !out.is_empty() {
+                end_line(&mut out);
+                out.push_str(eol);
+            }
+            out.push('[');
+            out.push_str(table);
+            out.push(']');
+            out.push_str(eol);
+            out.push_str(body);
+        }
+        out
+    }
+}
+
+/// The file as TOML, parsed on first use: it shows what the line scan cannot see.
+struct Spelling<'a> {
+    text: &'a str,
+    parsed: Option<toml::Table>,
+}
+
+impl Spelling<'_> {
+    /// Refuses a change whose key the line scan did not find although the file states it (or its table) in a
+    /// spelling the scan does not follow, because the edit would state it a second time.
+    fn check(&mut self, name: &str, table: &str, short: &str, table_seen: bool) -> Result<(), SettingsWriteError> {
+        if self.parsed.is_none() {
+            self.parsed =
+                Some(self.text.parse::<toml::Table>().map_err(|error| current_file(SettingsError::Syntax(error)))?);
+        }
+        let Some(mut node) = self.parsed.as_ref() else { return Ok(()) };
+        for part in table.split('.') {
+            match node.get(part).and_then(toml::Value::as_table) {
+                Some(next) => node = next,
+                None => return Ok(()),
+            }
+        }
+        // A table only implied by its sub-tables (`[wallpaper.controls]`) holds no values of its own.
+        let spelled_elsewhere =
+            if table_seen { node.contains_key(short) } else { node.values().any(|value| !value.is_table()) };
+        if spelled_elsewhere { Err(invalid(Rejection::Unsupported { name: name.to_owned() })) } else { Ok(()) }
+    }
+}
+
 /// One change: replace the key's line in its table, else its commented-out line, else insert it at the end of the
 /// table, else append the table. The value that `surface` reads is the one changed: when the file states the key in
 /// the table of that frontend (`[wallpaper.controls]`), a change of the shared key goes there, because a change to
 /// the shared table would not reach it. Resetting a key in the table of a frontend removes its line, so the frontend
 /// reads the shared value again.
-fn edit_one(text: &str, change: &Change<'_>, eol: &str, surface: Option<Mode>) -> Result<String, E> {
+fn plan_one(
+    lines: &[&str],
+    change: &Change<'_>,
+    eol: &str,
+    surface: Option<Mode>,
+    spelling: &mut Spelling<'_>,
+    edits: &mut Edits,
+) -> Result<(), SettingsWriteError> {
     let name = change.name();
-    let mut address = locate(name).map_err(invalid)?;
+    let mut address = locate(name).map_err(bad_change)?;
     let key = address.key;
     let short = key.short_name();
     let literal = match change {
-        Change::Set(_, value) => Some(key.parse_cli(value).map_err(invalid)?.to_string()),
+        Change::Set(_, value) => Some(key.parse_cli(value).map_err(bad_change)?.to_string()),
         Change::Reset(_) => None,
     };
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
     if address.mode.is_none()
         && let Some(mode) = surface
         && key.scope.overridable()
     {
         let own = Address { mode: Some(mode), key };
-        if find(&lines, &own.table(), short).live.is_some() {
+        if find(lines, &own.table(), short).live.is_some() {
             address = own;
         }
     }
     let table = address.table();
-    let Found { live, commented, last, table_seen } = find(&lines, &table, short);
-    let replace_line = |index: usize, line: String| {
+    let Found { live, commented, last, table_seen } = find(lines, &table, short);
+    if live.is_none() {
+        spelling.check(name, &table, short, table_seen)?;
+    }
+    let rewritten = |index: usize, line: &str| {
         let raw = lines[index];
         let indent = &raw[..raw.len() - raw.trim_start().len()];
         let ending = &raw[raw.trim_end_matches(['\r', '\n']).len()..];
-        let mut out = lines[..index].concat();
-        out.push_str(&format!("{indent}{line}{ending}"));
-        out.push_str(&lines[index + 1..].concat());
-        out
+        format!("{indent}{line}{ending}")
     };
-    Ok(match (&literal, live, commented) {
+    match (&literal, live, commented) {
         (Some(literal), Some(index), _) | (Some(literal), None, Some(index)) => {
-            replace_line(index, format!("{short} = {literal}"))
+            edits.lines.insert(index, Some(rewritten(index, &format!("{short} = {literal}"))));
         }
         (None, Some(index), _) if address.mode.is_some() => {
-            let mut out = lines[..index].concat();
-            out.push_str(&lines[index + 1..].concat());
-            out
+            edits.lines.insert(index, None);
         }
-        (None, Some(index), _) => replace_line(index, keys::commented_default(key)),
-        (None, None, _) => text.to_owned(),
-        (Some(literal), None, None) => match last.filter(|_| table_seen) {
-            Some(at) => {
-                let mut out = lines[..=at].concat();
-                if !out.ends_with('\n') {
-                    out.push_str(eol);
-                }
-                out.push_str(&format!("{short} = {literal}{eol}"));
-                out.push_str(&lines[at + 1..].concat());
-                out
+        (None, Some(index), _) => {
+            edits.lines.insert(index, Some(rewritten(index, &keys::commented_default(key))));
+        }
+        (None, None, _) => {}
+        (Some(literal), None, None) => {
+            let line = format!("{short} = {literal}{eol}");
+            match last.filter(|_| table_seen) {
+                Some(at) => edits.after.entry(at).or_default().push_str(&line),
+                None => match edits.tables.iter_mut().find(|(name, _)| *name == table) {
+                    Some((_, body)) => body.push_str(&line),
+                    None => edits.tables.push((table, line)),
+                },
             }
-            None => {
-                let mut out = text.to_owned();
-                if !out.is_empty() {
-                    if !out.ends_with('\n') {
-                        out.push_str(eol);
-                    }
-                    out.push_str(eol);
-                }
-                out.push_str(&format!("[{table}]{eol}{short} = {literal}{eol}"));
-                out
-            }
-        },
-    })
+        }
+    }
+    Ok(())
 }
 
 static STAGES: AtomicU64 = AtomicU64::new(0);
 
 /// Owned `create_new` stage, fully written and synced; removed again on failure.
-pub(crate) fn stage(dir: &Path, name: &str, bytes: &[u8], dest: &Path, replace: bool) -> Result<PathBuf, E> {
+pub(crate) fn stage(
+    dir: &Path,
+    name: &str,
+    bytes: &[u8],
+    dest: &Path,
+    replace: bool,
+) -> Result<PathBuf, SettingsWriteError> {
     let path = dir.join(format!(".{name}.{}.{}.stage", std::process::id(), STAGES.fetch_add(1, Ordering::Relaxed)));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -550,7 +768,7 @@ pub(crate) fn stage(dir: &Path, name: &str, bytes: &[u8], dest: &Path, replace: 
 }
 
 /// `replace`: std rename over the existing file; otherwise no-replace hard link + stage unlink.
-pub(crate) fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), E> {
+pub(crate) fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), SettingsWriteError> {
     if replace {
         return fs::rename(stage, dest).map_err(|e| {
             if cfg!(windows) {
@@ -563,7 +781,7 @@ pub(crate) fn publish(stage: &Path, dest: &Path, replace: bool) -> Result<(), E>
     if let Err(e) = fs::hard_link(stage, dest) {
         let _ = fs::remove_file(stage);
         return Err(if e.kind() == io::ErrorKind::AlreadyExists {
-            E::Conflict { path: dest.to_owned() }
+            SettingsWriteError::Conflict { path: dest.to_owned() }
         } else {
             io_err(dest, "publish", e, Publication::NotPublished)
         });
@@ -602,6 +820,20 @@ mod tests {
     }
 
     const VOLUME_5: &[Change<'static>] = &[Change::Set("audio.volume", "5")];
+
+    /// Runs `run` with `hook` called between the staging and the publication of every update inside it; the hook is
+    /// cleared again even when `run` panics.
+    fn with_hook<T>(hook: impl Fn() + 'static, run: impl FnOnce() -> T) -> T {
+        struct Disarm;
+        impl Drop for Disarm {
+            fn drop(&mut self) {
+                BEFORE_PUBLISH.with(|h| *h.borrow_mut() = None);
+            }
+        }
+        BEFORE_PUBLISH.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+        let _disarm = Disarm;
+        run()
+    }
 
     #[test]
     fn replaces_and_inserts_keeping_comments_order_and_other_keys() {
@@ -743,7 +975,7 @@ mod tests {
             &[Change::Set("frame.present_mode", "maybe")],
             &[Change::Set("window.width", "640")], // width needs height
         ] {
-            assert!(matches!(at(&f).update(changes, &[]), Err(E::Invalid { .. })), "{changes:?}");
+            assert!(matches!(at(&f).update(changes, &[]), Err(SettingsWriteError::Invalid { .. })), "{changes:?}");
             assert_eq!(fs::read_to_string(&f).unwrap(), before, "{changes:?}");
         }
         assert_eq!(s.entries(), ["settings.toml", "settings.toml.lock"]);
@@ -754,7 +986,10 @@ mod tests {
         let s = Scratch::new("broken");
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 1\nvolume = 2\n").unwrap();
-        assert!(matches!(at(&f).update(&[Change::Set("frame.present_mode", "mailbox")], &[]), Err(E::Invalid { .. })));
+        assert!(matches!(
+            at(&f).update(&[Change::Set("frame.present_mode", "mailbox")], &[]),
+            Err(SettingsWriteError::Invalid { .. })
+        ));
         assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\nvolume = 1\nvolume = 2\n");
     }
 
@@ -764,11 +999,17 @@ mod tests {
         let assets = s.file("assets");
         fs::create_dir_all(&assets).unwrap();
         let cfg = s.file("tsu_han.cfg");
-        assert!(matches!(at(&cfg).update(VOLUME_5, &[]), Err(E::UnsafePath { .. })));
-        assert!(matches!(at(&s.file("TSU_HAN.CFG")).update(VOLUME_5, &[]), Err(E::UnsafePath { .. })));
+        assert!(matches!(at(&cfg).update(VOLUME_5, &[]), Err(SettingsWriteError::UnsafePath { .. })));
+        assert!(matches!(at(&s.file("TSU_HAN.CFG")).update(VOLUME_5, &[]), Err(SettingsWriteError::UnsafePath { .. })));
         let inside = assets.join("settings.toml");
-        assert!(matches!(at(&inside).update(VOLUME_5, std::slice::from_ref(&assets)), Err(E::UnsafePath { .. })));
-        assert!(matches!(at(&assets.join("x/settings.toml")).update(VOLUME_5, &[assets]), Err(E::UnsafePath { .. })));
+        assert!(matches!(
+            at(&inside).update(VOLUME_5, std::slice::from_ref(&assets)),
+            Err(SettingsWriteError::UnsafePath { .. })
+        ));
+        assert!(matches!(
+            at(&assets.join("x/settings.toml")).update(VOLUME_5, &[assets]),
+            Err(SettingsWriteError::UnsafePath { .. })
+        ));
         assert!(!s.file("tsu_han.cfg").exists() && !inside.exists());
     }
 
@@ -780,17 +1021,20 @@ mod tests {
         let real = s.file("real.toml");
         fs::write(&real, "[audio]\nvolume = 1\n").unwrap();
         symlink(&real, s.file("link.toml")).unwrap();
-        assert!(matches!(at(&s.file("link.toml")).update(VOLUME_5, &[]), Err(E::UnsafePath { .. })));
+        assert!(matches!(at(&s.file("link.toml")).update(VOLUME_5, &[]), Err(SettingsWriteError::UnsafePath { .. })));
         fs::create_dir_all(s.file("d")).unwrap();
         symlink(s.file("d"), s.file("dlink")).unwrap();
-        assert!(matches!(at(&s.file("dlink/settings.toml")).update(VOLUME_5, &[]), Err(E::UnsafePath { .. })));
+        assert!(matches!(
+            at(&s.file("dlink/settings.toml")).update(VOLUME_5, &[]),
+            Err(SettingsWriteError::UnsafePath { .. })
+        ));
         // a symlinked ancestor into a protected root is caught by canonicalization
         let assets = s.file("assets");
         fs::create_dir_all(&assets).unwrap();
         symlink(&assets, s.file("viaparent")).unwrap();
         assert!(matches!(
             at(&s.file("viaparent/new/settings.toml")).update(VOLUME_5, &[assets]),
-            Err(E::UnsafePath { .. })
+            Err(SettingsWriteError::UnsafePath { .. })
         ));
         assert_eq!(fs::read_to_string(&real).unwrap(), "[audio]\nvolume = 1\n");
         assert!(!s.file("assets/new").exists());
@@ -804,7 +1048,7 @@ mod tests {
         let lock =
             fs::File::options().write(true).create(true).truncate(false).open(s.file("settings.toml.lock")).unwrap();
         lock.try_lock().unwrap();
-        assert!(matches!(at(&f).update(VOLUME_5, &[]), Err(E::Busy { .. })));
+        assert!(matches!(at(&f).update(VOLUME_5, &[]), Err(SettingsWriteError::Busy { .. })));
         drop(lock);
         assert_eq!(at(&f).update(VOLUME_5, &[]).unwrap().volume, 5);
     }
@@ -815,11 +1059,9 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 1\n").unwrap();
         let theirs = f.clone();
-        BEFORE_PUBLISH
-            .with(|h| *h.borrow_mut() = Some(Box::new(move || fs::write(&theirs, "[audio]\nvolume = 2\n").unwrap())));
-        let result = at(&f).update(VOLUME_5, &[]);
-        BEFORE_PUBLISH.with(|h| *h.borrow_mut() = None);
-        assert!(matches!(result, Err(E::Conflict { .. })));
+        let result =
+            with_hook(move || fs::write(&theirs, "[audio]\nvolume = 2\n").unwrap(), || at(&f).update(VOLUME_5, &[]));
+        assert!(matches!(result, Err(SettingsWriteError::Conflict { .. })));
         assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\nvolume = 2\n");
         assert_eq!(s.entries(), ["settings.toml", "settings.toml.lock"], "stage removed on conflict");
     }
@@ -829,26 +1071,22 @@ mod tests {
         let s = Scratch::new("conflict-new");
         let f = s.file("settings.toml");
         let theirs = f.clone();
-        BEFORE_PUBLISH
-            .with(|h| *h.borrow_mut() = Some(Box::new(move || fs::write(&theirs, "[audio]\nvolume = 2\n").unwrap())));
-        let result = at(&f).update(VOLUME_5, &[]);
-        BEFORE_PUBLISH.with(|h| *h.borrow_mut() = None);
-        assert!(matches!(result, Err(E::Conflict { .. })));
+        let result =
+            with_hook(move || fs::write(&theirs, "[audio]\nvolume = 2\n").unwrap(), || at(&f).update(VOLUME_5, &[]));
+        assert!(matches!(result, Err(SettingsWriteError::Conflict { .. })));
         assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\nvolume = 2\n");
     }
 
+    #[cfg(unix)]
     #[test]
     fn replacing_keeps_file_permissions() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let s = Scratch::new("mode");
-            let f = s.file("settings.toml");
-            fs::write(&f, "[audio]\nvolume = 1\n").unwrap();
-            fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap();
-            at(&f).update(VOLUME_5, &[]).unwrap();
-            assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o640);
-        }
+        use std::os::unix::fs::PermissionsExt;
+        let s = Scratch::new("mode");
+        let f = s.file("settings.toml");
+        fs::write(&f, "[audio]\nvolume = 1\n").unwrap();
+        fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap();
+        at(&f).update(VOLUME_5, &[]).unwrap();
+        assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o640);
     }
 
     #[test]
@@ -869,8 +1107,14 @@ mod tests {
     fn rejected_update_of_an_absent_file_creates_no_directory_or_lock() {
         let s = Scratch::new("absent-reject");
         let f = s.file("new/settings.toml");
-        assert!(matches!(at(&f).update(&[Change::Set("window.width", "640")], &[]), Err(E::Invalid { .. })));
-        assert!(matches!(at(&f).update(&[Change::Set("audio.volume", "999")], &[]), Err(E::Invalid { .. })));
+        assert!(matches!(
+            at(&f).update(&[Change::Set("window.width", "640")], &[]),
+            Err(SettingsWriteError::Invalid { .. })
+        ));
+        assert!(matches!(
+            at(&f).update(&[Change::Set("audio.volume", "999")], &[]),
+            Err(SettingsWriteError::Invalid { .. })
+        ));
         assert!(!s.file("new").exists());
     }
 
@@ -880,7 +1124,7 @@ mod tests {
         let content = s.file("content");
         fs::create_dir_all(&content).unwrap();
         let settings = Settings { content: Some(content.clone()), ..at(&content.join("settings.toml")) };
-        assert!(matches!(settings.update(VOLUME_5, &[]), Err(E::UnsafePath { .. })));
+        assert!(matches!(settings.update(VOLUME_5, &[]), Err(SettingsWriteError::UnsafePath { .. })));
         assert!(!content.join("settings.toml").exists());
     }
 
@@ -899,15 +1143,14 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 1\n").unwrap();
         let theirs = f.clone();
-        BEFORE_PUBLISH.with(|h| {
-            *h.borrow_mut() = Some(Box::new(move || {
+        let result = with_hook(
+            move || {
                 fs::remove_file(&theirs).unwrap();
                 fs::create_dir(&theirs).unwrap();
-            }))
-        });
-        let result = at(&f).update(VOLUME_5, &[]);
-        BEFORE_PUBLISH.with(|h| *h.borrow_mut() = None);
-        assert!(matches!(result, Err(E::UnsafePath { .. })));
+            },
+            || at(&f).update(VOLUME_5, &[]),
+        );
+        assert!(matches!(result, Err(SettingsWriteError::UnsafePath { .. })));
         assert_eq!(s.entries(), ["settings.toml", "settings.toml.lock"], "no orphan stage");
     }
 
@@ -919,23 +1162,89 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 1\n").unwrap();
         fs::set_permissions(&f, fs::Permissions::from_mode(0o444)).unwrap();
-        assert!(matches!(at(&f).update(VOLUME_5, &[]), Err(E::UnsafePath { .. })));
+        assert!(matches!(at(&f).update(VOLUME_5, &[]), Err(SettingsWriteError::UnsafePath { .. })));
         assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\nvolume = 1\n");
         fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).unwrap();
-        let theirs = f.clone();
         let seen = std::rc::Rc::new(std::cell::Cell::new(0));
         let probe = seen.clone();
-        BEFORE_PUBLISH.with(|h| {
-            *h.borrow_mut() = Some(Box::new(move || {
-                for e in fs::read_dir(theirs.parent().unwrap()).unwrap().map(Result::unwrap) {
+        let dir = f.parent().unwrap().to_owned();
+        with_hook(
+            move || {
+                for e in fs::read_dir(&dir).unwrap().map(Result::unwrap) {
                     if e.file_name().to_string_lossy().ends_with(".stage") {
                         probe.set(e.metadata().unwrap().permissions().mode() & 0o777);
                     }
                 }
-            }))
-        });
-        at(&f).update(VOLUME_5, &[]).unwrap();
-        BEFORE_PUBLISH.with(|h| *h.borrow_mut() = None);
+            },
+            || at(&f).update(VOLUME_5, &[]).unwrap(),
+        );
         assert_eq!(seen.get(), 0o600);
+    }
+
+    /// A file that states a table or key in a spelling the line editor does not follow is refused, never edited into
+    /// a duplicate.
+    #[test]
+    fn other_spellings_of_a_table_or_key_are_refused_untouched() {
+        let s = Scratch::new("spelling");
+        let f = s.file("settings.toml");
+        for before in [
+            "[ audio ]\nvolume = 1\n",
+            "[\"audio\"]\nvolume = 1\n",
+            "[audio]\n\"volume\" = 1\n",
+            "audio = { volume = 1 }\n",
+        ] {
+            fs::write(&f, before).unwrap();
+            let result = at(&f).update(VOLUME_5, &[]);
+            assert!(
+                matches!(&result, Err(SettingsWriteError::Invalid { reason: Rejection::Unsupported { .. } })),
+                "{before:?}: {result:?}"
+            );
+            assert_eq!(fs::read_to_string(&f).unwrap(), before, "{before:?}");
+        }
+        // A table that only exists through its sub-tables is appended, not refused.
+        fs::write(&f, "[wallpaper.controls]\ncamera_key = \"q\"\n").unwrap();
+        at(&f).update(&[Change::Set("wallpaper.idle_pause_s", "9")], &[]).unwrap();
+        assert_eq!(
+            fs::read_to_string(&f).unwrap(),
+            "[wallpaper.controls]\ncamera_key = \"q\"\n\n[wallpaper]\nidle_pause_s = 9\n"
+        );
+    }
+
+    /// Several changes are planned against the original lines: keys of one table keep their order, and a table
+    /// the file lacks is appended once with all its keys.
+    #[test]
+    fn many_changes_share_tables_and_keep_order() {
+        let s = Scratch::new("many");
+        let f = s.file("settings.toml");
+        fs::write(&f, "[frame]\nlatency = 2\n\n[audio]\nvolume = 1").unwrap();
+        at(&f)
+            .update(
+                &[
+                    Change::Set("frame.max_fps", "30"),
+                    Change::Set("wallpaper.idle_pause_s", "9"),
+                    Change::Set("audio.enabled", "off"),
+                    Change::Set("frame.present_mode", "mailbox"),
+                    Change::Set("wallpaper.pause_on_battery", "off"),
+                    Change::Reset("audio.volume"),
+                ],
+                &[],
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(&f).unwrap(),
+            "[frame]\nlatency = 2\nmax_fps = 30\npresent_mode = \"mailbox\"\n\n[audio]\n# volume = 100\nenabled = false\n\n[wallpaper]\nidle_pause_s = 9\npause_on_battery = false\n"
+        );
+    }
+
+    #[test]
+    fn a_publication_state_reads_as_a_sentence() {
+        for (publication, text) in [
+            (Publication::NotPublished, "the previous file is untouched"),
+            (Publication::Published, "the new file is in place"),
+            (Publication::StateUnverified, "the file may or may not have been replaced"),
+        ] {
+            let error = io_err(Path::new("/x/settings.toml"), "replace", io::Error::other("denied"), publication);
+            assert!(error.to_string().ends_with(&format!("denied ({text})")), "{error}");
+        }
     }
 }

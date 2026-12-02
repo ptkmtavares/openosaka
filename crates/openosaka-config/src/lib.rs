@@ -51,14 +51,15 @@ pub use options::{
     TextureCompression, UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{
-    Persistence, REPORTS_DIR, SaveName, SavesDir, UserFolders, default_path, default_reports_dir, default_state_dir,
+    IS_WINDOWS, Persistence, REPORTS_DIR, SaveName, SavesDir, UserFolders, default_path, default_reports_dir,
+    default_state_dir, host_env,
 };
 pub use scope::{Address, Scope, locate};
 pub use sections::{
     ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, MENU_NAVIGATION_KEYS, WindowSettings,
 };
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
-pub use write::{Change, Publication, SettingsWriteError};
+pub use write::{Change, Publication, Rejection, SettingsWriteError};
 
 #[cfg(test)]
 mod tests {

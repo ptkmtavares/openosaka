@@ -7,6 +7,14 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
+/// Whether this build runs on Windows, as [`default_path`] and its siblings take it.
+pub const IS_WINDOWS: bool = cfg!(windows);
+
+/// The environment of this process, as [`default_path`] and its siblings read it.
+pub fn host_env(key: &str) -> Option<OsString> {
+    std::env::var_os(key)
+}
+
 /// Folder of the saves inside the default state directory.
 const SAVES_DIR: &str = "saves";
 
@@ -61,7 +69,7 @@ impl UserFolders {
     pub fn of(persistence: Option<&Persistence>) -> Self {
         Self {
             saves: persistence.map(|persistence| persistence.saves.root.clone()),
-            reports: default_reports_dir(|key| std::env::var_os(key), cfg!(windows)),
+            reports: default_reports_dir(host_env, IS_WINDOWS),
         }
     }
 }

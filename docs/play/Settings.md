@@ -33,6 +33,12 @@ openosaka config path | edit               # print the file; open it in $VISUAL/
 `openosaka config explain` is the authoritative reference of every key, accepted values and defaults; the tables below
 are a summary of it.
 
+`config set`, `config reset` and `config preset apply` update the file in place: comments, other keys and line endings
+stay. While one runs it holds a lock file, `settings.toml.lock`, next to the settings file; the empty file stays
+afterwards and can be ignored (keep it out of version control and backups). A file that writes a section or key in
+another TOML spelling (`[ audio ]`, `"volume" = 5`, an inline table) is refused by these commands instead of being
+edited twice; use `[audio]` and `volume = 5`, or edit the file by hand.
+
 ## One-off overrides and other files
 
 Every command accepts these global options:
