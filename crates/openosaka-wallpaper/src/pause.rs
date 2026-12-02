@@ -90,9 +90,9 @@ pub(crate) struct Policy {
 impl Policy {
     pub(crate) fn from_settings(settings: &Settings) -> Self {
         Self {
-            fullscreen: settings.wallpaper_pause_on_fullscreen,
-            on_battery: settings.wallpaper_pause_on_battery,
-            power_saver: settings.wallpaper_pause_on_power_saver,
+            fullscreen: settings.wallpaper.pause_on_fullscreen,
+            on_battery: settings.wallpaper.pause_on_battery,
+            power_saver: settings.wallpaper.pause_on_power_saver,
         }
     }
 
@@ -192,11 +192,11 @@ mod tests {
     fn each_setting_switches_its_own_condition() {
         let mut settings = Settings::default();
         assert_eq!(Policy::from_settings(&settings), ALL);
-        settings.wallpaper_pause_on_battery = false;
+        settings.wallpaper.pause_on_battery = false;
         assert_eq!(Policy::from_settings(&settings), Policy { on_battery: false, ..ALL });
-        settings.wallpaper_pause_on_power_saver = false;
+        settings.wallpaper.pause_on_power_saver = false;
         assert_eq!(Policy::from_settings(&settings), Policy { on_battery: false, power_saver: false, ..ALL });
-        settings.wallpaper_pause_on_fullscreen = false;
+        settings.wallpaper.pause_on_fullscreen = false;
         assert_eq!(Policy::from_settings(&settings), NONE);
     }
 
@@ -204,7 +204,7 @@ mod tests {
     /// `frame.battery_fps`; they never leave it drawing at the full rate, and mains never lowers it.
     #[test]
     fn a_power_condition_pauses_or_caps_the_wallpaper_and_mains_does_neither() {
-        let cap = crate::common::FrameCap::from_settings(&Settings::default());
+        let cap = crate::run::FrameCap::from_settings(&Settings::default());
         let fps = |saving: bool| cap.interval(saving).map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
         let mains = Conditions::default();
         assert_eq!((ALL.reason(&mains), fps(mains.saving_power())), (None, Some(60)));

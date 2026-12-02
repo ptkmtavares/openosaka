@@ -23,9 +23,9 @@ use super::{
     idle::Idle,
     outputs::{self, Monitor},
 };
-use crate::common::Run;
 use crate::linux::sys;
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
+use crate::run::Run;
 use openosaka_input::{Mouse, Spot};
 
 /// How often power, idleness and the monitor layout are read: the only wake-up while presentation is paused. The X
@@ -44,7 +44,7 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPoi
     let mouse = controls.pointer_bound().then(|| {
         let mut mouse = Mouse::new(pointer, run.settings.fit, controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
-        println!("{}", crate::common::mouse_banner(&controls));
+        println!("{}", crate::run::mouse_banner(&controls));
         mouse
     });
     host(run, input, event_loop, proxy, |presentation, event_loop| {
@@ -87,8 +87,8 @@ struct App<'a, 's> {
 
 impl<'a, 's> App<'a, 's> {
     fn new(run: &Run, presentation: Presentation<'a, 's, Infallible>, mouse: Option<Mouse>) -> Self {
-        let idle_after = (run.settings.wallpaper_idle_pause > 0)
-            .then(|| Duration::from_secs(u64::from(run.settings.wallpaper_idle_pause)));
+        let idle_after = (run.settings.wallpaper.idle_pause_s > 0)
+            .then(|| Duration::from_secs(u64::from(run.settings.wallpaper.idle_pause_s)));
         let idle = idle_after.and_then(|after| match Idle::connect() {
             Ok(idle) => Some((after, idle)),
             Err(error) => {
@@ -100,7 +100,7 @@ impl<'a, 's> App<'a, 's> {
             outputs: Vec::new(),
             presentation,
             started: false,
-            wanted: run.settings.wallpaper_output.clone(),
+            wanted: run.settings.wallpaper.output.clone(),
             power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
             idle,
             poll_due: Instant::now(),

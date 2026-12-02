@@ -26,15 +26,15 @@ use super::{
         fullscreen_hides_all, is_fullscreen_state, locate, retry_delay, select_monitors,
     },
 };
-use crate::common::{Run, STATS_PERIOD};
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
+use crate::run::{Run, STATS_PERIOD};
 use openosaka_input::{Mouse, Spot};
 
 /// Placement corrections per output before the window is left where the shell put it.
 const MAX_PLACEMENT_CORRECTIONS: u8 = 4;
 
 pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
-    crate::common::check_mode(&run.settings)?;
+    crate::run::check_mode(&run.settings)?;
     let pointer = Arc::new(CameraPointer::default());
     run.with_world(&pointer, |input| wallpaper(run, input, Arc::clone(&pointer)))
 }
@@ -53,7 +53,7 @@ fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPointer>) -> R
     let mouse = controls.pointer_bound().then(|| {
         let mut mouse = Mouse::new(pointer, run.settings.fit, controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
-        println!("{}", crate::common::mouse_banner(&controls));
+        println!("{}", crate::run::mouse_banner(&controls));
         mouse
     });
     host(run, input, event_loop, proxy, |presentation, event_loop| {

@@ -7,8 +7,8 @@ use std::{fmt, time::Duration};
 
 use openosaka_config::Settings;
 
-use crate::common::FrameCap;
 use crate::pause::{Conditions, PauseReason, Policy};
+use crate::run::FrameCap;
 
 /// A change of the pause that the frontend applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ impl Throttle {
     }
 
     /// The reason presentation is paused for, as last applied.
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn paused(&self) -> Option<PauseReason> {
         self.paused
     }
@@ -152,11 +152,11 @@ mod tests {
         assert_eq!(throttle.update_pause(false, false), None, "nothing pauses before a frame is on screen");
         let paused = PauseChange::Paused { reason: PauseReason::OnBattery, release_gpu: true };
         assert_eq!(throttle.update_pause(true, false), Some(paused));
-        assert_eq!(throttle.paused(), Some(PauseReason::OnBattery));
+        assert_eq!(throttle.paused, Some(PauseReason::OnBattery));
         assert_eq!(throttle.update_pause(true, false), None, "a pause already applied is not reported again");
         throttle.conditions.on_battery = false;
         assert_eq!(throttle.update_pause(true, false), Some(PauseChange::Resumed));
-        assert_eq!(throttle.paused(), None);
+        assert_eq!(throttle.paused, None);
     }
 
     #[test]
@@ -185,7 +185,7 @@ mod tests {
         let capped = settings(|s| {
             s.frame.max_fps = Some(60);
             s.frame.battery_fps = 30;
-            s.wallpaper_pause_on_battery = false;
+            s.wallpaper.pause_on_battery = false;
         });
         let mut throttle = Throttle::new(&capped);
         assert_eq!(throttle.update_cap(), None, "a new throttle starts at frame.max_fps");
@@ -199,7 +199,7 @@ mod tests {
         let uncapped = settings(|s| {
             s.frame.max_fps = None;
             s.frame.battery_fps = 30;
-            s.wallpaper_pause_on_battery = false;
+            s.wallpaper.pause_on_battery = false;
         });
         let mut throttle = Throttle::new(&uncapped);
         throttle.conditions.on_battery = true;
@@ -213,7 +213,7 @@ mod tests {
         let mut throttle = Throttle::new(&settings(|s| {
             s.frame.max_fps = None;
             s.frame.battery_fps = 30;
-            s.wallpaper_pause_on_battery = false;
+            s.wallpaper.pause_on_battery = false;
         }));
         throttle.conditions.on_battery = true;
         throttle.update_cap();

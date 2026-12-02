@@ -64,7 +64,7 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::common::{Run, Stats, output_selected};
+use crate::run::{Run, Stats, output_selected};
 use crate::throttle::Throttle;
 use openosaka_runtime::{pacer::Pacer, power::Power};
 use surface::{Display, Surface};
@@ -73,7 +73,7 @@ use wayland_backend::client::WaylandError;
 use wall::{Pacing, Wall};
 
 /// Upper bound on one wait: keeps the periodic stats line coming while nothing is presented.
-const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
+const STATS_EVERY: Duration = crate::run::STATS_PERIOD;
 
 /// How often the power state is read from sysfs. The wake the loop has anyway for its statistics line: a paused
 /// wallpaper wakes no more often than it did before the power conditions, and unplugging pauses it (or lowers its
@@ -81,7 +81,7 @@ const STATS_EVERY: Duration = crate::common::STATS_PERIOD;
 const POWER_POLL: Duration = STATS_EVERY;
 
 pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
-    crate::common::check_mode(&run.settings)?;
+    crate::run::check_mode(&run.settings)?;
     // The wallpaper is background work for its whole life; the threads it spawns from here inherit the slack.
     if let Err(error) = relax_event_loop() {
         eprintln!("warning: cannot relax the event loop's timers: {error}");
@@ -139,7 +139,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         display,
         outs: Vec::new(),
         pool: GpuPool::new(),
-        filter: run.settings.wallpaper_output.clone().filter(|name| name != "all"),
+        filter: run.settings.wallpaper.output.clone().filter(|name| name != "all"),
         pacing: Pacing { pending_interval: None, pending_due: None },
         output: OutputSettings {
             canvas: (0, 0),
@@ -161,7 +161,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     prepare_outputs(run, &globals, &qh, &mut queue, &mut wall)?;
     match &wall.pointing {
         Some(pointing) if pointing.has_pointer() => {
-            println!("{}", crate::common::mouse_banner(&controls));
+            println!("{}", crate::run::mouse_banner(&controls));
         }
         Some(_) => eprintln!("warning: wallpaper mouse: no seat has a pointer yet; the mouse works once one appears"),
         None => {}
@@ -191,7 +191,7 @@ fn run_world(
     }
     let shared = Shared::new(false);
     shared.set_present_interval(run.min_interval());
-    shared.set_speed_milli(run.settings.speed_milli);
+    shared.set_speed_milli(run.settings.game.speed_milli);
     let first_frame = AtomicBool::new(false);
     // The event loop skipped an output because its frame was unchanged: the next published frame wakes it.
     let awaiting = AtomicBool::new(false);
@@ -265,8 +265,8 @@ fn prepare_outputs(
         run.settings.frame.max_fps.unwrap_or(0),
         wall.filter.as_deref().unwrap_or("all"),
     );
-    if run.settings.wallpaper_idle_pause > 0 {
-        idle::bind(globals, qh, run.settings.wallpaper_idle_pause);
+    if run.settings.wallpaper.idle_pause_s > 0 {
+        idle::bind(globals, qh, run.settings.wallpaper.idle_pause_s);
     }
     Ok(())
 }

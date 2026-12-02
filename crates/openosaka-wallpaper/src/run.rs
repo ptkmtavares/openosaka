@@ -114,15 +114,15 @@ impl Run {
             mods_dir: Some(self.settings.mods_dir()),
             switch_available: self.window.is_some(),
             speed: Some(openosaka_desktop::tray::SpeedMenu {
-                presets: self.settings.speed_presets.clone(),
-                current: self.settings.speed_milli,
+                presets: self.settings.game.speed_presets.clone(),
+                current: self.settings.game.speed_milli,
             }),
         }
     }
 
     /// Loads the content like `openosaka play` and calls `run` with the world input. The
     /// input's `pointer` is the (never written) default pointer, clicks are empty, pacing is
-    /// modern, and audio is off unless `settings.audio` is explicit.
+    /// modern, and audio is off unless `settings.audio.enabled` is explicit.
     pub(crate) fn with_world<R>(
         &self,
         pointer: &CameraPointer,
@@ -138,20 +138,20 @@ impl Run {
             visual: self.settings.visual,
             // Gameplay settings apply; the wallpaper has no menu, no startup pause and resolves no menu members.
             resolution: self.settings.resolution,
-            camera_auto: self.settings.camera_auto,
-            hirahira: self.settings.hirahira,
-            hidden_content: self.settings.hidden_content,
+            camera_auto: self.settings.game.camera_auto,
+            hirahira: self.settings.game.hirahira,
+            hidden_content: self.settings.game.hidden_content,
             menu: false,
             initialize: false,
             clip: false,
-            audio: self.settings.audio,
-            volume: self.settings.volume,
-            mute_when_hidden: self.settings.mute_when_hidden,
+            audio: self.settings.audio.enabled,
+            volume: self.settings.audio.volume,
+            mute_when_hidden: self.settings.audio.mute_when_hidden,
             headless: false,
             clicks: Vec::new(),
             pointer,
             persistence: self.persistence.clone(),
-            autobuy_ms: self.settings.autobuy.then_some(self.settings.autobuy_windup_ms),
+            autobuy_ms: self.settings.game.autobuy.then_some(self.settings.game.autobuy_windup_ms),
             console: Console::to(&print_line),
             journal: self.journal.clone(),
         };
@@ -163,13 +163,13 @@ impl WallpaperCli {
     /// The run these arguments describe: the settings file with the command-line overrides, the imported content
     /// directory and the resolved profile (ordinary runs default on).
     pub(crate) fn into_run(self) -> Result<Run, io::Error> {
-        let old_format = default_path(|key| std::env::var_os(key), cfg!(windows))
+        let old_format = default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS)
             .filter(|_| self.settings.config.is_none())
             .and_then(|path| old_format_warning(&path));
         let settings = self.settings.load(Some(openosaka_config::Mode::Wallpaper))?;
         let warnings: Vec<String> = old_format.into_iter().collect();
         let persistence = settings
-            .persistence(&self.persistence, false, |key| std::env::var_os(key), cfg!(windows))
+            .persistence(&self.persistence, false, openosaka_config::host_env, openosaka_config::IS_WINDOWS)
             .map_err(invalid)?;
         let journal = JournalSpec::for_play(
             "wallpaper",
@@ -225,7 +225,7 @@ fn invalid(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Er
 /// Rejects settings the wallpaper frontend cannot honour. `mode` is not checked: openosaka
 /// launches this executable for `app.mode = "wallpaper"`, and starting it directly is equally valid.
 pub(crate) fn check_mode(settings: &Settings) -> Result<(), io::Error> {
-    if settings.pacing != Pacing::Modern {
+    if settings.game.pacing != Pacing::Modern {
         return Err(invalid("wallpaper mode requires game.pacing = \"modern\""));
     }
     Ok(())
@@ -247,7 +247,7 @@ impl FrameCap {
 
     /// Whether the cap ever differs from `frame.max_fps`, which is when the power state has to be read (Linux polls it;
     /// Windows is told by the power notices).
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn adapts(self) -> bool {
         self.battery != 0
     }
@@ -367,12 +367,14 @@ mod tests {
         };
         let fps = |interval: Option<Duration>| interval.map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
         let shipped = cap(60, 30);
+        #[cfg(target_os = "linux")]
         assert!(shipped.adapts());
         assert_eq!((fps(shipped.interval(false)), fps(shipped.interval(true))), (Some(60), Some(30)));
         assert_eq!(fps(cap(0, 30).interval(false)), None, "the display rate on mains");
         assert_eq!(fps(cap(0, 30).interval(true)), Some(30), "capped on battery");
         assert_eq!(fps(cap(24, 30).interval(true)), Some(24), "a lower frame.max_fps stays");
         let off = cap(60, 0);
+        #[cfg(target_os = "linux")]
         assert!(!off.adapts());
         assert_eq!(fps(off.interval(true)), Some(60), "battery_fps 0 never lowers it");
     }

@@ -14,7 +14,7 @@ use std::{error::Error, sync::Arc};
 use openosaka_runtime::CameraPointer;
 
 use super::sys;
-use crate::common::Run;
+use crate::run::Run;
 
 /// Runs the wallpaper on the X server `$DISPLAY` names; `true` when the user asked to switch to the game window.
 pub(super) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {

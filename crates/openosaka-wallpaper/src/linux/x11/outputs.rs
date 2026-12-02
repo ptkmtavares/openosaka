@@ -2,7 +2,7 @@
 
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 
-use crate::common::output_selected;
+use crate::run::output_selected;
 
 /// A monitor and its rectangle in X11 screen pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]

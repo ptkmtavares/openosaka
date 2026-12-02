@@ -1,6 +1,6 @@
 //! Optional wallpaper frontend: `openosaka-app` stays free of it.
 //!
-//! Modules: `common` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy all frontends share), `throttle` (the pause
+//! Modules: `run` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy all frontends share), `throttle` (the pause
 //! and the frame cap, decided once for every frontend), `presentation` (what the winit frontends share), `linux`
 //! (Wayland layer shell: `wall`, `handlers`, `pointer`, `idle`, `surface`, `sys`; X11 desktop windows: `x11`), `windows` (`app`,
 //! `ffi`, `logic`); the power state is read through `openosaka_runtime::power` and the frame cap is scheduled by
@@ -8,16 +8,15 @@
 //! Must not be depended on by any other crate; talks to the game only through `openosaka-runtime`'s `Shared` mailbox
 //! (pointer events through `openosaka-input`) and to the GPU only through `openosaka-render`.
 #![expect(clippy::print_stdout, reason = "the wallpaper binary prints its --help and status to stdout")]
-mod common;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(any(target_os = "linux", windows, test))]
+#[cfg(any(target_os = "linux", windows))]
 mod pause;
 #[cfg(any(target_os = "linux", windows))]
 mod presentation;
+mod run;
 #[cfg(any(target_os = "linux", windows))]
 mod throttle;
-#[cfg(any(windows, test))]
 mod windows;
 
 use std::{path::PathBuf, process, sync::OnceLock};
@@ -50,7 +49,7 @@ fn crashed(session: &std::path::Path) {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let run = common::parse_cli().into_run()?;
+    let run = run::parse_cli().into_run()?;
     if let Some(journal) = &run.journal {
         // Set once per process: nothing else sets it.
         drop(SESSION_DIR.set(journal.dir.clone()));

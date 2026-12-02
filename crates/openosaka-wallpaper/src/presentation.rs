@@ -26,8 +26,8 @@ use winit::{
     window::Window,
 };
 
-use crate::common::{Run, Stats};
 use crate::pause::PauseReason;
+use crate::run::{Run, Stats};
 use crate::throttle::{PauseChange, Throttle};
 
 /// How long past its due time the presenter may be before the pass thread is told to build a frame at every pass again.
@@ -135,7 +135,7 @@ pub(crate) fn host<N: Send + 'static>(
     frontend: impl for<'a, 's> FnOnce(Presentation<'a, 's, N>, EventLoop<Event<N>>) -> Result<Outcome, EventLoopError>,
 ) -> Result<bool, Box<dyn Error>> {
     let shared = Shared::new(false);
-    shared.set_speed_milli(run.settings.speed_milli);
+    shared.set_speed_milli(run.settings.game.speed_milli);
     shared.set_present_interval(run.min_interval());
     let start = Instant::now();
     let (assets, viewport) = (input.assets, input.viewport);

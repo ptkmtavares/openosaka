@@ -25,7 +25,7 @@ use openosaka_sim::world::WorldClock;
 use openosaka_sim::{AudioEvent, Rng};
 use serde_json::json;
 
-use super::common::{Fnv, assert_matches_reference, base_content};
+use super::reference::{Fnv, assert_matches_reference, base_content};
 
 /// Captured 640x480 client pixel of the visible "Click me to Buy" sign (`openosaka-sim` `tests/it/shopping.rs`).
 const HIT: ShopInput = ShopInput { click: Some((68, 172)), viewport: (640, 480) };

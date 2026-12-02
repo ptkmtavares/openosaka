@@ -70,9 +70,9 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `import` | `original`, `source` (corpus readers); `game_source` (the game as a folder or a `.zip`), `game`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |
 | `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `open` (`openosaka PATH...`: the game, a mod or a saved game by what is in the path), `wizard` (the guided setup: native dialogs choose the original game, a folder or a `.zip`, and import it), `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
 | `input` | `router` (which input a key or button is, for the window and the wallpaper), `notches` (wheel fractions), `mouse` (the whole mouse of a surface frontend) |
-| `wallpaper` | `common`, `pause`, `linux`, `windows` |
+| `wallpaper` | `run`, `pause`, `linux`, `windows` |
 | `testkit` | `fixtures`, `scratch` |
-| `tidy` | `tests/it/{graph,layout,fixtures,errors,names,support}.rs` |
+| `tidy` | `tests/it/{graph,layout,fixtures,errors,names,scan,support}.rs` |
 
 ## Runtime threads and data flow
 
