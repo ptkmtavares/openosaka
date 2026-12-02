@@ -217,6 +217,32 @@ mod tests {
     }
 
     #[test]
+    fn malformed_opus_headers_are_rejected() {
+        let mut valid = b"OpusHead".to_vec();
+        valid.extend_from_slice(&[1, 1, 0, 0]);
+        valid.extend_from_slice(&OPUS_SAMPLE_RATE.to_le_bytes());
+        valid.extend_from_slice(&[0, 0, 0]);
+        for (offset, value, expected) in [
+            (0, b'X', "invalid OpusHead"),
+            (8, 2, "unsupported OpusHead version"),
+            (9, 3, "unsupported channel count"),
+            (18, 1, "unsupported channel mapping family"),
+        ] {
+            let mut header = valid.clone();
+            header[offset] = value;
+            let mut writer = PacketWriter::new(Vec::new());
+            writer.write_packet(header, 1, PacketWriteEndInfo::EndPage, 0).unwrap();
+            let error = decode_opus_sound("bad", &writer.into_inner()).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+        let mut writer = PacketWriter::new(Vec::new());
+        writer.write_packet(valid, 1, PacketWriteEndInfo::EndPage, 0).unwrap();
+        writer.write_packet(b"not tags".to_vec(), 1, PacketWriteEndInfo::EndStream, 0).unwrap();
+        let error = decode_opus_sound("bad", &writer.into_inner()).unwrap_err();
+        assert!(error.to_string().contains("invalid OpusTags"), "{error}");
+    }
+
+    #[test]
     fn decoding_stops_at_the_frame_cap() {
         let stream = silence(5);
         assert_eq!(decode_opus_sound("ok", &stream).unwrap().samples.len(), 5 * 960);
