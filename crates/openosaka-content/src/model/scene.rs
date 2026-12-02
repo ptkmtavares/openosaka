@@ -166,16 +166,26 @@ impl SceneGraph<'_> {
 
 /// Scene traversal starts at the roots; every parent chain must terminate.
 fn check_acyclic(label: &str, nodes: &[SceneNode]) -> Result<()> {
+    let mut state = vec![0u8; nodes.len()];
     for (start, node) in nodes.iter().enumerate() {
-        let mut at = start;
-        for _ in 0..=nodes.len() {
-            match nodes[at].parent {
-                Some(parent) => at = parent,
-                None => break,
+        let mut at = Some(start);
+        while let Some(index) = at {
+            match state[index] {
+                2 => break,
+                1 => return Err(ContentError::Contract(format!("{label}: node {} is in a parent cycle", node.name))),
+                _ => {
+                    state[index] = 1;
+                    at = nodes[index].parent;
+                }
             }
         }
-        if nodes[at].parent.is_some() {
-            return Err(ContentError::Contract(format!("{label}: node {} is in a parent cycle", node.name)));
+        at = Some(start);
+        while let Some(index) = at {
+            if state[index] != 1 {
+                break;
+            }
+            state[index] = 2;
+            at = nodes[index].parent;
         }
     }
     Ok(())
@@ -241,4 +251,23 @@ pub(super) fn bind_skin(label: &str, json: &Value, bin: &[u8], graph: &mut Scene
         }
     }
     Ok(skin_joint_names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parent_chains_terminate_or_report_cycles() {
+        let node = |parent| SceneNode {
+            name: "node".to_owned(),
+            attribute: 4,
+            parent,
+            children: Vec::new(),
+            reference: NodeReference::Transform(0),
+        };
+        assert!(check_acyclic("model", &[node(None), node(Some(0)), node(Some(1))]).is_ok());
+        assert!(check_acyclic("model", &[node(Some(1)), node(Some(2)), node(Some(1))]).is_err());
+        assert!(check_acyclic("model", &[node(Some(0))]).is_err());
+    }
 }
