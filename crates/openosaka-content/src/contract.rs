@@ -132,8 +132,7 @@ pub fn validate_model(model: &ModelAsset) -> Result<()> {
             if let Some(cloth) = &material.cloth {
                 let linked = if cloth.groups.is_empty() {
                     geometry
-                        .triangles()
-                        .iter()
+                        .triangles_iter()
                         .any(|triangle| triangle.iter().all(|&index| index < geometry.vertex_count))
                 } else {
                     cloth.groups.iter().any(|group| !group.is_empty())

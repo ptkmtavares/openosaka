@@ -148,17 +148,30 @@ impl GeometryDef {
     /// The triangles of the geometry as vertex indices, strips unrolled with their winding, the degenerate ones (a repeated
     /// index, what a strip uses to bridge two rows) dropped. An index past the vertices is kept: the caller decides.
     pub fn triangles(&self) -> Vec<[u32; 3]> {
-        let indices: Vec<u32> = self.indices().map(u32::from).collect();
-        let mut triangles: Vec<[u32; 3]> = match self.mode {
-            PrimitiveMode::Triangles => indices.as_chunks::<3>().0.iter().map(|t| [t[0], t[1], t[2]]).collect(),
-            PrimitiveMode::TriangleStrip => indices
-                .windows(3)
-                .enumerate()
-                .map(|(n, t)| if n % 2 == 0 { [t[0], t[1], t[2]] } else { [t[1], t[0], t[2]] })
-                .collect(),
-        };
-        triangles.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
-        triangles
+        self.triangles_iter().collect()
+    }
+
+    /// Iterates the non-degenerate triangles without allocating an index list.
+    pub fn triangles_iter(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
+        let strip = self.mode == PrimitiveMode::TriangleStrip;
+        self.index_bytes
+            .as_chunks::<2>()
+            .0
+            .windows(3)
+            .step_by(if strip { 1 } else { 3 })
+            .enumerate()
+            .map(move |(index, words)| {
+                let mut triangle = [
+                    u32::from(u16::from_le_bytes(words[0])),
+                    u32::from(u16::from_le_bytes(words[1])),
+                    u32::from(u16::from_le_bytes(words[2])),
+                ];
+                if strip && index % 2 != 0 {
+                    triangle.swap(0, 1);
+                }
+                triangle
+            })
+            .filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
     }
 }
 
