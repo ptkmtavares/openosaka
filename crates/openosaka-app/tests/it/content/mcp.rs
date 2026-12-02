@@ -67,6 +67,45 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
 }
 
 #[test]
+#[cfg(unix)]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn failed_replacements_keep_the_running_world() {
+    use std::{fs, os::unix::fs::symlink};
+
+    use crate::support::mcp::{Scratch, Server};
+
+    let scratch = Scratch::new("replacement-failure");
+    let content = openosaka_testkit::Scratch::new("mcp-replacement-content");
+    let base = content.join("base");
+    let source = openosaka_testkit::content().join("base");
+    symlink(&source, &base).expect("link imported base");
+    let mut server = Server::start(&scratch.settings(), Some(content.as_ref()));
+    server.initialize();
+    server.json("world_start", json!({ "seed": 7 }));
+    server.json("set_autonomy", json!({ "enabled": false }));
+    server.json("set_actor", json!({ "money": 12345 }));
+    server.json("world_step", json!({ "passes": 5 }));
+
+    let (refused, _) = server.tool("world_start", json!({ "seed": 8, "start_time": -5 }));
+    assert!(refused, "invalid start time must be refused");
+    let state = server.json("world_state", json!({}));
+    assert_eq!(state["money"], 12345);
+    assert_eq!(state["updates"], 5);
+
+    fs::remove_file(&base).expect("remove scratch link");
+    let (refused, _) = server.tool("world_start", json!({ "seed": 8 }));
+    assert!(refused, "missing content must be refused");
+    let stepped = server.json("world_step", json!({ "passes": 1 }));
+    assert_eq!(stepped["state"]["money"], 12345);
+    assert_eq!(stepped["state"]["updates"], 6);
+
+    symlink(&source, &base).expect("restore scratch link");
+    let replacement = server.json("world_start", json!({ "seed": 8 }));
+    assert_eq!(replacement["state"]["updates"], 0);
+    server.finish();
+}
+
+#[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 #[cfg(feature = "window")]
 fn a_frame_is_captured_as_a_png_of_the_canvas() {

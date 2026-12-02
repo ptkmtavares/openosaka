@@ -2,9 +2,9 @@
 //!
 //! A [`Session`] is scoped (it borrows the loaded content) and not `Send` (the scene is single-threaded), so one
 //! dedicated thread builds each world with `Session::with` and serves the tool calls that reach it over a channel.
-//! The same thread owns the offscreen renderer a frame capture draws with. `world_start` while a world runs ends it
-//! (publishing its profile) and builds the next one on this thread. The MCP server sends its calls asynchronously;
-//! every other debug command goes through the blocking [`Client`](super::client::Client).
+//! The same thread owns the offscreen renderer a frame capture draws with. A replacement is prepared before the
+//! running world ends and publishes its profile. The MCP server sends its calls asynchronously; every other debug
+//! command goes through the blocking [`Client`](super::client::Client).
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -120,6 +120,9 @@ pub(super) struct Job {
     pub reply: oneshot::Sender<Answer>,
 }
 
+type Prepared = (ContentStore, SessionConfig, Option<replay::TempProfile>);
+type Pending = (StartRequest, Prepared, oneshot::Sender<Answer>);
+
 /// Why a request failed: a refusal leaves the world as it was; a fatal error ended it.
 enum Failure {
     Refused(String),
@@ -147,14 +150,20 @@ pub(super) fn spawn(setup: Setup, jobs: Receiver<Job>) -> std::io::Result<std::t
 fn serve(setup: &Setup, jobs: &Receiver<Job>) {
     let mut pending = None;
     loop {
-        let (start, reply) = match pending.take() {
+        let (start, prepared, reply) = match pending.take() {
             Some(next) => next,
             None => match wait_for_start(setup, jobs) {
-                Some(next) => next,
+                Some((start, reply)) => match prepare(setup, &start) {
+                    Ok(prepared) => (start, prepared, reply),
+                    Err(message) => {
+                        drop(reply.send(Err(message)));
+                        continue;
+                    }
+                },
                 None => return,
             },
         };
-        pending = run_world(setup, jobs, start, reply);
+        pending = run_world(setup, jobs, start, prepared, reply);
     }
 }
 
@@ -179,15 +188,10 @@ fn run_world(
     setup: &Setup,
     jobs: &Receiver<Job>,
     start: StartRequest,
+    prepared: Prepared,
     reply: oneshot::Sender<Answer>,
-) -> Option<(StartRequest, oneshot::Sender<Answer>)> {
-    let (content, config, _temp) = match prepare(setup, &start) {
-        Ok(prepared) => prepared,
-        Err(message) => {
-            drop(reply.send(Err(message)));
-            return None;
-        }
-    };
+) -> Option<Pending> {
+    let (content, config, _temp) = prepared;
     let mut reply = Some(reply);
     let mut next = None;
     let (mut cursor, run_to) = match start.replay {
@@ -213,8 +217,13 @@ fn run_world(
         while let Ok(job) = jobs.recv() {
             match job.request {
                 Request::Start(replacement) => {
-                    next = Some((replacement, job.reply));
-                    return Ok(());
+                    match prepare(setup, &replacement) {
+                        Ok(prepared) => {
+                            next = Some((replacement, prepared, job.reply));
+                            return Ok(());
+                        }
+                        Err(message) => drop(job.reply.send(Err(message))),
+                    }
                 }
                 Request::Stop => {
                     drop(job.reply.send(Ok(Output::Json(json!({ "stopped": true })))));
@@ -270,10 +279,7 @@ fn start_replay(
 /// What the world of `start` is built from. A replay takes everything from the recording's header (the seed, the
 /// canvas, the options, the profile it started from) and ignores the other fields of the request. The profile folder
 /// of a replay that starts from a native save is removed when the guard drops.
-fn prepare(
-    setup: &Setup,
-    start: &StartRequest,
-) -> Result<(ContentStore, SessionConfig, Option<replay::TempProfile>), String> {
+fn prepare(setup: &Setup, start: &StartRequest) -> Result<Prepared, String> {
     let content = setup.content.as_ref().map_err(Clone::clone)?;
     if let Some(seconds) = start.start_time
         && !(0.0..DAY_SECONDS).contains(&seconds)
