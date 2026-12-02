@@ -186,6 +186,17 @@ fn external_dependencies_are_approved() {
 }
 
 #[test]
+fn workspace_lints_are_inherited() {
+    let mut failures = vec![];
+    for (manifest, table) in manifests().values() {
+        if table.get("lints").and_then(|lints| lints.get("workspace")).and_then(Value::as_bool) != Some(true) {
+            failures.push(format!("{}: inherit workspace lints with `[lints] workspace = true`", relative(manifest)));
+        }
+    }
+    fail_on(failures);
+}
+
+#[test]
 fn features_are_approved() {
     let mut failures = vec![];
     for (name, (manifest, table)) in &manifests() {
