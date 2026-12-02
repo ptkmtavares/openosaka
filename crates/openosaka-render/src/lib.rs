@@ -109,7 +109,7 @@ impl SceneQuality {
 /// What one `GpuContext::draw` call did: what reached the GPU, and why a frame was skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PresentedFrame {
-    /// The source and presentation passes were submitted to the queue.
+    /// The frame's rendering commands were submitted to the queue.
     pub submitted: bool,
     /// The frame was presented to the surface.
     pub presented: bool,
@@ -129,9 +129,8 @@ pub struct PresentedFrame {
     pub suboptimal: bool,
     /// Source draws encoded for this frame, including overlay draws and the 2D interface's at the full size.
     pub source_draw_count: usize,
-    /// Fullscreen presentation passes, separate from source draws: one, that copies or stretches the scene target (the
-    /// image's own pass for a presenter with no surface), and a second when a frame's 2D interface was drawn into the
-    /// presenter's stage and the stage is copied to the surface.
+    /// Fullscreen passes that copy or process the scene into a stage or surface, excluding SMAA's own passes.
+    /// An offscreen frame that needs no stage has none.
     pub presentation_draw_count: u8,
 }
 

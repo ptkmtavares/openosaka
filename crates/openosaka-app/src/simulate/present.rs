@@ -349,10 +349,6 @@ impl App<'_, '_> {
                 .draw(presenter, self.assets, scene, overlay)
                 .map_err(|error| format!("drawing frame: {error}"))?;
         }
-        if drawn.submitted && !drawn.presented && !(drawn.skipped_occluded || drawn.skipped_timeout) {
-            event_loop.exit();
-            return Err("renderer submitted a frame that was not presented".into());
-        }
         if !drawn.presented {
             return Ok(());
         }

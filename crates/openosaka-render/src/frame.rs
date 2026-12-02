@@ -542,7 +542,7 @@ impl GpuContext {
         let group_draws = if reuse { 0 } else { world_end + group_overlay.map_or(0, |(_, scene)| scene.draws.len()) };
         Ok(PresentedFrame {
             submitted: true,
-            presented: true,
+            presented: !presenter.offscreen,
             width,
             height,
             skipped_zero_extent: false,
@@ -551,7 +551,7 @@ impl GpuContext {
             skipped_outdated: false,
             suboptimal,
             source_draw_count: group_draws + interface_draws,
-            presentation_draw_count: if staged && !presenter.offscreen { 2 } else { 1 },
+            presentation_draw_count: u8::from(staged) + u8::from(!presenter.offscreen),
         })
     }
 }
@@ -581,6 +581,31 @@ mod tests {
 
     use super::*;
     use crate::{GpuProfile, tests::with_prepared_scene};
+
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn offscreen_frames_report_submission_and_actual_presentation_passes() {
+        with_prepared_scene(false, |assets, scene| {
+            let (mut context, mut presenter) = GpuContext::headless(
+                (64, 48),
+                Backend::Vulkan,
+                GpuProfile::Interactive,
+                &Gpu::Auto,
+                SceneQuality::LEVEL_ZERO,
+            )
+            .unwrap();
+            for (scale, passes) in [(1000, 0), (500, 1)] {
+                presenter
+                    .set_render_options(crate::RenderOptions { scale_milli: scale, ..Default::default() })
+                    .unwrap();
+                let frame = context.draw(&mut presenter, assets, scene, None).unwrap();
+                assert!(frame.submitted, "scale {scale}");
+                assert!(!frame.presented, "offscreen frame at scale {scale}");
+                assert_eq!(frame.presentation_draw_count, passes, "scale {scale}");
+                assert_eq!(context.readback_rgba(&mut presenter).unwrap().len(), 64 * 48 * 4);
+            }
+        });
+    }
 
     /// The samples a context asked for `antialiasing` draws with, and the image it reads back after three draws of
     /// `scene`, which record the render bundle that retains the draws when `retain` and check that it was.

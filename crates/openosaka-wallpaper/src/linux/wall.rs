@@ -457,8 +457,6 @@ impl Wall {
                 out.drawn_once = true;
                 out.pacer.presented(Instant::now());
                 self.stats.present();
-            } else if drawn.submitted && !(drawn.skipped_occluded || drawn.skipped_timeout) {
-                return Err(format!("{}: renderer submitted a frame that was not presented", out.name));
             } else {
                 // Nothing was committed, so no callback will come: try again shortly.
                 let at = Instant::now() + RETRY;

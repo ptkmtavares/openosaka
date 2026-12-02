@@ -484,9 +484,6 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     .draw_shared(presenter, self.assets, &frame.scene, None)
                     .map_err(|error| format!("drawing frame: {error}"))?;
             }
-            if drawn.submitted && !drawn.presented && !(drawn.skipped_occluded || drawn.skipped_timeout) {
-                return Err("renderer submitted a frame that was not presented".into());
-            }
             presented |= drawn.presented;
         }
         self.dirty = false;
