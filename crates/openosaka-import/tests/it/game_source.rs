@@ -50,9 +50,9 @@ fn a_folder_without_the_executable_is_not_the_game() {
 }
 
 #[test]
-fn a_zip_opens_whatever_folder_it_keeps_the_game_in() {
+fn a_zip_opens_at_the_root_or_one_subfolder() {
     // (entry prefix, case of the executable's name)
-    const CASES: &[(&str, &str)] = &[("", "tsu_han.exe"), ("Osaka/", "TSU_HAN.EXE"), ("a\\b/", "tsu_han.exe")];
+    const CASES: &[(&str, &str)] = &[("", "tsu_han.exe"), ("Osaka/", "TSU_HAN.EXE"), ("a\\", "tsu_han.exe")];
     for (index, (prefix, exe)) in CASES.iter().enumerate() {
         let scratch = Scratch::new(&format!("game-source-zip-{index}"));
         let path = zip_of(
@@ -110,6 +110,28 @@ fn the_shallowest_executable_is_the_root_and_equals_go_by_name() {
     assert_eq!(GameSource::open(&path).unwrap().read("marker").unwrap(), b"a-marker");
     let alone = zip_of(&scratch, "alone.zip", &[("x/y/tsu_han.exe", b"y"), ("x/tsu_han.exe", b"x")]);
     assert_eq!(GameSource::open(&alone).unwrap().read("tsu_han.exe").unwrap(), b"x");
+}
+
+#[test]
+fn folder_and_zip_choose_the_same_root_at_the_search_boundary() {
+    let cases: &[(&str, &[(&str, &[u8])], Option<&[u8]>)] = &[
+        ("root", &[("tsu_han.exe", b"root"), ("a/tsu_han.exe", b"child")], Some(b"root")),
+        ("siblings", &[("b/tsu_han.exe", b"b"), ("a/tsu_han.exe", b"a")], Some(b"a")),
+        ("boundary", &[("a/tsu_han.exe", b"a"), ("a/b/tsu_han.exe", b"deep")], Some(b"a")),
+        ("too-deep", &[("a/b/tsu_han.exe", b"deep")], None),
+    ];
+    for (name, entries, expected) in cases {
+        let scratch = Scratch::new(&format!("game-source-boundary-{name}"));
+        let folder = scratch.join("folder");
+        folder_of(&folder, entries);
+        let zip = zip_of(&scratch, "game.zip", entries);
+        for path in [&folder, &zip] {
+            match expected {
+                Some(bytes) => assert_eq!(GameSource::open(path).unwrap().read("tsu_han.exe").unwrap(), *bytes, "{name}"),
+                None => assert!(matches!(GameSource::open(path), Err(ImportError::NotTheGame(_))), "{name}"),
+            }
+        }
+    }
 }
 
 #[test]
