@@ -59,6 +59,27 @@ fn case_insensitive_override_keeps_base_spelling() {
 }
 
 #[test]
+fn loaders_accept_case_insensitive_kind_prefixes() {
+    let t = Tree::new("kind-prefix");
+    t.base(&[("sounds/tap", "opus", b"invalid opus")], &[]);
+    let store = t.open();
+    for name in ["tap", "sounds/tap", "Sounds/tap"] {
+        assert!(!matches!(store.load_sound(name), Err(ContentError::Missing(_))), "{name}");
+    }
+}
+
+#[test]
+fn proposed_order_keeps_only_first_occurrence() {
+    let t = Tree::new("ordered-duplicates");
+    t.base(&[("textures/base", "ktx2", b"base")], &[]);
+    t.install("a", &[("textures/A", "ktx2", b"a")], &[]);
+    let order = vec!["a".to_owned(), "a".to_owned()];
+    let store = ContentStore::open_ordered(&t.content(), &t.mods(), &order).expect("open order");
+    assert_eq!(ids(&store), ["a"]);
+    assert_eq!(store.warnings().len(), 1);
+}
+
+#[test]
 fn list_prefix_merges_layers_sorted() {
     let t = Tree::new("merge");
     t.base(&[("textures/B", "ktx2", b"1"), ("textures/D", "ktx2", b"1"), ("sounds/s", "opus", b"1")], &[]);
@@ -148,7 +169,7 @@ fn order_txt_tolerates_blank_comment_crlf_duplicates_and_missing_ids() {
 }
 
 #[test]
-fn mod_with_behavior_section_or_unsupported_api_is_ignored() {
+fn mod_with_behavior_section_or_api_3_is_ignored() {
     let t = Tree::new("api");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
     for id in ["good", "behavior", "api2", "api3", "buildapi2", "wrongid", "notoml"] {

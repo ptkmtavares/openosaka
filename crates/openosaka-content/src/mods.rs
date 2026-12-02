@@ -8,6 +8,18 @@ use std::num::{NonZeroU16, NonZeroU32};
 pub const MAX_DECORATION_BYTES: usize = 16 * 1024;
 /// Maximum decorations in one mod.
 pub const MAX_DECORATIONS: usize = 32;
+/// Bounds display text in mod lists.
+const MAX_NAME_CHARS: usize = 128;
+/// Bounds prerequisite processing for one manifest.
+const MAX_REQUIREMENTS: usize = 32;
+/// Bounds decoration coordinates in room units.
+const MAX_POSITION: f64 = 10_000.0;
+/// Bounds a decoration cycle to ten minutes at 60 ticks per second.
+const MAX_CYCLE_TICKS: u32 = 36_000;
+/// Bounds the animation choices in a decoration.
+const MAX_VARIANTS: usize = 16;
+/// Bounds the relative selection weight of a variant.
+const MAX_VARIANT_WEIGHT: u16 = 1000;
 
 /// Strict root manifest shared by the importer and runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -58,10 +70,6 @@ impl ModManifest {
         }
         Ok(())
     }
-}
-
-// Manifest parsing is shared by build and runtime.
-impl ModManifest {
     /// Parses and validates a manifest, refusing unsupported versions and fields.
     pub fn parse(text: &str) -> Result<Self> {
         let table: toml::Table = text.parse().map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
@@ -81,24 +89,25 @@ impl ModManifest {
         let raw: Self = table.try_into().map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
         if !is_valid_mod_id(&raw.id) {
             return Err(ContentError::Contract(format!(
-                "mod.toml: invalid ID {:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)",
+                "mod.toml: invalid id {:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)",
                 raw.id
             )));
         }
         for (key, value) in [("name", &raw.name), ("version", &raw.version)] {
-            if value.trim().is_empty() || value.chars().count() > 128 || value.chars().any(char::is_control) {
+            if value.trim().is_empty() || value.chars().count() > MAX_NAME_CHARS || value.chars().any(char::is_control)
+            {
                 return Err(ContentError::Contract(format!(
-                    "mod.toml: `{key}` must contain 1 to 128 characters and no control characters"
+                    "mod.toml: `{key}` must contain 1 to {MAX_NAME_CHARS} characters and no control characters"
                 )));
             }
         }
         if raw.api == 1 && table_has_requires {
             return Err(ContentError::Contract("mod.toml: requires needs API 2".into()));
         }
-        if raw.requires.len() > 32 {
-            return Err(ContentError::Contract("mod.toml: at most 32 requirements".into()));
+        if raw.requires.len() > MAX_REQUIREMENTS {
+            return Err(ContentError::Contract(format!("mod.toml: at most {MAX_REQUIREMENTS} requirements")));
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for requirement in &raw.requires {
             if !is_valid_mod_id(&requirement.id)
                 || requirement.id == raw.id
@@ -249,14 +258,14 @@ pub fn parse_sound_event(id: &str, slug: &str, text: &str) -> Result<SoundEventB
 #[serde(deny_unknown_fields)]
 struct RawDecoration {
     position: [f64; 3],
-    cycle_ticks: Option<u32>,
+    cycle_ticks: Option<NonZeroU32>,
     animations: Option<Vec<RawVariant>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawVariant {
     clip: String,
-    weight: u16,
+    weight: NonZeroU16,
 }
 
 /// Parses a source or compiled decoration, expanding only names derived from its owner and slug.
@@ -266,39 +275,38 @@ pub fn parse_decoration(id: &str, slug: &str, text: &str) -> Result<RoomDecorati
         return Err(error("invalid owner or slug"));
     }
     if text.len() > MAX_DECORATION_BYTES {
-        return Err(error("declaration exceeds 16 KiB"));
+        return Err(error(&format!("declaration exceeds {MAX_DECORATION_BYTES} bytes")));
     }
     let raw: RawDecoration = toml::from_str(text).map_err(|e| error(&e.to_string()))?;
-    if raw.position.iter().any(|v| !v.is_finite() || v.abs() > 10_000.0) {
-        return Err(error("position must contain finite coordinates within ±10000"));
+    if raw.position.iter().any(|v| !v.is_finite() || v.abs() > MAX_POSITION) {
+        return Err(error(&format!("position must contain finite coordinates within ±{MAX_POSITION}")));
     }
     let prefix = format!("openosaka-mod/{id}/decor/{slug}");
     let animation = match (raw.cycle_ticks, raw.animations) {
         (None, None) => None,
-        (Some(ticks), Some(variants)) if (1..=36_000).contains(&ticks) && (1..=16).contains(&variants.len()) => {
+        (Some(ticks), Some(variants))
+            if ticks.get() <= MAX_CYCLE_TICKS && (1..=MAX_VARIANTS).contains(&variants.len()) =>
+        {
             let mut seen = HashSet::new();
             let mut converted = Vec::with_capacity(variants.len());
             for variant in variants {
-                if !is_valid_mod_id(&variant.clip)
-                    || !seen.insert(variant.clip.clone())
-                    || !(1..=1000).contains(&variant.weight)
-                {
-                    return Err(error("invalid, duplicate or zero-weight animation clip"));
+                if !is_valid_mod_id(&variant.clip) || !seen.insert(variant.clip.clone()) {
+                    return Err(error(&format!("invalid or duplicate animation clip {:?}", variant.clip)));
                 }
-                converted.push(AnimationVariant {
-                    clip: format!("{prefix}/{}", variant.clip),
-                    weight: NonZeroU16::new(variant.weight).ok_or_else(|| error("zero weight"))?,
-                });
+                if variant.weight.get() > MAX_VARIANT_WEIGHT {
+                    return Err(error(&format!(
+                        "animation clip {:?} weight exceeds {MAX_VARIANT_WEIGHT}",
+                        variant.clip
+                    )));
+                }
+                converted.push(AnimationVariant { clip: format!("{prefix}/{}", variant.clip), weight: variant.weight });
             }
-            Some(AnimationCycle {
-                ticks: NonZeroU32::new(ticks).ok_or_else(|| error("zero cycle"))?,
-                variants: converted,
-            })
+            Some(AnimationCycle { ticks, variants: converted })
         }
         _ => {
-            return Err(error(
-                "cycle_ticks and 1 to 16 animations are required together; cycle_ticks must be 1..=36000",
-            ));
+            return Err(error(&format!(
+                "cycle_ticks and 1 to {MAX_VARIANTS} animations are required together; cycle_ticks must be 1..={MAX_CYCLE_TICKS}"
+            )));
         }
     };
     Ok(RoomDecoration {
@@ -349,7 +357,7 @@ pub fn validate_decoration_textures(model: &ModelAsset, owns: &dyn Fn(&str) -> b
     for texture in &model.textures {
         if let Some(name) = texture.logical.as_deref()
             && name != "__NOTEX__"
-            && (!name.starts_with(&prefix) || !owns(name))
+            && (!name.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(&prefix)) || !owns(name))
         {
             return Err(ContentError::Contract(format!(
                 "decoration {}: texture {name} is not owned by the decoration",

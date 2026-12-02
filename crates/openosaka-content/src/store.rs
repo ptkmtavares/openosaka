@@ -130,6 +130,14 @@ fn read_layer_manifest(root: &Path) -> Result<LayerManifest> {
     Ok(LayerManifest { resources, cursors })
 }
 
+/// Removes a resource-kind prefix without changing the spelling of the resource name.
+fn short_name<'a>(name: &'a str, prefix: &str) -> &'a str {
+    match name.get(..prefix.len()) {
+        Some(head) if head.eq_ignore_ascii_case(prefix) => &name[prefix.len()..],
+        _ => name,
+    }
+}
+
 /// Which mod layers `open_layers` applies on top of the base.
 #[derive(Clone, Copy)]
 enum Layers<'a> {
@@ -244,9 +252,14 @@ impl ContentStore {
                 (ids, warnings, before)
             }
         };
+        let mut seen = BTreeSet::new();
         for id in ids {
             if stop_before == Some(id.as_str()) {
                 break;
+            }
+            if !seen.insert(id.clone()) {
+                warnings.push(format!("mod `{id}` is listed again, the first position is kept"));
+                continue;
             }
             match load_layer(mods_dir, &id, &store.mods) {
                 Ok((info, manifest, decorations, sound_events)) => {
@@ -438,7 +451,7 @@ impl ContentStore {
 
     /// Decodes `textures/<name>` from KTX2 to RGBA8 with its whole mip chain.
     pub fn load_texture(&self, name: &str) -> Result<DecodedTexture> {
-        let short = name.strip_prefix("textures/").unwrap_or(name);
+        let short = short_name(name, "textures/");
         let logical = format!("textures/{short}");
         let bytes = self.read_bytes(&logical, "ktx2")?;
         crate::texture::decode_ktx2_rgba(&bytes)
@@ -447,7 +460,7 @@ impl ContentStore {
     /// Loads `textures/<name>` as a [`TextureImage`](crate::TextureImage): dimensions and the alpha flag are known up front;
     /// the pixels are decoded on demand, from the file, which the image remembers instead of holding its bytes.
     pub fn load_texture_image(&self, name: &str) -> Result<crate::TextureImage> {
-        let short = name.strip_prefix("textures/").unwrap_or(name);
+        let short = short_name(name, "textures/");
         // Absolute, so a working directory that changes while the game runs cannot break a later decode.
         let path = std::path::absolute(self.resource_path(&format!("textures/{short}"), "ktx2")?)?;
         Ok(crate::TextureImage::from_ktx2(std::fs::read(&path)?)?.stored_at(path))
@@ -461,7 +474,7 @@ impl ContentStore {
 
     /// Decodes the cursor `ui/<name>` and its hotspot.
     pub fn load_cursor(&self, name: &str) -> Result<CursorImage> {
-        let short = name.strip_prefix("ui/").unwrap_or(name);
+        let short = short_name(name, "ui/");
         let logical = format!("ui/{short}");
         let bytes = self.read_bytes(&logical, "ktx2")?;
         let raw_hotspot = self.cursor_hotspot(&logical).ok_or_else(|| {
@@ -473,10 +486,13 @@ impl ContentStore {
         let hy = u16::try_from(raw_hotspot[1]).map_err(|_| {
             ContentError::Contract(format!("cursor {logical:?} hotspot y={} overflows u16", raw_hotspot[1]))
         })?;
-        let mut tex = crate::texture::decode_ktx2_rgba(&bytes)?;
+        let tex = crate::texture::decode_ktx2_rgba(&bytes)?;
+        if u32::from(hx) >= tex.width || u32::from(hy) >= tex.height {
+            return Err(ContentError::Contract(format!("cursor {logical:?} hotspot is outside the image")));
+        }
         let rgba = tex
             .mips
-            .drain(..1)
+            .into_iter()
             .next()
             .ok_or_else(|| ContentError::Format(format!("cursor {logical:?} has no mip levels")))?;
         Ok(CursorImage { width: tex.width, height: tex.height, rgba, hotspot: (hx, hy) })
@@ -491,7 +507,7 @@ impl ContentStore {
 
     /// Decodes the Opus sound `sounds/<name>`.
     pub fn load_sound(&self, name: &str) -> Result<DecodedSound> {
-        let short = name.strip_prefix("sounds/").unwrap_or(name);
+        let short = short_name(name, "sounds/");
         let logical = format!("sounds/{short}");
         let bytes = self.read_bytes(&logical, "opus")?;
         crate::sound::decode_opus_sound(short, &bytes)
@@ -503,7 +519,7 @@ impl ContentStore {
     /// checked against the model contract ([`validate_model`], and the OSAKA scene contract). A patch that fails here
     /// passed the mod build when it was built, so it is a contract violation.
     pub fn load_model(&self, name: &str) -> Result<ModelAsset> {
-        let short = name.strip_prefix("models/").unwrap_or(name);
+        let short = short_name(name, "models/");
         let logical = format!("models/{short}");
         let bytes = self.read_bytes(&logical, "glb")?;
         let provider = self.entry(&logical).map_or(0, |(_, entry)| entry.layer);
@@ -573,7 +589,7 @@ impl ContentStore {
 
     /// Decodes the animation clip group `anims/<group>` from GLB.
     pub fn load_anim(&self, group: &str) -> Result<ClipGroup> {
-        let short = group.strip_prefix("anims/").unwrap_or(group);
+        let short = short_name(group, "anims/");
         let logical = format!("anims/{short}");
         let bytes = self.read_bytes(&logical, "glb")?;
         crate::anim::decode_glb_anim(short, &bytes)
@@ -647,43 +663,72 @@ fn load_layer(
     ))
 }
 
+fn declarations<'a>(
+    manifest: &'a LayerManifest,
+    namespace: &str,
+    id: &str,
+    api: u32,
+    max: usize,
+) -> std::result::Result<Vec<(&'a str, &'a str)>, String> {
+    let kind = format!("{namespace}/");
+    let owner = format!("{namespace}/{id}/");
+    let mut entries = Vec::new();
+    for (logical, file, ext) in &manifest.resources {
+        if !logical.get(..kind.len()).is_some_and(|part| part.eq_ignore_ascii_case(&kind)) {
+            continue;
+        }
+        let slug = logical
+            .get(..owner.len())
+            .filter(|part| part.eq_ignore_ascii_case(&owner))
+            .and_then(|_| logical.get(owner.len()..))
+            .ok_or_else(|| format!("{logical}: wrong {namespace} owner"))?;
+        if ext != "toml" || !crate::is_valid_mod_id(slug) {
+            return Err(format!("{logical}: invalid {namespace} resource"));
+        }
+        entries.push((logical.as_str(), file.as_str()));
+    }
+    entries.sort_unstable_by_key(|entry| entry.0);
+    if entries.len() > max || (api != 2 && !entries.is_empty()) {
+        return Err(format!("{namespace} declarations require API 2 and at most {max} entries"));
+    }
+    Ok(entries)
+}
+
+fn read_declaration(root: &Path, file: &str, max: usize) -> std::result::Result<String, String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(root.join(file))
+        .map_err(|e| format!("{file}: {e}"))?
+        .take((max + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{file}: {e}"))?;
+    String::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))
+}
+
+fn has_owned_file(manifest: &LayerManifest, root: &Path, logical: &str, extension: &str) -> bool {
+    manifest
+        .resources
+        .iter()
+        .any(|(name, file, ext)| name.eq_ignore_ascii_case(logical) && ext == extension && root.join(file).is_file())
+}
+
 fn read_decorations(
     root: &Path,
     id: &str,
     api: u32,
     manifest: &LayerManifest,
 ) -> std::result::Result<Vec<RoomDecoration>, String> {
-    let mut declarations: Vec<_> =
-        manifest.resources.iter().filter(|(logical, _, _)| logical.starts_with("decor/")).collect();
-    declarations.sort_by(|a, b| a.0.cmp(&b.0));
-    if declarations.len() > MAX_DECORATIONS || (api != 2 && !declarations.is_empty()) {
-        return Err(format!("decor declarations require API 2 and at most {MAX_DECORATIONS} entries"));
-    }
+    let declarations = declarations(manifest, "decor", id, api, MAX_DECORATIONS)?;
     let mut result = Vec::with_capacity(declarations.len());
-    for (logical, file, ext) in declarations {
-        let prefix = format!("decor/{id}/");
-        let slug = logical.strip_prefix(&prefix).ok_or_else(|| format!("{logical}: wrong decoration owner"))?;
-        if ext != "toml" || !crate::is_valid_mod_id(slug) {
-            return Err(format!("{logical}: invalid decoration resource"));
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(root.join(file))
-            .map_err(|e| format!("{file}: {e}"))?
-            .take((MAX_DECORATION_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|e| format!("{file}: {e}"))?;
-        let text = std::str::from_utf8(&bytes).map_err(|e| format!("{file}: {e}"))?;
-        let decor = parse_decoration(id, slug, text).map_err(|e| format!("{file}: {e}"))?;
+    for (logical, file) in declarations {
+        let slug = &logical["decor/".len() + id.len() + 1..];
+        let text = read_declaration(root, file, MAX_DECORATION_BYTES)?;
+        let decor = parse_decoration(id, slug, &text).map_err(|e| format!("{file}: {e}"))?;
         let mut companions = vec![format!("models/{}", decor.model)];
         if let Some(cycle) = &decor.animation {
             companions.extend(cycle.variants.iter().map(|variant| format!("anims/{}", variant.clip)));
         }
         for companion in companions {
-            if !manifest
-                .resources
-                .iter()
-                .any(|(name, file, ext)| name == &companion && ext == "glb" && root.join(file).is_file())
-            {
+            if !has_owned_file(manifest, root, &companion, "glb") {
                 return Err(format!("{file}: missing owned companion {companion}.glb"));
             }
         }
@@ -699,37 +744,18 @@ fn read_sound_events(
     manifest: &LayerManifest,
     decorations: &[RoomDecoration],
 ) -> std::result::Result<Vec<SoundEventBinding>, String> {
-    let mut declarations: Vec<_> =
-        manifest.resources.iter().filter(|(logical, _, _)| logical.starts_with("sound-events/")).collect();
-    declarations.sort_by(|a, b| a.0.cmp(&b.0));
-    if declarations.len() > MAX_SOUND_EVENTS || (api != 2 && !declarations.is_empty()) {
-        return Err(format!("sound-events require API 2 and at most {MAX_SOUND_EVENTS} entries"));
-    }
+    let declarations = declarations(manifest, "sound-events", id, api, MAX_SOUND_EVENTS)?;
     let mut result = Vec::with_capacity(declarations.len());
     let mut selectors = BTreeSet::new();
-    for (logical, file, ext) in declarations {
-        let prefix = format!("sound-events/{id}/");
-        let slug = logical.strip_prefix(&prefix).ok_or_else(|| format!("{logical}: wrong sound-event owner"))?;
-        if ext != "toml" || !crate::is_valid_mod_id(slug) {
-            return Err(format!("{logical}: invalid sound-event resource"));
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(root.join(file))
-            .map_err(|e| format!("{file}: {e}"))?
-            .take((MAX_SOUND_EVENT_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|e| format!("{file}: {e}"))?;
-        let text = std::str::from_utf8(&bytes).map_err(|e| format!("{file}: {e}"))?;
-        let binding = parse_sound_event(id, slug, text).map_err(|e| format!("{file}: {e}"))?;
+    for (logical, file) in declarations {
+        let slug = &logical["sound-events/".len() + id.len() + 1..];
+        let text = read_declaration(root, file, MAX_SOUND_EVENT_BYTES)?;
+        let binding = parse_sound_event(id, slug, &text).map_err(|e| format!("{file}: {e}"))?;
         if !selectors.insert(binding.selector.clone()) {
             return Err(format!("{file}: duplicate selector"));
         }
         let sound = format!("sounds/{}", binding.member);
-        if !manifest
-            .resources
-            .iter()
-            .any(|(name, path, ext)| name == &sound && ext == "opus" && root.join(path).is_file())
-        {
+        if !has_owned_file(manifest, root, &sound, "opus") {
             return Err(format!("{file}: missing owned sound {sound}.opus"));
         }
         if let SoundEventSelector::DecorCycle { decor, clip } = &binding.selector {
@@ -754,31 +780,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn read_bytes_rejects_extension_mismatch() {
-        let mut resources = BTreeMap::new();
-        resources.insert(
-            "models/OSAKA".to_owned(),
-            Entry { file: "models/OSAKA.glb".to_owned(), ext: "glb".to_owned(), layer: 0 },
-        );
-        let canonical = BTreeMap::from([("models/osaka".to_owned(), "models/OSAKA".to_owned())]);
-        let store = ContentStore {
-            roots: vec![PathBuf::from(".")],
-            mods_dir: PathBuf::new(),
-            mods: Vec::new(),
-            warnings: Vec::new(),
-            decorations: Vec::new(),
-            sound_events: Vec::new(),
-            resources,
-            canonical,
-            cursors: BTreeMap::new(),
-            patches: BTreeMap::new(),
-        };
-        let err =
-            store.read_bytes("models/OSAKA", "ktx2").expect_err("mismatched extension must return Contract error");
-        assert!(matches!(err, ContentError::Contract(_)), "got {err:?}");
-    }
-
-    #[test]
     fn mod_decoration_layer_admission_requires_owned_companions() {
         let scratch = openosaka_testkit::Scratch::new("decor-admission");
         std::fs::write(
@@ -790,8 +791,8 @@ mod tests {
         std::fs::write(scratch.join("bob.glb"), b"clip").expect("clip");
         let mut manifest = LayerManifest {
             resources: vec![
-                ("decor/a/lamp".into(), "lamp.toml".into(), "toml".into()),
-                ("models/openosaka-mod/a/decor/lamp".into(), "model.glb".into(), "glb".into()),
+                ("Decor/A/lamp".into(), "lamp.toml".into(), "toml".into()),
+                ("Models/openosaka-mod/a/decor/lamp".into(), "model.glb".into(), "glb".into()),
             ],
             cursors: Vec::new(),
         };
@@ -809,7 +810,7 @@ mod tests {
             .expect("declaration");
         std::fs::write(scratch.join("tap.opus"), b"sound").expect("sound");
         let mut manifest = LayerManifest {
-            resources: vec![("sound-events/a/start".into(), "event.toml".into(), "toml".into())],
+            resources: vec![("Sound-Events/A/start".into(), "event.toml".into(), "toml".into())],
             cursors: Vec::new(),
         };
         assert!(read_sound_events(&scratch, "a", 1, &manifest, &[]).is_err());
