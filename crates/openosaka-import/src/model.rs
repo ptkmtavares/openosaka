@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, btree_map::Entry};
 
 use crate::original::hgm::{GeometryData, Hgm, Material, NodeReference};
+use openosaka_content::model::NO_TEXTURE;
 use openosaka_content::model::glb::{
     ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, GLB_CHUNK_HEADER_LEN, GLB_HEADER_LEN, UNSIGNED_SHORT,
 };
@@ -394,7 +395,7 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
     for (index, material) in hgm.materials.iter().enumerate() {
         let here = context(&format!("material {}", material.name));
         let key = match (material.resource, material.texture_index) {
-            ("__NOTEX__", _) => None,
+            (NO_TEXTURE, _) => None,
             (_, Some(texture)) => Some(hgm.textures[texture].filename),
             (resource, None) => Some(resource),
         };

@@ -2,7 +2,7 @@ use super::{
     ContentError, ContentStore, GeometryDef, HashMap, ModelAsset, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
     PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, menu, shop,
 };
-use openosaka_content::{anim::ClipGroup, mods::RoomDecoration};
+use openosaka_content::{anim::ClipGroup, model::NO_TEXTURE, mods::RoomDecoration};
 
 pub(crate) struct DecorationAsset {
     pub(crate) declaration: RoomDecoration,
@@ -369,7 +369,7 @@ impl SceneAssets {
         }
         if assets
             .iter()
-            .any(|asset| asset.model.materials.iter().any(|material| material.source_resource == "__NOTEX__"))
+            .any(|asset| asset.model.materials.iter().any(|material| material.source_resource == NO_TEXTURE))
         {
             // CONFIRMED: the source __NOTEX__ resource is its actual whiteTex.TGA asset.
             textures.load("WHITETEX")?;
@@ -398,7 +398,7 @@ impl SceneAssets {
         let osaka_asset = assets.iter().position(|asset| asset.name == "OSAKA");
         for asset in &assets {
             for (material, own) in asset.model.materials.iter().zip(&asset.material_resources) {
-                if own.is_none() && material.source_resource != "__NOTEX__" {
+                if own.is_none() && material.source_resource != NO_TEXTURE {
                     let osaka = osaka_asset.ok_or_else(|| {
                         contract(format!(
                             "{}/{}: imported material texture {:?} requires OSAKA",
@@ -519,7 +519,7 @@ impl SceneAssets {
             .materials
             .get(material_index)
             .ok_or_else(|| contract(format!("{}: material {material_index} is absent", asset.name)))?;
-        if material.source_resource == "__NOTEX__" {
+        if material.source_resource == NO_TEXTURE {
             return Ok(None);
         }
         let osaka = self.assets.iter().position(|asset| asset.name == "OSAKA").ok_or_else(|| {

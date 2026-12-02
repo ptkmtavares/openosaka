@@ -1,4 +1,5 @@
 //! CONFIRMED byte layouts; scalar meanings remain unclassified.
+use openosaka_content::model::NO_TEXTURE;
 use std::collections::HashMap;
 
 use super::{ErrorKind, FormatError, Reader};
@@ -499,7 +500,7 @@ fn resolve(hgm: &mut Hgm<'_>, imported_textures: &[&str]) -> Result<(), FormatEr
     // Scene names have their own namespace: sharing a name with its target is required.
     names(hgm.nodes.iter().map(|v| (v.name, v.offset, 10)))?;
     for material in &mut hgm.materials {
-        if material.resource != "__NOTEX__" {
+        if material.resource != NO_TEXTURE {
             if let Some(&index) = textures.get(material.resource) {
                 material.texture_index = Some(index);
             } else if !imported_textures.contains(&material.resource) {

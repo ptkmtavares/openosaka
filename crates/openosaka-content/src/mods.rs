@@ -1,6 +1,7 @@
 //! Shared, versioned contracts for mod manifests and room decorations.
 use crate::anim::{NODE_TARGET, SKIN_JOINT_TARGET};
-use crate::{ClipGroup, ContentError, ModelAsset, Result, ShaderKind, TargetKind, is_valid_mod_id};
+use crate::model::NO_TEXTURE;
+use crate::{ClipGroup, ContentError, ModInfo, ModelAsset, Result, ShaderKind, TargetKind, is_valid_mod_id};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::num::{NonZeroU16, NonZeroU32};
@@ -23,6 +24,10 @@ const MAX_CYCLE_TICKS: u32 = 36_000;
 const MAX_VARIANTS: usize = 16;
 /// Bounds the relative selection weight of a variant.
 const MAX_VARIANT_WEIGHT: u16 = 1000;
+/// First supported manifest API.
+const MIN_MANIFEST_API: u32 = 1;
+/// Current manifest API, which permits requirements and decorations.
+const MAX_MANIFEST_API: u32 = 2;
 
 /// Strict root manifest shared by the importer and runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -53,21 +58,23 @@ pub struct ModRequirement {
 
 impl ModRequirement {
     /// Checks this requirement against admitted layers.
-    pub fn check(&self, dependent: &str, admitted: &[crate::ModInfo]) -> Result<()> {
-        if admitted.iter().any(|m| m.id == self.id && self.version.as_ref().is_none_or(|v| v == &m.version)) {
+    pub fn check(&self, dependent: &str, admitted: &[ModInfo]) -> Result<()> {
+        let installed = admitted.iter().find(|m| m.id == self.id);
+        if installed.is_some_and(|m| self.version.as_ref().is_none_or(|v| v == &m.version)) {
             return Ok(());
         }
+        let required = self.version.as_deref().map_or_else(String::new, |v| format!(" version {v}"));
+        let found = installed.map_or_else(String::new, |m| format!(" (found {})", m.version));
         Err(ContentError::Contract(format!(
-            "mod `{dependent}` requires `{}` version {}; install/enable/rebuild the prerequisite and move it before the dependent",
-            self.id,
-            self.version.as_deref().unwrap_or("(any)")
+            "mod `{dependent}` requires `{}`{required}{found}; install/enable/rebuild the prerequisite and move it before the dependent",
+            self.id
         )))
     }
 }
 
 impl ModManifest {
     /// Checks requirements against earlier admitted layers.
-    pub fn check_requirements(&self, admitted: &[crate::ModInfo]) -> Result<()> {
+    pub fn check_requirements(&self, admitted: &[ModInfo]) -> Result<()> {
         for requirement in &self.requires {
             requirement.check(&self.id, admitted)?;
         }
@@ -76,20 +83,17 @@ impl ModManifest {
     /// Parses and validates a manifest, refusing unsupported versions and fields.
     pub fn parse(text: &str) -> Result<Self> {
         let table: toml::Table = text.parse().map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
-        match table.get("api") {
-            Some(toml::Value::Integer(1 | 2)) => {}
-            Some(other) => {
-                return Err(ContentError::Contract(format!(
-                    "mod.toml: api = {other} is unsupported (expected api = 1 or 2)"
-                )));
-            }
-            None => return Err(ContentError::Contract("mod.toml: missing required key `api`".into())),
-        }
         let table_has_requires = table.contains_key("requires");
         if table.contains_key("behavior") {
             return Err(ContentError::Contract("mod.toml: [behavior] is reserved and unsupported".into()));
         }
         let raw: Self = table.try_into().map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
+        if !(MIN_MANIFEST_API..=MAX_MANIFEST_API).contains(&raw.api) {
+            return Err(ContentError::Contract(format!(
+                "mod.toml: api = {} is unsupported (expected {MIN_MANIFEST_API} or {MAX_MANIFEST_API})",
+                raw.api
+            )));
+        }
         if !is_valid_mod_id(&raw.id) {
             return Err(ContentError::Contract(format!(
                 "mod.toml: invalid id {:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)",
@@ -104,7 +108,7 @@ impl ModManifest {
                 )));
             }
         }
-        if raw.api == 1 && table_has_requires {
+        if raw.api == MIN_MANIFEST_API && table_has_requires {
             return Err(ContentError::Contract("mod.toml: requires needs API 2".into()));
         }
         if raw.requires.len() > MAX_REQUIREMENTS {
@@ -231,7 +235,7 @@ pub fn parse_sound_event(id: &str, slug: &str, text: &str) -> Result<SoundEventB
         return Err(error("invalid owner or slug"));
     }
     if text.len() > MAX_SOUND_EVENT_BYTES {
-        return Err(error("declaration exceeds 16 KiB"));
+        return Err(error(&format!("declaration exceeds {MAX_SOUND_EVENT_BYTES} bytes")));
     }
     let raw: RawSoundEvent = toml::from_str(text).map_err(|e| error(&e.to_string()))?;
     let (selector, sound) = match raw {
@@ -359,7 +363,7 @@ pub fn validate_decoration_textures(model: &ModelAsset, owns: &dyn Fn(&str) -> b
     let prefix = format!("{}/", model.name);
     for texture in &model.textures {
         if let Some(name) = texture.logical.as_deref()
-            && name != "__NOTEX__"
+            && name != NO_TEXTURE
             && (!name.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(&prefix)) || !owns(name))
         {
             return Err(ContentError::Contract(format!(
@@ -369,7 +373,7 @@ pub fn validate_decoration_textures(model: &ModelAsset, owns: &dyn Fn(&str) -> b
         }
     }
     for material in &model.materials {
-        if material.source_resource != "__NOTEX__"
+        if material.source_resource != NO_TEXTURE
             && !model
                 .textures
                 .iter()

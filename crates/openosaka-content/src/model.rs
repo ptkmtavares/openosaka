@@ -11,8 +11,8 @@ mod scene;
 mod textures;
 
 pub use asset::{
-    ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
-    SubmeshDef, TextureRecord, TransformNode,
+    ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NO_TEXTURE, NodeReference, PrimitiveMode, SceneNode,
+    ShaderKind, SubmeshDef, TextureRecord, TransformNode,
 };
 pub(crate) use glb::{FLOAT, parse_glb_chunks, read_accessor_elements};
 pub(crate) use meshes::MAX_PALETTE_JOINTS;

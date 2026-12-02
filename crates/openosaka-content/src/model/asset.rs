@@ -1,5 +1,8 @@
 //! The types of a decoded model: its scene graph, materials, geometry, meshes and texture records.
 
+/// Source resource name denoting the game's untextured material.
+pub const NO_TEXTURE: &str = "__NOTEX__";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// What a scene node points at: a transform or a mesh.
 pub enum NodeReference {
