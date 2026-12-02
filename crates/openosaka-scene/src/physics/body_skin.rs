@@ -24,8 +24,6 @@ use crate::{
     scene::SceneAssets,
 };
 
-/// Bytes of a type4 (skinned body) vertex: position, normal, four weights, four bone selectors, two texture coordinates.
-const TYPE4_STRIDE: usize = 64;
 /// Source material type of the skinned body meshes.
 const BODY_MATERIAL_TYPE: u32 = 4;
 /// Bone lanes of a type4 vertex.
@@ -141,17 +139,27 @@ impl BodySkin {
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 let geometry = &asset.model.geometries[submesh.geometry_index];
-                if geometry.stride as usize != TYPE4_STRIDE {
-                    return Err(contract(format!(
-                        "body skin: {} must have {TYPE4_STRIDE}-byte vertices, found {}",
-                        geometry.name, geometry.stride
-                    )));
-                }
+                let stride = geometry.stride as usize;
+                let lanes = openosaka_content::vertex_layout(geometry.mask, stride)
+                    .and_then(|layout| layout.weights)
+                    .map(|(_, lanes)| usize::from(lanes))
+                    .ok_or_else(|| contract(format!("body skin: {} has an unsupported vertex layout", geometry.name)))?;
                 let first = u32::try_from(all.len()).map_err(|_| contract("body skin: too many vertices".into()))?;
-                all.extend(
-                    geometry.vertex_bytes.as_chunks::<TYPE4_STRIDE>().0.iter().map(|row| parse(row, &slots, LANES)),
+                let rows = geometry.vertex_bytes.chunks_exact(stride);
+                let count = rows.len().min(geometry.vertex_count as usize);
+                all.extend(rows.map(|row| parse(row, &slots, lanes)));
+                triangles.extend(
+                    geometry
+                        .triangles_iter()
+                        .filter(|triangle| triangle.iter().all(|&index| (index as usize) < count))
+                        .filter_map(|triangle| {
+                            Some([
+                                first.checked_add(triangle[0])?,
+                                first.checked_add(triangle[1])?,
+                                first.checked_add(triangle[2])?,
+                            ])
+                        }),
                 );
-                triangles.extend(geometry.triangles().into_iter().map(|triangle| triangle.map(|index| first + index)));
             }
         }
         if all.is_empty() {
@@ -159,8 +167,6 @@ impl BodySkin {
         }
         let ignored = below(&nodes, ignored, |node| pose.source_parent(node).ok().flatten());
         let palettes = vec![math::IDENTITY; nodes.len()];
-        let count = all.len() as u32;
-        triangles.retain(|t| t.iter().all(|&index| index < count));
         Ok(Some(Self { nodes, palettes, all, triangles, ignored, lengths: *lengths }))
     }
 
@@ -533,6 +539,111 @@ fn parse(row: &[u8], slots: &[u8], lanes: usize) -> SkinVertex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::scene::{Asset, BoneBinding};
+    use openosaka_content::model::{
+        GeometryDef, MaterialDef, MeshDef, ModelAsset, PrimitiveMode, ShaderKind, SubmeshDef, TransformNode,
+    };
+
+    fn geometry(mask: u32, lanes: usize, xs: &[f32], indices: &[u16]) -> GeometryDef {
+        let mut vertex_bytes = Vec::new();
+        for &x in xs {
+            let mut fields = vec![x, 0.0, 0.0, 0.0, 0.0, 1.0];
+            fields.extend((0..lanes).map(|lane| if lane == 0 { 1.0 } else { 0.0 }));
+            fields.extend([0.0; 6]);
+            vertex_bytes.extend(fields.into_iter().flat_map(f32::to_le_bytes));
+        }
+        GeometryDef {
+            name: "body".into(),
+            vertex_count: xs.len() as u32,
+            vertex_bytes,
+            index_bytes: indices.iter().flat_map(|index| index.to_le_bytes()).collect(),
+            index_count: indices.len() as u32,
+            mode: PrimitiveMode::Triangles,
+            stride: (48 + lanes * 4) as u32,
+            mask,
+        }
+    }
+
+    fn assets(geometries: Vec<GeometryDef>) -> SceneAssets {
+        let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let transforms = ["osakaRoot", "osaka2002"]
+            .into_iter()
+            .map(|name| TransformNode { name: name.into(), attribute: 4, scalars: identity, bind_tail: None })
+            .collect();
+        let submeshes = (0..geometries.len())
+            .map(|geometry_index| SubmeshDef {
+                material: "body".into(),
+                geometry: "body".into(),
+                material_index: 0,
+                geometry_index,
+            })
+            .collect();
+        let model = ModelAsset {
+            name: "OSAKA".into(),
+            nodes: Vec::new(),
+            transforms,
+            materials: vec![MaterialDef {
+                name: "body".into(),
+                shader: ShaderKind::Skinned,
+                source_type: 4,
+                resource: String::new(),
+                source_resource: String::new(),
+                rgba: [1.0; 4],
+                extra: None,
+                bone_names: vec!["osaka2002".into()],
+                cloth: None,
+                texture_name: None,
+            }],
+            geometries,
+            meshes: vec![MeshDef { name: "body".into(), submeshes }],
+            roots: Vec::new(),
+            textures: Vec::new(),
+            physics: None,
+        };
+        SceneAssets {
+            assets: vec![Asset {
+                name: "OSAKA".into(),
+                layer: "base".into(),
+                model,
+                resources: Vec::new(),
+                material_bones: vec![vec![BoneBinding { asset: 0, transform: 1 }]],
+                material_resources: Vec::new(),
+                geometry_bounds: Vec::new(),
+            }],
+            textures: Vec::new(),
+            texture_file_indices: Default::default(),
+            texture_name_indices: Default::default(),
+            decorations: Vec::new(),
+            source_asset_count: 1,
+        }
+    }
+
+    #[test]
+    fn body_mesh_accepts_each_skin_layout_and_rejects_cross_geometry_indices() {
+        for (mask, lanes) in [(0x0cc3, 2), (0x0dc3, 3), (0x0fc3, 4)] {
+            let assets = assets(vec![
+                geometry(mask, lanes, &[1.0, 2.0, 3.0], &[0, 1, 2, 0, 1, 3, 0, 1, 4]),
+                geometry(mask, lanes, &[4.0, 5.0, 6.0], &[0, 1, 2, 0, 1, 3]),
+            ]);
+            let pose = PoseState::from_scene_assets(
+                &assets,
+                [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                [1.0; 3],
+            )
+            .unwrap();
+            let skin = BodySkin::new(&assets, &pose, 0, "body", &[], &Lengths::of(BASE_ACTOR_REFERENCE))
+                .unwrap()
+                .unwrap();
+            let mesh = skin.mesh();
+            assert_eq!(
+                mesh.vertices.iter().map(|(position, _)| position[0]).collect::<Vec<_>>(),
+                [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                "lanes {lanes}"
+            );
+            assert_eq!(mesh.triangles, [[0, 1, 2], [3, 4, 5]], "lanes {lanes}");
+        }
+    }
 
     /// A skin of two clusters of vertices, 100 units apart, on one bone that does not move.
     fn two_clusters() -> BodySkin {
