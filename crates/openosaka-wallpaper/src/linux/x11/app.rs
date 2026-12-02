@@ -40,10 +40,11 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPoi
     let event_loop = EventLoop::<Event<Infallible>>::with_user_event().with_x11().build()?;
     let proxy = proxy(&event_loop);
     let canvas = input.viewport;
-    let mouse = run.settings.controls.pointer_bound().then(|| {
-        let mut mouse = Mouse::new(pointer, run.settings.fit, run.settings.controls.clone());
+    let controls = run.settings.wallpaper_controls();
+    let mouse = controls.pointer_bound().then(|| {
+        let mut mouse = Mouse::new(pointer, run.settings.fit, controls.clone());
         mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
-        println!("{}", crate::common::mouse_banner(&run.settings.controls));
+        println!("{}", crate::common::mouse_banner(&controls));
         mouse
     });
     host(run, input, event_loop, proxy, |presentation, event_loop| {

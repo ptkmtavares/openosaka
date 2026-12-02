@@ -115,13 +115,18 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     let wake = Arc::new(sys::Wake::new()?);
     wake.stop_on_signals();
     let pointer = Arc::new(CameraPointer::default());
-    let pointing = run
-        .settings
-        .controls
+    let controls = run.settings.wallpaper_controls();
+    let pointing = controls
         .pointer_bound()
         .then(|| {
-            let controls = run.settings.controls.clone();
-            pointer::Pointing::bind(&globals, &qh, &compositor, Arc::clone(&pointer), run.settings.fit, controls)
+            pointer::Pointing::bind(
+                &globals,
+                &qh,
+                &compositor,
+                Arc::clone(&pointer),
+                run.settings.fit,
+                controls.clone(),
+            )
         })
         .flatten();
     let mut wall = Wall {
@@ -156,7 +161,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     prepare_outputs(run, &globals, &qh, &mut queue, &mut wall)?;
     match &wall.pointing {
         Some(pointing) if pointing.has_pointer() => {
-            println!("{}", crate::common::mouse_banner(&run.settings.controls));
+            println!("{}", crate::common::mouse_banner(&controls));
         }
         Some(_) => eprintln!("warning: wallpaper mouse: no seat has a pointer yet; the mouse works once one appears"),
         None => {}

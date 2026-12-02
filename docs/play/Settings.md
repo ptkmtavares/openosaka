@@ -10,8 +10,8 @@ default, and OpenOsaka never overwrites an existing file.
 
 The file is organised in sections, each with one purpose: `[paths]` (where things live), `[app]` (how the program runs),
 `[game]` (the simulation), `[window]` (the game window), `[display]` (the picture's size and fit), `[graphics]` (how it
-is drawn), `[color]` (brightness and grading), `[frame]` (frame pacing), `[audio]`, `[modern]`, `[wallpaper]`, `[controls]` and
-`[debug]`. Every setting is a `section.key`, for example `frame.present_mode = "immediate"`. Unknown sections, unknown keys and
+is drawn), `[color]` (brightness and grading), `[frame]` (frame pacing), `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`,
+`[drag]` (what a drag does) and `[debug]`. Every setting is a `section.key`, for example `frame.present_mode = "immediate"`. Unknown sections, unknown keys and
 values of the wrong type are errors that name the key. A `settings.conf` of the old flat format is not read; the
 program only warns about it.
 
@@ -55,7 +55,7 @@ A preset is a named group of settings applied together. Two are built in:
 
 | Preset | What it sets |
 |---|---|
-| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `game.hidden_content = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000`, all `graphics.*` and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
+| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `game.hidden_content = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000`, `drag.window_move = true`, all `graphics.*` and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
 | `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
 
 ```sh
@@ -124,7 +124,7 @@ camera_key = "off"             # the wallpaper only: its mouse does not turn the
 - From the command line, `--set wallpaper.controls.camera_key=off` and `openosaka config set controls.camera_key off --surface wallpaper` do the same; `openosaka config reset controls.camera_key --surface wallpaper` removes the line so the shared value applies again.
 - `openosaka config show --surface wallpaper` prints the values the wallpaper reads and which layer gave each.
 - A table of one frontend that would make the other frontend's settings invalid is refused for both.
-- The wallpaper's mouse is on while the camera, the TV shop or the zoom has a binding there. To leave the desktop to the system, turn the three off for the wallpaper only: `camera_key`, `shop_key` and `zoom_key` set to `"off"` in `[wallpaper.controls]`.
+- The wallpaper's mouse is on while the camera, the TV shop or the zoom has a binding there (the camera counts only while `drag.camera_rotation` is on). To leave the desktop to the system, turn the three off for the wallpaper only: `camera_key`, `shop_key` and `zoom_key` set to `"off"` in `[wallpaper.controls]`.
 
 ## Reference
 
@@ -283,7 +283,7 @@ window with its title bar, the tray menu and the exit signals are not bindings a
 |---|---|---|---|
 | `controls.exit_key` | window | `Escape` | Saves and exits, even with the menu or a dialog open. |
 | `controls.menu_key` | window | `mouse:right` | Opens the in-game menu. |
-| `controls.camera_key` | shared | `mouse:left` | Held, a drag orbits the camera, and in the window's move area moves the window. |
+| `controls.camera_key` | shared | `mouse:left` | Held, a drag orbits the camera, and in the window's move area moves the window. What a drag does there is set in [`[drag]`](#drag). |
 | `controls.camera_sensitivity` | shared | `relative` | `relative` scales camera drag to the surface size; `original` uses raw pointer motion. |
 | `controls.shop_key` | shared | `mouse:left` | Buys the TV shop offer under the cursor. |
 | `controls.zoom_key` | shared | `wheel` | Zooms the camera; `off`, or `ctrl+wheel` and the like. |
@@ -291,6 +291,15 @@ window with its title bar, the tray menu and the exit signals are not bindings a
 | `controls.shift_key` | window | `Shift` | While held, the camera's shift state. |
 | `controls.speed_key` | window | `F9` | Next speed preset (modern pacing only). |
 | `controls.report_key` | window | `F12` | Marks a bug moment with a screenshot. |
+
+### `[drag]`
+
+What a drag with `controls.camera_key` does. The original splits the window: a circle at its centre (radius 0.35 of the smaller side) turns the camera, and everything outside it moves the window. OpenOsaka by default only turns the camera, in the whole window; `drag.window_move = true` (or `--preset original`) brings the original's split back. Turn camera rotation off and the window move takes the whole window, the cursor following it. With both off a drag does nothing; the TV shop still buys.
+
+| Key | Scope | Default | Meaning |
+|---|---|---|---|
+| `drag.camera_rotation` | shared | `true` | A drag turns the camera. On the wallpaper it switches the camera binding, since there is no window to move. |
+| `drag.window_move` | window | `false` | A drag moves the window, also outside the open menu panel. The `original` preset turns it on. |
 
 ### `[debug]`
 

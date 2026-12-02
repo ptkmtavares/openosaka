@@ -5,8 +5,8 @@
 //! `osaka-*` crate.
 //!
 //! The file is TOML in sections (`[paths]`, `[app]`, `[game]`, `[window]`, `[display]`, `[graphics]`, `[color]`,
-//! `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[debug]`). Every setting is one [`keys::Key`] of the
-//! registry in `keys` (one module per section): its name (`frame.present_mode`),
+//! `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[drag]`, `[debug]`). Every setting is one
+//! [`keys::Key`] of the registry in `keys` (one module per section): its name (`frame.present_mode`),
 //! accepted values, default, documentation and the code that validates a value and moves
 //! it between the file and [`Settings`]. The parser, the writer, `--set KEY=VALUE`, the generated default file
 //! ([`default_settings_text`]) and the `config` commands all read that one table. Unknown sections, unknown keys,
@@ -57,7 +57,7 @@ pub use paths::{
     default_state_dir,
 };
 pub use scope::{Address, Scope, locate};
-pub use sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};
+pub use sections::{ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, WindowSettings};
 pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
 pub use write::{Change, Publication, SettingsWriteError};
 
@@ -476,7 +476,7 @@ mod tests {
         assert_eq!(refused("[audio]\nvolume = 101\n"), "`audio.volume` must be an integer 0..=100 (found 101)");
         assert_eq!(
             refused("[x]\na = 1\n"),
-            "unknown section [x]; sections: paths, app, game, window, display, graphics, color, frame, audio, modern, wallpaper, controls, debug"
+            "unknown section [x]; sections: paths, app, game, window, display, graphics, color, frame, audio, modern, wallpaper, controls, drag, debug"
         );
         assert_eq!(
             refused("[display]\nx = 1\n"),

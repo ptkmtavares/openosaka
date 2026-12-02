@@ -31,6 +31,23 @@ fn a_frontends_table_changes_only_that_frontend() {
     }
 }
 
+/// `drag.camera_rotation` is shared, so the wallpaper can have its own value, and it switches the wallpaper's camera
+/// binding; `drag.window_move` is the window's alone.
+#[test]
+fn camera_rotation_off_unbinds_the_camera_of_the_wallpaper_and_window_move_is_the_windows() {
+    let text = "[drag]\ncamera_rotation = true\n[wallpaper.drag]\ncamera_rotation = false\n";
+    for (surface, camera) in [(Mode::Window, binding("mouse:left")), (Mode::Wallpaper, None)] {
+        let settings = parse(text, base(), Some(surface)).unwrap();
+        assert_eq!(settings.wallpaper_controls().camera, camera, "{surface:?}");
+        assert_eq!(settings.controls.camera, binding("mouse:left"), "{surface:?}: the binding itself is untouched");
+    }
+    let error = parse("[wallpaper.drag]\nwindow_move = false\n", base(), None).unwrap_err().to_string();
+    assert!(
+        error.starts_with("`wallpaper.drag.window_move`: `drag.window_move` is read by the window only"),
+        "{error}"
+    );
+}
+
 /// Each row is a table the file must refuse, with the start of the reason: a key that one frontend alone reads or the
 /// installation shares has no value per frontend, and a table or key that does not exist is named.
 #[test]

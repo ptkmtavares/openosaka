@@ -10,6 +10,7 @@
 //! | 1 | elsewhere (including outside the open panel) | move arrows (138); a drag moves the window; arrow while Fix is on (LIKELY: `[this+0x3c]` is the Fix flag) |
 //!
 //! Class 4 (cursor 140, a face) is selected by `00427a60` but no code path of `00459bf0` returns it: not loaded.
+use openosaka_config::DragSettings;
 use openosaka_content::ContentStore;
 use winit::{
     event_loop::ActiveEventLoop,
@@ -31,18 +32,33 @@ pub(crate) enum Region {
     Shop,
 }
 
-/// `00459bf0`. `client` is the window's client size and `position` the cursor in the same pixels.
-pub(crate) fn region(inert: bool, shop_hit: bool, position: (f64, f64), client: (u32, u32)) -> Region {
+/// `00459bf0`, with the two halves of the window switchable (`[drag]`). `client` is the window's client size and
+/// `position` the cursor in the same pixels. The original's circle turns the camera and the rest moves the window; when
+/// only one of the two is on, it takes the whole window, and when neither is, nothing but the shop reacts.
+pub(crate) fn region(
+    inert: bool,
+    shop_hit: bool,
+    position: (f64, f64),
+    client: (u32, u32),
+    drag: DragSettings,
+) -> Region {
     if inert {
         return Region::Inert;
     }
     if shop_hit {
         return Region::Shop;
     }
-    let (w, h) = (f64::from(client.0), f64::from(client.1));
-    let radius = CAMERA_RADIUS * w.min(h);
-    let (dx, dy) = (position.0 - 0.5 * w, position.1 - 0.5 * h);
-    if dx * dx + dy * dy < radius * radius { Region::Camera } else { Region::Window }
+    match (drag.camera_rotation, drag.window_move) {
+        (true, true) => {
+            let (w, h) = (f64::from(client.0), f64::from(client.1));
+            let radius = CAMERA_RADIUS * w.min(h);
+            let (dx, dy) = (position.0 - 0.5 * w, position.1 - 0.5 * h);
+            if dx * dx + dy * dy < radius * radius { Region::Camera } else { Region::Window }
+        }
+        (true, false) => Region::Camera,
+        (false, true) => Region::Window,
+        (false, false) => Region::Inert,
+    }
 }
 
 /// The cursor shown for a region; a camera drag keeps the rotate arrow wherever the pointer goes.
@@ -101,20 +117,37 @@ mod tests {
     use super::*;
 
     const CLIENT: (u32, u32) = (1280, 1024);
+    const BOTH: DragSettings = DragSettings { camera_rotation: true, window_move: true };
 
     #[test]
     fn circle_of_the_original_radius_splits_camera_from_window() {
         // radius 0.35 * 1024 = 358.4 about (640, 512)
-        assert_eq!(region(false, false, (640.0, 512.0), CLIENT), Region::Camera);
-        assert_eq!(region(false, false, (640.0 + 358.0, 512.0), CLIENT), Region::Camera);
-        assert_eq!(region(false, false, (640.0 + 359.0, 512.0), CLIENT), Region::Window);
-        assert_eq!(region(false, false, (0.0, 0.0), CLIENT), Region::Window);
+        assert_eq!(region(false, false, (640.0, 512.0), CLIENT, BOTH), Region::Camera);
+        assert_eq!(region(false, false, (640.0 + 358.0, 512.0), CLIENT, BOTH), Region::Camera);
+        assert_eq!(region(false, false, (640.0 + 359.0, 512.0), CLIENT, BOTH), Region::Window);
+        assert_eq!(region(false, false, (0.0, 0.0), CLIENT, BOTH), Region::Window);
+    }
+
+    /// The half that stays on takes the whole window, centre and corner alike; with both off only the shop reacts.
+    #[test]
+    fn the_half_left_on_takes_the_whole_window() {
+        let check = |camera_rotation, window_move, expected| {
+            let drag = DragSettings { camera_rotation, window_move };
+            for position in [(640.0, 512.0), (0.0, 0.0)] {
+                assert_eq!(region(false, false, position, CLIENT, drag), expected, "{drag:?} at {position:?}");
+            }
+            assert_eq!(region(false, true, (0.0, 0.0), CLIENT, drag), Region::Shop, "{drag:?}");
+            assert_eq!(region(true, true, (0.0, 0.0), CLIENT, drag), Region::Inert, "{drag:?}");
+        };
+        check(true, false, Region::Camera);
+        check(false, true, Region::Window);
+        check(false, false, Region::Inert);
     }
 
     #[test]
     fn ending_wins_over_the_shop_and_the_shop_over_the_circle() {
-        assert_eq!(region(true, true, (640.0, 512.0), CLIENT), Region::Inert);
-        assert_eq!(region(false, true, (640.0, 512.0), CLIENT), Region::Shop);
+        assert_eq!(region(true, true, (640.0, 512.0), CLIENT, BOTH), Region::Inert);
+        assert_eq!(region(false, true, (640.0, 512.0), CLIENT, BOTH), Region::Shop);
     }
 
     #[test]

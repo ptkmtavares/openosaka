@@ -10,7 +10,7 @@ pub(super) static KEYS: &[Key] = &[
         "controls.camera_key",
         Scope::Shared,
         "\"mouse:left\"",
-        "Held, a drag turns the camera; in the window's move area the same drag moves the window.",
+        "Held, a drag turns the camera; in the window's move area the same drag moves the window (see drag.*).",
         |s| s.controls.camera
     ),
     enum_key!(

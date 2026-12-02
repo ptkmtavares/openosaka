@@ -61,12 +61,13 @@ const HEIGHT_KEY: &str = "window.height";
 /// because the original had neither, and `game.hidden_content` because the original never used the content it stores;
 /// interpolation only matters under modern pacing, and the preset leaves every `modern.*` key off together. The
 /// brightness, grading, upscale-filter, sharpen, antialiasing and post-process anti-aliasing keys return the picture to
-/// the original's unadjusted frames.
+/// the original's unadjusted frames. `drag.window_move` is on because the original moved the window with a drag outside
+/// the camera's circle.
 /// Source: `VisualOptions::original`, the `Pacing::Original` speed check of `simulate`, and the registry documentation
 /// of `game.pacing`, `frame.max_fps`, `display.fit`, `display.ui_scale`, `graphics.render_scale`, `graphics.mipmaps`,
 /// `graphics.texture_compression`, `graphics.antialiasing`, `graphics.post_aa`, `graphics.upscale_filter`,
-/// `graphics.sharpen`, `color.brightness`, `color.gamma`, `color.contrast`, `color.saturation`, `window.splash` and
-/// `window.startup_hud_ms`.
+/// `graphics.sharpen`, `color.brightness`, `color.gamma`, `color.contrast`, `color.saturation`, `window.splash`,
+/// `window.startup_hud_ms` and `drag.window_move` (`00459bf0`, as `cursor.rs` of the app transcribes it).
 const ORIGINAL_TEXT: &str = r#"
 [game]
 pacing = "original"
@@ -101,6 +102,9 @@ present_mode = "immediate"
 [window]
 splash = "original"
 startup_hud_ms = 5000
+
+[drag]
+window_move = true
 
 [modern]
 smooth_transitions = false
@@ -550,6 +554,7 @@ mod tests {
             !original.visual.smooth_transitions && !original.visual.secondary_physics && !original.graphics.mipmaps
         );
         assert!(!original.hidden_content, "the original never used the content it stores");
+        assert!(original.drag.window_move && !Settings::default().drag.window_move, "the original moved the window");
         assert_eq!(
             (original.frame.max_fps, original.frame.present_mode),
             (Some(60), PresentMode::Immediate),

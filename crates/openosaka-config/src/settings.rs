@@ -9,7 +9,7 @@ use crate::error::SettingsError;
 use crate::options::{Fit, Mode, Pacing, VisualOptions};
 use crate::paths::{SaveName, default_path};
 use crate::scope::{Address, locate};
-use crate::sections::{ColorSettings, ControlSettings, FrameSettings, GraphicsSettings, WindowSettings};
+use crate::sections::{ColorSettings, ControlSettings, DragSettings, FrameSettings, GraphicsSettings, WindowSettings};
 use crate::{keys, presets, write};
 use std::collections::BTreeSet;
 use std::io;
@@ -62,6 +62,8 @@ pub struct Settings {
     pub speed_presets: Vec<u32>,
     /// `[controls]`: the bindings of every input.
     pub controls: ControlSettings,
+    /// `[drag]`: what a pointer drag does (turns the camera, moves the window).
+    pub drag: DragSettings,
     /// Present interpolated states between game updates (window, modern pacing).
     pub interpolation: bool,
     /// Buy the shop offer automatically once the windup elapses.
@@ -125,6 +127,7 @@ impl Default for Settings {
             speed_milli: SPEED_SCALE,
             speed_presets: vec![500, 1000, 2000, 4000, 10000],
             controls: ControlSettings::default(),
+            drag: DragSettings::default(),
             interpolation: true,
             autobuy: false,
             autobuy_windup_ms: DEFAULT_AUTOBUY_WINDUP_MS,
@@ -383,6 +386,12 @@ pub(crate) fn keyed_values(table: &toml::Table) -> Result<Vec<(Address, &toml::V
 }
 
 impl Settings {
+    /// The bindings the wallpaper's mouse reads: [`Settings::controls`] with the camera off while
+    /// `drag.camera_rotation` is, since the wallpaper has no window to move with the same drag.
+    pub fn wallpaper_controls(&self) -> ControlSettings {
+        ControlSettings { camera: self.controls.camera.filter(|_| self.drag.camera_rotation), ..self.controls.clone() }
+    }
+
     /// Applies one layer of values (the file, a preset): first the shared values, then those of the tables of
     /// [`Settings::surface`], so a frontend's own value wins whatever the order in the text.
     pub(crate) fn apply_layer<'v>(

@@ -393,6 +393,7 @@ mod color;
 mod controls;
 mod debug;
 mod display;
+mod drag;
 mod frame;
 mod game;
 mod graphics;
@@ -415,6 +416,7 @@ static SECTIONS: &[&[Key]] = &[
     modern::KEYS,
     wallpaper::KEYS,
     controls::KEYS,
+    drag::KEYS,
     debug::KEYS,
 ];
 
@@ -536,6 +538,7 @@ mod tests {
                 "modern",
                 "wallpaper",
                 "controls",
+                "drag",
                 "debug"
             ]
         );

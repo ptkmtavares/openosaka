@@ -20,7 +20,11 @@ impl App<'_, '_> {
             let over_panel = self
                 .canvas_position(position)
                 .is_some_and(|(x, y)| panel_contains(layout.viewport, layout.scale, x, y));
-            return if inert || over_panel || self.hud.as_ref().is_some_and(|hud| hud.quit_at.is_some()) {
+            return if inert
+                || over_panel
+                || !self.settings.drag.window_move
+                || self.hud.as_ref().is_some_and(|hud| hud.quit_at.is_some())
+            {
                 Region::Inert
             } else {
                 Region::Window
@@ -28,7 +32,7 @@ impl App<'_, '_> {
         }
         let shop_hit = frame.is_some_and(|frame| frame.shop_open)
             && self.canvas_position(position).is_some_and(|click| Shop::hit_test(click, self.ui_viewport));
-        cursor::region(inert, shop_hit, position, (size.width, size.height))
+        cursor::region(inert, shop_hit, position, (size.width, size.height), self.settings.drag)
     }
 
     /// Sets the cursor of the pointer's region (only when it changed).

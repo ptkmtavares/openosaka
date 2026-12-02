@@ -305,14 +305,16 @@ impl App<'_, '_> {
             }
             return;
         }
-        if let Some(hold) = gesture.hold {
-            self.pointer.hold(hold);
-        }
-        if let Some((dx, dy)) = gesture.motion {
-            self.pointer.motion(
-                dx * CAMERA_REFERENCE_WIDTH / f64::from(width),
-                dy * CAMERA_REFERENCE_HEIGHT / f64::from(height),
-            );
+        if self.settings.drag.camera_rotation {
+            if let Some(hold) = gesture.hold {
+                self.pointer.hold(hold);
+            }
+            if let Some((dx, dy)) = gesture.motion {
+                self.pointer.motion(
+                    dx * CAMERA_REFERENCE_WIDTH / f64::from(width),
+                    dy * CAMERA_REFERENCE_HEIGHT / f64::from(height),
+                );
+            }
         }
         self.pointer.wheel_units(gesture.zoom);
         if let Some((start, end)) = gesture.tap
@@ -448,6 +450,9 @@ impl App<'_, '_> {
                 let region = self.region();
                 if region == Region::Window {
                     self.drag_window();
+                    return;
+                }
+                if !self.settings.drag.camera_rotation {
                     return;
                 }
                 self.cursor.rotating = region == Region::Camera;

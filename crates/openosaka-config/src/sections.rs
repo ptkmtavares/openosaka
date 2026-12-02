@@ -1,6 +1,7 @@
-//! The settings of the sections that group several fields: `[window]`, `[graphics]`, `[color]` and `[frame]`. A
-//! section of the file with more than one field of its own is one struct of [`Settings`](crate::Settings), so a new
-//! setting of a section is one field here, one entry in `keys/<section>.rs` and nothing else in the registry.
+//! The settings of the sections that group several fields: `[window]`, `[graphics]`, `[color]`, `[frame]`, `[drag]`
+//! and `[controls]`. A section of the file with more than one field of its own is one struct of
+//! [`Settings`](crate::Settings), so a new setting of a section is one field here, one entry in `keys/<section>.rs` and
+//! nothing else in the registry.
 
 use crate::defaults::{
     DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_KEY, DEFAULT_CONTRAST_PERCENT, DEFAULT_EXIT_KEY,
@@ -147,6 +148,23 @@ impl Default for FrameSettings {
             max_fps: DEFAULT_MAX_FPS.into(),
             battery_fps: DEFAULT_BATTERY_FPS,
         }
+    }
+}
+
+/// `[drag]`: what a pointer drag on the game does. The original splits the window in two (a circle that turns the
+/// camera, the rest that moves the window); each half can be turned off, and the one left takes the whole surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DragSettings {
+    /// `drag.camera_rotation`: a drag turns the camera. Shared: the wallpaper has no window to move, so there it only
+    /// switches the camera binding.
+    pub camera_rotation: bool,
+    /// `drag.window_move`: a drag moves the window. Window only.
+    pub window_move: bool,
+}
+
+impl Default for DragSettings {
+    fn default() -> Self {
+        Self { camera_rotation: true, window_move: false }
     }
 }
 
