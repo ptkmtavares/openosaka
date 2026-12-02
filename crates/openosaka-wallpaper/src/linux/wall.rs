@@ -224,12 +224,12 @@ impl Wall {
 
     /// While the outputs are covered: asks each for a frame callback with an empty commit, which draws nothing and
     /// takes no swapchain image, and presents nothing until the compositor answers one promptly (`Cover::answered`).
-    fn probe(&mut self, qh: &QueueHandle<Self>, now: Instant) {
+    fn probe(&mut self, qh: &QueueHandle<Self>) {
         for out in self.outs.iter_mut().filter(|out| out.configured && !out.cover.pending()) {
             let surface = out.layer.wl_surface();
             surface.frame(qh, surface.clone());
             out.layer.commit();
-            out.cover.requested(now);
+            out.cover.requested(Instant::now());
         }
     }
 }
@@ -319,7 +319,7 @@ impl Wall {
         self.awaiting_frame = false;
         match self.throttle.paused() {
             Some(PauseReason::Fullscreen) => {
-                self.probe(qh, now);
+                self.probe(qh);
                 return Ok(None);
             }
             Some(_) => return Ok(None),
@@ -342,7 +342,7 @@ impl Wall {
                     let wl_surface = out.layer.wl_surface();
                     wl_surface.frame(qh, wl_surface.clone());
                     out.layer.commit();
-                    out.cover.requested(now);
+                    out.cover.requested(Instant::now());
                 }
                 continue;
             }
@@ -432,7 +432,7 @@ impl Wall {
             let wl_surface = out.layer.wl_surface();
             if !out.cover.pending() {
                 wl_surface.frame(qh, wl_surface.clone());
-                out.cover.requested(now);
+                out.cover.requested(Instant::now());
             }
             let context = self.pool.context_mut(out.context);
             let mut drawn = context

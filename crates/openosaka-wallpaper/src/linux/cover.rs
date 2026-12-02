@@ -96,6 +96,16 @@ mod tests {
     }
 
     #[test]
+    fn slow_preparation_does_not_count_as_callback_latency() {
+        let started = Instant::now();
+        let requested = started + Duration::from_secs(1);
+        let mut cover = Cover::new();
+        cover.requested(requested);
+        cover.answered(requested + 17 * MS);
+        assert!(!cover.covered());
+    }
+
+    #[test]
     fn an_unanswered_request_means_covered_after_the_wait_and_a_late_answer_keeps_it_so() {
         let t0 = Instant::now();
         let mut cover = Cover::new();

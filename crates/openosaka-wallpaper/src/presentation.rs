@@ -40,6 +40,18 @@ fn stalled(due: Option<Instant>, now: Instant) -> bool {
     due.is_some_and(|due| now.saturating_duration_since(due) >= STALL_GRACE)
 }
 
+/// Updates the pass-thread hint when outputs disappear or return.
+fn output_hint(drawable: bool, unavailable: &mut bool) -> Option<u64> {
+    if !drawable {
+        *unavailable = true;
+        Some(u64::MAX)
+    } else if std::mem::take(unavailable) {
+        Some(0)
+    } else {
+        None
+    }
+}
+
 /// Everything that wakes the event loop. `N` is what a frontend adds: the Windows shell notices.
 pub(crate) enum Event<N> {
     /// The pass thread published a frame.
@@ -122,6 +134,7 @@ pub(crate) struct Presentation<'a, 's, N: 'static> {
     switch_requested: bool,
     /// The presenter stalled and the pass thread was told to build every frame again; cleared by the next present.
     recovering: bool,
+    unavailable: bool,
 }
 
 /// Runs the world's pass thread beside the event loop. `frontend` builds the frontend's app around the `Presentation` it
@@ -205,6 +218,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             failure: None,
             switch_requested: false,
             recovering: false,
+            unavailable: false,
         }
     }
 
@@ -327,6 +341,16 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         let drawable = outputs.iter_mut().any(|output| output.as_mut().window.is_some());
         self.apply_pause(outputs);
         self.apply_cap();
+        if let Some(hint) = output_hint(drawable, &mut self.unavailable) {
+            self.shared.set_present_due_us(if drawable && self.paused().is_some() { u64::MAX } else { hint });
+            if drawable {
+                self.dirty = true;
+            } else {
+                self.pacer = Pacer::new(self.pacer.interval());
+                self.redraw_due = None;
+                self.recovering = false;
+            }
+        }
         if self.redraw_due.is_some_and(|at| at <= now) {
             self.redraw_due = None;
             if self.paused().is_none() {
@@ -340,7 +364,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
         // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there.
         let mut stall_check = None;
-        if self.paused().is_none() {
+        if drawable && self.paused().is_none() {
             match self.pacer.due() {
                 Some(due) if due > now => {
                     let micros = due.saturating_duration_since(self.start).as_micros();
@@ -520,5 +544,15 @@ mod tests {
     fn a_due_time_in_the_future_is_not_a_stall() {
         let now = Instant::now();
         assert!(!stalled(Some(now + Duration::from_secs(1)), now));
+    }
+
+    #[test]
+    fn missing_outputs_suspend_builds_and_return_rearms_presentation() {
+        let mut unavailable = false;
+        assert_eq!(output_hint(true, &mut unavailable), None);
+        assert_eq!(output_hint(false, &mut unavailable), Some(u64::MAX));
+        assert_eq!(output_hint(false, &mut unavailable), Some(u64::MAX));
+        assert_eq!(output_hint(true, &mut unavailable), Some(0));
+        assert_eq!(output_hint(true, &mut unavailable), None);
     }
 }
