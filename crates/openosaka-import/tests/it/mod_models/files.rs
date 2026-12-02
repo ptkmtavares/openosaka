@@ -103,3 +103,30 @@ fn gltf_buffers_may_be_embedded_or_percent_encoded_neighbours() {
         assert!(message.contains("gone.bin"), "{case}: {message}");
     }
 }
+
+#[test]
+fn optional_basis_texture_uses_png_fallback_but_required_does_not() {
+    let scratch = Scratch::new("model-basis-fallback");
+    let mut gl = prop();
+    gl.images.push(json!({"uri": "fallback.png"}));
+    gl.images.push(json!({"uri": "basis.ktx2"}));
+    gl.textures.push(json!({"source": 0, "extensions": {"KHR_texture_basisu": {"source": 1}}}));
+    gl.materials[0]["pbrMetallicRoughness"]["baseColorTexture"] = json!({"index": 0});
+    let mut document = gl.json(Some("prop.bin"));
+    document["extensionsUsed"] = json!(["KHR_texture_basisu"]);
+    let png = png(4, 4, [1, 2, 3, 255]);
+    let basis = b"\xabKTX 20\xbb\r\n\x1a\ninvalid BasisLZ";
+    let convert = |doc: &serde_json::Value| {
+        let text = serde_json::to_vec(doc).unwrap();
+        convert_files(
+            &scratch,
+            "prop.gltf",
+            &[("prop.gltf", &text), ("prop.bin", &gl.bin.data), ("fallback.png", &png), ("basis.ktx2", basis)],
+        )
+    };
+    let result = convert(&document).expect("optional extension falls back to PNG");
+    assert_eq!(decoded(&result).geometries.len(), 1);
+    document["extensionsRequired"] = json!(["KHR_texture_basisu"]);
+    let error = convert(&document).unwrap_err().to_string();
+    assert!(error.contains("image 1"), "{error}");
+}

@@ -617,7 +617,8 @@ mod tests {
         ] {
             let path = dir.join(name);
             File::create(&path).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
-            assert!(convert("test", &path).is_err(), "{name}");
+            let error = convert("test", &path).unwrap_err().to_string();
+            assert!(error.contains("268435456-byte limit"), "{name}: {error}");
         }
     }
 }

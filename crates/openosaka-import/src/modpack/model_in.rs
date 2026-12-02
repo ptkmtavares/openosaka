@@ -62,10 +62,6 @@ pub(super) type OsakaJoints<'a> = &'a dyn Fn(&[String]) -> Result<bool>;
 pub fn convert_model(name: &str, file: &Path, osaka_joints: &HashSet<String>) -> Result<Vec<u8>> {
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     let shown = file.display();
-    let meta = std::fs::metadata(file).map_err(|e| reject(format!("{shown}: {e}")))?;
-    if meta.len() > MAX_INPUT {
-        return Err(reject(format!("{shown}: {} bytes exceed the 256 MiB per-file limit", meta.len())));
-    }
     let bytes = read_bounded(file, MAX_INPUT).map_err(|e| reject(format!("{shown}: {e}")))?;
     let dir = file.parent().unwrap_or_else(|| Path::new("."));
     let files = |rel: &str| read_beside(dir, rel);

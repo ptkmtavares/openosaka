@@ -203,6 +203,34 @@ mod tests {
         assert!(find_resource(&pe, RT_BITMAP, 1).is_err());
     }
 
+    #[test]
+    fn resource_directory_in_virtual_padding_is_rejected() {
+        let mut pe = vec![0u8; 1024];
+        pe[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        pe[0x40..0x44].copy_from_slice(b"PE\0\0");
+        pe[0x46..0x48].copy_from_slice(&1u16.to_le_bytes());
+        pe[0x54..0x56].copy_from_slice(&0xe0u16.to_le_bytes());
+        let table = 0x40 + 24 + 0xe0;
+        pe[table + 8..table + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[table + 12..table + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[table + 16..table + 20].copy_from_slice(&0x100u32.to_le_bytes());
+        pe[table + 20..table + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[0x40 + 24 + 96 + 16..0x40 + 24 + 96 + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        let root = 0x200;
+        for (offset, id, next) in [(0, RT_BITMAP, 0x8000_0018u32), (0x18, 1, 0x8000_0030), (0x30, 0, 0x48)] {
+            pe[root + offset + 14..root + offset + 16].copy_from_slice(&1u16.to_le_bytes());
+            pe[root + offset + 16..root + offset + 20].copy_from_slice(&id.to_le_bytes());
+            pe[root + offset + 20..root + offset + 24].copy_from_slice(&next.to_le_bytes());
+        }
+        pe[root + 0x48..root + 0x4c].copy_from_slice(&0x1080u32.to_le_bytes());
+        pe[root + 0x4c..root + 0x50].copy_from_slice(&1u32.to_le_bytes());
+        pe[root + 0x80] = 42;
+        assert_eq!(find_resource(&pe, RT_BITMAP, 1).unwrap(), &[42]);
+        pe[0x40 + 24 + 96 + 16..0x40 + 24 + 96 + 20].copy_from_slice(&0x1100u32.to_le_bytes());
+        pe.copy_within(root..root + 0x80, root + 0x100);
+        assert!(find_resource(&pe, RT_BITMAP, 1).is_err());
+    }
+
     /// The original `tsu_han.exe` bytes (read only, never executed): tier 2, `OPENOSAKA_ORIGINAL` names the game directory.
     fn exe() -> Vec<u8> {
         let path = openosaka_testkit::original().join("tsu_han.exe");

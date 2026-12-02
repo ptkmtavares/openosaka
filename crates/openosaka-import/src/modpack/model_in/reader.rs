@@ -226,9 +226,16 @@ impl<'a, 'd> Reader<'a, 'd> {
             .array("textures")
             .get(tex)
             .ok_or_else(|| reject(format!("{here}: texture {tex} does not exist")))?;
-        let source = index(texture.pointer("/extensions/KHR_texture_basisu/source"))
-            .or_else(|| index(texture.get("source")))
-            .ok_or_else(|| reject(format!("{here}: texture {tex} has no image")))?;
+        let basis = index(texture.pointer("/extensions/KHR_texture_basisu/source"));
+        let required = self.doc.json.get("extensionsRequired").and_then(Value::as_array).is_some_and(|extensions| {
+            extensions.iter().any(|extension| extension.as_str() == Some("KHR_texture_basisu"))
+        });
+        let source = if required {
+            basis.or_else(|| index(texture.get("source")))
+        } else {
+            index(texture.get("source")).or(basis)
+        }
+        .ok_or_else(|| reject(format!("{here}: texture {tex} has no image")))?;
         if let Some(&done) = self.images.get(&source) {
             return Ok(done);
         }
