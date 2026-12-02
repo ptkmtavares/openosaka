@@ -30,6 +30,9 @@ const DEFAULT_VARIANT: &str = "default";
 /// Pixels between the cells of the contact sheet (and around them).
 const SHEET_GAP: u32 = 4;
 
+/// Bound the sheet's RGBA allocation to the same 512 MiB limit as decoded images.
+const MAX_SHEET_BYTES: u64 = 1 << 29;
+
 /// The contact sheet background.
 const SHEET_BACKGROUND: [u8; 4] = [32, 32, 32, 255];
 
@@ -46,6 +49,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
         return Err(format!("the variant `{}` is given twice", repeated.name).into());
     }
     let steps = load_scenario(args.scenario.as_deref(), "debug capture")?;
+    check_capture_collisions(&steps, &updates)?;
     let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     fs::create_dir_all(&args.out).map_err(|error| format!("{}: {error}", args.out.display()))?;
 
@@ -144,9 +148,8 @@ fn write_sheet(out: &Path, rows: &[Vec<Rgba>], variants: &[&str], updates: &[u64
         .iter()
         .flatten()
         .fold((0, 0), |(width, height), image| (width.max(image.width()), height.max(image.height())));
-    let (count_rows, count_columns) = (rows.len() as u32, updates.len() as u32);
-    let sheet_width = count_columns * (cell.0 + SHEET_GAP) + SHEET_GAP;
-    let sheet_height = count_rows * (cell.1 + SHEET_GAP) + SHEET_GAP;
+    let (sheet_width, sheet_height) = sheet_size(rows.len(), updates.len(), cell)?;
+    let (count_rows, count_columns) = (rows.len(), updates.len());
     let mut sheet = Rgba::filled(sheet_width, sheet_height, SHEET_BACKGROUND);
     for (row, images) in rows.iter().enumerate() {
         for (column, image) in images.iter().enumerate() {
@@ -168,4 +171,85 @@ fn write_sheet(out: &Path, rows: &[Vec<Rgba>], variants: &[&str], updates: &[u64
     let path = out.join("sheet.json");
     let text = serde_json::to_string_pretty(&description).map_err(|error| error.to_string())?;
     fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Checks geometry before allocating or computing cell offsets.
+fn sheet_size(rows: usize, columns: usize, cell: (u32, u32)) -> Result<(u32, u32), String> {
+    let side = |count: usize, size: u32| {
+        u32::try_from(count).ok()?.checked_mul(size.checked_add(SHEET_GAP)?)?.checked_add(SHEET_GAP)
+    };
+    let width = side(columns, cell.0).ok_or("contact sheet dimensions are too large")?;
+    let height = side(rows, cell.1).ok_or("contact sheet dimensions are too large")?;
+    if u64::from(width) * u64::from(height) > MAX_SHEET_BYTES / 4 {
+        return Err("contact sheet exceeds the 512 MiB image limit".into());
+    }
+    Ok((width, height))
+}
+
+/// Scenario saves must not overwrite a capture, or create a directory at its path.
+fn check_capture_collisions(steps: &[super::scenario::Step], updates: &BTreeSet<u64>) -> Result<(), String> {
+    use std::path::Component;
+
+    for step in steps {
+        let Some(save) = &step.save else { continue };
+        let Some(Component::Normal(name)) =
+            Path::new(save).components().find(|part| !matches!(part, Component::CurDir))
+        else {
+            continue;
+        };
+        let name = name.to_string_lossy();
+        for update in updates {
+            let capture = format!("u{update}.png");
+            let conflicts = if name.contains("{i}") {
+                // A repetition index is a canonical decimal substring of the capture name.
+                (0..capture.len()).any(|start| {
+                    (start + 1..=capture.len()).any(|end| {
+                        let index = &capture[start..end];
+                        index.parse::<u32>().is_ok_and(|i| {
+                            i < step.repeat
+                                && i.to_string() == index
+                                && name.replace("{i}", index).eq_ignore_ascii_case(&capture)
+                        })
+                    })
+                })
+            } else {
+                name.eq_ignore_ascii_case(&capture)
+            };
+            if conflicts {
+                return Err(format!("line {}: `save` conflicts with capture {capture}", step.line));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sheet_geometry_checks_dimensions_and_allocation() {
+        assert_eq!(sheet_size(2, 3, (10, 20)).unwrap(), (46, 52));
+        assert!(sheet_size(1, usize::MAX, (1, 1)).is_err());
+        assert!(sheet_size(1, 1, (u32::MAX, 1)).is_err());
+        assert!(sheet_size(1, 1, (11_578, 11_578)).is_err());
+        assert!(sheet_size(1, 1, (11_577, 11_577)).is_ok());
+        assert!(sheet_size(1, 1, (16_376, 8_184)).is_ok());
+        assert!(sheet_size(1, 1, (16_377, 8_184)).is_err());
+    }
+
+    #[test]
+    fn scenario_saves_cannot_collide_with_captures() {
+        let updates = BTreeSet::from([0, 12, 22]);
+        for save in ["u0.png", "./U12.PNG", "u{i}.png", "u{i}{i}.png", "u12.png/child"] {
+            let text = format!(r#"{{"tool":"world_state","save":"{save}","repeat":13}}"#);
+            let steps = super::super::scenario::parse(&text).unwrap();
+            assert!(check_capture_collisions(&steps, &updates).is_err(), "{save}");
+        }
+        for save in ["u01.png", "u13.png", "sub/u0.png", "u{i}.jpg", "u{i}{i}.png"] {
+            let text = format!(r#"{{"tool":"world_state","save":"{save}","repeat":2}}"#);
+            let steps = super::super::scenario::parse(&text).unwrap();
+            assert!(check_capture_collisions(&steps, &updates).is_ok(), "{save}");
+        }
+    }
 }
