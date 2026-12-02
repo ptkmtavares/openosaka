@@ -120,9 +120,10 @@ fn failed_import_keeps_previous_base() {
     std::fs::create_dir_all(content.join("base.old-2")).unwrap();
     assert!(import_game(&GameSource::open(&game).unwrap(), &content).is_err());
     assert_eq!(std::fs::read(content.join("base/marker")).unwrap(), b"previous");
-    let leftovers: Vec<_> =
+    let mut leftovers: Vec<_> =
         content.read_dir().unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(leftovers, ["base"], "no base.tmp-*/base.old-* left");
+    leftovers.sort();
+    assert_eq!(leftovers, [".import.lock", "base"], "no base.tmp-*/base.old-* left");
 }
 
 #[test]
@@ -137,5 +138,5 @@ fn stale_leftovers_are_removed_before_a_successful_import() {
     let mut names: Vec<_> =
         content.read_dir().unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
-    assert_eq!(names, ["base", "keepme"]);
+    assert_eq!(names, [".import.lock", "base", "keepme"]);
 }
