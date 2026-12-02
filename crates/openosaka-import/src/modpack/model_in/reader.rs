@@ -139,12 +139,22 @@ pub(super) struct Reader<'a, 'd> {
     pub(super) osaka_joints: OsakaJoints<'a>,
     /// glTF image -> output texture.
     images: HashMap<usize, usize>,
+    /// glTF textures whose optional extension succeeded after the core image failed.
+    fallback_textures: HashMap<usize, usize>,
     textures: Vec<TexOut>,
 }
 
 impl<'a, 'd> Reader<'a, 'd> {
     fn new(name: &'a str, doc: &'a Doc<'d>, files: Files<'a>, osaka_joints: OsakaJoints<'a>) -> Self {
-        Self { name, doc, files, osaka_joints, images: HashMap::new(), textures: Vec::new() }
+        Self {
+            name,
+            doc,
+            files,
+            osaka_joints,
+            images: HashMap::new(),
+            fallback_textures: HashMap::new(),
+            textures: Vec::new(),
+        }
     }
 
     fn run(mut self) -> Result<Model> {
@@ -221,6 +231,9 @@ impl<'a, 'd> Reader<'a, 'd> {
 
     /// The output texture of glTF texture `tex`: its image, converted once.
     fn texture(&mut self, tex: usize, here: &str) -> Result<usize> {
+        if let Some(&texture) = self.fallback_textures.get(&tex) {
+            return Ok(texture);
+        }
         let texture = self
             .doc
             .array("textures")
@@ -236,13 +249,18 @@ impl<'a, 'd> Reader<'a, 'd> {
             return self.texture_source(tex, source, here);
         }
         match (core, basis) {
+            (Some(first), Some(second)) if first == second => self.texture_source(tex, first, here),
             (Some(first), Some(second)) => match self.texture_source(tex, first, here) {
                 Ok(texture) => Ok(texture),
-                Err(first_error) => self.texture_source(tex, second, here).map_err(|second_error| {
-                    reject(format!(
+                Err(first_error) => match self.texture_source(tex, second, here) {
+                    Ok(texture) => {
+                        self.fallback_textures.insert(tex, texture);
+                        Ok(texture)
+                    }
+                    Err(second_error) => Err(reject(format!(
                         "{here}: texture {tex}: core image failed ({first_error}); Basis image failed ({second_error})"
-                    ))
-                }),
+                    ))),
+                },
             },
             (Some(source), None) | (None, Some(source)) => self.texture_source(tex, source, here),
             (None, None) => Err(reject(format!("{here}: texture {tex} has no image"))),
@@ -321,6 +339,54 @@ impl<'a, 'd> Reader<'a, 'd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_texture_reuses_success_but_not_failures() {
+        use std::cell::Cell;
+
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 4, 4);
+            encoder.set_color(png::ColorType::Rgba);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&[255; 64]).unwrap();
+        }
+        let ktx = convert_texture_bytes("textures/good", "png", &png).unwrap();
+        let json = serde_json::json!({
+            "textures": [
+                {"source": 0, "extensions": {"KHR_texture_basisu": {"source": 1}}},
+                {"source": 0, "extensions": {"KHR_texture_basisu": {"source": 2}}},
+                {"source": 0, "extensions": {"KHR_texture_basisu": {"source": 0}}}
+            ],
+            "images": [{"uri": "bad.jpg"}, {"uri": "good.ktx2"}, {"uri": "bad.ktx2"}],
+            "materials": [
+                {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+                {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+            ]
+        });
+        let doc = Doc { json: &json, buffers: Vec::new() };
+        let bad_reads = Cell::new(0);
+        let files = |name: &str| {
+            if name == "bad.jpg" {
+                bad_reads.set(bad_reads.get() + 1);
+                Ok(vec![0xff, 0xd8, 0xff, 0xd9])
+            } else if name == "good.ktx2" {
+                Ok(ktx.clone())
+            } else {
+                Ok(vec![])
+            }
+        };
+        let mut reader = Reader::new("model", &doc, &files, &|_| Ok(false));
+        let materials = reader.materials().unwrap();
+        assert_eq!(materials[0].texture, materials[1].texture);
+        assert_eq!(bad_reads.get(), 1);
+        let error = reader.texture(1, "other material").unwrap_err().to_string();
+        assert!(error.contains("image 0") && error.contains("image 2"), "{error}");
+        assert_eq!(bad_reads.get(), 2);
+        let error = reader.texture(2, "same source").unwrap_err().to_string();
+        assert!(!error.contains("Basis image failed"), "{error}");
+        assert_eq!(bad_reads.get(), 3);
+    }
 
     #[test]
     fn required_extensions_are_not_silently_ignored() {
