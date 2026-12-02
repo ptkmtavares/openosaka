@@ -21,18 +21,29 @@ pub struct ClipMask {
     pub width: u32,
     /// Height in texels.
     pub height: u32,
-    /// Visible runs of each row, one list per row.
-    pub rows: Vec<Vec<(u32, u32)>>,
+    rows: Vec<Vec<(u32, u32)>>,
 }
 
 impl ClipMask {
+    /// Constructs a mask from top-first rows of visible runs.
+    pub fn new(width: u32, height: u32, rows: Vec<Vec<(u32, u32)>>) -> Self {
+        Self { width, height, rows }
+    }
+
     /// The visible runs, one list per row.
     pub fn rows(&self) -> &[Vec<(u32, u32)>] {
         &self.rows
     }
 
-    /// Visible area as `(x, y, w, h)` rectangles, rescaled to `size`.
+    /// Rectangles covering the visible pixels scaled to `size`: rows use nearest-neighbour sampling,
+    /// run starts are floored, ends are ceiled, and equal adjacent rows are merged.
     pub fn rectangles(&self, size: (u32, u32)) -> Vec<(u32, u32, u32, u32)> {
+        if self.width == 0
+            || self.rows.len() != self.height as usize
+            || self.rows.iter().flatten().any(|&(start, end)| start > end || end > self.width)
+        {
+            return Vec::new();
+        }
         let (w, h) = (u64::from(self.width), u64::from(self.height));
         let mut out: Vec<(u32, u32, u32, u32)> = Vec::new();
         let mut previous: Option<Vec<(u32, u32)>> = None;
@@ -42,21 +53,20 @@ impl ClipMask {
         };
         for y in 0..size.1 {
             let source = &self.rows[(u64::from(y) * h / u64::from(size.1)) as usize];
-            let scaled: Vec<(u32, u32)> = source
-                .iter()
-                .map(|&(a, b)| {
+            let scaled = || {
+                source.iter().map(|&(a, b)| {
                     (
                         (u64::from(a) * u64::from(size.0) / w) as u32,
                         (u64::from(b) * u64::from(size.0)).div_ceil(w) as u32,
                     )
                 })
-                .collect();
-            if previous.as_ref() != Some(&scaled) {
+            };
+            if !previous.as_ref().is_some_and(|runs| runs.iter().copied().eq(scaled())) {
                 if let Some(runs) = previous.take() {
                     flush(&mut out, &runs, start_row, y);
                 }
                 start_row = y;
-                previous = Some(scaled);
+                previous = Some(scaled().collect());
             }
         }
         if let Some(runs) = previous {
@@ -93,4 +103,27 @@ pub fn decode_clip_mask(bytes: &[u8], expected_size: u32) -> Result<ClipMask> {
         rows.push(runs);
     }
     Ok(ClipMask { width, height, rows })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rectangles_merge_equal_rows_and_scale_to_the_client() {
+        let mask = ClipMask::new(4, 4, vec![vec![(0, 4)], vec![(0, 4)], vec![(2, 4)], vec![(2, 4)]]);
+        assert_eq!(mask.rectangles((4, 4)), vec![(0, 0, 4, 2), (2, 2, 2, 2)]);
+        assert_eq!(mask.rectangles((8, 8)), vec![(0, 0, 8, 4), (4, 4, 4, 4)]);
+    }
+
+    #[test]
+    fn malformed_masks_do_not_panic() {
+        for mask in [
+            ClipMask::new(0, 1, vec![vec![(0, 0)]]),
+            ClipMask::new(1, 2, vec![vec![(0, 1)]]),
+            ClipMask::new(1, 1, vec![vec![(1, 0)]]),
+        ] {
+            assert!(mask.rectangles((1, 1)).is_empty());
+        }
+    }
 }

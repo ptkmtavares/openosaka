@@ -132,6 +132,5 @@ fn ui_splash_cursors_and_clip_masks_match_original_bit_for_bit() {
         let mask = store.load_clip_mask(size).expect("load_clip_mask");
         assert_eq!((mask.width, mask.height), (orig_mask.width, orig_mask.height));
         assert_eq!(mask.rows(), orig_mask.rows(), "clip_{size} rows");
-        assert_eq!(mask.rectangles((size, size)), orig_mask.rectangles((size, size)), "clip_{size} rectangles");
     }
 }

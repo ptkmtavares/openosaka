@@ -9,6 +9,7 @@
 //! (LIKELY: the speech-bubble tail is at the lower left; the original's row flip is not separately verified).
 
 use super::container::decode_pack;
+use openosaka_content::ClipMask;
 
 /// Whole-pack XOR key.
 pub const CLIPPER_KEY: u32 = 0xd274_5ab9;
@@ -18,59 +19,6 @@ pub const CLIPPER_KEY: u32 = 0xd274_5ab9;
 const MAX_BITMAP_SIDE: i32 = 8192;
 /// Palette entries of an 8bpp bitmap (2^8). A stored count of 0 means all 256 entries, per the BMP convention.
 const MAX_PALETTE_COLOURS: u32 = 256;
-
-/// Visible (non-key) pixels of one clipper bitmap as per-row runs, top row first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClipMask {
-    /// Width in pixels.
-    pub width: u32,
-    /// Height in pixels.
-    pub height: u32,
-    /// `[x_start, x_end)` runs of each row.
-    rows: Vec<Vec<(u32, u32)>>,
-}
-
-impl ClipMask {
-    /// `[x_start, x_end)` visible runs of each row, top row first.
-    pub fn rows(&self) -> &[Vec<(u32, u32)>] {
-        &self.rows
-    }
-
-    /// Rectangles `(x, y, w, h)` covering the visible pixels, with the mask scaled to a `size` client area
-    /// (nearest row, start floored and end ceiled) and identical vertically adjacent rows merged.
-    pub fn rectangles(&self, size: (u32, u32)) -> Vec<(u32, u32, u32, u32)> {
-        let (w, h) = (u64::from(self.width), u64::from(self.height));
-        let mut out: Vec<(u32, u32, u32, u32)> = Vec::new();
-        let mut previous: Option<Vec<(u32, u32)>> = None;
-        let mut start_row = 0;
-        let flush = |out: &mut Vec<_>, runs: &[(u32, u32)], from: u32, to: u32| {
-            out.extend(runs.iter().map(|&(a, b)| (a, from, b - a, to - from)));
-        };
-        for y in 0..size.1 {
-            let source = &self.rows[(u64::from(y) * h / u64::from(size.1)) as usize];
-            let scaled: Vec<(u32, u32)> = source
-                .iter()
-                .map(|&(a, b)| {
-                    (
-                        (u64::from(a) * u64::from(size.0) / w) as u32,
-                        ((u64::from(b) * u64::from(size.0)).div_ceil(w)) as u32,
-                    )
-                })
-                .collect();
-            if previous.as_ref() != Some(&scaled) {
-                if let Some(runs) = previous.take() {
-                    flush(&mut out, &runs, start_row, y);
-                }
-                start_row = y;
-                previous = Some(scaled);
-            }
-        }
-        if let Some(runs) = previous {
-            flush(&mut out, &runs, start_row, size.1);
-        }
-        out
-    }
-}
 
 /// Why a clipper pack is not usable.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,7 +171,7 @@ fn mask_of(bitmap: &[u8]) -> Result<ClipMask, ClipperError> {
         }
         rows.push(runs);
     }
-    Ok(ClipMask { width, height, rows })
+    Ok(ClipMask::new(width, height, rows))
 }
 
 #[cfg(test)]
@@ -268,14 +216,6 @@ mod tests {
         let mask = parse_clipper(&pack, (4, 4)).unwrap();
         assert_eq!(mask.rectangles((4, 4)), vec![(1, 0, 2, 1), (0, 1, 4, 1), (0, 3, 1, 1), (3, 3, 1, 1)]);
         assert_eq!(parse_clipper(&pack, (8, 8)).unwrap().rectangles((8, 8)), vec![(0, 0, 8, 8)]);
-    }
-
-    #[test]
-    fn rectangles_merge_equal_rows_and_scale_to_the_client() {
-        let pack = encoded(bitmap(4, &["####", "####", "..##", "..##"]));
-        let mask = parse_clipper(&pack, (4, 4)).unwrap();
-        assert_eq!(mask.rectangles((4, 4)), vec![(0, 0, 4, 2), (2, 2, 2, 2)]);
-        assert_eq!(mask.rectangles((8, 8)), vec![(0, 0, 8, 4), (4, 4, 4, 4)]);
     }
 
     #[test]
