@@ -90,7 +90,7 @@ fn settings_path(args: &SettingsArgs) -> Result<PathBuf, AppError> {
     Ok(args
         .config
         .clone()
-        .or_else(|| openosaka_config::default_path(|key| std::env::var_os(key), cfg!(windows)))
+        .or_else(|| openosaka_config::default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS))
         .ok_or("no default settings location (XDG_CONFIG_HOME/HOME, APPDATA); pass --config FILE")?)
 }
 

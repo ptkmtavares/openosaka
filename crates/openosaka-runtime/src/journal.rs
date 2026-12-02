@@ -210,7 +210,8 @@ impl JournalSpec {
         if !settings.journal {
             return None;
         }
-        let Some(state) = openosaka_config::default_state_dir(|key| std::env::var_os(key), cfg!(windows)) else {
+        let Some(state) = openosaka_config::default_state_dir(openosaka_config::host_env, openosaka_config::IS_WINDOWS)
+        else {
             eprintln!("warning: no state directory; the session journal is off");
             return None;
         };

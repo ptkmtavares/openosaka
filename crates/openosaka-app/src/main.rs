@@ -492,8 +492,8 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     let persistence = settings.persistence(
         &persistence_args,
         headless_passes.is_some() || capture.is_some(),
-        |key| std::env::var_os(key),
-        cfg!(windows),
+        openosaka_config::host_env,
+        openosaka_config::IS_WINDOWS,
     )?;
     if settings.mode == Mode::Wallpaper {
         #[cfg(feature = "wallpaper")]
@@ -581,7 +581,7 @@ fn old_format_warning(args: &SettingsArgs) -> Option<String> {
     if args.config.is_some() {
         return None;
     }
-    let path = openosaka_config::default_path(|key| std::env::var_os(key), cfg!(windows))?;
+    let path = openosaka_config::default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
     openosaka_config::old_format_warning(&path)
 }
 

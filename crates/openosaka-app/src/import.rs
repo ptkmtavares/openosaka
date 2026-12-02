@@ -30,8 +30,8 @@ fn save_target(
         .persistence(
             &PersistenceArgs { saves_dir: cli_saves_dir, ..PersistenceArgs::default() },
             false,
-            |key| std::env::var_os(key),
-            cfg!(windows),
+            openosaka_config::host_env,
+            openosaka_config::IS_WINDOWS,
         )
         .map_err(|error| error.to_string())
 }
@@ -128,7 +128,7 @@ impl Layout {
         let settings_path = settings
             .source
             .clone()
-            .or_else(|| openosaka_config::default_path(|key| std::env::var_os(key), cfg!(windows)));
+            .or_else(|| openosaka_config::default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS));
         let settings_path = settings_path.ok_or("no settings file location; pass --config FILE")?;
         let settings_dir = std::path::absolute(&settings_path)?.parent().map(Path::to_path_buf).unwrap_or_default();
         let content = std::path::absolute(

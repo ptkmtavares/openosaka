@@ -35,7 +35,7 @@ pub(crate) fn remember(args: &SettingsArgs) {
 
 /// `openosaka report`.
 pub(crate) fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppError> {
-    let state = default_state_dir(|key| std::env::var_os(key), cfg!(windows))
+    let state = default_state_dir(openosaka_config::host_env, openosaka_config::IS_WINDOWS)
         .ok_or("no state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA): no sessions are recorded")?;
     let root = state.join(SESSIONS_DIR);
     if report.list {

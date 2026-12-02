@@ -186,7 +186,7 @@ fn build_check() -> Check {
 }
 
 fn settings_check(args: &SettingsArgs, loaded: &io::Result<Settings>) -> Check {
-    let default = || openosaka_config::default_path(|key| std::env::var_os(key), cfg!(windows));
+    let default = || openosaka_config::default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS);
     let settings = match loaded {
         Ok(settings) => settings,
         Err(error) => {
@@ -259,8 +259,12 @@ fn mods_check(settings: &Settings, content: &Path) -> Check {
 }
 
 fn profile_check(settings: &Settings) -> Check {
-    let persistence =
-        settings.persistence(&PersistenceArgs::default(), false, |key| std::env::var_os(key), cfg!(windows));
+    let persistence = settings.persistence(
+        &PersistenceArgs::default(),
+        false,
+        openosaka_config::host_env,
+        openosaka_config::IS_WINDOWS,
+    );
     let persistence = match persistence {
         Ok(Some(persistence)) => persistence,
         Ok(None) => return Check::ok("profile", "progress is not saved (game.persistence = false)"),
@@ -438,7 +442,7 @@ fn journal_check(settings: Option<&Settings>) -> Check {
     if settings.is_some_and(|settings| !settings.journal) {
         return Check::ok("journal", "the session journal is off (debug.journal = false)");
     }
-    let Some(state) = default_state_dir(|key| std::env::var_os(key), cfg!(windows)) else {
+    let Some(state) = default_state_dir(openosaka_config::host_env, openosaka_config::IS_WINDOWS) else {
         return Check::new(
             "journal",
             Status::Warn,

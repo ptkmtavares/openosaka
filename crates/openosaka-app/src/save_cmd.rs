@@ -20,7 +20,7 @@ const DAY: u64 = 24 * HOUR;
 /// Runs one `save` subcommand.
 pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppError> {
     let settings = args.load_existing(None)?;
-    let dir = settings.saves_dir(None, |key| std::env::var_os(key), cfg!(windows))?;
+    let dir = settings.saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
     let saves = Saves::open(&dir)?;
     let playing = &settings.save;
     match command {
