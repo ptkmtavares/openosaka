@@ -468,7 +468,7 @@ pub fn update(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<Upda
     let result = (|| {
         moved(&mut moves, &previous, &previous_source)?;
         if built.exists() {
-            moved(&mut moves, &built, &recovery.join(".built"))?;
+            moved(&mut moves, &built, &recovery.join(openosaka_content::BUILT_DIR))?;
         }
         moved(&mut moves, &stage.join("built"), &built)?;
         moved(&mut moves, &staged_path, &installed)?;
@@ -498,7 +498,7 @@ pub fn remove(mods_dir: &Path, id: &str) -> Result<RemovalReport> {
     let result = (|| {
         moved(&mut moves, &previous, &previous_source)?;
         if built.exists() {
-            moved(&mut moves, &built, &recovery.join(".built"))?;
+            moved(&mut moves, &built, &recovery.join(openosaka_content::BUILT_DIR))?;
         }
         order::prune(mods_dir, id)?;
         Ok(())

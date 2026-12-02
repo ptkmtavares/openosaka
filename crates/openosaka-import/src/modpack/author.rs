@@ -4,7 +4,7 @@ use super::build::{BuildReport, convert_to};
 use super::install::{LIMITS, ModSource};
 use super::reject;
 use crate::Result;
-use openosaka_content::BuildRecord;
+use openosaka_content::{BuildRecord, MANIFEST_FILE};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -21,7 +21,7 @@ pub fn init(id: &str, directory: &Path) -> Result<()> {
     }
     fs::create_dir(directory)?;
     let models = directory.join("models");
-    let manifest = directory.join("mod.toml");
+    let manifest = directory.join(MANIFEST_FILE);
     let patch = models.join("OSAKA.materials.toml");
     let mut made_models = false;
     let mut made_manifest = false;
@@ -64,7 +64,7 @@ pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
     let mut files = Vec::new();
     let result = (|| {
         let entries: Vec<(String, Vec<u8>)> = vec![
-            ("mod.toml".into(), format!("api = 2\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes()),
+            (MANIFEST_FILE.into(), format!("api = 2\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes()),
             ("decor/marker.toml".into(), b"position = [0.0, 25.0, 0.0]\ncycle_ticks = 120\n\n[[animations]]\nclip = \"still\"\nweight = 3\n\n[[animations]]\nclip = \"bob\"\nweight = 1\n".to_vec()),
             (format!("models/openosaka-mod/{id}/decor/marker.glb"), model),
             (format!("anims/openosaka-mod/{id}/decor/marker/still.glb"), still),
@@ -131,7 +131,7 @@ pub fn init_sound_event(id: &str, directory: &Path) -> Result<()> {
     let result = (|| {
         let entries = [
             (
-                "mod.toml".to_owned(),
+                MANIFEST_FILE.to_owned(),
                 format!("api = 2\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes(),
             ),
             (
@@ -241,8 +241,8 @@ pub fn check(content_dir: &Path, mods_dir: &Path, source: &Path, pack: Option<&P
         let record = BuildRecord::read(&staging).map_err(|error| reject(format!("build.toml: {error}")))?;
         if !input.is_zip() {
             let manifest_hash = blake3::hash(&manifest_bytes).to_hex().to_string();
-            if !record.sources.iter().any(|entry| entry.path == "mod.toml" && entry.blake3 == manifest_hash) {
-                return Err(reject("mod.toml changed while checking; retry"));
+            if !record.sources.iter().any(|entry| entry.path == MANIFEST_FILE && entry.blake3 == manifest_hash) {
+                return Err(reject(format!("{MANIFEST_FILE} changed while checking; retry")));
             }
         }
         if let Some(output) = pack {
