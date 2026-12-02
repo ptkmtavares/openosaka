@@ -221,7 +221,8 @@ fn run_world(
                         next = Some((replacement, prepared, job.reply));
                         return Ok(());
                     }
-                }
+                    Err(message) => drop(job.reply.send(Err(message))),
+                },
                 Request::Stop => {
                     drop(job.reply.send(Ok(Output::Json(json!({ "stopped": true })))));
                     return Ok(());
