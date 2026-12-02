@@ -105,7 +105,7 @@ fn gltf_buffers_may_be_embedded_or_percent_encoded_neighbours() {
 }
 
 #[test]
-fn optional_basis_texture_uses_png_fallback_but_required_does_not() {
+fn optional_basis_texture_uses_a_supported_source() {
     let scratch = Scratch::new("model-basis-fallback");
     let mut gl = prop();
     gl.images.push(json!({"uri": "fallback.png"}));
@@ -115,18 +115,31 @@ fn optional_basis_texture_uses_png_fallback_but_required_does_not() {
     let mut document = gl.json(Some("prop.bin"));
     document["extensionsUsed"] = json!(["KHR_texture_basisu"]);
     let png = png(4, 4, [1, 2, 3, 255]);
-    let basis = b"\xabKTX 20\xbb\r\n\x1a\ninvalid BasisLZ";
-    let convert = |doc: &serde_json::Value| {
+    let png_path = scratch.root.join("source.png");
+    std::fs::write(&png_path, &png).unwrap();
+    let ktx = openosaka_import::modpack::convert_texture("textures/basis", &png_path).unwrap();
+    let bad_ktx = b"\xabKTX 20\xbb\r\n\x1a\ninvalid BasisLZ";
+    let jpeg = b"\xff\xd8\xff\xd9";
+    let convert = |doc: &serde_json::Value, core: &[u8], basis: &[u8]| {
         let text = serde_json::to_vec(doc).unwrap();
         convert_files(
             &scratch,
             "prop.gltf",
-            &[("prop.gltf", &text), ("prop.bin", &gl.bin.data), ("fallback.png", &png), ("basis.ktx2", basis)],
+            &[("prop.gltf", &text), ("prop.bin", &gl.bin.data), ("fallback.png", core), ("basis.ktx2", basis)],
         )
     };
-    let result = convert(&document).expect("optional extension falls back to PNG");
-    assert_eq!(decoded(&result).geometries.len(), 1);
+    for (case, core, basis) in [
+        ("PNG fallback", png.as_slice(), bad_ktx.as_slice()),
+        ("KTX2 extension", jpeg.as_slice(), ktx.as_slice()),
+    ] {
+        let result = convert(&document, core, basis).unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(decoded(&result).geometries.len(), 1, "{case}");
+    }
+    let error = convert(&document, jpeg, bad_ktx).unwrap_err().to_string();
+    assert!(error.contains("image 0") && error.contains("image 1"), "{error}");
     document["extensionsRequired"] = json!(["KHR_texture_basisu"]);
-    let error = convert(&document).unwrap_err().to_string();
+    let error = convert(&document, &png, bad_ktx).unwrap_err().to_string();
     assert!(error.contains("image 1"), "{error}");
+    let result = convert(&document, jpeg, &ktx).expect("required supported KTX2");
+    assert_eq!(decoded(&result).geometries.len(), 1);
 }

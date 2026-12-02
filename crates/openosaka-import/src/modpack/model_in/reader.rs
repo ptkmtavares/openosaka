@@ -230,12 +230,27 @@ impl<'a, 'd> Reader<'a, 'd> {
         let required = self.doc.json.get("extensionsRequired").and_then(Value::as_array).is_some_and(|extensions| {
             extensions.iter().any(|extension| extension.as_str() == Some("KHR_texture_basisu"))
         });
-        let source = if required {
-            basis.or_else(|| index(texture.get("source")))
-        } else {
-            index(texture.get("source")).or(basis)
+        let core = index(texture.get("source"));
+        if required && texture.pointer("/extensions/KHR_texture_basisu").is_some() {
+            let source = basis.ok_or_else(|| reject(format!("{here}: texture {tex} has no Basis image")))?;
+            return self.texture_source(tex, source, here);
         }
-        .ok_or_else(|| reject(format!("{here}: texture {tex} has no image")))?;
+        match (core, basis) {
+            (Some(first), Some(second)) => match self.texture_source(tex, first, here) {
+                Ok(texture) => Ok(texture),
+                Err(first_error) => self.texture_source(tex, second, here).map_err(|second_error| {
+                    reject(format!(
+                        "{here}: texture {tex}: core image failed ({first_error}); Basis image failed ({second_error})"
+                    ))
+                }),
+            },
+            (Some(source), None) | (None, Some(source)) => self.texture_source(tex, source, here),
+            (None, None) => Err(reject(format!("{here}: texture {tex} has no image"))),
+        }
+    }
+
+    fn texture_source(&mut self, tex: usize, source: usize, here: &str) -> Result<usize> {
+        let texture = &self.doc.array("textures")[tex];
         if let Some(&done) = self.images.get(&source) {
             return Ok(done);
         }
