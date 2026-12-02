@@ -11,6 +11,7 @@ use openosaka_scene::{
     physics::{ClothFrame, ColliderParents, DynamicCloth, Hair},
     scene::{PreparedScene, QueuePass, SELECTED_MODELS, SceneAssets, ShaderFamily, VertexSource},
 };
+use openosaka_testkit::Layout;
 use std::collections::HashMap;
 
 const ANCHORS: [usize; 7] = [0, 3, 6, 8, 10, 12, 14];
@@ -51,9 +52,9 @@ fn cloth_vertices_differ(native: &[u8], original: &[u8]) -> Option<String> {
     })
 }
 
-fn compare(values: &[f32], words: &str, context: &str) {
+fn compare(values: &[f32], words: &str, layout: Layout, context: &str) {
     let actual: Vec<u32> = values.iter().map(|value| value.to_bits()).collect();
-    openosaka_testkit::assert_words_close_at_unit_scale(&actual, &word_list(words), context);
+    openosaka_testkit::assert_words_close_at_unit_scale(&actual, &word_list(words), layout, context);
 }
 
 fn flattened(points: &[Vec3; 16]) -> Vec<f32> {
@@ -108,7 +109,7 @@ fn run_profile(profile: &str) {
             .iter()
             .flat_map(|segment| [segment.start, segment.duration, segment.delta, segment.base])
             .collect();
-        compare(&values, expected, &format!("{profile} cache {name}"));
+        compare(&values, expected, Layout::Scalars, &format!("{profile} cache {name}"));
         cache_count += 1;
     }
     assert_eq!(cache_count, 358);
@@ -171,7 +172,7 @@ fn run_profile(profile: &str) {
             "pose" => {
                 let (curve, control) = &curves[fields[2]];
                 let value = curve.sample(f32::from_bits(fields[3].parse().unwrap()));
-                compare(&[value], expected[2], &context);
+                compare(&[value], expected[2], Layout::Scalars, &context);
                 if control.component < 9 {
                     let node = pose.find_node(osaka, &control.target).unwrap();
                     pose.set_component(node, control.component as usize, value).unwrap();
@@ -185,7 +186,7 @@ fn run_profile(profile: &str) {
                     pose.set_scalars(node, scalar_array(fields[5])).unwrap();
                 }
                 let global = pose.global_at(node, fields[4].parse().unwrap()).unwrap();
-                compare(&global, expected[2], &context);
+                compare(&global, expected[2], Layout::Matrix4, &context);
                 environment_globals += 1;
             }
             "get" => {
@@ -202,12 +203,12 @@ fn run_profile(profile: &str) {
                     pose.update_marukage_shadow(osaka).unwrap();
                 }
                 let global = pose.global_at(node, fields[3].parse().unwrap()).unwrap();
-                compare(&global, expected[2], &context);
+                compare(&global, expected[2], Layout::Matrix4, &context);
                 globals.insert(sequence, global);
                 global_epochs.insert(sequence, fields[3].parse().unwrap());
                 latest_globals.insert(fields[2], global);
                 if expected[3] != "-" {
-                    compare(pose.bind(node).unwrap(), expected[3], &format!("{context} bind"));
+                    compare(pose.bind(node).unwrap(), expected[3], Layout::Matrix4, &format!("{context} bind"));
                     binds += 1;
                 }
                 if fields[6] == "1" {
@@ -221,6 +222,7 @@ fn run_profile(profile: &str) {
                     compare(
                         &flattened(hair.as_ref().unwrap().points()),
                         cold.lines().next().unwrap(),
+                        Layout::Scalars,
                         &format!("{profile} cold source FK"),
                     );
                 }
@@ -241,11 +243,21 @@ fn run_profile(profile: &str) {
                 for (slot, index) in ANCHORS.iter().enumerate() {
                     reset_current[*index] = anchors[slot];
                 }
-                compare(&flattened(&reset_current), expected[2], &format!("{context} before"));
-                compare(&flattened(solver.previous_points()), expected[3], &format!("{context} previous-before"));
+                compare(&flattened(&reset_current), expected[2], Layout::Scalars, &format!("{context} before"));
+                compare(
+                    &flattened(solver.previous_points()),
+                    expected[3],
+                    Layout::Scalars,
+                    &format!("{context} previous-before"),
+                );
                 solver.integrate_step(anchors, secondary_force);
-                compare(&flattened(solver.points()), expected[4], &format!("{context} after"));
-                compare(&flattened(solver.previous_points()), expected[5], &format!("{context} previous-after"));
+                compare(&flattened(solver.points()), expected[4], Layout::Scalars, &format!("{context} after"));
+                compare(
+                    &flattened(solver.previous_points()),
+                    expected[5],
+                    Layout::Scalars,
+                    &format!("{context} previous-after"),
+                );
                 solver.constrain_pairs();
                 if counts[2] % 5 == 4 {
                     override_matrices = Some(solver.overrides_at(solver.points(), &head).unwrap());
@@ -253,14 +265,14 @@ fn run_profile(profile: &str) {
                 counts[2] += 1;
             }
             "solved" => {
-                compare(&flattened(hair.as_ref().unwrap().points()), expected[2], &context);
+                compare(&flattened(hair.as_ref().unwrap().points()), expected[2], Layout::Scalars, &context);
                 solved_arrays += 1;
             }
             "override" => {
                 let index = HAIR_NAMES.iter().position(|name| *name == fields[2]).unwrap();
                 let slot = OVERRIDES.iter().position(|i| *i == index).unwrap();
                 let matrix = override_matrices.as_ref().unwrap()[slot];
-                compare(&matrix, expected[2], &context);
+                compare(&matrix, expected[2], Layout::Matrix4, &context);
                 pose.set_local_override(hair_nodes[index], matrix).unwrap();
                 counts[3] += 1;
             }
@@ -272,14 +284,14 @@ fn run_profile(profile: &str) {
                     EPSILON,
                 );
                 let local = math::inverse(&look).unwrap();
-                compare(&local, expected[2], &context);
+                compare(&local, expected[2], Layout::Matrix4, &context);
                 camera_poses.insert(fields[5], local);
                 counts[4] += 1;
             }
             "provider" => {
                 let global = math::multiply(&camera_poses[fields[2]], &math::IDENTITY);
                 let view = math::inverse(&global).unwrap();
-                compare(&view, expected[2], &context);
+                compare(&view, expected[2], Layout::Matrix4, &context);
                 if fields[2] == "main" {
                     views.insert(fields[3], view);
                 }
@@ -293,7 +305,7 @@ fn run_profile(profile: &str) {
                 );
                 let values: Vec<f32> =
                     (0..3).flat_map(|row| (0..4).map(move |column| matrix[column * 4 + row])).collect();
-                compare(&values, expected[2], &context);
+                compare(&values, expected[2], Layout::Skin3x4, &context);
                 counts[6] += 1;
             }
             "type7" => {
@@ -303,7 +315,7 @@ fn run_profile(profile: &str) {
                 let binding = scene.assets[garment_asset].material_bones[material_index][bone_slot];
                 let node = pose.node_for_transform(binding.asset, binding.transform).unwrap();
                 let matrix = pose.dynamic_palette(node, global_epochs[&fields[3].parse::<u64>().unwrap()]).unwrap();
-                compare(&matrix, expected[2], &context);
+                compare(&matrix, expected[2], Layout::Matrix4, &context);
                 cloth_palettes.insert(sequence, matrix);
                 counts[7] += 1;
             }
@@ -335,8 +347,8 @@ fn run_profile(profile: &str) {
                 assert_eq!(outcome.reset, expected[6] == "1", "{context} reset outcome");
                 let points: Vec<f32> = cloth.current_points().iter().flatten().copied().collect();
                 let previous: Vec<f32> = cloth.previous_points().iter().flatten().copied().collect();
-                compare(&points, expected[4], &format!("{context} all current points"));
-                compare(&previous, expected[5], &format!("{context} all previous points"));
+                compare(&points, expected[4], Layout::Scalars, &format!("{context} all current points"));
+                compare(&previous, expected[5], Layout::Scalars, &format!("{context} all previous points"));
                 cloth_updates += 1;
                 if fields[2] == "marker" {
                     secondary_force = openosaka_scene::physics::DEFAULT_FORCE;
@@ -466,6 +478,7 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
                     state.mean[2],
                 ],
                 expected[2],
+                Layout::Scalars,
                 &format!("v33 chained camera update {completed_updates}"),
             );
             assert_eq!(state.mode, decode_mode(expected[3]));
@@ -477,20 +490,20 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
         match row[0] {
             "setter" => {
                 camera.set().unwrap();
-                compare(camera.setter_local().unwrap(), expected[2], &context);
+                compare(camera.setter_local().unwrap(), expected[2], Layout::Matrix4, &context);
                 counters[0] += 1;
             }
             "provider" => {
                 if row[3] == "main" {
                     let prepared = queue.prepare_provider(&camera).unwrap();
-                    compare(&prepared.view, expected[2], &context);
-                    compare(camera.setter_local().unwrap(), expected[3], &format!("{context} local"));
+                    compare(&prepared.view, expected[2], Layout::Matrix4, &context);
+                    compare(camera.setter_local().unwrap(), expected[3], Layout::Matrix4, &format!("{context} local"));
                     let global = math::multiply(camera.setter_local().unwrap(), &math::IDENTITY);
-                    compare(&global, expected[4], &format!("{context} global"));
+                    compare(&global, expected[4], Layout::Matrix4, &format!("{context} global"));
                 } else {
-                    compare(&auxiliary_view, expected[2], &context);
-                    compare(&auxiliary_local, expected[3], &format!("{context} auxiliary local"));
-                    compare(&auxiliary_global, expected[4], &format!("{context} auxiliary global"));
+                    compare(&auxiliary_view, expected[2], Layout::Matrix4, &context);
+                    compare(&auxiliary_local, expected[3], Layout::Matrix4, &format!("{context} auxiliary local"));
+                    compare(&auxiliary_global, expected[4], Layout::Matrix4, &format!("{context} auxiliary global"));
                 }
                 counters[1] += 1;
             }
@@ -501,11 +514,11 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
                     active_frame = Some(frame);
                 }
                 let matrices = consumed.as_ref().unwrap();
-                compare(&matrices.projection, expected[2], &format!("{context} queued P"));
-                compare(&matrices.view, expected[3], &format!("{context} queued V"));
+                compare(&matrices.projection, expected[2], Layout::Matrix4, &format!("{context} queued P"));
+                compare(&matrices.view, expected[3], Layout::Matrix4, &format!("{context} queued V"));
                 let transpose: Vec<f32> =
                     (0..4).flat_map(|i| (0..4).map(move |j| matrices.projection[j * 4 + i])).collect();
-                compare(&transpose, expected[4], &format!("{context} shader c8"));
+                compare(&transpose, expected[4], Layout::Matrix4, &format!("{context} shader c8"));
                 *frames.entry(frame).or_default() += 1;
                 counters[2] += 1;
             }
@@ -676,6 +689,7 @@ fn assert_queue_scene(
         compare(
             &draw.matrix_rows.iter().flat_map(|row| row.iter().copied()).collect::<Vec<_>>(),
             &source[matrix_field],
+            Layout::Matrix4,
             &format!("{context} c{} matrix", draw.matrix_register_base),
         );
 
@@ -685,7 +699,7 @@ fn assert_queue_scene(
         } else {
             let palette_values =
                 palette.iter().flat_map(|matrix| matrix.iter().flat_map(|row| row.iter().copied())).collect::<Vec<_>>();
-            compare(&palette_values, &source[24], &format!("{context} generated palette"));
+            compare(&palette_values, &source[24], Layout::Skin3x4, &format!("{context} generated palette"));
         }
 
         let mut lighting = vec![0.0, 0.5, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0];
@@ -745,6 +759,7 @@ fn assert_queue_scene(
             compare(
                 &draw.uv_rows.iter().flat_map(|row| row.iter().copied()).collect::<Vec<_>>(),
                 &source[27],
+                Layout::Scalars,
                 &format!("{context} UV constants"),
             );
         } else {
@@ -755,11 +770,12 @@ fn assert_queue_scene(
             .iter()
             .find(|row| row[0] == "draw" && row[1].parse::<u64>().ok() == Some(draw_sequence))
             .unwrap_or_else(|| panic!("{context}: source camera comparand is missing"));
-        compare(&scene.camera.projection, &camera[2], &format!("{context} scalar projection"));
-        compare(&scene.camera.view, &camera[3], &format!("{context} frozen view"));
+        compare(&scene.camera.projection, &camera[2], Layout::Matrix4, &format!("{context} scalar projection"));
+        compare(&scene.camera.view, &camera[3], Layout::Matrix4, &format!("{context} frozen view"));
         compare(
             &scene.projection_rows.iter().flat_map(|row| row.iter().copied()).collect::<Vec<_>>(),
             &camera[4],
+            Layout::Matrix4,
             &format!("{context} shader c8 projection"),
         );
 

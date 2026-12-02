@@ -17,8 +17,8 @@ mod ulps;
 pub use fixtures::{content, fixture_root, original, reverse, runtime};
 pub use scratch::{FixtureScratch, Scratch};
 pub use ulps::{
-    ORIGINAL_ULPS, UNIT_SCALE_ULPS, assert_words_close_at_unit_scale, assert_words_close_to_original, close_at_scale,
-    close_at_unit_scale, close_to_original, ulps_apart, words_close_at_unit_scale, words_close_to_original,
+    Layout, ORIGINAL_ULPS, assert_words_close_at_unit_scale, assert_words_close_to_original, close_at_scale,
+    close_at_unit_scale, close_to_original, words_close_at_unit_scale, words_close_to_original,
 };
 
 /// Bitwise CRC-32/ISO-HDLC oracle for testing encoded envelopes and PNG chunks.

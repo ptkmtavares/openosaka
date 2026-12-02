@@ -47,6 +47,9 @@ bash .github/scripts/features.sh   # every optional feature compiles off
 
 Tests build with the optimised `test` profile of `Cargo.toml`, so never pass `--release`. Tests that need imported content or the
 original game are ignored by default; [AGENTS.md](AGENTS.md#tests) explains the two test tiers and how to run them.
+Tests create their disposable directories under `openosaka-test-scratch` in the system temp directory;
+`OPENOSAKA_TEST_SCRATCH` points them elsewhere. A killed test run leaves its directories behind, and the next run
+removes the ones older than a day.
 
 Commits are small, one logical change each, with [Conventional Commits](https://www.conventionalcommits.org/) subjects
 (`type(scope): description`, the scope being the crate without `openosaka-`, or `docs`). The body says why, and how the

@@ -20,7 +20,7 @@ fn line_position(value: f32) -> u32 {
 }
 
 /// How many representable `f32` values apart `a` and `b` are; `None` when either is a NaN.
-pub fn ulps_apart(a: f32, b: f32) -> Option<u32> {
+pub(crate) fn ulps_apart(a: f32, b: f32) -> Option<u32> {
     if a.is_nan() || b.is_nan() {
         return None;
     }
@@ -42,7 +42,7 @@ pub fn close_to_original(actual: f32, expected: f32) -> bool {
 /// products may be from the original's: the original's reciprocal estimate leaves an absolute error at the scale of the
 /// operands, which is many units of a small result. Source: the captured camera targets, wait-band outputs and
 /// view/projection matrices differ by up to eight units of 1.0 (about 1e-6).
-pub const UNIT_SCALE_ULPS: u32 = 16;
+pub(crate) const UNIT_SCALE_ULPS: u32 = 16;
 
 /// Whether `actual` is within [`ORIGINAL_ULPS`] of `expected`, or within [`UNIT_SCALE_ULPS`] units in the last place of
 /// `scale` (at least 1.0) of it.
@@ -74,32 +74,51 @@ pub fn assert_words_close_to_original(actual: &[u32], expected: &[u32], context:
     );
 }
 
-/// Whether every word of `actual` is [`close_at_unit_scale`] to the word of `expected` at the same place. Words that
-/// make up 4x4 matrices (a length that is a multiple of 16) or 3x4 skin matrices (a multiple of 12) are compared at
-/// the scale of the largest magnitude of their matrix: the translation entries are sums of products of large values,
-/// and leave an error far above the units of the unit-size rotation entries.
-pub fn words_close_at_unit_scale(actual: &[u32], expected: &[u32]) -> bool {
+/// How the words of a comparison group into matrices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// Independent values, each compared at its own magnitude.
+    Scalars,
+    /// Consecutive row-major 4x4 matrices (16 words each).
+    Matrix4,
+    /// Consecutive 3x4 skin matrices (12 words each).
+    Skin3x4,
+}
+
+impl Layout {
+    /// Words per matrix; `None` for independent values.
+    const fn block(self) -> Option<usize> {
+        match self {
+            Self::Scalars => None,
+            Self::Matrix4 => Some(16),
+            Self::Skin3x4 => Some(12),
+        }
+    }
+}
+
+/// Whether every word of `actual` is [`close_at_unit_scale`] to the word of `expected` at the same place. The words
+/// of a matrix layout are compared at the scale of the largest magnitude of their matrix: the translation entries are
+/// sums of products of large values, and leave an error far above the units of the unit-size rotation entries. The
+/// lengths must be equal, and a multiple of the matrix size for a matrix layout.
+pub fn words_close_at_unit_scale(actual: &[u32], expected: &[u32], layout: Layout) -> bool {
     if actual.len() != expected.len() {
         return false;
     }
-    let matrix = [16, 12].into_iter().find(|size| expected.len().is_multiple_of(*size));
-    actual.iter().zip(expected).enumerate().all(|(index, (a, e))| {
-        let scale = match matrix {
-            Some(size) => {
-                let first = index / size * size;
-                expected[first..first + size].iter().map(|word| f32::from_bits(*word).abs()).fold(0.0, f32::max)
-            }
-            None => f32::from_bits(*e).abs(),
-        };
-        close_at_scale(f32::from_bits(*a), f32::from_bits(*e), scale)
-    })
+    let Some(block) = layout.block() else {
+        return actual.iter().zip(expected).all(|(a, e)| close_at_unit_scale(f32::from_bits(*a), f32::from_bits(*e)));
+    };
+    expected.len().is_multiple_of(block)
+        && actual.chunks(block).zip(expected.chunks(block)).all(|(actual, expected)| {
+            let scale = expected.iter().map(|word| f32::from_bits(*word).abs()).fold(0.0, f32::max);
+            actual.iter().zip(expected).all(|(a, e)| close_at_scale(f32::from_bits(*a), f32::from_bits(*e), scale))
+        })
 }
 
 /// Asserts [`words_close_at_unit_scale`], printing both sets of words in hex and `context` on failure.
-pub fn assert_words_close_at_unit_scale(actual: &[u32], expected: &[u32], context: impl Display) {
+pub fn assert_words_close_at_unit_scale(actual: &[u32], expected: &[u32], layout: Layout, context: impl Display) {
     assert!(
-        words_close_at_unit_scale(actual, expected),
-        "{context}: {actual:08x?} is not within {ORIGINAL_ULPS} ulps, or {UNIT_SCALE_ULPS} ulps of 1.0, of {expected:08x?}"
+        words_close_at_unit_scale(actual, expected, layout),
+        "{context}: {actual:08x?} is not within {ORIGINAL_ULPS} ulps, or {UNIT_SCALE_ULPS} ulps of 1.0, of {expected:08x?} ({layout:?})"
     );
 }
 
@@ -126,9 +145,9 @@ mod tests {
 
     #[test]
     fn close_means_within_the_bound_and_a_nan_only_matches_itself() {
-        let third = f32::from_bits(1.0f32.to_bits() + ORIGINAL_ULPS + 1);
+        let just_beyond = f32::from_bits(1.0f32.to_bits() + ORIGINAL_ULPS + 1);
         assert!(close_to_original(f32::from_bits(1.0f32.to_bits() + ORIGINAL_ULPS), 1.0));
-        assert!(!close_to_original(third, 1.0));
+        assert!(!close_to_original(just_beyond, 1.0));
         assert!(close_to_original(f32::INFINITY, f32::INFINITY));
         assert!(!close_to_original(f32::INFINITY, 1.0));
         assert!(close_to_original(f32::NAN, f32::NAN));
@@ -149,7 +168,7 @@ mod tests {
             assert!(!close_at_unit_scale(f32::MAX, expected));
         }
         assert!(!close_at_scale(0.0, 1.0, f32::INFINITY));
-        assert!(!words_close_at_unit_scale(&[small.to_bits()], &[]));
+        assert!(!words_close_at_unit_scale(&[small.to_bits()], &[], Layout::Scalars));
     }
 
     #[test]
@@ -160,8 +179,34 @@ mod tests {
         let mut actual = expected;
         actual[13] += 0.5 * UNIT_SCALE_ULPS as f32 * f32::EPSILON * 1000.0;
         let words = |matrix: [f32; 16]| matrix.map(f32::to_bits);
-        assert!(words_close_at_unit_scale(&words(actual), &words(expected)));
+        assert!(words_close_at_unit_scale(&words(actual), &words(expected), Layout::Matrix4));
         actual[13] += 2.0 * UNIT_SCALE_ULPS as f32 * f32::EPSILON * 1000.0;
-        assert!(!words_close_at_unit_scale(&words(actual), &words(expected)), "beyond the matrix's scale");
+        assert!(
+            !words_close_at_unit_scale(&words(actual), &words(expected), Layout::Matrix4),
+            "beyond the matrix's scale"
+        );
+        assert!(
+            !words_close_at_unit_scale(&words(actual), &words(expected), Layout::Scalars),
+            "scalars have no shared scale"
+        );
+    }
+
+    #[test]
+    fn the_layout_decides_which_words_share_a_scale() {
+        // Two 4x4 matrices: the large entry of the first must not loosen the second, which is off by far more than 16
+        // ulps of its own scale and far less than 16 ulps of the first's.
+        let mut expected = [0.0f32; 32];
+        expected[12] = 1000.0;
+        expected[16 + 1] = 11.6;
+        let mut actual = expected;
+        actual[16 + 1] += 1.0e-4;
+        let words = |values: &[f32]| values.iter().map(|value| value.to_bits()).collect::<Vec<_>>();
+        assert!(!words_close_at_unit_scale(&words(&actual), &words(&expected), Layout::Matrix4));
+        assert!(words_close_at_unit_scale(&words(&actual[..12]), &words(&expected[..12]), Layout::Skin3x4));
+        assert!(
+            !words_close_at_unit_scale(&words(&actual[..16]), &words(&expected[..16]), Layout::Skin3x4),
+            "16 words are not 3x4 matrices"
+        );
+        assert!(words_close_at_unit_scale(&[], &[], Layout::Matrix4));
     }
 }

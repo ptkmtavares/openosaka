@@ -1,9 +1,6 @@
 //! The outside directories of tier-2 tests. A missing variable or path fails the test naming the variable: a tier-2
 //! test never skips silently and never falls back to a repository path.
-use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
-};
+use std::{ffi::OsString, path::PathBuf};
 
 /// The directory named by `var`, or why there is none. `hint` says what the directory holds.
 fn directory(var: &str, value: Option<OsString>, hint: &str) -> Result<PathBuf, String> {
@@ -14,7 +11,7 @@ fn directory(var: &str, value: Option<OsString>, hint: &str) -> Result<PathBuf, 
 /// A directory holding imported content: `<dir>/base/content.toml` exists.
 fn imported_content(value: Option<OsString>) -> Result<PathBuf, String> {
     let dir = directory("OPENOSAKA_CONTENT", value, "the imported content directory")?;
-    if Path::new(&dir).join("base/content.toml").is_file() {
+    if dir.join("base/content.toml").is_file() {
         Ok(dir)
     } else {
         Err(format!("OPENOSAKA_CONTENT={} holds no imported base content", dir.display()))

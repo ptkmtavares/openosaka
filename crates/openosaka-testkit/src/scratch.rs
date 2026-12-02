@@ -10,13 +10,18 @@ use std::{
     ops::Deref,
     path::{Path, PathBuf},
     sync::{
-        PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+        Once, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicU32, Ordering},
     },
+    time::Duration,
 };
 
 static GATE: RwLock<()> = RwLock::new(());
 static SEQUENCE: AtomicU32 = AtomicU32::new(0);
+static REAPED: Once = Once::new();
+
+/// Directories of killed or timed-out test runs (their `Drop` never ran) older than this are removed by the next run.
+const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[expect(dead_code, reason = "held only for its lifetime")]
 enum Gate {
@@ -28,7 +33,7 @@ enum Gate {
 /// the default is `openosaka-test-scratch` in the temp dir. A test takes at most one: a second shared acquisition can
 /// deadlock behind a queued exclusive one.
 pub struct Scratch {
-    path: PathBuf,
+    dir: FixtureScratch,
     _gate: Gate,
 }
 
@@ -57,20 +62,49 @@ impl Scratch {
 
     /// Creates the directory under the base, holding `gate` until the scratch is dropped.
     fn at(name: &str, gate: Gate) -> Self {
-        Self { path: directory(name), _gate: gate }
+        Self { dir: FixtureScratch { path: directory(name) }, _gate: gate }
     }
 
     /// The scratch profile directory (not yet created) inside this scratch.
     pub fn dir(&self) -> PathBuf {
-        self.path.join("profile")
+        self.join("profile")
+    }
+}
+
+fn base() -> PathBuf {
+    std::env::var_os("OPENOSAKA_TEST_SCRATCH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("openosaka-test-scratch"))
+}
+
+/// Whether `name` is `<name>-<pid>-<sequence>`, the shape [`directory`] gives every scratch directory.
+fn is_scratch_name(name: &str) -> bool {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let mut parts = name.rsplitn(3, '-');
+    matches!((parts.next(), parts.next(), parts.next()), (Some(sequence), Some(pid), Some(stem)) if digits(sequence) && digits(pid) && !stem.is_empty())
+}
+
+/// Removes the scratch directories under `base` that are at least `max_age` old; anything else there is left alone.
+fn reap_stale(base: &Path, max_age: Duration) {
+    let Ok(entries) = fs::read_dir(base) else { return };
+    for entry in entries.flatten() {
+        let named = entry.file_name().to_str().is_some_and(is_scratch_name) && entry.path().is_dir();
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age >= max_age);
+        if named && old {
+            let _ = fs::remove_dir_all(entry.path());
+        }
     }
 }
 
 fn directory(name: &str) -> PathBuf {
-    let base = std::env::var_os("OPENOSAKA_TEST_SCRATCH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("openosaka-test-scratch"));
+    let base = base();
     fs::create_dir_all(&base).unwrap();
+    REAPED.call_once(|| reap_stale(&base, STALE_AFTER));
     loop {
         let unique = format!("{name}-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, Ordering::Relaxed));
         let path = base.join(unique);
@@ -82,9 +116,29 @@ fn directory(name: &str) -> PathBuf {
     }
 }
 
+impl Deref for FixtureScratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.dir
+    }
+}
+
 impl AsRef<Path> for FixtureScratch {
     fn as_ref(&self) -> &Path {
-        &self.path
+        self
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        self
     }
 }
 
@@ -94,29 +148,10 @@ impl Drop for FixtureScratch {
     }
 }
 
-impl Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.path
-    }
-}
-impl AsRef<Path> for Scratch {
-    fn as_ref(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A test takes one scratch at a time: a second shared acquisition can deadlock behind a queued exclusive one.
     #[test]
     fn a_scratch_is_empty_unique_and_removed_on_drop() {
         let first = Scratch::new("unique");
@@ -133,13 +168,30 @@ mod tests {
     #[test]
     fn shared_fixture_remains_until_its_last_holder_drops() {
         let fixture = std::sync::Arc::new(Scratch::fixture("shared-fixture"));
-        let path = fixture.as_ref().as_ref().to_path_buf();
+        let path = fixture.to_path_buf();
         fs::write(path.join("fixture"), b"content").unwrap();
         let other = std::sync::Arc::clone(&fixture);
         drop(fixture);
         assert_eq!(fs::read(path.join("fixture")).unwrap(), b"content");
         drop(other);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn only_directories_shaped_like_scratch_are_reaped() {
+        let scratch = Scratch::new("reap");
+        let stale = scratch.join("old-run-4242-7");
+        let foreign = scratch.join("notes-4242");
+        let file = scratch.join("log-1-2");
+        fs::create_dir(&stale).unwrap();
+        fs::create_dir(&foreign).unwrap();
+        fs::write(&file, "x").unwrap();
+        reap_stale(&scratch, Duration::from_secs(24 * 60 * 60));
+        assert!(stale.exists(), "a fresh directory is kept");
+        reap_stale(&scratch, Duration::ZERO);
+        assert!(!stale.exists() && foreign.exists());
+        assert!(file.exists(), "a plain file is not a scratch directory");
+        assert!(is_scratch_name("a-b-1-22") && !is_scratch_name("a-1") && !is_scratch_name("-1-2"));
     }
 
     #[test]

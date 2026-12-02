@@ -12,14 +12,14 @@ pub(crate) fn base_content() -> PathBuf {
                 let scratch = Arc::new(openosaka_testkit::Scratch::fixture("import-content"));
                 let game = openosaka_import::GameSource::open(&openosaka_testkit::original())
                     .expect("open the original");
-                openosaka_import::import_game(&game, scratch.as_ref().as_ref())
+                openosaka_import::import_game(&game, &scratch)
                     .expect("import base content fixture");
                 *cached = Arc::downgrade(&scratch);
                 scratch
             })
         };
     }
-    CONTENT_FOR_TEST.with(|scratch| scratch.as_ref().as_ref().to_path_buf())
+    CONTENT_FOR_TEST.with(|scratch| scratch.to_path_buf())
 }
 
 pub(crate) mod anim;

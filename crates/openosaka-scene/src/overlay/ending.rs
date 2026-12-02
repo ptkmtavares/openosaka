@@ -677,7 +677,11 @@ mod tests {
                     };
                     // The node is the identity here: the capture's world matrix is `... * T(position)`.
                     let world = puff_world(&puff, &math::IDENTITY, eye);
-                    openosaka_testkit::words_close_at_unit_scale(&world.map(f32::to_bits), &draw[..16])
+                    openosaka_testkit::words_close_at_unit_scale(
+                        &world.map(f32::to_bits),
+                        &draw[..16],
+                        openosaka_testkit::Layout::Matrix4,
+                    )
                 })
             });
             assert!(
