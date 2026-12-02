@@ -247,6 +247,10 @@ mod tests {
             assert!(error.to_string().contains(expected), "{error}");
         }
         let mut writer = PacketWriter::new(Vec::new());
+        writer.write_packet(valid.clone(), 1, PacketWriteEndInfo::EndPage, 0).unwrap();
+        let error = decode_opus_sound("bad", &writer.into_inner()).unwrap_err();
+        assert!(error.to_string().contains("missing OpusTags"), "{error}");
+        let mut writer = PacketWriter::new(Vec::new());
         writer.write_packet(valid, 1, PacketWriteEndInfo::EndPage, 0).unwrap();
         writer.write_packet(b"not tags".to_vec(), 1, PacketWriteEndInfo::EndStream, 0).unwrap();
         let error = decode_opus_sound("bad", &writer.into_inner()).unwrap_err();
