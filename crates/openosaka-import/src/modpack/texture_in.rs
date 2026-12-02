@@ -87,7 +87,12 @@ impl Kind {
 /// (`textures/<name>` or `ui/<name>`, without extension).
 pub fn convert_texture(logical: &str, file: &Path) -> Result<Vec<u8>> {
     let ext = file.extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase();
-    let bytes = std::fs::read(file).map_err(|e| reject(format!("{}: {e}", file.display())))?;
+    let size = std::fs::metadata(file).map_err(|e| reject(format!("{}: {e}", file.display())))?.len();
+    if size > super::model_in::MAX_INPUT {
+        return Err(reject(format!("{}: exceeds the 256 MiB per-file limit", file.display())));
+    }
+    let bytes = openosaka_core::fs::read_bounded(file, super::model_in::MAX_INPUT)
+        .map_err(|e| reject(format!("{}: {e}", file.display())))?;
     convert_texture_bytes(logical, &ext, &bytes)
 }
 

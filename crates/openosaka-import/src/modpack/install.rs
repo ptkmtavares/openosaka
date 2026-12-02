@@ -242,7 +242,11 @@ impl ModSource {
 
     /// The bytes of one file; its length is checked against the entry's declared size.
     pub(super) fn read(&mut self, rel: &str) -> Result<Vec<u8>> {
-        let max = self.limits.max_file;
+        self.read_bounded(rel, self.limits.max_file)
+    }
+
+    fn read_bounded(&mut self, rel: &str, max: u64) -> Result<Vec<u8>> {
+        let max = max.min(self.limits.max_file);
         match &mut self.kind {
             Kind::Folder(root) => {
                 let path = root.join(rel);
@@ -258,6 +262,9 @@ impl ModSource {
                     index.get(rel).ok_or_else(|| reject(format!("{}: `{rel}` not found in zip", path.display())))?;
                 let mut entry = archive.by_index(i).map_err(|e| reject(format!("{}: `{rel}`: {e}", path.display())))?;
                 let declared = entry.size();
+                if declared > max {
+                    return Err(reject(format!("{rel}: exceeds the per-file limit of {max} bytes")));
+                }
                 let mut bytes = Vec::new();
                 (&mut entry)
                     .take(declared + 1)
@@ -276,10 +283,7 @@ impl ModSource {
 
     /// `mod.toml`, parsed, together with its bytes (the built layer keeps a verbatim copy).
     pub(super) fn manifest(&mut self) -> Result<(ModManifest, Vec<u8>)> {
-        let bytes = self.read(MANIFEST_FILE)?;
-        if bytes.len() as u64 > MANIFEST_MAX {
-            return Err(reject(format!("{MANIFEST_FILE}: exceeds {MANIFEST_MAX} bytes")));
-        }
+        let bytes = self.read_bounded(MANIFEST_FILE, MANIFEST_MAX)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{MANIFEST_FILE}: not UTF-8")))?;
         Ok((ModManifest::parse(text).map_err(|e| reject(e.to_string()))?, bytes))
     }
@@ -587,4 +591,34 @@ mod tests {
         assert_eq!(source.read("mod.toml").expect("read"), b"x");
         assert!(source.read("missing.bin").is_err());
     }
+
+    #[test]
+    fn manifest_limit_applies_to_folder_and_zip_before_reading() {
+        let dir = Scratch::new("manifest-limit");
+        let data = vec![b'x'; MANIFEST_MAX as usize + 1];
+        std::fs::write(dir.join("mod.toml"), &data).unwrap();
+        let path = dir.join("m.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("mod.toml", SimpleFileOptions::default().compression_method(CompressionMethod::Stored)).unwrap();
+        zip.write_all(&data).unwrap();
+        zip.finish().unwrap();
+        for source in [&*dir, path.as_path()] {
+            let mut source = ModSource::open(source, LIMITS).unwrap();
+            assert!(source.manifest().unwrap_err().to_string().contains("65536"));
+        }
+    }
+
+    #[test]
+    fn direct_converters_refuse_oversized_files() {
+        let dir = Scratch::new("converter-limit");
+        for (name, convert) in [
+            ("huge.wav", super::super::sound_in::convert_sound as fn(&str, &Path) -> Result<Vec<u8>>),
+            ("huge.png", super::super::texture_in::convert_texture),
+        ] {
+            let path = dir.join(name);
+            File::create(&path).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
+            assert!(convert("test", &path).is_err(), "{name}");
+        }
+    }
 }
+
