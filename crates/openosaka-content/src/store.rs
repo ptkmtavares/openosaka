@@ -1,5 +1,5 @@
 use crate::contract::{validate_model, validate_osaka_model};
-use crate::layers::{BuildRecord, MOD_API, parse_order};
+use crate::layers::{BUILD_API, BuildRecord, parse_order};
 use crate::mods::{
     MAX_DECORATION_BYTES, MAX_DECORATIONS, ModManifest, RoomDecoration, parse_decoration, validate_decoration_clip,
     validate_decoration_model, validate_decoration_textures,
@@ -632,8 +632,8 @@ fn load_layer(
         }
         Err(e) => return Err(format!("{e}; {rebuild}")),
     };
-    if record.api != MOD_API {
-        return Err(format!("build.toml api {} is not supported (expected {MOD_API})", record.api));
+    if record.api != BUILD_API {
+        return Err(format!("build.toml api {} is not supported (expected {BUILD_API})", record.api));
     }
     let folder = mods_dir.join(id);
     let zip = mods_dir.join(format!("{id}.zip"));

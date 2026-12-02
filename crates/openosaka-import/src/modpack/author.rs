@@ -423,7 +423,7 @@ mod tests {
                 SourceHash { path: path.clone(), blake3: blake3::hash(&bytes).to_hex().to_string() }
             })
             .collect();
-        let record = BuildRecord { api: 1, importer: String::new(), sources };
+        let record = BuildRecord { api: openosaka_content::BUILD_API, importer: String::new(), sources };
         let first = root.join("first.zip");
         let second = root.join("second.zip");
         pack_folder(&source, &mods, &first, &record).expect("pack");
@@ -450,7 +450,7 @@ mod tests {
             let mut collision_source = ModSource::open(&source, LIMITS).unwrap();
             let collision_files = collision_source.files().to_vec();
             let collision_record = BuildRecord {
-                api: 1,
+                api: openosaka_content::BUILD_API,
                 importer: String::new(),
                 sources: collision_files
                     .iter()

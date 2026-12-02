@@ -22,7 +22,7 @@ use openosaka_content::mods::{
 };
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use openosaka_content::sound::decode_opus_sound;
-use openosaka_content::{BuildRecord, ContentError, ContentStore, ModelAsset, SourceHash};
+use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
 use openosaka_sim::{
     items::{ItemKind, RECEIVERS},
@@ -756,7 +756,7 @@ fn write_layer(
     std::fs::write(staging.join(MANIFEST_FILE), manifest)?;
     let listed = sources.iter().map(|s| SourceFile { path: s.path.clone(), blake3: s.blake3.clone() }).collect();
     writer.finish(listed, Vec::new())?;
-    BuildRecord { api: 1, importer: env!("CARGO_PKG_VERSION").to_owned(), sources }
+    BuildRecord { api: BUILD_API, importer: env!("CARGO_PKG_VERSION").to_owned(), sources }
         .write(staging)
         .map_err(|e| reject(format!("build.toml: {e}")))?;
 

@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-/// The only `api` of `mod.toml` / `build.toml` this runtime accepts.
-pub(crate) const MOD_API: u32 = 1;
+/// Version of the build record written to `build.toml`.
+pub const BUILD_API: u32 = 1;
 
 /// A mod layer applied on top of the base content.
 #[derive(Debug, Clone, PartialEq, Eq)]
