@@ -175,7 +175,7 @@ pub(super) fn volume(
             if geometry.name != source.geometry {
                 continue;
             }
-            let bytes = geometry.selected_vertices();
+            let bytes = &geometry.vertex_bytes;
             let stride = geometry.stride as usize;
             if stride < POSITION_BYTES || bytes.is_empty() || !bytes.len().is_multiple_of(stride) {
                 return Err(crate::error::contract(format!(

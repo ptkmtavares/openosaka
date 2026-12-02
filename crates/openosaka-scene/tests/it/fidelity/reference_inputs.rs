@@ -621,7 +621,7 @@ fn assert_queue_scene(
             .find(|row| row[0] == phase && row[1].parse::<u64>().unwrap() == draw_sequence)
             .unwrap_or_else(|| panic!("{context}: captured byte-span assertion is missing"));
         let offsets: [usize; 6] = std::array::from_fn(|index| spans[index + 2].parse().unwrap());
-        let hgm_vertices = draw.geometry.selected_vertices();
+        let hgm_vertices = draw.geometry.vertex_bytes.as_slice();
         let consumed_vertices = match draw.vertex_source {
             VertexSource::Model => hgm_vertices,
             VertexSource::DynamicCloth => scene.cloth.as_ref().unwrap().output_vertices(),

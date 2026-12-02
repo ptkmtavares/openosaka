@@ -819,7 +819,7 @@ mod tests {
                 })
                 .unwrap();
             let geometry = &model.geometries[model.meshes[mesh].submeshes[0].geometry_index];
-            let bytes = geometry.selected_vertices();
+            let bytes = &geometry.vertex_bytes;
             let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
             for vertex in bytes.as_chunks::<32>().0 {
                 let [x, z] = [0, 8].map(|at| f32::from_le_bytes(vertex[at..at + 4].try_into().unwrap()));

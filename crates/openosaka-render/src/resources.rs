@@ -562,7 +562,7 @@ pub(crate) fn prepare_generated_geometry(
     generated: &mut Option<GeometryBuffers>,
     previous_tip: &mut Option<[u32; 2]>,
 ) -> Result<(), RenderError> {
-    let source = draw.geometry.selected_vertices();
+    let source = &draw.geometry.vertex_bytes;
     let tip = if source.len() == 60 {
         Some(draw.balloon_tip.map(|tip| tip.map(f32::to_bits)).unwrap_or_else(|| {
             [
@@ -668,7 +668,7 @@ fn prepare_geometry(
             asset.name, geometry.name, draw.shader_family, geometry.stride
         )));
     }
-    let vertex_bytes = geometry.selected_vertices();
+    let vertex_bytes = &geometry.vertex_bytes;
     let expected_vertex_bytes = (draw.vertex_count as usize)
         .checked_mul(expected_stride)
         .ok_or_else(|| RenderError(format!("draw {} vertex byte count overflows", draw.queue_sequence)))?;

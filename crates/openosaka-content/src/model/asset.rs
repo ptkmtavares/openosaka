@@ -135,11 +135,6 @@ pub struct GeometryDef {
 }
 
 impl GeometryDef {
-    /// Vertex bytes of the geometry.
-    pub fn selected_vertices(&self) -> &[u8] {
-        &self.vertex_bytes
-    }
-
     /// Indices decoded from the index bytes.
     pub fn indices(&self) -> impl ExactSizeIterator<Item = u16> + '_ {
         self.index_bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]]))

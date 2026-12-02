@@ -351,7 +351,7 @@ mod tests {
         scene.finish_pass();
         let mut frame = scene.prepare().unwrap();
         let draw = frame.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
-        let source_bytes = draw.geometry.selected_vertices().to_vec();
+        let source_bytes = draw.geometry.vertex_bytes.to_vec();
 
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends = wgpu::Backends::VULKAN;
@@ -376,7 +376,7 @@ mod tests {
             let mut scratch = [0u8; 60];
             let expected = draw.generated_vertex_bytes(&mut scratch).unwrap();
             assert_eq!(vertex_readback(&device, &queue, &bound), expected);
-            assert_eq!(draw.geometry.selected_vertices(), source_bytes, "constructor/source stays immutable");
+            assert_eq!(draw.geometry.vertex_bytes, source_bytes, "constructor/source stays immutable");
             assert_eq!(&expected[..40], &source_bytes[..40]);
             assert_eq!(&expected[48..], &source_bytes[48..]);
         }

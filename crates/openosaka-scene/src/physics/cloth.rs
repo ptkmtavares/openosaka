@@ -177,7 +177,7 @@ impl DynamicCloth {
                 material.name, geometry.name, material.source_type, geometry.stride
             )));
         }
-        let vertex_bytes = geometry.selected_vertices();
+        let vertex_bytes = &geometry.vertex_bytes;
         let count = usize::try_from(geometry.vertex_count).map_err(|_| {
             contract(format!("{}/{}: vertex count does not fit this target", material.name, geometry.name))
         })?;

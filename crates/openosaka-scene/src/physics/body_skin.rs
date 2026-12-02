@@ -149,12 +149,7 @@ impl BodySkin {
                 }
                 let first = u32::try_from(all.len()).map_err(|_| contract("body skin: too many vertices".into()))?;
                 all.extend(
-                    geometry
-                        .selected_vertices()
-                        .as_chunks::<TYPE4_STRIDE>()
-                        .0
-                        .iter()
-                        .map(|row| parse(row, &slots, LANES)),
+                    geometry.vertex_bytes.as_chunks::<TYPE4_STRIDE>().0.iter().map(|row| parse(row, &slots, LANES)),
                 );
                 triangles.extend(geometry.triangles().into_iter().map(|triangle| triangle.map(|index| first + index)));
             }
@@ -383,7 +378,7 @@ pub(super) fn for_each_weighted(
         let slots = (0..nodes.len())
             .map(|slot| u8::try_from(slot).map_err(|_| contract("skinned mesh: more than 256 bones".into())))
             .collect::<Result<Vec<_>, _>>()?;
-        for row in geometry.selected_vertices().chunks_exact(geometry.stride as usize) {
+        for row in geometry.vertex_bytes.chunks_exact(geometry.stride as usize) {
             let vertex = parse(row, &slots, lanes);
             if vertex.weighs() {
                 visit(

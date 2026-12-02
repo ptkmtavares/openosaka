@@ -215,7 +215,7 @@ impl PreparedDraw<'_, '_> {
         &'a self,
         scratch: &'a mut [u8; BALLOON_VERTEX_BYTES],
     ) -> Result<&'a [u8], SceneError> {
-        let source = self.geometry.selected_vertices();
+        let source = self.geometry.vertex_bytes.as_slice();
         let Some(tip) = self.balloon_tip else { return Ok(source) };
         if source.len() != scratch.len() {
             return Err(contract("projected balloon tip requires its 3-vertex, stride-20 stream".into()));
