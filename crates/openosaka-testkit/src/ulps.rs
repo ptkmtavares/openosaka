@@ -29,6 +29,9 @@ pub fn ulps_apart(a: f32, b: f32) -> Option<u32> {
 
 /// Whether `actual` is within [`ORIGINAL_ULPS`] of `expected`; equal NaNs and equal infinities count as close.
 pub fn close_to_original(actual: f32, expected: f32) -> bool {
+    if actual.is_infinite() || expected.is_infinite() {
+        return actual == expected;
+    }
     if actual.is_nan() || expected.is_nan() {
         return actual.to_bits() == expected.to_bits();
     }
@@ -44,6 +47,9 @@ pub const UNIT_SCALE_ULPS: u32 = 16;
 /// Whether `actual` is within [`ORIGINAL_ULPS`] of `expected`, or within [`UNIT_SCALE_ULPS`] units in the last place of
 /// `scale` (at least 1.0) of it.
 pub fn close_at_scale(actual: f32, expected: f32, scale: f32) -> bool {
+    if !scale.is_finite() || !actual.is_finite() || !expected.is_finite() {
+        return close_to_original(actual, expected);
+    }
     let slack = UNIT_SCALE_ULPS as f32 * f32::EPSILON * scale.max(1.0);
     close_to_original(actual, expected) || (actual - expected).abs() <= slack
 }
@@ -137,6 +143,12 @@ mod tests {
         assert!(!close_to_original(small + step, small));
         assert!(close_at_unit_scale(small + step, small));
         assert!(!close_at_unit_scale(small + 2.0 * step, small));
+        for expected in [f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(close_at_unit_scale(expected, expected));
+            assert!(!close_at_unit_scale(0.0, expected));
+            assert!(!close_at_unit_scale(f32::MAX, expected));
+        }
+        assert!(!close_at_scale(0.0, 1.0, f32::INFINITY));
         assert!(!words_close_at_unit_scale(&[small.to_bits()], &[]));
     }
 
