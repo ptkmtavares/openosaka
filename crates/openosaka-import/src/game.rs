@@ -14,6 +14,7 @@ use crate::{
 use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_core::fs::replace_dir;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::{self, OpenOptions};
 use std::path::{Component, Path, PathBuf};
 
 /// The only catalog "model" that is not an HGM (the screensaver has its own format); it is covered by its pack's hash.
@@ -140,6 +141,29 @@ fn remove_stale(content: &Path, warnings: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+fn import_lock(content: &Path) -> Result<fs::File> {
+    let path = content.join(".import.lock");
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if !meta.file_type().is_file() => {
+            return Err(ImportError::Contract(format!("{}: not a regular file", path.display())));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let file = OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
+    if !file.metadata()?.is_file() {
+        return Err(ImportError::Contract(format!("{}: not a regular file", path.display())));
+    }
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => {
+            Err(ImportError::Contract(format!("{}: import writer busy", path.display())))
+        }
+        Err(fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
 /// Converts the opened game `game` into `<content>/base`, replacing a previous base only once the new one is complete.
 /// `content` must not be (or lie under) the folder or `.zip` the game was opened from: the original is never written.
 pub fn import_game(game: &GameSource, content: &Path) -> Result<ImportOutcome> {
@@ -151,10 +175,15 @@ pub fn import_game(game: &GameSource, content: &Path) -> Result<ImportOutcome> {
         )));
     }
     std::fs::create_dir_all(content)?;
+    import_transaction(content, |tmp| build(game, tmp))
+}
+
+fn import_transaction(content: &Path, build: impl FnOnce(&Path) -> Result<ContentManifest>) -> Result<ImportOutcome> {
+    let _lock = import_lock(content)?;
     let mut warnings = Vec::new();
     remove_stale(content, &mut warnings)?;
     let tmp = content.join(format!("base.tmp-{}", std::process::id()));
-    let result = build(game, &tmp).and_then(|manifest| {
+    let result = build(&tmp).and_then(|manifest| {
         let old = content.join(format!("base.old-{}", std::process::id()));
         let leftover = replace_dir(&tmp, &content.join("base"), &old)?;
         warnings.extend(leftover.leftover_backup.map(|e| {
@@ -276,4 +305,53 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
 
     source.sort_by(|a, b| a.path.cmp(&b.path));
     writer.finish(source, cursors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openosaka_testkit::Scratch;
+    use std::sync::mpsc;
+
+    #[test]
+    fn concurrent_import_preserves_stage_and_publishes_complete_base() {
+        let scratch = Scratch::new("concurrent-import");
+        let content = scratch.join("content");
+        let game_dir = scratch.join("game");
+        fs::create_dir_all(&content).unwrap();
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::write(game_dir.join("tsu_han.exe"), b"synthetic").unwrap();
+        let game = GameSource::open(&game_dir).unwrap();
+        fs::create_dir(content.join("base")).unwrap();
+        fs::write(content.join("base/old"), b"old").unwrap();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let worker_content = &content;
+            let worker = scope.spawn(move || {
+                import_transaction(worker_content, |stage| {
+                    let mut writer = ContentWriter::new(stage)?;
+                    writer.put("first", "bin", b"first")?;
+                    ready_tx.send(()).unwrap();
+                    resume_rx.recv().unwrap();
+                    writer.put("second", "bin", b"second")?;
+                    writer.finish(Vec::new(), Vec::new())
+                })
+            });
+            ready_rx.recv().unwrap();
+            let competing = import_game(&game, &content);
+            let old = fs::read(content.join("base/old"));
+            resume_tx.send(()).unwrap();
+            assert!(matches!(competing, Err(ImportError::Contract(message)) if message.contains("import writer busy")));
+            assert_eq!(old.unwrap(), b"old");
+            let outcome = worker.join().unwrap().unwrap();
+            assert_eq!(outcome.manifest.resources.len(), 2);
+            assert_eq!(fs::read(content.join("base/first.bin")).unwrap(), b"first");
+            assert_eq!(fs::read(content.join("base/second.bin")).unwrap(), b"second");
+            assert!(!content.join("base/old").exists());
+        });
+        assert!(import_game(&game, &content).is_err());
+        assert_eq!(fs::read(content.join("base/first.bin")).unwrap(), b"first");
+        assert_eq!(fs::read(content.join("base/second.bin")).unwrap(), b"second");
+    }
 }
