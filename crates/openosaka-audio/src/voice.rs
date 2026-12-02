@@ -10,8 +10,11 @@ use crate::Pcm16;
 /// Supplementary effects mix independently of the stock primary-voice policy.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VoiceRole {
+    /// A stock cue or music, held when the game pauses.
     Stock,
+    /// A menu cue that can play while the game is paused.
     Menu,
+    /// A mod effect independent of the stock replacement policy.
     Supplementary,
 }
 

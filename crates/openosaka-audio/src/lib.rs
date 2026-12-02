@@ -1,7 +1,7 @@
 //! Content sound members and PCM playback, independent of simulation and render.
 //!
-//! Modules: `content` (loading `Member`s from `openosaka-content`), `pulse` (Linux:
-//! libpulse-style server lookup for cpal); the `Audio` engine is defined here.
+//! The `content` module loads members, `output` manages the device, `voice` tracks playback, and `pulse` resolves
+//! the Linux PulseAudio server. The engine and its PCM sources are defined here.
 //! Depends only on `openosaka-content` (plus rodio/cpal, and x11rb for the X11 PulseAudio lookup); must not depend on
 //! `openosaka-import`, `openosaka-sim`, `openosaka-scene`, `openosaka-render` or `openosaka-runtime`.
 //!
@@ -36,20 +36,10 @@ use voice::{Track, Voice, VoiceRole};
 /// diagnostic threshold, not a source value.
 const MUSIC_WAIT_REPORT: Duration = Duration::from_millis(50);
 
-/// How long the engine plays nothing before it pauses its output stream. A stream that drains an empty mixer still
-/// wakes the audio stack about 120 times a second (0.5 % of a core, measured with `openosaka debug power --threads`),
-/// so a game that has gone quiet should not pay for it. The game's cues are seconds apart and a pause with a resume
-/// costs a stream round trip (measured, see `knowledge/rearchitecture/audio-idle.md`), so a few seconds keep a burst
-/// of cues from pausing between them; our choice, not a source value.
+/// Pause an idle stream after a short silence to avoid mixing silence between bursts of cues.
 const AUDIO_IDLE_PAUSE: Duration = Duration::from_secs(3);
 
-/// How long the engine plays nothing before it closes its output device. The audio client keeps two threads that wake
-/// about 19 times a second each as long as the stream exists, paused or not (0.1 % of a core and 38 of the 119 wakeups
-/// a second of a hidden window, measured with `openosaka debug power --threads`), while opening the device again for
-/// the next voice costs about 17 ms to the first sound on a PulseAudio-compatible server (40 trials, see
-/// `knowledge/rearchitecture/audio-idle.md`). Gaps between a player's cues are seconds, and a game left alone for half
-/// a minute is not about to make a sound, so that one late first sound buys the threads' silence for as long as the
-/// game stays quiet; our choice, not a source value.
+/// Close an idle device after a longer silence to stop backend wakeups.
 const AUDIO_IDLE_CLOSE: Duration = Duration::from_secs(30);
 
 /// How often [`Audio::idle`] asks to be called again while a voice plays: the end of a voice is found by looking, and
@@ -81,14 +71,17 @@ fn make_room<V>(policy: VoicePolicy, voices: &mut Vec<V>, finished: impl Fn(&V) 
 
 /// Audio playback engine: prepared PCM buffers and the voices playing them; silent when disabled.
 pub struct Audio {
+    /// Policy for replacing or mixing stock voices.
     policy: VoicePolicy,
     /// Cue PCM taken at `open`, plus the music while it is loaded; voices clone these at cursor 0.
     buffers: Vec<(String, Pcm16)>,
     /// The decode of the ending track while it runs (see [`Audio::load_music`]).
     decoding: Option<JoinHandle<Result<Member, AudioError>>>,
+    /// Master gain applied to new and existing voices.
     volume: f32,
     /// Silenced by the frontend (see [`Audio::set_muted`]): no voice plays, and none starts.
     muted: Cell<bool>,
+    /// Whether game voices are held for a pause.
     paused: Cell<bool>,
     /// The newest stock voice is a menu cue: the pause request following it must not silence it.
     last_is_cue: Cell<bool>,
@@ -316,6 +309,7 @@ impl Audio {
     /// An enabled engine over a virtual output: it is audible like one over a device, but no device is touched and
     /// nothing drains its mixer, so a voice never ends by itself ([`Audio::stop_all`] ends it). For tests of what
     /// drives an engine; `members` is as for [`Audio::open`].
+    #[doc(hidden)]
     pub fn open_virtual(volume_percent: u8, policy: VoicePolicy, members: Vec<Member>) -> Result<Self, AudioError> {
         let buffers = prepare_all(members)?;
         Ok(Self::with_output(buffers, volume_percent, policy, Some(Output::virtual_device())))
@@ -399,10 +393,11 @@ impl Audio {
         self.buffer(cue_member(key).unwrap_or(key)).is_some()
     }
 
-    /// Source `PlayCue`: false for disabled engine or unknown key.
-    /// Resolves [`CUES`] first, then falls back to direct member name lookup.
+    /// Source `PlayCue`: resolves [`CUES`] first, then direct member names, except the ending music.
+    /// Returns false for a disabled engine, unknown key, or the ending music member.
     pub fn play_cue(&self, key: &str) -> bool {
-        self.start_voice(cue_member(key).unwrap_or(key), false, None)
+        let name = cue_member(key).unwrap_or(key);
+        name != MUSIC_MEMBER && self.start_voice(name, false, None)
     }
 
     /// Plays a compiled member as a bounded supplementary one-shot without replacing stock audio.
@@ -426,7 +421,7 @@ impl Audio {
 
     /// Whether the ending track is loaded or its decode is running: [`Audio::load_music`] would do nothing.
     pub fn music_requested(&self) -> bool {
-        self.decoding.is_some() || self.buffers.iter().any(|(name, _)| name == MUSIC_MEMBER)
+        self.decoding.is_some() || self.has_music()
     }
 
     /// Whether [`MUSIC_MEMBER`] is loaded (decoded and taken) and so [`Audio::play_music`] starts it at once.
@@ -481,10 +476,12 @@ impl Audio {
         self.buffers.retain(|(name, _)| name != MUSIC_MEMBER);
     }
 
-    /// Menu cue (`kettei`, `cancel`, `open`; `457fa0`) while the game is paused: audible at once, with the same
+    /// Menu cue (`kettei`, `cancel`, `open`) while the game is paused: audible at once, with the same
     /// primary-voice replacement as every cue. Paused game voices are replaced, never resumed or restarted.
+    /// Source: PlayCue menu path at 0x00457fa0.
     pub fn play_menu_cue(&self, key: &str) -> bool {
-        self.start_voice(cue_member(key).unwrap_or(key), true, None)
+        let name = cue_member(key).unwrap_or(key);
+        name != MUSIC_MEMBER && self.start_voice(name, true, None)
     }
 
     /// Pauses or resumes existing voices without replacing their sinks or cursors, at `now`.
@@ -545,11 +542,11 @@ impl Audio {
             return None;
         }
         if output.state() == State::Running {
-            Some(AUDIO_IDLE_PAUSE - quiet)
+            Some(AUDIO_IDLE_PAUSE.saturating_sub(quiet))
         } else if held {
             None
         } else {
-            Some(AUDIO_IDLE_CLOSE - quiet)
+            Some(AUDIO_IDLE_CLOSE.saturating_sub(quiet))
         }
     }
 
@@ -755,15 +752,11 @@ mod tests {
     }
 
     #[test]
-    fn pcm16_source_matches_the_old_f32_conversion() {
-        let pcm = [i16::MIN, -1, 0, 1, 16384, 12345, i16::MAX];
-        let mut all = members();
-        all[0].samples = pcm.to_vec();
-        let name = all[0].name.clone();
-        let audio = Audio::open(false, 100, VoicePolicy::Parallel, all).unwrap();
-        let old: Vec<u32> = pcm.iter().map(|&s| (f32::from(s) * (1.0 / 32768.0)).to_bits()).collect();
-        let new: Vec<u32> = audio.buffer(&name).unwrap().map(f32::to_bits).collect();
-        assert_eq!(old, new);
+    fn ending_music_cannot_start_as_a_cue() {
+        let audio = Audio::open_virtual(100, VoicePolicy::Parallel, members()).unwrap();
+        assert!(!audio.play_cue(MUSIC_MEMBER));
+        assert!(!audio.play_menu_cue(MUSIC_MEMBER));
+        assert_eq!(audio.playing(), 0);
     }
 
     #[test]

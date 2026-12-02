@@ -11,6 +11,7 @@ openosaka-content.workspace = true
 rodio.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Enable PulseAudio on the cpal instance re-exported by rodio.
 cpal.workspace = true
 x11rb.workspace = true
 

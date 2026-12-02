@@ -20,9 +20,8 @@ use rodio::mixer::{Mixer, MixerSource, mixer};
 use rodio::stream::supported_output_configs;
 use rodio::{ChannelCount, SampleRate};
 
-/// The first attempt's buffer is the sample rate over this many, rounded to the nearest power of two: about 50 ms of
-/// audio, what rodio's sink asks for and no device of the tested ones underruns on. The other configurations keep the
-/// device's own default buffer.
+/// The first attempt uses a buffer of about 50 ms, rounded to the nearest power of two.
+/// Other configurations keep the device's default buffer.
 const BUFFER_FRAMES_DIVISOR: u32 = 20;
 
 /// What the engine asks of a running stream. The real one is the cpal stream; the tests' records the calls.
@@ -188,14 +187,18 @@ impl Output {
                 let live = self.live.borrow();
                 let Some(live) = live.as_ref() else { return false };
                 match live.stream.play() {
-                    Ok(()) => self.state.set(State::Running),
+                    Ok(()) => {
+                        self.resume_failed.set(false);
+                        self.state.set(State::Running);
+                        true
+                    }
                     Err(error) => {
                         if !self.resume_failed.replace(true) {
                             eprintln!("audio: the output stream could not be resumed: {error}");
                         }
+                        false
                     }
                 }
-                true
             }
             State::Closed => match (self.reopen)() {
                 Ok(live) => {
@@ -370,9 +373,10 @@ mod tests {
     fn a_resume_that_fails_is_tried_again_by_the_next_voice() {
         let (output, calls) = output(false, 1, false);
         output.pause();
-        assert!(output.resume(), "the voice still joins the mixer");
+        assert!(!output.resume(), "a voice must not join a stopped stream");
         assert_eq!(output.state(), State::Paused, "the stream did not start");
         assert!(output.resume());
+        assert!(!output.resume_failed.get());
         assert!(output.running());
         assert_eq!(*calls.borrow(), ["pause", "play", "play"]);
     }
