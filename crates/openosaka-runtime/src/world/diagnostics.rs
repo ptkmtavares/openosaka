@@ -52,7 +52,9 @@ fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldErro
             console.say(format_args!("pass {pass} {state} frame {frame:016x}"));
         }
     }
-    let prepared = world.presentation.frame.as_ref().ok_or(WorldError::Contract(NO_PRESENTATION))?;
+    let initial = if passes == 0 && world.presentation.frame.is_none() { Some(world.initial_frame()?) } else { None };
+    let prepared = initial.as_ref().map(|frame| &frame.scene).or(world.presentation.frame.as_ref());
+    let prepared = prepared.ok_or(WorldError::Contract(NO_PRESENTATION))?;
     let crt_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "Tv").count();
     let lcd_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "tv2003lcdvc").count();
     console.say(format_args!("tv draws crt {crt_draws} lcd {lcd_draws}"));

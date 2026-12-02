@@ -9,6 +9,24 @@ use openosaka_testkit::Scratch;
 
 use crate::support::{ending_spec, reference_image, seeded};
 
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn headless_zero_passes_finishes_without_advancing_progress() {
+    let scratch = Scratch::new("headless-zero");
+    let image = reference_image();
+    let profile = seeded(scratch.dir(), &image);
+    let pointer = CameraPointer::default();
+    let spec = ending_spec(&pointer, profile.clone());
+    with_world::<_, WorldError>(spec, |input| openosaka_runtime::headless(&mut input.build()?, 0))
+        .expect("zero passes must finish normally");
+    let published = std::fs::read(profile.dir().join("save.openosaka")).expect("the shutdown save was published");
+    let before = parse_native_save(&image).unwrap();
+    let after = parse_native_save(&published).unwrap();
+    assert_eq!(before.balance, after.balance);
+    assert_eq!(before.camera_words, after.camera_words);
+    assert_eq!(before.items, after.items);
+}
+
 /// The end of the pass thread, with a sabotaged profile directory: unix only, the sabotage removes write permission by
 /// mode bits.
 #[cfg(unix)]
