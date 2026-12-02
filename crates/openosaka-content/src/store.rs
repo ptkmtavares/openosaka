@@ -172,6 +172,7 @@ struct LayerPatch {
 pub struct ContentStore {
     /// `roots[0]` is the base directory, `roots[n]` the root of `mods[n - 1]`.
     roots: Vec<PathBuf>,
+    content_dir: PathBuf,
     mods_dir: PathBuf,
     mods: Vec<ModInfo>,
     warnings: Vec<String>,
@@ -216,8 +217,7 @@ impl ContentStore {
     /// The base content of this store alone, with the same `mods_dir` (so callers keep protecting it): the
     /// fallback when the layers of a mod make the world fail to build.
     pub fn base_only(&self) -> Result<Self> {
-        let content_dir = self.roots[0].parent().unwrap_or(&self.roots[0]);
-        Self::open_layers(content_dir, &self.mods_dir, Layers::BaseOnly)
+        Self::open_layers(&self.content_dir, &self.mods_dir, Layers::BaseOnly)
     }
 
     fn open_layers(content_dir: &Path, mods_dir: &Path, layers: Layers<'_>) -> Result<Self> {
@@ -225,6 +225,7 @@ impl ContentStore {
         let base = read_layer_manifest(&base_dir)?;
         let mut store = Self {
             roots: vec![base_dir],
+            content_dir: content_dir.to_path_buf(),
             mods_dir: mods_dir.to_path_buf(),
             mods: Vec::new(),
             warnings: Vec::new(),
@@ -391,6 +392,11 @@ impl ContentStore {
     /// The base directory followed by every applied layer's directory.
     pub fn roots(&self) -> Vec<&Path> {
         self.roots.iter().map(PathBuf::as_path).collect()
+    }
+
+    /// The directory containing the base content.
+    pub fn content_dir(&self) -> &Path {
+        &self.content_dir
     }
 
     /// The `mods` directory this store was opened with (it need not exist).
