@@ -13,7 +13,7 @@ use smithay_client_toolkit::{
     reexports::client::{
         Connection, QueueHandle, delegate_noop,
         globals::GlobalList,
-        protocol::{wl_pointer, wl_seat, wl_shm, wl_surface},
+        protocol::{wl_pointer, wl_seat, wl_shm},
     },
     seat::{
         Capability, SeatHandler, SeatState,
@@ -47,11 +47,8 @@ fn button_of(code: u32) -> Option<MouseButton> {
 pub(super) struct Pointing {
     /// Reads the cursor theme when the compositor has no cursor-shape protocol.
     shm: wl_shm::WlShm,
-    /// The surface the cursor image is shown on.
-    cursor: wl_surface::WlSurface,
-    pointer: Option<ThemedPointer>,
-    /// The seat `pointer` belongs to: another seat losing its pointer says nothing about this one.
-    seat: Option<wl_seat::WlSeat>,
+    /// The seat and its pointer, if one is being followed.
+    pointer: Option<(wl_seat::WlSeat, ThemedPointer)>,
     /// The cursor image could not be set: said once.
     cursor_warned: bool,
     pub(super) mouse: Mouse,
@@ -62,7 +59,7 @@ impl Pointing {
     pub(super) fn bind(
         globals: &GlobalList,
         qh: &QueueHandle<Wall>,
-        compositor: &CompositorState,
+        _compositor: &CompositorState,
         pointer: Arc<CameraPointer>,
         fit: Fit,
         controls: ControlSettings,
@@ -76,9 +73,7 @@ impl Pointing {
         };
         Some(Self {
             shm,
-            cursor: compositor.create_surface(qh),
             pointer: None,
-            seat: None,
             cursor_warned: false,
             mouse: Mouse::new(pointer, fit, controls),
         })
@@ -87,6 +82,49 @@ impl Pointing {
     /// Whether a seat's pointer is being followed.
     pub(super) fn has_pointer(&self) -> bool {
         self.pointer.is_some()
+    }
+}
+
+/// Remove the followed pointer only when its own seat goes away.
+fn remove_owner<S: PartialEq, P>(pointer: &mut Option<(S, P)>, seat: &S) -> bool {
+    if pointer.as_ref().is_some_and(|(owner, _)| owner == seat) {
+        *pointer = None;
+        true
+    } else {
+        false
+    }
+}
+
+impl Wall {
+    fn follow_pointer(&mut self, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
+        let Some(pointing) = self.pointing.as_mut().filter(|pointing| pointing.pointer.is_none()) else { return };
+        let cursor = self.compositor.create_surface(qh);
+        match self.seat.get_pointer_with_theme::<Wall, SurfaceData>(
+            qh, &seat, &pointing.shm, cursor.clone(), ThemeSpec::System,
+        ) {
+            Ok(pointer) => pointing.pointer = Some((seat, pointer)),
+            Err(error) => {
+                cursor.destroy();
+                eprintln!("warning: wallpaper mouse: cannot get the seat's pointer: {error}");
+            }
+        }
+    }
+
+    fn lose_pointer(&mut self, qh: &QueueHandle<Self>, seat: &wl_seat::WlSeat) {
+        let Some(pointing) = self.pointing.as_mut() else { return };
+        if !remove_owner(&mut pointing.pointer, seat) {
+            return;
+        }
+        pointing.mouse.lost();
+        // SCTK removes a seat from its list only after remove_seat returns.
+        for candidate in self.seat.seats().filter(|candidate| candidate != seat) {
+            if self.seat.info(&candidate).is_some_and(|info| info.has_pointer) {
+                self.follow_pointer(qh, candidate);
+                if self.pointing.as_ref().is_some_and(Pointing::has_pointer) {
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -108,42 +146,26 @@ impl SeatHandler for Wall {
         seat: wl_seat::WlSeat,
         capability: Capability,
     ) {
-        let Some(pointing) = self.pointing.as_mut().filter(|pointing| pointing.pointer.is_none()) else { return };
-        if capability != Capability::Pointer {
-            return;
-        }
-        match self.seat.get_pointer_with_theme::<Wall, SurfaceData>(
-            qh,
-            &seat,
-            &pointing.shm,
-            pointing.cursor.clone(),
-            ThemeSpec::System,
-        ) {
-            Ok(pointer) => {
-                pointing.pointer = Some(pointer);
-                pointing.seat = Some(seat);
-            }
-            Err(error) => eprintln!("warning: wallpaper mouse: cannot get the seat's pointer: {error}"),
+        if capability == Capability::Pointer {
+            self.follow_pointer(qh, seat);
         }
     }
 
     fn remove_capability(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         seat: wl_seat::WlSeat,
         capability: Capability,
     ) {
-        if capability == Capability::Pointer
-            && let Some(pointing) = self.pointing.as_mut().filter(|pointing| pointing.seat.as_ref() == Some(&seat))
-        {
-            pointing.pointer = None;
-            pointing.seat = None;
-            pointing.mouse.lost();
+        if capability == Capability::Pointer {
+            self.lose_pointer(qh, &seat);
         }
     }
 
-    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn remove_seat(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
+        self.lose_pointer(qh, &seat);
+    }
 }
 
 impl PointerHandler for Wall {
@@ -151,10 +173,12 @@ impl PointerHandler for Wall {
         &mut self,
         conn: &Connection,
         _: &QueueHandle<Self>,
-        _: &wl_pointer::WlPointer,
+        pointer: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
-        let Some(pointing) = self.pointing.as_mut() else { return };
+        let Some(pointing) = self.pointing.as_mut().filter(|pointing| {
+            pointing.pointer.as_ref().is_some_and(|(_, active)| active.pointer() == pointer)
+        }) else { return };
         for event in events {
             let Some((index, out)) =
                 self.outs.iter().enumerate().find(|(_, out)| out.layer.wl_surface() == &event.surface)
@@ -171,7 +195,7 @@ impl PointerHandler for Wall {
             match event.kind {
                 PointerEventKind::Enter { .. } => {
                     // The cursor image is the client's to set on every enter, or the compositor may show none.
-                    if let Some(pointer) = &pointing.pointer
+                    if let Some((_, pointer)) = &pointing.pointer
                         && let Err(error) = pointer.set_cursor(conn, CursorIcon::Default)
                         && !std::mem::replace(&mut pointing.cursor_warned, true)
                     {
@@ -200,5 +224,22 @@ impl PointerHandler for Wall {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removing_only_the_followed_seat_frees_the_pointer_for_another() {
+        let mut pointer = Some((1, "first"));
+        assert!(!remove_owner(&mut pointer, &2));
+        assert_eq!(pointer, Some((1, "first")));
+        assert!(remove_owner(&mut pointer, &1));
+        assert_eq!(pointer, None);
+        pointer = Some((2, "replacement"));
+        assert!(!remove_owner(&mut pointer, &1));
+        assert_eq!(pointer, Some((2, "replacement")));
     }
 }
