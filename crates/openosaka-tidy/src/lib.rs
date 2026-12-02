@@ -1,1 +1,1 @@
-//! Repository policy checks for the workspace; the checks are this crate's tests (tests/policy.rs).
+//! Repository policy checks for the workspace; the checks are the tests of `tests/it/`.
