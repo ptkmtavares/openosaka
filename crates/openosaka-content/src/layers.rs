@@ -135,9 +135,18 @@ pub fn is_valid_mod_id(id: &str) -> bool {
         && bytes[1..].iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
 }
 
+/// Parsed mod load order and diagnostics for ignored lines.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OrderFile {
+    /// Valid mod identifiers in load order.
+    pub ids: Vec<String>,
+    /// Diagnostics for invalid or repeated entries.
+    pub warnings: Vec<String>,
+}
+
 /// Parses `order.txt`: one id per line, `\n` or `\r\n`, blank lines and `#` comments skipped, surrounding blanks
 /// trimmed. Invalid and repeated ids are dropped (the first occurrence keeps its place) with one warning each.
-pub fn parse_order(text: &str) -> (Vec<String>, Vec<String>) {
+pub fn parse_order(text: &str) -> OrderFile {
     let mut ids: Vec<String> = Vec::new();
     let mut warnings = Vec::new();
     // Editors on Windows prepend a UTF-8 BOM, which would otherwise make the first id invalid.
@@ -156,5 +165,5 @@ pub fn parse_order(text: &str) -> (Vec<String>, Vec<String>) {
             ids.push(id.to_owned());
         }
     }
-    (ids, warnings)
+    OrderFile { ids, warnings }
 }

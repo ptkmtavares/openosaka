@@ -241,10 +241,13 @@ impl ContentStore {
             Layers::BaseOnly => return Ok(store),
             Layers::Ordered(ids) => (ids.to_vec(), Vec::new(), None),
             Layers::All | Layers::Before(_) => {
-                let (ids, warnings) = match std::fs::read_to_string(mods_dir.join("order.txt")) {
+                let crate::OrderFile { ids, warnings } = match std::fs::read_to_string(mods_dir.join("order.txt")) {
                     Ok(text) => parse_order(&text),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), Vec::new()),
-                    Err(e) => (Vec::new(), vec![format!("order.txt unreadable, no mods applied: {e}")]),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::OrderFile::default(),
+                    Err(e) => crate::OrderFile {
+                        ids: Vec::new(),
+                        warnings: vec![format!("order.txt unreadable, no mods applied: {e}")],
+                    },
                 };
                 let before = match layers {
                     Layers::Before(id) => Some(id),

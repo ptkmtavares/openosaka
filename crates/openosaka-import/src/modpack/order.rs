@@ -24,7 +24,7 @@ fn text(mods: &Path) -> Result<String> {
 }
 
 pub(super) fn read(mods: &Path) -> Result<Vec<String>> {
-    Ok(openosaka_content::parse_order(&text(mods)?).0)
+    Ok(openosaka_content::parse_order(&text(mods)?).ids)
 }
 fn require_installed(mods: &Path, id: &str) -> Result<()> {
     if super::build::installed(mods)?.mods.iter().any(|(name, _)| name == id) {
@@ -91,7 +91,7 @@ pub(super) fn replace_order(mods: &Path, ids: &[String]) -> Result<bool> {
 
 pub(super) fn append(mods: &Path, id: &str) -> Result<bool> {
     let before = text(mods)?;
-    if openosaka_content::parse_order(&before).0.iter().any(|x| x == id) {
+    if openosaka_content::parse_order(&before).ids.iter().any(|x| x == id) {
         return Ok(false);
     }
     let eol = newline(&before);
@@ -147,7 +147,7 @@ pub fn move_mod(mods: &Path, id: &str, relative: RelativeOrder<'_>) -> Result<bo
     require_installed(mods, id)?;
     require_installed(mods, target)?;
     let before = text(mods)?;
-    let ids = openosaka_content::parse_order(&before).0;
+    let ids = openosaka_content::parse_order(&before).ids;
     if !ids.iter().any(|x| x == id) || !ids.iter().any(|x| x == target) {
         return Err(reject(format!("both `{id}` and `{target}` must be enabled")));
     }
