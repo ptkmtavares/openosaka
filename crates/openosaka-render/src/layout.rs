@@ -101,12 +101,18 @@ pub fn ui_pixel(
     fit: Fit,
     (x, y): (f64, f64),
 ) -> Option<(i32, i32)> {
+    if ui.0 == 0 || ui.1 == 0 {
+        return None;
+    }
     let (rx, ry, rw, rh) = canvas_region(canvas, surface, fit)?;
     let (u, v) = (x - rx, y - ry);
     if !(0.0..rw).contains(&u) || !(0.0..rh).contains(&v) {
         return None;
     }
-    Some(((u * f64::from(ui.0) / rw).floor() as i32, (v * f64::from(ui.1) / rh).floor() as i32))
+    Some((
+        (u * f64::from(ui.0) / rw).floor().min(f64::from(ui.0 - 1)) as i32,
+        (v * f64::from(ui.1) / rh).floor().min(f64::from(ui.1 - 1)) as i32,
+    ))
 }
 
 #[cfg(test)]
@@ -264,6 +270,8 @@ mod tests {
         assert_eq!(ui(2.1, 2.1), Some((0, 0)));
         assert_eq!(ui(2.2, 2.3), Some((1, 1)));
         assert_eq!(ui(1279.99, 1023.99), Some((599, 479)));
+        assert_eq!(ui(1280.0_f64.next_down(), 1024.0_f64.next_down()), Some((599, 479)));
+        assert_eq!(ui_pixel((0, 480), (1280, 1024), (1280, 1024), Fit::Letterbox, (1.0, 1.0)), None);
         assert_eq!(ui(1280.0, 5.0), None);
     }
 
