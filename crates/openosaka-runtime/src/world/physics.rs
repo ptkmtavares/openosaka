@@ -3,6 +3,7 @@
 //! it (or the dress) is inside the body or the room, and how far the presented body is from the authoritative one.
 //! Nothing here changes the simulation, and the simulation never depends on it.
 
+use openosaka_core::math::{Mat4, Vec3, length, local_matrix, multiply, sub};
 use openosaka_scene::physics::{GarmentCost, Penetration, SecondaryStats};
 
 use super::autonomous::Autonomous;
@@ -107,42 +108,55 @@ pub(super) fn read(world: &mut Autonomous<'_>) -> Physics {
     }
 }
 
+/// The points the body pins (`loose` false).
+fn pinned_points<'a>(points: &'a [Vec3], loose: &'a [bool]) -> impl Iterator<Item = Vec3> + 'a {
+    points.iter().zip(loose).filter(|(_, loose)| !**loose).map(|(point, _)| *point)
+}
+
+/// The points the physics moves (`loose` true).
+fn loose_points<'a>(points: &'a [Vec3], loose: &'a [bool]) -> impl Iterator<Item = Vec3> + 'a {
+    points.iter().zip(loose).filter(|(_, loose)| **loose).map(|(point, _)| *point)
+}
+
+/// Mean of `points`, zero without any.
+fn mean(points: &[Vec3]) -> Vec3 {
+    if points.is_empty() {
+        [0.0; 3]
+    } else {
+        [0, 1, 2].map(|axis| points.iter().map(|point| point[axis]).sum::<f32>() / points.len() as f32)
+    }
+}
+
+/// The largest distance of a loose point from the centroid of the pinned ones; `0` without a pinned point. Walks the
+/// points without allocating.
+fn piece_reach(points: &[Vec3], loose: &[bool]) -> f32 {
+    let pinned = pinned_points(points, loose).count();
+    if pinned == 0 {
+        return 0.0;
+    }
+    let centre =
+        [0, 1, 2].map(|axis| pinned_points(points, loose).map(|point| point[axis]).sum::<f32>() / pinned as f32);
+    loose_points(points, loose).map(|point| length(sub(point, centre))).fold(0.0, f32::max)
+}
+
+/// The largest reach of any garment of the scene, `0` without a garment.
+pub(crate) fn cloth_reach(world: &Autonomous<'_>) -> f32 {
+    world.scene.cloth_states().map(|(points, loose)| piece_reach(points, loose)).fold(0.0, f32::max)
+}
+
 /// The reach of every garment of the scene.
 pub(crate) fn cloth_pieces(world: &Autonomous<'_>) -> Vec<ClothPiece> {
     world
         .scene
         .cloth_states()
         .map(|(points, loose)| {
-            let pinned: Vec<_> =
-                points.iter().zip(loose).filter(|(_, loose)| !**loose).map(|(point, _)| *point).collect();
-            let mean = |points: &[[f32; 3]]| {
-                if points.is_empty() {
-                    [0.0; 3]
-                } else {
-                    [0, 1, 2].map(|axis| points.iter().map(|point| point[axis]).sum::<f32>() / points.len() as f32)
-                }
-            };
-            let loose_points: Vec<_> =
-                points.iter().zip(loose).filter(|(_, loose)| **loose).map(|(point, _)| *point).collect();
-            let pinned_centre = mean(&pinned);
-            let reach = if pinned.is_empty() {
-                0.0
-            } else {
-                loose_points
-                    .iter()
-                    .map(|point| {
-                        ((point[0] - pinned_centre[0]).powi(2)
-                            + (point[1] - pinned_centre[1]).powi(2)
-                            + (point[2] - pinned_centre[2]).powi(2))
-                        .sqrt()
-                    })
-                    .fold(0.0, f32::max)
-            };
+            let pinned: Vec<_> = pinned_points(points, loose).collect();
+            let loose_points: Vec<_> = loose_points(points, loose).collect();
             ClothPiece {
-                reach,
+                reach: piece_reach(points, loose),
                 pinned: pinned.len(),
                 loose: loose_points.len(),
-                pinned_centre,
+                pinned_centre: mean(&pinned),
                 loose_centre: mean(&loose_points),
                 penetration: None,
                 cost: None,
@@ -151,10 +165,13 @@ pub(crate) fn cloth_pieces(world: &Autonomous<'_>) -> Vec<ClothPiece> {
         .collect()
 }
 
+/// The translation of a world matrix.
+fn translation(matrix: &Mat4) -> Vec3 {
+    [matrix[12], matrix[13], matrix[14]]
+}
+
 /// Joint distances between the presented and the authoritative body (the instance placement included).
 pub(crate) fn body_deviation(world: &Autonomous<'_>) -> BodyDeviation {
-    use openosaka_core::math::{Mat4, local_matrix, multiply};
-
     let actor = world.sim.actor();
     let pose = &actor.pose;
     let bones = pose.osaka();
@@ -172,10 +189,36 @@ pub(crate) fn body_deviation(world: &Autonomous<'_>) -> BodyDeviation {
     };
     let presented = place(&world.transition.presented_instance(), &|bone| world.transition.samples()[bone].scalars);
     let authoritative = place(&actor.instance, &|bone| *bones[bone].scalars());
-    let distances = presented
-        .iter()
-        .zip(&authoritative)
-        .map(|(a, b)| ((a[12] - b[12]).powi(2) + (a[13] - b[13]).powi(2) + (a[14] - b[14]).powi(2)).sqrt());
+    let distances = presented.iter().zip(&authoritative).map(|(a, b)| length(sub(translation(a), translation(b))));
     let (sum, max) = distances.fold((0.0_f32, 0.0_f32), |(sum, max), distance| (sum + distance, max.max(distance)));
     BodyDeviation { mean: if bones.is_empty() { 0.0 } else { sum / bones.len() as f32 }, max }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reach_is_the_farthest_loose_point_from_the_pinned_centroid() {
+        let points = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 3.0, 0.0], [1.0, -4.0, 0.0]];
+        let loose = [false, false, true, true];
+        // The pinned centroid is (1, 0, 0); the loose points are 3 and 4 away from it.
+        assert_eq!(piece_reach(&points, &loose), 4.0);
+        assert_eq!(mean(&pinned_points(&points, &loose).collect::<Vec<_>>()), [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_garment_without_pins_or_without_loose_points_has_no_reach() {
+        let points = [[5.0, 5.0, 5.0], [9.0, 9.0, 9.0]];
+        assert_eq!(piece_reach(&points, &[true, true]), 0.0);
+        assert_eq!(piece_reach(&points, &[false, false]), 0.0);
+        assert_eq!(mean(&[]), [0.0; 3]);
+    }
+
+    #[test]
+    fn the_translation_of_a_matrix_is_its_last_row() {
+        let mut matrix = [0.0; 16];
+        matrix[12..15].copy_from_slice(&[1.0, 2.0, 3.0]);
+        assert_eq!(translation(&matrix), [1.0, 2.0, 3.0]);
+    }
 }

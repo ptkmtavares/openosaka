@@ -95,6 +95,12 @@ impl<'source> ModAnimation<'source> {
     }
 }
 
+fn hair_reach_world(head: &Mat4, guides: [Vec3; 7]) -> Result<f32, SceneError> {
+    math::inverse(head)?;
+    let origin = math::transform_position([0.0; 3], head);
+    Ok(guides.into_iter().map(|guide| math::length(math::sub(guide, origin))).fold(0.0, f32::max))
+}
+
 fn variant_for_ticket(mut ends: impl Iterator<Item = u32>, ticket: u32) -> Option<usize> {
     ends.position(|end| ticket < end)
 }
@@ -285,6 +291,13 @@ impl<'source> AutonomousScene<'source> {
     pub fn hair_free_guides_head_local(&self) -> Result<[Vec3; 7], SceneError> {
         let inverse = math::inverse(&self.hair_state.hair_head_world)?;
         Ok(HAIR_FREE.map(|index| math::transform_position(self.hair_state.hair.points()[index], &inverse)))
+    }
+
+    /// Largest distance from the head origin to a free-end guide, in world units.
+    /// A degenerate head pose returns an error.
+    pub fn hair_free_reach_world(&self) -> Result<f32, SceneError> {
+        let points = self.hair_state.hair.points();
+        hair_reach_world(&self.hair_state.hair_head_world, HAIR_FREE.map(|index| points[index]))
     }
 
     /// Read-only witness: the skinned vertices of the actor's body mesh as `(position, normal)`, as of the last update,
@@ -904,6 +917,13 @@ impl<'source> AutonomousScene<'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hair_reach_uses_world_units_for_scaled_head() {
+        let head = [2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0, 10.0, 20.0, 30.0, 1.0];
+        let guides = [[10.0, 20.0, 34.0]; 7];
+        assert_eq!(hair_reach_world(&head, guides).expect("invertible head"), 4.0);
+    }
 
     #[test]
     fn mod_decoration_weight_ranges_are_exclusive() {

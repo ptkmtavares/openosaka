@@ -399,15 +399,9 @@ impl<'s> Session<'s> {
 
     /// How far the secondary physics has strayed from the body; see [`Reach`].
     fn reach(&self) -> Reach {
-        let scene = &self.world.scene;
-        let cloth = physics::cloth_pieces(&self.world).iter().map(|piece| piece.reach).fold(0.0, f32::max);
+        let cloth = physics::cloth_reach(&self.world);
         // A head matrix that cannot be inverted is a broken pose: report it as unbounded rather than as a calm 0.
-        let hair = scene.hair_free_guides_head_local().map_or(f32::INFINITY, |guides| {
-            guides
-                .iter()
-                .map(|guide| (guide[0].powi(2) + guide[1].powi(2) + guide[2].powi(2)).sqrt())
-                .fold(0.0, f32::max)
-        });
+        let hair = self.world.scene.hair_free_reach_world().unwrap_or(f32::INFINITY);
         Reach { cloth, hair }
     }
 

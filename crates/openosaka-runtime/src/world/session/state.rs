@@ -77,7 +77,8 @@ impl GameClock {
 pub struct Reach {
     /// The largest distance of a loose garment point from the centroid of its pinned points.
     pub cloth: f32,
-    /// The largest distance of a free hair guide from the head origin; infinite when the head pose is degenerate.
+    /// The largest distance of a free hair guide from the head origin, in world units;
+    /// infinite when the head pose is degenerate.
     pub hair: f32,
 }
 
