@@ -122,7 +122,6 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
             pointer::Pointing::bind(
                 &globals,
                 &qh,
-                &compositor,
                 Arc::clone(&pointer),
                 run.settings.fit,
                 controls.clone(),

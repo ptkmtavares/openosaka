@@ -8,7 +8,7 @@ use std::sync::Arc;
 use openosaka_config::{ControlSettings, Fit, MouseButton};
 use openosaka_runtime::CameraPointer;
 use smithay_client_toolkit::{
-    compositor::{CompositorState, SurfaceData},
+    compositor::SurfaceData,
     delegate_pointer, delegate_seat,
     reexports::client::{
         Connection, QueueHandle, delegate_noop,
@@ -59,7 +59,6 @@ impl Pointing {
     pub(super) fn bind(
         globals: &GlobalList,
         qh: &QueueHandle<Wall>,
-        _compositor: &CompositorState,
         pointer: Arc<CameraPointer>,
         fit: Fit,
         controls: ControlSettings,
