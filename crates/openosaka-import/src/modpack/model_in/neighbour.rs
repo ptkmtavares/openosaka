@@ -55,8 +55,15 @@ fn neighbour(reference: &str, what: &str) -> Result<String> {
     Ok(parts.join("/"))
 }
 
+/// Decodes standard or URL-safe base64, with optional correctly sized padding.
 fn base64(text: &str) -> Option<Vec<u8>> {
-    let text = text.trim_end_matches('=');
+    let unpadded = text.trim_end_matches('=');
+    let padding = text.len() - unpadded.len();
+    let remainder = unpadded.len() % 4;
+    if remainder == 1 || (padding != 0 && (padding > 2 || !text.len().is_multiple_of(4) || padding != 4 - remainder)) {
+        return None;
+    }
+    let text = unpadded;
     let mut out = Vec::with_capacity(text.len() / 4 * 3 + 3);
     let (mut acc, mut bits) = (0u32, 0u32);
     for b in text.bytes() {
@@ -76,7 +83,7 @@ fn base64(text: &str) -> Option<Vec<u8>> {
             acc &= (1 << bits) - 1;
         }
     }
-    Some(out)
+    (acc == 0).then_some(out)
 }
 
 /// The bytes a glTF `uri` names: a `data:` URI or a neighbour file.
@@ -110,5 +117,23 @@ mod tests {
             read_uri("file%20name.bin", &|path| Ok(path.as_bytes().to_vec()), "buffer").unwrap(),
             b"file name.bin"
         );
+    }
+
+    #[test]
+    fn data_uri_rejects_invalid_base64_but_accepts_unpadded_payloads() {
+        for payload in ["A", "AB", "AA=", "AA===", "AAAA=", "AA=A"] {
+            assert!(
+                read_uri(&format!("data:application/octet-stream;base64,{payload}"), &|_| Ok(vec![]), "buffer")
+                    .is_err(),
+                "{payload}"
+            );
+        }
+        for payload in ["AA", "AA=="] {
+            assert_eq!(
+                read_uri(&format!("data:application/octet-stream;base64,{payload}"), &|_| Ok(vec![]), "buffer")
+                    .unwrap(),
+                [0]
+            );
+        }
     }
 }
