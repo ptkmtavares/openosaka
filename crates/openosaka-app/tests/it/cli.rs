@@ -21,6 +21,21 @@ fn shown(output: &Output, key: &str) -> Result<Value, Box<dyn Error>> {
 }
 
 #[test]
+fn completions_exit_quietly_when_the_pipe_is_closed() -> TestResult {
+    use std::process::Stdio;
+
+    let scratch = Scratch::new("completions-pipe")?;
+    for shell in ["bash", "elvish", "fish", "powershell", "zsh"] {
+        let (reader, writer) = std::io::pipe()?;
+        drop(reader);
+        let output = scratch.command().args(["completions", shell]).stdout(Stdio::from(writer)).output()?;
+        assert!(output.status.success(), "{shell}: {}", stderr(&output));
+        assert!(output.stderr.is_empty(), "{shell}: {}", stderr(&output));
+    }
+    Ok(())
+}
+
+#[test]
 fn config_set_get_show_and_reset_round_trip() -> TestResult {
     let scratch = Scratch::new("round-trip")?;
     let set = scratch.run(&["config", "set", "graphics.backend", "vulkan"])?;

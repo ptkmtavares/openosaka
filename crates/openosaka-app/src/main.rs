@@ -233,10 +233,7 @@ fn run(cli: Cli, launch: Launch) -> Result<(), AppError> {
         Command::Save(command) => save_cmd::run(&settings, command),
         Command::Doctor(args) => doctor::run(&settings, args),
         Command::Report(args) => report::run(&settings, args),
-        Command::Completions { shell } => {
-            clap_complete::generate(shell, &mut Cli::command(), "openosaka", &mut io::stdout());
-            Ok(())
-        }
+        Command::Completions { shell } => Ok(completions(shell, &mut io::stdout().lock())?),
         Command::Debug { command: None } => {
             #[cfg(feature = "debug")]
             print!("{}", debug::DEBUG_GUIDE);
@@ -252,6 +249,36 @@ fn run(cli: Cli, launch: Launch) -> Result<(), AppError> {
             Ok(())
         }
         Command::Debug { command: Some(command) } => debug_command(&settings, command),
+    }
+}
+
+fn completions(shell: clap_complete::Shell, output: &mut dyn io::Write) -> io::Result<()> {
+    // Some clap_complete generators also unwrap errors inside their fallible implementation.
+    struct Output<'a> {
+        writer: &'a mut dyn io::Write,
+        error: Option<io::Error>,
+    }
+    impl io::Write for Output<'_> {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.error.is_none()
+                && let Err(error) = self.writer.write_all(bytes)
+            {
+                self.error = Some(error);
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut output = Output { writer: output, error: None };
+    clap_complete::generate(shell, &mut Cli::command(), "openosaka", &mut output);
+    match output.error {
+        None => Ok(()),
+        Some(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Some(error) => Err(error),
     }
 }
 
@@ -628,5 +655,40 @@ fn run_wallpaper_plugin(args: &[OsString]) -> Result<(), AppError> {
     {
         let status = command.status().map_err(|error| format!("starting {}: {error}", plugin.display()))?;
         process::exit(status.code().unwrap_or(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completions_write_complete_scripts_and_report_io_errors() {
+        use clap::ValueEnum;
+
+        struct Failed(io::ErrorKind);
+        impl io::Write for Failed {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(self.0.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        for &shell in clap_complete::Shell::value_variants() {
+            let mut expected = Vec::new();
+            clap_complete::generate(shell, &mut Cli::command(), "openosaka", &mut expected);
+            let mut actual = Vec::new();
+            completions(shell, &mut actual).unwrap();
+            assert!(!actual.is_empty(), "{shell:?}");
+            assert_eq!(actual, expected, "{shell:?}");
+            assert!(completions(shell, &mut Failed(io::ErrorKind::BrokenPipe)).is_ok(), "{shell:?}");
+            assert_eq!(
+                completions(shell, &mut Failed(io::ErrorKind::PermissionDenied)).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied,
+                "{shell:?}"
+            );
+        }
     }
 }
