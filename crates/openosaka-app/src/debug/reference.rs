@@ -41,7 +41,7 @@ impl SkippedFrames {
         now.duration_since(since) < SKIPPED_FRAME_RETRY_LIMIT
     }
 
-    fn presented(&mut self) {
+    fn reset(&mut self) {
         self.since = None;
     }
 }
@@ -250,6 +250,9 @@ impl NativeApp<'_, '_> {
             return;
         }
         self.retry_deadline = None;
+        if size.width == 0 || size.height == 0 {
+            self.skipped_frames.reset();
+        }
         if let Some((_, presenter)) = &mut self.renderer {
             if let Err(error) = presenter.resize(size.width, size.height) {
                 self.fail(event_loop, format!("resizing native renderer to {}x{}: {error}", size.width, size.height));
@@ -337,7 +340,7 @@ impl NativeApp<'_, '_> {
             );
             return;
         }
-        self.skipped_frames.presented();
+        self.skipped_frames.reset();
         if frame.width != size.width || frame.height != size.height {
             self.fail(
                 event_loop,
@@ -467,6 +470,7 @@ impl ApplicationHandler for NativeApp<'_, '_> {
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         self.retry_deadline = None;
+        self.skipped_frames.reset();
         self.renderer.take();
         self.window.take();
     }
@@ -548,8 +552,20 @@ mod tests {
         let mut skipped = SkippedFrames::default();
         assert!(skipped.retry(start));
         assert!(!skipped.retry(start + SKIPPED_FRAME_RETRY_LIMIT));
-        skipped.presented();
+        skipped.reset();
         assert!(skipped.retry(start + SKIPPED_FRAME_RETRY_LIMIT));
         assert!(!skipped.retry(start + 2 * SKIPPED_FRAME_RETRY_LIMIT));
+    }
+
+    #[test]
+    fn interrupted_retries_get_a_fresh_deadline_after_restoration() {
+        let start = Instant::now();
+        let mut skipped = SkippedFrames::default();
+        assert!(skipped.retry(start));
+        // A zero-sized or suspended window interrupts retries until it is restored.
+        skipped.reset();
+        let restored = start + 2 * SKIPPED_FRAME_RETRY_LIMIT;
+        assert!(skipped.retry(restored));
+        assert!(!skipped.retry(restored + SKIPPED_FRAME_RETRY_LIMIT));
     }
 }
