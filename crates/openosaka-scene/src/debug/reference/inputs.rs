@@ -258,38 +258,12 @@ pub(crate) fn parse_float_array<const N: usize>(raw: &str, context: &str) -> Res
     Ok(parse_word_array::<N>(raw, context)?.map(f32::from_bits))
 }
 
-fn metadata_string(metadata: &str, key: &str) -> Result<String, SceneError> {
-    let key = format!("\"{key}\"");
-    let remainder = metadata
-        .split_once(&key)
-        .map(|(_, remainder)| remainder)
-        .ok_or_else(|| contract(format!("metadata.json: missing {key}")))?;
-    let value =
-        remainder.trim_start().strip_prefix(':').ok_or_else(|| contract(format!("metadata.json: malformed {key}")))?;
-    let value = value
-        .trim_start()
-        .strip_prefix('"')
-        .ok_or_else(|| contract(format!("metadata.json: expected string {key}")))?;
-    let mut result = String::new();
-    let mut escaped = false;
-    for character in value.chars() {
-        if escaped {
-            result.push(match character {
-                '"' => '"',
-                '\\' => '\\',
-                '/' => '/',
-                _ => return Err(contract(format!("metadata.json: unsupported escape in {key}"))),
-            });
-            escaped = false;
-        } else {
-            match character {
-                '\\' => escaped = true,
-                '"' => return Ok(result),
-                _ => result.push(character),
-            }
-        }
-    }
-    Err(contract(format!("metadata.json: unterminated string {key}")))
+fn metadata_string(metadata: &serde_json::Value, key: &str) -> Result<String, SceneError> {
+    metadata
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| contract(format!("metadata.json: missing or non-string {key}")))
 }
 
 #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
@@ -706,6 +680,7 @@ fn load_source_capture(directory: &Path) -> Result<SourceCapture, SceneError> {
     let metadata_path = directory.join("metadata.json");
     let metadata = std::fs::read_to_string(&metadata_path)
         .map_err(|error| contract(format!("{}: {error}", metadata_path.display())))?;
+    let metadata = serde_json::from_str(&metadata).map_err(|error| contract(format!("metadata.json: {error}")))?;
     let observation_path = metadata_string(&metadata, "source_observation")?;
     let metadata_sha = metadata_string(&metadata, "source_observation_sha256")?;
     let receipt_path = directory.join("capture.sha256");
@@ -721,4 +696,21 @@ fn load_source_capture(directory: &Path) -> Result<SourceCapture, SceneError> {
     }
     let source_capture = SourceCapture { observation_path, sha256 };
     Ok(source_capture)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_strings_decode_json_and_select_top_level_fields() {
+        let metadata = serde_json::from_str(
+            r#"{"note":"\"source_observation\": wrong","nested":{"source_observation":"wrong"},"source_observation":"dir/\u00e9\nfile"}"#,
+        )
+        .unwrap();
+        assert_eq!(metadata_string(&metadata, "source_observation").unwrap(), "dir/é\nfile");
+        assert!(metadata_string(&metadata, "missing").is_err());
+        let metadata = serde_json::from_str(r#"{"source_observation":42}"#).unwrap();
+        assert!(metadata_string(&metadata, "source_observation").is_err());
+    }
 }

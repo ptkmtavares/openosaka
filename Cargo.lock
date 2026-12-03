@@ -2344,6 +2344,7 @@ dependencies = [
  "openosaka-content",
  "openosaka-core",
  "openosaka-testkit",
+ "serde_json",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 openosaka-content.workspace = true
 openosaka-core.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 openosaka-testkit.workspace = true

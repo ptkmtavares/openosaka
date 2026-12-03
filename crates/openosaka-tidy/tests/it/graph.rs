@@ -121,7 +121,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-input", &[]),
     ("openosaka-render", &["wgpu"]),
     ("openosaka-runtime", &["blake3", "serde", "serde_json"]),
-    ("openosaka-scene", &[]),
+    ("openosaka-scene", &["serde_json"]),
     ("openosaka-sim", &["serde_json"]),
     ("openosaka-testkit", &[]),
     ("openosaka-tidy", &["toml"]),
