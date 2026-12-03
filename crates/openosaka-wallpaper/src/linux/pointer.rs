@@ -70,12 +70,7 @@ impl Pointing {
                 return None;
             }
         };
-        Some(Self {
-            shm,
-            pointer: None,
-            cursor_warned: false,
-            mouse: Mouse::new(pointer, fit, controls),
-        })
+        Some(Self { shm, pointer: None, cursor_warned: false, mouse: Mouse::new(pointer, fit, controls) })
     }
 
     /// Whether a seat's pointer is being followed.
@@ -99,7 +94,11 @@ impl Wall {
         let Some(pointing) = self.pointing.as_mut().filter(|pointing| pointing.pointer.is_none()) else { return };
         let cursor = self.compositor.create_surface(qh);
         match self.seat.get_pointer_with_theme::<Wall, SurfaceData>(
-            qh, &seat, &pointing.shm, cursor.clone(), ThemeSpec::System,
+            qh,
+            &seat,
+            &pointing.shm,
+            cursor.clone(),
+            ThemeSpec::System,
         ) {
             Ok(pointer) => pointing.pointer = Some((seat, pointer)),
             Err(error) => {
@@ -175,9 +174,13 @@ impl PointerHandler for Wall {
         pointer: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
-        let Some(pointing) = self.pointing.as_mut().filter(|pointing| {
-            pointing.pointer.as_ref().is_some_and(|(_, active)| active.pointer() == pointer)
-        }) else { return };
+        let Some(pointing) = self
+            .pointing
+            .as_mut()
+            .filter(|pointing| pointing.pointer.as_ref().is_some_and(|(_, active)| active.pointer() == pointer))
+        else {
+            return;
+        };
         for event in events {
             let Some((index, out)) =
                 self.outs.iter().enumerate().find(|(_, out)| out.layer.wl_surface() == &event.surface)
