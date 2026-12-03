@@ -22,8 +22,12 @@ impl ContentWriter {
     /// Writes `<dir>/<logical>.<ext>`; `logical` keeps the source name's case.
     pub fn put(&mut self, logical: &str, ext: &str, bytes: &[u8]) -> Result<()> {
         let bad = logical.is_empty()
-            || logical.contains('\\')
-            || logical.split('/').any(|c| c.is_empty() || c == "." || c == "..");
+            || logical.chars().any(|c| c == '\\' || c == ':' || c.is_control())
+            || logical.split('/').any(|c| c.is_empty() || c == "." || c == "..")
+            || ext.is_empty()
+            || ext == "."
+            || ext == ".."
+            || ext.chars().any(|c| c == '/' || c == '\\' || c == ':' || c.is_control());
         if bad {
             return Err(ImportError::Contract(format!("invalid logical name {logical:?}")));
         }
@@ -57,5 +61,27 @@ impl ContentWriter {
         let text = toml::to_string(&manifest).map_err(|e| ImportError::Format(format!("content.toml: {e}")))?;
         std::fs::write(self.dir.join(openosaka_content::CONTENT_MANIFEST_FILE), text)?;
         Ok(manifest)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resource_paths_cannot_escape_the_output_directory() {
+        let scratch = openosaka_testkit::Scratch::new("content-writer-paths");
+        let mut writer = ContentWriter::new(scratch.as_ref()).unwrap();
+        for (logical, ext) in [
+            ("../outside", "glb"),
+            ("models/file:stream", "glb"),
+            ("models/file\n", "glb"),
+            ("models/file", "../outside"),
+            ("models/file", "glb:stream"),
+            ("models/file", ""),
+        ] {
+            assert!(writer.put(logical, ext, b"data").is_err(), "{logical:?} {ext:?}");
+        }
+        writer.put("models/valid", "glb", b"data").unwrap();
     }
 }
