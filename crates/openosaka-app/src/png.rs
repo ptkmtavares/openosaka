@@ -40,14 +40,17 @@ impl Rgba {
         Self { width, height, data: pixel.repeat(count) }
     }
 
+    /// Image width in pixels.
     pub(crate) fn width(&self) -> u32 {
         self.width
     }
 
+    /// Image height in pixels.
     pub(crate) fn height(&self) -> u32 {
         self.height
     }
 
+    /// Image width and height in pixels.
     pub(crate) fn dimensions(&self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -116,9 +119,14 @@ impl Rgba {
         decoder.set_transformations(::png::Transformations::normalize_to_color8() | ::png::Transformations::ALPHA);
         let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
         let (width, height) = reader.info().size();
-        let size = reader.output_buffer_size().filter(|&size| size <= MAX_DECODED_BYTES).ok_or_else(|| {
-            format!("the {width}x{height} image is over the {} MiB decode limit", MAX_DECODED_BYTES >> 20)
-        })?;
+        let within_limit = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(CHANNELS))
+            .is_some_and(|size| size <= MAX_DECODED_BYTES);
+        let size =
+            reader.output_buffer_size().filter(|&size| within_limit && size <= MAX_DECODED_BYTES).ok_or_else(|| {
+                format!("the {width}x{height} image is over the {} MiB decode limit", MAX_DECODED_BYTES >> 20)
+            })?;
         let mut data = vec![0; size];
         let frame = reader.next_frame(&mut data).map_err(|error| error.to_string())?;
         data.truncate(frame.buffer_size());
@@ -134,5 +142,57 @@ impl Rgba {
 
     fn index(&self, x: u32, y: u32) -> usize {
         y as usize * self.width as usize + x as usize
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "debug")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crop_and_paste_preserve_pixels_and_clip_at_image_edges() {
+        let mut image = Rgba::filled(3, 2, [8, 9, 10, 255]);
+        image.set_pixel(2, 1, [1, 2, 3, 4]);
+        let crop = image.crop(1, 1, 2, 1).unwrap();
+        assert_eq!(crop.pixel(1, 0), [1, 2, 3, 4]);
+        assert!(image.crop(2, 1, 2, 1).is_none());
+        assert!(image.crop(u32::MAX, 0, 1, 1).is_none());
+        let mut target = Rgba::filled(2, 2, [0, 0, 0, 255]);
+        target.paste(&image, 1, 1);
+        assert_eq!(target.pixel(1, 1), [8, 9, 10, 255]);
+        target.paste(&crop, 1, 1);
+        assert_eq!(target.pixel(1, 1), crop.pixel(0, 0));
+    }
+
+    #[test]
+    fn grayscale_alpha_png_decodes_to_rgba() {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = ::png::Encoder::new(&mut bytes, 1, 1);
+            encoder.set_color(::png::ColorType::GrayscaleAlpha);
+            encoder.set_depth(::png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&[42, 128]).unwrap();
+            writer.finish().unwrap();
+        }
+        assert_eq!(Rgba::decode(&bytes).unwrap().pixel(0, 0), [42, 42, 42, 128]);
+    }
+
+    #[test]
+    fn grayscale_image_exceeding_rgba_limit_is_rejected_before_decoding() {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = ::png::Encoder::new(&mut bytes, 16_384, 8_193);
+            encoder.set_color(::png::ColorType::GrayscaleAlpha);
+            encoder.set_depth(::png::BitDepth::Eight);
+            let _writer = encoder.write_header().unwrap();
+        }
+        // Dropping the encoder closes the file; put IDAT before its IEND.
+        bytes.truncate(bytes.len() - 12);
+        // Empty IDAT lets the decoder read the header without allocating the advertised image.
+        bytes.extend_from_slice(&[0, 0, 0, 0, b'I', b'D', b'A', b'T', 0x35, 0xaf, 0x06, 0x1e]);
+        let error = Rgba::decode(&bytes).err().unwrap();
+        assert!(error.contains("decode limit"), "{error}");
     }
 }
