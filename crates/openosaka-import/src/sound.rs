@@ -11,7 +11,8 @@ use openosaka_content::Member;
 use rubato::audioadapter_buffers::owned::InterleavedOwned;
 use rubato::{Fft, FixedSync, Resampler};
 
-const OPUS_RATE: u32 = 48_000;
+/// Opus output rate, in samples per second, required by the runtime decoder.
+pub(crate) const OPUS_RATE: u32 = 48_000;
 /// 20 ms at 48 kHz, per channel.
 const FRAME: usize = 960;
 const VENDOR: &[u8] = b"openosaka-import";
@@ -55,7 +56,7 @@ fn chunk_frames(sample_rate: u32) -> usize {
 /// Interleaved f32 samples resampled to exactly `round(frames * 48000 / rate)` frames per channel.
 fn resample(channels: usize, sample_rate: u32, samples: &[i16]) -> Result<Vec<f32>> {
     let frames = samples.len() / channels;
-    let input: Vec<f32> = samples[..frames * channels].iter().map(|&s| f32::from(s) / I16_FULL_SCALE).collect();
+    let input: Vec<f32> = samples.iter().map(|&s| f32::from(s) / I16_FULL_SCALE).collect();
     let target = (frames as u64 * u64::from(OPUS_RATE) + u64::from(sample_rate) / 2) / u64::from(sample_rate);
     let target = target as usize;
     if sample_rate == OPUS_RATE {
@@ -88,6 +89,9 @@ pub(crate) fn encode_opus_pcm(name: &str, channels: u16, sample_rate: u32, sampl
     };
     if sample_rate == 0 {
         return Err(ImportError::Format(format!("sound {name}: sample rate 0")));
+    }
+    if !samples.len().is_multiple_of(channels) {
+        return Err(ImportError::Format(format!("sound {name}: incomplete interleaved PCM frame")));
     }
     let mut pcm = resample(channels, sample_rate, samples)?;
     let frames = pcm.len() / channels;
@@ -134,4 +138,15 @@ pub(crate) fn encode_opus_pcm(name: &str, channels: u16, sample_rate: u32, sampl
         writer.write_packet(packet, serial, end, granule)?;
     }
     Ok(writer.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_stereo_frame_is_rejected() {
+        assert!(encode_opus_pcm("stereo", 2, 48_000, &[1, 2, 3]).is_err());
+        assert!(encode_opus_pcm("stereo", 2, 48_000, &[1, 2]).is_ok());
+    }
 }
