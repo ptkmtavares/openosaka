@@ -197,6 +197,8 @@ pub(super) struct ConfigSet {
 impl ConfigSet {
     pub(super) fn commands(&self) -> Vec<Command> {
         let mut commands = Vec::new();
+        // A debug session has no audio device, so sound must be refused before applying any other option.
+        commands.extend(self.sound.map(MenuCommand::Sound).map(Command::Menu));
         let options = [
             self.smooth_transitions.map(Setting::SmoothTransitions),
             self.smooth_lighting.map(Setting::SmoothLighting),
@@ -207,7 +209,6 @@ impl ConfigSet {
             self.hirahira.map(MenuCommand::Hirahira),
             self.automatic_camera.map(MenuCommand::Camera),
             self.window_clip.map(MenuCommand::Clip),
-            self.sound.map(MenuCommand::Sound),
             self.canvas.map(|canvas| MenuCommand::Resolution(canvas.window_config())),
         ];
         commands.extend(rows.into_iter().flatten().map(Command::Menu));

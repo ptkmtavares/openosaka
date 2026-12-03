@@ -68,6 +68,26 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn config_set_refuses_sound_without_applying_other_options() {
+    let (_scratch, mut server) = started("config-atomic", 7, 0);
+    let before = server.json("world_state", json!({}))["options"].clone();
+    let current = before["smooth_transitions"].as_bool().expect("smooth transitions option");
+
+    for sound in [false, true] {
+        let (refused, _) = server.tool("config_set", json!({ "smooth_transitions": !current, "sound": sound }));
+        assert!(refused, "sound={sound} must be refused");
+        server.json("world_step", json!({ "passes": 1 }));
+        assert_eq!(server.json("world_state", json!({}))["options"], before, "sound={sound}");
+    }
+
+    server.json("config_set", json!({ "smooth_transitions": !current }));
+    server.json("world_step", json!({ "passes": 1 }));
+    assert_eq!(server.json("world_state", json!({}))["options"]["smooth_transitions"], !current);
+    server.finish();
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn stop_reports_profile_publication() {
     use std::fs;
 
