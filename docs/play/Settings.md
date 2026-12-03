@@ -65,7 +65,7 @@ A preset is a named group of settings applied together. Two are built in:
 
 | Preset | What it sets |
 |---|---|
-| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `game.hidden_content = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000`, `drag.window_move = true`, all `graphics.*` and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
+| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `game.hidden_content = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000`, `drag.window_move = true`, the picture-quality `graphics.*` keys and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
 | `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
 
 ```sh
@@ -144,7 +144,7 @@ camera_key = "off"             # the wallpaper only: its mouse does not turn the
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
 | `paths.content` | install | `content` | Directory with the imported content. A relative path resolves against the settings file. |
-| `paths.mods` | install | `mods` | Directory with the installed [mods](../modding/Overview.md). A missing directory means no mods. |
+| `paths.mods` | install | unset | Directory with the installed [mods](../modding/Overview.md). When unset, `mods` next to the content directory. A missing directory means no mods. |
 | `paths.saves` | install | unset | The directory that holds your [saves](Saves.md), one folder per save. Unset uses `saves` in the user state directory. |
 
 ### `[app]`

@@ -5,7 +5,7 @@ actions, the shop, items, endings), open an issue first: gameplay follows the or
 the maintainer's approval before any code is written.
 
 - [AGENTS.md](AGENTS.md): the rules the code follows, for people and coding agents alike.
-- [ARCHITECTURE.md](ARCHITECTURE.md): crate layout, data flow and the full Cargo feature map.
+- [ARCHITECTURE.md](ARCHITECTURE.md): crate layout and data flow.
 - [GLOSSARY.md](GLOSSARY.md): the project's terms.
 
 Contributions are accepted under the project's license, the [GNU GPL, version 3 or later](LICENSE), with no separate
@@ -23,7 +23,7 @@ replays the zip with `openosaka debug replay <zip>`.
 
 - Rust: `rust-toolchain.toml` pins the exact compiler, and `rustup` installs it on the first `cargo` run. Only that release (the latest stable, equal to `rust-version` in `Cargo.toml`) is supported.
 - Linux: `libasound2-dev`, `pkg-config` (ALSA development files for the audio feature) and `cmake` (builds the bundled libopus).
-- Windows: `cmake` (builds the bundled libopus).
+- Windows: Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK), and `cmake` (builds the bundled libopus).
 - A Vulkan, Direct3D 12 (Windows) or OpenGL capable GPU and driver; on Windows without a graphics driver the game falls back to the software renderer WARP.
 - Your own copy of the original game, imported once with `openosaka import --game DIR`.
 
@@ -31,8 +31,8 @@ replays the zip with `openosaka debug replay <zip>`.
 cargo build --release -p openosaka-app -p openosaka-wallpaper
 ```
 
-`openosaka --help` lists the commands: `play`, `import`, `config`, `mod`, `doctor`, `report`, `completions` and the
-developer suite `debug`. `openosaka --version` prints the commit the binary was built from and its features.
+`openosaka --help` lists `play`, `setup`, `import`, `config`, `mod`, `save`, `doctor`, `report`, `completions` and the
+developer suite `debug`. `openosaka PATH...` opens paths. `openosaka --version` prints the commit and features.
 
 ## Checks
 
@@ -97,6 +97,7 @@ Every optional module is a Cargo feature, and the `openosaka-app` default enable
 | `mods` (`openosaka-app`, needs `import`) | the `mod` subcommand |
 | `wallpaper` (`openosaka-app`) | `mode=wallpaper`, which launches `openosaka-wallpaper` |
 | `debug` (`openosaka-app`) | the `debug` subcommands: the MCP debug server (`openosaka debug mcp`), `debug replay` of a recorded session or report zip; its `frame_capture` tool and `debug reference` (the reference-capture tool) also need `window` |
+| `wizard` (`openosaka-app`, needs `import`) | guided setup dialogs |
 
 The `report` subcommand and the crash report are always built. The modern presentation and physics (smooth
 transitions, smooth lighting, frame interpolation, hair and dress contacts) are always built too; the `modern.*`
@@ -132,7 +133,7 @@ to a commit SHA and the compiler to an exact version (`rust-toolchain.toml`).
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | push to `main`, pull requests (not for docs-only changes) | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`). A Dependabot patch or minor update merges itself when both pass. |
+| `ci.yml` | push to `main`, pull requests (not for docs-only changes) | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`). Dependabot updates compatible under Cargo's rules merge when both pass. |
 | `extended.yml` | Rust code reaches `main`, before every release | Clippy and tests on Windows. |
 | `deny.yml` | weekly, and when the dependencies change | `cargo deny check` (`deny.toml`): RustSec advisories, licenses, duplicated crates, sources. |
 | `workflows.yml` | `.github/` changes | zizmor lints the workflows (`.github/zizmor.yml`). |
@@ -141,6 +142,6 @@ to a commit SHA and the compiler to an exact version (`rust-toolchain.toml`).
 
 Dependabot proposes the crate, toolchain and action updates once a month, grouped, a week after each release.
 
-To release, set `version` in `[workspace.package]`, commit, and push a tag `vX.Y.Z` that equals it. `release.yml` runs
+To release, set `version` in `[workspace.package]`, commit, wait for Linux CI to pass on that commit, and push a tag `vX.Y.Z` that equals it. `release.yml` runs
 `extended.yml`, builds the Linux and Windows x86_64 archives, smoke-tests them, attests their provenance (`gh attestation
 verify <archive> --repo ptkmtavares/openosaka`) and creates a draft GitHub Release; review and publish it by hand.

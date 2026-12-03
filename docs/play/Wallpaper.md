@@ -64,9 +64,9 @@ a bare X server without a window manager: how a given window manager places and 
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
 
-The wallpaper also reads `display.fit`, `audio.enabled`, `audio.volume`, `audio.mute_when_hidden`, `frame.max_fps` (the
-frame cap; `0` follows the display rate) and `frame.battery_fps`, and it uses the same progress as the window. With sound on, the wallpaper is silent while it is
-paused (`audio.mute_when_hidden`, on by default).
+The wallpaper reads settings marked `shared` or `install`, plus `wallpaper.*`; settings marked `window` do not apply.
+See the [scope column](Settings.md#reference). It uses the same progress as the window. With sound on, the wallpaper
+is silent while it is paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns a save, so a second one that plays the same save exits as busy: start it with
 `--persistence off` or another save (`--set game.save=NAME`). A handled SIGINT or SIGTERM saves before exiting.
 

@@ -21,6 +21,7 @@ graph TD
     app --> config & content & runtime
     app -. import .-> import
     app -. window .-> desktop & input & render & scene & sim
+    app -. wizard .-> desktop
     app -. debug .-> scene
     wallpaper --> config & content & desktop & input & render & runtime & scene
     input --> config & render & runtime
@@ -40,7 +41,7 @@ graph TD
 | `core` | Checked bytes, scalar source math, curves, file I/O and stack formatting | Other workspace crates |
 | `content` | Asset types, native saves, resource layering and shared GLB, texture and sound readers | Importer, platform, GPU or audio I/O |
 | `config` | Settings, shared CLI arguments and user paths | Workspace crates other than `core` |
-| `desktop` | Branded icon decoding, native tray menus, native file and message dialogs (`dialogs`, on `rfd`) and the Windows console attachment | Simulation, runtime or renderer |
+| `desktop` | Branded icon decoding, native tray menus, native file and message dialogs and Windows executable handoff | Simulation, runtime or renderer |
 | `sim` | Gameplay state, action dispatch, RNG, economy and the game clock | Scene, runtime, importer, or platform and presentation code |
 | `scene` | Animation, camera, overlays, secondary physics and immutable presentation snapshots | Simulation, runtime, importer or GPU/windowing |
 | `audio` | Content sound loading and audio-device playback | Simulation, scene, runtime or importer |
@@ -62,7 +63,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `core` | `bytes`, `curve`, `fs`, `math`, `text` |
 | `content` | `store`, `layers` (resource resolution); `model`, `anim`, `texture`, `sound`, `ui`, `vertex`, `cue` (assets); `contract`, `physics`, `patch` (validation and overlays); `save`, `native_save`, `error` |
 | `config` | `keys` (the registry: `keys/` has one module per settings section), `scope` (which frontend reads a key, and where its value is stated), `defaults`, `options`, `settings` (the resolved settings of one frontend and the parser), `sections` (the grouped `window`, `game`, `audio`, `wallpaper`, `debug`, `graphics`, `color`, `frame`, `drag` and `controls` structs of `Settings`), `binding` (keys, buttons, the wheel and modifiers a control names), `paths`, `write`, `cli`, `error` |
-| `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area), `dialogs` (the guided setup's file and message boxes), `console` (Windows: a GUI program that still prints in the terminal that started it) |
+| `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area), `dialogs` (native file and message boxes), `handoff` (companion executable), `windows_error` (Windows error dialogs) |
 | `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
 | `scene` | `scene` (assembly and preparation), `animation`, `camera`, `overlay`, `physics`, `debug` (reference replay), `error` |
 | `audio` | `content` (cue/music loading), `output` (device), `pulse`, `voice` |

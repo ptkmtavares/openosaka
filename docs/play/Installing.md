@@ -18,7 +18,7 @@ game**. This repository contains no original game files, so you need that copy b
 
 ### A release archive
 
-Each release on the [Releases page](https://github.com/ptkmtavares/openosaka/releases) has an archive for Linux
+When available, each release on the [Releases page](https://github.com/ptkmtavares/openosaka/releases) has an archive for Linux
 x86_64 and one for Windows x86_64, each with a `.sha256` file to verify the download. Unpack it anywhere. It holds
 `openosaka` (the game) and `openosaka-wallpaper` (the optional [wallpaper](Wallpaper.md) program); keep them in the same
 folder. The Windows archive also includes `openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` for desktop use.
@@ -39,7 +39,7 @@ interactive input, and receives its exit status and redirected streams. Keep the
 
 ### Build from source
 
-You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. You also need `cmake`, which builds the bundled Opus library. On Linux, install the development packages first:
+You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. You also need `cmake`, which builds the bundled Opus library. On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). On Linux, install the development packages first:
 
 ```sh
 sudo apt-get install libasound2-dev pkg-config cmake
@@ -128,6 +128,6 @@ completion script.
 openosaka doctor
 ```
 
-`doctor` checks the build, the settings, the imported content, the save folder, the graphics adapter, the sound
-device and the recorded sessions. It prints the command that fixes every problem it finds, and exits with status 1 when
+`doctor` checks the build, settings, imported content, mods, save folder, graphics adapter, sound device, wallpaper
+and recorded sessions. It prints the command that fixes every problem it finds, and exits with status 1 when
 a check fails. Then start the game: [Playing](Playing.md).

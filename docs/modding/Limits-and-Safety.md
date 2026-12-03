@@ -72,7 +72,7 @@ Treat `.built/` as the game's own data: do not edit it by hand. Edit the source 
   PNG files of mods: it reads only the already-converted result. If `mod build` ends abruptly, suspect the last PNG.
   The WAV reader is written for this project, checks every offset and size, and was tested with hostile inputs, but that
   is not a proof either.
-- Windows. Mod building on Windows (including the `zip` and PNG libraries there) is not yet tested.
+- Windows. The converter's tier-1 tests run on Windows in CI; the end-to-end example mods have not been verified there.
 
 ## Reporting a problem
 

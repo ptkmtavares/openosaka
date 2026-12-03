@@ -101,7 +101,7 @@ alpha = 0.0
 Until you rebuild, the game skips the mod, because its source no longer matches what was built. `mod list` says so:
 
 ```text
-  1. my-first-mod "My first mod" 0.1.0 [stale: run `openosaka mod build my-first-mod`]
+  1. my-first-mod "my-first-mod" 0.1.0 [stale: run `openosaka mod build my-first-mod`]
 ```
 
 Rebuild it:

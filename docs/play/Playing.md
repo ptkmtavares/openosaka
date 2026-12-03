@@ -71,7 +71,7 @@ Every one of these is a binding you can change or set to `off`; see [`[controls]
 Trackpads can click and drag like a mouse; two-finger scrolling zooms when the desktop sends scroll events to the game.
 On a touchscreen, drag with one finger to turn the camera, pinch to zoom, and tap the buy box to purchase. Touch does
 not open the menu; use the secondary mouse or trackpad click. If a menu is already open, its controls can be tapped.
-`controls.camera_sensitivity = "original"` restores the earlier mouse drag and discrete-wheel response; the default
+`controls.camera_sensitivity = "original"` uses raw pointer motion and a discrete-wheel response; the default
 `"relative"` scales a drag to the displayed scene size.
 
 ## The menu
