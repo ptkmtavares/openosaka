@@ -4,6 +4,15 @@ use crate::{
     OPAQUE_ALPHA, RGBA_BYTES, RenderError, context::GpuContext, group::lock, presenter::Presenter, stage::present_pass,
 };
 
+/// Cancels a pending map or releases a completed map on every exit path.
+struct Unmap<'a>(&'a wgpu::Buffer);
+
+impl Drop for Unmap<'_> {
+    fn drop(&mut self) {
+        self.0.unmap();
+    }
+}
+
 impl GpuContext {
     /// Returns the last presented image as RGBA8 at exactly the surface extent (`PresentedFrame::width` ×
     /// `height`): the content rectangle, centered, on opaque black bars. Resampling, filtering, anti-aliasing,
@@ -111,7 +120,18 @@ impl GpuContext {
             .map_err(|error| RenderError::context("allocating explicit RGBA output", error))?;
         rgba.resize(output_len, 0);
         if (width, height) != (surface_width, surface_height) {
-            rgba.as_chunks_mut::<{ RGBA_BYTES }>().0.iter_mut().for_each(|pixel| pixel[3] = OPAQUE_ALPHA);
+            for (row, pixels) in rgba.chunks_exact_mut(surface_row_bytes).enumerate() {
+                if row < y as usize || row >= (y + height) as usize {
+                    pixels.as_chunks_mut::<{ RGBA_BYTES }>().0.iter_mut().for_each(|pixel| pixel[3] = OPAQUE_ALPHA);
+                } else {
+                    let left = x as usize * RGBA_BYTES;
+                    let right = (x + width) as usize * RGBA_BYTES;
+                    let (before, rest) = pixels.split_at_mut(left);
+                    let (_, after) = rest.split_at_mut(right - left);
+                    before.as_chunks_mut::<{ RGBA_BYTES }>().0.iter_mut().for_each(|pixel| pixel[3] = OPAQUE_ALPHA);
+                    after.as_chunks_mut::<{ RGBA_BYTES }>().0.iter_mut().for_each(|pixel| pixel[3] = OPAQUE_ALPHA);
+                }
+            }
         }
         let device = &self.device;
         let readback = &*readback.get_or_insert_with(|| {
@@ -148,6 +168,7 @@ impl GpuContext {
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
+        let _unmap = Unmap(readback);
         self.device
             .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
             .map_err(|error| RenderError::context("waiting for explicit RGBA readback", error))?;
@@ -165,7 +186,6 @@ impl GpuContext {
                 .copy_from_slice(&mapped[source_start..source_start + row_bytes as usize]);
         }
         drop(mapped);
-        readback.unmap();
         Ok(rgba)
     }
 }
