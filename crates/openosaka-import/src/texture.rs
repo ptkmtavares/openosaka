@@ -210,7 +210,8 @@ fn check_size(width: u32, height: u32, len: usize, channels: usize) -> Result<()
     if width == 0 || height == 0 {
         return Err(ImportError::Contract(format!("texture has zero size {width}x{height}")));
     }
-    if len != width as usize * height as usize * channels {
+    let expected = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(channels));
+    if expected != Some(len) {
         return Err(ImportError::Contract(format!(
             "{width}x{height} texture needs {channels} bytes/pixel, got {len} bytes"
         )));
@@ -327,4 +328,14 @@ fn uastc_psnr_db(ktx: &[u8], rgba: &[u8]) -> Result<f64> {
     }
     let mse = squared / (rgba.len() / RGBA_BYTES * 3) as f64;
     Ok(if mse == 0.0 { f64::INFINITY } else { 10.0 * (255.0f64 * 255.0 / mse).log10() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_dimensions_are_rejected_without_overflow() {
+        assert!(encode_lossless_rgba(u32::MAX, u32::MAX, &[]).is_err());
+    }
 }
