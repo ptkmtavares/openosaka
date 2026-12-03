@@ -240,3 +240,43 @@ fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
     let error = Simulation::new(&store, &model, &[], &progress, start).err().expect("the build is refused");
     assert!(error.to_string().contains(missing), "{error}");
 }
+
+#[test]
+fn invalid_clip_periods_are_rejected_before_the_world_runs() {
+    let store = synthetic::world_store();
+    let model = synthetic::osaka_model();
+    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
+
+    for (case, period, durations) in [
+        ("fractional frame count", 0.5, vec![0.5]),
+        ("frame count exceeds i32", 2_147_483_648.0, vec![2_147_483_648.0]),
+        ("segment duration sum overflows", 60.0, vec![f32::MAX, f32::MAX]),
+    ] {
+        store.replace_clip("osakaStand01", period, &durations);
+        let error = Simulation::new(&store, &model, &[], &progress, start)
+            .err()
+            .unwrap_or_else(|| panic!("{case}: invalid clip must be rejected"));
+        let message = error.to_string();
+        assert!(message.contains("osakaStand01"), "{case}: error must name the group: {message}");
+        assert!(message.contains("period"), "{case}: error must explain the invalid period: {message}");
+    }
+}
+
+#[test]
+fn clip_periods_of_at_least_one_frame_remain_valid() {
+    let store = synthetic::world_store();
+    let model = synthetic::osaka_model();
+    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
+    let start =
+        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
+
+    for period in [1.0, 1.5, 60.0] {
+        store.replace_clip("osakaStand01", period, &[period]);
+        assert!(
+            Simulation::new(&store, &model, &[], &progress, start).is_ok(),
+            "valid period {period} must be accepted"
+        );
+    }
+}

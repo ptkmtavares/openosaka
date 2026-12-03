@@ -160,6 +160,9 @@ pub fn build<'a>(
         let clip = store
             .load_anim(entry.group)
             .map_err(|source| RegistryError::Clip { name: entry.action.to_owned(), source })?;
+        if crate::controller::group_period(&clip).is_none() {
+            return Err(RegistryError::InconsistentPeriod { group: entry.group.to_owned() });
+        }
         let tracks = GroupTracks::new(&clip, &pose)
             .ok_or(RegistryError::Unresolved { action: entry.action, group: entry.group })?;
         let stored = pose.construct(&tracks);

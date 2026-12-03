@@ -59,6 +59,12 @@ pub(crate) mod synthetic {
             &self.store
         }
     }
+    impl Store {
+        pub(crate) fn replace_clip(&self, group: &str, period: f32, durations: &[f32]) {
+            let path = self._dir.join(format!("base/anims/{group}.glb"));
+            std::fs::write(path, clip_with_durations(group, period, durations)).unwrap();
+        }
+    }
 
     /// A GLB container of `json` and `bin`.
     fn glb(json: &serde_json::Value, bin: &[u8]) -> Vec<u8> {
@@ -81,18 +87,24 @@ pub(crate) mod synthetic {
 
     /// The clip group `group`: one track moving `osakaRoot` along X through one segment of [`PERIOD`].
     fn clip_glb(group: &str) -> Vec<u8> {
+        clip_with_durations(group, PERIOD, &[PERIOD])
+    }
+
+    fn clip_with_durations(group: &str, period: f32, durations: &[f32]) -> Vec<u8> {
         let mut segment = Vec::new();
-        for value in [PERIOD, 0.0, 0.0] {
-            segment.extend_from_slice(&f32::to_le_bytes(value));
+        for duration in durations {
+            for value in [*duration, 0.0, 0.0] {
+                segment.extend_from_slice(&f32::to_le_bytes(value));
+            }
         }
         let json = json!({
             "asset": { "version": "2.0" },
             "buffers": [{ "byteLength": segment.len() }],
             "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": segment.len() }],
-            "accessors": [{ "bufferView": 0, "componentType": FLOAT, "count": 1, "type": "VEC3" }],
+            "accessors": [{ "bufferView": 0, "componentType": FLOAT, "count": durations.len(), "type": "VEC3" }],
             "extensions": { "OPENOSAKA_scalar_tracks": {
                 "group": group,
-                "period": PERIOD,
+                "period": period,
                 "tracks": [{
                     "target": { "node": "osakaRoot" }, "target_type": 4, "component": 0,
                     "curve": "x", "mode": 0, "segments": 0,

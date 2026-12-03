@@ -8,11 +8,15 @@ use openosaka_content::{ClipGroup, ContentStore};
 use std::collections::{HashMap, VecDeque};
 
 /// Period of one clip group: `f32(last.start + last.duration)` shared by its tracks (the HGA group period; the
-/// importer copies the source segments unchanged). Returns `None` if the clip has no tracks or its tracks disagree.
+/// importer copies the source segments unchanged). Returns `None` if the tracks disagree or the period cannot be used
+/// as a positive signed frame count.
 pub fn group_period(clip: &ClipGroup) -> Option<f32> {
     let mut period = None;
     for track in &clip.tracks {
         let total = track.segments.iter().fold(0.0f32, |start, segment| start + segment.duration);
+        if !total.is_finite() || total < 1.0 || total >= i32::MAX as f32 {
+            return None;
+        }
         match period {
             None => period = Some(total),
             Some(existing) if existing.to_bits() == total.to_bits() => {}
