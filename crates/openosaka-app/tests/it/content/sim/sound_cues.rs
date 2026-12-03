@@ -10,6 +10,7 @@ use openosaka_sim::{
     controller::{Controller, Objects, Predicate},
     items::from_save,
     registry,
+    scheduler::INTERVAL_MS,
     sound::{SOUND_CUES, SoundGraph},
 };
 
@@ -38,7 +39,7 @@ fn play(w: &mut World<'_>, name: &'static str, mut watch: impl FnMut(&Objects<'_
         assert!(w.controller.push(&Command { name: action, params }, &w.objects), "{action}");
     }
     for _ in 0..20_000 {
-        w.controller.update(16.66, &mut w.objects, &mut w.actor, &mut predicate).unwrap();
+        w.controller.update(INTERVAL_MS, &mut w.objects, &mut w.actor, &mut predicate).unwrap();
         watch(&w.objects, &w.actor, &w.controller);
         if w.controller.queue_is_empty() && w.controller.state() == openosaka_sim::controller::ControllerMode::Idle {
             return;
@@ -90,7 +91,7 @@ fn every_wrapper_binding_moves_its_child_at_the_recorded_moment() {
                 if w.actor.pose.parent(child) == Some(parent) {
                     // A Release target is the rest parent: displace the node first so the move is observable.
                     let away = w.actor.pose.roots().0[0];
-                    w.actor.pose.attach(away, child);
+                    w.actor.pose.attach(away, child).unwrap();
                 }
                 assert_ne!(w.actor.pose.parent(child), Some(parent), "{} starts elsewhere", binding.action);
                 let mut moved_while_running = None;
@@ -332,7 +333,7 @@ fn wrapper_hook_zeroes_child_trs_at_its_boundary() {
                 // A Release target is already the rest parent (AddChild is idempotent there): displace the node
                 // first so that the hook's move is observable.
                 let away = w.actor.pose.roots().0[0];
-                w.actor.pose.attach(away, child);
+                w.actor.pose.attach(away, child).unwrap();
             }
             w.actor.pose.take_reparented();
             let parent_before = w.actor.pose.parent(child);
@@ -358,11 +359,11 @@ fn wrapper_hook_zeroes_child_trs_at_its_boundary() {
             // Clip updates animate the node (and may move nothing else).
             for _ in 0..30 {
                 w.objects.get_mut(object).prepare(false, &mut w.actor);
-                w.objects.get_mut(object).update(16.66, false, 1.0, &mut w.actor);
+                w.objects.get_mut(object).update(INTERVAL_MS, false, 1.0, &mut w.actor).unwrap();
                 w.objects.get_mut(object).finish(false, &mut w.actor);
             }
             let before_retire = state(&w.actor);
-            w.objects.get_mut(object).retire(&mut w.actor);
+            w.objects.get_mut(object).retire(&mut w.actor).unwrap();
             let after_retire = state(&w.actor);
             assert_eq!(
                 w.actor.pose.take_reparented(),

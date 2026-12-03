@@ -33,6 +33,7 @@ mod world;
 
 pub mod debug;
 pub use world::spawn_passes;
+pub use openosaka_sim::simulation::MAX_ROUTINE_IMAGE_SIZE;
 
 pub use build_info::{BuildInfo, build_info};
 #[cfg(all(feature = "audio", target_os = "linux"))]

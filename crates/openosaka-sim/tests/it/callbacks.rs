@@ -40,12 +40,12 @@ fn fade_set_needs_seven_tokens_and_is_not_applied_when_short() {
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "4"]), &mut actor).unwrap();
-    assert!(fade.update(0.12, false, 1.0, &mut actor), "elapsed 2 of 4 keeps running");
+    assert!(fade.update(0.12, false, 1.0, &mut actor).unwrap(), "elapsed 2 of 4 keeps running");
     assert_eq!(actor.fade_color, Some([0.5, 0.5, 0.5, 1.0]));
     assert_eq!(fade.words()[0], 2.0f32.to_bits());
     fade.set(&tokens(&["9", "9", "9", "9", "9", "9"]), &mut actor).unwrap();
     assert_eq!(fade.words()[0], 2.0f32.to_bits(), "a short set leaves elapsed untouched");
-    assert!(!fade.update(0.12, false, 1.0, &mut actor), "elapsed reaches the duration and finishes");
+    assert!(!fade.update(0.12, false, 1.0, &mut actor).unwrap(), "elapsed reaches the duration and finishes");
     assert_eq!(actor.fade_color, Some([1.0, 1.0, 1.0, 1.0]), "short set kept the seven-token colors");
 }
 
@@ -59,11 +59,11 @@ fn fade_lifecycle_set_update_finish_boundaries() {
     assert_eq!(actor.fade_color, None, "set stores the fade without writing the renderer output");
     fade.prepare(false, &mut actor);
     assert_eq!(actor.fade_color, None, "prepare is a no-op");
-    assert!(fade.update(0.06, false, 1.0, &mut actor), "elapsed 1 of 2 is running");
+    assert!(fade.update(0.06, false, 1.0, &mut actor).unwrap(), "elapsed 1 of 2 is running");
     assert_eq!(actor.fade_color, Some([0.5, 0.5, 0.5, 1.0]));
     fade.finish(false, &mut actor);
     assert_eq!(actor.fade_color, Some([0.5, 0.5, 0.5, 1.0]), "finish is a no-op");
-    assert!(!fade.update(0.06, false, 1.0, &mut actor), "elapsed 2 finishes");
+    assert!(!fade.update(0.06, false, 1.0, &mut actor).unwrap(), "elapsed 2 finishes");
     assert_eq!(actor.fade_color, Some([1.0, 1.0, 1.0, 1.0]));
 }
 
@@ -74,7 +74,7 @@ fn fade_negative_elapsed_clamps_to_start_and_finishes() {
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "2"]), &mut actor).unwrap();
-    assert!(!fade.update(-0.06, false, 1.0, &mut actor));
+    assert!(!fade.update(-0.06, false, 1.0, &mut actor).unwrap());
     assert_eq!(fade.words()[0], 0.0f32.to_bits());
     assert_eq!(actor.fade_color, Some([0.0, 0.0, 0.0, 1.0]));
 }
@@ -95,7 +95,7 @@ fn callback_set_queues_each_call_and_update_finishes_at_once() {
         ]
     );
     callback.prepare(false, &mut actor);
-    assert!(!callback.update(0.06, false, 1.0, &mut actor), "update returns false: finished");
+    assert!(!callback.update(0.06, false, 1.0, &mut actor).unwrap(), "update returns false: finished");
     callback.finish(false, &mut actor);
     assert_eq!(actor.callbacks.len(), 2, "prepare, update and finish queue nothing");
 }
@@ -181,8 +181,8 @@ fn change_acce_without_select_unwears_active_and_draws_chiyo_mimi_once() {
         assert_eq!(worn(&items), expected, "seed {seed}");
         let mut one = Rng::new(seed);
         one.next_u15();
-        assert_eq!(rng.state(), one.state());
-        assert_eq!(items.chiyo_mimi().unwrap().v2c, expected.contains(&"chiyoMimi"));
+        assert_eq!(rng.state(), one.state(), "seed {seed} draw count");
+        assert_eq!(items.chiyo_mimi().unwrap().v2c, expected.contains(&"chiyoMimi"), "seed {seed}");
     }
 }
 

@@ -280,6 +280,24 @@ mod tests {
     }
 
     #[test]
+    fn decimal_prefixes_stop_at_the_first_invalid_character() {
+        for (text, expected) in [
+            (" \t\u{b}-1.25e+2tail", -125.0),
+            ("+.5E-1t", 0.05),
+            ("1.2.3", 1.2),
+            ("1e+", 1.0),
+            ("1e-", 1.0),
+            ("1e", 1.0),
+            (".", 0.0),
+            ("-x", 0.0),
+            ("42t", 42.0),
+            ("3.", 3.0),
+        ] {
+            assert_eq!(Token::copy_of(text).unwrap().number(), expected, "{text:?}");
+        }
+    }
+
+    #[test]
     fn supplied_text_longer_than_a_token_is_refused() {
         assert!(Token::copy_of(&"a".repeat(INLINE_BYTES)).is_ok());
         assert_eq!(

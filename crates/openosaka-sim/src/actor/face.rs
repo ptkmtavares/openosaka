@@ -2,9 +2,17 @@
 
 use super::ActorState;
 use crate::action::{Params, Token};
+use crate::controller::ControllerError;
+use crate::simulation::{
+    RoutineError,
+    routine::{MAX_ROUTINE_CUES, Reader, Writer},
+};
 
 /// The held texture selector that picks the face texture. Source: the `osaka_face` track target of the clips.
 const FACE_TARGET: &str = "osaka_face";
+
+/// At this limit binary32 still resolves milliseconds; the scheduler's update interval is about 16.7 ms.
+const MAX_FACE_TIME_MS: f32 = 16_777_216.0;
 
 /// A running `face` cue: its parameters are the delay in milliseconds, then pairs of (face number, milliseconds). The
 /// clock is the actor's own, so it stops while the shop is open, as the clips do.
@@ -28,6 +36,33 @@ impl FaceCue {
         self.steps().fold(self.delay(), |end, (_, ms)| end + ms)
     }
 
+    fn valid(&self) -> bool {
+        if !self.elapsed.is_finite() || !(0.0..=MAX_FACE_TIME_MS).contains(&self.elapsed) {
+            return false;
+        }
+        if self
+            .params
+            .iter()
+            .any(|token| !token.number().is_finite() || token.routine_float().is_some_and(|value| !value.is_finite()))
+        {
+            return false;
+        }
+        let mut end = self.delay();
+        if !(0.0..=MAX_FACE_TIME_MS).contains(&end) {
+            return false;
+        }
+        for (face, duration) in self.steps() {
+            if !face.is_finite() || !duration.is_finite() || duration < 0.0 {
+                return false;
+            }
+            end += duration;
+            if end > MAX_FACE_TIME_MS || !end.is_finite() {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The face of this moment; none before the delay.
     fn face(&self) -> Option<f32> {
         let mut start = self.delay();
@@ -47,8 +82,47 @@ impl FaceCue {
 impl<'a> ActorState<'a> {
     /// Starts the `face` cue `params`. The cues that run together show the face of the one that started last and has a
     /// face at this moment.
-    pub(crate) fn show_face(&mut self, params: Params) {
-        self.face_cues.push(FaceCue { params, elapsed: 0.0 });
+    pub(crate) fn show_face(&mut self, params: Params) -> Result<(), ControllerError> {
+        let cue = FaceCue { params, elapsed: 0.0 };
+        if !cue.valid() {
+            return Err(ControllerError::InvalidFaceTiming);
+        }
+        self.face_cues.push(cue);
+        Ok(())
+    }
+
+    pub(crate) fn write_face_routine(&self, out: &mut Writer) -> Result<(), RoutineError> {
+        if self.face_cues.len() > MAX_ROUTINE_CUES {
+            return Err(RoutineError::Invalid);
+        }
+        out.len(self.face_cues.len())?;
+        for cue in &self.face_cues {
+            if !cue.valid() {
+                return Err(RoutineError::Invalid);
+            }
+            out.f32(cue.elapsed);
+            out.params(&cue.params)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_face_routine(&mut self, input: &mut Reader<'_>) -> Result<(), RoutineError> {
+        let count = input.len(MAX_ROUTINE_CUES)?;
+        let mut cues = Vec::with_capacity(count);
+        for _ in 0..count {
+            let elapsed = input.f32()?;
+            let cue = FaceCue { elapsed, params: input.params()? };
+            if !cue.valid() {
+                return Err(RoutineError::Invalid);
+            }
+            cues.push(cue);
+        }
+        self.face_cues = cues;
+        Ok(())
+    }
+
+    pub(crate) fn clear_face_routine(&mut self) {
+        self.face_cues.clear();
     }
 
     /// Advances the cues by `dt` milliseconds and drops the ones that are over.

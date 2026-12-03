@@ -329,7 +329,7 @@ fn accumulator_replays_captured_commits() {
         match op {
             Op::Begin => accumulator.begin(),
             Op::Add(weight, position, yaw) => {
-                accumulator.add(f32::from_bits(weight), position.map(f32::from_bits), f32::from_bits(yaw))
+                accumulator.add(f32::from_bits(weight), position.map(f32::from_bits), f32::from_bits(yaw)).unwrap()
             }
             Op::Commit(expected) => {
                 let result = accumulator.commit().map(|(x, z, yaw)| [x.to_bits(), z.to_bits(), yaw.to_bits()]);
@@ -337,4 +337,20 @@ fn accumulator_replays_captured_commits() {
             }
         }
     }
+}
+
+#[test]
+fn accumulator_rejects_invalid_or_unbounded_angles() {
+    for yaw in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
+        let mut accumulator = RootAccumulator::default();
+        accumulator.begin();
+        accumulator.add(1.0, [0.0; 3], 0.0).unwrap();
+        assert!(accumulator.add(1.0, [10.0, 0.0, 0.0], yaw).is_err(), "yaw: {yaw}");
+        assert_eq!(accumulator.commit(), Some((0.0, 0.0, 0.0)), "failed contribution must not alter the sum");
+    }
+    let mut accumulator = RootAccumulator::default();
+    accumulator.begin();
+    accumulator.add(1.0, [0.0; 3], 0.0).unwrap();
+    assert!(accumulator.add(f32::MAX, [2.0, 0.0, 0.0], 0.0).is_err());
+    assert_eq!(accumulator.commit(), Some((0.0, 0.0, 0.0)));
 }

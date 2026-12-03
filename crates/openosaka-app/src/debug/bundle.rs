@@ -21,7 +21,7 @@ use zip::{ZipArchive, result::ZipError};
 /// being read into memory.
 const MAX_MEMBER_BYTES: u64 = 1 << 30;
 /// The resolved start routine is bounded independently of other report members.
-const MAX_START_ROUTINE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_START_ROUTINE_BYTES: u64 = openosaka_runtime::MAX_ROUTINE_IMAGE_SIZE as u64;
 
 /// One in-game bug mark (`controls.report_key`).
 pub(super) struct Mark {

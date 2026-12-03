@@ -1,15 +1,14 @@
 //! Clip cursors under controller blends, from synthetic clips only.
-/// A controller blend advances both clips by 0 every update. A clip started on `last` (what the original pushes for the
-/// second `lightSaber02` and `punchingBag03`) holds its final frame through it. `continue` as the only token is a
-/// duration of 0 (`atof`), and such a clip toggled between the cursors -1 and 0 every update: the pose alternated.
+/// A zero-duration blend holds `last` on the final frame. A lone `continue` token is parsed as
+/// duration zero; this synthetic clip alternates between cursors -1 and 0 on zero-delta updates.
 #[test]
-fn a_clip_started_on_last_holds_its_final_frame_through_blend_updates() {
+fn last_holds_the_final_frame_and_zero_duration_continue_alternates() {
     use openosaka_sim::action::Token;
     use openosaka_sim::controller::Clip;
 
     let cursors = |token: &str| {
         let mut clip = Clip::new(250.0);
-        clip.set_params(&[Token::copy_of(token).unwrap()]);
+        clip.set_params(&[Token::copy_of(token).unwrap()]).unwrap();
         (0..4)
             .map(|_| {
                 clip.advance(0.0);

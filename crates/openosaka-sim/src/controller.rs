@@ -7,6 +7,9 @@ use crate::registry::RegistryError;
 use openosaka_content::{ClipGroup, ContentStore};
 use std::collections::{HashMap, VecDeque};
 
+/// Multiplier selected by the `infinit` timing token. Source: `004031f0`.
+pub(crate) const INFINITE_MULTIPLIER: f32 = 1000.0;
+
 /// Period of one clip group: `f32(last.start + last.duration)` shared by its tracks (the HGA group period; the
 /// importer copies the source segments unchanged). Returns `None` if the tracks disagree or the period cannot be used
 /// as a positive signed frame count.
@@ -68,12 +71,20 @@ pub trait Action {
     /// Prepare `vt+10(blending)`.
     fn prepare(&mut self, _blending: bool, _actor: &mut ActorState<'_>) {}
     /// Update `vt+14(dt, additive, weight)`; returns whether the action keeps running.
-    fn update(&mut self, dt: f32, additive: bool, weight: f32, actor: &mut ActorState<'_>) -> bool;
+    fn update(
+        &mut self,
+        dt: f32,
+        additive: bool,
+        weight: f32,
+        actor: &mut ActorState<'_>,
+    ) -> Result<bool, ControllerError>;
     /// Finish `vt+18(blending)`.
     fn finish(&mut self, _blending: bool, _actor: &mut ActorState<'_>) {}
     /// Retire hook `vt+0c`: called on the previous action (`+0x10`) once the controller has finished the current one
     /// (`00402403`); a no-op for clips (`00475720`).
-    fn retire(&mut self, _actor: &mut ActorState<'_>) {}
+    fn retire(&mut self, _actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+        Ok(())
+    }
     /// Observable original words: cursor `+58`, position `+64..+6c`, yaw `+70`, stopped `+78`,
     /// projection `+88` (the last two are zero for clips).
     fn words(&self) -> [u32; 7];
@@ -95,7 +106,7 @@ pub trait Action {
     }
 }
 
-/// Clip action object (vtable `004e3650`).
+/// Clip timing state: frame count, cursor and speed multiplier. Source: `00403040`, `004031f0`, `00403460`.
 #[derive(Debug, Clone)]
 pub struct Clip {
     frames: i32,
@@ -129,42 +140,61 @@ impl Clip {
         [self.frames as u32, self.cursor.to_bits(), self.multiplier.to_bits()]
     }
 
+    fn valid_timing(&self, cursor: f32, multiplier: f32) -> bool {
+        let product = self.frames as f32 * multiplier;
+        self.frames > 0
+            && cursor.is_finite()
+            && multiplier.is_finite()
+            && product > i32::MIN as f32
+            && product < i32::MAX as f32
+    }
+
     pub(crate) fn restore_routine_words(&mut self, words: [u32; 3]) -> bool {
-        if words[0] != self.frames as u32 {
+        let cursor = f32::from_bits(words[1]);
+        let multiplier = f32::from_bits(words[2]);
+        if words[0] != self.frames as u32 || cursor.abs() > 100_000_000.0 || !self.valid_timing(cursor, multiplier) {
             return false;
         }
-        self.cursor = f32::from_bits(words[1]);
-        self.multiplier = f32::from_bits(words[2]);
-        self.cursor.is_finite()
-            && self.cursor.abs() <= 100_000_000.0
-            && self.multiplier.is_finite()
-            && (self.frames as f32 * self.multiplier) > i32::MIN as f32 + 256.0
+        self.cursor = cursor;
+        self.multiplier = multiplier;
+        true
     }
 }
 
 impl Clip {
     /// Setter `004031f0` timing part (instance-root capture is done by the owning action).
-    pub fn set_params(&mut self, params: &[Token]) {
-        self.multiplier = 1.0;
+    ///
+    /// # Errors
+    /// Returns an error if the resulting cursor or frame bound cannot be represented safely.
+    pub fn set_params(&mut self, params: &[Token]) -> Result<(), ControllerError> {
+        let mut multiplier = 1.0;
         let mut start = 0.0;
         if let Some(first) = params.first() {
+            if first.routine_float().is_some_and(|value| !value.is_finite()) {
+                return Err(ControllerError::InvalidClipTiming);
+            }
             match first.as_text() {
-                Some("infinit") => self.multiplier = 1000.0,
+                Some("infinit") => multiplier = INFINITE_MULTIPLIER,
                 Some("last") => start = self.frames as f32,
                 _ => {
                     let value = first.number();
-                    self.multiplier = value;
+                    multiplier = value;
                     if first.is_ticks() {
-                        self.multiplier = (crate::original::ANIMATION_DELTA_SCALE / self.frames as f32) * value;
+                        multiplier = (crate::original::ANIMATION_DELTA_SCALE / self.frames as f32) * value;
                     }
                 }
             }
         }
         if params.get(1).and_then(Token::as_text) == Some("continue") {
             start = self.cursor;
-            self.multiplier += self.cursor / self.frames as f32;
+            multiplier += self.cursor / self.frames as f32;
         }
+        if !self.valid_timing(start, multiplier) {
+            return Err(ControllerError::InvalidClipTiming);
+        }
+        self.multiplier = multiplier;
         self.cursor = start;
+        Ok(())
     }
 
     /// Cursor step of `00403460`: false on negative sum or at/after `trunc(frames*mult)-1`.
@@ -186,13 +216,45 @@ impl Clip {
 
 /// CRT `atof` prefix semantics for the original's ASCII decimal tokens.
 pub(crate) fn parse_float_prefix(token: &str) -> f32 {
-    let end = token
-        .char_indices()
-        .take_while(|(index, c)| c.is_ascii_digit() || *c == '.' || (*index == 0 && (*c == '-' || *c == '+')))
-        .map(|(index, c)| index + c.len_utf8())
-        .last()
-        .unwrap_or(0);
-    token[..end].parse::<f64>().map_or(0.0, |value| value as f32)
+    let bytes = token.as_bytes();
+    let mut i = 0;
+    while bytes.get(i).is_some_and(|b| *b == b' ' || (b'\t'..=b'\r').contains(b)) {
+        i += 1;
+    }
+    let start = i;
+    if matches!(bytes.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let mut digits = 0;
+    while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+        digits += 1;
+    }
+    if bytes.get(i) == Some(&b'.') {
+        i += 1;
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+            digits += 1;
+        }
+    }
+    if digits == 0 {
+        return 0.0;
+    }
+    let mut end = i;
+    if matches!(bytes.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(bytes.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        let exponent_start = i;
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i > exponent_start {
+            end = i;
+        }
+    }
+    token[start..end].parse::<f64>().map_or(0.0, |value| value as f32)
 }
 
 /// Result of the owner predicate `vt+0c` (`0044c330`) for one consumed command.
@@ -213,6 +275,16 @@ pub enum ControllerError {
     UnregisteredAction(String),
     /// An action's construction chain has no inverse, so its root cannot be captured.
     NonInvertibleRoot,
+    /// An action could not restore its attachment hierarchy.
+    Attach(crate::actor::AttachError),
+    /// An angle cannot be safely folded into the animation range.
+    InvalidAngle,
+    /// A clip's cursor or frame bound cannot be represented safely.
+    InvalidClipTiming,
+    /// A wait timer cannot advance safely.
+    InvalidWaitTiming,
+    /// A face cue has a non-finite or unsupported duration.
+    InvalidFaceTiming,
 }
 
 impl std::fmt::Display for ControllerError {
@@ -222,11 +294,29 @@ impl std::fmt::Display for ControllerError {
             Self::NonInvertibleRoot => {
                 f.write_str("an action's construction chain is not invertible, so its root cannot be captured")
             }
+            Self::Attach(source) => write!(f, "action attachment: {source}"),
+            Self::InvalidAngle => f.write_str("an action produced an angle that cannot be normalized"),
+            Self::InvalidClipTiming => f.write_str("clip timing is outside the supported frame range"),
+            Self::InvalidWaitTiming => f.write_str("wait timing cannot advance safely"),
+            Self::InvalidFaceTiming => f.write_str("face cue timing is outside the supported range"),
         }
     }
 }
 
-impl std::error::Error for ControllerError {}
+impl std::error::Error for ControllerError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Attach(source) => Some(source),
+            _ => None,
+        }
+    }
+}
+
+impl From<crate::actor::AttachError> for ControllerError {
+    fn from(source: crate::actor::AttachError) -> Self {
+        Self::Attach(source)
+    }
+}
 
 /// Registered objects by original command name.
 pub struct Objects<'a> {
@@ -307,6 +397,9 @@ pub struct Controller {
     progress: f32,
 }
 
+/// Maximum number of queued commands accepted in a routine image.
+const MAX_ROUTINE_QUEUE: usize = 4096;
+
 impl Controller {
     /// A controller whose queue has the room for `commands` queued commands.
     pub fn with_queue_capacity(commands: usize) -> Self {
@@ -380,6 +473,23 @@ impl Controller {
         self.blend
     }
 
+    fn valid_routine_blend(&self) -> bool {
+        if self.state != ControllerMode::Blending {
+            return true;
+        }
+        let mut bound = self.bound;
+        if !self.pending_valid {
+            for command in &self.queue {
+                if command.name == "blend" {
+                    bound = command.params.get(1).map_or(0.0, Token::number);
+                } else if command.name != FACE_COMMAND {
+                    break;
+                }
+            }
+        }
+        bound.is_finite() && bound != 0.0 && (self.progress / bound).is_finite()
+    }
+
     /// Peek mode of `00401eb0`: (preceding blend found, first mapped object).
     fn peek(&self, objects: &Objects<'_>) -> Result<(bool, Option<usize>), ControllerError> {
         let mut found = false;
@@ -414,7 +524,7 @@ impl Controller {
             }
             if self.queue[index].name == FACE_COMMAND {
                 // Not an action: its cues start with the action it precedes, and it never takes part in a blend.
-                actor.show_face(self.queue[index].params);
+                actor.show_face(self.queue[index].params)?;
                 index += 1;
                 continue;
             }
@@ -480,7 +590,7 @@ impl Controller {
             self.state = if self.pending_valid { ControllerMode::Running } else { ControllerMode::Idle };
             self.pending_valid = false;
         }
-        // Original004021d7 returns before deferred release when selection leaves state zero.
+        // The original at 004021d7 returns before deferred release when selection leaves state zero.
         if self.state == ControllerMode::Idle {
             return Ok(());
         }
@@ -505,9 +615,9 @@ impl Controller {
                 objects.get_mut(pending).prepare(true, actor);
             }
             actor.pose.begin_blend();
-            objects.get_mut(current).update(0.0, true, 1.0 - ratio, actor);
+            objects.get_mut(current).update(0.0, true, 1.0 - ratio, actor)?;
             if let Some(pending) = self.pending {
-                objects.get_mut(pending).update(0.0, true, ratio, actor);
+                objects.get_mut(pending).update(0.0, true, ratio, actor)?;
             }
             actor.pose.end_blend();
             if let Some(pending) = self.pending {
@@ -528,7 +638,7 @@ impl Controller {
             let current = self.current.expect("running state has a current action");
             objects.get_mut(current).prepare(false, actor);
             let from = if witness.is_some() { objects.get_mut(current).clip_cursor() } else { None };
-            let keep = objects.get_mut(current).update(dt_animation, false, 1.0, actor);
+            let keep = objects.get_mut(current).update(dt_animation, false, 1.0, actor)?;
             if let Some(from) = from
                 && let Some(to) = objects.get_mut(current).clip_cursor()
                 && let Some(witness) = witness.as_mut()
@@ -547,7 +657,7 @@ impl Controller {
             objects.get_mut(current).finish(false, actor);
         }
         if let Some(retired) = self.deferred.take() {
-            objects.get_mut(retired).retire(actor);
+            objects.get_mut(retired).retire(actor)?;
         }
         if done {
             self.deferred = self.current.take();
@@ -565,6 +675,9 @@ impl Controller {
         out: &mut crate::simulation::routine::Writer,
     ) -> Result<(), crate::simulation::RoutineError> {
         use crate::simulation::RoutineError;
+        if self.queue.len() > MAX_ROUTINE_QUEUE || !self.valid_routine_blend() {
+            return Err(RoutineError::Invalid);
+        }
         out.len(objects.entries.len())?;
         for (name, object) in &objects.entries {
             out.text(name)?;
@@ -597,21 +710,7 @@ impl Controller {
                 return Err(RoutineError::UnsafeChain);
             }
             out.text(command.name)?;
-            out.len(command.params.len())?;
-            for token in command.params.iter() {
-                if let Some(text) = token.as_text() {
-                    if text.len() > 23 {
-                        return Err(RoutineError::Invalid);
-                    }
-                    out.bool(false);
-                    out.text(text)?;
-                } else if let Some(value) = token.routine_float() {
-                    out.bool(true);
-                    out.f32(value);
-                } else {
-                    return Err(RoutineError::Invalid);
-                }
-            }
+            out.params(&command.params)?;
         }
         Ok(())
     }
@@ -665,48 +764,94 @@ impl Controller {
         {
             return Err(RoutineError::Invalid);
         }
-        let count = input.len(4096)?;
+        let count = input.len(MAX_ROUTINE_QUEUE)?;
         let mut queue = VecDeque::with_capacity(count.max(64));
         for _ in 0..count {
             let name = input.text(256)?;
             if matches!(name, "japanet" | "ending" | "eaten") {
                 return Err(RoutineError::UnsafeChain);
             }
-            let name = if name == "blend" {
-                "blend"
-            } else {
-                objects.name(objects.index(name).map_err(|_| RoutineError::Invalid)?)
+            let name = match name {
+                "blend" => "blend",
+                FACE_COMMAND => FACE_COMMAND,
+                _ => objects.name(objects.index(name).map_err(|_| RoutineError::Invalid)?),
             };
-            let n = input.len(crate::action::MAX_PARAMS)?;
-            let mut tokens = [Token::text(""); crate::action::MAX_PARAMS];
-            for token in &mut tokens[..n] {
-                *token = if input.bool()? {
-                    let value = input.f32()?;
-                    if !value.is_finite() {
-                        return Err(RoutineError::Invalid);
-                    }
-                    Token::float(value)
-                } else {
-                    Token::copy_of(input.text(23)?).map_err(|_| RoutineError::Invalid)?
-                };
-                let number = token.number();
-                if !number.is_finite() || number.abs() > 1_000_000.0 {
-                    return Err(RoutineError::Invalid);
-                }
-            }
-            let params = Params::from_tokens(&tokens[..n]).map_err(|_| RoutineError::Invalid)?;
+            let params = input.params()?;
             queue.push_back(Command { name, params });
         }
-        self.queue = queue;
-        self.deferred = indices[0];
-        self.current = indices[1];
-        self.pending = indices[2];
-        self.state = mode;
-        self.pending_valid = pending_valid;
-        self.blend = blend;
-        self.blend_start = blend_start;
-        self.bound = bound;
-        self.progress = progress;
+        let restored = Self {
+            queue,
+            deferred: indices[0],
+            current: indices[1],
+            state: mode,
+            pending: indices[2],
+            pending_valid,
+            blend,
+            blend_start,
+            bound,
+            progress,
+        };
+        if !restored.valid_routine_blend() {
+            return Err(RoutineError::Invalid);
+        }
+        *self = restored;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routine_blend_checks_the_bound_that_will_be_used() {
+        let mut controller = Controller { state: ControllerMode::Blending, pending_valid: true, ..Default::default() };
+        assert!(!controller.valid_routine_blend());
+        controller.bound = 2.0;
+        assert!(controller.valid_routine_blend());
+        controller.pending_valid = false;
+        controller.bound = 0.0;
+        controller.queue.push_back(Command { name: "blend", params: Params::words(&["0", "2"]) });
+        controller.queue.push_back(Command { name: "wait", params: Params::words(&["1"]) });
+        assert!(controller.valid_routine_blend());
+        controller.queue[0].params = Params::words(&["0", "0"]);
+        assert!(!controller.valid_routine_blend());
+    }
+
+    #[test]
+    fn decimal_prefixes_cover_sign_exponents_overflow_and_unicode_suffixes() {
+        for (text, expected) in [
+            ("\r\n +.125e2tail", 12.5),
+            ("-3.e-2t", -0.03),
+            ("1e+tail", 1.0),
+            ("1e-0é", 1.0),
+            (".e5", 0.0),
+            ("+inf", 0.0),
+            ("1e9999", f32::INFINITY),
+            ("-1e9999", f32::NEG_INFINITY),
+            ("1e-9999", 0.0),
+        ] {
+            assert_eq!(parse_float_prefix(text), expected, "{text:?}");
+        }
+        assert_eq!(parse_float_prefix("-0").to_bits(), (-0.0_f32).to_bits());
+    }
+
+    #[test]
+    fn clip_timing_rejects_unrepresentable_bounds_and_invalid_restores() {
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 2_147_483_648.0, -2_147_483_648.0] {
+            let mut clip = Clip::new(1.0);
+            assert_eq!(clip.set_params(&[Token::float(value)]), Err(ControllerError::InvalidClipTiming), "{value}");
+            assert!(!clip.restore_routine_words([1, 0.0_f32.to_bits(), value.to_bits()]), "{value}");
+        }
+        for value in [2_147_483_520.0, -2_147_483_520.0, 0.0, 1.5] {
+            let mut clip = Clip::new(1.0);
+            assert!(clip.set_params(&[Token::float(value)]).is_ok(), "{value}");
+            assert!(clip.restore_routine_words([1, 0.0_f32.to_bits(), value.to_bits()]), "{value}");
+        }
+        let mut clip = Clip::with_state(1, f32::INFINITY, 1.0);
+        assert_eq!(
+            clip.set_params(&[Token::text("1"), Token::text("continue")]),
+            Err(ControllerError::InvalidClipTiming)
+        );
     }
 }

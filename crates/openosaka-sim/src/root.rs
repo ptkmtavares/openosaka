@@ -1,11 +1,7 @@
 //! Instance-root motion accumulator on the model (`+1e0..+1f4`): reset `00402dd0`,
 //! contribution `00402e10`, commit `00402f10`, and the additive clip contribution
 //! `0040362d..004036f0`. Arithmetic under live x87 control word `007f`.
-#![expect(
-    clippy::assign_op_pattern,
-    clippy::neg_cmp_op_on_partial_ord,
-    reason = "bit-exact source arithmetic: keep the original form"
-)]
+#![expect(clippy::neg_cmp_op_on_partial_ord, reason = "bit-exact source arithmetic: keep the original form")]
 use openosaka_core::math::{IDENTITY, Mat4, Vec3, multiply, sdk_sincos, transform_position};
 
 fn translation(vector: Vec3) -> Mat4 {
@@ -58,23 +54,32 @@ impl RootAccumulator {
 
     /// `00402e10`: weighted position; yaw unwrapped into `(avg-π, avg+π]` around the running
     /// weighted average before accumulation (asymmetric bounds as in the source loops).
-    pub fn add(&mut self, weight: f32, position: [f32; 3], mut yaw: f32) {
-        for (sum, value) in self.position.iter_mut().zip(position) {
-            *sum = weight * value + *sum;
+    ///
+    /// # Errors
+    /// Returns an error if the contribution or its angular normalization is not finite or cannot converge.
+    pub fn add(
+        &mut self,
+        weight: f32,
+        position: [f32; 3],
+        mut yaw: f32,
+    ) -> Result<(), crate::controller::ControllerError> {
+        if !weight.is_finite() || !yaw.is_finite() || position.iter().any(|value| !value.is_finite()) {
+            return Err(crate::controller::ControllerError::InvalidAngle);
         }
         if self.weight > 0.0 {
             let average = self.yaw / self.weight;
-            let upper = average + crate::original::PI;
-            while yaw > upper {
-                yaw -= crate::original::TAU;
-            }
-            let lower = average - crate::original::PI;
-            while !(yaw > lower) {
-                yaw += crate::original::TAU;
-            }
+            yaw = crate::actor::fold_angle(yaw, average)?;
         }
-        self.yaw = weight * yaw + self.yaw;
-        self.weight = weight + self.weight;
+        let next_position = std::array::from_fn(|axis| weight * position[axis] + self.position[axis]);
+        let next_yaw = weight * yaw + self.yaw;
+        let next_weight = weight + self.weight;
+        if next_position.iter().any(|value| !value.is_finite()) || !next_yaw.is_finite() || !next_weight.is_finite() {
+            return Err(crate::controller::ControllerError::InvalidAngle);
+        }
+        self.position = next_position;
+        self.yaw = next_yaw;
+        self.weight = next_weight;
+        Ok(())
     }
 
     /// `00402f10`: close one level; the last close with positive weight returns instance

@@ -27,8 +27,10 @@ use error::{io_err, rejected, unsafe_path};
 use image::{Loaded, load};
 use layout::{INITIALIZE_PENDING, ROUTINE, check_entry, create_private_dir, private_options, resolve_dir};
 
-/// Bounds memory and disk use for an optional simulation checkpoint.
-const MAX_ROUTINE_SIZE: usize = 2 * 1024 * 1024;
+/// Extra space for the runtime header and checksum around the simulation image.
+const ROUTINE_ENVELOPE_LIMIT: usize = 128;
+/// Bounds memory and disk use for an optional simulation checkpoint and its envelope.
+const MAX_ROUTINE_SIZE: usize = openosaka_sim::simulation::MAX_ROUTINE_IMAGE_SIZE + ROUTINE_ENVELOPE_LIMIT;
 
 /// Reported by `ProfileStore::recovery` after an explicit `recover` open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -356,6 +358,9 @@ mod tests {
         }
         assert!(s.write_routine(&vec![0; MAX_ROUTINE_SIZE + 1]).is_err());
         assert_eq!(s.read_routine().unwrap().unwrap(), b"old routine");
+        let max_image_with_envelope = vec![0; openosaka_sim::simulation::MAX_ROUTINE_IMAGE_SIZE + 120];
+        s.write_routine(&max_image_with_envelope).unwrap();
+        assert_eq!(s.read_routine().unwrap().unwrap(), max_image_with_envelope);
         s.write_routine(b"new routine").unwrap();
         drop(s);
         let mut s = t.open(false).unwrap();

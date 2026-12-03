@@ -73,9 +73,22 @@ const ELEMENT_ORDER: [&str; 25] = [
 #[derive(Debug)]
 struct Visit {
     root: usize,
-    /// `None`: the actor instance (`roomOut` gate); `Some(key)`: the item element owned by receiver `key`.
-    item: Option<String>,
-    receiver: Option<usize>,
+    owner: VisitOwner,
+}
+
+#[derive(Debug)]
+enum VisitOwner {
+    Actor,
+    Item { receiver: Option<usize> },
+}
+
+impl VisitOwner {
+    fn is_open(&self, items: &Items<'_>, actor_gate: Option<f32>) -> bool {
+        match self {
+            Self::Actor => open_gate(actor_gate.unwrap_or(1.0)),
+            Self::Item { receiver } => receiver.is_none_or(|index| items.scene_gates[index]),
+        }
+    }
 }
 
 /// Every Sound node of the loaded scene models, by pose index, and the model roots in walker order.
@@ -98,18 +111,21 @@ impl SoundGraph {
             .iter()
             .enumerate()
             .map(|(position, &root)| {
-                let name = pose.transforms()[root].name();
-                let item = (position >= osaka_roots).then(|| name.strip_suffix("Root").unwrap_or(name).to_owned());
-                let element = item.as_ref().map_or("osaka_mdl_root".to_owned(), |key| format!("{key}_root"));
-                let receiver = item.as_ref().and_then(|key| {
-                    crate::items::RECEIVERS
+                if position < osaka_roots {
+                    let rank = ELEMENT_ORDER.iter().position(|&known| known == "osaka_mdl_root").unwrap_or(usize::MAX);
+                    (rank, Visit { root, owner: VisitOwner::Actor })
+                } else {
+                    let name = pose.transforms()[root].name();
+                    let key = name.strip_suffix("Root").unwrap_or(name);
+                    let receiver = crate::items::RECEIVERS
                         .iter()
-                        .position(|&(r_key, class, _)| r_key == key && class == crate::items::ItemKind::RoomItem)
-                });
-                (
-                    ELEMENT_ORDER.iter().position(|&known| known == element).unwrap_or(usize::MAX),
-                    Visit { root, item, receiver },
-                )
+                        .position(|&(r_key, class, _)| r_key == key && class == crate::items::ItemKind::RoomItem);
+                    let rank = ELEMENT_ORDER
+                        .iter()
+                        .position(|known| known.strip_suffix("_root") == Some(key))
+                        .unwrap_or(usize::MAX);
+                    (rank, Visit { root, owner: VisitOwner::Item { receiver } })
+                }
             })
             .collect();
         visits.sort_by_key(|(rank, _)| *rank);
@@ -145,11 +161,7 @@ impl SoundGraph {
         events: &mut Vec<AudioEvent>,
     ) {
         for visit in &self.visits {
-            let open = match &visit.item {
-                None => open_gate(actor_gate.unwrap_or(1.0)),
-                Some(_) => visit.receiver.is_none_or(|index| items.scene_gates.get(index).copied().unwrap_or(true)),
-            };
-            if open {
+            if pose.roots().0.contains(&visit.root) && visit.owner.is_open(items, actor_gate) {
                 self.visit(pose, visit.root, events);
             }
         }

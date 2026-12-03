@@ -16,6 +16,9 @@ use openosaka_core::math::Mat4;
 
 mod face;
 mod routine;
+mod wait;
+
+pub use wait::WaitAction;
 
 /// One OSAKA group's controls resolved against the model04 HGM transform table.
 pub struct GroupTracks<'a> {
@@ -139,6 +142,31 @@ struct HeldTextureSelector<'a> {
     target: &'a str,
     value: Option<f32>,
 }
+
+/// An invalid live-tree attachment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachError {
+    /// A transform index is outside the pose.
+    InvalidNode(usize),
+    /// Attaching the child beneath the parent would create a cycle.
+    Cycle {
+        /// The proposed parent.
+        parent: usize,
+        /// The node being attached.
+        child: usize,
+    },
+}
+
+impl std::fmt::Display for AttachError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidNode(node) => write!(f, "invalid pose node {node}"),
+            Self::Cycle { parent, child } => write!(f, "attaching node {child} to {parent} would create a cycle"),
+        }
+    }
+}
+
+impl std::error::Error for AttachError {}
 
 /// Full OSAKA HGM pose plus scene prop transforms, with the blend epoch bookkeeping of
 /// `0045d780/0045d790`.
@@ -296,17 +324,35 @@ impl<'a> ChainPose<'a> {
 
     /// `AddChild` (`00462fe0`): unlinks `child` from its current parent (or the root list) and appends it to
     /// `parent`'s child list.
-    pub fn attach(&mut self, parent: usize, child: usize) {
-        for list in &mut self.children {
-            list.retain(|&node| node != child);
+    ///
+    /// # Errors
+    /// Returns an error for an invalid index or an attachment that would create a cycle.
+    pub fn attach(&mut self, parent: usize, child: usize) -> Result<(), AttachError> {
+        for node in [parent, child] {
+            if node >= self.transforms.len() {
+                return Err(AttachError::InvalidNode(node));
+            }
         }
-        self.roots.retain(|&node| node != child);
+        let mut ancestor = Some(parent);
+        while let Some(node) = ancestor {
+            if node == child {
+                return Err(AttachError::Cycle { parent, child });
+            }
+            ancestor = self.parents[node];
+        }
+        if let Some(old_parent) = self.parents[child] {
+            self.children[old_parent].retain(|&node| node != child);
+        }
+        if let Some(index) = self.roots.iter().position(|&node| node == child) {
+            self.roots.remove(index);
+            if index < self.osaka_roots {
+                self.osaka_roots -= 1;
+            }
+        }
         self.children[parent].push(child);
         self.reparented.push((parent, child));
-        if child >= self.parents.len() {
-            self.parents.resize(child + 1, None);
-        }
         self.parents[child] = Some(parent);
+        Ok(())
     }
 
     /// Drains the `attach` calls since the last drain, in order, as `(parent, child)` transform names for the
@@ -408,9 +454,12 @@ impl<'a> ChainPose<'a> {
     /// (`0045d3f0(0, 1.0, additive 0)`) to this running construction pose, then return the
     /// chain matrix stored at `+18` (`00402c10`). Construction order therefore matters for
     /// channels a group does not write.
-    pub fn construct(&mut self, tracks: &GroupTracks<'_>) -> Mat4 {
-        self.apply(tracks, 0.0, false, 1.0);
-        chain_matrix(self.root_chain().into_iter())
+    ///
+    /// # Errors
+    /// Returns an error if a sampled blend angle cannot be normalized.
+    pub fn construct(&mut self, tracks: &GroupTracks<'_>) -> Result<Mat4, ControllerError> {
+        self.apply(tracks, 0.0, false, 1.0)?;
+        Ok(chain_matrix(self.root_chain().into_iter()))
     }
 
     /// `0045d780`: open a new weight epoch.
@@ -430,7 +479,16 @@ impl<'a> ChainPose<'a> {
     }
 
     /// Group application `0045d3f0` with dispatch `0045c8a0..0045c925`.
-    pub fn apply(&mut self, tracks: &GroupTracks<'_>, query: f32, additive: bool, weight: f32) {
+    ///
+    /// # Errors
+    /// Returns an error if an angular blend cannot be normalized safely.
+    pub fn apply(
+        &mut self,
+        tracks: &GroupTracks<'_>,
+        query: f32,
+        additive: bool,
+        weight: f32,
+    ) -> Result<(), ControllerError> {
         for channel in &tracks.channels {
             let sample = channel.curve.sample(query);
             match channel.target {
@@ -450,7 +508,7 @@ impl<'a> ChainPose<'a> {
                         channel.component,
                         additive,
                         weight,
-                    );
+                    )?;
                     if channel.component == 13 {
                         transform.render_gate = value;
                         self.gate_written[index] = true;
@@ -467,6 +525,7 @@ impl<'a> ChainPose<'a> {
                 }
             }
         }
+        Ok(())
     }
 
     /// `00403624..00403646`: zero the skeletal root's six T/R properties.
@@ -490,21 +549,21 @@ fn blend_scalar(
     component: usize,
     additive: bool,
     weight: f32,
-) -> f32 {
+) -> Result<f32, ControllerError> {
     if !additive {
-        return sample * weight;
+        return Ok(sample * weight);
     }
     let previous_weight = state.weights[slot];
     let total = previous_weight + weight;
     state.weights[slot] = total;
     state.queued[slot] = true;
-    if previous_weight == 0.0 {
+    Ok(if previous_weight == 0.0 {
         sample * weight
     } else if (3..=5).contains(&component) {
-        fold_angle(sample, previous / total) * weight + previous
+        fold_angle(sample, previous / total)? * weight + previous
     } else {
         sample * weight + previous
-    }
+    })
 }
 
 fn apply_type14(value: &mut Option<f32>, sample: f32, additive: bool, weight: f32) {
@@ -515,17 +574,37 @@ fn apply_type14(value: &mut Option<f32>, sample: f32, additive: bool, weight: f3
     }
 }
 
+/// A safety bound on iterative normalization, not a property of the original game.
+const MAX_ANGLE_FOLDS: usize = 100_000;
+
 /// Angular helper: fold into `(center-π, center+π]` with the original literals.
-fn fold_angle(mut sample: f32, center: f32) -> f32 {
+pub(crate) fn fold_angle(mut sample: f32, center: f32) -> Result<f32, ControllerError> {
+    if !sample.is_finite() || !center.is_finite() {
+        return Err(ControllerError::InvalidAngle);
+    }
     let upper = center + crate::original::PI;
     let lower = center - crate::original::PI;
+    if !upper.is_finite() || !lower.is_finite() {
+        return Err(ControllerError::InvalidAngle);
+    }
+    let mut folds = 0;
     while sample > upper {
-        sample -= crate::original::TAU;
+        let next = sample - crate::original::TAU;
+        if folds == MAX_ANGLE_FOLDS || next == sample {
+            return Err(ControllerError::InvalidAngle);
+        }
+        sample = next;
+        folds += 1;
     }
     while sample <= lower {
-        sample += crate::original::TAU;
+        let next = sample + crate::original::TAU;
+        if folds == MAX_ANGLE_FOLDS || next == sample {
+            return Err(ControllerError::InvalidAngle);
+        }
+        sample = next;
+        folds += 1;
     }
-    sample
+    Ok(sample)
 }
 
 /// Actor state shared by its action objects.
@@ -576,18 +655,19 @@ fn query_tail(
     additive: bool,
     weight: f32,
     actor: &mut ActorState<'_>,
-) {
-    actor.pose.apply(tracks, wrap_query(clip.query_time(), tracks.period), additive, weight);
+) -> Result<(), ControllerError> {
+    actor.pose.apply(tracks, wrap_query(clip.query_time(), tracks.period), additive, weight)?;
     if !additive {
         actor.instance[..3].copy_from_slice(&position);
         actor.instance[4] = yaw;
-        return;
+        return Ok(());
     }
     let frame = (clip.query_time() as i32 % clip.frames()) as f32;
     let (root_t, root_ry) = tracks.root_sample(frame);
     actor.pose.zero_root();
     let (origin, contribution_yaw) = contribution(position, yaw, root_t, root_ry);
-    actor.accumulator.add(weight, origin, contribution_yaw);
+    actor.accumulator.add(weight, origin, contribution_yaw)?;
+    Ok(())
 }
 
 /// `00403420(1)` / `00403440(1)`: open/commit instance-root accumulation during blends.
@@ -664,7 +744,7 @@ impl<'a> ClipAction<'a> {
 
 impl Action for ClipAction<'_> {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        self.clip.set_params(params);
+        self.clip.set_params(params)?;
         let continued = params.get(1).and_then(Token::as_text) == Some("continue");
         (self.position, self.yaw) = setter_root(continued, self.zero_root, &self.stored, actor)?;
         Ok(())
@@ -672,10 +752,16 @@ impl Action for ClipAction<'_> {
     fn prepare(&mut self, blending: bool, actor: &mut ActorState<'_>) {
         begin_root(blending, actor);
     }
-    fn update(&mut self, dt: f32, additive: bool, weight: f32, actor: &mut ActorState<'_>) -> bool {
+    fn update(
+        &mut self,
+        dt: f32,
+        additive: bool,
+        weight: f32,
+        actor: &mut ActorState<'_>,
+    ) -> Result<bool, ControllerError> {
         let keep = self.clip.advance(dt);
-        query_tail(&self.clip, &self.tracks, self.position, self.yaw, additive, weight, actor);
-        keep
+        query_tail(&self.clip, &self.tracks, self.position, self.yaw, additive, weight, actor)?;
+        Ok(keep)
     }
     fn finish(&mut self, blending: bool, actor: &mut ActorState<'_>) {
         commit_root(blending, actor);
@@ -725,14 +811,18 @@ impl<'a> WrapperAction<'a> {
         Self { clip, bind, at_set }
     }
 
-    fn reparent(&self, actor: &mut ActorState<'_>) {
+    fn reparent(&self, actor: &mut ActorState<'_>) -> Result<(), AttachError> {
         let (parent, child) = self.bind;
-        if let (Some(parent), Some(child)) = (parent, child) {
-            actor.pose.attach(parent, child);
-        }
         if let Some(child) = child {
+            if child >= actor.pose.transforms.len() {
+                return Err(AttachError::InvalidNode(child));
+            }
+            if let Some(parent) = parent {
+                actor.pose.attach(parent, child)?;
+            }
             actor.pose.zero_trs(child);
         }
+        Ok(())
     }
 }
 
@@ -740,23 +830,30 @@ impl Action for WrapperAction<'_> {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         self.clip.set(params, actor)?;
         if self.at_set {
-            self.reparent(actor);
+            self.reparent(actor)?;
         }
         Ok(())
     }
     fn prepare(&mut self, blending: bool, actor: &mut ActorState<'_>) {
         self.clip.prepare(blending, actor);
     }
-    fn update(&mut self, dt: f32, additive: bool, weight: f32, actor: &mut ActorState<'_>) -> bool {
+    fn update(
+        &mut self,
+        dt: f32,
+        additive: bool,
+        weight: f32,
+        actor: &mut ActorState<'_>,
+    ) -> Result<bool, ControllerError> {
         self.clip.update(dt, additive, weight, actor)
     }
     fn finish(&mut self, blending: bool, actor: &mut ActorState<'_>) {
         self.clip.finish(blending, actor);
     }
-    fn retire(&mut self, actor: &mut ActorState<'_>) {
+    fn retire(&mut self, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         if !self.at_set {
-            self.reparent(actor);
+            self.reparent(actor)?;
         }
+        Ok(())
     }
     fn words(&self) -> [u32; 7] {
         self.clip.words()
@@ -805,7 +902,7 @@ impl Action for WalkAction<'_> {
         self.walk.target = [number(0), 0.0, number(1)];
         let continued = params.get(2).and_then(Token::as_text) == Some("continue");
         self.walk.stopped = false;
-        self.walk.clip.set_params(if continued { &TIMING_CONTINUED } else { &TIMING });
+        self.walk.clip.set_params(if continued { &TIMING_CONTINUED } else { &TIMING })?;
         (self.walk.position, self.walk.yaw) = setter_root(continued, false, &self.stored, actor)?;
         Ok(())
     }
@@ -815,10 +912,16 @@ impl Action for WalkAction<'_> {
         self.walk.prepare(chain.into_iter(), &instance);
         begin_root(blending, actor);
     }
-    fn update(&mut self, dt: f32, additive: bool, weight: f32, actor: &mut ActorState<'_>) -> bool {
+    fn update(
+        &mut self,
+        dt: f32,
+        additive: bool,
+        weight: f32,
+        actor: &mut ActorState<'_>,
+    ) -> Result<bool, ControllerError> {
         let keep = self.walk.update(dt);
-        query_tail(&self.walk.clip, &self.tracks, self.walk.position, self.walk.yaw, additive, weight, actor);
-        keep
+        query_tail(&self.walk.clip, &self.tracks, self.walk.position, self.walk.yaw, additive, weight, actor)?;
+        Ok(keep)
     }
     fn finish(&mut self, blending: bool, actor: &mut ActorState<'_>) {
         commit_root(blending, actor);
@@ -877,69 +980,70 @@ impl Action for WalkAction<'_> {
     }
 }
 
-/// `wait` object (ctor `00404130`, vtable `004e36bc`): a pose-free timer.
-#[derive(Debug, Default)]
-pub struct WaitAction {
-    /// Elapsed `+58`.
-    elapsed: f32,
-    /// Limit `+5c` (integer).
-    limit: i32,
-}
-
-impl Action for WaitAction {
-    /// Setter `00404210`: no token leaves the state unchanged; otherwise
-    /// `+5c = ftol(atof(token0))`, `+58 = 0`.
-    fn set(&mut self, params: &Params, _actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        if let Some(first) = params.first() {
-            self.limit = first.number() as i32;
-            self.elapsed = 0.0;
-        }
-        Ok(())
-    }
-    /// Update `00404260`: `+58 += dt / 0.06f` (`[505300]`); negative resets to 0 and ends,
-    /// below the limit keeps running, otherwise clamps to the limit and ends.
-    fn update(&mut self, dt: f32, _additive: bool, _weight: f32, _actor: &mut ActorState<'_>) -> bool {
-        let elapsed = self.elapsed + dt / crate::original::ANIMATION_DELTA_SCALE;
-        let limit = self.limit as f32;
-        if elapsed < 0.0 {
-            self.elapsed = 0.0;
-            false
-        } else if elapsed < limit {
-            self.elapsed = elapsed;
-            true
-        } else {
-            self.elapsed = limit;
-            false
-        }
-    }
-    fn words(&self) -> [u32; 7] {
-        [self.elapsed.to_bits(), 0, 0, 0, 0, 0, 0]
-    }
-    fn routine_state(&self) -> Option<[u32; 16]> {
-        let mut state = [0; 16];
-        state[0] = self.elapsed.to_bits();
-        state[1] = self.limit as u32;
-        Some(state)
-    }
-    fn restore_routine_state(&mut self, state: [u32; 16]) -> bool {
-        let elapsed = f32::from_bits(state[0]);
-        if !elapsed.is_finite() {
-            return false;
-        }
-        self.elapsed = elapsed;
-        self.limit = state[1] as i32;
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn angular_blend_rejects_unusable_samples() {
+        let mut pose = ChainPose {
+            transforms: vec![TransformPose {
+                name: "node",
+                scalars: [0.0; 9],
+                render_gate: 1.0,
+                texture_selector: None,
+                kind: 4,
+            }],
+            blend: vec![TransformBlend::default()],
+            held_texture_selector: Vec::new(),
+            root_index: 0,
+            koshi_index: 0,
+            osaka_len: 1,
+            written: vec![false],
+            gate_written: vec![false],
+            children: vec![vec![]],
+            parents: vec![None],
+            roots: vec![0],
+            osaka_roots: 1,
+            reparented: Vec::new(),
+        };
+        let tracks = |sample| GroupTracks {
+            channels: vec![TrackChannel {
+                target: TrackTarget::Transform(0),
+                component: 3,
+                curve: CachedCurve::from_segments("rotation", [(1.0, 0.0, sample)]).unwrap(),
+            }],
+            period: 1.0,
+            root_channels: [None; 4],
+        };
+        pose.begin_blend();
+        pose.apply(&tracks(0.0), 0.0, true, 0.5).unwrap();
+        pose.apply(&tracks(4.0), 0.0, true, 0.5).unwrap();
+        pose.end_blend();
+        assert_eq!(pose.transforms[0].scalars[3], (4.0 - crate::original::TAU) * 0.5);
+
+        for sample in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1.0e30, 1.0e7] {
+            pose.begin_blend();
+            pose.apply(&tracks(0.0), 0.0, true, 0.5).unwrap();
+            assert!(matches!(pose.apply(&tracks(sample), 0.0, true, 0.5), Err(ControllerError::InvalidAngle)));
+        }
+        pose.begin_blend();
+        pose.apply(&tracks(1.0), 0.0, true, 0.5).unwrap();
+        assert!(matches!(pose.apply(&tracks(0.0), 0.0, true, -0.5), Err(ControllerError::InvalidAngle)));
+    }
+
+    #[test]
     fn chain_pose_parent_and_attach() {
         let mut pose = ChainPose {
-            transforms: Vec::new(),
+            transforms: (0..4)
+                .map(|_| TransformPose {
+                    name: "node",
+                    scalars: [0.0; 9],
+                    render_gate: 1.0,
+                    texture_selector: None,
+                    kind: 4,
+                })
+                .collect(),
             blend: Vec::new(),
             held_texture_selector: Vec::new(),
             root_index: 0,
@@ -962,7 +1066,7 @@ mod tests {
         assert_eq!(pose.parent(999), None);
 
         // attach 3 to 2 (was child of 1)
-        pose.attach(2, 3);
+        pose.attach(2, 3).unwrap();
         assert_eq!(pose.parent(3), Some(2));
         assert_eq!(pose.children(1), &[] as &[usize]);
         assert_eq!(pose.children(2), &[3]);
@@ -970,5 +1074,53 @@ mod tests {
         // Verify old search result equals new vector entry
         let search_parent = pose.children.iter().position(|list| list.contains(&3));
         assert_eq!(pose.parent(3), search_parent);
+        assert_eq!(pose.attach(99, 3), Err(AttachError::InvalidNode(99)));
+        assert_eq!(pose.attach(2, 99), Err(AttachError::InvalidNode(99)));
+        assert_eq!(pose.attach(3, 0), Err(AttachError::Cycle { parent: 3, child: 0 }));
+        assert_eq!(pose.parent(3), Some(2));
+        assert_eq!(pose.children(2), &[3]);
+        assert_eq!(pose.roots(), (&[0][..], 1));
+        pose.transforms[0].scalars[0] = 42.0;
+        let mut actor = ActorState::cold_start(pose);
+        let tracks = GroupTracks { channels: Vec::new(), period: 1.0, root_channels: [None; 4] };
+        let clip = ClipAction::new(tracks, openosaka_core::math::IDENTITY, false);
+        let mut wrapper = WrapperAction::new(clip, (Some(3), Some(0)), false);
+        assert!(wrapper.retire(&mut actor).is_err());
+        assert_eq!(actor.pose.transforms[0].scalars[0], 42.0);
+        assert_eq!(actor.pose.roots(), (&[0][..], 1));
+    }
+
+    #[test]
+    fn attaching_actor_root_keeps_prop_roots_classified() {
+        let mut pose = ChainPose {
+            transforms: ["actor", "actor2", "prop"]
+                .into_iter()
+                .map(|name| TransformPose {
+                    name,
+                    scalars: [0.0; 9],
+                    render_gate: 1.0,
+                    texture_selector: None,
+                    kind: 4,
+                })
+                .collect(),
+            blend: Vec::new(),
+            held_texture_selector: Vec::new(),
+            root_index: 0,
+            koshi_index: 0,
+            osaka_len: 2,
+            written: Vec::new(),
+            gate_written: Vec::new(),
+            children: vec![vec![], vec![], vec![]],
+            parents: vec![None; 3],
+            roots: vec![0, 1, 2],
+            osaka_roots: 2,
+            reparented: Vec::new(),
+        };
+        pose.attach(2, 0).unwrap();
+        assert_eq!(pose.roots(), (&[1, 2][..], 1));
+        assert_eq!(pose.children(2), &[0]);
+        assert_eq!(pose.take_reparented(), vec![("prop", "actor")]);
+        pose.attach(1, 2).unwrap();
+        assert_eq!(pose.roots(), (&[1][..], 1));
     }
 }

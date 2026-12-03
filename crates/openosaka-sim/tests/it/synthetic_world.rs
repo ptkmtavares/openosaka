@@ -6,6 +6,7 @@
 //! and the shop's purchase. Anything that reads real poses, items' scene nodes or sound is in `content/`.
 use openosaka_content::ModelAsset;
 use openosaka_content::save::ProgressView;
+use openosaka_sim::action::{Command, Params};
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::{Shop, ShopInput};
 use openosaka_sim::simulation::{Simulation, Start};
@@ -120,6 +121,51 @@ fn routine_snapshot_resumes_the_same_runnable_state_without_changing_progress() 
         assert_eq!(restored.balance(), MONEY, "closed-time routine does not spend or earn money");
         assert!(!restored.shop().open, "closed-time routine does not open the shop");
     }
+}
+
+#[test]
+fn routine_queue_limit_is_symmetric_between_capture_and_restore() {
+    let world = World::new();
+    let mut sim = world.simulation(7);
+    let command = Command { name: "wait", params: Params::NONE };
+    for _ in sim.controller().queue_len()..4096 {
+        assert!(sim.push_command(&command));
+    }
+    let image = sim.routine_image().expect("the largest supported queue is saved");
+    let mut restored = world.simulation(8);
+    restored.restore_routine(&image).expect("a saved queue can be restored");
+    assert_eq!(restored.controller().queue_len(), 4096);
+    assert!(sim.push_command(&command));
+    assert!(sim.routine_image().is_err(), "an oversized queue must not produce an unreadable checkpoint");
+}
+
+#[test]
+fn legacy_routine_clears_running_face_cues_and_rejects_broken_extensions() {
+    let world = World::new();
+    let mut sim = world.simulation(7);
+    sim.set_scripted_only(true);
+    let empty = sim.routine_image().unwrap();
+    let legacy = &empty[..empty.len() - 12];
+    assert!(sim.push_command(&Command { name: "face", params: Params::floats(&[0.0, 4.0, 1000.0]) }));
+    assert!(sim.push_command(&Command { name: "wait", params: Params::floats(&[1000.0]) }));
+    sim.step_routine(INTERVAL_MS).unwrap();
+    let active = sim.routine_image().unwrap();
+    assert!(active.len() > empty.len());
+    sim.restore_routine(legacy).unwrap();
+    assert_eq!(sim.routine_image().unwrap(), empty);
+
+    let face_block = active.windows(4).rposition(|bytes| bytes == b"FACE").unwrap();
+    for end in [face_block + 1, face_block + 4, active.len() - 1] {
+        let mut target = world.simulation(9);
+        assert!(target.restore_routine(&active[..end]).is_err(), "length {end}");
+    }
+    let mut invalid_version = empty.clone();
+    let offset = legacy.len() + 4;
+    invalid_version[offset..offset + 4].copy_from_slice(&2u32.to_le_bytes());
+    assert!(matches!(
+        world.simulation(9).restore_routine(&invalid_version),
+        Err(openosaka_sim::simulation::RoutineError::Version)
+    ));
 }
 
 #[test]

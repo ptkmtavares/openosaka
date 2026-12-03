@@ -105,6 +105,13 @@ pub enum RegistryError {
         /// The animation group.
         group: String,
     },
+    /// An animation could not be applied while constructing its pose.
+    InvalidPose {
+        /// The action being constructed.
+        action: &'static str,
+        /// The application error.
+        source: crate::controller::ControllerError,
+    },
 }
 
 impl fmt::Display for RegistryError {
@@ -115,6 +122,7 @@ impl fmt::Display for RegistryError {
             Self::Unresolved { action, group } => write!(f, "{action}: group {group} does not resolve"),
             Self::NoWrapperBinding { action } => write!(f, "{action}: no wrapper binding"),
             Self::InconsistentPeriod { group } => write!(f, "group {group} has no consistent period"),
+            Self::InvalidPose { action, source } => write!(f, "{action}: {source}"),
         }
     }
 }
@@ -123,6 +131,7 @@ impl std::error::Error for RegistryError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Clip { source, .. } => Some(source),
+            Self::InvalidPose { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -165,7 +174,8 @@ pub fn build<'a>(
         }
         let tracks = GroupTracks::new(&clip, &pose)
             .ok_or(RegistryError::Unresolved { action: entry.action, group: entry.group })?;
-        let stored = pose.construct(&tracks);
+        let stored =
+            pose.construct(&tracks).map_err(|source| RegistryError::InvalidPose { action: entry.action, source })?;
         origins.push(ActionOrigin { action_name: entry.action, stored_origin: transform_position([0.0; 3], &stored) });
         let object: Box<dyn Action + 'a> = match entry.kind {
             Kind::Clip { zero_root } => Box::new(ClipAction::new(tracks, stored, zero_root)),

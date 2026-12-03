@@ -10,7 +10,7 @@ use openosaka_testkit::runtime;
 
 const BLEND_START: u64 = 492;
 const BLEND_END: u64 = 504;
-const INITIAL_TYPE14_TARGET: &str = "osaka_face";
+const FACE_SELECTOR_TARGET: &str = "osaka_face";
 
 fn word(value: &Value) -> u32 {
     value.as_u64().expect("capture word").try_into().unwrap()
@@ -44,7 +44,8 @@ fn curve_name<'a>(trace: &'a Value, pointer: &str) -> &'a str {
 
 fn transform_index(model: &ModelAsset, name: &str, target_type: u32) -> Option<usize> {
     model.transforms.iter().position(|transform| {
-        transform.name == name && if transform.bind_tail.is_some() { 11 } else { 4 } == target_type
+        let kind = if transform.bind_tail.is_some() { 11 } else { 4 };
+        transform.name == name && kind == target_type
     })
 }
 
@@ -108,13 +109,10 @@ fn assert_same_pose(left: &ChainPose<'_>, right: &ChainPose<'_>) {
             "transform {index} type14"
         );
     }
-    {
-        let name = INITIAL_TYPE14_TARGET;
-        assert_eq!(
-            left.held_texture_selector(name).map(f32::to_bits),
-            right.held_texture_selector(name).map(f32::to_bits)
-        );
-    }
+    assert_eq!(
+        left.held_texture_selector(FACE_SELECTOR_TARGET).map(f32::to_bits),
+        right.held_texture_selector(FACE_SELECTOR_TARGET).map(f32::to_bits)
+    );
 }
 
 #[test]
@@ -150,7 +148,7 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
     let teijin_words = teijin_boundary["words"].as_array().unwrap();
 
     let walk_tracks_object = GroupTracks::new(&walk_clip, &rest).unwrap();
-    let walk_stored = rest.clone().construct(&walk_tracks_object);
+    let walk_stored = rest.clone().construct(&walk_tracks_object).unwrap();
     let mut walk = WalkAction::new(walk_tracks_object, walk_stored, float_at(walk_words, 35));
     walk.walk.clip = Clip::with_state(word(&walk_words[23]) as i32, float_at(walk_words, 22), float_at(walk_words, 24));
     walk.walk.position = [float_at(walk_words, 25), float_at(walk_words, 26), float_at(walk_words, 27)];
@@ -158,7 +156,7 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
     walk.walk.stopped = word(&walk_words[30]) & 0xff != 0;
 
     let teijin_tracks_object = GroupTracks::new(&teijin_clip, &rest).unwrap();
-    let teijin_stored = rest.clone().construct(&teijin_tracks_object);
+    let teijin_stored = rest.clone().construct(&teijin_tracks_object).unwrap();
     let mut teijin = ClipAction::new(teijin_tracks_object, teijin_stored, false);
     teijin.clip =
         Clip::with_state(word(&teijin_words[23]) as i32, float_at(teijin_words, 22), float_at(teijin_words, 24));
@@ -173,7 +171,7 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
         .unwrap();
     let first_held_curve = curve_name(&trace, first_held["curve"].as_str().unwrap());
     let first_held_control = walk_clip.tracks.iter().find(|track| track.curve_name == first_held_curve).unwrap();
-    assert_eq!(first_held_control.target, INITIAL_TYPE14_TARGET);
+    assert_eq!(first_held_control.target, FACE_SELECTOR_TARGET);
     assert!(
         actor.pose.seed_texture_selector(&first_held_control.target, f32::from_bits(word(&first_held["value_before"])))
     );
@@ -226,13 +224,10 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
         let ratio = progress / bound;
         let outgoing_weight = 1.0 - ratio;
         let mut expected_pose = actor.pose.clone();
-        walk.update(0.0, true, outgoing_weight, &mut actor);
-        expected_pose.apply(
-            &walk_tracks,
-            wrap_query(walk.walk.clip.query_time(), walk_tracks.period()),
-            true,
-            outgoing_weight,
-        );
+        walk.update(0.0, true, outgoing_weight, &mut actor).unwrap();
+        expected_pose
+            .apply(&walk_tracks, wrap_query(walk.walk.clip.query_time(), walk_tracks.period()), true, outgoing_weight)
+            .unwrap();
         let outgoing = outputs_by_query.get(&(callback, walk_pointer)).unwrap();
         let counts = assert_captured_outputs(&expected_pose, model, &walk_clip, &trace, outgoing, "osakaWalk04");
         matched.0 += counts.0;
@@ -242,8 +237,10 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
         assert_same_pose(&actor.pose, &expected_pose);
 
         let mut expected_pose = actor.pose.clone();
-        teijin.update(0.0, true, ratio, &mut actor);
-        expected_pose.apply(&teijin_tracks, wrap_query(teijin.clip.query_time(), teijin_tracks.period()), true, ratio);
+        teijin.update(0.0, true, ratio, &mut actor).unwrap();
+        expected_pose
+            .apply(&teijin_tracks, wrap_query(teijin.clip.query_time(), teijin_tracks.period()), true, ratio)
+            .unwrap();
         let incoming = outputs_by_query.get(&(callback, teijin_pointer)).unwrap();
         let counts = assert_captured_outputs(&expected_pose, model, &teijin_clip, &trace, incoming, "osakaTeijin00");
         matched.0 += counts.0;
@@ -263,8 +260,10 @@ fn walk_to_teijin_blend_matches_full_property_capture() {
     for callback in BLEND_END + 1..=BLEND_END + 2 {
         teijin.prepare(false, &mut actor);
         let mut expected_pose = actor.pose.clone();
-        teijin.update(dt_animation, false, 1.0, &mut actor);
-        expected_pose.apply(&teijin_tracks, wrap_query(teijin.clip.query_time(), teijin_tracks.period()), false, 1.0);
+        teijin.update(dt_animation, false, 1.0, &mut actor).unwrap();
+        expected_pose
+            .apply(&teijin_tracks, wrap_query(teijin.clip.query_time(), teijin_tracks.period()), false, 1.0)
+            .unwrap();
         let incoming = outputs_by_query.get(&(callback, teijin_pointer)).unwrap();
         let counts = assert_captured_outputs(&expected_pose, model, &teijin_clip, &trace, incoming, "osakaTeijin00");
         matched.0 += counts.0;

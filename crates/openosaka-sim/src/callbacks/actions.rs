@@ -1,3 +1,5 @@
+//! Controller action objects for callbacks and fade timing.
+
 use super::{Action, ActorState, CallbackEvent, CallbackKind, Params};
 use crate::controller::ControllerError;
 
@@ -19,8 +21,14 @@ impl Action for CallbackAction {
         actor.callbacks.push(CallbackEvent { kind: self.kind, params: *params });
         Ok(())
     }
-    fn update(&mut self, _dt: f32, _additive: bool, _weight: f32, _actor: &mut ActorState<'_>) -> bool {
-        false
+    fn update(
+        &mut self,
+        _dt: f32,
+        _additive: bool,
+        _weight: f32,
+        _actor: &mut ActorState<'_>,
+    ) -> Result<bool, ControllerError> {
+        Ok(false)
     }
     fn words(&self) -> [u32; 7] {
         [0; 7]
@@ -77,7 +85,13 @@ impl Action for FadeAction {
     /// past the duration clamps to it and finishes. The color is the lerp at `elapsed / duration`
     /// with no zero guard, as in the original FDIV. Returns whether the fade is still running.
     #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
-    fn update(&mut self, dt: f32, _additive: bool, _weight: f32, actor: &mut ActorState<'_>) -> bool {
+    fn update(
+        &mut self,
+        dt: f32,
+        _additive: bool,
+        _weight: f32,
+        actor: &mut ActorState<'_>,
+    ) -> Result<bool, ControllerError> {
         let mut elapsed = self.elapsed + dt / crate::original::ANIMATION_DELTA_SCALE;
         let duration = self.duration as f32;
         let running = if elapsed < 0.0 {
@@ -94,7 +108,7 @@ impl Action for FadeAction {
         let mix = |a: f32, b: f32| (1.0 - ratio) * a + ratio * b;
         actor.fade_color =
             Some([mix(self.from[0], self.to[0]), mix(self.from[1], self.to[1]), mix(self.from[2], self.to[2]), 1.0]);
-        running
+        Ok(running)
     }
     fn words(&self) -> [u32; 7] {
         [self.elapsed.to_bits(), 0, 0, 0, 0, 0, 0]

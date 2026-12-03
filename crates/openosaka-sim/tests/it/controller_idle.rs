@@ -12,7 +12,7 @@ fn an_empty_selection_preserves_deferred_action_until_a_successor_runs() {
     let rest = ChainPose::rest(&model).unwrap();
     let clip = store.load_anim("osakaStand01").unwrap();
     let tracks = GroupTracks::new(&clip, &rest).unwrap();
-    let stored = rest.clone().construct(&tracks);
+    let stored = rest.clone().construct(&tracks).unwrap();
     let mut objects = Objects::new(vec![("stand", Box::new(ClipAction::new(tracks, stored, false)))]);
     let mut actor = ActorState::cold_start(rest);
     let mut controller = Controller::default();
@@ -46,7 +46,7 @@ fn a_face_cue_starts_with_the_action_it_precedes() {
     let rest = ChainPose::rest(&model).unwrap();
     let clip = store.load_anim("osakaStand01").unwrap();
     let tracks = GroupTracks::new(&clip, &rest).unwrap();
-    let stored = rest.clone().construct(&tracks);
+    let stored = rest.clone().construct(&tracks).unwrap();
     let mut objects = Objects::new(vec![("stand", Box::new(ClipAction::new(tracks, stored, false)))]);
     let mut actor = ActorState::cold_start(rest);
     assert!(actor.pose.seed_texture_selector("osaka_face", 1.0));
@@ -75,7 +75,7 @@ fn witnesses_report_repeated_dispatches_and_completion_crossings() {
     let clip = store.load_anim("osakaStand01").unwrap();
     let end = group_period(&clip).unwrap().trunc() - 1.0;
     let tracks = GroupTracks::new(&clip, &rest).unwrap();
-    let stored = rest.clone().construct(&tracks);
+    let stored = rest.clone().construct(&tracks).unwrap();
     let mut objects = Objects::new(vec![("stand", Box::new(ClipAction::new(tracks, stored, false)))]);
     let mut actor = ActorState::cold_start(rest);
     let mut controller = Controller::default();
@@ -112,7 +112,7 @@ fn witnesses_report_zero_and_backward_cursor_advances() {
     let rest = ChainPose::rest(&model).unwrap();
     let clip = store.load_anim("osakaStand01").unwrap();
     let tracks = GroupTracks::new(&clip, &rest).unwrap();
-    let stored = rest.clone().construct(&tracks);
+    let stored = rest.clone().construct(&tracks).unwrap();
     let mut objects = Objects::new(vec![("stand", Box::new(ClipAction::new(tracks, stored, false)))]);
     let mut actor = ActorState::cold_start(rest);
     let mut controller = Controller::default();

@@ -25,18 +25,35 @@ impl fmt::Display for RoutineError {
 impl std::error::Error for RoutineError {}
 
 /// Maximum encoded checkpoint size, independent of input lengths.
-const MAX_IMAGE: usize = 4 * 1024 * 1024;
+pub const MAX_ROUTINE_IMAGE_SIZE: usize = 4 * 1024 * 1024;
 const MAGIC: &[u8; 8] = b"OSROUT01";
+const FACE_BLOCK: u32 = u32::from_le_bytes(*b"FACE");
+const FACE_VERSION: u32 = 1;
+
+pub(crate) const MAX_ROUTINE_CUES: usize = 4096;
 
 pub(crate) struct Writer {
     bytes: Vec<u8>,
+    invalid: bool,
 }
 impl Writer {
     fn new() -> Self {
-        Self { bytes: MAGIC.to_vec() }
+        Self { bytes: MAGIC.to_vec(), invalid: false }
+    }
+    fn append(&mut self, bytes: &[u8]) {
+        if self.invalid || bytes.len() > MAX_ROUTINE_IMAGE_SIZE - self.bytes.len() {
+            self.invalid = true;
+            return;
+        }
+        if bytes.len() > self.bytes.capacity() - self.bytes.len() {
+            let required = self.bytes.len() + bytes.len();
+            let capacity = self.bytes.capacity().saturating_mul(2).max(required).min(MAX_ROUTINE_IMAGE_SIZE);
+            self.bytes.reserve_exact(capacity - self.bytes.len());
+        }
+        self.bytes.extend_from_slice(bytes);
     }
     pub(crate) fn u32(&mut self, value: u32) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.append(&value.to_le_bytes());
     }
     pub(crate) fn f32(&mut self, value: f32) {
         self.u32(value.to_bits());
@@ -46,15 +63,37 @@ impl Writer {
     }
     pub(crate) fn len(&mut self, value: usize) -> Result<(), RoutineError> {
         self.u32(u32::try_from(value).map_err(|_| RoutineError::Invalid)?);
-        Ok(())
+        if self.invalid { Err(RoutineError::Invalid) } else { Ok(()) }
     }
     pub(crate) fn text(&mut self, value: &str) -> Result<(), RoutineError> {
         self.len(value.len())?;
-        self.bytes.extend_from_slice(value.as_bytes());
+        self.append(value.as_bytes());
+        if self.invalid { Err(RoutineError::Invalid) } else { Ok(()) }
+    }
+    pub(crate) fn params(&mut self, params: &crate::action::Params) -> Result<(), RoutineError> {
+        self.len(params.len())?;
+        for token in params.iter() {
+            if !token.number().is_finite() {
+                return Err(RoutineError::Invalid);
+            }
+            if let Some(text) = token.as_text() {
+                crate::action::Token::copy_of(text).map_err(|_| RoutineError::Invalid)?;
+                self.bool(false);
+                self.text(text)?;
+            } else if let Some(value) = token.routine_float() {
+                if !value.is_finite() {
+                    return Err(RoutineError::Invalid);
+                }
+                self.bool(true);
+                self.f32(value);
+            } else {
+                return Err(RoutineError::Invalid);
+            }
+        }
         Ok(())
     }
     fn finish(self) -> Result<Vec<u8>, RoutineError> {
-        if self.bytes.len() > MAX_IMAGE { Err(RoutineError::Invalid) } else { Ok(self.bytes) }
+        if self.invalid { Err(RoutineError::Invalid) } else { Ok(self.bytes) }
     }
 }
 
@@ -64,7 +103,7 @@ pub(crate) struct Reader<'a> {
 }
 impl<'a> Reader<'a> {
     fn new(bytes: &'a [u8]) -> Result<Self, RoutineError> {
-        if bytes.len() > MAX_IMAGE || bytes.len() < MAGIC.len() {
+        if bytes.len() > MAX_ROUTINE_IMAGE_SIZE || bytes.len() < MAGIC.len() {
             return Err(RoutineError::Invalid);
         }
         if &bytes[..MAGIC.len()] != MAGIC {
@@ -99,6 +138,27 @@ impl<'a> Reader<'a> {
     pub(crate) fn text(&mut self, max: usize) -> Result<&'a str, RoutineError> {
         let n = self.len(max)?;
         std::str::from_utf8(self.take(n)?).map_err(|_| RoutineError::Invalid)
+    }
+    pub(crate) fn params(&mut self) -> Result<crate::action::Params, RoutineError> {
+        use crate::action::{MAX_PARAMS, Params, Token};
+        let count = self.len(MAX_PARAMS)?;
+        let mut tokens = [Token::text(""); MAX_PARAMS];
+        for token in &mut tokens[..count] {
+            *token = if self.bool()? {
+                let value = self.f32()?;
+                if !value.is_finite() {
+                    return Err(RoutineError::Invalid);
+                }
+                Token::float(value)
+            } else {
+                Token::copy_of(self.text(MAX_ROUTINE_IMAGE_SIZE)?).map_err(|_| RoutineError::Invalid)?
+            };
+            let number = token.number();
+            if !number.is_finite() {
+                return Err(RoutineError::Invalid);
+            }
+        }
+        Params::from_tokens(&tokens[..count]).map_err(|_| RoutineError::Invalid)
     }
     fn finish(&self) -> Result<(), RoutineError> {
         if self.offset == self.bytes.len() { Ok(()) } else { Err(RoutineError::Invalid) }
@@ -168,6 +228,9 @@ impl Simulation<'_> {
         }
         self.actor.pose.write_routine(&mut out)?;
         self.controller.write_routine(&self.objects, &mut out)?;
+        out.u32(FACE_BLOCK);
+        out.u32(FACE_VERSION);
+        self.actor.write_face_routine(&mut out)?;
         out.finish()
     }
 
@@ -276,10 +339,243 @@ impl Simulation<'_> {
         };
         self.actor.pose.read_routine(&mut input)?;
         self.controller.read_routine(&mut self.objects, &mut input)?;
+        if input.offset == input.bytes.len() {
+            self.actor.clear_face_routine();
+        } else {
+            if input.u32()? != FACE_BLOCK {
+                return Err(RoutineError::Invalid);
+            }
+            if input.u32()? != FACE_VERSION {
+                return Err(RoutineError::Version);
+            }
+            self.actor.read_face_routine(&mut input)?;
+        }
         input.finish()?;
         self.actor.accumulator = crate::root::RootAccumulator::default();
         self.actor.callbacks.clear();
         self.audio.clear();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::action::Params;
+    use crate::actor::{ActorState, ChainPose};
+    use openosaka_content::{ModelAsset, TransformNode};
+
+    fn model() -> ModelAsset {
+        let transform = |name: &str| TransformNode {
+            name: name.to_owned(),
+            attribute: 1,
+            scalars: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            bind_tail: None,
+        };
+        ModelAsset {
+            name: "OSAKA".to_owned(),
+            nodes: Vec::new(),
+            transforms: vec![transform("osakaRoot"), transform("koshi")],
+            materials: Vec::new(),
+            geometries: Vec::new(),
+            meshes: Vec::new(),
+            roots: Vec::new(),
+            textures: Vec::new(),
+            physics: Default::default(),
+        }
+    }
+
+    fn actor(model: &ModelAsset) -> ActorState<'_> {
+        let mut pose = ChainPose::rest(model).unwrap();
+        assert!(pose.seed_texture_selector("osaka_face", 2.0));
+        ActorState::cold_start(pose)
+    }
+
+    #[test]
+    fn writer_stops_before_exceeding_the_checkpoint_size_limit() {
+        let mut writer = Writer::new();
+        let payload = vec![0; MAX_ROUTINE_IMAGE_SIZE - MAGIC.len()];
+        writer.append(&payload);
+        assert_eq!(writer.bytes.len(), MAX_ROUTINE_IMAGE_SIZE);
+        writer.u32(1);
+        assert_eq!(writer.bytes.len(), MAX_ROUTINE_IMAGE_SIZE);
+        assert!(matches!(writer.finish(), Err(RoutineError::Invalid)));
+
+        let mut writer = Writer::new();
+        let oversized = "x".repeat(MAX_ROUTINE_IMAGE_SIZE);
+        assert!(writer.text(&oversized).is_err());
+        assert_eq!(writer.bytes.len(), MAGIC.len() + 4);
+        assert!(matches!(writer.finish(), Err(RoutineError::Invalid)));
+    }
+
+    #[test]
+    fn restoring_reparented_roots_preserves_actor_classification() {
+        use openosaka_content::{NodeReference, SceneNode};
+
+        let mut model = model();
+        model.nodes = vec![
+            SceneNode {
+                name: "osakaRoot".into(),
+                attribute: 1,
+                parent: None,
+                children: vec![1],
+                reference: NodeReference::Transform(0),
+            },
+            SceneNode {
+                name: "koshi".into(),
+                attribute: 1,
+                parent: Some(0),
+                children: vec![],
+                reference: NodeReference::Transform(1),
+            },
+        ];
+        model.roots = vec![0];
+        let mut prop = model.clone();
+        prop.name = "prop".into();
+        prop.transforms.truncate(1);
+        prop.transforms[0].name = "propRoot".into();
+        prop.nodes = vec![SceneNode {
+            name: "propRoot".into(),
+            attribute: 1,
+            parent: None,
+            children: vec![],
+            reference: NodeReference::Transform(0),
+        }];
+        prop.roots = vec![0];
+        let make_pose = || ChainPose::rest(&model).unwrap().with_props(&[&prop]);
+        let mut original = make_pose();
+        original.attach(2, 0).unwrap();
+        assert_eq!(original.roots(), (&[2][..], 0));
+        let mut writer = Writer::new();
+        original.write_routine(&mut writer).unwrap();
+        let image = writer.finish().unwrap();
+        let mut restored = make_pose();
+        restored.read_routine(&mut Reader::new(&image).unwrap()).unwrap();
+        assert_eq!(restored.roots(), (&[2][..], 0));
+        assert_eq!(restored.parent(0), Some(2));
+    }
+
+    fn face(actor: &ActorState<'_>) -> f32 {
+        actor.shown_texture_selectors().find(|(name, _)| *name == "osaka_face").unwrap().1
+    }
+
+    #[test]
+    fn face_cues_survive_checkpoint_with_order_delay_and_elapsed_time() {
+        let model = model();
+        let mut original = actor(&model);
+        original.show_face(Params::copy_of(&["0", "4", "100"]).unwrap()).unwrap();
+        original.advance_face(20.0);
+        original.show_face(Params::floats(&[30.0, 9.0, 40.0])).unwrap();
+        let mut out = Writer::new();
+        original.write_face_routine(&mut out).unwrap();
+        let bytes = out.finish().unwrap();
+        let mut restored = actor(&model);
+        restored.show_face(Params::floats(&[0.0, 99.0, 1000.0])).unwrap();
+        restored.read_face_routine(&mut Reader::new(&bytes).unwrap()).unwrap();
+        for (advance, expected) in [(0.0, 4.0), (29.0, 4.0), (1.0, 9.0), (40.0, 4.0), (10.0, 2.0)] {
+            restored.advance_face(advance);
+            assert_eq!(face(&restored), expected);
+        }
+    }
+
+    #[test]
+    fn large_face_times_round_trip_and_advance() {
+        let model = model();
+        let mut original = actor(&model);
+        original.show_face(Params::copy_of(&["0", "4", "2000000"]).unwrap()).unwrap();
+        original.advance_face(1_500_000.0);
+        let mut out = Writer::new();
+        original.write_face_routine(&mut out).unwrap();
+        let bytes = out.finish().unwrap();
+        let mut restored = actor(&model);
+        restored.read_face_routine(&mut Reader::new(&bytes).unwrap()).unwrap();
+        assert_eq!(face(&restored), 4.0);
+        restored.advance_face(500_000.0);
+        assert_eq!(face(&restored), 2.0);
+
+        original.clear_face_routine();
+        original.show_face(Params::floats(&[0.0, 4.0, 16_777_216.0])).unwrap();
+        original.advance_face(16_777_200.0);
+        let mut out = Writer::new();
+        original.write_face_routine(&mut out).unwrap();
+        let bytes = out.finish().unwrap();
+        restored.read_face_routine(&mut Reader::new(&bytes).unwrap()).unwrap();
+        restored.advance_face(crate::scheduler::INTERVAL_MS);
+        assert_eq!(face(&restored), 2.0);
+    }
+
+    #[test]
+    fn face_checkpoint_rejects_negative_elapsed_and_invalid_durations() {
+        let model = model();
+        for elapsed in [-f32::MAX, -1.0, 16_777_218.0, f32::NAN, f32::INFINITY] {
+            let mut out = Writer::new();
+            out.len(1).unwrap();
+            out.f32(elapsed);
+            out.params(&Params::floats(&[0.0, 4.0, 100.0])).unwrap();
+            let bytes = out.finish().unwrap();
+            assert!(actor(&model).read_face_routine(&mut Reader::new(&bytes).unwrap()).is_err(), "elapsed {elapsed}");
+        }
+        for params in [
+            Params::floats(&[-1.0, 4.0, 100.0]),
+            Params::floats(&[0.0, 4.0, -1.0]),
+            Params::floats(&[0.0, 4.0, 16_777_218.0]),
+            Params::floats(&[16_777_216.0, 4.0, 2.0]),
+            Params::floats(&[f32::MAX, 4.0, f32::MAX]),
+        ] {
+            let mut original = actor(&model);
+            assert!(matches!(original.show_face(params), Err(crate::controller::ControllerError::InvalidFaceTiming)));
+            let mut out = Writer::new();
+            out.len(1).unwrap();
+            out.f32(0.0);
+            out.params(&params).unwrap();
+            let bytes = out.finish().unwrap();
+            assert!(actor(&model).read_face_routine(&mut Reader::new(&bytes).unwrap()).is_err(), "{params:?}");
+        }
+        for params in [Params::floats(&[f32::NAN, 4.0, 100.0]), Params::floats(&[0.0, 4.0, f32::INFINITY])] {
+            assert!(matches!(
+                actor(&model).show_face(params),
+                Err(crate::controller::ControllerError::InvalidFaceTiming)
+            ));
+        }
+    }
+
+    #[test]
+    fn invalid_face_checkpoint_does_not_replace_active_cues() {
+        let model = model();
+        let mut restored = actor(&model);
+        restored.show_face(Params::floats(&[0.0, 9.0, 100.0])).unwrap();
+        let mut out = Writer::new();
+        out.len(1).unwrap();
+        out.f32(0.0);
+        out.len(3).unwrap();
+        for value in [0.0, 4.0, f32::NAN] {
+            out.bool(true);
+            out.f32(value);
+        }
+        let bytes = out.finish().unwrap();
+        assert!(restored.read_face_routine(&mut Reader::new(&bytes).unwrap()).is_err());
+        assert_eq!(face(&restored), 9.0);
+
+        restored.advance_face(-1.0);
+        assert!(restored.write_face_routine(&mut Writer::new()).is_err());
+    }
+
+    #[test]
+    fn face_checkpoint_rejects_truncation_and_invalid_numbers() {
+        let model = model();
+        let mut original = actor(&model);
+        original.show_face(Params::floats(&[0.0, 4.0, 100.0])).unwrap();
+        let mut out = Writer::new();
+        original.write_face_routine(&mut out).unwrap();
+        let bytes = out.finish().unwrap();
+        for end in MAGIC.len()..bytes.len() {
+            let mut restored = actor(&model);
+            assert!(restored.read_face_routine(&mut Reader::new(&bytes[..end]).unwrap()).is_err(), "length {end}");
+        }
+        for elapsed in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut damaged = bytes.clone();
+            damaged[MAGIC.len() + 4..MAGIC.len() + 8].copy_from_slice(&elapsed.to_le_bytes());
+            assert!(actor(&model).read_face_routine(&mut Reader::new(&damaged).unwrap()).is_err());
+        }
     }
 }

@@ -23,7 +23,7 @@ use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_core::math::Vec3;
 
 pub(crate) mod routine;
-pub use routine::RoutineError;
+pub use routine::{MAX_ROUTINE_IMAGE_SIZE, RoutineError};
 
 /// Actor `+80`: the Osaka constructor passes `[4e59a0]` = 600.0f (`0042da1f`) to `00410e20`.
 const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;

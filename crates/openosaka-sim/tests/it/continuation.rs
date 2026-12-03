@@ -11,18 +11,19 @@ use crate::support::synthetic;
 fn all_seven_commands_return_after_actual_prior_action_completion() {
     let (store, hgm) = (synthetic::world_store(), synthetic::osaka_model());
     let hgm = &hgm;
-    for case in 0..7 {
+    let cases = [
+        ("walk continuation", "walk", "walk", Params::words(&["continue"])),
+        ("sleep walk continuation", "walkSleep00", "walkSleep00", Params::words(&["continue"])),
+        ("walk after stand", "stand", "walk", Params::words(&["continue"])),
+        ("walk without parameters", "walk", "walk", Params::NONE),
+        ("stand continuation", "stand", "stand", Params::words(&["continue"])),
+        ("two continuation parameters", "walk", "walk", Params::words(&["continue", "continue"])),
+        ("third continuation parameter", "walk", "walk", Params::words(&["200", "200", "continue"])),
+    ];
+    for (case, previous, name, continuation_params) in cases {
         let mut built = registry::build(&store, hgm, &[], false).unwrap();
         let mut actor = ActorState::cold_start(ChainPose::rest(hgm).unwrap());
         let mut controller = Controller::default();
-        let name = if case == 1 {
-            "walkSleep00"
-        } else if case == 4 {
-            "stand"
-        } else {
-            "walk"
-        };
-        let previous = if case == 2 { "stand" } else { name };
         let position = predicate::actor_position(&actor);
         let params = if previous == "stand" {
             Params::words(&["0"])
@@ -40,15 +41,9 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
             }
         }
         assert_eq!(controller.deferred().map(|i| built.objects.name(i)), Some(previous), "case {case}");
-        assert_eq!(controller.state(), openosaka_sim::controller::ControllerMode::Idle);
-        assert!(controller.queue_is_empty());
-        let params = match case {
-            3 => Params::NONE,
-            5 => Params::words(&["continue", "continue"]),
-            6 => Params::words(&["200", "200", "continue"]),
-            _ => Params::words(&["continue"]),
-        };
-        let input = Command { name, params };
+        assert_eq!(controller.state(), openosaka_sim::controller::ControllerMode::Idle, "case {case}");
+        assert!(controller.queue_is_empty(), "case {case}");
+        let input = Command { name, params: continuation_params };
         assert!(controller.push(&input, &built.objects));
         let mut calls = 0;
         let mut once = |state: &ActorState<'_>, context: &str, command: &Command| {
@@ -63,7 +58,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         };
         controller.update(0.0, &mut built.objects, &mut actor, &mut once).unwrap();
         assert_eq!(calls, 1, "case {case}");
-        assert!(controller.queue_is_empty());
+        assert!(controller.queue_is_empty(), "case {case}");
     }
 }
 
@@ -102,7 +97,13 @@ impl Action for ObservedWalk<'_> {
     fn prepare(&mut self, blending: bool, actor: &mut ActorState<'_>) {
         self.inner.prepare(blending, actor);
     }
-    fn update(&mut self, dt: f32, additive: bool, weight: f32, actor: &mut ActorState<'_>) -> bool {
+    fn update(
+        &mut self,
+        dt: f32,
+        additive: bool,
+        weight: f32,
+        actor: &mut ActorState<'_>,
+    ) -> Result<bool, openosaka_sim::controller::ControllerError> {
         self.inner.update(dt, additive, weight, actor)
     }
     fn finish(&mut self, blending: bool, actor: &mut ActorState<'_>) {
@@ -120,7 +121,7 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     let clip = store.load_anim("osakaWalk04").unwrap();
     let mut pose = ChainPose::rest(hgm).unwrap();
     let tracks = GroupTracks::new(&clip, &pose).unwrap();
-    let stored = pose.construct(&tracks);
+    let stored = pose.construct(&tracks).unwrap();
     let sets = Rc::new(RefCell::new(Vec::new()));
     let mut objects = Objects::new(vec![(
         "walk",
@@ -167,15 +168,14 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
 fn finite_diameter_insertions_keep_requested_destination_through_real_controller() {
     let store = synthetic::world_store();
     let mut hgm = synthetic::osaka_model();
-    // The same controlled in-memory finite poses as the historical native experiment.
+    // Keep the root and pelvis finite and unrotated for the detour cases.
     for transform in &mut hgm.transforms {
         if matches!(transform.name.as_str(), "osakaRoot" | "koshi") {
             transform.scalars[..6].fill(0.0);
         }
     }
     let clip = store.load_anim("osakaWalk04").unwrap();
-    // Registry construction uses this captured source rate; the historical one-update
-    // experiment's artificial 0.01 rate is not an autonomous route fixture.
+    // Use the captured source rate used by registry construction.
     let rate = f32::from_bits(0x3f6f_b0d5);
     let dt = f32::from_bits(0x4185_47ae);
     for (case, (start, target, kotatsu, expected_tokens)) in [
@@ -188,7 +188,7 @@ fn finite_diameter_insertions_keep_requested_destination_through_real_controller
     {
         let mut pose = ChainPose::rest(&hgm).unwrap();
         let tracks = GroupTracks::new(&clip, &pose).unwrap();
-        let stored = pose.construct(&tracks);
+        let stored = pose.construct(&tracks).unwrap();
         let sets = Rc::new(RefCell::new(Vec::new()));
         let mut objects = Objects::new(vec![(
             "walk",

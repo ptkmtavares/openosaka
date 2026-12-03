@@ -6,6 +6,30 @@ use crate::simulation::{
     routine::{Reader, Writer},
 };
 
+/// Validates parent chains without revisiting a completed chain for each node.
+fn acyclic(parents: &[Option<usize>]) -> bool {
+    let mut state = vec![0u8; parents.len()];
+    let mut path = Vec::new();
+    for start in 0..parents.len() {
+        let mut node = Some(start);
+        while let Some(index) = node {
+            match state[index] {
+                0 => {
+                    state[index] = 1;
+                    path.push(index);
+                    node = parents[index];
+                }
+                1 => return false,
+                _ => break,
+            }
+        }
+        for index in path.drain(..) {
+            state[index] = 2;
+        }
+    }
+    true
+}
+
 impl ChainPose<'_> {
     pub(crate) fn write_routine(&self, writer: &mut Writer) -> Result<(), RoutineError> {
         writer.len(self.transforms.len())?;
@@ -120,17 +144,12 @@ impl ChainPose<'_> {
         if seen != present {
             return Err(RoutineError::Invalid);
         }
-        for start in 0..count {
-            let mut node = start;
-            for _ in 0..count {
-                match parents[node] {
-                    Some(parent) => node = parent,
-                    None => break,
-                }
-            }
-            if parents[node].is_some() {
-                return Err(RoutineError::Invalid);
-            }
+        if !acyclic(&parents) {
+            return Err(RoutineError::Invalid);
+        }
+        let osaka_roots = roots.iter().take_while(|&&root| root < self.osaka_len).count();
+        if roots[osaka_roots..].iter().any(|&root| root < self.osaka_len) {
+            return Err(RoutineError::Invalid);
         }
         self.reparented.clear();
         for (parent, list) in children.iter().enumerate() {
@@ -142,9 +161,26 @@ impl ChainPose<'_> {
         }
         self.children = children;
         self.parents = parents;
+        self.osaka_roots = osaka_roots;
         self.roots = roots;
         self.written.fill(true);
         self.gate_written.fill(true);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parent_chains_accept_shared_ancestors_and_reject_cycles() {
+        assert!(acyclic(&[None, Some(0), Some(0), Some(1)]));
+        assert!(!acyclic(&[Some(1), Some(2), Some(0)]));
+        assert!(!acyclic(&[None, Some(1)]));
+        let mut chain: Vec<_> = (0usize..10_000).map(|node| node.checked_sub(1)).collect();
+        assert!(acyclic(&chain));
+        chain[0] = Some(chain.len() - 1);
+        assert!(!acyclic(&chain));
     }
 }

@@ -14,7 +14,7 @@ fn actor_groups_drive_scene_prop_transforms() {
     let rest = pose.props().find(|(prop, ..)| prop.name() == "conga").unwrap().0.scalars().map(f32::to_bits);
     pose.clear_written();
     let tracks = GroupTracks::new(&clip, &pose).unwrap();
-    pose.apply(&tracks, 30.0, false, 1.0);
+    pose.apply(&tracks, 30.0, false, 1.0).unwrap();
     let (drum, written, _) = pose.props().find(|(prop, ..)| prop.name() == "conga").unwrap();
     assert!(written);
     assert_ne!(drum.scalars().map(f32::to_bits), rest);
