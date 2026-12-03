@@ -9,41 +9,19 @@ fn quantile(sorted: &[f32], q: f64) -> f32 {
 }
 
 fn json_row(out: &mut String, row: &Scored) {
-    let _ = write!(
-        out,
-        "{{\"from\":\"{}\",\"to\":\"{}\",\"class\":\"{}\",\"teleport\":{},\"verdict\":\"{}\",\"ratio\":{:.3},\"ratio_raw\":{:.3},\"auth_ratio\":{:.3},\"class_auth_ratio\":{:.3},\
-        \"metric\":\"{}\",\"bone\":\"{}\",\"peak\":{:.5},\"ref\":{:.5},\"instance_step\":{:.2},\"rel_step\":{:.4},\"rel_acc\":{:.4},\
-        \"trans_step\":{:.4},\"overshoot_rot\":{:.5},\"overshoot_trans\":{:.4},\"settle_ms\":{:.1},\"unsettled\":{},\"source_pop\":{},\"reset_pop\":{},\"fail_global\":{},\"cloth_peak\":{:.2},\"body_mean_peak\":{:.2},\"body_max_peak\":{:.2},\"seed\":{},\"frame\":{}}}",
-        row.from,
-        row.to,
-        row.class.name(),
-        row.teleport,
-        row.verdict.name(),
-        row.ratio,
-        row.ratio_raw,
-        row.auth_ratio,
-        row.class_auth_ratio,
-        row.metric,
-        row.bone,
-        row.peak,
-        row.reference,
-        row.inst_step,
-        row.rel_step,
-        row.rel_acc,
-        row.tr_peak,
-        row.overshoot_rot,
-        row.overshoot_tr,
-        row.settle_ms,
-        row.unsettled,
-        row.source_pop,
-        row.reset_pop,
-        row.fail_global,
-        row.cloth_peak,
-        row.body_mean_peak,
-        row.body_max_peak,
-        row.seed,
-        row.frame
-    );
+    let value = serde_json::json!({
+        "from": row.from, "to": row.to, "class": row.class.name(), "teleport": row.teleport,
+        "verdict": row.verdict.name(), "ratio": row.ratio, "ratio_raw": row.ratio_raw,
+        "auth_ratio": row.auth_ratio, "class_auth_ratio": row.class_auth_ratio,
+        "metric": row.metric, "bone": row.bone, "peak": row.peak, "ref": row.reference,
+        "instance_step": row.inst_step, "rel_step": row.rel_step, "rel_acc": row.rel_acc,
+        "trans_step": row.tr_peak, "overshoot_rot": row.overshoot_rot, "overshoot_trans": row.overshoot_tr,
+        "settle_ms": row.settle_ms, "unsettled": row.unsettled, "source_pop": row.source_pop,
+        "reset_pop": row.reset_pop, "fail_global": row.fail_global, "cloth_peak": row.cloth_peak,
+        "body_mean_peak": row.body_mean_peak, "body_max_peak": row.body_max_peak,
+        "seed": row.seed, "frame": row.frame
+    });
+    let _ = write!(out, "{value}");
 }
 
 pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, String) {
@@ -342,4 +320,55 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
     }
     json.push_str("]}");
     (json, md)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Class;
+    use super::*;
+
+    #[test]
+    fn row_json_escapes_names_and_preserves_nonfinite_values_as_null() {
+        let row = Scored {
+            from: "from\"\n".into(),
+            to: "to\t".into(),
+            class: Class::Blend,
+            teleport: false,
+            inst_step: f32::NEG_INFINITY,
+            seed: 1,
+            frame: 2,
+            ratio: f32::NAN,
+            rel_step: 0.0,
+            rel_acc: 0.0,
+            auth_ratio: f32::INFINITY,
+            class_auth_ratio: 0.0,
+            ratio_raw: 0.0,
+            verdict: Verdict::Pass,
+            metric: "metric",
+            bone: "bone\"\u{0001}".into(),
+            peak: 1.0,
+            reference: 1.0,
+            tr_peak: 0.0,
+            overshoot_rot: 0.0,
+            overshoot_tr: 0.0,
+            settle_ms: 0.0,
+            unsettled: false,
+            source_pop: false,
+            reset_pop: false,
+            fail_global: false,
+            cloth_peak: 0.0,
+            body_mean_peak: 0.0,
+            body_max_peak: 0.0,
+        };
+        let mut output = String::new();
+        json_row(&mut output, &row);
+        let parsed: serde_json::Value = serde_json::from_str(&output).expect("valid JSON");
+        assert_eq!(parsed["from"], row.from);
+        assert_eq!(parsed["to"], row.to);
+        assert_eq!(parsed["bone"], row.bone);
+        assert!(parsed["ratio"].is_null());
+        assert!(parsed["auth_ratio"].is_null());
+        assert!(parsed["instance_step"].is_null());
+        assert_eq!(parsed["peak"], 1.0);
+    }
 }
