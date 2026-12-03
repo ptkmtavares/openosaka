@@ -106,6 +106,17 @@ fn le32(bytes: &[u8], at: usize) -> Result<u32, ClipperError> {
 pub fn parse_clipper(pack: &[u8], size: (u32, u32)) -> Result<ClipMask, ClipperError> {
     let mut decoded = pack.to_vec();
     decode_pack(&mut decoded, CLIPPER_KEY);
+    parse_decoded(&decoded, size)
+}
+
+/// Decodes the pack once for multiple requested canvas sizes.
+pub(crate) fn parse_clippers(pack: &[u8], sizes: &[(u32, u32)]) -> Result<Vec<ClipMask>, ClipperError> {
+    let mut decoded = pack.to_vec();
+    decode_pack(&mut decoded, CLIPPER_KEY);
+    sizes.iter().map(|&size| parse_decoded(&decoded, size)).collect()
+}
+
+fn parse_decoded(decoded: &[u8], size: (u32, u32)) -> Result<ClipMask, ClipperError> {
     let mut at = 0;
     let mut found = None;
     while at < decoded.len() {
@@ -216,6 +227,9 @@ mod tests {
         let mask = parse_clipper(&pack, (4, 4)).unwrap();
         assert_eq!(mask.rectangles((4, 4)), vec![(1, 0, 2, 1), (0, 1, 4, 1), (0, 3, 1, 1), (3, 3, 1, 1)]);
         assert_eq!(parse_clipper(&pack, (8, 8)).unwrap().rectangles((8, 8)), vec![(0, 0, 8, 8)]);
+        let both = parse_clippers(&pack, &[(4, 4), (8, 8)]).unwrap();
+        assert_eq!(both[0].rectangles((4, 4)), mask.rectangles((4, 4)));
+        assert_eq!(both[1].rectangles((8, 8)), vec![(0, 0, 8, 8)]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Cursors, startup splash and clip masks. All lossless and single-level: the UI uses exact pixels.
 
-use crate::original::parse_clipper;
+use crate::original::parse_clippers;
 use crate::original::pe_resource::{cursor, startup_bitmap};
 use crate::texture::{encode_lossless_r8_no_mips, encode_lossless_rgba_no_mips};
 use crate::{ContentWriter, CursorEntry, ImportError, Result};
@@ -27,8 +27,9 @@ pub fn import_ui(exe: &[u8], clipper_pack: &[u8], out: &mut ContentWriter) -> Re
         out.put(logical, "ktx2", &encode_lossless_rgba_no_mips(c.image.width, c.image.height, &c.image.rgba)?)?;
         entries.push(CursorEntry { logical: logical.to_owned(), hotspot: [c.hotspot.0, c.hotspot.1] });
     }
-    for size in CLIP_SIZES {
-        let mask = parse_clipper(clipper_pack, (size, size)).map_err(format_err)?;
+    let sizes = CLIP_SIZES.map(|size| (size, size));
+    let masks = parse_clippers(clipper_pack, &sizes).map_err(format_err)?;
+    for (size, mask) in CLIP_SIZES.into_iter().zip(masks) {
         let (w, h) = (mask.width as usize, mask.height as usize);
         let mut values = vec![0u8; w * h];
         for (y, runs) in mask.rows().iter().enumerate() {

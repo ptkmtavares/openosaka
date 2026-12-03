@@ -13,6 +13,7 @@ pub mod hgm;
 pub mod pe_resource;
 pub mod save;
 pub mod tga;
+pub(crate) use clipper::parse_clippers;
 pub use clipper::{CLIPPER_KEY, ClipperError, parse_clipper};
 pub use container::decode_pack;
 pub use hga::{Hga, parse_hga};
