@@ -34,6 +34,7 @@ What is accepted:
 What is refused, with a message that names the channel: `CUBICSPLINE` interpolation, a `weights` channel (morph targets) or any
 other path, sparse accessors, a zero-length quaternion, key times that do not increase, values that are not finite, an
 animation with no channels, a file with more than one animation, a file with no animation at all, and a node that has no name.
+Key times that overflow or become equal when converted to frames are also refused; move the keys farther apart.
 
 Rebuilding a glTF animation mod with this conversion changes its duration compared with builds that treated glTF seconds as
 frames.
