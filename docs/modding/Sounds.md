@@ -57,6 +57,7 @@ The ending music is decoded in the background when the ending starts. A replacem
 any other sound.
 
 ## Event sounds (API 2)
+Run `openosaka mod init ID DIRECTORY --template sound-event` to create a starting example.
 
 Put a short sound at `sounds/openosaka-mod/<id>/<sound>.wav` or `.opus` and a binding at
 `sound-events/<slug>.toml`. The sound must be at most 10 seconds after conversion. For example:
