@@ -147,6 +147,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
         awaiting_frame: false,
         seat: SeatState::new(&globals, &qh),
+        idle: None,
         pointing,
     };
     prepare_outputs(run, &globals, &qh, &mut queue, &mut wall)?;
@@ -257,7 +258,7 @@ fn prepare_outputs(
         wall.filter.as_deref().unwrap_or("all"),
     );
     if run.settings.wallpaper.idle_pause_s > 0 {
-        idle::bind(globals, qh, run.settings.wallpaper.idle_pause_s);
+        wall.idle = idle::Idle::bind(globals, qh, run.settings.wallpaper.idle_pause_s, wall);
     }
     Ok(())
 }

@@ -13,41 +13,121 @@ use smithay_client_toolkit::reexports::{
 
 use super::Wall;
 
-/// Registers the idle notification (`seconds` > 0). Prints once and continues when the compositor lacks the protocol.
-pub(super) fn bind(globals: &GlobalList, qh: &QueueHandle<Wall>, seconds: u32) {
-    let notifier = globals.bind::<ExtIdleNotifierV1, _, _>(qh, 1..=1, ()).ok();
-    let seat = globals.bind::<WlSeat, _, _>(qh, 1..=7, ()).ok();
-    match (notifier, seat) {
-        (Some(notifier), Some(seat)) => {
-            // The notification object lives as long as the connection; the compositor sends its events to `Wall`.
-            notifier.get_idle_notification(seconds.saturating_mul(1000), &seat, qh, ());
+struct SeatEntry<S, N> {
+    seat: S,
+    notification: N,
+    idle: bool,
+}
+
+struct Seats<S, N>(Vec<SeatEntry<S, N>>);
+
+impl<S: PartialEq, N> Seats<S, N> {
+    fn add(&mut self, seat: S, notification: N) {
+        self.0.push(SeatEntry { seat, notification, idle: false });
+    }
+
+    fn remove(&mut self, seat: &S) -> Option<N> {
+        let index = self.0.iter().position(|entry| &entry.seat == seat)?;
+        Some(self.0.swap_remove(index).notification)
+    }
+
+    fn set_idle(&mut self, seat: &S, idle: bool) {
+        if let Some(entry) = self.0.iter_mut().find(|entry| &entry.seat == seat) {
+            entry.idle = idle;
         }
-        _ => println!("idle pause unavailable: compositor lacks ext_idle_notifier_v1"),
+    }
+
+    fn all_idle(&self) -> bool {
+        !self.0.is_empty() && self.0.iter().all(|entry| entry.idle)
     }
 }
 
-impl Dispatch<ExtIdleNotificationV1, ()> for Wall {
+pub(super) struct Idle {
+    notifier: ExtIdleNotifierV1,
+    timeout_ms: u32,
+    seats: Seats<WlSeat, ExtIdleNotificationV1>,
+}
+
+impl Idle {
+    /// Registers idle notifications (`seconds` > 0) for every existing and future seat.
+    pub(super) fn bind(globals: &GlobalList, qh: &QueueHandle<Wall>, seconds: u32, wall: &Wall) -> Option<Self> {
+        let Ok(notifier) = globals.bind::<ExtIdleNotifierV1, _, _>(qh, 1..=1, ()) else {
+            eprintln!("warning: wallpaper.idle_pause_s has no effect: compositor lacks ext_idle_notifier_v1");
+            return None;
+        };
+        let mut idle = Self { notifier, timeout_ms: seconds.saturating_mul(1000), seats: Seats(Vec::new()) };
+        for seat in wall.seat.seats() {
+            idle.add_seat(qh, seat);
+        }
+        Some(idle)
+    }
+
+    pub(super) fn add_seat(&mut self, qh: &QueueHandle<Wall>, seat: WlSeat) {
+        let notification = self.notifier.get_idle_notification(self.timeout_ms, &seat, qh, seat.clone());
+        self.seats.add(seat, notification);
+    }
+
+    pub(super) fn remove_seat(&mut self, seat: &WlSeat) {
+        if let Some(notification) = self.seats.remove(seat) {
+            notification.destroy();
+        }
+    }
+}
+
+impl Wall {
+    pub(super) fn update_idle(&mut self) {
+        self.throttle.conditions.idle = self.idle.as_ref().is_some_and(|idle| idle.seats.all_idle());
+        self.update_pause();
+    }
+}
+
+impl Dispatch<ExtIdleNotificationV1, WlSeat> for Wall {
     fn event(
         wall: &mut Self,
         _: &ExtIdleNotificationV1,
         event: ext_idle_notification_v1::Event,
-        _: &(),
+        seat: &WlSeat,
         _: &smithay_client_toolkit::reexports::client::Connection,
         _: &QueueHandle<Self>,
     ) {
+        let Some(idle) = &mut wall.idle else { return };
         match event {
-            ext_idle_notification_v1::Event::Idled => {
-                wall.throttle.conditions.idle = true;
-                wall.update_pause();
-            }
-            ext_idle_notification_v1::Event::Resumed => {
-                wall.throttle.conditions.idle = false;
-                wall.update_pause();
-            }
-            _ => {}
+            ext_idle_notification_v1::Event::Idled => idle.seats.set_idle(seat, true),
+            ext_idle_notification_v1::Event::Resumed => idle.seats.set_idle(seat, false),
+            _ => return,
         }
+        wall.update_idle();
     }
 }
 
 delegate_noop!(Wall: ExtIdleNotifierV1);
-delegate_noop!(Wall: ignore WlSeat);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_requires_all_current_seats() {
+        let mut seats = Seats(Vec::new());
+        assert!(!seats.all_idle());
+        seats.add(1, ());
+        seats.add(2, ());
+        seats.set_idle(&1, true);
+        assert!(!seats.all_idle());
+        seats.set_idle(&2, true);
+        assert!(seats.all_idle());
+        seats.set_idle(&1, false);
+        assert!(!seats.all_idle());
+        assert_eq!(seats.remove(&1), Some(()));
+        assert!(seats.all_idle());
+        seats.add(3, ());
+        assert!(!seats.all_idle());
+        seats.set_idle(&3, true);
+        assert!(seats.all_idle());
+        assert_eq!(seats.remove(&2), Some(()));
+        assert_eq!(seats.remove(&3), Some(()));
+        assert!(!seats.all_idle());
+        seats.set_idle(&3, true);
+        assert!(!seats.all_idle());
+    }
+}

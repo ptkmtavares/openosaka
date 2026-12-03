@@ -135,7 +135,12 @@ impl SeatHandler for Wall {
         &mut self.seat
     }
 
-    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_seat(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
+        if let Some(idle) = &mut self.idle {
+            idle.add_seat(qh, seat);
+            self.update_idle();
+        }
+    }
 
     fn new_capability(
         &mut self,
@@ -163,6 +168,10 @@ impl SeatHandler for Wall {
 
     fn remove_seat(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         self.lose_pointer(qh, &seat);
+        if let Some(idle) = &mut self.idle {
+            idle.remove_seat(&seat);
+            self.update_idle();
+        }
     }
 }
 

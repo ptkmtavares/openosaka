@@ -103,6 +103,7 @@ pub(super) struct Wall {
     pub(super) awaiting_frame: bool,
     /// Every seat; only `pointing` asks any of them for a pointer.
     pub(super) seat: SeatState,
+    pub(super) idle: Option<super::idle::Idle>,
     /// The mouse (`controls.camera_key`, `controls.zoom_key`, `controls.shop_key`); `None` leaves every surface with an
     /// empty input region.
     pub(super) pointing: Option<Pointing>,
