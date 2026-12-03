@@ -22,7 +22,8 @@ use serde_json::{Value, json};
 use super::reject;
 use crate::Result;
 use crate::anim::{
-    EXTENSION, PATH_COMPONENTS, PLAIN_NODE_TARGET, QUATERNION_WIDTH, ROTATION_FIRST, TRS_COMPONENTS, angle_deg, slerp,
+    EXTENSION, FRAMES_PER_SECOND, PATH_COMPONENTS, PLAIN_NODE_TARGET, QUATERNION_WIDTH, ROTATION_FIRST, TRS_COMPONENTS,
+    angle_deg, slerp,
 };
 use crate::model::{Bin, F32_BYTES, FLOAT, GLB_CHUNK_ALIGN, glb, num, rotation};
 
@@ -327,7 +328,7 @@ fn read_channel_keys(
 ) -> Result<Channel> {
     let accessor_of =
         |key: &str| index(sampler.get(key)).ok_or_else(|| reject(format!("{here}: sampler has no `{key}`")));
-    let times = gltf.accessor(accessor_of("input")?, AccessorType::Scalar, here)?;
+    let mut times = gltf.accessor(accessor_of("input")?, AccessorType::Scalar, here)?;
     *total_keys += times.len();
     if *total_keys > MAX_TOTAL_KEYS {
         return Err(reject(format!("{here}: animation exceeds {MAX_TOTAL_KEYS} total keys")));
@@ -346,6 +347,17 @@ fn read_channel_keys(
     }
     if times.windows(2).any(|w| w[0] >= w[1]) {
         return Err(reject(format!("{here}: key times are not strictly increasing")));
+    }
+    let mut previous = None;
+    for time in &mut times {
+        *time *= FRAMES_PER_SECOND;
+        if !time.is_finite() {
+            return Err(reject(format!("{here}: key time overflows when converted to frames")));
+        }
+        if previous.is_some_and(|p| p >= *time) {
+            return Err(reject(format!("{here}: key times collapse when converted to frames")));
+        }
+        previous = Some(*time);
     }
     if path == Path::Rotation {
         let mut quats = Vec::with_capacity(times.len());

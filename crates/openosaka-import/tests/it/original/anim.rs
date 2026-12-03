@@ -297,6 +297,8 @@ fn sampled_rotation_error_is_bounded() {
             let (values, width) = glb.floats(sampler["output"].as_u64().unwrap() as usize);
             assert!(times.windows(2).all(|w| w[0] < w[1]), "{clip}/{group}/{name}: times");
             let rest = rest(name);
+            // Preview timestamps are f32 seconds. Scaling them can round or separate a split key by one ULP.
+            let time_error_frames = times.iter().map(|t| f64::from(t.next_up() - *t)).fold(0.0, f64::max) * 120.0;
             let exact = |t: f32| -> Vec<f64> {
                 let comp = |i: usize| match &comps[i] {
                     Some(c) => c.sample(t),
@@ -310,8 +312,9 @@ fn sampled_rotation_error_is_bounded() {
             };
             channels += 1;
             for k in 0..1000 {
-                let t = (f64::from(period) * f64::from(k) / 999.0) as f32;
-                let got = gltf_sample(&times, &values, width, t);
+                let seconds = (f64::from(period) * f64::from(k) / 999.0 / 60.0) as f32;
+                let t = seconds * 60.0;
+                let got = gltf_sample(&times, &values, width, seconds);
                 // At a split key the glTF value is the outgoing side; the exact curve is evaluated on both sides.
                 let error = [t, t.next_down()]
                     .iter()
@@ -320,8 +323,7 @@ fn sampled_rotation_error_is_bounded() {
                         if width == 4 {
                             angle(got.clone().try_into().unwrap(), want.try_into().unwrap())
                         } else {
-                            // 1e-5 absolute plus f32 evaluation noise of the source curve itself: one ulp of the
-                            // largest magnitude (value, base, delta) its segments work with.
+                            // Compare with the source values reachable within the timestamp-rounding window.
                             let first = if channel["target"]["path"] == "scale" { 6 } else { 0 };
                             got.iter()
                                 .zip(&want)
@@ -330,8 +332,30 @@ fn sampled_rotation_error_is_bounded() {
                                     let scale = comps[first + k].as_ref().map_or(0.0, |c| {
                                         c.segments().iter().map(|s| s.base.abs().max(s.delta.abs())).fold(0.0, f32::max)
                                     });
+                                    let mut low = *b;
+                                    let mut high = *b;
+                                    if let Some(curve) = &comps[first + k] {
+                                        let lo = (f64::from(t) - time_error_frames) as f32;
+                                        let hi = (f64::from(t) + time_error_frames) as f32;
+                                        let mut include = |time| {
+                                            let value = f64::from(curve.sample(time));
+                                            low = low.min(value);
+                                            high = high.max(value);
+                                        };
+                                        include(lo);
+                                        include(hi);
+                                        for segment in curve.segments() {
+                                            for point in
+                                                [segment.start.next_down(), segment.start, segment.start.next_up()]
+                                            {
+                                                if (lo..=hi).contains(&point) {
+                                                    include(point);
+                                                }
+                                            }
+                                        }
+                                    }
                                     let noise = 2.4e-7 * (b.abs() + f64::from(scale));
-                                    ((a - b).abs() - noise).max(0.0)
+                                    ((low - a).max(a - high) - noise).max(0.0)
                                 })
                                 .fold(0.0, f64::max)
                         }

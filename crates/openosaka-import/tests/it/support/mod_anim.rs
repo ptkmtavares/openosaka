@@ -257,7 +257,7 @@ pub(crate) fn worst_rotation_error(
         let t = clip.period * i as f32 / (samples - 1) as f32;
         let s = curves.scalars(node, t);
         assert!(s[3..6].iter().all(|v| v.is_finite()), "non-finite rotation at t={t}: {s:?}");
-        let error = angle_deg(&quat_matrix(reference_rotation(times, quats, t)), &runtime_rotation(&s));
+        let error = angle_deg(&quat_matrix(reference_rotation(times, quats, t / 60.0)), &runtime_rotation(&s));
         worst = worst.max(error);
     }
     worst

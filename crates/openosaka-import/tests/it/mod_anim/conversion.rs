@@ -51,7 +51,7 @@ fn euler_branch_crossing_near_pi_stays_continuous() {
         let curves = Curves::new(&clip);
         let mut previous = curves.scalars("n", 0.0);
         for i in 1..=3000 {
-            let now = curves.scalars("n", i as f32 / 1000.0);
+            let now = curves.scalars("n", 60.0 * i as f32 / 1000.0);
             for c in 3..6 {
                 assert!(
                     (now[c] - previous[c]).abs() < 0.01,
@@ -63,7 +63,7 @@ fn euler_branch_crossing_near_pi_stays_continuous() {
             }
             previous = now;
         }
-        let end = curves.scalars("n", 3.0);
+        let end = curves.scalars("n", 180.0);
         let want = if axis == 1 { std::f32::consts::PI - 3.5 } else { 3.5 };
         assert!(
             (end[3 + axis] - want).abs() < 1e-4,
@@ -80,7 +80,7 @@ fn euler_branch_crossing_near_pi_stays_continuous() {
     let curves = Curves::new(&clip);
     let mut previous = curves.scalars("n", 0.0);
     for i in 1..=3000 {
-        let now = curves.scalars("n", i as f32 / 1000.0);
+        let now = curves.scalars("n", 60.0 * i as f32 / 1000.0);
         assert!(
             (3..6).all(|c| (now[c] - previous[c]).abs() < 0.05),
             "jump at t={}: {previous:?} -> {now:?}",
@@ -111,7 +111,7 @@ fn translation_and_uniform_scale_exact_at_keys() {
     let clip = convert(&doc(&[trans("n", &times, &positions), chan("n", "scale", &times, &scales.concat())]));
     let curves = Curves::new(&clip);
     for (k, t) in times.iter().enumerate() {
-        let s = curves.scalars("n", *t);
+        let s = curves.scalars("n", *t * 60.0);
         for c in 0..3 {
             assert!(
                 (s[c] - positions[k][c]).abs() <= 1e-5 * 10.0,
@@ -132,7 +132,7 @@ fn translation_and_uniform_scale_exact_at_keys() {
         let t = 2.0 * i as f32 / 200.0;
         let k = times.partition_point(|&x| x <= t).clamp(1, 3) - 1;
         let u = (t - times[k]) / (times[k + 1] - times[k]);
-        let s = curves.scalars("n", t);
+        let s = curves.scalars("n", t * 60.0);
         for c in 0..3 {
             let want = positions[k][c] + (positions[k + 1][c] - positions[k][c]) * u;
             assert!((s[c] - want).abs() <= 1e-4 * 18.0, "translation {c} at t={t}: {} vs {want}", s[c]);
@@ -147,9 +147,9 @@ fn non_uniform_scale_is_converted_per_axis() {
     let times = [0.0f32, 1.0];
     let clip = convert(&doc(&[chan("n", "scale", &times, &[1.0, 2.0, 3.0, 4.0, 0.5, 6.0])]));
     let curves = Curves::new(&clip);
-    let end = curves.scalars("n", 1.0);
+    let end = curves.scalars("n", 60.0);
     assert!((end[6] - 4.0).abs() < 1e-5 && (end[7] - 0.5).abs() < 1e-5 && (end[8] - 6.0).abs() < 1e-5, "{end:?}");
-    let mid = curves.scalars("n", 0.5);
+    let mid = curves.scalars("n", 30.0);
     assert!((mid[6] - 2.5).abs() < 1e-5 && (mid[7] - 1.25).abs() < 1e-5 && (mid[8] - 4.5).abs() < 1e-5, "{mid:?}");
 }
 
@@ -159,18 +159,28 @@ fn period_is_max_input_time() {
         trans("a", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]]),
         chan("b", "scale", &[0.5, 2.5], &[1.0, 1.0, 1.0, 2.0, 2.0, 2.0]),
     ]));
-    assert_eq!(clip.period, 2.5);
+    assert_eq!(clip.period, 150.0);
     assert_eq!(clip.name, "clip");
     // Every track covers the whole period, the shorter ones holding their last value.
     for track in &clip.tracks {
         let total = track.segments.iter().fold(0.0f32, |sum, s| sum + s.duration);
-        assert!((total - 2.5).abs() <= 1e-6, "{}/{}: {total}", track.target, track.component);
+        assert!((total - 150.0).abs() <= 1e-6, "{}/{}: {total}", track.target, track.component);
     }
     let curves = Curves::new(&clip);
-    assert!((curves.scalars("a", 2.5)[0] - 1.0).abs() < 1e-6);
+    assert!((curves.scalars("a", 150.0)[0] - 1.0).abs() < 1e-6);
     // A channel that starts after t=0 holds its first key until then.
-    assert!((curves.scalars("b", 0.0)[6] - 1.0).abs() < 1e-6 && (curves.scalars("b", 0.25)[6] - 1.0).abs() < 1e-6);
-    assert!((curves.scalars("b", 1.5)[6] - 1.5).abs() < 1e-5);
+    assert!((curves.scalars("b", 0.0)[6] - 1.0).abs() < 1e-6 && (curves.scalars("b", 15.0)[6] - 1.0).abs() < 1e-6);
+    assert!((curves.scalars("b", 90.0)[6] - 1.5).abs() < 1e-5);
+}
+
+#[test]
+fn seconds_become_frames_without_an_action_period_limit() {
+    for (seconds, frames) in [(0.5, 30.0), (1.0, 60.0), (67_108_864.0, 4_026_531_840.0)] {
+        let clip = convert(&doc(&[trans("n", &[0.0, seconds], &[[0.0; 3], [1.0; 3]])]));
+        assert_eq!(clip.period, frames, "{seconds} seconds");
+        let curves = Curves::new(&clip);
+        assert!((curves.scalars("n", frames * 0.5)[0] - 0.5).abs() < 1e-6, "{seconds} seconds");
+    }
 }
 
 #[test]
@@ -184,7 +194,7 @@ fn step_interpolation_has_no_overshoot() {
     for i in 0..=3000 {
         let t = i as f32 / 1000.0;
         let held = values[(times.partition_point(|&k| k <= t) - 1).min(3)];
-        let s = curves.scalars("n", t);
+        let s = curves.scalars("n", t * 60.0);
         assert!(
             (0.0..=10.0).contains(&s[0]) && (-10.0..=0.0).contains(&s[1]) && (0.0..=20.0).contains(&s[2]),
             "overshoot at t={t}: {s:?}"
@@ -195,7 +205,7 @@ fn step_interpolation_has_no_overshoot() {
         }
     }
     for (t, v) in times.iter().zip(values) {
-        assert!((curves.scalars("n", *t)[0] - v).abs() < 1e-4, "key t={t}");
+        assert!((curves.scalars("n", *t * 60.0)[0] - v).abs() < 1e-4, "key t={t}");
     }
 
     // Rotation keys held the same way: never a rotation between the two keys before the jump.
@@ -205,7 +215,7 @@ fn step_interpolation_has_no_overshoot() {
     let clip = convert(&doc(&[spin]));
     let curves = Curves::new(&clip);
     for (t, q) in [(0.5f32, 0usize), (1.5, 1), (2.0, 2)] {
-        let error = angle_deg(&quat_matrix(quats[q].map(f64::from)), &runtime_rotation(&curves.scalars("n", t)));
+        let error = angle_deg(&quat_matrix(quats[q].map(f64::from)), &runtime_rotation(&curves.scalars("n", t * 60.0)));
         assert!(error < 1e-3, "t={t}: {error} degrees from key {q}");
     }
 }
@@ -225,7 +235,7 @@ fn roundtrip_decodes_with_decode_glb_anim_and_is_finite() {
     assert_eq!(&bytes[..4], b"glTF");
     let clip = decode_glb_anim("clip", &bytes).expect("the runtime's decoder reads the conversion");
     assert_eq!(clip.name, "clip");
-    assert_eq!(clip.period, 2.0);
+    assert_eq!(clip.period, 120.0);
     // Only the components of the channels the file has, in component order, by node name: "arm" has all three paths,
     // "leg" only a rotation.
     let expected: Vec<(&str, usize)> = (0..9).map(|c| ("arm", c)).chain((3..6).map(|c| ("leg", c))).collect();
@@ -245,7 +255,7 @@ fn roundtrip_decodes_with_decode_glb_anim_and_is_finite() {
     let curves = Curves::new(&clip);
     for i in 0..=500 {
         for node in ["arm", "leg"] {
-            assert!(curves.scalars(node, 2.0 * i as f32 / 500.0).iter().all(|v| v.is_nan() || v.is_finite()));
+            assert!(curves.scalars(node, 120.0 * i as f32 / 500.0).iter().all(|v| v.is_nan() || v.is_finite()));
         }
     }
     let json_len = u32::from_le_bytes(bytes[12..16].try_into().expect("GLB JSON chunk header")) as usize;

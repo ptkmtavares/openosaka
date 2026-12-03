@@ -105,6 +105,15 @@ fn unsupported_and_malformed_channels_are_rejected_with_a_message() {
     assert!(run(&short).contains("key times"), "{}", run(&short));
 }
 
+#[test]
+fn frame_conversion_rejects_overflow_and_collapsed_keys() {
+    let first = f32::from_bits(1.5f32.to_bits() + 8);
+    let cases = [("overflow", [0.0, f32::MAX], "overflows"), ("collapsed keys", [first, first.next_up()], "collapse")];
+    for (case, times, needle) in cases {
+        check_refused(case, &doc(&[trans("n", &times, &[[0.0; 3], [1.0; 3]])]), needle);
+    }
+}
+
 /// The valid animations the hostile ones are made from: two channels of one node, and scale and rotation channels on two.
 fn seeds() -> Vec<Doc> {
     let seeds = vec![
@@ -213,7 +222,7 @@ fn a_strided_accessor_is_read_through_its_stride() {
     strided.bin.extend_from_slice(&padded);
     strided.json["buffers"][0]["byteLength"] = json!(strided.bin.len());
     let clip = convert(&strided);
-    assert!((Curves::new(&clip).scalars("n", 1.0)[0] - 1.0).abs() < 1e-6);
+    assert!((Curves::new(&clip).scalars("n", 60.0)[0] - 1.0).abs() < 1e-6);
 }
 
 #[test]

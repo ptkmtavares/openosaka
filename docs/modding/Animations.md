@@ -8,9 +8,13 @@ existing clip; list `<content>/base/anims/` to see them. The game asks for a cli
 There are two ways to provide one:
 
 1. A glTF animation with standard `translation`, `rotation` and `scale` channels. This is what an animation tool exports.
-   `mod build` converts it. Most mods use this.
-2. A file that already carries `OPENOSAKA_scalar_tracks`, the format the game reads. `mod build` validates it and copies it
-   as it is. It is for advanced users, and it is the only way to drive things a glTF channel cannot express (see below).
+   `mod build` converts its key times from seconds to frames at 60 Hz. Most mods use this.
+2. A file that already carries `OPENOSAKA_scalar_tracks`, the format the game reads. Its times are already in frames;
+   `mod build` validates it and copies it as it is, without converting its times. It is for advanced users, and it is the
+   only way to drive things a glTF channel cannot express (see below).
+
+Imported base clips also contain glTF preview channels in seconds. Reimport the base content to regenerate previews made
+by an earlier version; rebuild glTF animation mods so their key times are converted to frames.
 
 ## Converting a glTF animation
 
@@ -21,14 +25,18 @@ accepted and does nothing.
 What is accepted:
 
 - paths `translation`, `rotation` and `scale`; interpolation `LINEAR` (default) or `STEP`;
-- keys with non-negative, strictly increasing times and finite values; all key accessors `FLOAT` (normalized integers are not
-  supported), not sparse, in buffer 0 (the BIN chunk of the `.glb`);
+- keys with non-negative, strictly increasing times in seconds and finite values; all key accessors `FLOAT` (normalized
+  integers are not supported), not sparse, in buffer 0 (the BIN chunk of the `.glb`);
 - named nodes: two different animated nodes with the same name, or two channels for the same node and path, are refused;
-- the clip period is the largest key time, and it must be greater than zero.
+- the clip period is the largest key time, and it must be greater than zero. After conversion to 60 Hz frames, clips used by
+  an action must have a period of at least 1 frame and less than 2 147 483 648 frames; this is checked when the world is built.
 
 What is refused, with a message that names the channel: `CUBICSPLINE` interpolation, a `weights` channel (morph targets) or any
 other path, sparse accessors, a zero-length quaternion, key times that do not increase, values that are not finite, an
 animation with no channels, a file with more than one animation, a file with no animation at all, and a node that has no name.
+
+Rebuilding a glTF animation mod with this conversion changes its duration compared with builds that treated glTF seconds as
+frames.
 
 ### It is an approximation
 
@@ -60,7 +68,7 @@ The game reads exact curves from the glTF extension `OPENOSAKA_scalar_tracks` at
   "extensions": {
     "OPENOSAKA_scalar_tracks": {
       "group": "osakaWalk04",
-      "period": 1.2,
+      "period": 72.0,
       "tracks": [
         { "target": { "node": "osakaRoot" }, "target_type": 4, "component": 0,
           "curve": "osakaRoot.tx", "mode": 0, "segments": 3 }
@@ -73,7 +81,7 @@ The game reads exact curves from the glTF extension `OPENOSAKA_scalar_tracks` at
 | Key | Meaning |
 |---|---|
 | `group` | The clip name. It must equal the spelling the game asks for (the base content's), or the file is refused |
-| `period` | Length of the clip in seconds; finite and greater than zero. The game uses it as the length of the action. Write every curve so that its segment durations add up to the period |
+| `period` | Length of the clip in frames at 60 Hz; finite and greater than zero. For an action, it must be at least 1 frame and less than 2 147 483 648 frames; this is checked when the world is built. Write every curve so that its segment durations add up to the period |
 | `tracks` | A non-empty list |
 | `target` | A single-key object: `{"node": name}`, `{"material": name}` or `{"texture": name}` |
 | `target_type` | The kind of record the track drives (see the table below) |
@@ -84,8 +92,9 @@ The game reads exact curves from the glTF extension `OPENOSAKA_scalar_tracks` at
 
 In the example, `segments` is an accessor index; the buffer, views and accessors are left out.
 
-A segment covers `duration` seconds and its value is `base + (t - start) / duration * delta`, where `start` is the sum of the
-durations before it. All three numbers must be finite, and a curve needs at least one segment.
+A segment covers `duration` frames and its value is `base + (t - start) / duration * delta`, where `start` is the sum of the
+durations before it. All three numbers must be finite, and a curve needs at least one segment. Extension times are native
+frames and are never converted by `mod build`.
 
 Pairs of `target_type` and `component` the game drives:
 

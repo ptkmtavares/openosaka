@@ -13,6 +13,13 @@ use crate::{ImportError, Result};
 
 /// Name of the glTF extension carrying the exact curves (listed in `extensionsUsed` only).
 pub(crate) const EXTENSION: &str = "OPENOSAKA_scalar_tracks";
+/// Converts between glTF seconds and the runtime's 60 Hz animation frames. Source: `openosaka_sim::scheduler::INTERVAL_MS`.
+pub(crate) const FRAMES_PER_SECOND: f32 = 60.0;
+/// Bound on adjacent-second nudges when preserving distinct frame values. Source: IEEE 754 binary32 rounding.
+const MAX_TIME_NUDGES: usize = 4;
+/// Maximum roundtrip displacement of a preview key in source frames, measured in binary32 ULPs.
+/// Source: IEEE 754 binary32 rounding.
+const MAX_PREVIEW_FRAME_ULPS: usize = 2;
 /// Rotation preview: maximum angle between the glTF slerp and the exact `qz*qy*qx` at an interval midpoint.
 const ROTATION_TOLERANCE_DEG: f64 = 0.05;
 /// A jump between the outgoing and incoming value at a segment boundary beyond this angle splits the key.
@@ -146,9 +153,6 @@ fn refine(
     out: &mut Vec<(f32, [f32; 4])>,
 ) -> Result<()> {
     let tm = ta + (tb - ta) / 2.0;
-    if !(ta < tm && tm < tb) {
-        return Ok(());
-    }
     let mut swing = 0.0f32;
     for i in 3..6 {
         swing = swing.max((drive.comp(i, tb, true) - drive.comp(i, ta, false)).abs());
@@ -166,6 +170,9 @@ fn refine(
     }
     if close {
         return Ok(());
+    }
+    if !(ta < tm && tm < tb) {
+        return Err(ImportError::Contract(format!("rotation preview cannot subdivide interval at t={tm}")));
     }
     if depth >= MAX_DEPTH {
         return Err(ImportError::Contract(format!("rotation preview exceeds {MAX_DEPTH} subdivisions at t={tm}")));
@@ -218,7 +225,16 @@ fn path_keys(drive: &Drive<'_, '_>, first: usize, width: usize) -> Result<Option
     let mut keys = Vec::with_capacity(raw.len());
     for (i, &key) in raw.iter().enumerate() {
         if width == QUATERNION_WIDTH && i > 0 {
-            refine(drive, raw[i - 1], key, 0, &mut keys)?;
+            let previous = raw[i - 1];
+            let split_jump = key.0 == previous.0.next_up()
+                && differs(
+                    width,
+                    drive.value(first, width, previous.0, false),
+                    drive.value(first, width, previous.0, true),
+                );
+            if !split_jump {
+                refine(drive, previous, key, 0, &mut keys)?;
+            }
         }
         keys.push(key);
     }
@@ -229,6 +245,19 @@ fn path_keys(drive: &Drive<'_, '_>, first: usize, width: usize) -> Result<Option
                 keys[i].1 = keys[i].1.map(|v| -v);
             }
         }
+    }
+    // A constant run needs only its endpoints; redundant boundaries can exceed glTF timestamp precision.
+    if keys.len() > 2 {
+        let mut retained = 1;
+        for index in 1..keys.len() - 1 {
+            if keys[retained - 1].1 == keys[index].1 && keys[index].1 == keys[index + 1].1 {
+                continue;
+            }
+            keys[retained] = keys[index];
+            retained += 1;
+        }
+        keys[retained] = keys[keys.len() - 1];
+        keys.truncate(retained + 1);
     }
     if keys.windows(2).any(|w| w[0].0 >= w[1].0) {
         return Err(ImportError::Contract("preview key times are not strictly increasing".into()));
@@ -338,7 +367,41 @@ pub fn group_to_glb(hga: &Hga<'_>, group: &str, preview_rest: &dyn Fn(&str) -> O
         let node_index = gl_nodes.len();
         let mut any = false;
         for (path, first, width) in GLTF_PATHS {
-            let Some((times, values)) = path_keys(&drive, first, width)? else { continue };
+            let Some((mut times, values)) = path_keys(&drive, first, width)? else { continue };
+            let mut previous: Option<(f32, f32)> = None;
+            for time in &mut times {
+                let source_frame = *time;
+                *time /= FRAMES_PER_SECOND;
+                if let Some((last_seconds, last_frame)) = previous {
+                    *time = time.max(last_seconds.next_up());
+                    // Multiplication by 60 can round adjacent second values to one frame value.
+                    for _ in 0..MAX_TIME_NUDGES {
+                        if *time * FRAMES_PER_SECOND > last_frame {
+                            break;
+                        }
+                        *time = time.next_up();
+                    }
+                    if *time * FRAMES_PER_SECOND <= last_frame {
+                        return Err(contract(format!("{here}: preview times collapse when converted back to frames")));
+                    }
+                }
+                let frame = *time * FRAMES_PER_SECOND;
+                if !time.is_finite() || !frame.is_finite() {
+                    return Err(contract(format!("{here}: preview times cannot be represented in seconds")));
+                }
+                let mut upper = source_frame;
+                let mut lower = source_frame;
+                for _ in 0..MAX_PREVIEW_FRAME_ULPS {
+                    upper = upper.next_up();
+                    lower = lower.next_down();
+                }
+                if frame < lower || frame > upper {
+                    return Err(contract(format!(
+                        "{here}: preview timing exceeds {MAX_PREVIEW_FRAME_ULPS} frame ULPs"
+                    )));
+                }
+                previous = Some((*time, frame));
+            }
             any = true;
             let time_bytes: Vec<u8> = times.iter().flat_map(|t| t.to_le_bytes()).collect();
             let value_bytes: Vec<u8> =

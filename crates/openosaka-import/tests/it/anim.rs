@@ -69,11 +69,68 @@ fn discontinuous_curve_gets_split_key() {
     let sampler = &glb.animation()["samplers"][0];
     let (times, _) = glb.floats(sampler["input"].as_u64().unwrap() as usize);
     let (values, width) = glb.floats(sampler["output"].as_u64().unwrap() as usize);
-    assert_eq!(times, [0.0, 1.0, 1.0f32.next_up(), 2.0]);
+    let one_frame = 1.0_f32 / 60.0;
+    assert_eq!(times, [0.0, one_frame, one_frame.next_up(), 2.0 / 60.0]);
     let x: Vec<f32> = values.chunks(width).map(|v| v[0]).collect();
     assert_eq!(x, [0.0, 1.0, 5.0, 6.0]);
     assert!(values.chunks(width).all(|v| v[1] == 2.0 && v[2] == 3.0));
     assert_eq!(glb.json["extensions"]["OPENOSAKA_scalar_tracks"]["period"], 2.0);
+}
+
+#[test]
+fn discontinuous_rotation_exports_a_split_preview() {
+    let bytes = synthetic(&[("rx", &[[1.0, 0.0, 0.0], [1.0, 0.0, 1.0]])], &[("c", "rx", "N", 3)], &[("g", &["c"])]);
+    let hga = parse_hga(&bytes).unwrap();
+    let rest = |_: &str| Some([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let glb = parse_glb(&group_to_glb(&hga, "g", &rest).unwrap());
+    let sampler = &glb.animation()["samplers"][0];
+    let (times, _) = glb.floats(sampler["input"].as_u64().unwrap() as usize);
+    let (values, width) = glb.floats(sampler["output"].as_u64().unwrap() as usize);
+    assert_eq!(width, 4);
+    assert_eq!(times.len(), 4);
+    assert!(times.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_ne!(&values[4..8], &values[8..12]);
+}
+
+#[test]
+fn preview_split_keys_remain_distinct_after_reimport() {
+    let bytes =
+        synthetic(&[("cx", &[[9014.275, 0.0, 0.0], [1.0, 0.0, 1.0]])], &[("c", "cx", "N", 0)], &[("g", &["c"])]);
+    let hga = parse_hga(&bytes).unwrap();
+    let rest = |_: &str| Some([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let input = group_to_glb(&hga, "g", &rest).unwrap();
+    let glb = parse_glb(&input);
+    let sampler = &glb.animation()["samplers"][0];
+    let (times, _) = glb.floats(sampler["input"].as_u64().unwrap() as usize);
+    assert_eq!(times.len(), 4);
+    assert!(times.windows(2).all(|pair| pair[0] * 60.0 < pair[1] * 60.0));
+    let rebuilt = openosaka_import::modpack::convert_animation("g", &input, &rest).unwrap();
+    let clip = openosaka_content::anim::decode_glb_anim("g", &rebuilt).unwrap();
+    assert!((clip.period - 9015.275).abs() < 0.01);
+}
+
+#[test]
+fn dense_preview_keys_cannot_accumulate_timing_drift() {
+    let start = 1.9_f32;
+    let spacing = start.next_up() - start;
+    let mut segments = vec![[start, 0.0, 0.0]];
+    segments.extend(std::iter::repeat_n([spacing, 0.0, 0.0], 1000));
+    let bytes = synthetic(&[("cx", &segments)], &[("c", "cx", "N", 0)], &[("g", &["c"])]);
+    let hga = parse_hga(&bytes).unwrap();
+    let rest = |_: &str| Some([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let glb = parse_glb(&group_to_glb(&hga, "g", &rest).unwrap());
+    let sampler = &glb.animation()["samplers"][0];
+    let (times, _) = glb.floats(sampler["input"].as_u64().unwrap() as usize);
+    assert_eq!(times.len(), 2);
+    assert_eq!(glb.tracks().len(), 1);
+
+    for (index, segment) in segments[1..].iter_mut().enumerate() {
+        *segment = if index.is_multiple_of(2) { [spacing, 1.0, 0.0] } else { [spacing, -1.0, 1.0] };
+    }
+    let bytes = synthetic(&[("cx", &segments)], &[("c", "cx", "N", 0)], &[("g", &["c"])]);
+    let hga = parse_hga(&bytes).unwrap();
+    let error = group_to_glb(&hga, "g", &rest).unwrap_err().to_string();
+    assert!(error.contains("preview timing exceeds"), "{error}");
 }
 
 #[test]

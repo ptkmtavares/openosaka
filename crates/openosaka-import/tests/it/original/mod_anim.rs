@@ -119,7 +119,7 @@ fn build_converts_gltf_animations_with_the_tags_of_the_base_models_and_validates
     assert_eq!(store.origin("anims/osakaWalk04"), Some("anim-mod"));
     let clip = store.load_anim("osakaWalk04").expect("converted clip loads under the base spelling");
     assert_eq!(clip.name, "osakaWalk04");
-    assert_eq!(clip.period, 2.0);
+    assert_eq!(clip.period, 120.0);
     let tracks_of = |node: &str| -> Vec<(u32, u32)> {
         clip.tracks.iter().filter(|t| t.target == node).map(|t| (t.component, t.target_type)).collect()
     };
@@ -127,9 +127,10 @@ fn build_converts_gltf_animations_with_the_tags_of_the_base_models_and_validates
     assert_eq!(tracks_of(&joint), [(3, 11), (4, 11), (5, 11)]);
     assert_eq!(tracks_of(&plain), [(0, 4), (1, 4), (2, 4)]);
     assert_eq!(tracks_of("osakaRoot"), [(0, 4), (1, 4), (2, 4)], "no scale track: the actor's instance scale stays");
-    assert_eq!(store.load_anim("BrandNew").expect("new group keeps the modder's spelling").period, 3.0);
+    assert_eq!(store.load_anim("BrandNew").expect("new group keeps the modder's spelling").period, 180.0);
     // A file that already carries OPENOSAKA_scalar_tracks is validated and kept as is.
     assert_eq!(store.read_bytes("anims/osakaFuro01", "glb").unwrap(), furo);
+    assert_eq!(store.load_anim("osakaFuro01").unwrap().period, decode_glb_anim("osakaFuro01", &furo).unwrap().period);
 }
 
 #[test]
@@ -232,7 +233,8 @@ fn converted_preview_of_a_base_clip_reproduces_the_base_pose() {
                 let a = base_pose.local_scalars(base_pose.node_for_transform(osaka, index).unwrap()).unwrap();
                 let b = new_pose.local_scalars(new_pose.node_for_transform(osaka, index).unwrap()).unwrap();
                 if let Some((times, quats)) = previews[group].get(*name) {
-                    let error = angle_deg(&quat_matrix(reference_rotation(times, quats, t)), &runtime_rotation(&b));
+                    let error =
+                        angle_deg(&quat_matrix(reference_rotation(times, quats, t / 60.0)), &runtime_rotation(&b));
                     if error > worst_preview.0 {
                         worst_preview = (error, format!("{group}/{name} t={t}"));
                     }
@@ -300,9 +302,9 @@ fn clips_leave_the_components_they_do_not_have_untouched_in_the_scene() {
             }
             .unwrap();
             if supported {
-                cached.apply_supported_group(&mut pose, "clip", 0.5).unwrap();
+                cached.apply_supported_group(&mut pose, "clip", 30.0).unwrap();
             } else {
-                cached.apply_group(&mut pose, "clip", 0.5).unwrap();
+                cached.apply_group(&mut pose, "clip", 30.0).unwrap();
             }
             let after = pose.local_scalars(node).unwrap();
             for c in 0..9 {
