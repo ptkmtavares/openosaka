@@ -3,10 +3,7 @@
 use std::fmt::Write as _;
 
 use super::{ACCEPTED_LISTED, Cfg, Group, METRICS, Scored, Verdict};
-
-fn quantile(sorted: &[f32], q: f64) -> f32 {
-    if sorted.is_empty() { 0.0 } else { sorted[(((sorted.len() - 1) as f64) * q).round() as usize] }
-}
+use crate::debug::audit::nearest_rank;
 
 fn json_row(out: &mut String, row: &Scored) {
     let value = serde_json::json!({
@@ -27,11 +24,14 @@ fn json_row(out: &mut String, row: &Scored) {
 pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, String) {
     let mut json = String::new();
     let mut md = String::new();
-    let _ = write!(
-        json,
-        "{{\"threshold\":{},\"reduction\":{},\"floors\":{:?},\"window_frames\":{},\"play_ms\":{},\"blend_frames\":{},\"modes\":[",
-        cfg.threshold, cfg.reduction, cfg.floors, cfg.window, cfg.play_ms, cfg.blend
-    );
+    let mut header = serde_json::json!({
+        "threshold": cfg.threshold, "reduction": cfg.reduction, "floors": cfg.floors,
+        "window_frames": cfg.window, "play_ms": cfg.play_ms, "blend_frames": cfg.blend
+    })
+    .to_string();
+    header.pop();
+    json.push_str(&header);
+    json.push_str(",\"modes\":[");
     let _ = writeln!(
         md,
         "# Transition audit\n\nratio = presented peak / max(p99.9 ordinary motion of the from/to clips, floor); floors {:?} ({}); \
@@ -86,37 +86,22 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
             let teleports = group.rows.iter().filter(|r| r.teleport).count();
             let counts =
                 [Verdict::Pass, Verdict::Reduced, Verdict::Uncured, Verdict::Introduced].map(|v| group.count(v));
-            let _ = write!(
-                json,
-                "{{\"name\":\"{}\",\"transitions\":{},\"designated\":{},\"missing\":{},\"teleports\":{},\"pass\":{},\"reduced\":{},\
-                \"uncured\":{},\"introduced\":{},\"failing\":{},\"failing_global\":{},\"unsettled\":{},\"source_pops\":{},\"reset_pops\":{},\"settle_p50\":{:.1},\"settle_p99\":{:.1},\"settle_max\":{:.1},\
-                \"ratio_p50\":{:.3},\"ratio_p90\":{:.3},\"ratio_p99\":{:.3},\
-                \"ratio_max\":{:.3},\"auth_ratio_p50\":{:.3},\"auth_ratio_max\":{:.3},\"reduction_p50\":{:.2},\"worst20\":[",
-                group.name,
-                group.rows.len(),
-                group.designated,
-                group.missing,
-                teleports,
-                counts[0],
-                counts[1],
-                counts[2],
-                counts[3],
-                group.failing(),
-                failing_global,
-                unsettled,
-                source_pops,
-                reset_pops,
-                quantile(&settles, 0.5),
-                quantile(&settles, 0.99),
-                quantile(&settles, 1.0),
-                quantile(&ratios, 0.5),
-                quantile(&ratios, 0.9),
-                quantile(&ratios, 0.99),
-                quantile(&ratios, 1.0),
-                quantile(&auths, 0.5),
-                quantile(&auths, 1.0),
-                quantile(&reductions, 0.5)
-            );
+            let mut group_json = serde_json::json!({
+                "name": group.name, "transitions": group.rows.len(), "designated": group.designated,
+                "missing": group.missing, "teleports": teleports, "pass": counts[0], "reduced": counts[1],
+                "uncured": counts[2], "introduced": counts[3], "failing": group.failing(),
+                "failing_global": failing_global, "unsettled": unsettled, "source_pops": source_pops,
+                "reset_pops": reset_pops, "settle_p50": nearest_rank(&settles, 0.5),
+                "settle_p99": nearest_rank(&settles, 0.99), "settle_max": nearest_rank(&settles, 1.0),
+                "ratio_p50": nearest_rank(&ratios, 0.5), "ratio_p90": nearest_rank(&ratios, 0.9),
+                "ratio_p99": nearest_rank(&ratios, 0.99), "ratio_max": nearest_rank(&ratios, 1.0),
+                "auth_ratio_p50": nearest_rank(&auths, 0.5), "auth_ratio_max": nearest_rank(&auths, 1.0),
+                "reduction_p50": nearest_rank(&reductions, 0.5)
+            })
+            .to_string();
+            group_json.pop();
+            json.push_str(&group_json);
+            json.push_str(",\"worst20\":[");
             let _ = writeln!(
                 md,
                 "|{}|{}|{}|{}|{}|{}|{}|{}|{}|{:.2}|{:.2}|{:.2}|{:.2}|{:.2}|{:.2}|{:.1}|{}|{}|{}|{}|{:.0}|{:.0}|{:.0}|",
@@ -129,20 +114,20 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
                 counts[3],
                 group.failing(),
                 failing_global,
-                quantile(&ratios, 0.5),
-                quantile(&ratios, 0.9),
-                quantile(&ratios, 0.99),
-                quantile(&ratios, 1.0),
-                quantile(&auths, 0.5),
-                quantile(&auths, 1.0),
-                quantile(&reductions, 0.5),
+                nearest_rank(&ratios, 0.5),
+                nearest_rank(&ratios, 0.9),
+                nearest_rank(&ratios, 0.99),
+                nearest_rank(&ratios, 1.0),
+                nearest_rank(&auths, 0.5),
+                nearest_rank(&auths, 1.0),
+                nearest_rank(&reductions, 0.5),
                 unsettled,
                 group.missing,
                 source_pops,
                 reset_pops,
-                quantile(&settles, 0.5),
-                quantile(&settles, 0.99),
-                quantile(&settles, 1.0)
+                nearest_rank(&settles, 0.5),
+                nearest_rank(&settles, 0.99),
+                nearest_rank(&settles, 1.0)
             );
             for (k, row) in worst.iter().enumerate() {
                 if k > 0 {

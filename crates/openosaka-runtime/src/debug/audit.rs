@@ -15,6 +15,11 @@ pub(super) fn with_world<R>(
     crate::world::with_world(spec, run)
 }
 
+/// The value at quantile `q` of the ascending `sorted`, the nearest rank over `len - 1` steps; `0` when it is empty.
+pub(super) fn nearest_rank(sorted: &[f32], q: f64) -> f32 {
+    if sorted.is_empty() { 0.0 } else { sorted[(((sorted.len() - 1) as f64) * q).round() as usize] }
+}
+
 /// Default number of natural seeds of the transition audit.
 const TRANSITION_SEEDS: u32 = 20;
 /// Default updates per natural seed of either audit: 10 game minutes at 60 Hz.
