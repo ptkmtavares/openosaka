@@ -279,7 +279,11 @@ fn profile_check(settings: &Settings) -> Check {
             .with_fix("pick a folder you can write to: `openosaka config set paths.saves <dir>`");
     }
     let save = match fs::metadata(dir.join(PRIMARY)) {
-        Ok(meta) => format!("save `{}`, {PRIMARY} {} bytes", persistence.save, meta.len()),
+        Ok(meta) if meta.is_file() => format!("save `{}`, {PRIMARY} {} bytes", persistence.save, meta.len()),
+        Ok(_) => {
+            return Check::new("profile", Status::Fail, format!("{} is not a regular file", dir.join(PRIMARY).display()))
+                .with_fix("the save file must be a readable regular file; `openosaka --set game.save=NAME play --recover-backup` restores the backup");
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             if persistence.save.as_str() != SaveName::DEFAULT && !dir.join(BACKUP).exists() {
                 let name = &persistence.save;
