@@ -5,6 +5,7 @@
 use std::{
     error::Error,
     sync::Arc,
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -22,8 +23,8 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, button_of, choose_layout, fullscreen_hides,
-        fullscreen_hides_all, is_fullscreen_state, locate, retry_delay, select_monitors,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, attach_wake, button_of, choose_layout,
+        fullscreen_hides, fullscreen_hides_all, is_fullscreen_state, locate, retry_delay, select_monitors,
     },
 };
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
@@ -86,6 +87,7 @@ struct App<'a, 's> {
     wanted: Option<String>,
     pause: Pause,
     desktop: Desktop,
+    windows_build: u32,
     /// The mouse (the camera, zoom and shop bindings); `None` leaves the desktop to the system and winit's device events as they were.
     mouse: Option<Mouse>,
     /// What the loop was last told to listen to (`None`: winit's default of the focused window only), so the call is
@@ -110,6 +112,8 @@ struct Desktop {
     attach_retry: Option<(Instant, u32)>,
     placement_dirty: bool,
     rescan: bool,
+    /// At most one shell probe is running; the flag invalidates results from a previous Explorer.
+    probe: Option<(JoinHandle<super::logic::Probe>, bool)>,
 }
 
 impl<'a, 's> App<'a, 's> {
@@ -122,6 +126,7 @@ impl<'a, 's> App<'a, 's> {
             device_events: 0,
             events_since: Instant::now(),
             started: false,
+            windows_build: ffi::windows_build(),
             wanted: run.settings.wallpaper.output.clone(),
             pause: Pause {
                 inputs: PauseInputs::default(),
@@ -135,6 +140,7 @@ impl<'a, 's> App<'a, 's> {
                 attach_retry: None,
                 placement_dirty: false,
                 rescan: false,
+                probe: None,
             },
         }
     }
@@ -162,10 +168,10 @@ impl<'a, 's> App<'a, 's> {
     }
 
     /// Creates and attaches a window for every output that has none.
-    fn attach_missing(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let layout = choose_layout(&ffi::probe(), ffi::windows_build())?;
+    fn attach_missing(&mut self, event_loop: &ActiveEventLoop, probe: &super::logic::Probe) -> Result<(), String> {
+        let layout = choose_layout(probe, self.windows_build)?;
         if self.desktop.layout_logged != Some(layout) {
-            eprintln!("desktop layout: {layout:?} (windows build {})", ffi::windows_build());
+            eprintln!("desktop layout: {layout:?} (windows build {})", self.windows_build);
             self.desktop.layout_logged = Some(layout);
         }
         self.desktop.layout = Some(layout);
@@ -211,7 +217,30 @@ impl<'a, 's> App<'a, 's> {
             Some((_, tries)) => tries,
             None => 0,
         };
-        match self.attach_missing(event_loop) {
+        if self.desktop.probe.as_ref().is_some_and(|(thread, _)| !thread.is_finished()) {
+            return;
+        }
+        let probe = if let Some((thread, valid)) = self.desktop.probe.take() {
+            let result = thread.join();
+            if !valid {
+                self.desktop.attach_retry = Some((Instant::now(), tries));
+                return;
+            }
+            match result {
+                Ok(probe) => probe,
+                Err(_) => {
+                    self.presentation.fail(event_loop, "desktop probe thread panicked".to_owned());
+                    return;
+                }
+            }
+        } else {
+            match thread::Builder::new().name("desktop-probe".to_owned()).spawn(ffi::probe) {
+                Ok(thread) => self.desktop.probe = Some((thread, true)),
+                Err(error) => self.presentation.fail(event_loop, format!("cannot start desktop probe: {error}")),
+            }
+            return;
+        };
+        match self.attach_missing(event_loop, &probe) {
             Ok(()) => self.desktop.attach_retry = None,
             Err(error) => match retry_delay(tries) {
                 Some(delay) => {
@@ -358,14 +387,22 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                 }
             }
         }
+        if self.outputs.is_empty()
+            && self.desktop.probe.as_ref().is_some_and(|(thread, _)| thread.is_finished())
+            && let Some((thread, _)) = self.desktop.probe.take()
+        {
+            let _ = thread.join();
+        }
         self.ensure_outputs(event_loop, now);
+        let now = Instant::now();
         if std::mem::take(&mut self.desktop.placement_dirty) {
             self.check_placement();
         }
         if now >= self.pause.poll_due {
             self.poll_state(now);
         }
-        let wake_at = [Some(self.pause.poll_due), self.desktop.attach_retry.map(|(at, _)| at)];
+        let attach_due = attach_wake(self.desktop.attach_retry.map(|(at, _)| at), self.desktop.probe.is_some(), now);
+        let wake_at = [Some(self.pause.poll_due), attach_due];
         self.presentation.cycle(event_loop, now, &mut self.outputs, wake_at);
         self.sync_mouse(event_loop);
     }
@@ -382,6 +419,9 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                 eprintln!("TaskbarCreated: Explorer restarted, re-attaching");
                 self.drop_windows();
                 self.desktop.attach_retry = None;
+                if let Some((_, valid)) = &mut self.desktop.probe {
+                    *valid = false;
+                }
             }
             Notice::DisplayChange => self.desktop.rescan = true,
             _ => {}
@@ -471,6 +511,14 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                 self.desktop.attach_retry.get_or_insert((Instant::now() + Duration::from_millis(500), 0));
             }
             _ => {}
+        }
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        if let Some((thread, _)) = self.probe.take() {
+            let _ = thread.join();
         }
     }
 }

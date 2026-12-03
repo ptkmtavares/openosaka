@@ -2,7 +2,7 @@
 //! selection, rectangle math, what the shell and power notices mean for the shared pause policy, and the retry
 //! schedule. No Win32 calls, so the unit tests also run on Linux. Whether the real shell behaves as these functions
 //! assume is UNKNOWN until a native Windows run.
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openosaka_config::MouseButton;
 
@@ -263,6 +263,13 @@ pub(super) fn retry_delay(attempt: u32) -> Option<Duration> {
     (attempt < MAX_ATTEMPTS).then(|| Duration::from_millis(RETRY_BASE_MS << attempt.min(MAX_BACKOFF_SHIFT)))
 }
 
+/// While a probe runs, ignore a retry deadline that may already have passed, avoiding a busy event loop.
+pub(super) fn attach_wake(retry: Option<Instant>, probing: bool, now: Instant) -> Option<Instant> {
+    /// Poll a running shell probe without holding the window event loop.
+    const PROBE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+    if probing { Some(now + PROBE_POLL_INTERVAL) } else { retry }
+}
+
 /// The top-level window classes of the desktop: the shell window and the helper that holds the icons or the wallpaper.
 /// A pointer over a window whose top-level ancestor has one of these is over the visible desktop; over anything else
 /// (an application, the taskbar, a menu) something is on top of it.
@@ -447,6 +454,16 @@ mod tests {
         assert_eq!(retry_delay(3), Some(Duration::from_secs(4)));
         assert_eq!(retry_delay(11), Some(Duration::from_secs(4)));
         assert_eq!(retry_delay(12), None);
+    }
+
+    #[test]
+    fn a_running_probe_does_not_spin_on_an_expired_attach_retry() {
+        let now = Instant::now();
+        let expired = now - Duration::from_secs(1);
+        assert_eq!(attach_wake(Some(expired), false, now), Some(expired));
+        assert!(attach_wake(Some(expired), true, now).unwrap() > now);
+        assert!(attach_wake(None, true, now).unwrap() > now);
+        assert_eq!(attach_wake(None, false, now), None);
     }
 
     #[test]
