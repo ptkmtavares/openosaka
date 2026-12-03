@@ -96,7 +96,7 @@ pub fn find_resource(pe: &[u8], kind: u32, id: u32) -> Result<&[u8], FormatError
         let ids = le16(pe, add(at, 14)?, "id entries")? as usize;
         for index in named..named + ids {
             let slot = add(add(at, 16)?, 8 * index)?;
-            if wanted.is_none_or(|wanted| le32(pe, slot, "resource id").is_ok_and(|found| found == wanted)) {
+            if wanted.is_none() || Some(le32(pe, slot, "resource id")?) == wanted {
                 return le32(pe, add(slot, 4)?, "resource offset");
             }
         }
@@ -201,6 +201,23 @@ mod tests {
         pe[table + 16..table + 20].copy_from_slice(&0x10u32.to_le_bytes());
         pe[table + 20..table + 24].copy_from_slice(&0u32.to_le_bytes());
         assert!(find_resource(&pe, RT_BITMAP, 1).is_err());
+    }
+
+    #[test]
+    fn truncated_resource_id_reports_truncation() {
+        let mut pe = vec![0u8; 0x210];
+        pe[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        pe[0x40..0x44].copy_from_slice(b"PE\0\0");
+        pe[0x46..0x48].copy_from_slice(&1u16.to_le_bytes());
+        pe[0x54..0x56].copy_from_slice(&0xe0u16.to_le_bytes());
+        let table = 0x40 + 24 + 0xe0;
+        pe[table + 12..table + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[table + 16..table + 20].copy_from_slice(&0x100u32.to_le_bytes());
+        pe[table + 20..table + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[0x40 + 24 + 96 + 16..0x40 + 24 + 96 + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[0x20e..0x210].copy_from_slice(&1u16.to_le_bytes());
+        let error = find_resource(&pe, RT_BITMAP, 1).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Truncated));
     }
 
     #[test]
