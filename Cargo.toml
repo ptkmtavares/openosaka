@@ -58,17 +58,17 @@ wgpu = { version = "=30.0.2", default-features = false, features = ["dx12", "gle
 winit = "=0.30.13"
 zstd = "0.14"
 # Mod archives (openosaka-import): reading and, in tests, writing `.zip`; deflate + stored entries are all a mod needs. The
-# openosaka-app `report` feature writes (deflate) and `debug replay` reads the bug-report zip. Only the flate2/zlib-rs
+# openosaka-app `report` command writes (deflate) and `debug replay` reads the bug-report zip. Only the flate2/zlib-rs
 # deflate backend: zip's `deflate` feature also adds zopfli, a slow maximum-ratio compressor the reports do not need.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # PNG codec: decodes mod texture inputs (openosaka-import) and encodes/decodes the debug captures, `debug compare` diff images
 # and the bug-mark screenshots (openosaka-app). Its tests and the importer's generate PNGs with the encoder.
 png = "0.18"
-# The X11 protocol without a C library: the SHAPE extension of the app's window (`Window&Clip`), the MIT-SCREEN-SAVER idle
+# The X11 protocol without a C library: the SHAPE extension of the app's window (`window.clip`), the MIT-SCREEN-SAVER idle
 # clock of the X11 wallpaper (`openosaka-wallpaper`) and the root-window `PULSE_SERVER` property (`openosaka-audio`). 0.13,
 # the version winit 0.30 links, so the build has one x11rb; move to the latest with the winit upgrade.
 x11rb = { version = "0.13", default-features = false, features = ["screensaver", "shape"] }
-# openosaka-app `mcp` feature: the MCP debug server over stdio. tokio is only the runtime rmcp needs (one current-thread
+# openosaka-app `debug` feature: the MCP debug server over stdio. tokio is only the runtime rmcp needs (one current-thread
 # runtime); the game itself stays synchronous. schemars derives the tool parameter schemas.
 rmcp = { version = "=3.12.0", default-features = false, features = ["server", "transport-io", "macros"] }
 schemars = { version = "1", features = ["derive"] }
@@ -118,8 +118,7 @@ debug = false
 opt-level = 2
 
 # Every test command, local and CI, uses this profile and never `--release`: release's fat LTO and single codegen unit
-# would apply to every test binary (measured on 12 threads: cold tier-1 build 306 s with `--release` against 152 s here,
-# incremental 145 s against 42 s; opt-level 2 and 3 build slower and run no faster). Dependencies keep `opt-level = 2`.
+# would apply to every test binary. Dependencies keep `opt-level = 2`.
 [profile.test]
 opt-level = 1
 debug = "line-tables-only"
