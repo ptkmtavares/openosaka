@@ -66,10 +66,6 @@ fn print_targets(
     Ok(())
 }
 
-fn shell_path(path: &std::path::Path) -> String {
-    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
-}
-
 fn print_build(report: &BuildReport) {
     println!("mod `{}`: {} resource(s) converted", report.id, report.resources.len());
     for logical in &report.resources {
@@ -185,13 +181,12 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
                 "sound-event" => modpack::init_sound_event(&id, &directory)?,
                 _ => modpack::init(&id, &directory)?,
             }
-            let source = shell_path(&directory);
             println!("Created {template} project in {}", directory.display());
             if template == "material" {
                 println!("Next: openosaka mod targets --model OSAKA");
             }
-            println!("      openosaka mod build --check {source}");
-            println!("      openosaka mod add {source}");
+            println!("Next: run openosaka mod build --check with the project directory as its last argument");
+            println!("Then: run openosaka mod add with the project directory as its last argument");
         }
         ModCommand::Enable { id } | ModCommand::Disable { id } => {
             let enabled = enabling;
