@@ -128,7 +128,7 @@ fn describe(file: &Value) -> String {
         Some("png") => match file.get("size_mismatch") {
             Some(sizes) => format!("sizes differ ({} against {})", sizes["a"], sizes["b"]),
             None => format!(
-                "{} pixels differ (largest channel delta {}, within {})",
+                "{} pixels differ (largest channel delta {}, bounding box {})",
                 file["differing_pixels"], file["max_delta"], file["bbox"]
             ),
         },
@@ -156,7 +156,6 @@ fn png(relative: &Path, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> R
     let (mut differing, mut max_delta) = (0_u64, 0_u8);
     // The bounding box of the differing pixels: left, top, right, bottom (inclusive).
     let mut bounds: Option<(u32, u32, u32, u32)> = None;
-    let mut difference = args.out.as_ref().map(|_| Rgba::filled(a.width(), a.height(), [0; 4]));
     for (x, y, pixel_a) in a.pixels() {
         let pixel_b = b.pixel(x, y);
         let delta = pixel_a.into_iter().zip(pixel_b).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
@@ -168,10 +167,6 @@ fn png(relative: &Path, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> R
                 (left.min(x), top.min(y), right.max(x), bottom.max(y))
             }));
         }
-        if let Some(difference) = difference.as_mut() {
-            let [red, green, blue, _] = pixel_a;
-            difference.set_pixel(x, y, if differs { DIFFERENCE_PIXEL } else { [red / 2, green / 2, blue / 2, 255] });
-        }
     }
     let mut entry = json!({
         "kind": "png",
@@ -182,7 +177,17 @@ fn png(relative: &Path, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> R
             "x": left, "y": top, "width": right - left + 1, "height": bottom - top + 1,
         })),
     });
-    if let (Some(difference), Some(out), true) = (difference, args.out.as_ref(), differing > 0) {
+    if let (Some(out), true) = (args.out.as_ref(), differing > 0) {
+        let mut difference = Rgba::filled(a.width(), a.height(), [0; 4]);
+        for (x, y, pixel_a) in a.pixels() {
+            let delta = pixel_a.into_iter().zip(b.pixel(x, y)).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+            let [red, green, blue, _] = pixel_a;
+            difference.set_pixel(
+                x,
+                y,
+                if delta > args.tolerance { DIFFERENCE_PIXEL } else { [red / 2, green / 2, blue / 2, 255] },
+            );
+        }
         let mut name = relative.as_os_str().to_os_string();
         name.push(".diff.png");
         let path = out.join(name);
@@ -202,6 +207,9 @@ fn jsonl(bytes_a: &[u8], bytes_b: &[u8]) -> Option<Value> {
     let (lines_a, lines_b): (Vec<&str>, Vec<&str>) = (text_a.lines().collect(), text_b.lines().collect());
     let mut entry = json!({ "kind": "jsonl", "identical": true, "lines_a": lines_a.len(), "lines_b": lines_b.len() });
     for (index, pair) in lines_a.iter().zip(&lines_b).enumerate() {
+        if pair.0 == pair.1 {
+            continue;
+        }
         let (a, b) = match (serde_json::from_str::<Value>(pair.0), serde_json::from_str::<Value>(pair.1)) {
             (Ok(a), Ok(b)) => (a, b),
             _ => (Value::String((*pair.0).to_owned()), Value::String((*pair.1).to_owned())),
@@ -237,7 +245,7 @@ fn json_document(bytes_a: &[u8], bytes_b: &[u8]) -> Option<Value> {
 /// Appends the JSON pointers at which `a` and `b` differ, up to [`MAX_POINTERS`] in all. A value present on one side
 /// only, or of another type, is reported at its own pointer.
 fn differences(a: &Value, b: &Value, pointer: &str, found: &mut Vec<String>) {
-    if found.len() >= MAX_POINTERS || a == b {
+    if found.len() >= MAX_POINTERS {
         return;
     }
     match (a, b) {
@@ -260,7 +268,8 @@ fn differences(a: &Value, b: &Value, pointer: &str, found: &mut Vec<String>) {
                 }
             }
         }
-        _ => push(found, pointer.to_owned()),
+        _ if a != b => push(found, pointer.to_owned()),
+        _ => {}
     }
 }
 
@@ -285,6 +294,36 @@ mod tests {
         std::fs::write(scratch.join(OsString::from_vec(vec![0xfe])), b"b").unwrap();
         let files = super::list(&scratch, None).unwrap();
         assert_eq!(files.len(), 2);
+    }
+
+    #[test]
+    fn json_lines_compare_values_and_report_missing_lines() {
+        let equal = super::jsonl(b"{\"x\":1}\n", b"{ \"x\": 1 }\n").unwrap();
+        assert_eq!(equal["identical"], true);
+        let changed = super::jsonl(b"{\"x\":1}\n", b"{\"x\":2}\n").unwrap();
+        assert_eq!(changed["first_difference"]["pointers"], json!(["/x"]));
+        let missing = super::jsonl(b"{}\n", b"{}\n{}\n").unwrap();
+        assert_eq!(missing["first_difference"]["line"], 2);
+        assert_eq!(missing["first_difference"]["missing_in"], "a");
+        assert!(super::jsonl(&[0xff], b"{}").is_none());
+    }
+
+    #[test]
+    fn png_comparison_respects_tolerance_and_inclusive_bounds() {
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        crate::png::encode(&mut a, (2, 2), &[0; 16]).unwrap();
+        crate::png::encode(&mut b, (2, 2), &[0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 5, 0]).unwrap();
+        let mut args =
+            crate::debug_args::CompareArgs { a: "a".into(), b: "b".into(), tolerance: 4, out: None, json: true };
+        let compare = |args: &_| super::png(std::path::Path::new("frame.png"), &a, &b, args).unwrap().unwrap();
+        let one = compare(&args);
+        assert_eq!(one["differing_pixels"], 1);
+        assert_eq!(one["bbox"], json!({"x": 1, "y": 1, "width": 1, "height": 1}));
+        args.tolerance = 0;
+        let two = compare(&args);
+        assert_eq!(two["differing_pixels"], 2);
+        assert_eq!(two["bbox"], json!({"x": 0, "y": 1, "width": 2, "height": 1}));
     }
 
     #[test]
