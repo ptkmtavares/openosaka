@@ -80,15 +80,36 @@ fn target(lower: &str) -> String {
     lower.to_owned()
 }
 
-fn read_mod_manifest(path: &Path) -> Option<ContentManifest> {
-    toml::from_str(&std::fs::read_to_string(path).ok()?).ok()
+fn read_content_manifest(path: &Path, warnings: &mut Vec<String>) -> Option<ContentManifest> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            warnings.push(format!("{}: {error}", path.display()));
+            return None;
+        }
+    };
+    match toml::from_str(&text) {
+        Ok(manifest) => Some(manifest),
+        Err(error) => {
+            warnings.push(format!("{}: {error}", path.display()));
+            None
+        }
+    }
 }
 
-/// Whether the layer is missing or was built from a different source.
-fn needs_build(mods_dir: &Path, id: &str, source: Option<&PathBuf>) -> bool {
+/// Whether an installed source has no usable build record or no longer matches it.
+fn needs_build(mods_dir: &Path, id: &str, source: Option<&Path>, warnings: &mut Vec<String>) -> bool {
+    let Some(source) = source else { return false };
     let built = openosaka_content::built_dir(mods_dir, id);
     let Ok(record) = BuildRecord::read(&built) else { return true };
-    source.is_some_and(|source| matches!(record.is_fresh(source), Ok(false)))
+    match record.is_fresh(source) {
+        Ok(fresh) => !fresh,
+        Err(error) => {
+            warnings.push(format!("mod `{id}`: could not check build freshness: {error}"));
+            true
+        }
+    }
 }
 
 /// Lists installed mods and the resources they change; reads only, writes nothing.
@@ -96,7 +117,8 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     let store = ContentStore::open_with_mods(content_dir, mods_dir).map_err(|e| {
         super::reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display()))
     })?;
-    let base: HashSet<String> = read_mod_manifest(&content_dir.join("base/content.toml"))
+    let mut warnings = store.warnings().to_vec();
+    let base: HashSet<String> = read_content_manifest(&content_dir.join("base/content.toml"), &mut warnings)
         .map(|manifest| manifest.resources.into_iter().map(|r| r.logical.to_ascii_lowercase()).collect())
         .unwrap_or_default();
 
@@ -119,20 +141,24 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
         let position = listed.iter().position(|listed| *listed == id).map(|index| index + 1);
         let built = openosaka_content::built_dir(mods_dir, &id);
         let applied = store.mods().iter().find(|info| info.id == id);
-        let info = std::fs::read_to_string(built.join(openosaka_content::MANIFEST_FILE))
-            .ok()
-            .and_then(|text| ModManifest::parse(&text).ok())
-            .or_else(|| {
-                sources
-                    .get(&id)
-                    .and_then(|path| super::install::ModSource::open(path, super::install::LIMITS).ok())
-                    .and_then(|mut source| source.manifest().ok().map(|(manifest, _)| manifest))
-            });
+        let info = if applied.is_none() {
+            std::fs::read_to_string(built.join(openosaka_content::MANIFEST_FILE))
+                .ok()
+                .and_then(|text| ModManifest::parse(&text).ok())
+                .or_else(|| {
+                    sources
+                        .get(&id)
+                        .and_then(|path| super::install::ModSource::open(path, super::install::LIMITS).ok())
+                        .and_then(|mut source| source.manifest().ok().map(|(manifest, _)| manifest))
+                })
+        } else {
+            None
+        };
         let state = if applied.is_some() {
             ModState::Ok
         } else if position.is_none() {
             ModState::Disabled
-        } else if needs_build(mods_dir, &id, sources.get(&id)) && sources.contains_key(&id) {
+        } else if needs_build(mods_dir, &id, sources.get(&id).map(PathBuf::as_path), &mut warnings) {
             ModState::Stale
         } else {
             let prefix = format!("mod `{id}` ignored: ");
@@ -144,7 +170,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             ModState::Ignored(reason)
         };
         let mut resources: Vec<ListedResource> =
-            read_mod_manifest(&built.join(openosaka_content::CONTENT_MANIFEST_FILE))
+            read_content_manifest(&built.join(openosaka_content::CONTENT_MANIFEST_FILE), &mut warnings)
                 .map(|manifest| {
                     manifest
                         .resources
@@ -196,7 +222,6 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             conflicts.push(Conflict { resource, mods: vec![id, winner.clone()] });
         }
     }
-    let mut warnings = store.warnings().to_vec();
     warnings.extend(skipped);
     warnings.extend(
         sources
@@ -205,4 +230,20 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             .map(|id| format!("invalid installed name `{id}` ignored; rename it to its manifest ID")),
     );
     Ok(ListReport { mods, conflicts, warnings })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_layer_manifest_produces_a_warning() {
+        let scratch = openosaka_testkit::Scratch::new("mod-list-malformed-manifest");
+        let path = scratch.as_ref().join("content.toml");
+        std::fs::write(&path, "not valid = [").unwrap();
+        let mut warnings = Vec::new();
+        assert!(read_content_manifest(&path, &mut warnings).is_none());
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("content.toml"));
+    }
 }
