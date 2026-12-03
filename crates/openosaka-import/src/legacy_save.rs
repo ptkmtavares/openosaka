@@ -28,7 +28,7 @@ pub fn read_bounded(path: &Path) -> Result<Vec<u8>> {
 }
 
 fn oversize(what: &str) -> ImportError {
-    ImportError::Format(format!("{what}: exceeds the {MAX_BYTES}-byte (16 MiB) legacy import bound"))
+    ImportError::Format(format!("{what}: exceeds the {MAX_BYTES}-byte legacy import bound"))
 }
 
 /// Converts a legacy save into the native image a first normal commit of a legacy-seeded run would write: items
@@ -56,15 +56,14 @@ pub fn to_native_image_with_dropped(legacy: &[u8]) -> Result<(Vec<u8>, usize)> {
     let items = state.saved_items();
     let view = ProgressView { camera_words: progress.camera_words, balance: progress.balance, items: &items };
     let image = encode_native_save(&view).map_err(|error| ImportError::Encode(format!("native save: {error:?}")))?;
-    Ok((image, dropped_unknown_records(progress.items)))
+    Ok((image, dropped_unknown_records(progress.items, &state.unknown_saved)))
 }
 
 /// Highest status `from_save` keeps for an unknown mod item (its `status <= 2` rule, openosaka-sim `items.rs`); a record
 /// above it is dropped even when its key is printable ASCII.
 const PRESERVED_MAX_STATUS: u32 = 2;
 
-fn dropped_unknown_records(items: &[SavedItem<'_>]) -> usize {
-    let preserved = from_save(items).unknown_saved;
+fn dropped_unknown_records(items: &[SavedItem<'_>], preserved: &[(String, u32)]) -> usize {
     items
         .iter()
         .filter(|item| !RECEIVERS.iter().any(|&(key, _, _)| item.key.matches_ansi_cstr(key.as_bytes())))
@@ -84,7 +83,7 @@ mod tests {
         let item = |key: &'static [u8], status| SavedItem { key: ItemKey::Ansi(key), status };
         let items =
             [item(b"houchou", 1), item(b"futureModDress", 2), item(b"tooHighStatus", 3), item(b"bad\x01key", 1)];
-        assert_eq!(dropped_unknown_records(&items), 2, "receiver and preserved mod item are not dropped");
-        assert_eq!(dropped_unknown_records(&items[..2]), 0);
+        assert_eq!(dropped_unknown_records(&items, &from_save(&items).unknown_saved), 2);
+        assert_eq!(dropped_unknown_records(&items[..2], &from_save(&items[..2]).unknown_saved), 0);
     }
 }
