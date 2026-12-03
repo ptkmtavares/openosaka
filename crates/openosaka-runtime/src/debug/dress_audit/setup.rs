@@ -146,7 +146,6 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
 
     // The facts.
     let mut text = String::new();
-    let mut json = String::new();
     let link_lengths: Vec<f32> = shape.links.iter().map(|l| l.2).filter(|&rest| rest > 0.01).collect();
     let welds = shape.links.len() - link_lengths.len();
     let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
@@ -215,34 +214,25 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
             b[2]
         );
     }
-    let _ = write!(
-        json,
-        "{{\"points\":{},\"loose\":{},\"links\":{},\"welds\":{},\"triangles\":{},\"link_mean\":{:.4},\"link_min\":{:.4},\"link_max\":{:.4},\"triangle_edge_mean\":{:.4},\"hem_points\":{},\"hem_hops\":{},\"rows\":[",
-        points.len(),
-        loose.iter().filter(|l| **l).count(),
-        shape.links.len(),
-        welds,
-        triangles.len(),
-        mean(&link_lengths),
-        lmin,
-        lmax,
-        mean(&edges),
-        hem.len(),
-        farthest
-    );
-    for (index, row) in rows.iter().enumerate() {
-        let radius =
-            if index < capsules.len() { capsules[index].radius } else { helper_shapes[index - capsules.len()].2 };
-        let _ = write!(
-            json,
-            "{}{{\"name\":\"{}\",\"role\":\"{}\",\"radius\":{:.4}}}",
-            if index == 0 { "" } else { "," },
-            row.name,
-            row.role.name(),
-            radius
-        );
-    }
-    json.push_str("]}");
+    let json = serde_json::json!({
+        "points": points.len(),
+        "loose": loose.iter().filter(|l| **l).count(),
+        "links": shape.links.len(),
+        "welds": welds,
+        "triangles": triangles.len(),
+        "link_mean": mean(&link_lengths),
+        "link_min": lmin,
+        "link_max": lmax,
+        "triangle_edge_mean": mean(&edges),
+        "hem_points": hem.len(),
+        "hem_hops": farthest,
+        "rows": rows.iter().enumerate().map(|(index, row)| {
+            let radius =
+                if index < capsules.len() { capsules[index].radius } else { helper_shapes[index - capsules.len()].2 };
+            serde_json::json!({"name": row.name, "role": row.role.name(), "radius": radius})
+        }).collect::<Vec<_>>(),
+    })
+    .to_string();
 
     // The body groups.
     let skin = witness.skin();

@@ -73,6 +73,7 @@ impl Report<'_> {
     pub(super) fn worst(&self, md: &mut String, json: &mut String) {
         let modern: Vec<&Sample> = self.samples(Mode::Modern).collect();
         if modern.is_empty() {
+            json.push_str("\"lists\":{}");
             return;
         }
         let original = self.index(Mode::Original);
@@ -174,73 +175,38 @@ impl Report<'_> {
             let mut sorted: Vec<&Sample> = v.clone();
             sorted.sort_by(|a, b| a.bad_pct.total_cmp(&b.bad_pct));
             let middle = sorted[sorted.len() / 2];
-            let _ = write!(
-                json,
-                "{}{{\"clip\":\"{}\",\"samples\":{},\"pick\":{}}}",
-                if j == 0 { "" } else { "," },
-                clip_label(*clip),
-                v.len(),
-                instant_json(middle, &indexes)
-            );
+            let entry = serde_json::json!({
+                "clip": clip_label(*clip), "samples": v.len(), "pick": instant_json(middle, &indexes)
+            });
+            let _ = write!(json, "{}{entry}", if j == 0 { "" } else { "," });
         }
         json.push_str("]}");
     }
 }
 
-fn instant_json(s: &Sample, indexes: &[(Mode, HashMap<Key, &Sample>)]) -> String {
+fn instant_json(s: &Sample, indexes: &[(Mode, HashMap<Key, &Sample>)]) -> serde_json::Value {
     let one = |s: &Sample| {
-        format!(
-            "{{\"clip\":\"{}\",\"from\":\"{}\",\"m1_seen\":{},\"m1_push\":{},\"m1_depth\":{:.3},\"stuck\":{},\"m2_tris\":{},\"m2_between\":{},\"m2_depth\":{:.3},\"m3_pierced\":{:.3},\"m3_bare\":{:.3},\"m3_bad\":{:.3},\"m3_shallow\":{:.3},\"hem\":{:.3},\"rise\":{:.3},\"reach\":{:.3},\"solver_depth\":{:.4},\"l1_seen\":{},\"l1_push\":{},\"l1_depth\":{:.3},\"l_stuck\":{},\"l2_tris\":{},\"l2_depth\":{:.3},\"stretch_125\":{:.3},\"stretch_150\":{:.3},\"stretch_max\":{:.3},\"still\":{},\"jit_mean\":{:.5},\"jit_p99\":{:.5},\"jit_max\":{:.5}}}",
-            clip_label(s.clip),
-            clip_label(s.from),
-            s.pts_seen,
-            s.pts_push,
-            s.depth_max,
-            s.stuck,
-            s.tris,
-            s.between,
-            s.tri_depth,
-            s.pierced_pct,
-            s.bare_pct,
-            s.bad_pct,
-            s.shallow_pct,
-            s.hem_mean,
-            s.hem_rise,
-            s.reach,
-            s.solver_depth,
-            s.l1_seen,
-            s.l1_push,
-            s.l1_depth,
-            s.l_stuck,
-            s.l2_tris,
-            s.l2_depth,
-            s.stretch_125,
-            s.stretch_150,
-            s.stretch_max,
-            s.still,
-            s.jit_mean,
-            s.jit_p99,
-            s.jit_max
-        )
+        serde_json::json!({
+            "clip": clip_label(s.clip), "from": clip_label(s.from),
+            "m1_seen": s.pts_seen, "m1_push": s.pts_push, "m1_depth": s.depth_max,
+            "stuck": s.stuck, "m2_tris": s.tris, "m2_between": s.between, "m2_depth": s.tri_depth,
+            "m3_pierced": s.pierced_pct, "m3_bare": s.bare_pct, "m3_bad": s.bad_pct,
+            "m3_shallow": s.shallow_pct, "hem": s.hem_mean, "rise": s.hem_rise,
+            "reach": s.reach, "solver_depth": s.solver_depth, "l1_seen": s.l1_seen,
+            "l1_push": s.l1_push, "l1_depth": s.l1_depth, "l_stuck": s.l_stuck,
+            "l2_tris": s.l2_tris, "l2_depth": s.l2_depth, "stretch_125": s.stretch_125,
+            "stretch_150": s.stretch_150, "stretch_max": s.stretch_max, "still": s.still,
+            "jit_mean": s.jit_mean, "jit_p99": s.jit_p99, "jit_max": s.jit_max
+        })
     };
-    let mut out = format!(
-        "{{\"group\":\"{}\",\"id\":{},\"update\":{},\"clip\":\"{}\",\"from\":\"{}\"",
-        s.group.name(),
-        s.id,
-        s.update,
-        clip_label(s.clip),
-        clip_label(s.from)
-    );
-    for (mode, index) in indexes {
-        match index.get(&key(s)) {
-            Some(o) => {
-                let _ = write!(out, ",\"{}\":{}", mode.name(), one(o));
-            }
-            None => {
-                let _ = write!(out, ",\"{}\":null", mode.name());
-            }
+    let mut out = serde_json::json!({
+        "group": s.group.name(), "id": s.id, "update": s.update,
+        "clip": clip_label(s.clip), "from": clip_label(s.from)
+    });
+    if let Some(object) = out.as_object_mut() {
+        for (mode, index) in indexes {
+            object.insert(mode.name().to_string(), index.get(&key(s)).map_or(serde_json::Value::Null, |o| one(o)));
         }
     }
-    out.push('}');
     out
 }

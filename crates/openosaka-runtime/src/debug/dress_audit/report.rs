@@ -108,11 +108,8 @@ impl Report<'_> {
                 );
                 for (name, f) in METRICS {
                     let s = stat(self.samples_in(*m, *group).map(f).collect());
-                    let _ = write!(
-                        json,
-                        ",\"{name}\":{{\"mean\":{:.4},\"p99\":{:.4},\"max\":{:.4}}}",
-                        s.mean, s.p99, s.max
-                    );
+                    let value = serde_json::json!({"mean": s.mean, "p99": s.p99, "max": s.max});
+                    let _ = write!(json, ",{}:{value}", serde_json::json!(name));
                 }
                 json.push('}');
             }
@@ -323,12 +320,17 @@ impl Report<'_> {
                 if v.len() < MIN_CLIP_SAMPLES {
                     continue;
                 }
-                let _ =
-                    write!(json, "{}\"{}\":{{\"samples\":{}", if first { "" } else { "," }, clip_label(clip), v.len());
+                let _ = write!(
+                    json,
+                    "{}{}:{{\"samples\":{}",
+                    if first { "" } else { "," },
+                    serde_json::json!(clip_label(clip)),
+                    v.len()
+                );
                 first = false;
                 for (name, f) in METRICS {
                     let s = stat(v.iter().map(|x| f(x)).collect());
-                    let _ = write!(json, ",\"{name}\":[{:.3},{:.3}]", s.mean, s.max);
+                    let _ = write!(json, ",{}:{}", serde_json::json!(name), serde_json::json!([s.mean, s.max]));
                 }
                 json.push('}');
             }
