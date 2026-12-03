@@ -28,7 +28,7 @@ fi
 
 # `doctor` exits with 1 when a check fails, which is the expected answer without content; any other status is a crash.
 status=0
-report=$("$bin" doctor --json </dev/null) || status=$?
+report=$("$bin" doctor --json --no-gpu </dev/null) || status=$?
 if [[ "$status" -gt 1 ]]; then
   echo "::error::doctor --json exited with status $status" >&2
   exit 1

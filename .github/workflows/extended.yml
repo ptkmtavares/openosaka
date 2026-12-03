@@ -10,6 +10,8 @@ on:
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
+      - clippy.toml
+      - .config/**
       - .cargo/**
       - .github/actions/**
       - .github/workflows/extended.yml

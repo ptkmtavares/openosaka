@@ -1,4 +1,4 @@
-# zizmor (the `workflows` job of ci.yml). Every other audit stays on at its default level.
+# zizmor (the `zizmor` job of workflows.yml). Every other audit stays on at its default level.
 rules:
   self-repository:
     # The local actions (`uses: ./.github/actions/...`) use the long-documented relative syntax that every runner

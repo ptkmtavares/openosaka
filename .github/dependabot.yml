@@ -1,5 +1,5 @@
-# Dependency updates, once a month and grouped, so they arrive as few pull requests. ci.yml merges a patch or minor
-# update by itself once it passes; a major one waits for a review. `cooldown` skips a release younger than a week, so
+# Dependency updates, once a month and grouped, so they arrive as few pull requests. ci.yml merges updates compatible
+# under Cargo's rules once they pass; breaking updates wait for review. `cooldown` skips a release younger than a week, so
 # a yanked or hijacked release is usually gone before it is proposed; security updates ignore the cooldown and the
 # schedule. Commit prefixes follow Conventional Commits.
 version: 2
