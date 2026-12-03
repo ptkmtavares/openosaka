@@ -22,6 +22,8 @@ use zip::{ZipArchive, result::ZipError};
 const MAX_MEMBER_BYTES: u64 = 1 << 30;
 /// The resolved start routine is bounded independently of other report members.
 const MAX_START_ROUTINE_BYTES: u64 = openosaka_runtime::MAX_ROUTINE_IMAGE_SIZE as u64;
+/// Total uncompressed bytes read from a bundle, limiting memory used by many individually valid members.
+const MAX_BUNDLE_BYTES: u64 = MAX_MEMBER_BYTES;
 
 /// One in-game bug mark (`controls.report_key`).
 pub(super) struct Mark {
@@ -52,7 +54,12 @@ pub(super) struct Bundle {
 }
 
 /// Where the files of a bundle are read from.
-enum Source {
+struct Source {
+    kind: SourceKind,
+    remaining: u64,
+}
+
+enum SourceKind {
     Dir(PathBuf),
     Zip(ZipArchive<File>),
 }
@@ -67,8 +74,9 @@ impl Source {
         if name.is_empty() || !Path::new(name).components().all(|part| matches!(part, Component::Normal(_))) {
             return Err(format!("invalid session member path {name:?}"));
         }
-        match self {
-            Self::Dir(dir) => {
+        let limit = limit.min(self.remaining);
+        let result = match &mut self.kind {
+            SourceKind::Dir(dir) => {
                 let path = dir.join(name);
                 match path.canonicalize() {
                     Ok(resolved) => {
@@ -83,12 +91,16 @@ impl Source {
                     Err(error) => Err(format!("{}: {error}", path.display())),
                 }
             }
-            Self::Zip(archive) => match archive.by_name(name) {
+            SourceKind::Zip(archive) => match archive.by_name(name) {
                 Ok(file) => read_limited(file, name, limit).map(Some),
                 Err(ZipError::FileNotFound) => Ok(None),
                 Err(error) => Err(format!("{name}: {error}")),
             },
+        }?;
+        if let Some(bytes) = &result {
+            self.remaining -= bytes.len() as u64;
         }
+        Ok(result)
     }
 
     fn require(&mut self, name: &str) -> Result<Vec<u8>, String> {
@@ -109,15 +121,16 @@ fn read_limited(reader: impl Read, what: &str, limit: u64) -> Result<Vec<u8>, St
 impl Bundle {
     /// Reads the session folder or report zip at `path`. A journal of another format is refused.
     pub(super) fn open(path: &Path) -> Result<Self, String> {
-        let mut source =
+        let kind =
             if path.is_dir() {
-                Source::Dir(path.to_path_buf())
+                SourceKind::Dir(path.to_path_buf())
             } else {
                 let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-                Source::Zip(ZipArchive::new(file).map_err(|error| {
+                SourceKind::Zip(ZipArchive::new(file).map_err(|error| {
                     format!("{}: neither a session folder nor a report zip ({error})", path.display())
                 })?)
             };
+        let mut source = Source { kind, remaining: MAX_BUNDLE_BYTES };
         let name = path
             .file_stem()
             .or_else(|| path.file_name())
@@ -201,7 +214,7 @@ fn literal_value(literal: &str) -> Result<toml::Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Source, check_format, literal_value};
+    use super::{Source, SourceKind, check_format, literal_value};
 
     #[test]
     fn directory_members_cannot_escape_the_session() {
@@ -210,7 +223,7 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         std::fs::write(scratch.join("secret"), b"secret").unwrap();
         std::fs::write(root.join("inside"), b"inside").unwrap();
-        let mut source = Source::Dir(root.clone());
+        let mut source = Source { kind: SourceKind::Dir(root.clone()), remaining: 1024 };
         assert_eq!(source.read("inside").unwrap().unwrap(), b"inside");
         assert!(source.read("../secret").is_err());
         assert!(source.read(scratch.join("secret").to_str().unwrap()).is_err());
@@ -219,6 +232,16 @@ mod tests {
             std::os::unix::fs::symlink(scratch.join("secret"), root.join("link")).unwrap();
             assert!(source.read("link").is_err());
         }
+    }
+
+    #[test]
+    fn bundle_members_share_a_size_budget() {
+        let scratch = openosaka_testkit::Scratch::fixture("bundle-budget");
+        std::fs::write(scratch.join("one"), b"123").unwrap();
+        std::fs::write(scratch.join("two"), b"456").unwrap();
+        let mut source = Source { kind: SourceKind::Dir(scratch.to_path_buf()), remaining: 5 };
+        assert_eq!(source.read("one").unwrap().unwrap(), b"123");
+        assert!(source.read("two").is_err());
     }
 
     #[test]
