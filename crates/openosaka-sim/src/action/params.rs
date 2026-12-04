@@ -59,7 +59,7 @@ enum Repr {
     /// A literal of the script table or the code.
     Static(&'static str),
     /// Text a caller supplied, `len` bytes of `bytes`.
-    Inline { bytes: [u8; INLINE_BYTES], len: usize },
+    Inline { bytes: [u8; INLINE_BYTES], len: u8 },
     /// A float, printed `%f`: six decimals, the float promoted to double.
     Float(f32),
 }
@@ -102,7 +102,7 @@ impl Token {
         let len = text.len();
         let mut bytes = [0; INLINE_BYTES];
         bytes.get_mut(..len).ok_or(ParamsError::TooLong { index: 0, len })?.copy_from_slice(text.as_bytes());
-        Ok(Self(Repr::Inline { bytes, len }))
+        Ok(Self(Repr::Inline { bytes, len: len as u8 }))
     }
 
     /// The token's text, when it is text: a float has none of its own (it prints as `%f`), so it is no word.
@@ -110,7 +110,9 @@ impl Token {
         match &self.0 {
             Repr::Static(text) => Some(*text),
             // Only `copy_of` fills `bytes`, from a `&str`, so this is the text it was given.
-            Repr::Inline { bytes, len } => bytes.get(..*len).and_then(|bytes| std::str::from_utf8(bytes).ok()),
+            Repr::Inline { bytes, len } => {
+                bytes.get(..usize::from(*len)).and_then(|bytes| std::str::from_utf8(bytes).ok())
+            }
             Repr::Float(_) => None,
         }
     }
