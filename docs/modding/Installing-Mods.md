@@ -1,11 +1,14 @@
 # Installing mods
 
-The `openosaka` program manages installed mods. Adding, updating, building and listing need imported content
-(made once by `openosaka import`); order changes and removal do not.
+The `openosaka` program manages installed mods. Adding, updating, building, listing and inspecting targets need imported
+content (made once by `openosaka import`); creating a starter, changing order and removing mods do not.
 
 ```sh
+openosaka mod init <id> <directory> [--template material|decor|sound-event] # create a starter
+openosaka mod targets [prefix]      # list available targets; --model names the model for patch targets
 openosaka mod add <folder|zip>    # copy the mod into the mods directory, convert it, validate it, list it
 openosaka mod build [id]          # convert again after editing the mod in the mods directory (every mod without an id)
+openosaka mod build --check <source> [--pack <zip>] # validate without installing; optionally pack a zip
 openosaka mod list                # load order, what each mod replaces, whether the game applies it, conflicts
 openosaka mod enable <id>         # enable at the end of the load order
 openosaka mod disable <id>        # disable without removing the source
@@ -88,7 +91,7 @@ provides (marked `(replaces base)` when the base content has that resource). Exa
 
 ```text
 Mods (load order; last wins):
-  1. my-first-mod "My first mod" 0.1.0 [ok]
+  1. my-first-mod "my-first-mod" 0.1.0 [ok]
      1 resource(s), 1 replace base content
        models/OSAKA.materials (replaces base)
 ```
