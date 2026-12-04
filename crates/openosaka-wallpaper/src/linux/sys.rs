@@ -185,6 +185,7 @@ mod tests {
     fn termination_signal_wakes_and_preserves_errno_after_shutdown() {
         const CHILD: &str = "OPENOSAKA_SIGNAL_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
+            let _scratch = openosaka_testkit::Scratch::exclusive("wallpaper-signal-child");
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "linux::sys::tests::termination_signal_wakes_and_preserves_errno_after_shutdown"])
                 .env(CHILD, "1")

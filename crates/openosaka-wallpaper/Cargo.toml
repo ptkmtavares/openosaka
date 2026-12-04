@@ -28,5 +28,8 @@ x11rb.workspace = true
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 winit.workspace = true
 
+[dev-dependencies]
+openosaka-testkit.workspace = true
+
 [lints]
 workspace = true
