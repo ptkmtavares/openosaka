@@ -63,26 +63,23 @@ mod imp {
         conn.flush().map_err(|error| (true, format!("flushing the window shape: {error}")))
     }
 
+    pub(super) fn rectangle(
+        (x, y, width, height): (u32, u32, u32, u32),
+    ) -> Result<x11rb::protocol::xproto::Rectangle, String> {
+        let out_of_range = || "clip rectangle out of range".to_owned();
+        Ok(x11rb::protocol::xproto::Rectangle {
+            x: i16::try_from(x).map_err(|_| out_of_range())?,
+            y: i16::try_from(y).map_err(|_| out_of_range())?,
+            width: u16::try_from(width).map_err(|_| out_of_range())?,
+            height: u16::try_from(height).map_err(|_| out_of_range())?,
+        })
+    }
+
     pub(super) fn set(window: &Window, rectangles: Option<&[(u32, u32, u32, u32)]>) -> Result<(), String> {
-        use x11rb::{protocol::xproto::Rectangle, rust_connection::RustConnection};
+        use x11rb::rust_connection::RustConnection;
         let id = window_id(window)?;
         let list = match rectangles {
-            Some(rectangles) => {
-                let convert = |value: u32| i16::try_from(value).map_err(|_| "clip rectangle out of range".to_owned());
-                Some(
-                    rectangles
-                        .iter()
-                        .map(|&(x, y, w, h)| {
-                            Ok(Rectangle {
-                                x: convert(x)?,
-                                y: convert(y)?,
-                                width: convert(w)? as u16,
-                                height: convert(h)? as u16,
-                            })
-                        })
-                        .collect::<Result<Vec<_>, String>>()?,
-                )
-            }
+            Some(rectangles) => Some(rectangles.iter().copied().map(rectangle).collect::<Result<Vec<_>, _>>()?),
             None => None,
         };
         let mut slot = CONNECTION.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -270,5 +267,23 @@ mod imp {
 
     pub(super) fn set(_: &Window, _: Option<&[(u32, u32, u32, u32)]>) -> Result<(), String> {
         Err("Window&Clip is unsupported on this platform (needs X11 or Win32)".to_owned())
+    }
+}
+
+#[cfg(test)]
+#[cfg(all(unix, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn x11_clip_rectangles_use_signed_positions_and_unsigned_sizes() {
+        for size in [0, 32_767, 32_768, 65_535] {
+            let rectangle = imp::rectangle((32_767, 32_767, size, size)).unwrap();
+            assert_eq!((rectangle.x, rectangle.y), (32_767, 32_767));
+            assert_eq!((u32::from(rectangle.width), u32::from(rectangle.height)), (size, size));
+        }
+        for input in [(32_768, 0, 1, 1), (0, 32_768, 1, 1), (0, 0, 65_536, 1), (0, 0, 1, 65_536)] {
+            assert!(imp::rectangle(input).is_err(), "{input:?}");
+        }
     }
 }
