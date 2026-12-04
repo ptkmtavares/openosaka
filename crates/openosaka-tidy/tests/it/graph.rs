@@ -148,6 +148,21 @@ const FEATURES: &[(&str, &[&str])] = &[
 ];
 
 #[test]
+fn toolchain_minor_matches_workspace_rust_version() {
+    let read = |name: &str| -> Value {
+        toml::from_str(&fs::read_to_string(root().join(name)).expect("read workspace configuration"))
+            .expect("parse TOML")
+    };
+    let toolchain = read("rust-toolchain.toml");
+    let workspace = read("Cargo.toml");
+    let channel = toolchain["toolchain"]["channel"].as_str().expect("toolchain channel");
+    let minimum = workspace["workspace"]["package"]["rust-version"].as_str().expect("workspace rust-version");
+    let (minor, patch) = channel.rsplit_once('.').expect("toolchain channel must include a patch version");
+    assert!(patch.parse::<u32>().is_ok(), "toolchain patch version must be numeric: {channel}");
+    assert_eq!(minor, minimum, "update rust-version when the pinned toolchain changes");
+}
+
+#[test]
 fn crates_depend_only_on_allowed_workspace_crates() {
     let mut failures = vec![];
     for (name, (manifest, table)) in &manifests() {
