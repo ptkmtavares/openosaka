@@ -1,3 +1,5 @@
+//! TV shop offer, presentation timing and dial state.
+
 use crate::walk::{capture_root, chain_matrix};
 use crate::{
     Money,
@@ -300,7 +302,7 @@ impl<'a> Shop<'a> {
         self.updates = 0;
         self.spin = 0.0;
         self.clip = if ending {
-            Clip::with_state(self.ending_period.trunc() as i32, 0.0, 1000.0)
+            Clip::with_state(self.ending_period.trunc() as i32, 0.0, crate::controller::INFINITE_MULTIPLIER)
         } else {
             Clip::new(self.normal_period)
         };
@@ -355,19 +357,23 @@ impl<'a> Shop<'a> {
             self.audio.push(AudioEvent::Cue("tvRegi"));
         }
 
-        if self.state == ShopStage::Paying {
-            self.displayed_money -= dt * COUNTDOWN_RATE;
-            if self.displayed_money < balance.get() as f32 {
-                self.displayed_money = balance.get() as f32;
-                self.state = ShopStage::Paid;
+        match self.state {
+            ShopStage::Paying => {
+                self.displayed_money -= dt * COUNTDOWN_RATE;
+                if self.displayed_money < balance.get() as f32 {
+                    self.displayed_money = balance.get() as f32;
+                    self.state = ShopStage::Paid;
+                }
             }
-        } else if !matches!(self.state, ShopStage::Offering | ShopStage::Paying) {
-            self.timer_ms += dt;
-            if self.timer_ms > CLOSE_AFTER_MS {
-                self.open = false;
-                self.candidate = None;
-                return ShopTick::Closing;
+            ShopStage::Expired | ShopStage::Paid => {
+                self.timer_ms += dt;
+                if self.timer_ms > CLOSE_AFTER_MS {
+                    self.open = false;
+                    self.candidate = None;
+                    return ShopTick::Closing;
+                }
             }
+            ShopStage::Offering => {}
         }
         self.updates += 1;
         self.spin += SPIN_STEP;
