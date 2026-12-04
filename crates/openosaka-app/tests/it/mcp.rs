@@ -1,7 +1,7 @@
 //! `openosaka debug mcp` over stdio, with no content: the handshake, the tool list, a refusal when no world can start, and
 //! that stdout carries nothing but JSON-RPC. The runs that start a world are in `content::mcp`.
 #![cfg(feature = "debug")]
-use std::process::Command;
+use std::{process::Command, time::Duration};
 
 use serde_json::json;
 
@@ -75,6 +75,15 @@ fn the_server_handshakes_lists_its_tools_and_keeps_stdout_to_the_protocol() {
     assert!(refused && content[0]["text"].as_str().is_some_and(|text| text.contains("content")), "{content:?}");
     let config = server.json("config_get", json!({}));
     assert!(config["content_error"].is_string(), "{config}");
+    server.finish();
+}
+
+#[test]
+fn waiting_for_a_running_server_has_a_deadline() {
+    let scratch = Scratch::new("shutdown-deadline");
+    let mut server = Server::start(&scratch.settings(), None);
+    server.initialize();
+    assert!(server.wait_for_exit(Duration::ZERO).is_none());
     server.finish();
 }
 

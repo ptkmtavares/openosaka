@@ -2,9 +2,9 @@
 use std::{
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
     sync::mpsc::{self, Receiver},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ impl Server {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .spawn()
             .expect("spawn openosaka debug mcp");
         let stdin = child.stdin.take();
@@ -99,10 +99,24 @@ impl Server {
         serde_json::from_str(&text).unwrap_or_else(|error| panic!("{name} answered no JSON ({error}): {text}"))
     }
 
+    /// Waits at most `timeout` for the server to exit.
+    pub(crate) fn wait_for_exit(&mut self, timeout: Duration) -> Option<ExitStatus> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.child.try_wait().expect("check server exit") {
+                return Some(status);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Closes stdin as a client does when it ends; the server must exit by itself with nothing else on stdout.
     pub(crate) fn finish(mut self) {
         drop(self.stdin.take());
-        let status = self.child.wait().expect("wait for the server");
+        let status = self.wait_for_exit(Duration::from_secs(10)).expect("server did not exit after stdin closed");
         assert!(status.success(), "the server exited with {status}");
         for line in self.lines.try_iter() {
             let message: Value = serde_json::from_str(&line)
