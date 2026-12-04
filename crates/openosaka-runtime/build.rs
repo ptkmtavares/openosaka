@@ -5,40 +5,43 @@
 //! (for builds from a source archive), else `unknown`. `OPENOSAKA_DIRTY` is `true`/`false` from `git status --porcelain`,
 //! or `unknown` without git. The script reruns when the checkout's `HEAD`, its branch ref or its index change, so the
 //! modified flag follows staged work only until the next index change.
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
 
-/// Characters of the commit hash shown by `--version`.
-const COMMIT_LENGTH: &str = "--short=12";
+/// The `git rev-parse` argument that shortens the commit hash shown by `--version` to 12 characters.
+const SHORT_HASH_ARG: &str = "--short=12";
+
+/// The output of `git -C dir args..`, `None` when git cannot run or fails.
+fn git_raw(dir: &Path, args: &[&str]) -> Option<Output> {
+    Command::new("git").arg("-C").arg(dir).args(args).output().ok().filter(|output| output.status.success())
+}
 
 /// Trimmed standard output of `git -C dir args..`, `None` when git fails or prints nothing.
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(output.stdout).ok()?;
+    let text = String::from_utf8(git_raw(dir, args)?.stdout).ok()?;
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
 
 fn main() {
     println!("cargo:rerun-if-env-changed=OPENOSAKA_BUILD_COMMIT");
-    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from).unwrap_or_default();
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from).unwrap_or_default();
 
-    let commit = git(&manifest, &["rev-parse", COMMIT_LENGTH, "HEAD"])
+    let commit = git(&manifest, &["rev-parse", SHORT_HASH_ARG, "HEAD"])
         .or_else(|| std::env::var("OPENOSAKA_BUILD_COMMIT").ok().filter(|value| !value.is_empty()))
         .unwrap_or_else(|| "unknown".to_owned());
     // `git status` prints nothing for a clean tree, so only a failed command means unknown.
-    let dirty = match Command::new("git").arg("-C").arg(&manifest).args(["status", "--porcelain"]).output() {
-        Ok(output) if output.status.success() => (!output.stdout.is_empty()).to_string(),
-        _ => "unknown".to_owned(),
-    };
+    let dirty = git_raw(&manifest, &["status", "--porcelain"])
+        .map_or_else(|| "unknown".to_owned(), |output| (!output.stdout.is_empty()).to_string());
     println!("cargo:rustc-env=OPENOSAKA_COMMIT={commit}");
     println!("cargo:rustc-env=OPENOSAKA_DIRTY={dirty}");
     println!("cargo:rustc-env=OPENOSAKA_TARGET={}", std::env::var("TARGET").unwrap_or_default());
     println!("cargo:rustc-env=OPENOSAKA_PROFILE={}", std::env::var("PROFILE").unwrap_or_default());
 
-    // Rebuild the identity when the commit or the index moves: HEAD, the branch ref HEAD names, and the index.
+    // Rebuild the identity when the commit or the index moves. A packed branch can acquire a loose ref without
+    // changing packed-refs, so watch its nearest existing parent until the loose ref exists.
     if let Some(git_dir) = git(&manifest, &["rev-parse", "--absolute-git-dir"]) {
         let git_dir = Path::new(&git_dir);
         println!("cargo:rerun-if-changed={}", git_dir.join("HEAD").display());
@@ -46,12 +49,17 @@ fn main() {
         if let Some(reference) = git(&manifest, &["symbolic-ref", "-q", "HEAD"])
             && let Some(common) = git(&manifest, &["rev-parse", "--git-common-dir"])
         {
-            let common = if Path::new(&common).is_absolute() {
-                Path::new(&common).to_path_buf()
-            } else {
-                manifest.join(&common)
-            };
-            println!("cargo:rerun-if-changed={}", common.join(reference).display());
+            let common = if Path::new(&common).is_absolute() { PathBuf::from(&common) } else { manifest.join(&common) };
+            let loose = common.join(reference);
+            if loose.exists() {
+                println!("cargo:rerun-if-changed={}", loose.display());
+            } else if let Some(parent) = loose.parent().and_then(|path| path.ancestors().find(|path| path.is_dir())) {
+                println!("cargo:rerun-if-changed={}", parent.display());
+            }
+            let packed = common.join("packed-refs");
+            if packed.exists() {
+                println!("cargo:rerun-if-changed={}", packed.display());
+            }
         }
     }
 }
