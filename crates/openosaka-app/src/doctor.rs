@@ -471,7 +471,7 @@ fn journal_check(settings: Option<&Settings>) -> Check {
             "no state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA): sessions are not recorded",
         );
     };
-    let sessions = state.join("sessions");
+    let sessions = state.join(openosaka_runtime::journal::SESSIONS_DIR);
     match session_usage(&sessions) {
         Ok((0, _)) => Check::ok("journal", format!("no sessions recorded yet ({})", sessions.display())),
         Ok((count, bytes)) => {
