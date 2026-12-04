@@ -47,10 +47,10 @@ fn ensure_outside(game: &Path, dir: &Path, what: &str) -> Result<(), Box<dyn Err
     Ok(())
 }
 
-/// `tsu_han.cfg`: comment/value line pairs written by `00415c40` in a fixed order of 11 integers
-/// (ShaderMode, WindowConfig, WindowMode, TopmostMode, FixMode, InitX, InitY, SoundMode,
-/// CameraMode, HirahiraMode, ClearMode). Comments are not ASCII-only (CP932), so lines are bytes.
-fn cfg_values(cfg: &[u8]) -> Result<Vec<i32>, String> {
+/// Comment/value lines in the original's fixed field order; comments can contain CP932 bytes. Source: 00415c40.
+const CFG_VALUE_COUNT: usize = 11;
+
+fn cfg_values(cfg: &[u8]) -> Result<[i32; CFG_VALUE_COUNT], String> {
     let values = cfg
         .split(|&byte| byte == b'\n')
         .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
@@ -62,33 +62,36 @@ fn cfg_values(cfg: &[u8]) -> Result<Vec<i32>, String> {
                 .ok_or_else(|| format!("tsu_han.cfg value {:?} is not an integer", String::from_utf8_lossy(line)))
         })
         .collect::<Result<Vec<i32>, String>>()?;
-    if values.len() != 11 {
-        return Err(format!("tsu_han.cfg has {} values, expected 11", values.len()));
-    }
-    Ok(values)
+    values
+        .try_into()
+        .map_err(|values: Vec<i32>| format!("tsu_han.cfg has {} values, expected {CFG_VALUE_COUNT}", values.len()))
 }
 
 /// Settings implied by the 11 `tsu_han.cfg` integers (ShaderMode, WindowConfig, WindowMode, TopmostMode, FixMode,
 /// InitX, InitY, SoundMode, CameraMode, HirahiraMode, ClearMode), restricted to keys not in `defined`. ShaderMode,
 /// InitX/InitY and ClearMode are not settings. Returns the changes (dotted key, command-line text) and the warnings.
-fn cfg_changes(values: &[i32], defined: &BTreeSet<String>) -> (Vec<(&'static str, &'static str)>, Vec<String>) {
+fn cfg_changes(
+    values: &[i32; CFG_VALUE_COUNT],
+    defined: &BTreeSet<String>,
+) -> (Vec<(&'static str, &'static str)>, Vec<String>) {
+    let [_, window_config, window_mode, topmost, fix, _, _, sound, camera, hirahira, _] = *values;
     let on = |value: bool| if value { "on" } else { "off" };
     let mut all: Vec<(&'static str, &'static str)> = Vec::new();
     let mut warnings = Vec::new();
-    match values[1] {
+    match window_config {
         0 => all.push(("display.resolution", "small")),
         1 => all.push(("display.resolution", "medium")),
         2 => all.push(("display.resolution", "big")),
         other => warnings.push(format!("tsu_han.cfg WindowConfig={other} is not 0/1/2; resolution not written")),
     }
-    all.push(("audio.enabled", on(values[7] == 1)));
-    all.push(("game.camera", if values[8] != 0 { "auto" } else { "manual" }));
-    all.push(("game.hirahira", on(values[9] == 1)));
-    all.push(("window.fix_position", on(values[4] != 0)));
-    all.push(("window.topmost", on(values[3] != 0)));
-    match u8::try_from(values[2]).ok().and_then(|mode| WindowMode::try_from(mode).ok()) {
+    all.push(("audio.enabled", on(sound == 1)));
+    all.push(("game.camera", if camera != 0 { "auto" } else { "manual" }));
+    all.push(("game.hirahira", on(hirahira == 1)));
+    all.push(("window.fix_position", on(fix != 0)));
+    all.push(("window.topmost", on(topmost != 0)));
+    match u8::try_from(window_mode).ok().and_then(|mode| WindowMode::try_from(mode).ok()) {
         Some(mode) => all.extend(mode.pairs()),
-        _ => warnings.push(format!("tsu_han.cfg WindowMode={} is not 0/1/2; fullscreen/clip not written", values[2])),
+        _ => warnings.push(format!("tsu_han.cfg WindowMode={window_mode} is not 0/1/2; fullscreen/clip not written")),
     }
     // The window shape is one setting (window.fullscreen + window.clip): a user-set half keeps both halves untouched.
     let shape_defined = defined.contains("window.fullscreen") || defined.contains("window.clip");
@@ -350,6 +353,18 @@ mod tests {
     use super::*;
 
     use openosaka_testkit::Scratch;
+
+    #[test]
+    fn legacy_settings_parser_accepts_byte_comments_and_rejects_malformed_values() {
+        let mut cfg = b"// \x82\xa0\r\n".to_vec();
+        for value in 0..CFG_VALUE_COUNT {
+            cfg.extend_from_slice(format!("{value}\r\n").as_bytes());
+        }
+        assert_eq!(cfg_values(&cfg).unwrap(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert!(cfg_values(b"1\n2\n").is_err());
+        cfg.extend_from_slice(b"not-a-number\n");
+        assert!(cfg_values(&cfg).is_err());
+    }
 
     #[test]
     fn saves_dir_flag_overrides_settings_value() {
