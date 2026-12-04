@@ -70,8 +70,7 @@ pub(super) struct Monitor {
 }
 
 fn names_match(wanted: &str, name: &str) -> bool {
-    let bare = |text: &str| text.trim_start_matches(r"\\.\").to_ascii_lowercase();
-    bare(wanted) == bare(name)
+    wanted.trim_start_matches(r"\\.\").eq_ignore_ascii_case(name.trim_start_matches(r"\\.\"))
 }
 
 /// `wallpaper_output`: `None` selects every monitor; a name selects one (`DISPLAY1` and
