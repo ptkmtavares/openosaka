@@ -473,6 +473,47 @@ fn doctor_json_reports_the_content_fingerprint_and_every_check() -> TestResult {
     Ok(())
 }
 
+#[cfg(all(target_os = "linux", feature = "wallpaper"))]
+#[test]
+fn doctor_reports_a_wallpaper_plugin_without_execute_permissions() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = Scratch::new("doctor-wallpaper")?;
+    let content = scratch.empty_content()?;
+    let binary = scratch.path().join("openosaka");
+    let plugin = scratch.path().join("openosaka-wallpaper");
+    std::fs::copy(env!("CARGO_BIN_EXE_openosaka"), &binary)?;
+    let status = || -> Result<String, Box<dyn Error>> {
+        let output = std::process::Command::new(&binary)
+            .env("HOME", scratch.path().join("home"))
+            .env("XDG_CONFIG_HOME", scratch.path().join("config"))
+            .env("XDG_STATE_HOME", scratch.path().join("state"))
+            .env_remove("OPENOSAKA_ORIGINAL")
+            .args([
+                "--content",
+                &content.to_string_lossy(),
+                "--set",
+                "app.mode=wallpaper",
+                "doctor",
+                "--json",
+                "--no-gpu",
+            ])
+            .output()?;
+        let report: Value = serde_json::from_slice(&output.stdout)?;
+        Ok(check(&report, "wallpaper")
+            .and_then(|entry| entry["status"].as_str())
+            .ok_or("no wallpaper status")?
+            .to_owned())
+    };
+    assert_eq!(status()?, "fail");
+    std::fs::write(&plugin, b"not executed")?;
+    std::fs::set_permissions(&plugin, std::fs::Permissions::from_mode(0o644))?;
+    assert_eq!(status()?, "fail");
+    std::fs::set_permissions(&plugin, std::fs::Permissions::from_mode(0o755))?;
+    assert_eq!(status()?, "ok");
+    Ok(())
+}
+
 #[test]
 fn doctor_fails_without_content_and_names_the_fix() -> TestResult {
     let scratch = Scratch::new("doctor-no-content")?;

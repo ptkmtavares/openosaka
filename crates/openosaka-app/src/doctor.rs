@@ -416,19 +416,37 @@ fn audio_check(settings: &Settings) -> Check {
     }
 }
 
+/// Checks that the companion is a file with at least one Linux execute bit; actual execution can still be denied.
+#[cfg(feature = "wallpaper")]
+fn wallpaper_file_available(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else { return false };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
 fn wallpaper_check() -> Check {
     #[cfg(feature = "wallpaper")]
     {
         let name = format!("openosaka-wallpaper{}", std::env::consts::EXE_SUFFIX);
         let plugin = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&name)));
         match plugin {
-            Some(path) if path.is_file() => {
+            Some(path) if wallpaper_file_available(&path) => {
                 Check::ok("wallpaper", format!("app.mode = \"wallpaper\"; plugin {}", path.display()))
             }
             _ => Check::new(
                 "wallpaper",
                 Status::Fail,
-                format!("app.mode = \"wallpaper\" needs the {name} plugin next to openosaka"),
+                format!("app.mode = \"wallpaper\" needs an executable {name} plugin next to openosaka"),
             )
             .with_fix(format!("install {name} in the folder of openosaka, or `openosaka config set app.mode window`")),
         }
