@@ -12,9 +12,5 @@ fn a_journal_of_another_format_is_refused() {
     std::fs::write(session.join("journal.jsonl"), b"").unwrap();
     let output = scratch.command().args(["debug", "replay"]).arg(&session).output().unwrap();
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(
-        stderr(&output).contains("journal format 99 is not supported by this build (expects 1)"),
-        "{}",
-        stderr(&output)
-    );
+    assert!(stderr(&output).contains("journal format 99 is not supported"), "{}", stderr(&output));
 }

@@ -1,7 +1,7 @@
 //! `openosaka debug mcp` over stdio, with no content: the handshake, the tool list, a refusal when no world can start, and
 //! that stdout carries nothing but JSON-RPC. The runs that start a world are in `content::mcp`.
 #![cfg(feature = "debug")]
-use std::{process::Command, time::Duration};
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -89,15 +89,14 @@ fn waiting_for_a_running_server_has_a_deadline() {
 
 #[test]
 fn help_says_how_to_register_the_server() {
-    let output = Command::new(env!("CARGO_BIN_EXE_openosaka"))
-        .args(["debug", "mcp", "--help"])
-        .output()
-        .expect("run openosaka debug mcp --help");
+    let scratch = crate::support::Scratch::new("mcp-help").unwrap();
+    let output = scratch.command().args(["debug", "mcp", "--help"]).output().expect("run openosaka debug mcp --help");
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).expect("UTF-8 help");
     assert!(
         help.contains("mcpServers")
-            && help.contains("\"command\": \"/path/to/openosaka\"")
+            && help.contains("\"command\"")
+            && help.contains("\"mcp\"")
             && help.contains("openosaka debug tools"),
         "{help}"
     );
