@@ -25,15 +25,13 @@ use crate::cli::ImportArgs;
 fn save_target(
     settings: &Settings,
     cli_saves_dir: Option<PathBuf>,
-) -> Result<Option<openosaka_config::Persistence>, String> {
-    settings
-        .persistence(
-            &PersistenceArgs { saves_dir: cli_saves_dir, ..PersistenceArgs::default() },
-            false,
-            openosaka_config::host_env,
-            openosaka_config::IS_WINDOWS,
-        )
-        .map_err(|error| error.to_string())
+) -> Result<Option<openosaka_config::Persistence>, openosaka_config::SettingsError> {
+    settings.persistence(
+        &PersistenceArgs { saves_dir: cli_saves_dir, ..PersistenceArgs::default() },
+        false,
+        openosaka_config::host_env,
+        openosaka_config::IS_WINDOWS,
+    )
 }
 
 /// The original game directory is never written: refuses a profile directory that resolves to or under it.
