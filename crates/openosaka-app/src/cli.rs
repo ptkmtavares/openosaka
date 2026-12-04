@@ -515,11 +515,11 @@ pub(crate) struct DoctorArgs {
 /// `openosaka report`.
 #[derive(Args, Clone, Debug)]
 pub(crate) struct ReportArgs {
-    /// The recorded session to package: its id, or `latest`
-    #[arg(long, value_name = "ID|latest", default_value = "latest")]
-    pub session: String,
+    /// The recorded session to package: its id, or `latest` (default: latest)
+    #[arg(long, value_name = "ID|latest")]
+    pub session: Option<String>,
     /// List the recorded sessions instead
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["session", "out"])]
     pub list: bool,
     /// Where to write the zip (default: the `reports` folder of the user state directory)
     #[arg(long, value_name = "FILE")]

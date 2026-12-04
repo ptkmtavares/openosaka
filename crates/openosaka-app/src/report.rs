@@ -46,14 +46,15 @@ pub(crate) fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppErro
     if report.list {
         return list(&root);
     }
-    let dir = if report.session == "latest" {
+    let session = report.session.as_deref().unwrap_or("latest");
+    let dir = if session == "latest" {
         journal::sessions(&root).pop().ok_or_else(|| format!("no recorded sessions in {}", root.display()))?
     } else {
-        let dir = root.join(&report.session);
-        if journal::session_id(&report.session).is_none() || !dir.is_dir() {
+        let dir = root.join(session);
+        if journal::session_id(session).is_none() || !dir.is_dir() {
             return Err(format!(
                 "no session `{}` in {} (`openosaka report --list` lists them)",
-                report.session,
+                session,
                 root.display()
             )
             .into());

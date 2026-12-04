@@ -36,6 +36,17 @@ fn completions_exit_quietly_when_the_pipe_is_closed() -> TestResult {
 }
 
 #[test]
+fn report_list_rejects_packaging_options() -> TestResult {
+    let scratch = Scratch::new("report-list-options")?;
+    for args in [&["report", "--list", "--session", "latest"][..], &["report", "--list", "--out", "report.zip"][..]] {
+        let output = scratch.run(args)?;
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
+        assert!(!scratch.path().join("report.zip").exists());
+    }
+    Ok(())
+}
+
+#[test]
 fn config_set_get_show_and_reset_round_trip() -> TestResult {
     let scratch = Scratch::new("round-trip")?;
     let set = scratch.run(&["config", "set", "graphics.backend", "vulkan"])?;
