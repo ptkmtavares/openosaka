@@ -59,7 +59,7 @@ pub(crate) struct Options {
     pub headless_passes: Option<u64>,
     /// Window mode: after this many update callbacks, read back the presented frame to a PPM and exit.
     pub capture: Option<(u64, PathBuf)>,
-    /// Initial world seconds instead of the constructor's 64800f (explicit experiment input).
+    /// Initial world time in seconds; `None` uses the constructor default of 64,800 seconds (18:00).
     pub world_seconds: Option<f32>,
     /// Project pacing setting; not part of `tsu_han.cfg`.
     pub pacing: Pacing,
