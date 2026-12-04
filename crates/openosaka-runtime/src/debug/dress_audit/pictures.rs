@@ -2,7 +2,7 @@
 //! (`--pairs`) and the per-instant dump of the natural group (`--dump`).
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 use openosaka_content::ContentStore;
 use openosaka_scene::physics::BodyWitness;
@@ -90,21 +90,7 @@ pub(super) fn spots(content: &ContentStore, resolution: u8, list: &str) -> Resul
         })
         .map_err(|error| AuditError::World { context: format!("spot world, seed {seed}"), cause: error.to_string() })?;
         for (update, b) in found {
-            let (w, h) = (b[2] - b[0], b[3] - b[1]);
-            let side = w.max(h) * (1.0 + 2.0 * SPOT_PAD);
-            let (cx, cy) = ((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5);
-            let _ = write!(
-                out,
-                "{}\"{seed}:{update}\":{{\"box\":[{:.1},{:.1},{:.1},{:.1}],\"square\":[{:.1},{:.1},{:.1}]}}",
-                if first { "" } else { "," },
-                b[0],
-                b[1],
-                b[2],
-                b[3],
-                cx,
-                cy,
-                side
-            );
+            let _ = write!(out, "{}\"{seed}:{update}\":{}", if first { "" } else { "," }, spot_box(b));
             first = false;
         }
     }
@@ -141,16 +127,21 @@ fn pair_tick(
         _ => (1280, 1024),
     };
     let found = world.presentation.frame.as_ref().and_then(|frame| screen_box(&frame.pv_rows, canvas_size, &around));
-    let boxed = found.map_or("null".to_string(), |b| format!("[{:.1},{:.1},{:.1},{:.1}]", b[0], b[1], b[2], b[3]));
+    let boxed = found.map_or_else(
+        || "null".to_string(),
+        |b| {
+            format!("[{:.1},{:.1},{:.1},{:.1}]", JsonNumber(b[0]), JsonNumber(b[1]), JsonNumber(b[2]), JsonNumber(b[3]))
+        },
+    );
     Ok(Some(format!(
-        "{{\"tick\":{tick},\"action\":\"{}\",\"reach\":{:.3},\"l2\":{},\"l2_depth\":{:.3},\"l1_push\":{},\"bare\":{:.3},\"pierced\":{:.3},\"box\":{boxed}}}",
-        clip_label(sample.clip),
-        sample.reach,
+        "{{\"tick\":{tick},\"action\":{},\"reach\":{:.3},\"l2\":{},\"l2_depth\":{:.3},\"l1_push\":{},\"bare\":{:.3},\"pierced\":{:.3},\"box\":{boxed}}}",
+        serde_json::json!(clip_label(sample.clip)),
+        JsonNumber(sample.reach),
         sample.l2_tris,
-        sample.l2_depth,
+        JsonNumber(sample.l2_depth),
         sample.l1_push,
-        sample.bare_pct,
-        sample.pierced_pct
+        JsonNumber(sample.bare_pct),
+        JsonNumber(sample.pierced_pct),
     )))
 }
 
@@ -171,7 +162,7 @@ pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &
         })
     };
     let mut out = String::from("{");
-    for (k, item) in list.split(',').filter(|i| !i.trim().is_empty()).enumerate() {
+    for (index, item) in list.split(',').filter(|i| !i.trim().is_empty()).enumerate() {
         let (from, to) = item.trim().split_once('>').ok_or_else(|| AuditError::BadItem {
             option: "pairs",
             item: item.trim().to_string(),
@@ -211,10 +202,11 @@ pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &
         .map_err(|error| AuditError::World { context: format!("pair world {from}>{to}"), cause: error.to_string() })?;
         let _ = write!(
             out,
-            "{}\"{from}>{to}\":{{\"mode\":\"{}\",\"ticks\":[{}]}}",
-            if k == 0 { "" } else { "," },
-            mode.name(),
-            ticks.join(",")
+            "{}{}:{{\"mode\":{},\"ticks\":[{}]}}",
+            if index == 0 { "" } else { "," },
+            serde_json::json!(format!("{from}>{to}")),
+            serde_json::json!(mode.name()),
+            ticks.join(","),
         );
     }
     out.push('}');
@@ -270,5 +262,60 @@ pub(super) fn canvas_of(name: &str) -> Result<u8, AuditError> {
             expected: "be small, medium or big",
             found: other.to_string(),
         }),
+    }
+}
+
+/// Writes finite values with the requested precision and non-finite values as JSON null.
+struct JsonNumber(f32);
+
+impl fmt::Display for JsonNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_finite() { fmt::Display::fmt(&self.0, f) } else { f.write_str("null") }
+    }
+}
+
+/// The screen box and padded square as a JSON object.
+fn spot_box(b: [f32; 4]) -> String {
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    let side = w.max(h) * (1.0 + 2.0 * SPOT_PAD);
+    let (cx, cy) = ((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5);
+    format!(
+        "{{\"box\":[{:.1},{:.1},{:.1},{:.1}],\"square\":[{:.1},{:.1},{:.1}]}}",
+        JsonNumber(b[0]),
+        JsonNumber(b[1]),
+        JsonNumber(b[2]),
+        JsonNumber(b[3]),
+        JsonNumber(cx),
+        JsonNumber(cy),
+        JsonNumber(side)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spot_box_serializes_non_finite_coordinates_as_null() {
+        let value = spot_box([0.0, 2.0, f32::INFINITY, 4.0]);
+        let parsed: serde_json::Value = serde_json::from_str(&value).unwrap();
+        assert_eq!(parsed["box"], serde_json::json!([0.0, 2.0, null, 4.0]));
+        assert!(parsed["square"][0].is_null());
+        assert!(parsed["square"][2].is_null());
+    }
+
+    #[test]
+    fn rounded_values_match_previous_decimal_output() {
+        let fixed = [0.0, -0.0, 1.2345, -1.2345, 0.0005, -0.0005, 1234.5, f32::MAX];
+        let spread = (0..10_000_u32).map(|n| f32::from_bits(n.wrapping_mul(2_654_435_761))).filter(|v| v.is_finite());
+        for value in fixed.into_iter().chain(spread) {
+            for precision in [1, 3] {
+                assert_eq!(
+                    format!("{:.precision$}", JsonNumber(value)),
+                    format!("{value:.precision$}"),
+                    "{value} at precision {precision}"
+                );
+            }
+        }
     }
 }
