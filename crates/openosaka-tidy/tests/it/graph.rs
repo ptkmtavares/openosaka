@@ -342,6 +342,15 @@ fn architecture_edges(architecture: &str) -> Vec<Edge> {
     edges
 }
 
+fn feature_enables_dependency(features: &Value, feature: &str, dependency: &str) -> bool {
+    features.get(feature).and_then(Value::as_array).is_some_and(|list| {
+        list.iter().filter_map(Value::as_str).any(|item| {
+            item.strip_prefix("dep:") == Some(dependency)
+                || item.split_once('/').is_some_and(|(name, _)| name == dependency)
+        })
+    })
+}
+
 #[test]
 fn the_architecture_crate_map_matches_the_graph_table() {
     let architecture = fs::read_to_string(root().join("ARCHITECTURE.md")).expect("ARCHITECTURE.md is readable");
@@ -366,9 +375,8 @@ fn the_architecture_crate_map_matches_the_graph_table() {
             .into_iter()
             .filter(|(kind, _)| *kind != "dev-dependencies")
             .flat_map(|(_, deps)| deps.iter())
-            .find(|(key, spec)| package_of(key, spec) == edge.to)
-            .map(|(_, spec)| spec);
-        let Some(spec) = spec else { continue };
+            .find(|(key, spec)| package_of(key, spec) == edge.to);
+        let Some((key, spec)) = spec else { continue };
         let optional = spec.get("optional").and_then(Value::as_bool) == Some(true);
         match &edge.feature {
             None if optional => failures.push(format!(
@@ -384,17 +392,10 @@ fn the_architecture_crate_map_matches_the_graph_table() {
                 edge.to
             )),
             Some(feature) => {
-                let enables = table
-                    .get("features")
-                    .and_then(|features| features.get(feature))
-                    .and_then(Value::as_array)
-                    .is_some_and(|list| {
-                        list.iter()
-                            .filter_map(Value::as_str)
-                            .any(|item| item.strip_prefix("dep:") == Some(edge.to.as_str()))
-                    });
+                let enables =
+                    table.get("features").is_some_and(|features| feature_enables_dependency(features, feature, key));
                 if !enables {
-                    failures.push(format!("{}: feature `{feature}` does not enable {} (`dep:{}`), but the crate map says it gates the edge", relative(manifest), edge.to, edge.to));
+                    failures.push(format!("{}: feature `{feature}` does not enable {} (`dep:{key}` or `{key}/feature`), but the crate map says it gates the edge", relative(manifest), edge.to));
                 }
             }
             None => {}
@@ -412,4 +413,22 @@ fn the_crate_map_reader_reads_both_arrows() {
         feature: feature.map(str::to_owned),
     };
     assert_eq!(architecture_edges(map), [edge("a", "b", None), edge("a", "c", None), edge("a", "d", Some("window"))]);
+}
+
+#[test]
+fn dependency_feature_references_enable_only_the_named_dependency() {
+    let features: Value = toml::from_str(
+        r#"
+        direct = ["dep:desktop"]
+        strong = ["desktop/dialogs"]
+        weak = ["desktop?/dialogs"]
+        other = ["other/dialogs"]
+        "#,
+    )
+    .expect("valid feature fixture");
+    for (feature, expected) in
+        [("direct", true), ("strong", true), ("weak", false), ("other", false), ("missing", false)]
+    {
+        assert_eq!(feature_enables_dependency(&features, feature, "desktop"), expected, "{feature}");
+    }
 }
