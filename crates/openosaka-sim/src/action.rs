@@ -160,12 +160,12 @@ pub fn coordinate_target(kotatsu_active: bool, rng: &mut Rng) -> (f32, f32) {
 }
 
 /// Walk command group (`0044c630`).
-fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, pre_blend: bool, post_blend: bool) {
-    if pre_blend {
+fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, blend: Blend) {
+    if blend.before() {
         out.push(Command { name: "blend", params: Params::floats(&[0.0, 30.0]) });
     }
     out.push(Command { name: if sleeping { "walkSleep00" } else { "walk" }, params: Params::floats(&[x, z]) });
-    if post_blend {
+    if blend.after() {
         out.push(Command { name: "blend", params: Params::floats(&[0.0, 15.0]) });
     }
 }
@@ -297,7 +297,7 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
                         (x, z)
                     }
                 };
-                walk_commands(out, x, z, actor.sleeping, blend.before(), blend.after());
+                walk_commands(out, x, z, actor.sleeping, blend);
             }
             Step::Draw(arms) => {
                 let draw = crate::original::normalized(rng.next_u15());
