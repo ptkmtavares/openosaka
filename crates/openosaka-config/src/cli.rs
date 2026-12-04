@@ -15,8 +15,8 @@ use crate::{Mode, Overrides, Persistence, Settings, SettingsError, locate, prese
 /// Precedence: defaults < file < the tables of the running frontend in the file < `--preset` < `--set` < `--content`.
 #[derive(Args, Clone, Debug, Default)]
 pub struct SettingsArgs {
-    /// Settings file (TOML). Created with documented defaults when it does not exist; default: the user config
-    /// directory (`openosaka config path` prints it)
+    /// Settings file (TOML); default: the user config directory (`openosaka config path` prints it). Some commands create
+    /// a missing file with defaults; others require an explicitly selected file to exist.
     #[arg(long, global = true, value_name = "FILE")]
     pub config: Option<PathBuf>,
     /// Imported game content directory (made by `openosaka import`); wins over `paths.content` and `--set paths.content=`
