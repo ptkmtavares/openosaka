@@ -93,10 +93,6 @@ pub struct Actor<'a> {
     pub action_origins: &'a [ActionOrigin<'a>],
 }
 
-fn normalized(draw: u16) -> f32 {
-    f32::from(draw) * crate::original::RNG_SCALE
-}
-
 /// Original weighted index for one RNG draw: `trunc(draw*total*scale)`, inclusive scan,
 /// exhaustion clamps to the last record. `weights` must be nonempty.
 pub fn weighted_index(weights: &[i32], draw: u16) -> usize {
@@ -304,7 +300,7 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
                 walk_commands(out, x, z, actor.sleeping, blend.before(), blend.after());
             }
             Step::Draw(arms) => {
-                let draw = normalized(rng.next_u15());
+                let draw = crate::original::normalized(rng.next_u15());
                 if let Some(arm) = arms.iter().find(|arm| arm.when.holds(draw)) {
                     run(arm.then, actor, rng, out)?;
                 }

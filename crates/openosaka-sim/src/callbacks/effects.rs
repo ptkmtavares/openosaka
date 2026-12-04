@@ -38,11 +38,6 @@ pub fn change_cloth(items: &Items<'_>, hirahira: bool, params: &Params, rng: &mu
     change_clothing(|name| items.active(name), hirahira, params.first().and_then(Token::as_text), rng)
 }
 
-/// Normalization literal `[4e44a4]` (`38000100`) applied to each `rand()` (`004ac43b`) draw.
-fn normalized(draw: u16) -> f32 {
-    f32::from(draw) * crate::original::RNG_SCALE
-}
-
 /// `0044ca50`: every receiver with `vt+04` and `vt+18` true, in map order, gets `vt+28` (unwear).
 fn unwear_active(items: &mut Items<'_>) {
     for (candidate, worn) in items.candidates.iter().zip(items.worn.iter_mut()) {
@@ -68,7 +63,7 @@ fn unwear_active(items: &mut Items<'_>) {
 pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     unwear_active(items);
     if params.first().and_then(Token::as_text) != Some("select") {
-        if normalized(rng.next_u15()) < 0.1 && items.active("chiyoMimi") {
+        if crate::original::normalized(rng.next_u15()) < 0.1 && items.active("chiyoMimi") {
             items.set_worn("chiyoMimi", true);
         }
         return;
@@ -95,7 +90,9 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
             "etonaOsage" => (&["etonaWing", "etonaKubiwa", "etonaBraceletR", "etonaBraceletL"], &[0, 1, 3]),
             _ => continue,
         };
-        if !(normalized(rng.next_u15()) < set_chance) || !partners.iter().all(|partner| items.active(partner)) {
+        if !(crate::original::normalized(rng.next_u15()) < set_chance)
+            || !partners.iter().all(|partner| items.active(partner))
+        {
             continue;
         }
         items.set_worn(key, true);
@@ -104,7 +101,7 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     }
     for (bucket, &count) in counts[..4].iter().enumerate() {
         let chance = count as f32 / total * 1.5;
-        if enabled[bucket] && count != 0 && normalized(rng.next_u15()) < chance {
+        if enabled[bucket] && count != 0 && crate::original::normalized(rng.next_u15()) < chance {
             let pick = usize::from(rng.next_u15()) % count;
             let member = items
                 .candidates
