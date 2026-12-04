@@ -559,9 +559,9 @@ fn write_crash(dir: &Path, info: &PanicHookInfo<'_>) -> io::Result<()> {
 pub enum JournalError {
     /// `header.json` is not a header.
     Header(serde_json::Error),
-    /// A line of `journal.jsonl` other than the last is not an entry.
+    /// A complete line of `journal.jsonl` is not an entry.
     Entry {
-        /// The 1-based line among the non-blank ones.
+        /// The 1-based line of the file.
         line: usize,
         /// What the parser rejected.
         source: serde_json::Error,
@@ -603,15 +603,17 @@ pub fn parse_header(bytes: &[u8]) -> Result<Header, JournalError> {
     serde_json::from_slice(bytes).map_err(JournalError::Header)
 }
 
-/// Parses the text of a `journal.jsonl`. Blank lines are skipped. A last line that does not parse is the write the
-/// process died in: it is dropped; any other bad line is an error naming it.
+/// Parses the text of a `journal.jsonl`. Blank lines are skipped. A last line that does not parse and has no line
+/// break after it is the write the process died in: it is dropped; any other bad line is an error naming it.
 pub fn parse_entries(text: &str) -> Result<Vec<Entry>, JournalError> {
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
-    let mut entries = Vec::with_capacity(lines.len());
-    for (index, line) in lines.iter().enumerate() {
+    let mut entries = Vec::new();
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
         match serde_json::from_str(line) {
             Ok(entry) => entries.push(entry),
-            Err(_) if index + 1 == lines.len() => {}
+            Err(_) if !line.ends_with('\n') => {}
             Err(source) => return Err(JournalError::Entry { line: index + 1, source }),
         }
     }
@@ -721,6 +723,17 @@ mod tests {
         let error =
             parse_entries("{\"u\":1,\"paused\":true}\nnot json\n{\"u\":2,\"paused\":false}\n").expect_err("bad line");
         assert!(error.to_string().contains("line 2"), "{error}");
+    }
+
+    #[test]
+    fn line_numbers_count_blank_lines_and_only_an_unterminated_last_line_is_forgiven() {
+        let error = parse_entries("{\"u\":1,\"paused\":true}\n\n\nnot json\n{\"u\":2,\"paused\":false}\n").unwrap_err();
+        assert!(error.to_string().contains("line 4"), "{error}");
+        let terminated = parse_entries("{\"u\":1,\"paused\":true}\nnot json\n").unwrap_err();
+        assert!(terminated.to_string().contains("line 2"), "{terminated}");
+        let followed_by_blank_tail = parse_entries("{\"u\":1,\"paused\":true}\nnot json\n  ").unwrap_err();
+        assert!(followed_by_blank_tail.to_string().contains("line 2"), "{followed_by_blank_tail}");
+        assert_eq!(parse_entries("{\"u\":1,\"paused\":true}\nnot js").unwrap().len(), 1);
     }
 
     #[test]
