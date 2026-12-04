@@ -11,6 +11,7 @@ use super::{
     PreparedDraw, PreparedLight, SceneError, ShaderFamily, ShopFrame, ShopOverlay, ShopWorkspace, TV_GROUP, UiKind,
     contract, math, shader_rows,
 };
+use crate::scene::BlendQueueId;
 
 impl<'source> AutonomousScene<'source> {
     /// Installs the shop presentation for the next pass; `None` hides the overlay (shop closed).
@@ -184,6 +185,7 @@ impl<'source> AutonomousScene<'source> {
             let wheels = if overlay.updates >= 2 { DIAL_WHEELS } else { 1 };
             for (k, &position) in overlay.dial_positions.iter().enumerate().take(wheels) {
                 let world = math::multiply(&dial_global, &wheel_transform(root, k, position));
+                let start = work.draws.len();
                 push_mesh_draws(
                     assets,
                     dial_asset,
@@ -197,6 +199,9 @@ impl<'source> AutonomousScene<'source> {
                     true,
                     &mut work.draws,
                 )?;
+                for draw in &mut work.draws[start..] {
+                    draw.blend_queue_id = Some(BlendQueueId::ShopWheel(k));
+                }
             }
         }
         // `00425b5b` submits money wheels before the `00426090` candidate, so equal-depth skin draws

@@ -4,6 +4,7 @@
 //! [`EndingOverlay`](crate::overlay::ending::EndingOverlay).
 
 use super::shop as tv_overlay;
+use crate::scene::BlendQueueId;
 use crate::scene::{
     AutonomousScene, CachedClip, CameraMatrices, ClipGroup, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
     OverlayCamera, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedScene, QueuePass, SOURCE_EPSILON,
@@ -453,6 +454,7 @@ impl<'source> AutonomousScene<'source> {
                         draw.light_index = 0;
                         draw.bucket = bucket;
                         draw.queue_sequence = first_sequence + ordinal as u64;
+                        draw.blend_queue_id = Some(BlendQueueId::Smoke(ordinal));
                     }
                 }
             }

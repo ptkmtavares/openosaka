@@ -116,13 +116,24 @@ pub struct PreparedLight<'source> {
     pub view_position: [f32; 4],
 }
 
+/// Stable instance identity for blending across frames of a single scene producer.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum BlendQueueId {
+    /// A row in the autonomous scene's construction-time queue.
+    Scene(usize),
+    /// A particle slot in the ending's fixed smoke array.
+    Smoke(usize),
+    /// A money-wheel slot in the shop.
+    ShopWheel(usize),
+}
+
 /// One submesh draw with every value the renderer uploads for it: the unit of a [`PreparedScene`].
 #[derive(Clone)]
 pub struct PreparedDraw<'scene, 'source> {
     /// Position of the draw in the source queue; ties inside a depth bucket resolve by it.
     pub queue_sequence: u64,
-    /// Stable autonomous queue-row identity for interpolation; other producers use their queue sequence.
-    pub blend_queue_id: Option<usize>,
+    /// Stable instance identity for interpolation; untagged producers use their queue sequence.
+    pub blend_queue_id: Option<BlendQueueId>,
     /// Source material-input sequence number of the draw's material (0 for generated overlay draws).
     pub material_sequence: u64,
     /// Source draw context slot; draws sort by it first.

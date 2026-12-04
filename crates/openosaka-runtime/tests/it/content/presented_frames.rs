@@ -3,9 +3,9 @@
 //! with each other; nothing is recorded or compared with another build (`openosaka debug replay` does that).
 use openosaka_config::VisualOptions;
 use openosaka_content::ContentStore;
-use openosaka_runtime::session::{Session, SessionConfig, SessionError};
+use openosaka_runtime::session::{Command, Session, SessionConfig, SessionError};
 use openosaka_scene::animation::BlendPlan;
-use openosaka_scene::scene::PreparedScene;
+use openosaka_scene::scene::{BlendQueueId, PreparedScene};
 
 use crate::support::base_content;
 
@@ -136,5 +136,58 @@ fn the_presented_frames_of_a_seed_repeat_exactly() {
         let (first, second) = (frame_words(visual), frame_words(visual));
         let tick = first.iter().zip(&second).position(|(a, b)| a != b);
         assert!(tick.is_none(), "the frames first differ at update {tick:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn reordered_smoke_and_shop_wheels_blend_from_their_own_positions() {
+    let store = openosaka_content::ContentStore::open(&openosaka_testkit::content()).expect("open imported content");
+    for (command, smoke) in [(Command::TriggerEnding, true), (Command::ForceOffer("greenCap".into()), false)] {
+        Session::with(&store, &SessionConfig::new(SEED), |session| -> Result<(), SessionError> {
+            session.command(command).expect("the overlay opens");
+            for _ in 0..100 {
+                session.step(1)?;
+                let frame = session.frame()?;
+                let draws = &frame.scene.draws;
+                let matching: Vec<_> = draws
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, draw)| {
+                        matches!(
+                            (smoke, draw.blend_queue_id),
+                            (true, Some(BlendQueueId::Smoke(_))) | (false, Some(BlendQueueId::ShopWheel(_)))
+                        )
+                    })
+                    .map(|(index, _)| index)
+                    .collect();
+                let Some(&first) = matching.first() else { continue };
+                let Some(&second) = matching.iter().find(|&&index| {
+                    draws[index].blend_queue_id != draws[first].blend_queue_id
+                        && draws[index].mesh_index == draws[first].mesh_index
+                        && draws[index].submesh_index == draws[first].submesh_index
+                }) else {
+                    continue;
+                };
+                let mut from = frame.scene.clone();
+                let draws = from.draws.make_mut();
+                draws[first].world[12] = 0.0;
+                draws[second].world[12] = 100.0;
+                let mut to = from.clone();
+                let draws = to.draws.make_mut();
+                draws[first].world[12] = 20.0;
+                draws[second].world[12] = 120.0;
+                draws.swap(first, second);
+                let mut plan = BlendPlan::default();
+                assert!(plan.fit(&from, &to));
+                let mut shown = to.clone();
+                plan.apply(&from, &to, 0.5, &mut shown);
+                assert_eq!(shown.draws[first].world[12], 110.0);
+                assert_eq!(shown.draws[second].world[12], 10.0);
+                return Ok(());
+            }
+            panic!("overlay did not present two instances");
+        })
+        .expect("the session runs");
     }
 }

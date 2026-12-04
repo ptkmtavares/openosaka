@@ -1,6 +1,6 @@
 use super::blend;
 use crate::camera::CameraMatrices;
-use crate::scene::{PreparedDraw, PreparedScene, SceneAssets, shader_rows};
+use crate::scene::{BlendQueueId, PreparedDraw, PreparedScene, SceneAssets, shader_rows};
 use openosaka_core::math::{self, Mat4};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -27,9 +27,9 @@ fn same_draw(a: &PreparedDraw<'_, '_>, b: &PreparedDraw<'_, '_>) -> bool {
         && a.source_transform_name == b.source_transform_name
 }
 
-/// A stable autonomous row or another producer's queue sequence, plus its material and mesh identity.
+/// A stable instance or another producer's queue sequence, plus its material and mesh identity.
 /// The depth bucket is left out: it follows the camera, so a turn can reorder draws without changing them.
-type DrawIdentity = (u32, Option<usize>, u64, u64, usize, usize, usize);
+type DrawIdentity = (u32, Option<BlendQueueId>, u64, u64, usize, usize, usize);
 
 fn draw_identity(draw: &PreparedDraw<'_, '_>) -> DrawIdentity {
     (
@@ -376,7 +376,7 @@ mod tests {
         };
         let draw = PreparedDraw {
             queue_sequence: 1,
-            blend_queue_id: Some(1),
+            blend_queue_id: Some(BlendQueueId::Scene(1)),
             material_sequence: 0,
             context_slot: 0,
             pass: QueuePass::Primary,
@@ -421,7 +421,7 @@ mod tests {
         };
         let mut second = draw.clone();
         second.queue_sequence = 2;
-        second.blend_queue_id = Some(2);
+        second.blend_queue_id = Some(BlendQueueId::Scene(2));
         second.world[12] = 100.0;
         fn frame<'scene, 'source>(draws: Vec<PreparedDraw<'scene, 'source>>) -> PreparedScene<'scene, 'source> {
             PreparedScene {
@@ -473,5 +473,19 @@ mod tests {
         plan.apply(&legacy_from, &legacy_to, 0.5, &mut shown);
         assert_eq!(shown.draws[0].world[12], 10.0);
         assert_eq!(shown.draws[1].world[12], 110.0);
+        for (first, second) in
+            [(BlendQueueId::Smoke(1), BlendQueueId::Smoke(2)), (BlendQueueId::ShopWheel(1), BlendQueueId::ShopWheel(2))]
+        {
+            let mut overlay_from = from.clone();
+            let mut overlay_to = to.clone();
+            overlay_from.draws.make_mut()[0].blend_queue_id = Some(first);
+            overlay_from.draws.make_mut()[1].blend_queue_id = Some(second);
+            overlay_to.draws.make_mut()[0].blend_queue_id = Some(second);
+            overlay_to.draws.make_mut()[1].blend_queue_id = Some(first);
+            assert!(plan.fit(&overlay_from, &overlay_to));
+            plan.apply(&overlay_from, &overlay_to, 0.5, &mut shown);
+            assert_eq!(shown.draws[0].world[12], 110.0);
+            assert_eq!(shown.draws[1].world[12], 10.0);
+        }
     }
 }

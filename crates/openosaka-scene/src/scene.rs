@@ -47,7 +47,8 @@ pub(crate) use prepared::{
     UV_BYTES, UiKind, shader_family, shader_rows,
 };
 pub use prepared::{
-    PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
+    BlendQueueId, PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout,
+    VertexSource,
 };
 pub(crate) use queue::{
     QueuedSceneEntry, ResolvedSceneQueue, append_actor_scene_queues, append_asset_scene_queues, argb_rgba,

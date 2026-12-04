@@ -7,6 +7,7 @@ use super::{
 use super::{CameraMatrices, Mat4, PoseState};
 use crate::overlay::ending::EndingFrame;
 use crate::overlay::shop::OverlayCamera;
+use crate::scene::BlendQueueId;
 
 impl<'source> AutonomousScene<'source> {
     /// Builds draw data from the current pass without advancing camera or solver state.
@@ -196,7 +197,7 @@ impl<'source> AutonomousScene<'source> {
                 };
                 draws.push(PreparedDraw {
                     queue_sequence: queue_sequence as u64,
-                    blend_queue_id: Some(owner.home),
+                    blend_queue_id: Some(BlendQueueId::Scene(owner.home)),
                     material_sequence: material_ordinal as u64,
                     context_slot: owner.context_slot,
                     pass,
