@@ -36,6 +36,29 @@ fn mod_management_preserves_order_text_and_recovers_removed_sources() {
 }
 
 #[test]
+fn mod_management_does_not_write_an_oversized_or_invalid_order() {
+    use std::io::Write;
+
+    let root = openosaka_testkit::Scratch::new("management-order-limit");
+    let mods = root.join("mods");
+    fs::create_dir_all(&mods).unwrap();
+    source(&mods, "a");
+    let order = mods.join("order.txt");
+    let limit = openosaka_content::MAX_ORDER_BYTES;
+    fs::write(&order, vec![b'#'; limit as usize]).unwrap();
+    let error = modpack::set_enabled(&mods, "a", true).unwrap_err();
+    assert!(error.to_string().contains("exceeds the"), "{error}");
+    assert_eq!(fs::metadata(&order).unwrap().len(), limit);
+    fs::OpenOptions::new().append(true).open(&order).unwrap().write_all(b"#").unwrap();
+    let error = modpack::set_enabled(&mods, "a", true).unwrap_err();
+    assert!(error.to_string().contains("exceeds the"), "{error}");
+    assert_eq!(fs::metadata(&order).unwrap().len(), limit + 1);
+    fs::write(&order, [0xff]).unwrap();
+    assert!(modpack::set_enabled(&mods, "a", true).is_err());
+    assert_eq!(fs::read(&order).unwrap(), [0xff]);
+}
+
+#[test]
 fn mod_management_busy_and_disabled_are_visible() {
     let root = openosaka_testkit::Scratch::new("management-lock");
     let mods = root.join("mods");

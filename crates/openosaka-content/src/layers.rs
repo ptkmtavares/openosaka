@@ -11,6 +11,18 @@ use std::path::{Path, PathBuf};
 pub const BUILD_API: u32 = 1;
 /// The load order of the mods, in the mods directory.
 pub const ORDER_FILE: &str = "order.txt";
+/// Maximum load-order text size, bounding memory when reading a user-controlled file.
+pub const MAX_ORDER_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Reads the mod load order as UTF-8, refusing text larger than [`MAX_ORDER_BYTES`].
+///
+/// # Errors
+/// Returns the I/O error for a missing, unreadable, oversized or non-UTF-8 file.
+pub fn read_order_file(mods_dir: &Path) -> std::io::Result<String> {
+    let bytes = openosaka_core::fs::read_bounded(&mods_dir.join(ORDER_FILE), MAX_ORDER_BYTES)?;
+    String::from_utf8(bytes).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+}
+
 /// The directory of the mods directory that holds the converted layers, one folder per mod id.
 pub const BUILT_DIR: &str = ".built";
 /// What a converted layer was built from, in its folder.

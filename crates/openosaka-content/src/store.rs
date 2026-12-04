@@ -248,8 +248,7 @@ impl ContentStore {
             Layers::BaseOnly => return Ok(store),
             Layers::Ordered(ids) => (Cow::Borrowed(ids), Vec::new(), None),
             Layers::All | Layers::Before(_) => {
-                let crate::OrderFile { ids, warnings } = match std::fs::read_to_string(mods_dir.join(crate::ORDER_FILE))
-                {
+                let crate::OrderFile { ids, warnings } = match crate::read_order_file(mods_dir) {
                     Ok(text) => parse_order(&text),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::OrderFile::default(),
                     Err(e) => crate::OrderFile {

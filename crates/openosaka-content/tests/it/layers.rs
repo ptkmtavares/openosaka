@@ -176,6 +176,26 @@ fn order_txt_tolerates_blank_comment_crlf_duplicates_and_missing_ids() {
 }
 
 #[test]
+fn oversized_or_invalid_order_is_not_applied() {
+    let t = Tree::new("order-limit");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install("a", &[("textures/FACE", "ktx2", b"a")], &[]);
+    let mut order = String::from("a\n#");
+    order.push_str(&"x".repeat(openosaka_content::MAX_ORDER_BYTES as usize - order.len()));
+    t.order(&order);
+    assert_eq!(ids(&t.open()), ["a"]);
+    order.push('x');
+    t.order(&order);
+    let store = t.open();
+    assert!(store.mods().is_empty());
+    assert!(store.warnings().iter().any(|warning| warning.contains("exceeds the")), "{:?}", store.warnings());
+    std::fs::write(t.mods().join("order.txt"), [0xff]).unwrap();
+    let store = t.open();
+    assert!(store.mods().is_empty());
+    assert!(store.warnings().iter().any(|warning| warning.contains("order.txt unreadable")), "{:?}", store.warnings());
+}
+
+#[test]
 fn mod_with_behavior_section_or_api_3_is_ignored() {
     let t = Tree::new("api");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);

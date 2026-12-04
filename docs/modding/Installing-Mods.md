@@ -115,6 +115,8 @@ reports that as a conflict (the replacing mod wins).
 - An invalid id, or an id listed again, is dropped with a warning; the first position is kept.
 - A mod that is installed but not listed in `order.txt` is **not applied**. `mod add` appends the line for you.
 - A listed id that is not installed (or was never built) is skipped with a warning.
+- The file is limited to 16 MiB. If it is larger or unreadable, the game warns and applies no mods; mod commands
+  refuse to modify it until the file is fixed.
 
 Use `mod move <id> --before <other>` or `--after <other>` to reorder enabled mods. `mod disable <id>` removes
 all of its order entries, and `mod enable <id>` appends it if absent. Enabling does not rebuild a stale or missing

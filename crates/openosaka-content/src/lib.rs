@@ -29,8 +29,8 @@ pub use contract::OSAKA_ROOT_SCALE;
 pub use cue::{CUES, MUSIC_MEMBER, cue_member};
 pub use error::{ContentError, Result};
 pub use layers::{
-    BUILD_API, BUILD_RECORD_FILE, BUILT_DIR, BuildRecord, CONTENT_MANIFEST_FILE, MANIFEST_FILE, ModInfo, ORDER_FILE,
-    OrderFile, SourceHash, built_dir, hash_file, is_valid_slug, parse_order,
+    BUILD_API, BUILD_RECORD_FILE, BUILT_DIR, BuildRecord, CONTENT_MANIFEST_FILE, MANIFEST_FILE, MAX_ORDER_BYTES,
+    ModInfo, ORDER_FILE, OrderFile, SourceHash, built_dir, hash_file, is_valid_slug, parse_order, read_order_file,
 };
 pub use model::{
     ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
