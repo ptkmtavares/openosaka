@@ -113,7 +113,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     let viewporter = globals.bind::<WpViewporter, _, _>(&qh, 1..=1, ()).ok();
     let display = Display::new(&connection)?;
     let wake = Arc::new(sys::Wake::new()?);
-    wake.stop_on_signals();
+    wake.stop_on_signals()?;
     let pointer = Arc::new(CameraPointer::default());
     let controls = run.settings.wallpaper_controls();
     let pointing = controls

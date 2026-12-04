@@ -20,7 +20,7 @@ use crate::run::Run;
 pub(super) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     // The signal handlers write to this wake pipe, so it outlives the event loop; the loop reads `sys::stopped`.
     let wake = sys::Wake::new()?;
-    wake.stop_on_signals();
+    wake.stop_on_signals()?;
     let pointer = Arc::new(CameraPointer::default());
     run.with_world(&pointer, |input| app::wallpaper(run, input, Arc::clone(&pointer)))
 }
