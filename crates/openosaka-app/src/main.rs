@@ -275,6 +275,9 @@ fn completions(shell: clap_complete::Shell, output: &mut dyn io::Write) -> io::R
 
     let mut output = Output { writer: output, error: None };
     clap_complete::generate(shell, &mut Cli::command(), "openosaka", &mut output);
+    if output.error.is_none() {
+        output.error = output.writer.flush().err();
+    }
     match output.error {
         None => Ok(()),
         Some(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
@@ -676,6 +679,16 @@ mod tests {
             }
         }
 
+        struct FlushFailed(io::ErrorKind);
+        impl io::Write for FlushFailed {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Err(self.0.into())
+            }
+        }
+
         for &shell in clap_complete::Shell::value_variants() {
             let mut expected = Vec::new();
             clap_complete::generate(shell, &mut Cli::command(), "openosaka", &mut expected);
@@ -684,6 +697,12 @@ mod tests {
             assert!(!actual.is_empty(), "{shell:?}");
             assert_eq!(actual, expected, "{shell:?}");
             assert!(completions(shell, &mut Failed(io::ErrorKind::BrokenPipe)).is_ok(), "{shell:?}");
+            assert!(completions(shell, &mut FlushFailed(io::ErrorKind::BrokenPipe)).is_ok(), "{shell:?}");
+            assert_eq!(
+                completions(shell, &mut FlushFailed(io::ErrorKind::PermissionDenied)).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied,
+                "{shell:?}"
+            );
             assert_eq!(
                 completions(shell, &mut Failed(io::ErrorKind::PermissionDenied)).unwrap_err().kind(),
                 io::ErrorKind::PermissionDenied,
