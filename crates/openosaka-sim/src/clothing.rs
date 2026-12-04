@@ -344,14 +344,6 @@ impl AppearanceState {
             node_gates: Vec::with_capacity(INSTALLS.len() + ALTERNATIVES.len()),
             textures: Vec::with_capacity(16),
         };
-        for install in INSTALLS {
-            if let Some(node) = install.node {
-                state.set_gate(node, 0.0);
-            }
-        }
-        for alternative in ALTERNATIVES {
-            state.set_gate(alternative.node, 0.0);
-        }
         state.install(clothing);
         state
     }
