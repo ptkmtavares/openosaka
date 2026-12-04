@@ -24,7 +24,10 @@ const RETRY: Duration = Duration::from_millis(100);
 /// Size in physical pixels of a `logical` layer surface at the given scale. `scale120` is the
 /// fractional-scale numerator over 120 (`round(logical * scale / 120)` as in the protocol).
 pub(super) fn physical_size(logical: (u32, u32), scale120: u32) -> (u32, u32) {
-    let scale = |v: u32| (u64::from(v) * u64::from(scale120) + u64::from(SCALE_UNITS / 2)) as u32 / SCALE_UNITS;
+    let scale = |v: u32| {
+        let pixels = (u64::from(v) * u64::from(scale120) + u64::from(SCALE_UNITS / 2)) / u64::from(SCALE_UNITS);
+        u32::try_from(pixels).unwrap_or(u32::MAX)
+    };
     (scale(logical.0), scale(logical.1))
 }
 
@@ -478,6 +481,8 @@ mod tests {
         assert_eq!(physical_size((1920, 1080), 120), (1920, 1080));
         assert_eq!(physical_size((1920, 1080), 180), (2880, 1620));
         assert_eq!(physical_size((1366, 768), 150), (1708, 960));
+        assert_eq!(physical_size((40_000_000, 1), 120), (40_000_000, 1));
+        assert_eq!(physical_size((u32::MAX, 1), 240), (u32::MAX, 2));
         assert_eq!(physical_size((0, 0), 240), (0, 0));
     }
 }
