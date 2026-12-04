@@ -81,7 +81,7 @@ impl From<SessionError> for Stop {
 ///
 /// The header's registry map gives the settings the session ran with. `game.initialize` and `window.clip` only apply
 /// to a window run (a headless or wallpaper run ignores them), as in the frontends. A recording that started from a
-/// native save (`start.osaka`, also what `game.initialize` starts from) is replayed from a copy of it.
+/// native save (`start.osaka`) is replayed from a copy of it.
 pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfile>), String> {
     let header = &bundle.header;
     if header.frontend == "crash-test" {
