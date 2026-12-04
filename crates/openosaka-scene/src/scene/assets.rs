@@ -171,14 +171,13 @@ pub struct SceneAssets {
 /// Triangle-list (`4`) or strip (`5`) D3D primitive type and primitive count of one geometry's index span.
 pub(crate) fn primitive(geometry: &GeometryDef) -> Result<(u32, u32), SceneError> {
     match geometry.mode {
-        PrimitiveMode::TriangleStrip => {
-            geometry.index_count.checked_sub(2).map(|count| (PRIMITIVE_TRIANGLE_STRIP, count)).ok_or_else(|| {
-                contract(format!(
-                    "{}: triangle-strip index span {} is shorter than three",
-                    geometry.name, geometry.index_count
-                ))
-            })
+        PrimitiveMode::TriangleStrip if geometry.index_count >= 3 => {
+            Ok((PRIMITIVE_TRIANGLE_STRIP, geometry.index_count - 2))
         }
+        PrimitiveMode::TriangleStrip => Err(contract(format!(
+            "{}: triangle-strip index span {} is shorter than three",
+            geometry.name, geometry.index_count
+        ))),
         PrimitiveMode::Triangles if geometry.index_count >= 3 && geometry.index_count.is_multiple_of(3) => {
             Ok((PRIMITIVE_TRIANGLE_LIST, geometry.index_count / 3))
         }
@@ -565,5 +564,29 @@ impl SceneAssets {
             .material_texture_resource(asset_index, material_index)?
             .and_then(|(asset, resource)| self.assets[asset].resources.get(resource)?.frames.first().copied())
             .is_some_and(|frame| self.textures[frame].image.alpha))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_triangle_strip_needs_three_indices() {
+        let geometry = |index_count| GeometryDef {
+            name: "strip".into(),
+            vertex_count: 4,
+            vertex_bytes: Vec::new(),
+            index_bytes: Vec::new(),
+            index_count,
+            mode: PrimitiveMode::TriangleStrip,
+            stride: 20,
+            mask: 0,
+        };
+        for count in 0..3 {
+            assert!(primitive(&geometry(count)).is_err(), "strip with {count} indices");
+        }
+        assert_eq!(primitive(&geometry(3)).unwrap(), (PRIMITIVE_TRIANGLE_STRIP, 1));
+        assert_eq!(primitive(&geometry(4)).unwrap(), (PRIMITIVE_TRIANGLE_STRIP, 2));
     }
 }
