@@ -196,6 +196,7 @@ impl<'source> AutonomousScene<'source> {
                 };
                 draws.push(PreparedDraw {
                     queue_sequence: queue_sequence as u64,
+                    blend_queue_id: Some(owner.home),
                     material_sequence: material_ordinal as u64,
                     context_slot: owner.context_slot,
                     pass,

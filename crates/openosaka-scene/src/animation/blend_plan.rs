@@ -27,14 +27,15 @@ fn same_draw(a: &PreparedDraw<'_, '_>, b: &PreparedDraw<'_, '_>) -> bool {
         && a.source_transform_name == b.source_transform_name
 }
 
-/// What makes a draw the same draw in two frames of one producer: the queue row, material, mesh and submesh it comes
-/// from. The depth bucket is left out: it follows the camera, so a turn of the camera reorders draws without changing them.
-type DrawIdentity = (u32, u64, u64, usize, usize, usize);
+/// A stable autonomous row or another producer's queue sequence, plus its material and mesh identity.
+/// The depth bucket is left out: it follows the camera, so a turn can reorder draws without changing them.
+type DrawIdentity = (u32, Option<usize>, u64, u64, usize, usize, usize);
 
 fn draw_identity(draw: &PreparedDraw<'_, '_>) -> DrawIdentity {
     (
         draw.context_slot,
-        draw.queue_sequence,
+        draw.blend_queue_id,
+        if draw.blend_queue_id.is_some() { 0 } else { draw.queue_sequence },
         draw.material_sequence,
         draw.asset_index,
         draw.mesh_index,
@@ -72,7 +73,7 @@ fn pair_draws(
     if from.len() != to.len() {
         return None;
     }
-    if from.iter().zip(to).all(|(a, b)| same_draw(a, b)) {
+    if from.iter().zip(to).all(|(a, b)| a.blend_queue_id == b.blend_queue_id && same_draw(a, b)) {
         return Some(Pairing::InPlace);
     }
     let keyed = |keys: &mut Vec<(DrawIdentity, usize)>, draws: &[PreparedDraw<'_, '_>]| {
@@ -338,5 +339,139 @@ impl BlendPlan {
             overlay.pv_rows = blend::mix_rows(&a.pv_rows, &b.pv_rows, t);
             overlay.projection_rows = blend::mix_rows(&a.projection_rows, &b.projection_rows, t);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{QueuePass, ShaderFamily, VertexSource};
+    use openosaka_content::model::{GeometryDef, MaterialDef, MeshDef, PrimitiveMode, ShaderKind, SubmeshDef};
+
+    #[test]
+    fn reordered_instances_interpolate_from_their_own_previous_positions() {
+        let submesh = SubmeshDef { material: "m".into(), geometry: "g".into(), material_index: 0, geometry_index: 0 };
+        let mesh = MeshDef { name: "mesh".into(), submeshes: vec![submesh.clone()] };
+        let geometry = GeometryDef {
+            name: "g".into(),
+            vertex_count: 0,
+            vertex_bytes: Vec::new(),
+            index_bytes: Vec::new(),
+            index_count: 0,
+            mode: PrimitiveMode::Triangles,
+            stride: 0,
+            mask: 0,
+        };
+        let material = MaterialDef {
+            name: "m".into(),
+            shader: ShaderKind::Skinned,
+            source_type: 4,
+            resource: String::new(),
+            source_resource: String::new(),
+            rgba: [1.0; 4],
+            extra: None,
+            bone_names: Vec::new(),
+            cloth: None,
+            texture_name: None,
+        };
+        let draw = PreparedDraw {
+            queue_sequence: 1,
+            blend_queue_id: Some(1),
+            material_sequence: 0,
+            context_slot: 0,
+            pass: QueuePass::Primary,
+            bucket: 0,
+            source_mesh_name: "mesh",
+            source_transform_name: "root",
+            asset_index: 0,
+            mesh_index: 0,
+            submesh_index: 0,
+            geometry_index: 0,
+            material_index: 0,
+            mesh: &mesh,
+            submesh: &submesh,
+            geometry: &geometry,
+            material: &material,
+            primitive_type: 4,
+            first_index: 0,
+            index_count: 0,
+            vertex_count: 0,
+            primitive_count: 0,
+            vertex_source: VertexSource::Model,
+            cloth_index: None,
+            shader_family: ShaderFamily::Static,
+            depth_write: true,
+            texture_resource_name: None,
+            texture_frame: 0,
+            texture_frame_id: 0,
+            matrix_register_base: 0,
+            matrix_rows: [[0.0; 4]; 4],
+            perspective_projection: true,
+            world: math::IDENTITY,
+            palette_rows: 0..0,
+            material_rgba: [1.0; 4],
+            material_extra: None,
+            source_flags: [0; 3],
+            ambient: [0.0; 4],
+            uv_rows: [[0.0; 4]; 2],
+            light_index: 0,
+            object_light_position: [0.0; 4],
+            generated: false,
+            balloon_tip: None,
+        };
+        let mut second = draw.clone();
+        second.queue_sequence = 2;
+        second.blend_queue_id = Some(2);
+        second.world[12] = 100.0;
+        fn frame<'scene, 'source>(draws: Vec<PreparedDraw<'scene, 'source>>) -> PreparedScene<'scene, 'source> {
+            PreparedScene {
+                phase: "test",
+                producer_id: 1,
+                revision: 0,
+                camera: CameraMatrices { view: math::IDENTITY, projection: math::IDENTITY },
+                projection_rows: [[0.0; 4]; 4],
+                pv_rows: [[0.0; 4]; 4],
+                draws: draws.into(),
+                palette_rows: Vec::new().into(),
+                clear_rgba: [0.0; 4],
+                clear_depth: 1.0,
+                ambient: [0.0; 4],
+                lights: Vec::new().into(),
+                cloth: None,
+                cloths: Vec::new().into(),
+                overlay: None,
+                ui: None,
+            }
+        }
+        let from = frame(vec![draw.clone(), second.clone()]);
+        let mut next_first = draw;
+        let mut next_second = second;
+        next_first.world[12] = 20.0;
+        next_second.world[12] = 120.0;
+        next_first.queue_sequence = 2;
+        next_second.queue_sequence = 1;
+        let to = frame(vec![next_second, next_first]);
+        let mut plan = BlendPlan::default();
+        assert!(plan.fit(&from, &to));
+        let mut shown = to.clone();
+        plan.apply(&from, &to, 0.5, &mut shown);
+        assert_eq!(shown.draws[0].world[12], 110.0);
+        assert_eq!(shown.draws[1].world[12], 10.0);
+        let mut same_order = to.clone();
+        same_order.draws.make_mut().swap(0, 1);
+        assert!(plan.fit(&from, &same_order));
+        plan.apply(&from, &same_order, 0.5, &mut shown);
+        assert_eq!(shown.draws[0].world[12], 10.0);
+        assert_eq!(shown.draws[1].world[12], 110.0);
+
+        let mut legacy_from = from.clone();
+        let mut legacy_to = same_order.clone();
+        for draw in legacy_from.draws.make_mut().iter_mut().chain(legacy_to.draws.make_mut()) {
+            draw.blend_queue_id = None;
+        }
+        assert!(plan.fit(&legacy_from, &legacy_to));
+        plan.apply(&legacy_from, &legacy_to, 0.5, &mut shown);
+        assert_eq!(shown.draws[0].world[12], 10.0);
+        assert_eq!(shown.draws[1].world[12], 110.0);
     }
 }

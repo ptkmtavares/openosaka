@@ -547,6 +547,7 @@ fn push_mask<'source>(
     let pass = if alpha == 1.0 { QueuePass::Primary } else { QueuePass::Secondary };
     draws.push(PreparedDraw {
         queue_sequence: draws.len() as u64,
+        blend_queue_id: None,
         material_sequence: 0,
         context_slot: 1,
         pass,

@@ -253,6 +253,7 @@ impl<'source> SceneState<'source> {
         let cloth_index = (material.source_type == CLOTH_TYPE7).then_some(0);
         draws.push(PreparedDraw {
             queue_sequence: queue_input.sequence,
+            blend_queue_id: None,
             material_sequence: material_input.sequence,
             context_slot: queue_input.context_slot,
             pass,

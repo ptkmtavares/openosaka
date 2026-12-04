@@ -154,6 +154,7 @@ pub(crate) fn push_mesh_draws<'source>(
         let uv_rows = texture_affine(channels, texture_resource_name);
         draws.push(PreparedDraw {
             queue_sequence: draws.len() as u64,
+            blend_queue_id: None,
             material_sequence: 0,
             context_slot: 0,
             pass: if depth_write { QueuePass::Primary } else { QueuePass::Secondary },
@@ -214,6 +215,7 @@ pub(super) fn push_balloon<'source>(
     let (_, white) = texture_index(assets, "WHITETEX")?;
     draws.push(PreparedDraw {
         queue_sequence: draws.len() as u64,
+        blend_queue_id: None,
         material_sequence: 0,
         context_slot: 0,
         pass: QueuePass::Primary,

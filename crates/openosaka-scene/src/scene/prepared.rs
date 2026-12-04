@@ -121,6 +121,8 @@ pub struct PreparedLight<'source> {
 pub struct PreparedDraw<'scene, 'source> {
     /// Position of the draw in the source queue; ties inside a depth bucket resolve by it.
     pub queue_sequence: u64,
+    /// Stable autonomous queue-row identity for interpolation; other producers use their queue sequence.
+    pub blend_queue_id: Option<usize>,
     /// Source material-input sequence number of the draw's material (0 for generated overlay draws).
     pub material_sequence: u64,
     /// Source draw context slot; draws sort by it first.
