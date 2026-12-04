@@ -611,6 +611,31 @@ fn debug_tools_lists_the_mcp_tools_with_their_schemas() -> TestResult {
 
 #[cfg(feature = "debug")]
 #[test]
+fn capture_rejects_case_insensitive_variant_collisions_before_creating_output() -> TestResult {
+    let scratch = Scratch::new("capture-variant-collision")?;
+    let out = scratch.path().join("out");
+    let output = scratch.run(&[
+        "debug",
+        "capture",
+        "--seed",
+        "1",
+        "--at",
+        "1",
+        "--out",
+        &out.to_string_lossy(),
+        "--variant",
+        "Demo",
+        "--variant",
+        "demo",
+    ])?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).contains("given twice"), "{}", stderr(&output));
+    assert!(!out.exists(), "collision must not create the output directory");
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
 fn debug_run_refuses_a_bad_scenario_and_records_a_failed_call() -> TestResult {
     let scratch = Scratch::new("debug-run-bad")?;
     let bad = scratch.path().join("bad.jsonl");
