@@ -3,7 +3,7 @@
 use super::{Env, base_bytes, base_content, headless, mod_toml, rename_node_glb, spec, write_files};
 use openosaka_content::{BuildRecord, Origin, SourceHash, hash_file};
 use openosaka_import::{ContentWriter, SourceFile};
-use openosaka_runtime::{CameraPointer, WorldError, with_world};
+use openosaka_runtime::{CameraPointer, ProfileError, WorldError, persistence::StoreError, with_world};
 use std::path::Path;
 
 /// Installs a mod the way `mod build` would leave it (`mods/<id>` source, `mods/.built/<id>` layer, `order.txt`)
@@ -108,7 +108,7 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
     inside_mods.persistence =
         Some(openosaka_config::Persistence::new(env.mods().join("profile"), openosaka_config::SaveName::default()));
     let error = with_world::<_, WorldError>(inside_mods, |_| Ok(())).expect_err("a profile under mods/ is refused");
-    assert!(!error.to_string().is_empty());
+    assert!(matches!(error, WorldError::Profile(ProfileError::Store(StoreError::UnsafePath { .. }))), "{error}");
 }
 
 /// When the base content cannot build the world either, that error is the result (no loop, no third attempt).
