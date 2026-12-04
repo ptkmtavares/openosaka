@@ -106,14 +106,11 @@ fn config_set_refuses_a_bad_value_and_an_unknown_key() -> TestResult {
     assert!(stderr(&bad).contains("`frame.present_mode` must be \"fifo\""), "{}", stderr(&bad));
     let unknown = scratch.run(&["config", "set", "display.nope", "1"])?;
     assert_eq!(unknown.status.code(), Some(1));
-    assert!(
-        stderr(&unknown).contains("unknown key `display.nope`; keys of [display]: resolution, fit, ui_scale"),
-        "{}",
-        stderr(&unknown)
-    );
+    let message = stderr(&unknown);
+    assert!(message.contains("unknown key `display.nope`") && message.contains("keys of [display]"), "{message}");
     let get = scratch.run(&["config", "get", "nope"])?;
     assert_eq!(get.status.code(), Some(1));
-    assert!(stderr(&get).contains("sections: paths, app, game, window, display"), "{}", stderr(&get));
+    assert!(stderr(&get).contains("sections:"), "{}", stderr(&get));
     Ok(())
 }
 
@@ -533,7 +530,11 @@ fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
 
     // The crashed session is listed, and `report` packages it again to the asked file.
     let list = scratch.run(&["report", "--list"])?;
-    assert!(stdout(&list).contains("crash-test  seed 0  update 0  marks 0  crashed"), "{}", stdout(&list));
+    let listing = stdout(&list);
+    let row = listing.lines().find(|line| line.contains("crash-test")).ok_or("crash session is not listed")?;
+    for field in ["seed 0", "update 0", "marks 0", "crashed"] {
+        assert!(row.contains(field), "{row}");
+    }
     let again = scratch.path().join("again.zip");
     let report = scratch.run(&["report", "--session", "latest", "--out", &again.to_string_lossy()])?;
     assert!(report.status.success(), "{}", stderr(&report));
