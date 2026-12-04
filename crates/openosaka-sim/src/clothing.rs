@@ -1,7 +1,9 @@
+//! Clothing selection and appearance installation.
+
 use crate::Rng;
 use openosaka_content::save::SavedItem;
 
-// Original constructor0042d8c0: lexical registry order, argument7 exclusion flags.
+/// Wardrobe in the original's registry order; the flag marks clothing excluded in ordinary mode. Source: `0042d8c0`.
 const WARDROBE: [(&str, bool); 22] = [
     ("chuchu", true),
     ("clothAzmanga", true),

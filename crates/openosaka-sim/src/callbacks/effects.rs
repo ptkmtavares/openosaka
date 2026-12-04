@@ -1,3 +1,5 @@
+//! Callback effects on the actor, items and clothing.
+
 use super::{ActorState, Brain, Items, Params, Rng, Token, accessory_bucket, change_clothing};
 
 /// `japanet` (`0044dda0`): actor byte `+14d` = 1.
@@ -32,8 +34,7 @@ pub fn room_out(actor: &mut ActorState<'_>, params: &Params) {
     }
 }
 
-/// `changeCloth` (`0044d510`): deactivates the active clothing (presentation only), then chooses
-/// the clothing to activate. Returns the worn clothing name.
+/// Chooses the clothing activated by `changeCloth`; the caller installs it. Source: `0044d510`.
 pub fn change_cloth(items: &Items<'_>, hirahira: bool, params: &Params, rng: &mut Rng) -> &'static str {
     change_clothing(|name| items.active(name), hirahira, params.first().and_then(Token::as_text), rng)
 }

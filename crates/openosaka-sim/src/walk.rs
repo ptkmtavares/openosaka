@@ -75,7 +75,8 @@ impl Walk {
     }
 }
 
-/// Group time wrap of `0045d3f0` for a nonnegative or negative integer query.
+/// Wraps an integer-valued group query using the original's truncation rules. Negative exact multiples yield `period`;
+/// nonnegative queries at or above `period` subtract whole periods. Source: `0045d3f0`.
 pub fn wrap_query(query: f32, period: f32) -> f32 {
     if query < 0.0 {
         query + (1.0 - query / period).trunc() * period
