@@ -13,6 +13,7 @@ use crate::throttle::{PauseChange, Throttle};
 use openosaka_config::RENDER_SCALE_UNIT;
 use openosaka_render::scene_extent;
 use openosaka_runtime::power::Power;
+use smithay_client_toolkit::reexports::client::Proxy;
 use smithay_client_toolkit::seat::SeatState;
 
 /// Fractional-scale units per logical pixel: the `wp_fractional_scale` numerator is over 120.
@@ -29,6 +30,16 @@ pub(super) fn physical_size(logical: (u32, u32), scale120: u32) -> (u32, u32) {
         u32::try_from(pixels).unwrap_or(u32::MAX)
     };
     (scale(logical.0), scale(logical.1))
+}
+
+/// The protocol starts each surface at scale 1, even when the scale request is unavailable.
+fn needs_buffer_scale(previous: Option<u32>, requested: u32) -> bool {
+    previous.unwrap_or(1) != requested
+}
+
+/// Surfaces before version 3 cannot change the protocol's default buffer scale of one.
+fn buffer_scale(version: u32, requested: u32) -> u32 {
+    if version < 3 { 1 } else { requested }
 }
 
 impl Drop for Out {
@@ -69,6 +80,8 @@ pub(super) struct Out {
     pub(super) retry_at: Option<Instant>,
     /// Physical size the presenter and the surface scale currently use.
     pub(super) applied: (u32, u32),
+    /// Surface mapping last applied, independently of the rounded physical size.
+    pub(super) applied_mapping: Option<((u32, u32), Option<u32>, u32)>,
     pub(super) pacer: Pacer,
     /// `(producer_id, revision)` of the frame last presented here.
     pub(super) shown: Option<(u64, u64)>,
@@ -78,7 +91,9 @@ pub(super) struct Out {
 
 impl Out {
     pub(super) fn scale120(&self) -> u32 {
-        self.scale120.unwrap_or(self.int_scale * SCALE_UNITS)
+        self.scale120.unwrap_or_else(|| {
+            buffer_scale(self.layer.wl_surface().version(), self.int_scale).saturating_mul(SCALE_UNITS)
+        })
     }
 }
 
@@ -301,6 +316,7 @@ impl Wall {
             cover: Cover::new(),
             retry_at: None,
             applied: (0, 0),
+            applied_mapping: None,
             pacer: Pacer::new(self.throttle.interval()),
             shown: None,
             drawn_once: false,
@@ -350,25 +366,54 @@ impl Wall {
                 }
                 continue;
             }
-            let physical = physical_size(out.logical, out.scale120());
+            let version = out.layer.wl_surface().version();
+            let integer = buffer_scale(version, out.int_scale);
+            let scale120 = out.scale120();
+            let physical = physical_size(out.logical, scale120);
+            let mapping = (out.logical, out.scale120, out.int_scale);
             if physical.0 == 0 || physical.1 == 0 {
                 continue;
             }
             // Nothing changed since the last present: no draw and no frame callback until a new frame arrives.
-            if out.shown == Some(key) && physical == out.applied {
+            if out.shown == Some(key) && physical == out.applied && out.applied_mapping == Some(mapping) {
                 self.awaiting_frame = true;
                 continue;
             }
             // Scale: the buffer is the physical size; the compositor maps it to the logical size.
-            if physical != out.applied {
+            if out.applied_mapping != Some(mapping) {
+                let previous =
+                    out.applied_mapping.map(
+                        |(_, fractional, integer)| {
+                            if fractional.is_some() { 1 } else { buffer_scale(version, integer) }
+                        },
+                    );
+                if out.scale120.is_none() && integer != out.int_scale {
+                    eprintln!(
+                        "warning: output {}: compositor cannot set buffer scale; using logical resolution",
+                        out.name
+                    );
+                }
                 match &out.viewport {
                     Some(viewport) if out.scale120.is_some() => {
-                        viewport.set_destination(out.logical.0 as i32, out.logical.1 as i32)
+                        if needs_buffer_scale(previous, 1) {
+                            out.layer
+                                .set_buffer_scale(1)
+                                .map_err(|error| format!("{}: resetting buffer scale: {error:?}", out.name))?;
+                        }
+                        let width = i32::try_from(out.logical.0)
+                            .map_err(|_| format!("{}: logical width exceeds Wayland viewport limit", out.name))?;
+                        let height = i32::try_from(out.logical.1)
+                            .map_err(|_| format!("{}: logical height exceeds Wayland viewport limit", out.name))?;
+                        viewport.set_destination(width, height)
                     }
-                    _ => {
-                        let _ = out.layer.set_buffer_scale(out.int_scale);
+                    _ if needs_buffer_scale(previous, integer) => {
+                        out.layer
+                            .set_buffer_scale(integer)
+                            .map_err(|error| format!("{}: setting buffer scale: {error:?}", out.name))?;
                     }
+                    _ => {}
                 }
+                out.applied_mapping = Some(mapping);
             }
             let rebuilt_from = out.presenter.is_none().then(Instant::now);
             if out.presenter.is_none() {
@@ -474,7 +519,7 @@ impl Wall {
 
 #[cfg(test)]
 mod tests {
-    use super::physical_size;
+    use super::{SCALE_UNITS, buffer_scale, needs_buffer_scale, physical_size};
 
     #[test]
     fn physical_size_rounds_like_the_protocol() {
@@ -484,5 +529,21 @@ mod tests {
         assert_eq!(physical_size((40_000_000, 1), 120), (40_000_000, 1));
         assert_eq!(physical_size((u32::MAX, 1), 240), (u32::MAX, 2));
         assert_eq!(physical_size((0, 0), 240), (0, 0));
+    }
+
+    #[test]
+    fn old_surfaces_use_logical_pixels_when_integer_scaling_is_unavailable() {
+        for (version, expected) in [(1, (800, 600)), (2, (800, 600)), (3, (1600, 1200))] {
+            let scale = buffer_scale(version, 2);
+            assert_eq!(physical_size((800, 600), scale * SCALE_UNITS), expected, "surface version {version}");
+        }
+    }
+
+    #[test]
+    fn buffer_scale_requests_follow_surface_state() {
+        assert!(!needs_buffer_scale(None, 1));
+        assert!(needs_buffer_scale(None, 2));
+        assert!(needs_buffer_scale(Some(2), 1));
+        assert!(!needs_buffer_scale(Some(2), 2));
     }
 }
