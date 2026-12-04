@@ -322,7 +322,6 @@ fn hair_mesh_with_more_vertices_stays_finite_and_inside_ten_times_the_base_box()
     let store = env.store();
     assert_eq!(store.origin("models/OSAKA.meshes"), Some(Origin::Mod("hair-mesh")));
     let (base, modded) = (base_stats(&store), scene_run(&store, PASSES));
-    println!("mods hair-mesh over {PASSES} passes: base {base:?}, with the mod {modded:?}");
     assert_eq!(modded.hair_vertices, base.hair_vertices * HAIR_FACTOR as u32, "the new hair mesh is the one drawn");
     assert!(modded.skinned_vertices > base.skinned_vertices, "{modded:?} vs {base:?}");
     hair_moves(&base).expect("the base hair moves");
@@ -339,5 +338,4 @@ fn hair_mesh_with_more_vertices_stays_finite_and_inside_ten_times_the_base_box()
     let far = scene_run(&control.store(), 60);
     let error = hair_inside_ten_times_the_base_box(&far, &base).expect_err("an outlier vertex must be caught");
     assert!(error.contains("beyond ten times"), "{error}");
-    println!("mods negative control: {error}");
 }
