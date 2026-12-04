@@ -513,9 +513,17 @@ impl DynamicCloth {
     /// Where the body carries every point rigidly in the last update: the source skinning of the baseline with the dynamic bone's
     /// palette from `palettes` (the material's palettes of that update). A pinned point is at its baseline. The reference the
     /// silhouette tether of the modern dress keeps its points near, and the one a tool measures how far the skirt has gone from.
-    pub fn carried_points(&self, palettes: &[Mat4]) -> Vec<Vec3> {
-        let dynamic = &palettes[self.dynamic_bone];
-        self.vertices
+    /// Returns an error if the palette does not contain the dynamic bone.
+    pub fn carried_points(&self, palettes: &[Mat4]) -> Result<Vec<Vec3>, SceneError> {
+        let dynamic = palettes.get(self.dynamic_bone).ok_or_else(|| {
+            contract(format!(
+                "type7 palette has {} matrices but DynamicsBone requires slot {}",
+                palettes.len(),
+                self.dynamic_bone
+            ))
+        })?;
+        Ok(self
+            .vertices
             .iter()
             .zip(&self.current_baseline)
             .map(|(vertex, baseline)| {
@@ -524,7 +532,7 @@ impl DynamicCloth {
                     math::scale(math::transform_position(vertex.position, dynamic), vertex.dynamic_weight),
                 )
             })
-            .collect()
+            .collect())
     }
 
     /// The links the solver holds as undirected point pairs, smaller index first (tests compare the source's groups with the
@@ -1000,7 +1008,10 @@ mod tests {
         let (a, b, rest) = cloth.links().next().unwrap();
         assert_eq!((a, b), (0, 1));
         assert!((rest - 1.0).abs() < 1e-5, "rest length {rest}");
-        let carried = cloth.carried_points(&moved);
+        for palette in [&moved[..0], &moved[..1]] {
+            assert!(cloth.carried_points(palette).is_err(), "missing dynamic-bone palette must be rejected");
+        }
+        let carried = cloth.carried_points(&moved).unwrap();
         assert_eq!(carried.len(), 2);
         assert!((carried[0][0] - 7.0).abs() < 1e-5, "the pinned point is at its baseline: {:?}", carried[0]);
         assert!((carried[1][0] - 8.0).abs() < 1e-5, "the loose point rides with the body: {:?}", carried[1]);

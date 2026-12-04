@@ -78,7 +78,7 @@ impl AutonomousScene<'_> {
                 }
                 Ok(ClothView {
                     drawn: drawn && actor_drawn,
-                    rigid: cloth.solver.carried_points(&cloth.palette_scratch),
+                    rigid: cloth.solver.carried_points(&cloth.palette_scratch)?,
                     helpers: cloth.solver.helper_capsules(),
                     pinned: cloth.solver.pinned(),
                 })
