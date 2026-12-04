@@ -5,7 +5,7 @@ use crate::action::weighted_index;
 
 /// `0045bbc0` first output: `trunc(seconds * f32(1/3600))`.
 pub fn hour_of_day(seconds: f32) -> i32 {
-    (seconds * 0.00027777778).trunc() as i32
+    (seconds * crate::world::INV_HOUR).trunc() as i32
 }
 
 /// Actor floats `+50`, `+54`, `+58`.
@@ -280,7 +280,7 @@ pub(crate) fn first_supplier_with_policy(inputs: &SupplierInputs<'_>, rng: &mut 
         return "";
     }
     if inputs.queue_len == 1 {
-        let guard = f32::from(rng.next_u15()) * crate::original::RNG_SCALE;
+        let guard = crate::original::normalized(rng.next_u15());
         if !(guard >= 0.8) {
             return "";
         }
@@ -374,7 +374,7 @@ pub(crate) fn first_supplier_with_policy(inputs: &SupplierInputs<'_>, rng: &mut 
     add("conga", needs.hunger < 50.0 && hour >= 15, 20.0);
     add("senpuki", needs.sleepiness > 30.0 && hour >= 17, 20.0);
     if !offline && active("kotatsu") && active("reizouko") {
-        let split = f32::from(rng.next_u15()) * crate::original::RNG_SCALE;
+        let split = crate::original::normalized(rng.next_u15());
         let (key, hour_ok) = if split < 0.5 { ("milk", hour < 15) } else { ("iceCream", hour >= 12) };
         if active(key) && needs.hunger < 50.0 && hour_ok {
             records.push(key, repeated(history, key, 20.0));

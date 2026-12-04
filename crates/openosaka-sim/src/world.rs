@@ -12,7 +12,7 @@ const PALETTES: [[[f32; 4]; 4]; 5] = [
     [[0.3, 0.3, 0.6, 1.0], [0.2, 0.2, 0.5, 1.0], [0.3, 0.3, 0.3, 1.0], [0.3, 0.3, 0.3, 1.0]],
 ];
 /// Reciprocal of seconds per hour (1/3600), binary32 0x3991a2b4; converts seconds-in-hour to a 0..1 fraction.
-const INV_HOUR: f32 = 0.00027777778;
+pub(crate) const INV_HOUR: f32 = 0.00027777778;
 /// Seconds per hour, binary32 3600.0; the day clock is split into hours with it.
 const SECONDS_PER_HOUR: f32 = 3600.0;
 /// Reciprocal of seconds per minute (1/60), binary32 0x3c888889.

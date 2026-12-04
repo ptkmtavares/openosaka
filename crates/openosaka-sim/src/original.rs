@@ -4,6 +4,11 @@
 pub const ANIMATION_DELTA_SCALE: f32 = 0.06;
 /// Normalizes a 15-bit RNG draw. Source: original selection reciprocal word `38000100`.
 pub const RNG_SCALE: f32 = 0.00003051851;
+/// Normalizes one already-consumed 15-bit draw without changing the RNG state.
+pub(crate) fn normalized(draw: u16) -> f32 {
+    f32::from(draw) * RNG_SCALE
+}
+
 /// Day-clock wrap period in seconds. Source: `0045b5f0`–`0045b630`.
 pub const DAY_SECONDS: f32 = 86_400.0;
 /// Half turn used by the angular blend, not the nearest binary32 π. Source: `004e3628`.
