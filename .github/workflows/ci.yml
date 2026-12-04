@@ -7,9 +7,7 @@ name: ci
 on:
   push:
     branches: [main]
-    paths-ignore: [docs/**, "**.md", book.toml]
   pull_request:
-    paths-ignore: [docs/**, "**.md", book.toml]
   workflow_dispatch:
 permissions: {}
 # Only the newest commit of a branch matters: a new push cancels the run of the one it replaced.
