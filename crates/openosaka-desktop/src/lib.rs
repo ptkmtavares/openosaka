@@ -1,4 +1,4 @@
-//! Native desktop identity and system tray integration for the two frontends.
+//! Native desktop integration shared by the frontends: icon, tray, setup dialogs, process handoff and Windows errors.
 
 #[cfg(feature = "dialogs")]
 pub mod dialogs;
@@ -28,4 +28,25 @@ pub fn icon_pixels() -> io::Result<(Vec<u8>, u32, u32)> {
 /// frontend's console line use it.
 pub fn speed_label(milli: u32) -> String {
     format!("x{}", f64::from(milli) / 1000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_icon_is_usable_by_desktop_trays() {
+        let (pixels, width, height) = icon_pixels().expect("bundled icon decodes as RGBA8");
+        assert!(width > 0 && height > 0, "the tray icon must have dimensions");
+        assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0), "the tray icon must be visible");
+    }
+
+    #[test]
+    fn speed_labels_show_thousandths_without_unnecessary_zeroes() {
+        for (speed, label) in
+            [(1, "x0.001"), (500, "x0.5"), (1000, "x1"), (1500, "x1.5"), (10000, "x10"), (u32::MAX, "x4294967.295")]
+        {
+            assert_eq!(speed_label(speed), label, "speed {speed}");
+        }
+    }
 }
