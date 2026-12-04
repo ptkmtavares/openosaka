@@ -26,6 +26,7 @@ Click the OpenOsaka tray icon for its menu:
 | **Switch to Wallpaper** / **Switch to Window** | Described below. |
 | **Open Saves Folder** | Opens the folder of your [saves](Saves.md) in the file manager; off when persistence is off. |
 | **Open Reports Folder** | Opens the folder where `openosaka report` writes its zips (made if it is missing). |
+| **Open Mods Folder** | Opens the installed mods folder; off when it is unavailable. |
 | **Open Settings** | Opens the [settings file](Settings.md) in your editor. |
 | **Quit OpenOsaka** | The same shutdown path as closing the window. |
 

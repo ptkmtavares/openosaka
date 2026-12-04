@@ -37,8 +37,8 @@ Go back to the window with `openosaka config set app.mode window`. `openosaka do
 program can be found.
 
 The wallpaper's tray menu has **Switch to Window**, the **Speed** submenu (the presets of `game.speed_presets`), **Open
-Saves Folder**, **Open Reports Folder**, **Open Settings**, and **Stop Wallpaper**. Switching saves and
-closes the wallpaper before opening the game window with the same profile. It requires `openosaka` next to
+Saves Folder**, **Open Reports Folder**, **Open Mods Folder**, **Open Settings**, and **Stop Wallpaper**. Switching saves
+and closes the wallpaper before opening the game window with the same profile. It requires `openosaka` next to
 `openosaka-wallpaper` and does not change your saved display mode. On Windows, the switch starts the companion directly
 without a console, including on earlier versions; the launchers are only needed for manual desktop starts there.
 Stopping also saves if persistence is enabled.
@@ -68,7 +68,7 @@ The wallpaper reads settings marked `shared` or `install`, plus `wallpaper.*`; s
 See the [scope column](Settings.md#reference). It uses the same progress as the window. With sound on, the wallpaper
 is silent while it is paused (`audio.mute_when_hidden`, on by default).
 Only one running session owns a save, so a second one that plays the same save exits as busy: start it with
-`--persistence off` or another save (`--set game.save=NAME`). A handled SIGINT or SIGTERM saves before exiting.
+`--persistence off` or another save (`--set game.save=NAME`). On Linux, a handled SIGINT or SIGTERM saves before exiting.
 
 ## Mouse
 
