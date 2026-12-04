@@ -12,7 +12,7 @@ default = ["mods"]
 mods = ["dep:png"]
 
 [dependencies]
-# Mod builds validate and merge against the runtime's loaders and contract (`openosaka-content` only dev-depends back on this crate).
+# Mod builds validate and merge against the runtime's content loaders and contract.
 openosaka-content.workspace = true
 openosaka-core.workspace = true
 openosaka-sim.workspace = true
@@ -32,7 +32,7 @@ zstd.workspace = true
 
 [dev-dependencies]
 openosaka-testkit.workspace = true
-# `tests/it/mod_anim.rs`: a converted mod animation drives the scene's `CachedClip` like the base clip (the scene dev-depends back on this crate).
+# `tests/it/mod_anim.rs`: a converted mod animation drives the scene's `CachedClip` like the base clip.
 openosaka-scene.workspace = true
 ktx2.workspace = true
 # `tests/it/mod_inputs.rs` and `mod_models.rs`: the PNG inputs of the mod tests are encoded here.

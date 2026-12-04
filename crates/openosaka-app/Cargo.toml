@@ -41,8 +41,6 @@ debug = ["dep:rmcp", "dep:tokio", "dep:schemars", "dep:serde", "dep:png", "dep:t
 
 [dependencies]
 openosaka-config.workspace = true
-# `doctor`: the content fingerprint (BLAKE3 of `base/content.toml`).
-blake3.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 openosaka-content.workspace = true
@@ -70,15 +68,14 @@ toml = { workspace = true, optional = true }
 x11rb = { workspace = true, optional = true }
 
 [dev-dependencies]
-# `tests/it/ending_click.rs`: converts a legacy save into the profile the CLI runs start from.
+blake3.workspace = true
+# Mod authoring and imported-content integration tests.
 openosaka-import.workspace = true
-# `tests/it/mods_end_to_end.rs`: reference clips, example PNG textures, the content sound members
-# and a zip that tries to escape `mods/`.
+# Scene fixtures for imported-content tests.
 openosaka-scene.workspace = true
 png.workspace = true
 openosaka-audio.workspace = true
-zip.workspace = true
-# `tests/it/sim_original`: the simulation driven by the original save, through the legacy and native codecs.
+# Simulation fixtures for integration tests.
 openosaka-sim.workspace = true
 # The scratch directories and the tier-2 fixture readers of the unit and integration tests.
 openosaka-testkit.workspace = true
