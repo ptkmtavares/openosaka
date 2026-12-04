@@ -9,7 +9,6 @@ license.workspace = true
 [dependencies]
 openosaka-config.workspace = true
 openosaka-content.workspace = true
-openosaka-core.workspace = true
 openosaka-scene.workspace = true
 wgpu.workspace = true
 

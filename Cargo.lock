@@ -2314,7 +2314,6 @@ version = "0.1.0"
 dependencies = [
  "openosaka-config",
  "openosaka-content",
- "openosaka-core",
  "openosaka-scene",
  "openosaka-testkit",
  "wgpu",

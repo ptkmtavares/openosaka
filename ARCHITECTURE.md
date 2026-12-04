@@ -28,7 +28,7 @@ graph TD
     config --> core
     runtime --> config & content & core & scene & sim
     runtime -. audio .-> audio
-    render --> config & content & core & scene
+    render --> config & content & scene
     audio --> content
     import --> content & core & sim
     scene --> content & core
