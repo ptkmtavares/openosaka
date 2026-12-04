@@ -1,6 +1,7 @@
-//! Links the Windows icon resource and the console allocation policy into the game executable.
+//! Links the icon into all MSVC Windows binaries and the console-allocation manifest into the game executable.
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
     {
