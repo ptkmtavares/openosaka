@@ -18,9 +18,8 @@ use crate::{
     smaa::SmaaLibrary,
 };
 
-/// What the device is optimised for. Only the adapter choice differs: the scene is static after its upload (about
-/// 28 MiB), so both profiles ask the allocator for small blocks ([`wgpu::MemoryHints::MemoryUsage`]); the
-/// performance hints reserved 192 MiB of VRAM for it with no frame-time difference.
+/// What the device is optimised for. Only the adapter choice differs: both profiles ask the allocator for small
+/// blocks ([`wgpu::MemoryHints::MemoryUsage`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GpuProfile {
     /// A window the user watches: high-performance adapter.
@@ -127,8 +126,7 @@ pub struct SceneTextures {
 }
 
 /// Whether the device is asked for BC texture compression: the setting allows it, the adapter supports it, and the
-/// adapter is not a software rasterizer, whose textures are system memory either way and which the plan keeps on the
-/// pixels the content decodes to.
+/// adapter is not a software rasterizer, whose textures already occupy system memory.
 fn wants_bc(compression: TextureCompression, kind: AdapterKind, supported: wgpu::Features) -> bool {
     compression == TextureCompression::Auto
         && kind != AdapterKind::Software
@@ -735,10 +733,8 @@ impl GpuContext {
     }
 }
 
-/// Bytes of one chunk of the staging belt. A frame writes the draw blocks (256 bytes a draw), the frame constants and the
-/// palette window (about 17 KiB) and the cloth vertices, which a chunk holds several times over for the room; a write
-/// larger than a chunk gets a chunk of its own, which the belt then keeps. Each frame closes its chunks (see
-/// [`crate::uploads::Uploads`]), so a few are alive at once whatever their size.
+/// Bytes of one staging-belt chunk. A chunk holds several frames' constants and cloth vertices; larger writes get
+/// their own chunks. Each frame closes its chunks (see [`crate::uploads::Uploads`]), so a few are alive at once.
 const BELT_CHUNK_BYTES: u64 = 256 * 1024;
 
 /// Picks the surface format, alpha mode and FIFO present mode from the adapter's capabilities for `surface`.
@@ -850,7 +846,7 @@ mod tests {
         plan(selection, windows).iter().map(|step| step.label).collect()
     }
 
-    /// The maintainer's order (2026-11-17): hardware Direct3D 12 before OpenGL, WARP after it, only on Windows.
+    /// Hardware Direct3D 12 precedes OpenGL, with WARP after it, only on Windows.
     #[test]
     fn the_automatic_order_puts_direct3d_12_between_vulkan_and_opengl_on_windows_only() {
         assert_eq!(labels(Backend::Auto, true), ["Vulkan", "Direct3D 12", "OpenGL", "Direct3D 12 software (WARP)"]);
