@@ -13,11 +13,9 @@ use openosaka_config::{
     Mode, SaveName,
     cli::{PersistenceArgs, SettingsArgs},
 };
+use openosaka_runtime::DAY_SECONDS;
 
 use crate::debug_args::DebugCommand;
-
-/// Seconds in a day: the exclusive upper bound of `--world-seconds`.
-const SECONDS_PER_DAY: f32 = 86400.0;
 
 /// The `--version` text, built once at startup (clap keeps `&'static str`).
 static LONG_VERSION: LazyLock<String> = LazyLock::new(|| crate::build_info().long_version());
@@ -150,7 +148,7 @@ pub(crate) struct PlayArgs {
 /// A time of day in seconds: finite and within one day.
 fn parse_world_seconds(text: &str) -> Result<f32, String> {
     let seconds: f32 = text.parse().map_err(|_| format!("`{text}` is not a number"))?;
-    if (0.0..SECONDS_PER_DAY).contains(&seconds) { Ok(seconds) } else { Err("expected 0 up to 86400".to_owned()) }
+    if (0.0..DAY_SECONDS).contains(&seconds) { Ok(seconds) } else { Err("expected 0 up to 86400".to_owned()) }
 }
 
 /// Window-less and scripted runs, for tests and bug reproduction.

@@ -14,7 +14,7 @@ use std::{
 use openosaka_config::{Persistence, SaveName, Settings, VisualOptions};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
-    BuildInfo,
+    BuildInfo, DAY_SECONDS,
     journal::settings_map,
     session::{Profile, Session, SessionConfig, SessionError},
 };
@@ -33,8 +33,6 @@ pub(super) const MAX_PASSES: u32 = 1_000_000;
 
 /// Stack size of the `openosaka-world` thread (the commands that drive a session on their own thread use it too).
 pub(super) const WORKER_STACK_BYTES: usize = 16 << 20;
-/// Seconds in one game day.
-const DAY_SECONDS: f32 = 86_400.0;
 
 /// What the world thread was started with.
 pub(super) struct Setup {
