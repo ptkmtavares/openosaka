@@ -57,8 +57,8 @@ struct Model {
 
 impl Model {
     fn speed_menu(speeds: &Speeds) -> MenuItem<Self> {
-        let options: Vec<u32> = speeds.options.clone();
-        let selected = options.iter().position(|&milli| milli == speeds.current).unwrap_or_default();
+        let options = speeds.options.clone();
+        let selected = options.iter().position(|&milli| milli == speeds.current).unwrap_or(options.len());
         let labels =
             options.iter().map(|&milli| RadioItem { label: speed_label(milli), ..Default::default() }).collect();
         SubMenu {
@@ -123,5 +123,21 @@ impl ksni::Tray for Model {
                 ),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speed_menu_marks_only_the_offered_current_speed() {
+        for (current, expected) in [(500, Some("x0.5")), (1000, Some("x1")), (1500, None)] {
+            let speeds = Speeds { options: vec![500, 1000], current };
+            let MenuItem::SubMenu(menu) = Model::speed_menu(&speeds) else { panic!("speed submenu") };
+            let Some(MenuItem::RadioGroup(group)) = menu.submenu.first() else { panic!("speed choices") };
+            let selected = group.options.get(group.selected).map(|option| option.label.as_str());
+            assert_eq!(selected, expected, "speed {current}");
+        }
     }
 }

@@ -204,7 +204,7 @@ impl Tray {
         }
     }
 
-    /// Marks `milli` as the running speed in the Speed submenu, when the tray has one.
+    /// Marks an offered `milli` as the running speed; an unoffered speed leaves no item checked.
     pub fn set_speed(&self, milli: u32) {
         self.native.set_speed(milli);
     }
