@@ -5,7 +5,7 @@ use crate::support::mod_anim::{
 };
 use crate::support::modpack::{Scratch, base_bytes, write_mod};
 use openosaka_content::anim::decode_glb_anim;
-use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE};
+use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE, Origin};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -116,7 +116,7 @@ fn build_converts_gltf_animations_with_the_tags_of_the_base_models_and_validates
     let store = scratch.store();
 
     // The base spelling wins and is the group the runtime asks for; the tags follow the base model.
-    assert_eq!(store.origin("anims/osakaWalk04"), Some("anim-mod"));
+    assert_eq!(store.origin("anims/osakaWalk04"), Some(Origin::Mod("anim-mod")));
     let clip = store.load_anim("osakaWalk04").expect("converted clip loads under the base spelling");
     assert_eq!(clip.name, "osakaWalk04");
     assert_eq!(clip.period, 120.0);
@@ -200,7 +200,7 @@ fn converted_preview_of_a_base_clip_reproduces_the_base_pose() {
     let mut skipped = 0usize;
     for (name, _) in &files {
         let group = name.trim_start_matches("anims/").trim_end_matches(".glb");
-        assert_eq!(mod_store.origin(&format!("anims/{group}")), Some("preview"));
+        assert_eq!(mod_store.origin(&format!("anims/{group}")), Some(Origin::Mod("preview")));
         let base_clip = base_store.load_anim(group).expect("base clip");
         let new_clip = mod_store.load_anim(group).expect("converted clip");
         assert!(

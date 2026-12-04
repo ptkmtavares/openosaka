@@ -5,7 +5,7 @@ use super::{
     Env, Example, PASSES, base_bytes, base_content, headless, join_glb, mod_toml, rename_node_glb, run_game, spec,
     split_glb,
 };
-use openosaka_content::{ContentStore, vertex_layout};
+use openosaka_content::{ContentStore, Origin, vertex_layout};
 use openosaka_runtime::{CameraPointer, WorldError, with_world};
 use serde_json::json;
 use std::io::Write;
@@ -149,8 +149,8 @@ fn garment_swap_replaces_the_garment_and_the_game_runs() {
     assert_eq!(report.manifest.id, "garment-swap");
     let store = env.store();
     assert!(store.warnings().is_empty(), "{:?}", store.warnings());
-    assert_eq!(store.origin("models/CLOTH"), Some("garment-swap"));
-    assert_eq!(store.origin("models/NAGASODE"), Some("base"));
+    assert_eq!(store.origin("models/CLOTH"), Some(Origin::Mod("garment-swap")));
+    assert_eq!(store.origin("models/NAGASODE"), Some(Origin::Base));
 
     let base = ContentStore::open_with_mods(base_content(), &env.mods().join("none")).expect("base");
     let (old, new) = (base.load_model("CLOTH").expect("base CLOTH"), store.load_model("CLOTH").expect("mod CLOTH"));
@@ -184,8 +184,8 @@ fn material_tweak_changes_only_the_named_material() {
     let env = Env::new("material");
     env.install(&material_tweak());
     let store = env.store();
-    assert_eq!(store.origin("models/OSAKA.materials"), Some("material-tweak"));
-    assert_eq!(store.origin("models/OSAKA"), Some("base"), "the model itself stays the base's");
+    assert_eq!(store.origin("models/OSAKA.materials"), Some(Origin::Mod("material-tweak")));
+    assert_eq!(store.origin("models/OSAKA"), Some(Origin::Base), "the model itself stays the base's");
     let base = ContentStore::open_with_mods(base_content(), &env.mods().join("none")).expect("base");
     let (old, new) = (base.load_model("OSAKA").expect("base OSAKA"), store.load_model("OSAKA").expect("patched OSAKA"));
     assert_eq!(old.materials.len(), new.materials.len());
@@ -211,8 +211,8 @@ fn sound_and_texture_replace_the_base_ones() {
     env.install(&sound_texture());
     let store = env.store();
     let base = ContentStore::open_with_mods(base_content(), &env.mods().join("none")).expect("base");
-    assert_eq!(store.origin(&format!("textures/{TWEAKED_TEXTURE}")), Some("sound-texture"));
-    assert_eq!(store.origin(&format!("sounds/{REPLACED_SOUND}")), Some("sound-texture"));
+    assert_eq!(store.origin(&format!("textures/{TWEAKED_TEXTURE}")), Some(Origin::Mod("sound-texture")));
+    assert_eq!(store.origin(&format!("sounds/{REPLACED_SOUND}")), Some(Origin::Mod("sound-texture")));
 
     let texture = store.load_texture(TWEAKED_TEXTURE).expect("mod texture");
     assert_eq!((texture.width, texture.height), (8, 8));

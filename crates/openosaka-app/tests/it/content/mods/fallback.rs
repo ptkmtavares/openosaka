@@ -1,7 +1,7 @@
 //! The startup fallback: a layer that passed `mod build` and still breaks the world is reported, the game retries once
 //! with the base content, and a failing base content is the result.
 use super::{Env, base_bytes, base_content, headless, mod_toml, rename_node_glb, spec, write_files};
-use openosaka_content::{BuildRecord, SourceHash, hash_file};
+use openosaka_content::{BuildRecord, Origin, SourceHash, hash_file};
 use openosaka_import::{ContentWriter, SourceFile};
 use openosaka_runtime::{CameraPointer, WorldError, with_world};
 use std::path::Path;
@@ -47,12 +47,12 @@ fn startup_falls_back_to_base_when_a_mod_breaks_the_scene() {
     let store = env.store();
     assert_eq!(store.mods().len(), 1, "the layer is applied: {:?}", store.warnings());
     assert!(store.warnings().is_empty(), "{:?}", store.warnings());
-    assert_eq!(store.origin("models/CLOTH"), Some("bone-typo"));
+    assert_eq!(store.origin("models/CLOTH"), Some(Origin::Mod("bone-typo")));
 
     let pointer = CameraPointer::default();
     let steps = with_world::<_, WorldError>(spec(&store, &pointer), |input| {
         assert!(input.content.mods().is_empty(), "the world runs on the base content only");
-        assert_eq!(input.content.origin("models/CLOTH"), Some("base"));
+        assert_eq!(input.content.origin("models/CLOTH"), Some(Origin::Base));
         let warning = input.fallback.as_deref().expect("a fallback warning");
         assert!(warning.contains("bone-typo") && warning.contains("spineMissing"), "{warning}");
         let mut world = input.build()?;
@@ -80,7 +80,7 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
     let env = Env::new("fallback-trial");
     install_unchecked(&env, "wrong-clip", &[("anims/osakaWalk04", "glb", base_bytes("anims/osakaFuro01.glb"))]);
     let store = env.store();
-    assert_eq!(store.origin("anims/osakaWalk04"), Some("wrong-clip"));
+    assert_eq!(store.origin("anims/osakaWalk04"), Some(Origin::Mod("wrong-clip")));
 
     let pointer = CameraPointer::default();
     with_world::<_, WorldError>(spec(&store, &pointer), |input| {

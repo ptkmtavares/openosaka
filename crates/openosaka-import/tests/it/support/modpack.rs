@@ -12,13 +12,29 @@ use zip::{CompressionMethod, ZipWriter};
 /// A testkit scratch tree plus the mod-pack helpers the mod tests share (`root` is the tree's directory).
 pub(crate) struct Scratch {
     pub(crate) root: PathBuf,
+    synthetic: bool,
     _scratch: openosaka_testkit::Scratch,
 }
 
 impl Scratch {
     pub(crate) fn new(name: &str) -> Self {
         let scratch = openosaka_testkit::Scratch::new(name);
-        Self { root: scratch.to_path_buf(), _scratch: scratch }
+        Self { root: scratch.to_path_buf(), synthetic: false, _scratch: scratch }
+    }
+
+    /// A mod tree with a self-contained base containing one texture and one sound.
+    pub(crate) fn synthetic(name: &str) -> Self {
+        let mut scratch = Self::new(name);
+        scratch.synthetic = true;
+        let mut writer = openosaka_import::ContentWriter::new(&scratch.root.join("content/base")).expect("writer");
+        writer.put("textures/WHITETEX", "ktx2", &synthetic_texture()).expect("texture");
+        writer.put("sounds/HELI2", "opus", &synthetic_sound()).expect("sound");
+        writer.finish(Vec::new(), Vec::new()).expect("base");
+        scratch
+    }
+
+    pub(crate) fn content(&self) -> PathBuf {
+        if self.synthetic { self.root.join("content") } else { base_content() }
     }
 
     pub(crate) fn mods(&self) -> PathBuf {
@@ -30,11 +46,11 @@ impl Scratch {
     }
 
     pub(crate) fn store(&self) -> ContentStore {
-        ContentStore::open_with_mods(&base_content(), &self.mods()).expect("open store")
+        ContentStore::open_with_mods(&self.content(), &self.mods()).expect("open store")
     }
 
     pub(crate) fn add(&self, source: &Path) -> openosaka_import::Result<modpack::AddReport> {
-        modpack::add(&base_content(), &self.mods(), source)
+        modpack::add(&self.content(), &self.mods(), source)
     }
 
     /// The folder mod `id` holding `files` (`(path, bytes)`; a `mod.toml` among them replaces the generated one),
@@ -63,6 +79,16 @@ impl Scratch {
 
 pub(crate) fn base_bytes(rel: &str) -> Vec<u8> {
     std::fs::read(base_content().join("base").join(rel)).unwrap_or_else(|e| panic!("base {rel}: {e}"))
+}
+
+pub(crate) fn synthetic_texture() -> Vec<u8> {
+    openosaka_import::encode_lossless_rgba(4, 4, &[255; 4 * 4 * 4]).expect("synthetic texture")
+}
+
+pub(crate) fn synthetic_sound() -> Vec<u8> {
+    let member =
+        openosaka_content::Member { name: "HELI2".into(), channels: 1, sample_rate: 48_000, samples: vec![0; 480] };
+    openosaka_import::encode_opus(&member).expect("synthetic sound")
 }
 
 pub(crate) fn mod_toml(id: &str) -> String {

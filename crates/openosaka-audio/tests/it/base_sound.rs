@@ -1,6 +1,6 @@
 //! A base sound that fails to decode is an error, not a skipped member.
 
-use openosaka_audio::{AudioError, load_content_members};
+use openosaka_audio::{AudioError, load_content_members, load_music_member};
 use openosaka_content::{ContentError, ContentStore, hash_file};
 use openosaka_testkit::Scratch;
 
@@ -21,4 +21,20 @@ fn bad_base_sound_is_an_error() {
         matches!(&error, AudioError::Content(ContentError::Format(message)) if message.contains("BROKEN")),
         "{error}"
     );
+}
+
+#[test]
+fn bad_base_ending_music_is_an_error() {
+    let root = Scratch::new("badbasemusic");
+    let base = root.join("content/base");
+    std::fs::create_dir_all(base.join("sounds")).expect("base dirs");
+    let sound = base.join("sounds/ED_MIX_MASTER.opus");
+    std::fs::write(&sound, b"not opus").expect("broken music");
+    let digest = hash_file(&sound).expect("hash the music");
+    let manifest = format!(
+        "format = 1\ncursors = []\n\n[[resources]]\nlogical = \"sounds/ED_MIX_MASTER\"\nfile = \"sounds/ED_MIX_MASTER.opus\"\nblake3 = \"{digest}\"\n"
+    );
+    std::fs::write(base.join("content.toml"), manifest).expect("base content.toml");
+    let store = ContentStore::open_with_mods(&root.join("content"), &root.join("mods")).expect("store");
+    assert!(load_music_member(&store).is_err(), "bad base music must not be skipped");
 }

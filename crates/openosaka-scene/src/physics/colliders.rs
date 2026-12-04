@@ -645,7 +645,7 @@ mod tests {
 
     /// A scene of one model named like the actor (the pose needs `osakaRoot` and `osaka2002`) with the bones `a` and `b`, whose
     /// own physics asks for the capsule `a`-`b` and for one to a bone it does not have; `layer` says whose file it is.
-    fn an_actor_with_a_missing_bone(layer: &str) -> SceneAssets {
+    fn an_actor_with_a_missing_bone(layer: openosaka_content::Origin<String>) -> SceneAssets {
         let capsule = |from: &str, to: &str| CapsuleDef {
             from: from.into(),
             to: to.into(),
@@ -657,7 +657,7 @@ mod tests {
     }
 
     /// The scene of [`an_actor_with_a_missing_bone`] with the given capsules.
-    fn an_actor_with(layer: &str, capsules: Vec<CapsuleDef>) -> SceneAssets {
+    fn an_actor_with(layer: openosaka_content::Origin<String>, capsules: Vec<CapsuleDef>) -> SceneAssets {
         let transform = |name: &str| openosaka_content::TransformNode {
             name: name.into(),
             attribute: 4,
@@ -678,7 +678,7 @@ mod tests {
         SceneAssets {
             assets: vec![Asset {
                 name: "OSAKA".into(),
-                layer: layer.into(),
+                layer,
                 model,
                 resources: Vec::new(),
                 material_bones: Vec::new(),
@@ -708,7 +708,7 @@ mod tests {
                 40
             ]
         };
-        let assets = an_actor_with("somemod", capsules());
+        let assets = an_actor_with(openosaka_content::Origin::Mod("somemod".into()), capsules());
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Ok((mut world, skipped)) = ColliderWorld::new(&assets, &pose, &[], 0) else {
             panic!("a mod's extra capsules do not fail the world")
@@ -728,7 +728,7 @@ mod tests {
             "the descriptor parser bounds the same number"
         );
         // On a base model the descriptor must fit: an error.
-        let assets = an_actor_with("base", capsules());
+        let assets = an_actor_with(openosaka_content::Origin::Base, capsules());
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Err(error) = ColliderWorld::new(&assets, &pose, &[], 0) else { panic!("a base model must fit") };
         assert!(error.to_string().contains("too many capsules"), "{error:?}");
@@ -737,16 +737,16 @@ mod tests {
     #[test]
     fn a_mod_model_with_a_missing_bone_skips_only_that_capsule_and_warns() {
         let root = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-        let assets = an_actor_with_a_missing_bone("somemod");
+        let assets = an_actor_with_a_missing_bone(openosaka_content::Origin::Mod("base".into()));
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Ok((world, skipped)) = ColliderWorld::new(&assets, &pose, &[], 0) else {
             panic!("a mod's missing bone does not fail the world")
         };
         assert_eq!(world.body.len(), 1, "the capsule whose bones exist stands");
         let lines: Vec<String> = skipped.iter().map(ToString::to_string).collect();
-        assert_eq!(lines, ["warning: somemod/OSAKA: collider capsule b->gone skipped: bone gone is missing"]);
+        assert_eq!(lines, ["warning: base/OSAKA: collider capsule b->gone skipped: bone gone is missing"]);
         // The same input in the base game is a hard error: the embedded descriptor must resolve.
-        let assets = an_actor_with_a_missing_bone("base");
+        let assets = an_actor_with_a_missing_bone(openosaka_content::Origin::Base);
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Err(error) = ColliderWorld::new(&assets, &pose, &[], 0) else {
             panic!("a base model's missing bone is an error")
@@ -767,7 +767,7 @@ mod tests {
             ignore_skin: false,
         };
         let capsules = || vec![capsule("a", "b", None), capsule("b", "a", Some(2.0))];
-        let assets = an_actor_with("somemod", capsules());
+        let assets = an_actor_with(openosaka_content::Origin::Mod("somemod".into()), capsules());
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Ok((world, skipped)) = ColliderWorld::new(&assets, &pose, &[], 0) else {
             panic!("a mod capsule with no derivable radius does not fail the world")
@@ -781,7 +781,7 @@ mod tests {
                 && lines[0].contains("cannot be derived"),
             "{lines:?}"
         );
-        let assets = an_actor_with("base", capsules());
+        let assets = an_actor_with(openosaka_content::Origin::Base, capsules());
         let pose = PoseState::from_scene_assets(&assets, root, [1.0; 3]).expect("pose");
         let Err(error) = ColliderWorld::new(&assets, &pose, &[], 0) else { panic!("a base model must derive") };
         assert!(["capsule a->b", "cannot be derived"].iter().all(|part| error.to_string().contains(part)), "{error:?}");

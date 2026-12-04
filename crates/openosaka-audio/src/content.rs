@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::{AudioError, require_cues, validate_member};
-use openosaka_content::{ContentError, MUSIC_MEMBER, Member};
+use openosaka_content::{ContentError, MUSIC_MEMBER, Member, Origin};
 
 /// Validates a decoded sound as a playable member: nonzero channels, rate and length.
 fn member_from(sound: Member) -> Result<Member, AudioError> {
@@ -31,8 +31,8 @@ fn recover(
 ) -> Result<Option<Member>, AudioError> {
     let logical = format!("sounds/{name}");
     let origin = match store.origin(&logical) {
-        Some("base") | None => return Err(error),
-        Some(id) => id.to_owned(),
+        Some(Origin::Base) | None => return Err(error),
+        Some(Origin::Mod(id)) => id.to_owned(),
     };
     recover_below(store.content_dir(), store.mods_dir(), name, origin, error)
 }
@@ -52,11 +52,13 @@ fn recover_below(
         let Ok(below) = openosaka_content::ContentStore::open_before(content_dir, mods_dir, &origin) else {
             return Ok(None);
         };
-        let Some(next) = below.origin(&logical).map(str::to_owned) else { return Ok(None) };
+        let Some(next) = below.origin(&logical) else { return Ok(None) };
         match load_member(&below, name) {
             Ok(member) => return Ok(Some(member)),
-            Err(e) if next == "base" => return Err(e),
-            Err(e) => (origin, error) = (next, e),
+            Err(e) => match next {
+                Origin::Base => return Err(e),
+                Origin::Mod(id) => (origin, error) = (id.to_owned(), e),
+            },
         }
     }
 }
@@ -117,8 +119,8 @@ pub fn load_content_members(store: &openosaka_content::ContentStore) -> Result<V
 pub struct MusicSource {
     /// The track of the layer that provides it, or the error reading it.
     bytes: Result<Vec<u8>, ContentError>,
-    /// The layer that provides the track (`"base"` or a mod id), when the store knows it.
-    origin: Option<String>,
+    /// The layer that provides the track, when the store knows it.
+    origin: Option<Origin<String>>,
     /// The content directory the layers below a mod are opened from (see [`recover_below`]).
     content_dir: PathBuf,
     /// The `mods` directory of the store.
@@ -131,7 +133,10 @@ impl MusicSource {
         let logical = format!("sounds/{MUSIC_MEMBER}");
         Self {
             bytes: store.read_bytes(&logical, "opus"),
-            origin: store.origin(&logical).map(str::to_owned),
+            origin: store.origin(&logical).map(|origin| match origin {
+                Origin::Base => Origin::Base,
+                Origin::Mod(id) => Origin::Mod(id.to_owned()),
+            }),
             content_dir: store.content_dir().to_path_buf(),
             mods_dir: store.mods_dir().to_path_buf(),
         }
@@ -146,7 +151,7 @@ impl MusicSource {
             Err(error) => error,
         };
         let missing = AudioError::MissingMember(MUSIC_MEMBER);
-        let Some(mod_id) = origin.filter(|id| id != "base") else { return Err(error) };
+        let Some(Origin::Mod(mod_id)) = origin else { return Err(error) };
         recover_below(&content_dir, &mods_dir, MUSIC_MEMBER, mod_id, error)?.ok_or(missing)
     }
 }

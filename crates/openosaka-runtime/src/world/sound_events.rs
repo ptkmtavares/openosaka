@@ -2,7 +2,7 @@
 use std::num::NonZeroU32;
 
 use openosaka_content::{
-    ContentStore,
+    ContentStore, Origin,
     mods::{SoundEventBinding, SoundEventSelector, animation_ticket},
 };
 use openosaka_sim::{
@@ -177,7 +177,7 @@ fn gate(trigger: &Trigger, sim: &Simulation<'_>) -> bool {
 }
 fn resolve(content: &ContentStore, source: &SoundEventBinding) -> Option<Trigger> {
     let owner = source.id.split_once(':')?.0;
-    if content.origin(&format!("sounds/{}", source.member)) != Some(owner) {
+    if content.origin(&format!("sounds/{}", source.member)) != Some(Origin::Mod(owner)) {
         return None;
     }
     let sound = content.load_sound(&source.member).ok()?;

@@ -864,7 +864,7 @@ mod tests {
                 resources: Vec::new(),
                 material_bones,
                 material_resources: Vec::new(),
-                layer: "base".into(),
+                layer: openosaka_content::Origin::Base,
                 geometry_bounds: Vec::new(),
             }],
             textures: Vec::new(),

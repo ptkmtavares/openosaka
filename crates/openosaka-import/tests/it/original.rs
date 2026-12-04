@@ -11,8 +11,6 @@ mod hgm_boundaries;
 #[cfg(feature = "mods")]
 mod mod_anim;
 #[cfg(feature = "mods")]
-mod mod_inputs;
-#[cfg(feature = "mods")]
 mod mod_models;
 mod model;
 #[cfg(feature = "mods")]

@@ -4,7 +4,7 @@
 use std::{collections::HashSet, error::Error, fs, path::Path, process::Output};
 
 use crate::support::{Scratch, stderr, stdout};
-use openosaka_content::ContentStore;
+use openosaka_content::{ContentStore, Origin};
 use openosaka_import::{ContentWriter, modpack};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -144,7 +144,7 @@ fn material_project_checks_packs_and_installs() -> TestResult {
         .output()?;
     assert!(opened.status.success(), "{}", stderr(&opened));
     let store = ContentStore::open_with_mods(&scratch.path().join("content"), &scratch.path().join("mods"))?;
-    assert_eq!(store.model_origin("models/TEST_PROP"), Some("blue-shadow"));
+    assert_eq!(store.model_origin("models/TEST_PROP"), Some(Origin::Mod("blue-shadow")));
     assert_eq!(store.load_model("TEST_PROP")?.materials[0].rgba, [0.2, 0.4, 0.6, 1.0]);
     assert!(stdout(&success(&scratch, &["targets", "models/"])?).contains("blue-shadow"));
 
@@ -204,7 +204,7 @@ fn mod_profile_round_trip_and_refuses_changed_sources() -> TestResult {
     success(&second, &["disable", "blue"])?;
     success(&second, &["profile", "apply", path(&profile)])?;
     let store = ContentStore::open_with_mods(&second.path().join("content"), &second.path().join("mods"))?;
-    assert_eq!(store.model_origin("models/TEST_PROP"), Some("blue"));
+    assert_eq!(store.model_origin("models/TEST_PROP"), Some(Origin::Mod("blue")));
     let order = second.path().join("mods/order.txt");
     let before = fs::read(&order)?;
     let invalid = first.path().join("invalid.toml");
@@ -217,7 +217,7 @@ fn mod_profile_round_trip_and_refuses_changed_sources() -> TestResult {
     fs::write(&empty, "format = 1\nmods = []\n")?;
     success(&second, &["profile", "apply", path(&empty)])?;
     let store = ContentStore::open_with_mods(&second.path().join("content"), &second.path().join("mods"))?;
-    assert_eq!(store.model_origin("models/TEST_PROP"), Some("base"));
+    assert_eq!(store.model_origin("models/TEST_PROP"), Some(Origin::Base));
     Ok(())
 }
 

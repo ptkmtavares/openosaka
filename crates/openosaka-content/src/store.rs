@@ -13,6 +13,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+/// The layer that supplies a resource, with mod identifiers distinct from the built-in base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin<S> {
+    /// The built-in content layer.
+    Base,
+    /// A mod layer identified by its id.
+    Mod(S),
+}
+
+impl<S: std::fmt::Display> std::fmt::Display for Origin<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Base => f.write_str("base"),
+            Self::Mod(id) => id.fmt(f),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Manifest {
     format: u32,
@@ -340,6 +358,7 @@ impl ContentStore {
             .id
             .split_once(':')
             .ok_or_else(|| ContentError::Contract(format!("invalid decoration {}", decor.id)))?;
+        let owner = Origin::Mod(owner);
         let logical = format!("models/{}", decor.model);
         if self.origin(&logical) != Some(owner) || self.patches.contains_key(&logical.to_ascii_lowercase()) {
             return Err(ContentError::Contract(format!(
@@ -374,19 +393,19 @@ impl ContentStore {
         &self.warnings
     }
 
-    /// `"base"` or the id of the mod whose file the logical name currently resolves to.
-    pub fn origin(&self, logical: &str) -> Option<&str> {
+    /// The layer whose file the logical name currently resolves to.
+    pub fn origin(&self, logical: &str) -> Option<Origin<&str>> {
         let layer = self.entry(logical)?.1.layer;
         Some(match layer {
-            0 => "base",
-            n => self.mods[n - 1].id.as_str(),
+            0 => Origin::Base,
+            n => Origin::Mod(self.mods[n - 1].id.as_str()),
         })
     }
 
     /// Like [`origin`](Self::origin) for a model, but a mod's `.meshes`/`.materials` patch counts too: the highest layer
     /// among the file the name resolves to and the patches `load_model` applies on top of it (the patches of the layers
-    /// at or above the provider). `"base"` for a model no mod touches.
-    pub fn model_origin(&self, logical: &str) -> Option<&str> {
+    /// at or above the provider). [`Origin::Base`] for a model no mod touches.
+    pub fn model_origin(&self, logical: &str) -> Option<Origin<&str>> {
         let (_, entry) = self.entry(logical)?;
         let patched = self
             .patches
@@ -394,8 +413,8 @@ impl ContentStore {
             .and_then(|layers| layers.range(entry.layer..).next_back())
             .map_or(entry.layer, |(&layer, _)| layer);
         Some(match patched {
-            0 => "base",
-            n => self.mods[n - 1].id.as_str(),
+            0 => Origin::Base,
+            n => Origin::Mod(self.mods[n - 1].id.as_str()),
         })
     }
 

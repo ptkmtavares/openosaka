@@ -37,7 +37,7 @@ pub use model::{
     SubmeshDef, TextureRecord, TransformNode,
 };
 pub use sound::{AudioError, Member};
-pub use store::ContentStore;
+pub use store::{ContentStore, Origin};
 pub use texture::{Bc7Texture, DecodedTexture, TextureImage, TextureLevels};
 pub use ui::{ClipMask, CursorImage};
 pub use vertex::{VertexLayout, vertex_layout};

@@ -1,9 +1,8 @@
-//! Mod textures and sounds built against content imported from the original game.
-use crate::support::base_content;
+//! Mod textures and sounds built against synthetic base content.
 use crate::support::mod_inputs::{Img, gradient, ktx2_format, sine, sound, texture, wav};
-use crate::support::modpack::{Scratch, base_bytes, error, mod_toml, stored, write_mod};
-use openosaka_content::BuildRecord;
+use crate::support::modpack::{Scratch, error, mod_toml, stored, synthetic_sound, synthetic_texture, write_mod};
 use openosaka_content::texture::decode_ktx2_rgba;
+use openosaka_content::{BuildRecord, Origin};
 use openosaka_import::modpack::{self, ModState};
 
 /// A converter of one input file (`logical` name, file name, bytes) into the bytes the layer holds.
@@ -21,16 +20,15 @@ fn check_native_input(kind: &str, convert: Convert, valid: (&str, &str, &[u8]), 
 }
 
 #[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn native_inputs_are_validated_and_copied() {
-    let white = base_bytes("textures/WHITETEX.ktx2");
+    let white = synthetic_texture();
     let refused: [(&str, &str, &[u8]); 2] = [
         ("textures/bad", "bad.ktx2", b"not a ktx2"),
         // `ui/clip_<n>` must be a mask: an RGBA file is not one.
         ("ui/clip_640", "clip_640.ktx2", &white),
     ];
     check_native_input("ktx2", texture, ("textures/WHITETEX", "WHITETEX.ktx2", &white), &refused);
-    let heli = base_bytes("sounds/HELI2.opus");
+    let heli = synthetic_sound();
     check_native_input(
         "opus",
         sound,
@@ -40,11 +38,10 @@ fn native_inputs_are_validated_and_copied() {
 }
 
 #[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn png_and_ktx2_same_logical_rejected() {
-    let scratch = Scratch::new("same");
+    let scratch = Scratch::synthetic("same");
     let png = gradient(16, 16, true).png();
-    let ktx2 = base_bytes("textures/WHITETEX.ktx2");
+    let ktx2 = synthetic_texture();
     // Another spelling of the same name collides too.
     for (id, png_name) in [("same", "textures/x.png"), ("same-case", "textures/X.PNG")] {
         let message = scratch.refused(id, &[(png_name, &png), ("textures/x.ktx2", &ktx2)]);
@@ -55,9 +52,8 @@ fn png_and_ktx2_same_logical_rejected() {
 }
 
 #[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
-    let scratch = Scratch::new("build");
+    let scratch = Scratch::synthetic("build");
     let alpha = gradient(32, 32, true);
     let opaque = Img::from_fn(64, 64, png::ColorType::Rgb, |x, y| [(x * 4) as u8, (y * 4) as u8, 100]);
     let source = scratch.src("inputs");
@@ -68,11 +64,11 @@ fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
             ("textures/Skin_Alpha.png", &alpha.png()),
             ("textures/photo.png", &opaque.png()),
             ("textures/sub/deep.png", &alpha.png()),
-            ("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2")),
+            ("textures/WHITETEX.ktx2", &synthetic_texture()),
             ("ui/overlay.png", &alpha.png()),
             ("sounds/beep.wav", &wav(1, 22_050, &sine(22_050, 1, 0.3))),
             ("sounds/tone_stereo.wav", &wav(2, 44_100, &sine(44_100, 2, 0.25))),
-            ("sounds/HELI2.opus", &base_bytes("sounds/HELI2.opus")),
+            ("sounds/HELI2.opus", &synthetic_sound()),
         ],
     );
     let report = scratch.add(&source).expect("add");
@@ -95,7 +91,7 @@ fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
 
     let store = scratch.store();
     assert!(store.warnings().is_empty(), "{:?}", store.warnings());
-    assert_eq!(store.origin("textures/Skin_Alpha"), Some("inputs"));
+    assert_eq!(store.origin("textures/Skin_Alpha"), Some(Origin::Mod("inputs")));
     // The modder's spelling is kept; the runtime finds it without regard to case.
     assert_eq!(store.load_texture("skin_alpha").expect("alpha texture").base_rgba(), alpha.data.as_slice());
     assert_eq!(store.load_texture("photo").expect("opaque texture").mips.len(), 7);
@@ -108,13 +104,12 @@ fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
         assert_eq!(sound.sample_rate, 48_000, "{name}");
     }
     assert_eq!(store.load_sound("tone_stereo").expect("stereo").channels, 2);
-    assert_eq!(store.origin("sounds/HELI2"), Some("inputs"));
+    assert_eq!(store.origin("sounds/HELI2"), Some(Origin::Mod("inputs")));
 }
 
 #[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn documentation_at_the_mod_root_is_ignored_but_hashed() {
-    let scratch = Scratch::new("docs");
+    let scratch = Scratch::synthetic("docs");
     let source = scratch.src("docs");
     write_mod(
         &source,
@@ -129,7 +124,7 @@ fn documentation_at_the_mod_root_is_ignored_but_hashed() {
             ("CREDITS.md", b"x"),
             ("changelog.md", b"x"),
             ("notes.txt", b"x"),
-            ("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2")),
+            ("textures/WHITETEX.ktx2", &synthetic_texture()),
         ],
     );
     let report = scratch.add(&source).expect("documentation does not stop the build");
@@ -140,14 +135,14 @@ fn documentation_at_the_mod_root_is_ignored_but_hashed() {
     for name in ["README", "readme.md", "LICENSE", "Credits.TXT", "notes.txt"] {
         assert!(record.sources.iter().any(|s| s.path == name), "{name} is part of the source hash");
     }
-    let listed = modpack::list(&base_content(), &scratch.mods()).expect("list");
+    let listed = modpack::list(&scratch.content(), &scratch.mods()).expect("list");
     assert_eq!(listed.mods[0].resources.len(), 1, "{:?}", listed.mods[0].resources);
     assert_eq!(listed.mods[0].state, ModState::Ok);
     // Editing the documentation makes the mod stale: it is source.
     std::fs::write(scratch.mods().join("docs/README"), b"changed").expect("edit readme");
     assert!(scratch.store().mods().is_empty());
     assert!(scratch.store().warnings().iter().any(|w| w.contains("docs")), "{:?}", scratch.store().warnings());
-    modpack::build(&base_content(), &scratch.mods(), Some("docs")).expect("rebuild");
+    modpack::build(&scratch.content(), &scratch.mods(), Some("docs")).expect("rebuild");
     assert_eq!(scratch.store().mods().len(), 1);
 
     // Only the mod root is exempt, and only documentation names.
@@ -158,27 +153,26 @@ fn documentation_at_the_mod_root_is_ignored_but_hashed() {
         ("lic", "licence-notes.pdf"),
     ] {
         let source = scratch.src(id);
-        write_mod(&source, id, &[(name, b"x"), ("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2"))]);
+        write_mod(&source, id, &[(name, b"x"), ("textures/WHITETEX.ktx2", &synthetic_texture())]);
         let message = error(scratch.add(&source));
         assert!(message.contains(name), "{id}: {message}");
     }
 }
 
 #[test]
-#[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn installed_skips_entries_it_cannot_read_and_only_lowercase_zip_is_an_archive() {
-    let scratch = Scratch::new("installed");
+    let scratch = Scratch::synthetic("installed");
     let source = scratch.src("good");
-    write_mod(&source, "good", &[("textures/WHITETEX.ktx2", &base_bytes("textures/WHITETEX.ktx2"))]);
+    write_mod(&source, "good", &[("textures/WHITETEX.ktx2", &synthetic_texture())]);
     scratch.add(&source).expect("add");
     // A dangling symbolic link in mods/ makes its metadata fail: a warning, not a failed command.
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(scratch.root.join("nowhere"), scratch.mods().join("dangling")).expect("symlink");
-        let listed = modpack::list(&base_content(), &scratch.mods()).expect("list survives the unreadable entry");
+        let listed = modpack::list(&scratch.content(), &scratch.mods()).expect("list survives the unreadable entry");
         assert!(listed.warnings.iter().any(|w| w.contains("dangling")), "{:?}", listed.warnings);
         assert_eq!(listed.mods.len(), 1);
-        let outcome = modpack::build(&base_content(), &scratch.mods(), None).expect("build survives it too");
+        let outcome = modpack::build(&scratch.content(), &scratch.mods(), None).expect("build survives it too");
         assert!(outcome.warnings.iter().any(|w| w.contains("dangling")), "{:?}", outcome.warnings);
         assert_eq!(outcome.reports.len(), 1);
         assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
@@ -186,9 +180,9 @@ fn installed_skips_entries_it_cannot_read_and_only_lowercase_zip_is_an_archive()
     // `.ZIP` is not an archive (the runtime only reads lowercase `.zip`): ignored by build and list, refused by add.
     let manifest = mod_toml("upper");
     stored(&scratch.mods().join("upper.ZIP"), &[("mod.toml", manifest.as_bytes())]);
-    let outcome = modpack::build(&base_content(), &scratch.mods(), None).expect("build");
+    let outcome = modpack::build(&scratch.content(), &scratch.mods(), None).expect("build");
     assert!(outcome.reports.iter().all(|r| r.id != "upper") && outcome.failures.is_empty(), "{outcome:?}");
-    assert!(modpack::list(&base_content(), &scratch.mods()).expect("list").mods.iter().all(|m| m.id != "upper"));
+    assert!(modpack::list(&scratch.content(), &scratch.mods()).expect("list").mods.iter().all(|m| m.id != "upper"));
     let loose = scratch.root.join("src/loose.ZIP");
     stored(&loose, &[("mod.toml", mod_toml("loose").as_bytes())]);
     assert!(error(scratch.add(&loose)).contains("folder or a .zip file"));

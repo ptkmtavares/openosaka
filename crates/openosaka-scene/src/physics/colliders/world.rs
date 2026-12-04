@@ -27,7 +27,7 @@ fn missing(owner: &Asset, what: String, reason: String, skipped: &mut Vec<Skippe
     if owner.is_base() {
         return Err(crate::error::contract(format!("collider world: {}/{what}: {reason}", owner.name)));
     }
-    skipped.push(Skipped { layer: owner.layer.clone(), model: owner.name.clone(), what, reason });
+    skipped.push(Skipped { layer: owner.layer.to_string(), model: owner.name.clone(), what, reason });
     Ok(())
 }
 

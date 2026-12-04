@@ -1,7 +1,7 @@
 //! The hair-mesh example mod: a hair with more vertices than the base, the numbers the wardrobe scene produces with it
 //! (hair guides and skinned vertices over 600 passes), and the negative control with an outlier vertex.
 use super::{Env, Example, PASSES, base_bytes, join_glb, run_game, split_glb};
-use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE, vertex_layout};
+use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE, Origin, vertex_layout};
 use openosaka_scene::animation::{CachedClip, PoseState};
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::debug::load_reference_clips;
@@ -320,7 +320,7 @@ fn hair_mesh_with_more_vertices_stays_finite_and_inside_ten_times_the_base_box()
     let env = Env::new("hair");
     env.install(&hair_mesh());
     let store = env.store();
-    assert_eq!(store.origin("models/OSAKA.meshes"), Some("hair-mesh"));
+    assert_eq!(store.origin("models/OSAKA.meshes"), Some(Origin::Mod("hair-mesh")));
     let (base, modded) = (base_stats(&store), scene_run(&store, PASSES));
     println!("mods hair-mesh over {PASSES} passes: base {base:?}, with the mod {modded:?}");
     assert_eq!(modded.hair_vertices, base.hair_vertices * HAIR_FACTOR as u32, "the new hair mesh is the one drawn");

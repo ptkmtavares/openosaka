@@ -1,7 +1,7 @@
 //! Installed mod ordering and recovery without original game content.
 use crate::support::mod_inputs::Img;
 use crate::support::modpack::{mod_toml, stored};
-use openosaka_content::ContentStore;
+use openosaka_content::{ContentStore, Origin};
 use openosaka_import::modpack::{self, ModState, RelativeOrder};
 use std::fs;
 use std::path::Path;
@@ -124,7 +124,7 @@ fn mod_management_texture_priority_and_zip_update() {
     }
     let effective = |expected: &str| {
         let store = ContentStore::open_with_mods(&root, &mods).unwrap();
-        assert_eq!(store.origin("textures/shared"), Some(expected), "{:?}", store.warnings());
+        assert_eq!(store.origin("textures/shared"), Some(Origin::Mod(expected)), "{:?}", store.warnings());
         store.read_bytes("textures/shared", "ktx2").unwrap()
     };
     let blue_built = effective("b");

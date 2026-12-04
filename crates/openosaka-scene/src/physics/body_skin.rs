@@ -606,7 +606,7 @@ mod tests {
         SceneAssets {
             assets: vec![Asset {
                 name: "OSAKA".into(),
-                layer: "base".into(),
+                layer: openosaka_content::Origin::Base,
                 model,
                 resources: Vec::new(),
                 material_bones: vec![vec![BoneBinding { asset: 0, transform: 1 }]],

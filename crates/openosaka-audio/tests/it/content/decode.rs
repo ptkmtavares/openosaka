@@ -1,7 +1,7 @@
 //! The sound members of the imported base content, and the fallback when a mod's sounds fail after its build.
 
 use openosaka_audio::{Audio, MusicSource, VoicePolicy, load_content_members, load_music_member};
-use openosaka_content::{CUES, ContentStore, MUSIC_MEMBER, Member};
+use openosaka_content::{CUES, ContentStore, MUSIC_MEMBER, Member, Origin};
 use openosaka_testkit::Scratch;
 
 use crate::support::write_mod_layer;
@@ -55,7 +55,7 @@ fn bad_mod_sound_does_not_fail_all_members() {
     let good = std::fs::read(content.join("base/sounds/HELI2.opus")).expect("a valid base sound to copy");
     write_mod_layer(
         &root,
-        "sounds-mod",
+        "base",
         &[
             ("sounds/GOODBEEP.wav", b"source".to_vec()),
             ("sounds/BADBEEP.wav", b"source".to_vec()),
@@ -72,7 +72,7 @@ fn bad_mod_sound_does_not_fail_all_members() {
     let base_members = load_content_members(&base_only).expect("base members");
     let store = ContentStore::open_with_mods(&content, &mods).expect("store with the mod");
     assert_eq!(store.mods().len(), 1);
-    assert_eq!(store.origin("sounds/HELI2"), Some("sounds-mod"));
+    assert_eq!(store.origin("sounds/HELI2"), Some(Origin::Mod("base")));
     let members = load_content_members(&store).expect("a bad mod sound must not fail the rest");
 
     assert_eq!(members.len(), base_members.len() + 1, "the good mod sound is added, the bad one is not");
@@ -85,6 +85,19 @@ fn bad_mod_sound_does_not_fail_all_members() {
     for cue in CUES {
         assert!(members.iter().any(|m| m.name == cue.1), "{}", cue.0);
     }
+
+    // A second broken mod above `base` must also fall through that mod to the real base sound.
+    write_mod_layer(
+        &root,
+        "upper",
+        &[("sounds/HELI2.wav", b"source".to_vec())],
+        &[("HELI2", b"corrupted after the build".to_vec())],
+    );
+    std::fs::write(mods.join("order.txt"), "base\nupper\n").expect("order");
+    let layered = ContentStore::open_with_mods(&content, &mods).expect("layered store");
+    assert_eq!(layered.origin("sounds/HELI2"), Some(Origin::Mod("upper")));
+    let members = load_content_members(&layered).expect("both broken mods fall back");
+    assert_eq!(heli(&members), heli(&base_members));
 }
 
 /// The ending track of a mod that fails after its build is not what plays: the background decode falls back to the
@@ -96,14 +109,14 @@ fn a_bad_mod_ending_track_falls_back_to_the_base_track() {
     let root = Scratch::new("badmusic");
     write_mod_layer(
         &root,
-        "music-mod",
+        "base",
         &[("sounds/ED_MIX_MASTER.wav", b"source".to_vec())],
         &[(MUSIC_MEMBER, b"corrupted after the build".to_vec())],
     );
     let base_only = ContentStore::open_with_mods(&content, &root.join("no-mods")).expect("base store");
     let eager = load_music_member(&base_only).expect("the base track");
     let store = ContentStore::open_with_mods(&content, &root.join("mods")).expect("store with the mod");
-    assert_eq!(store.origin("sounds/ED_MIX_MASTER"), Some("music-mod"));
+    assert_eq!(store.origin("sounds/ED_MIX_MASTER"), Some(Origin::Mod("base")));
     let source = MusicSource::from_store(&store);
     let fallback = std::thread::spawn(move || source.decode()).join().expect("the decode thread").expect("fallback");
     assert_eq!(

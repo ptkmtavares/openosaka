@@ -2,7 +2,7 @@ use super::{
     ContentError, ContentStore, GeometryDef, HashMap, ModelAsset, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
     PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, menu, shop,
 };
-use openosaka_content::{anim::ClipGroup, model::NO_TEXTURE, mods::RoomDecoration};
+use openosaka_content::{Origin, anim::ClipGroup, model::NO_TEXTURE, mods::RoomDecoration};
 
 pub(crate) struct DecorationAsset {
     pub(crate) declaration: RoomDecoration,
@@ -135,8 +135,8 @@ pub struct BoneBinding {
 pub struct Asset {
     /// Model name, as listed in the model catalogs above.
     pub name: String,
-    /// `"base"` or the id of the mod whose file this model came from (`ContentStore::origin`).
-    pub layer: String,
+    /// The base game or the mod whose file this model came from.
+    pub layer: Origin<String>,
     /// Parsed HGM model.
     pub model: ModelAsset,
     /// The model's texture records, in `ModelAsset::textures` order.
@@ -153,7 +153,7 @@ pub struct Asset {
 impl Asset {
     /// Whether the model came from the base game (not from a mod's layer).
     pub fn is_base(&self) -> bool {
-        self.layer == "base"
+        self.layer == Origin::Base
     }
 }
 /// Every model and texture the scene draws, loaded once and shared by all scenes.
@@ -288,7 +288,13 @@ impl SceneAssets {
             .iter()
             .map(|&name| {
                 let model = store.load_model(name).map_err(|source| SceneError::content("model", name, source))?;
-                let layer = store.model_origin(&format!("models/{name}")).unwrap_or("base").to_owned();
+                let origin = store
+                    .model_origin(&format!("models/{name}"))
+                    .ok_or_else(|| contract(format!("loaded model {name} has no origin")))?;
+                let layer = match origin {
+                    Origin::Base => Origin::Base,
+                    Origin::Mod(id) => Origin::Mod(id.to_owned()),
+                };
                 Ok((model, layer))
             })
             .collect::<Result<Vec<_>, SceneError>>()?;
@@ -298,7 +304,13 @@ impl SceneAssets {
                 .load_decoration(declaration)
                 .map_err(|source| SceneError::content("decoration", &declaration.id, source))?;
             model.name.clone_from(&declaration.model);
-            let layer = store.model_origin(&format!("models/{}", declaration.model)).unwrap_or("base").to_owned();
+            let origin = store
+                .model_origin(&format!("models/{}", declaration.model))
+                .ok_or_else(|| contract(format!("loaded model {} has no origin", declaration.model)))?;
+            let layer = match origin {
+                Origin::Base => Origin::Base,
+                Origin::Mod(id) => Origin::Mod(id.to_owned()),
+            };
             models.push((model, layer));
             decorations.push(DecorationAsset { declaration: declaration.clone(), clips });
         }
@@ -317,7 +329,7 @@ impl SceneAssets {
     /// model resolve against OSAKA) and the shop and ending textures. The models come from
     /// `ContentStore::load_model`, which enforces the model contract and OSAKA's contract.
     pub(super) fn build(
-        models: Vec<(ModelAsset, String)>,
+        models: Vec<(ModelAsset, Origin<String>)>,
         fetch: &mut TextureFetch<'_>,
         texture_files: &[&str],
         source_asset_count: usize,

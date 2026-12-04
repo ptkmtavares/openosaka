@@ -1,5 +1,5 @@
 use crate::support::{Tree, ZERO};
-use openosaka_content::{BuildRecord, ContentError, ContentStore, SourceHash, hash_file};
+use openosaka_content::{BuildRecord, ContentError, ContentStore, Origin, SourceHash, hash_file};
 
 fn ids(store: &ContentStore) -> Vec<&str> {
     store.mods().iter().map(|m| m.id.as_str()).collect()
@@ -21,9 +21,9 @@ fn later_mod_wins_and_origin_reports_it() {
     assert!(store.warnings().is_empty(), "{:?}", store.warnings());
     assert_eq!(store.read_bytes("textures/FACE", "ktx2").expect("face"), b"b-face");
     assert_eq!(store.read_bytes("models/OSAKA", "glb").expect("model"), b"base-model");
-    assert_eq!(store.origin("textures/FACE"), Some("b"));
-    assert_eq!(store.origin("textures/NEW"), Some("b"));
-    assert_eq!(store.origin("models/OSAKA"), Some("base"));
+    assert_eq!(store.origin("textures/FACE"), Some(Origin::Mod("b")));
+    assert_eq!(store.origin("textures/NEW"), Some(Origin::Mod("b")));
+    assert_eq!(store.origin("models/OSAKA"), Some(Origin::Base));
     assert_eq!(store.origin("models/NOPE"), None);
     let roots = store.roots();
     assert_eq!(roots.len(), 3);
@@ -50,7 +50,7 @@ fn case_insensitive_override_keeps_base_spelling() {
     assert_eq!(store.list_prefix("ui/"), ["ui/cursor_move"]);
     for spelling in ["textures/OSAKA_FACE_3", "textures/osaka_face_3", "Textures/Osaka_Face_3"] {
         assert_eq!(store.read_bytes(spelling, "ktx2").expect(spelling), b"mod", "{spelling}");
-        assert_eq!(store.origin(spelling), Some("m"), "{spelling}");
+        assert_eq!(store.origin(spelling), Some(Origin::Mod("m")), "{spelling}");
     }
     assert_eq!(store.cursor_hotspot("ui/cursor_move"), Some((3, 4)));
     assert_eq!(store.cursor_hotspot("UI/CURSOR_MOVE"), Some((3, 4)));
@@ -118,8 +118,8 @@ fn stale_mod_is_ignored_with_warning() {
     assert_eq!(store.warnings().len(), 1, "{:?}", store.warnings());
     assert!(store.warnings()[0].contains("openosaka mod build old"), "{}", store.warnings()[0]);
     assert_eq!(store.read_bytes("textures/FACE", "ktx2").expect("face"), b"base");
-    assert_eq!(store.origin("textures/FACE"), Some("base"));
-    assert_eq!(store.origin("textures/X"), Some("fresh"));
+    assert_eq!(store.origin("textures/FACE"), Some(Origin::Base));
+    assert_eq!(store.origin("textures/X"), Some(Origin::Mod("fresh")));
 
     // A file added to or removed from the source also makes it stale.
     t.install("old", &[("textures/FACE", "ktx2", b"mod")], &[]);
@@ -142,7 +142,7 @@ fn missing_build_toml_is_ignored() {
     assert!(store.mods().is_empty());
     assert_eq!(store.warnings().len(), 1, "{:?}", store.warnings());
     assert!(store.warnings()[0].contains("openosaka mod build m"), "{}", store.warnings()[0]);
-    assert_eq!(store.origin("textures/FACE"), Some("base"));
+    assert_eq!(store.origin("textures/FACE"), Some(Origin::Base));
 
     // No converted layer at all, and a layer whose source vanished, are ignored the same way.
     t.install("gone", &[("textures/G", "ktx2", b"g")], &[]);
@@ -168,7 +168,7 @@ fn order_txt_tolerates_blank_comment_crlf_duplicates_and_missing_ids() {
     // Repeated `a`, missing `ghost`, invalid `Bad Id` and `../escape`: one warning each.
     assert_eq!(store.warnings().len(), 4, "{:?}", store.warnings());
     assert!(store.warnings().iter().any(|w| w.contains("ghost")));
-    assert_eq!(store.origin("textures/FACE"), Some("b"));
+    assert_eq!(store.origin("textures/FACE"), Some(Origin::Mod("b")));
 
     t.order("");
     let store = t.open();
@@ -218,7 +218,7 @@ fn mod_with_behavior_section_or_api_3_is_ignored() {
 
     assert_eq!(ids(&store), ["api2", "good"]);
     assert_eq!(store.warnings().len(), 5, "{:?}", store.warnings());
-    assert_eq!(store.origin("textures/FACE"), Some("good"));
+    assert_eq!(store.origin("textures/FACE"), Some(Origin::Mod("good")));
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn broken_layer_manifest_ignores_only_that_mod() {
 
     assert_eq!(ids(&store), ["good"]);
     assert_eq!(store.warnings().len(), 4, "{:?}", store.warnings());
-    assert_eq!(store.origin("textures/OK"), Some("good"));
+    assert_eq!(store.origin("textures/OK"), Some(Origin::Mod("good")));
     assert_eq!(store.origin("textures/A"), None, "nothing of a rejected layer is applied");
 }
 
@@ -302,7 +302,7 @@ fn no_mods_dir_means_base_only() {
     assert!(store.mods().is_empty());
     assert!(store.warnings().is_empty());
     assert_eq!(store.roots(), [t.content().join("base")]);
-    assert_eq!(store.origin("models/OSAKA"), Some("base"));
+    assert_eq!(store.origin("models/OSAKA"), Some(Origin::Base));
     assert_eq!(store.list_prefix("models/"), ["models/OSAKA"]);
 
     // A mods dir without order.txt, and an explicit mods dir that does not exist, are base only too.
@@ -325,11 +325,11 @@ fn open_before_applies_only_earlier_layers() {
     let upto_b = ContentStore::open_before(&t.content(), &t.mods(), "b").expect("open before b");
     assert_eq!(ids(&upto_b), ["a"]);
     assert!(upto_b.warnings().is_empty(), "{:?}", upto_b.warnings());
-    assert_eq!(upto_b.origin("textures/FACE"), Some("a"));
+    assert_eq!(upto_b.origin("textures/FACE"), Some(Origin::Mod("a")));
 
     let first = ContentStore::open_before(&t.content(), &t.mods(), "a").expect("open before a");
     assert!(first.mods().is_empty());
-    assert_eq!(first.origin("textures/FACE"), Some("base"));
+    assert_eq!(first.origin("textures/FACE"), Some(Origin::Base));
 
     // An id that is not in order.txt yet (the mod being installed) sees every listed layer, stale ones excluded.
     let all = ContentStore::open_before(&t.content(), &t.mods(), "new").expect("open before new");
@@ -352,7 +352,7 @@ fn base_only_drops_every_layer_and_keeps_the_mods_directory() {
     assert!(base.warnings().is_empty(), "{:?}", base.warnings());
     assert_eq!(base.roots(), [t.content().join("base")]);
     assert_eq!(base.mods_dir(), store.mods_dir());
-    assert_eq!(base.origin("textures/FACE"), Some("base"));
+    assert_eq!(base.origin("textures/FACE"), Some(Origin::Base));
     assert_eq!(base.read_bytes("textures/FACE", "ktx2").expect("face"), b"base-face");
 }
 
@@ -382,10 +382,37 @@ fn a_mods_patch_makes_it_the_origin_of_the_model() {
     let store = t.open();
 
     // `origin` follows the file the name resolves to; a patch does not move it.
-    assert_eq!(store.origin("models/ROOM"), Some("base"));
-    assert_eq!(store.model_origin("models/ROOM"), Some("a"), "the patch of `a` changes the meshes");
-    assert_eq!(store.model_origin("Models/room"), Some("a"), "any spelling");
+    assert_eq!(store.origin("models/ROOM"), Some(Origin::Base));
+    assert_eq!(store.model_origin("models/ROOM"), Some(Origin::Mod("a")), "the patch of `a` changes the meshes");
+    assert_eq!(store.model_origin("Models/room"), Some(Origin::Mod("a")), "any spelling");
     // The replacement of `b` discards the patch of a lower layer; the patch of `c` above it counts.
-    assert_eq!(store.model_origin("models/CHAIR"), Some("c"));
+    assert_eq!(store.model_origin("models/CHAIR"), Some(Origin::Mod("c")));
     assert_eq!(store.model_origin("models/NOPE"), None);
+}
+
+#[test]
+fn mod_named_base_has_distinct_resource_and_model_origins() {
+    let t = Tree::new("mod-named-base");
+    t.base(
+        &[
+            ("models/UNTOUCHED", "glb", b"base"),
+            ("models/PATCHED", "glb", b"base"),
+            ("models/REPLACED", "glb", b"base"),
+            ("textures/BASE_ONLY", "ktx2", b"base"),
+        ],
+        &[],
+    );
+    t.install("base", &[("models/PATCHED.meshes", "glb", b"patch"), ("models/REPLACED", "glb", b"mod")], &[]);
+    t.order("base");
+    let store = t.open();
+    assert_eq!(ids(&store), ["base"]);
+    assert!(store.warnings().is_empty(), "{:?}", store.warnings());
+    assert_eq!(store.origin("textures/BASE_ONLY"), Some(Origin::Base));
+    assert_eq!(store.model_origin("models/UNTOUCHED"), Some(Origin::Base));
+    assert_eq!(store.origin("models/PATCHED"), Some(Origin::Base));
+    assert_eq!(store.model_origin("models/PATCHED"), Some(Origin::Mod("base")));
+    assert_eq!(store.origin("models/REPLACED"), Some(Origin::Mod("base")));
+    assert_eq!(store.model_origin("models/REPLACED"), Some(Origin::Mod("base")));
+    assert_eq!(Origin::<&str>::Base.to_string(), "base");
+    assert_eq!(Origin::Mod("base").to_string(), "base");
 }

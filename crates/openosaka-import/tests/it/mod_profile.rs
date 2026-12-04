@@ -1,7 +1,7 @@
 //! Dependency admission and portable loadout contracts.
 use crate::support::mod_inputs::Img;
 use crate::support::modpack::{mod_toml, stored, write_mod};
-use openosaka_content::ContentStore;
+use openosaka_content::{ContentStore, Origin};
 use openosaka_import::{ContentWriter, modpack};
 
 #[test]
@@ -104,7 +104,7 @@ fn mod_profile_moves_between_folder_and_zip_without_changing_priority() {
     let exported = root.join("export.toml");
     modpack::export_profile(&content, &first_mods, &exported).expect("export");
     let original = ContentStore::open_with_mods(&content, &first_mods).expect("first store");
-    assert_eq!(original.origin("textures/shared"), Some("b"));
+    assert_eq!(original.origin("textures/shared"), Some(Origin::Mod("b")));
     let expected = original.read_bytes("textures/shared", "ktx2").expect("first texture");
 
     let zip = root.join("second.zip");
@@ -145,7 +145,7 @@ fn mod_profile_moves_between_folder_and_zip_without_changing_priority() {
     assert!(modpack::apply_profile(&content, &second_mods, &exported).expect("apply portable profile"));
     let applied = ContentStore::open_with_mods(&content, &second_mods).expect("second store");
     assert_eq!(applied.mods().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-    assert_eq!(applied.origin("textures/shared"), Some("b"));
+    assert_eq!(applied.origin("textures/shared"), Some(Origin::Mod("b")));
     assert_eq!(applied.read_bytes("textures/shared", "ktx2").expect("second texture"), expected);
     let listing = modpack::list(&content, &second_mods).expect("list");
     assert_eq!(listing.mods.iter().find(|m| m.id == "c").expect("omitted").state, modpack::ModState::Disabled);
