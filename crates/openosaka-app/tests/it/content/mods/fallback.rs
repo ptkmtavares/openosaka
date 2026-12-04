@@ -146,10 +146,7 @@ fn link_tree(source: &Path, dest: &Path, omit: &[&str]) {
             if entry.path().is_dir() {
                 walk(&entry.path(), &dest.join(&name), &rel, omit);
             } else {
-                #[cfg(unix)]
                 std::os::unix::fs::symlink(entry.path(), dest.join(&name)).expect("link file");
-                #[cfg(windows)]
-                std::os::windows::fs::symlink_file(entry.path(), dest.join(&name)).expect("link file");
             }
         }
     }
