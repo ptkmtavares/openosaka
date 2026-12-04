@@ -89,7 +89,7 @@ fn pose_bearing(entry: usize) -> bool {
 pub(in crate::debug) fn scripts(
     origins: &[openosaka_sim::action::ActionOrigin<'_>],
     only: Option<&str>,
-) -> Vec<Script> {
+) -> Result<Vec<Script>, AuditError> {
     let mut out = vec![];
     for &key in SCRIPT_KEYS.iter().filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == **key))) {
         let sleeping = SLEEPING_KEYS.contains(&key);
@@ -106,13 +106,9 @@ pub(in crate::debug) fn scripts(
                     action_origins: origins,
                 };
                 let mut rng = openosaka_sim::Rng::new(FORCED_SEED.wrapping_add(draw * SEQUENCE_SEED_STEP));
-                let mut commands = match openosaka_sim::action::expand_script(key, &actor, &mut rng) {
-                    Ok(commands) => commands,
-                    Err(error) => {
-                        eprintln!("[audit] script {key} skipped: {error}");
-                        continue;
-                    }
-                };
+                let mut commands = openosaka_sim::action::expand_script(key, &actor, &mut rng).map_err(|error| {
+                    AuditError::World { context: format!("expanding script {key}"), cause: error.to_string() }
+                })?;
                 commands.retain(|command| !FROZEN_BY.contains(&command.name));
                 let structure = commands
                     .iter()
@@ -145,7 +141,7 @@ pub(in crate::debug) fn scripts(
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// The transitions a script holds: its pose-bearing commands in queue order, each with the next.
@@ -204,7 +200,7 @@ pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usiz
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
         let bones = bone_names(&world, cfg);
-        let all = scripts(world.sim.action_origins(), cfg.scripts());
+        let all = scripts(world.sim.action_origins(), cfg.scripts())?;
         let (mut trace, mut capturer) = (Trace::new(bones.len(), cfg), Capturer::new(bones.len()));
         let (mut refs, mut raws, mut missing, mut designated) = (RefStore::default(), vec![], 0, 0);
         for script in all.iter().skip(worker).step_by(workers.max(1)) {
@@ -221,4 +217,15 @@ pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usiz
         context: format!("natural-sequence run, worker {worker}"),
         cause: error.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_script_origin_fails_instead_of_reducing_coverage() {
+        let error = scripts(&[], Some("roll")).err().expect("roll needs its action origin");
+        assert!(error.to_string().contains("roll"), "{error}");
+    }
 }

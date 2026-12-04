@@ -86,7 +86,7 @@ fn sequence(
     with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
-        let all: Vec<Script> = scripts(world.sim.action_origins(), transition.scripts());
+        let all: Vec<Script> = scripts(world.sim.action_origins(), transition.scripts())?;
         let mut observer = Observer::new(setup, cfg, mode, Group::Sequence, worker as u32);
         for script in all.iter().skip(worker).step_by(cfg.threads.max(1)) {
             drive_script(&mut world, &mut |world| observed_pass(world, &mut observer), script, transition)?;
