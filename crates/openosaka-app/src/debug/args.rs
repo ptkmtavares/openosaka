@@ -9,10 +9,8 @@ use clap::{Args, Subcommand, ValueEnum};
 const MCP_ABOUT: &str = "Run the MCP debug server over stdio (JSON-RPC on stdin/stdout; diagnostics go to stderr).\n\n\
 Register it in an MCP client as a stdio server with command `openosaka` and args [\"debug\", \"mcp\", \"--content\", \"/path/to/content\"], for example\n\n\
     {\"mcpServers\": {\"openosaka\": {\"command\": \"/path/to/openosaka\", \"args\": [\"debug\", \"mcp\", \"--content\", \"/path/to/content\"]}}}\n\n\
-Tools: world_start (seed), world_step, world_state, events_drain, force_action, play_animation, walk_to, set_autonomy, \
-set_actor, set_time, set_simulation, item_grant, item_revoke, shop_offer, shop_expire, shop_buy, shop_click, \
-trigger_ending, config_get, config_set, list_actions, list_animations, list_items, frame_capture (PNG; needs the window \
-feature), world_stop. Call world_start first; time advances only in world_step.\n\n\
+Run `openosaka debug tools` to list the tools and their parameters. Start a world with world_start or world_replay; \
+time advances only in world_step.\n\n\
 --content: the imported content directory (openosaka import); default paths.content of the settings file. It is read when \
 world_start runs, so the server starts without it. --config FILE: the settings file (created with defaults when missing). \
 The settings give the mods directory, the visual options a world starts with, the GPU backend and mipmaps for frame_capture.";

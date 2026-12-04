@@ -87,7 +87,9 @@ fn help_says_how_to_register_the_server() {
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).expect("UTF-8 help");
     assert!(
-        help.contains("mcpServers") && help.contains("\"command\": \"/path/to/openosaka\"") && help.contains("\"mcp\""),
+        help.contains("mcpServers")
+            && help.contains("\"command\": \"/path/to/openosaka\"")
+            && help.contains("openosaka debug tools"),
         "{help}"
     );
 }
