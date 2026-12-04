@@ -121,7 +121,8 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
     world.scene.observe_body(&mut witness).expect("observe");
     let (points, loose): (Vec<V>, Vec<bool>) =
         world.scene.cloth_states().nth(cloth).map(|(p, l)| (p.to_vec(), l.to_vec())).expect("cloth state");
-    let held = witness.held_by_pins(&points, &loose);
+    #[expect(clippy::expect_used, reason = "the cloth solver constructs one loose flag per point")]
+    let held = witness.held_by_pins(&points, &loose).expect("cloth state has one loose flag per point");
     let capsules = witness.capsules();
     let mut rows: Vec<Row> = capsules
         .iter()

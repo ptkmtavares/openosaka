@@ -120,7 +120,40 @@ impl BodyWitness {
 
     /// The capsules (bit `i` for `capsules()[i]`) that hold a pinned point of a garment standing at `points` (the `loose` ones move),
     /// as a garment finds them at its first update; the garment leaves out those of them that are [`derivable`](CapsuleView::derivable).
-    pub fn held_by_pins(&self, points: &[Vec3], loose: &[bool]) -> u32 {
-        held_by_pins(&self.world.current[..self.world.body.len()], points, loose)
+    /// Returns an error if the point and loose-flag counts differ.
+    pub fn held_by_pins(&self, points: &[Vec3], loose: &[bool]) -> Result<u32, SceneError> {
+        if points.len() != loose.len() {
+            return Err(crate::error::contract(format!(
+                "cloth has {} points but {} loose flags",
+                points.len(),
+                loose.len()
+            )));
+        }
+        Ok(held_by_pins(&self.world.current[..self.world.body.len()], points, loose))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::colliders::{BASE_ACTOR_REFERENCE, Shape};
+
+    #[test]
+    fn pin_observation_rejects_mismatched_point_flags() {
+        let shape = Shape { a: [0.0; 3], b: [0.0; 3], radius: 2.0 };
+        let witness = BodyWitness {
+            world: ColliderWorld::synthetic(&[shape], &[], BASE_ACTOR_REFERENCE),
+            memo: Vec::new(),
+            capsules: Vec::new(),
+            skin: Vec::new(),
+            triangles: Vec::new(),
+            vertices: Vec::new(),
+            bones: Vec::new(),
+        };
+        let points = [[0.0; 3]];
+        assert_eq!(witness.held_by_pins(&points, &[false]).unwrap(), 1);
+        assert_eq!(witness.held_by_pins(&points, &[true]).unwrap(), 0);
+        assert!(witness.held_by_pins(&points, &[]).is_err());
+        assert!(witness.held_by_pins(&[], &[false]).is_err());
     }
 }
