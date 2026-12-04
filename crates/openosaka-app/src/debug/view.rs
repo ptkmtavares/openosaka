@@ -1,6 +1,6 @@
 //! JSON views of the session's typed values (the runtime has no serde; the wire shape is this adapter's).
 use openosaka_runtime::session::{
-    ActionInfo, ActionKind, Canvas, Event, EventKind, ItemInfo, Offer, Physics, WorldState,
+    ActionInfo, ActionKind, Canvas, Event, EventKind, ItemInfo, Offer, OfferPhase, Options, Physics, WorldState,
 };
 use serde_json::{Value, json};
 
@@ -13,7 +13,13 @@ fn canvas(canvas: Canvas) -> &'static str {
 }
 
 fn offer(offer: &Offer) -> Value {
-    json!({ "item": offer.item, "price": offer.price, "ending_offer": offer.ending, "phase": format!("{:?}", offer.phase) })
+    let phase = match offer.phase {
+        OfferPhase::Waiting => "Waiting",
+        OfferPhase::Expired => "Expired",
+        OfferPhase::Paying => "Paying",
+        OfferPhase::Closing => "Closing",
+    };
+    json!({ "item": offer.item, "price": offer.price, "ending_offer": offer.ending, "phase": phase })
 }
 
 /// The physics and transition summary: per-garment reach, the presented body's distance from the authoritative one,
@@ -61,8 +67,20 @@ pub(super) fn physics(physics: &Physics) -> Value {
     value
 }
 
+/// Runtime presentation options as reported by the debug tools.
+pub(super) fn options(options: &Options) -> Value {
+    json!({
+        "smooth_transitions": options.smooth_transitions,
+        "smooth_lighting": options.smooth_lighting,
+        "secondary_physics": options.secondary_physics,
+        "hirahira": options.hirahira,
+        "window_clip": options.clip,
+        "canvas": canvas(options.canvas),
+    })
+}
+
 pub(super) fn state(state: &WorldState) -> Value {
-    let options = &state.options;
+    let options = options(&state.options);
     json!({
         "updates": state.updates,
         "clock": {
@@ -87,14 +105,7 @@ pub(super) fn state(state: &WorldState) -> Value {
         "completion_percent": state.completion_percent,
         "offer": state.offer.as_ref().map(offer),
         "ending": state.ending.map(|phase| format!("{phase:?}")),
-        "options": {
-            "smooth_transitions": options.smooth_transitions,
-            "smooth_lighting": options.smooth_lighting,
-            "secondary_physics": options.secondary_physics,
-            "hirahira": options.hirahira,
-            "window_clip": options.clip,
-            "canvas": canvas(options.canvas),
-        },
+        "options": options,
         "rng": state.rng,
         "pose_digest": format!("{:016x}", state.pose_digest),
         "seed": state.seed,
@@ -123,7 +134,17 @@ pub(super) fn actions(actions: &[ActionInfo], clips_only: bool) -> Value {
     let rows = actions
         .iter()
         .filter(|action| !clips_only || matches!(action.kind, ActionKind::Clip | ActionKind::Wrapper))
-        .map(|action| json!({ "name": action.name, "kind": format!("{:?}", action.kind).to_lowercase(), "group": action.group }))
+        .map(|action| {
+            let kind = match action.kind {
+                ActionKind::Clip => "clip",
+                ActionKind::Walk => "walk",
+                ActionKind::Wrapper => "wrapper",
+                ActionKind::Wait => "wait",
+                ActionKind::Fade => "fade",
+                ActionKind::Callback => "callback",
+            };
+            json!({ "name": action.name, "kind": kind, "group": action.group })
+        })
         .collect::<Vec<_>>();
     json!(rows)
 }
@@ -134,4 +155,33 @@ pub(super) fn items(items: &[ItemInfo]) -> Value {
         .map(|item| json!({ "key": item.key, "price": item.price, "wearable": item.wearable, "ending": item.ending }))
         .collect::<Vec<_>>();
     json!(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offer_and_action_names_are_stable_in_the_debug_protocol() {
+        for (phase, expected) in [
+            (OfferPhase::Waiting, "Waiting"),
+            (OfferPhase::Expired, "Expired"),
+            (OfferPhase::Paying, "Paying"),
+            (OfferPhase::Closing, "Closing"),
+        ] {
+            let value = offer(&Offer { item: "item".into(), price: 10, ending: false, phase });
+            assert_eq!(value["phase"], expected);
+        }
+        for (kind, expected) in [
+            (ActionKind::Clip, "clip"),
+            (ActionKind::Walk, "walk"),
+            (ActionKind::Wrapper, "wrapper"),
+            (ActionKind::Wait, "wait"),
+            (ActionKind::Fade, "fade"),
+            (ActionKind::Callback, "callback"),
+        ] {
+            let value = actions(&[ActionInfo { name: "action", kind, group: "group" }], false);
+            assert_eq!(value[0]["kind"], expected);
+        }
+    }
 }
