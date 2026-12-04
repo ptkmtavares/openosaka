@@ -8,6 +8,7 @@
     clippy::panic,
     reason = "test helpers assert by panicking; clippy.toml exempts only #[test] bodies"
 )]
+mod assets;
 mod cli;
 mod compiled_out;
 mod content;
