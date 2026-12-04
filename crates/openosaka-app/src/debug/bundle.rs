@@ -139,9 +139,7 @@ impl Bundle {
         let header_bytes = source.require(HEADER_FILE)?;
         check_format(&header_bytes)?;
         let header = journal::parse_header(&header_bytes).map_err(|error| error.to_string())?;
-        let text =
-            String::from_utf8(source.require(JOURNAL_FILE)?).map_err(|_| format!("{JOURNAL_FILE}: not valid UTF-8"))?;
-        let mut entries = journal::parse_entries(&text).map_err(|error| error.to_string())?;
+        let mut entries = journal::parse_entries(source.require(JOURNAL_FILE)?).map_err(|error| error.to_string())?;
         // Stable: the entries of one update keep their file order, the state check first.
         entries.sort_by_key(|entry| (entry.u, !matches!(entry.kind, EntryKind::Check { .. })));
 
@@ -214,7 +212,7 @@ fn literal_value(literal: &str) -> Result<toml::Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Source, SourceKind, check_format, literal_value};
+    use super::{Bundle, Source, SourceKind, check_format, literal_value};
 
     #[test]
     fn directory_members_cannot_escape_the_session() {
@@ -242,6 +240,37 @@ mod tests {
         let mut source = Source { kind: SourceKind::Dir(scratch.to_path_buf()), remaining: 5 };
         assert_eq!(source.read("one").unwrap().unwrap(), b"123");
         assert!(source.read("two").is_err());
+    }
+
+    #[test]
+    fn a_bundle_keeps_entries_before_a_torn_utf8_character() {
+        use openosaka_runtime::journal::{EntryKind, Header, JOURNAL_FILE, Journal};
+        use std::io::Write;
+
+        let scratch = openosaka_testkit::Scratch::fixture("bundle-torn-utf8");
+        let root = scratch.join("session");
+        let header =
+            Header::new("headless", openosaka_runtime::build_info(&[]), &openosaka_config::Settings::default());
+        let journal = Journal::create(&root, &header, None).unwrap();
+        journal.record(1, EntryKind::Paused(true));
+        drop(journal);
+        let path = root.join(JOURNAL_FILE);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes.extend_from_slice(b"{\"u\":2,\"end\":{\"reason\":\"error\",\"message\":\"\xe3\x81");
+        std::fs::write(&path, &bytes).unwrap();
+
+        let zip_path = scratch.join("session.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        for name in [super::HEADER_FILE, JOURNAL_FILE] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(&std::fs::read(root.join(name)).unwrap()).unwrap();
+        }
+        zip.finish().unwrap();
+        for path in [&root, &zip_path] {
+            let bundle = Bundle::open(path).unwrap();
+            assert_eq!(bundle.entries.len(), 1, "{}", path.display());
+            assert!(matches!(bundle.entries[0].kind, EntryKind::Paused(true)));
+        }
     }
 
     #[test]

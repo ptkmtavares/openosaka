@@ -603,11 +603,17 @@ pub fn parse_header(bytes: &[u8]) -> Result<Header, JournalError> {
     serde_json::from_slice(bytes).map_err(JournalError::Header)
 }
 
-/// Parses the text of a `journal.jsonl`. Blank lines are skipped. A last line that does not parse and has no line
-/// break after it is the write the process died in: it is dropped; any other bad line is an error naming it.
-pub fn parse_entries(text: &str) -> Result<Vec<Entry>, JournalError> {
+/// Parses the bytes of a `journal.jsonl`. Blank lines are skipped. A last line that does not parse and has no line
+/// break after it is the write the process died in: it is dropped, including an incomplete UTF-8 character; any other
+/// bad line is an error naming it.
+pub fn parse_entries(text: impl AsRef<[u8]>) -> Result<Vec<Entry>, JournalError> {
     let mut entries = Vec::new();
-    for (index, line) in text.split_inclusive('\n').enumerate() {
+    for (index, bytes) in text.as_ref().split_inclusive(|&byte| byte == b'\n').enumerate() {
+        let line = match std::str::from_utf8(bytes) {
+            Ok(line) => line,
+            Err(error) if error.error_len().is_none() && !bytes.ends_with(b"\n") => break,
+            Err(_) => return Err(JournalError::NotUtf8),
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -627,8 +633,7 @@ pub fn read_dir(dir: &Path) -> Result<(Header, Vec<Entry>), JournalError> {
         fs::read(&path).map_err(|source| JournalError::Read { path, source })
     };
     let header = parse_header(&read(HEADER_FILE)?)?;
-    let text = String::from_utf8(read(JOURNAL_FILE)?).map_err(|_| JournalError::NotUtf8)?;
-    Ok((header, parse_entries(&text)?))
+    Ok((header, parse_entries(read(JOURNAL_FILE)?)?))
 }
 
 #[cfg(test)]
@@ -734,6 +739,28 @@ mod tests {
         let followed_by_blank_tail = parse_entries("{\"u\":1,\"paused\":true}\nnot json\n  ").unwrap_err();
         assert!(followed_by_blank_tail.to_string().contains("line 2"), "{followed_by_blank_tail}");
         assert_eq!(parse_entries("{\"u\":1,\"paused\":true}\nnot js").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_torn_utf8_character_does_not_hide_previous_entries() {
+        let scratch = Scratch::new("torn-utf8");
+        let dir = scratch.join("1-2");
+        let journal = Journal::create(&dir, &header(), None).expect("create");
+        journal.record(1, EntryKind::Paused(true));
+        journal.record(2, EntryKind::Gpu { backend: "Vulkan".into(), adapter: "大阪".into() });
+        drop(journal);
+        let path = dir.join(JOURNAL_FILE);
+        let mut bytes = fs::read(&path).expect("read");
+        bytes.extend_from_slice(b"{\"u\":2,\"end\":{\"reason\":\"error\",\"message\":\"\xe3\x81");
+        fs::write(&path, &bytes).expect("write torn entry");
+        let (_, entries) = read_dir(&dir).expect("the previous entry survives");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].kind, EntryKind::Paused(true));
+        assert!(matches!(&entries[1].kind, EntryKind::Gpu { adapter, .. } if adapter == "大阪"));
+
+        bytes.extend_from_slice(b"\xff");
+        fs::write(&path, &bytes).expect("write invalid UTF-8");
+        assert!(matches!(read_dir(&dir), Err(JournalError::NotUtf8)));
     }
 
     #[test]
