@@ -62,8 +62,8 @@ pub enum ItemKind {
     Ending,
 }
 
-/// `(key, class, receiver +04 minimum actor +60)`, sorted by key bytes: the map comparator
-/// order that `00422f10` materializes for the candidate picker.
+/// `(key, class, price)` in key-byte order. The price is the minimum balance for an offer and the amount charged.
+/// Source: receiver `+04`, materialized by `00422f10` for the candidate picker.
 pub const RECEIVERS: [(&str, ItemKind, u32); 85] = [
     ("akazukinCap", ItemKind::Accessory, 1800),
     ("alianCap", ItemKind::Accessory, 6200),
@@ -202,6 +202,11 @@ pub fn accessory_bucket(key: &str) -> Option<usize> {
     ACCESSORY_BUCKETS.iter().find(|(name, _)| *name == key).map(|&(_, bucket)| bucket)
 }
 
+/// Native save keys are nonempty printable ASCII and fit the one-byte length field.
+fn valid_save_key(bytes: &[u8]) -> bool {
+    !bytes.is_empty() && bytes.len() <= 255 && bytes.iter().all(|b| (0x20..0x7f).contains(b))
+}
+
 /// Constructs receiver state first, then applies present save records as `00422bd0` does:
 /// `vt+14(status == 1)` and `vt+1c(status != 0)`. Missing keys do not call either setter.
 /// The actor constructor owns door, chair, tv, clothDefault, clothPink and nenekoCap; every
@@ -236,9 +241,7 @@ pub fn from_save(items: &[SavedItem<'_>]) -> Items<'static> {
                 scene_gates[index] = owned;
             }
         } else if let ItemKey::Ansi(bytes) = item.key
-            && !bytes.is_empty()
-            && bytes.len() <= 255
-            && bytes.iter().all(|b| (0x20..0x7f).contains(b))
+            && valid_save_key(bytes)
             && item.status <= 2
             && let Ok(key) = std::str::from_utf8(bytes)
         {
@@ -249,7 +252,7 @@ pub fn from_save(items: &[SavedItem<'_>]) -> Items<'static> {
             }
         }
     }
-    unknown_saved.sort_by(|(a, _), (b, _)| a.as_bytes().cmp(b.as_bytes()));
+    unknown_saved.sort_by(|a, b| a.0.cmp(&b.0));
     let worn = vec![false; RECEIVERS.len()];
     Items { candidates, worn, scene_gates, unknown_saved }
 }
@@ -305,7 +308,7 @@ pub fn validate_native(items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
     let mut unknown_seen: Vec<&[u8]> = Vec::new();
     for item in items {
         let ItemKey::Ansi(name) = item.key else { return Err(ItemsError::NotAnsi) };
-        if name.is_empty() || name.len() > 255 || !name.iter().all(|b| (0x20..0x7f).contains(b)) {
+        if !valid_save_key(name) {
             return Err(ItemsError::InvalidKey { key: String::from_utf8_lossy(name).into_owned() });
         }
         if let Some(index) = RECEIVERS.iter().position(|&(key, _, _)| key.as_bytes() == name) {
