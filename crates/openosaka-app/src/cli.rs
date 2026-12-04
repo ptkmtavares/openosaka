@@ -110,7 +110,7 @@ pub(crate) enum Command {
     /// Install, rebuild and list mods
     #[command(name = "mod", subcommand)]
     Mod(ModCommand),
-    /// Check this installation: build, settings, content, mods, save, graphics, audio
+    /// Check build, settings, content, mods, save, graphics, audio, wallpaper and sessions
     Doctor(DoctorArgs),
     /// Package a recorded session into a zip to attach to a bug report
     Report(ReportArgs),
