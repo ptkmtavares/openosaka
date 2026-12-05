@@ -477,7 +477,8 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
         }
         gl_nodes.push(gl);
     }
-    let mut scene_nodes: Vec<usize> = hgm.roots.clone();
+    let mut scene_nodes = Vec::with_capacity(hgm.roots.len() + externals.len());
+    scene_nodes.extend_from_slice(&hgm.roots);
     for external in &externals {
         scene_nodes.push(gl_nodes.len());
         gl_nodes
