@@ -185,7 +185,8 @@ impl Bundle {
                 continue;
             }
             let value = literal_value(literal).map_err(|error| format!("header setting `{name}`: {error}"))?;
-            key.apply(&mut settings, &value, Path::new("")).map_err(|error| format!("header setting: {error}"))?;
+            key.apply(&mut settings, &value, Path::new(""))
+                .map_err(|error| format!("header setting `{name}`: {error}"))?;
         }
         Ok(settings)
     }
@@ -289,5 +290,26 @@ mod tests {
         assert_eq!(literal_value("true").unwrap().as_bool(), Some(true));
         assert_eq!(literal_value("[1.0, 2.0]").unwrap().as_array().map(Vec::len), Some(2));
         assert!(literal_value("nonsense here").is_err());
+    }
+
+    #[test]
+    fn invalid_header_setting_names_the_key() {
+        let mut header = openosaka_runtime::journal::Header::new(
+            "headless",
+            openosaka_runtime::build_info(&[]),
+            &openosaka_config::Settings::default(),
+        );
+        header.settings.insert("game.speed".into(), "\"fast\"".into());
+        let bundle = Bundle {
+            name: "session".into(),
+            header,
+            entries: Vec::new(),
+            start_image: None,
+            start_routine: None,
+            marks: Vec::new(),
+            crash: None,
+        };
+        let error = bundle.settings().unwrap_err();
+        assert!(error.contains("header setting `game.speed`"), "{error}");
     }
 }
