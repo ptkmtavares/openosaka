@@ -19,7 +19,7 @@ fn face(values: &[f32]) -> (String, Vec<String>) {
     ("face".to_string(), values.iter().map(|value| format!("{value:.6}")).collect())
 }
 
-/// Without hidden content no script queues a face, whatever it draws.
+/// Every dispatch key omits face commands for the tested seeds when hidden content is disabled.
 #[test]
 fn no_face_is_queued_without_hidden_content() {
     for key in crate::action_table::KEYS.into_iter().chain(["doorbell"]) {
