@@ -35,34 +35,33 @@ fn install_unchecked(env: &Env, id: &str, files: &[(&str, &str, Vec<u8>)]) {
     std::fs::write(order, text).expect("write order.txt");
 }
 
-/// A mod can pass `mod build` and still break the world: here a garment whose joint OSAKA does not have, written
-/// past the validator (a rule that did not exist yet, or a later mod replacing OSAKA under an older garment). The
-/// game must not stay down: it reports the layers, retries once with the base content and runs.
+/// A freshly built actor replacement can invalidate a garment supplied by the base layer.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn startup_falls_back_to_base_when_a_mod_breaks_the_scene() {
-    let env = Env::new("fallback");
-    let broken = rename_node_glb(&base_bytes("models/CLOTH.glb"), "spine1", "spineMissing");
-    install_unchecked(&env, "bone-typo", &[("models/CLOTH", "glb", broken)]);
+fn startup_falls_back_when_a_built_actor_breaks_a_base_garment() {
+    let env = Env::new("fallback-built-actor");
+    let actor = rename_node_glb(&base_bytes("models/OSAKA.glb"), "spine1", "spineMissing");
+    env.install(&super::Example { id: "bone-typo", files: vec![("models/OSAKA.glb".into(), actor)] });
     let store = env.store();
     assert_eq!(store.mods().len(), 1, "the layer is applied: {:?}", store.warnings());
     assert!(store.warnings().is_empty(), "{:?}", store.warnings());
-    assert_eq!(store.origin("models/CLOTH"), Some(Origin::Mod("bone-typo")));
+    assert_eq!(store.origin("models/OSAKA"), Some(Origin::Mod("bone-typo")));
 
     let pointer = CameraPointer::default();
     let steps = with_world::<_, WorldError>(spec(&store, &pointer), |input| {
-        assert!(input.content.mods().is_empty(), "the world runs on the base content only");
-        assert_eq!(input.content.origin("models/CLOTH"), Some(Origin::Base));
+        assert!(input.content.mods().is_empty(), "the game retries with the base content");
+        assert_eq!(input.content.origin("models/OSAKA"), Some(Origin::Base));
         let warning = input.fallback.as_deref().expect("a fallback warning");
-        assert!(warning.contains("bone-typo") && warning.contains("spineMissing"), "{warning}");
+        assert!(warning.contains("bone-typo") && warning.contains("spine1"), "{warning}");
         let mut world = input.build()?;
         headless(&mut world, 60)?;
         Ok(world.sim.updates())
     })
-    .expect("the game starts with the base content");
+    .expect("the base content starts after the modded world fails");
     assert_eq!(steps, 60);
+    drop(store);
+    drop(env);
 
-    // Without a broken mod there is no fallback and nothing changes.
     let clean = Env::new("fallback-clean");
     let store = clean.store();
     with_world::<_, WorldError>(spec(&store, &pointer), |input| {
