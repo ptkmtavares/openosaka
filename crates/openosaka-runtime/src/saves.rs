@@ -307,14 +307,15 @@ impl Saves {
     }
 
     /// Clears the way for a new save `name`: [`SavesError::Exists`] when there is one, and a folder a session left behind
-    /// without ever saving (it holds only its lock) is removed.
+    /// without ever saving (it holds only its lock) is removed. A folder holding anything else is refused with
+    /// [`StoreError::Occupied`].
     fn vacate(&self, name: &SaveName) -> Result<(), SavesError> {
         if self.exists(name) {
             return Err(SavesError::Exists { name: name.clone() });
         }
         let dir = self.dir_of(name);
         if fs::symlink_metadata(&dir).is_ok() {
-            lease(&dir)?.erase()?;
+            lease(&dir)?.erase_unsaved()?;
         }
         Ok(())
     }
@@ -367,7 +368,7 @@ fn progress_of(image: &[u8]) -> Condition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::persistence::ProfileStore;
+    use crate::persistence::{LOCK, ProfileStore};
     use openosaka_content::native_save::encode_native_save;
     use openosaka_content::save::ProgressView;
     use openosaka_sim::items::from_save;
@@ -498,6 +499,26 @@ mod tests {
 
         saves.create(&name("left")).expect("a lock file alone is not a save, so it does not block the name");
         assert_eq!(names(&saves), ["a", "left"]);
+    }
+
+    #[test]
+    fn a_folder_with_recoverable_files_is_not_cleared_for_a_new_save() {
+        let (_scratch, saves) = saves("saves-vacate-kept");
+        let dir = saves.dir_of(&name("kept"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(LOCK), "").unwrap();
+        for file in
+            ["routine.openosaka", "initialize.pending", ".save.openosaka.1.2.4.corrupt", ".save.openosaka.1.2.3.stage"]
+        {
+            let path = dir.join(file);
+            fs::write(&path, "kept").unwrap();
+            let refused = saves.create(&name("kept"));
+            assert!(matches!(refused, Err(SavesError::Store(StoreError::Occupied { .. }))), "{file}: {refused:?}");
+            assert_eq!(fs::read(&path).unwrap(), b"kept", "{file} was modified");
+            fs::remove_file(path).unwrap();
+        }
+        saves.create(&name("kept")).expect("a lock alone is not a save");
+        assert_eq!(names(&saves), ["kept"]);
     }
 
     #[test]

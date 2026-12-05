@@ -102,6 +102,22 @@ impl Lease {
         fs::rename(&dir, to).map_err(|error| io_err(&dir, "rename directory", error, Publication::NotPublished))
     }
 
+    /// Removes an unsaved profile only when it contains no file other than its lock.
+    pub(crate) fn erase_unsaved(self) -> Result<(), StoreError> {
+        let Self { lock, dir } = self;
+        let listing =
+            fs::read_dir(&dir).map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
+        for entry in listing {
+            let entry = entry.map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
+            if entry.file_name() != LOCK {
+                return Err(StoreError::Occupied { path: entry.path() });
+            }
+        }
+        drop(lock);
+        remove_lock(&dir)?;
+        fs::remove_dir(&dir).map_err(|error| io_err(&dir, "remove directory", error, Publication::NotPublished))
+    }
+
     /// Deletes the save files, the files a session left beside them, the lock and the directory. A file of anything
     /// else in the directory is reported before anything is deleted: nothing but a profile's own files is ever removed.
     pub fn erase(self) -> Result<(), StoreError> {
