@@ -484,6 +484,19 @@ mod tests {
         assert!(notes.exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn creating_a_save_never_removes_a_symlink_target_lock() {
+        let (scratch, saves) = saves("saves-symlink-target");
+        let target = scratch.join("outside");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(LOCK), b"keep").unwrap();
+        fs::create_dir_all(saves.dir_of(&name("link")).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, saves.dir_of(&name("link"))).unwrap();
+        assert!(matches!(saves.create(&name("link")), Err(SavesError::Store(StoreError::UnsafePath { .. }))));
+        assert_eq!(fs::read(target.join(LOCK)).unwrap(), b"keep");
+    }
+
     #[test]
     fn what_is_not_a_save_is_not_listed_and_a_folder_left_by_a_run_is_cleared_for_a_new_save() {
         let (_scratch, saves) = saves("saves-listing");

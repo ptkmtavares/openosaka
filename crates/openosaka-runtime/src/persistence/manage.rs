@@ -105,6 +105,12 @@ impl Lease {
     /// Removes an unsaved profile only when it contains no file other than its lock.
     pub(crate) fn erase_unsaved(self) -> Result<(), StoreError> {
         let Self { lock, dir } = self;
+        match fs::symlink_metadata(&dir) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(unsafe_path(&dir, "profile directory is not a directory")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(io_err(&dir, "inspect directory", error, Publication::NotPublished)),
+        }
         let listing =
             fs::read_dir(&dir).map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
         for entry in listing {
