@@ -1,39 +1,9 @@
 //! The startup fallback: a layer that passed `mod build` and still breaks the world is reported, the game retries once
 //! with the base content, and a failing base content is the result.
-use super::{Env, base_bytes, base_content, headless, mod_toml, rename_node_glb, spec, write_files};
-use openosaka_content::{BuildRecord, Origin, SourceHash, hash_file};
-use openosaka_import::{ContentWriter, SourceFile};
+use super::{Env, base_bytes, base_content, headless, join_glb, rename_node_glb, spec, split_glb};
+use openosaka_content::Origin;
 use openosaka_runtime::{CameraPointer, ProfileError, WorldError, persistence::StoreError, with_world};
 use std::path::Path;
-
-/// Installs a mod the way `mod build` would leave it (`mods/<id>` source, `mods/.built/<id>` layer, `order.txt`)
-/// without running any validation: `files` are `(logical, ext, bytes)`. Models a mod that passed `mod build` under an
-/// older or laxer rule, or whose breakage only shows when the world is assembled.
-fn install_unchecked(env: &Env, id: &str, files: &[(&str, &str, Vec<u8>)]) {
-    let source = env.mods().join(id);
-    std::fs::create_dir_all(&source).expect("create source");
-    std::fs::write(source.join("mod.toml"), mod_toml(id)).expect("write mod.toml");
-    let mut hashes =
-        vec![SourceHash { path: "mod.toml".to_owned(), blake3: hash_file(&source.join("mod.toml")).expect("hash") }];
-    let built = env.mods().join(".built").join(id);
-    let mut writer = ContentWriter::new(&built).expect("layer writer");
-    for (logical, ext, bytes) in files {
-        let file = source.join(format!("{logical}.{ext}"));
-        write_files(&source, &[(&format!("{logical}.{ext}"), bytes)]);
-        hashes.push(SourceHash { path: format!("{logical}.{ext}"), blake3: hash_file(&file).expect("hash") });
-        writer.put(logical, ext, bytes).expect("put resource");
-    }
-    let listed =
-        hashes.iter().map(|hash| SourceFile { path: hash.path.clone(), blake3: hash.blake3.clone() }).collect();
-    writer.finish(listed, Vec::new()).expect("content.toml");
-    std::fs::write(built.join("mod.toml"), mod_toml(id)).expect("write built mod.toml");
-    BuildRecord { api: 1, importer: "0.1.0".to_owned(), sources: hashes }.write(&built).expect("build.toml");
-    let order = env.mods().join("order.txt");
-    let mut text = std::fs::read_to_string(&order).unwrap_or_default();
-    text.push_str(id);
-    text.push('\n');
-    std::fs::write(order, text).expect("write order.txt");
-}
 
 /// A freshly built actor replacement can invalidate a garment supplied by the base layer.
 #[test]
@@ -71,20 +41,37 @@ fn startup_falls_back_when_a_built_actor_breaks_a_base_garment() {
     .expect("base content starts");
 }
 
-/// The layer also loads fine here: only assembling the simulation fails (a clip whose file holds another group), so
-/// the trial world, not the content load, is what notices.
+/// A freshly built clip with inconsistent track periods fails only when the trial simulation assembles.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn startup_falls_back_when_only_the_trial_world_fails() {
     let env = Env::new("fallback-trial");
-    install_unchecked(&env, "wrong-clip", &[("anims/osakaWalk04", "glb", base_bytes("anims/osakaFuro01.glb"))]);
+    let (json, mut bin) = split_glb(&base_bytes("anims/osakaWalk04.glb"));
+    let tracks = json["extensions"]["OPENOSAKA_scalar_tracks"]["tracks"].as_array().unwrap();
+    assert!(tracks.len() > 1);
+    let accessor = usize::try_from(tracks[0]["segments"].as_u64().unwrap()).unwrap();
+    let view = usize::try_from(json["accessors"][accessor]["bufferView"].as_u64().unwrap()).unwrap();
+    let offset = usize::try_from(
+        json["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0)
+            + json["accessors"][accessor]["byteOffset"].as_u64().unwrap_or(0),
+    )
+    .unwrap();
+    let duration = f32::from_le_bytes(bin[offset..offset + 4].try_into().unwrap());
+    bin[offset..offset + 4].copy_from_slice(&(duration + 1.0).to_le_bytes());
+    env.install(&super::Example {
+        id: "wrong-clip",
+        files: vec![("anims/osakaWalk04.glb".into(), join_glb(&json, &bin))],
+    });
     let store = env.store();
     assert_eq!(store.origin("anims/osakaWalk04"), Some(Origin::Mod("wrong-clip")));
 
     let pointer = CameraPointer::default();
     with_world::<_, WorldError>(spec(&store, &pointer), |input| {
         let warning = input.fallback.as_deref().expect("a fallback warning");
-        assert!(warning.contains("wrong-clip"), "{warning}");
+        assert!(
+            warning.contains("wrong-clip") && warning.contains("osakaWalk04 has no consistent period"),
+            "{warning}"
+        );
         assert!(input.content.mods().is_empty());
         let mut world = input.build()?;
         headless(&mut world, 30)
