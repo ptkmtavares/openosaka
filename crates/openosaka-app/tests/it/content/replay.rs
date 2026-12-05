@@ -142,6 +142,33 @@ fn replay_only_confirms_identical_clean_known_builds() {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn replay_writes_trace_at_requested_intervals() {
+    use openosaka_runtime::journal::{Header, Journal};
+
+    let scratch = Scratch::new("trace-intervals");
+    let header = Header::new("headless", openosaka_runtime::build_info(&[]), &openosaka_config::Settings::default());
+    let dir = scratch.0.join("session");
+    drop(Journal::create(&dir, &header, None).unwrap());
+    let out = scratch.0.join("out");
+    let output = scratch
+        .app()
+        .args(["debug", "replay"])
+        .arg(&dir)
+        .args(["--until", "5", "--trace-every", "2", "--json", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["replayed_to"], 5);
+    let trace = std::fs::read_to_string(out.join("trace.jsonl")).unwrap();
+    let updates: Vec<u64> =
+        trace.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["u"].as_u64().unwrap()).collect();
+    assert_eq!(updates, [2, 4]);
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_recorded_session_replays_to_the_same_checkpoints() {
     let scratch = Scratch::new("folder");
     record(&scratch);

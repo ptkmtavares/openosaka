@@ -306,6 +306,33 @@ struct Stopover {
     captures: Vec<String>,
 }
 
+/// Merges requested captures with trace updates without allocating one entry per trace line.
+fn planned_stopovers(
+    captures: BTreeMap<u64, Stopover>,
+    every: Option<u64>,
+    until: u64,
+) -> impl Iterator<Item = (u64, Stopover)> {
+    let mut captures = captures.into_iter().peekable();
+    let mut traces = std::iter::successors(every, move |update| update.checked_add(every?))
+        .take_while(move |&update| update <= until)
+        .peekable();
+    std::iter::from_fn(move || {
+        let capture = captures.peek().map(|(update, _)| *update);
+        let trace = traces.peek().copied();
+        let update = match (capture, trace) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(update), None) | (None, Some(update)) => update,
+            (None, None) => return None,
+        };
+        let mut stopover = if capture == Some(update) { captures.next()?.1 } else { Stopover::default() };
+        if trace == Some(update) {
+            stopover.trace = true;
+            let _ = traces.next();
+        }
+        Some((update, stopover))
+    })
+}
+
 /// `debug replay`.
 pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), Box<dyn Error>> {
     let bundle = Bundle::open(&args.bundle)?;
@@ -348,13 +375,6 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
             stopovers.entry(update).or_default().captures.push(format!("u{update}.png"));
         }
     }
-    if let Some(every) = args.trace_every {
-        let mut update = every;
-        while update <= until {
-            stopovers.entry(update).or_default().trace = true;
-            update += every;
-        }
-    }
     let crash = bundle.crash.clone();
 
     let client = Client::start(Setup::new(&settings, settings_args.config.clone()))?;
@@ -376,10 +396,10 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
         Some(_) => Some(fs::File::create(out.join("trace.jsonl")).map_err(|error| format!("trace.jsonl: {error}"))?),
         None => None,
     };
-    for (update, stopover) in &stopovers {
-        let reached = json_of(client.call(Request::ReplayTo(Some(*update)))?)?;
+    for (update, stopover) in planned_stopovers(stopovers, args.trace_every, until) {
+        let reached = json_of(client.call(Request::ReplayTo(Some(update)))?)?;
         if let (true, Some(trace)) = (stopover.trace, trace.as_mut()) {
-            writeln!(trace, "{}", trace::line(*update, &reached["state"], None, None))?;
+            writeln!(trace, "{}", trace::line(update, &reached["state"], None, None))?;
         }
         for file in &stopover.captures {
             match client.call(Request::Capture)? {
@@ -462,4 +482,40 @@ fn print_summary(name: &str, report: &Value, out: &Path) {
 fn write_file(out: &Path, relative: &str, bytes: &[u8]) -> Result<(), String> {
     let path = out.join(relative);
     fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopovers_merge_captures_and_traces_in_order() {
+        let captures = [(0, "start"), (2, "both"), (5, "capture"), (6, "last")]
+            .into_iter()
+            .map(|(update, name)| (update, Stopover { trace: false, captures: vec![name.to_owned()] }))
+            .collect();
+        let actual: Vec<_> =
+            planned_stopovers(captures, Some(2), 6).map(|(update, stop)| (update, stop.trace, stop.captures)).collect();
+        assert_eq!(
+            actual,
+            vec![
+                (0, false, vec!["start".to_owned()]),
+                (2, true, vec!["both".to_owned()]),
+                (4, true, vec![]),
+                (5, false, vec!["capture".to_owned()]),
+                (6, true, vec!["last".to_owned()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn trace_stopovers_are_lazy_and_stop_at_integer_overflow() {
+        let first: Vec<_> =
+            planned_stopovers(BTreeMap::new(), Some(1), u64::MAX).take(3).map(|(update, _)| update).collect();
+        assert_eq!(first, [1, 2, 3]);
+        let last: Vec<_> =
+            planned_stopovers(BTreeMap::new(), Some(u64::MAX), u64::MAX).map(|(update, _)| update).collect();
+        assert_eq!(last, [u64::MAX]);
+        assert_eq!(planned_stopovers(BTreeMap::new(), None, u64::MAX).count(), 0);
+    }
 }
