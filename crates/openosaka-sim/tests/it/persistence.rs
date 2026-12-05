@@ -1,6 +1,6 @@
 //! Progression snapshots: canonical receiver states and the native validation rules, from synthetic states.
 use openosaka_content::save::{ItemKey, SavedItem};
-use openosaka_sim::items::{RECEIVERS, from_save, validate_native};
+use openosaka_sim::items::{ItemsError, RECEIVERS, from_save, validate_native};
 
 fn saved(key: &'static [u8], status: u32) -> SavedItem<'static> {
     SavedItem { key: ItemKey::Ansi(key), status }
@@ -43,10 +43,10 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
     let empty = from_save(&[]);
     let all = empty.saved_items();
     assert_eq!(all.len(), RECEIVERS.len());
-    assert!(matches!(validate_native(&all[1..]).unwrap_err(), openosaka_sim::items::ItemsError::Missing { .. }));
+    assert_eq!(validate_native(&all[1..]), Err(ItemsError::Missing { key: RECEIVERS[0].0 }));
     let mut duplicate = empty.saved_items();
     duplicate[1] = saved(RECEIVERS[0].0.as_bytes(), 0);
-    assert!(matches!(validate_native(&duplicate).unwrap_err(), openosaka_sim::items::ItemsError::Duplicate { .. }));
+    assert_eq!(validate_native(&duplicate), Err(ItemsError::Duplicate { key: RECEIVERS[0].0.into() }));
     let mut with_mod = empty.saved_items();
     with_mod.push(saved(b"notAReceiver", 2));
     validate_native(&with_mod).unwrap();
@@ -57,8 +57,13 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
         openosaka_sim::items::ItemsError::UnsupportedStatus { .. }
     ));
     let mut cstring = empty.saved_items();
-    cstring[0] = saved(b"bed\0junk", 0);
-    assert!(validate_native(&cstring).is_err(), "native keys are exact, never C-string truncated");
+    let index = RECEIVERS.iter().position(|receiver| receiver.0 == "akazukinCap").unwrap();
+    cstring[index] = saved(b"akazukinCap\0junk", 0);
+    assert_eq!(
+        validate_native(&cstring),
+        Err(ItemsError::InvalidKey { key: "akazukinCap\0junk".into() }),
+        "native keys are exact, never C-string truncated"
+    );
     let mut accessory = empty.saved_items();
     let index = RECEIVERS.iter().position(|receiver| receiver.0 == "haibane").unwrap();
     accessory[index].status = 2;
@@ -70,4 +75,17 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
     let mut furniture = empty.saved_items();
     furniture[index].status = 2;
     validate_native(&furniture).unwrap();
+
+    let mut non_ansi = empty.saved_items();
+    non_ansi.push(SavedItem { key: ItemKey::Utf16Le(b"a\0"), status: 0 });
+    assert_eq!(validate_native(&non_ansi), Err(ItemsError::NotAnsi));
+
+    for key in [&b""[..], &b"\x1f"[..], &[b'a'; 256][..]] {
+        let mut invalid = empty.saved_items();
+        invalid.push(SavedItem { key: ItemKey::Ansi(key), status: 0 });
+        assert!(matches!(validate_native(&invalid), Err(ItemsError::InvalidKey { .. })), "invalid key {key:?}");
+    }
+    let mut duplicate_mod = empty.saved_items();
+    duplicate_mod.extend([saved(b"notAReceiver", 0), saved(b"notAReceiver", 1)]);
+    assert_eq!(validate_native(&duplicate_mod), Err(ItemsError::Duplicate { key: "notAReceiver".into() }));
 }
