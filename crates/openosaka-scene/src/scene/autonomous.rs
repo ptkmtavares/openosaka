@@ -576,6 +576,11 @@ impl<'source> AutonomousScene<'source> {
         self.camera.set_auto_enabled(enabled);
     }
 
+    /// Whether the menu enables the automatic camera.
+    pub fn camera_auto(&self) -> bool {
+        self.camera.auto_enabled()
+    }
+
     /// Restores the saved committed camera words (scalar, targetXYZ) through the verified setter math;
     /// the constructor FSM is untouched. See [`CameraController::load_committed`].
     pub fn load_committed_camera(&mut self, words: [u32; 4]) -> Result<(), SceneError> {

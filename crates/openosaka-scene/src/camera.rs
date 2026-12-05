@@ -344,6 +344,11 @@ impl CameraController {
         self.config.auto_enabled = enabled;
     }
 
+    /// Whether the menu enables the automatic camera.
+    pub fn auto_enabled(&self) -> bool {
+        self.config.auto_enabled
+    }
+
     /// Current source scalar, timer, target, mean and selected FSM state.
     pub fn state(&self) -> CameraInitialState {
         self.state

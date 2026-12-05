@@ -70,6 +70,19 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn automatic_camera_option_round_trips_through_mcp() {
+    let (_scratch, mut server) = started("camera-option", 7, 0);
+    for enabled in [false, true] {
+        server.json("config_set", json!({ "automatic_camera": enabled }));
+        server.json("world_step", json!({ "passes": 1 }));
+        assert_eq!(server.json("world_state", json!({}))["options"]["automatic_camera"], enabled);
+        assert_eq!(server.json("config_get", json!({}))["options"]["automatic_camera"], enabled);
+    }
+    server.finish();
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn config_set_refuses_sound_without_applying_other_options() {
     let (_scratch, mut server) = started("config-atomic", 7, 0);
     let before = server.json("world_state", json!({}))["options"].clone();

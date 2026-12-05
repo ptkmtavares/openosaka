@@ -74,6 +74,7 @@ pub(super) fn options(options: &Options) -> Value {
         "smooth_lighting": options.smooth_lighting,
         "secondary_physics": options.secondary_physics,
         "hirahira": options.hirahira,
+        "automatic_camera": options.automatic_camera,
         "window_clip": options.clip,
         "canvas": canvas(options.canvas),
     })

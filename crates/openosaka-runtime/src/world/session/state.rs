@@ -93,6 +93,8 @@ pub struct Options {
     pub secondary_physics: bool,
     /// Menu `HirahiraMode`.
     pub hirahira: bool,
+    /// Menu `CameraMode`.
+    pub automatic_camera: bool,
     /// The simulated canvas (menu `WindowConfig`).
     pub canvas: Canvas,
     /// Menu `Window&Clip`.

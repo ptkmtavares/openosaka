@@ -480,6 +480,7 @@ impl<'s> Session<'s> {
                 smooth_lighting: self.world.visual.smooth_lighting,
                 secondary_physics: self.world.visual.secondary_physics,
                 hirahira: sim.hirahira(),
+                automatic_camera: self.world.scene.camera_auto(),
                 canvas: Canvas::of(self.world.overlays.window_config),
                 clip: self.world.overlays.clip,
             },
