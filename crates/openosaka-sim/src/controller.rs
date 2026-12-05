@@ -4,11 +4,40 @@
 use crate::action::{Command, FACE_COMMAND, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
-use openosaka_content::{ClipGroup, ContentStore};
+use openosaka_content::{ClipGroup, ContentStore, ScalarTrack};
 use std::collections::{HashMap, VecDeque};
 
 /// Multiplier selected by the `infinit` timing token. Source: `004031f0`.
 pub(crate) const INFINITE_MULTIPLIER: f32 = 1000.0;
+
+/// Whether a game-controlled clip has tracks whose accumulated frame periods differ.
+///
+/// Action, shop and ending controllers require matching periods; other clips have their own playback rules.
+pub fn has_inconsistent_game_clip_periods(clip: &ClipGroup) -> bool {
+    let group = &clip.name;
+    let required = crate::registry::ENTRIES
+        .iter()
+        .chain(&crate::registry::HIDDEN_ENTRIES)
+        .any(|entry| !entry.group.is_empty() && entry.group.eq_ignore_ascii_case(group))
+        || [
+            crate::shop::NORMAL_CLIP_GROUP,
+            crate::shop::ENDING_CLIP_GROUP,
+            crate::shop::ANIMATE_CLIP_GROUP,
+            crate::ending::ENDROLL_GROUP,
+        ]
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(group));
+    if !required {
+        return false;
+    }
+    let mut periods = clip.tracks.iter().map(track_period);
+    let Some(first) = periods.next() else { return false };
+    periods.any(|period| period.to_bits() != first.to_bits())
+}
+
+fn track_period(track: &ScalarTrack) -> f32 {
+    track.segments.iter().fold(0.0f32, |start, segment| start + segment.duration)
+}
 
 /// Period of one clip group: `f32(last.start + last.duration)` shared by its tracks (the HGA group period; the
 /// importer copies the source segments unchanged). Returns `None` if the tracks disagree or the period cannot be used
@@ -16,7 +45,7 @@ pub(crate) const INFINITE_MULTIPLIER: f32 = 1000.0;
 pub fn group_period(clip: &ClipGroup) -> Option<f32> {
     let mut period = None;
     for track in &clip.tracks {
-        let total = track.segments.iter().fold(0.0f32, |start, segment| start + segment.duration);
+        let total = track_period(track);
         if !total.is_finite() || total < 1.0 || total >= i32::MAX as f32 {
             return None;
         }

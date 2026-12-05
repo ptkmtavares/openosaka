@@ -14,7 +14,7 @@ use crate::registry::RegistryError;
 use openosaka_core::math::Vec3;
 
 /// The end-roll clip group (source `animation/ending/endRoll.hga`, member `ENDROLL`).
-const ENDROLL_GROUP: &str = "endRoll";
+pub(crate) const ENDROLL_GROUP: &str = "endRoll";
 
 /// EndRoll `animParam` constructor literal (`0x3f8ed917`, 1.116).
 const ROLL_SPEED: f32 = 1.116;

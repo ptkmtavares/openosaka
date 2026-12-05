@@ -56,6 +56,75 @@ fn synthetic(
     out
 }
 
+#[cfg(feature = "mods")]
+fn clip_with_periods(group: &str, first: f32, second: f32) -> Vec<u8> {
+    let curves = [("cx", &[[2.0, 0.0, 0.0]][..]), ("cy", &[[2.0, 0.0, 0.0]][..])];
+    let controls = [("x", "cx", "markerRoot", 0), ("y", "cy", "markerRoot", 1)];
+    let bytes = synthetic(&curves, &controls, &[(group, &["x", "y"])]);
+    let hga = parse_hga(&bytes).unwrap();
+    let rest = |_: &str| Some([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let mut bytes = group_to_glb(&hga, group, &rest).unwrap();
+    let glb = parse_glb(&bytes);
+    let json_len = usize::try_from(u32::from_le_bytes(bytes[12..16].try_into().unwrap())).unwrap();
+    let bin_start = 20 + json_len + 8;
+    let tracks = glb.tracks();
+    assert_eq!(tracks.len(), 2);
+    let offsets: [usize; 2] = std::array::from_fn(|index| {
+        let accessor = usize::try_from(tracks[index]["segments"].as_u64().unwrap()).unwrap();
+        let view = usize::try_from(glb.json["accessors"][accessor]["bufferView"].as_u64().unwrap()).unwrap();
+        usize::try_from(
+            glb.json["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0)
+                + glb.json["accessors"][accessor]["byteOffset"].as_u64().unwrap_or(0),
+        )
+        .unwrap()
+    });
+    assert_ne!(offsets[0], offsets[1]);
+    for (offset, duration) in offsets.into_iter().zip([first, second]) {
+        bytes[bin_start + offset..bin_start + offset + 4].copy_from_slice(&duration.to_le_bytes());
+    }
+    bytes
+}
+
+#[cfg(feature = "mods")]
+#[test]
+fn mod_build_rejects_unequal_periods_only_for_runtime_constrained_groups() {
+    let scratch = crate::support::modpack::Scratch::synthetic("animation-period");
+    for (index, group) in
+        ["osakaWalk04", "OSAKAWALK04", "osakaKotatsu10", "tsu_hanTV", "tsu_hanTVEnding", "TVAnimateTexture", "endRoll"]
+            .into_iter()
+            .enumerate()
+    {
+        let clip = clip_with_periods(group, 1.0, 2.0);
+        let path = format!("anims/{group}.glb");
+        let message = scratch.refused(&format!("bad-{index}"), &[(path.as_str(), clip.as_slice())]);
+        assert!(message.contains(group) && message.contains("inconsistent frame periods"), "{message}");
+    }
+
+    let valid = clip_with_periods("osakaWalk04", 2.0, 2.0);
+    scratch.build_mod("valid", &[("anims/osakaWalk04.glb", &valid)]).unwrap();
+    let short = clip_with_periods("osakaWalk04", 0.5, 0.5);
+    scratch.build_mod("short", &[("anims/osakaWalk04.glb", &short)]).unwrap();
+    let custom = clip_with_periods("customClip", 1.0, 2.0);
+    scratch.build_mod("custom", &[("anims/customClip.glb", &custom)]).unwrap();
+    let loaded = scratch.store().load_anim("customClip").unwrap();
+    assert!(openosaka_sim::controller::group_period(&loaded).is_none());
+}
+
+#[cfg(feature = "mods")]
+#[test]
+fn mod_build_keeps_unequal_periods_in_decoration_clips() {
+    let scratch = crate::support::modpack::Scratch::synthetic("decor-period");
+    let source = scratch.src("decor");
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    openosaka_import::modpack::init_decor("decor", &source).unwrap();
+    let group = "openosaka-mod/decor/decor/marker/bob";
+    let clip = clip_with_periods(group, 1.0, 2.0);
+    std::fs::write(source.join(format!("anims/{group}.glb")), clip).unwrap();
+    scratch.add(&source).unwrap();
+    let loaded = scratch.store().load_anim(group).unwrap();
+    assert!(openosaka_sim::controller::group_period(&loaded).is_none());
+}
+
 #[test]
 fn discontinuous_curve_gets_split_key() {
     // x: 0 -> 1 over [0,1], then jumps to 5 and rises to 6 over [1,2].
@@ -117,9 +186,12 @@ fn preview_split_keys_remain_distinct_after_reimport() {
     let (times, _) = glb.floats(sampler["input"].as_u64().unwrap() as usize);
     assert_eq!(times.len(), 4);
     assert!(times.windows(2).all(|pair| pair[0] * 60.0 < pair[1] * 60.0));
-    let rebuilt = openosaka_import::modpack::convert_animation("g", &input, &rest).unwrap();
-    let clip = openosaka_content::anim::decode_glb_anim("g", &rebuilt).unwrap();
-    assert!((clip.period - 9015.275).abs() < 0.01);
+    #[cfg(feature = "mods")]
+    {
+        let rebuilt = openosaka_import::modpack::convert_animation("g", &input, &rest).unwrap();
+        let clip = openosaka_content::anim::decode_glb_anim("g", &rebuilt).unwrap();
+        assert!((clip.period - 9015.275).abs() < 0.01);
+    }
 }
 
 #[test]

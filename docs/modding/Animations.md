@@ -97,6 +97,10 @@ A segment covers `duration` frames and its value is `base + (t - start) / durati
 durations before it. All three numbers must be finite, and a curve needs at least one segment. Extension times are native
 frames and are never converted by `mod build`.
 
+For the action, shop and ending groups whose controllers require a common period, `mod build` rejects tracks whose
+durations add up to different frame counts. This includes the optional hidden-content action. Decoration clips and
+custom groups keep their existing rules.
+
 Pairs of `target_type` and `component` the game drives:
 
 | Target | `target_type` | `component` | Drives |

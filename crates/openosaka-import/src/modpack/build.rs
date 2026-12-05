@@ -25,6 +25,7 @@ use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
 use openosaka_sim::{
+    controller::has_inconsistent_game_clip_periods,
     items::{ItemKind, RECEIVERS},
     registry::{ENTRIES, Kind},
 };
@@ -297,7 +298,10 @@ fn anim_glb(input: Input<'_>) -> Result<Vec<Output>> {
         Some(convert_nodes(&group, &input.bytes, &|name| input.ctx.record_tag(name))?)
     };
     let bytes = converted.unwrap_or(input.bytes);
-    decode_glb_anim(&group, &bytes).map_err(content_error)?;
+    let clip = decode_glb_anim(&group, &bytes).map_err(content_error)?;
+    if has_inconsistent_game_clip_periods(&clip) {
+        return Err(reject(format!("anims/{group}: scalar tracks have inconsistent frame periods")));
+    }
     Ok(vec![Output { logical: format!("{}/{}", input.dir, input.stem), ext: "glb", bytes, derived: false }])
 }
 

@@ -10,10 +10,10 @@ use crate::{
 };
 
 /// TV presentation clips (source members `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`).
-const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
-const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
+pub(crate) const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
+pub(crate) const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
 /// Sale-board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
-const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
+pub(crate) const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
 /// Rate at which the displayed balance approaches the wallet, in money units per millisecond. Source: `00425d4f`, `004e5640`.
 const COUNTDOWN_RATE: f32 = 14.2497;
 /// Delay in milliseconds before closing the completed or expired offer. Source: `00425df1`, `004e563c`.
