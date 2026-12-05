@@ -14,6 +14,8 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
 
     let money = 12_345;
     server.json("set_autonomy", json!({ "enabled": false }));
+    let baseline = server.json("world_step", json!({ "passes": 1 }));
+    let initial_hair = baseline["state"]["reach"]["hair"].as_f64().expect("initial hair reach");
     server.json("set_actor", json!({ "money": money, "need_50": 1.5 }));
     server.json("play_animation", json!({ "clip": "sleep", "duration_ms": 3000 }));
     let after = server.json("world_step", json!({ "passes": 5 }));
@@ -25,11 +27,11 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
             .iter()
             .any(|event| event["kind"] == "action_started" && event["detail"] == "sleep")
     );
-    // The forced relocation of the actor leaves her dress and hair on her.
+    // The forced relocation leaves her dress and hair on her; the initial reach gives hair a scale-independent bound.
     let reach = &after["state"]["reach"];
     assert!(
         reach["cloth"].as_f64().is_some_and(|cloth| cloth < 100.0)
-            && reach["hair"].as_f64().is_some_and(|hair| hair < 10.0),
+            && reach["hair"].as_f64().is_some_and(|hair| initial_hair > 0.0 && hair < initial_hair * 3.0),
         "{reach}"
     );
     let state = server.json("world_state", json!({}));
