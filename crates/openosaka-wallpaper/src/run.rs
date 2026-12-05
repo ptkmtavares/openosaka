@@ -354,6 +354,61 @@ mod tests {
     use openosaka_config::FrameSettings;
 
     #[test]
+    fn window_handover_arguments_are_accepted_by_the_real_wallpaper_parser() {
+        let settings = SettingsArgs {
+            config: Some("settings file.toml".into()),
+            content: Some("content folder".into()),
+            preset: Some("original".into()),
+            set: vec![
+                ("app.mode".into(), "window".into()),
+                ("game.initialize".into(), "true".into()),
+                ("game.save".into(), "old".into()),
+            ],
+        };
+        let sysfs = std::path::Path::new("sysfs root");
+        let parse = |args: Vec<std::ffi::OsString>| {
+            WallpaperCli::try_parse_from(std::iter::once(std::ffi::OsString::from("openosaka-wallpaper")).chain(args))
+                .unwrap()
+        };
+        let original =
+            PersistenceArgs { persistence: Some(true), saves_dir: Some("save folder".into()), recover_backup: true };
+        let start = parse(openosaka_config::cli::frontend_args(&settings, Some(42), &original, Some(sysfs)));
+        assert_eq!(start.settings.config, settings.config);
+        assert_eq!(start.settings.content, settings.content);
+        assert_eq!(start.settings.preset, settings.preset);
+        assert_eq!(start.seed, Some(42));
+        assert_eq!(start.persistence.persistence, Some(true));
+        assert_eq!(start.persistence.saves_dir.as_deref(), Some(std::path::Path::new("save folder")));
+        assert!(start.persistence.recover_backup);
+        #[cfg(target_os = "linux")]
+        assert_eq!(start.sysfs_root.as_deref(), Some(sysfs));
+
+        let profile = Persistence::new("save folder".into(), openosaka_config::SaveName::new("chosen").unwrap());
+        for persistence in [Some(&profile), None] {
+            let args = openosaka_config::cli::switch_args(
+                &settings,
+                std::path::Path::new("resolved content"),
+                Some(42),
+                persistence,
+                Some(sysfs),
+                openosaka_config::Mode::Wallpaper,
+            );
+            let cli = parse(args);
+            assert_eq!(cli.settings.content.as_deref(), Some(std::path::Path::new("resolved content")));
+            assert_eq!(cli.seed, Some(42));
+            assert_eq!(cli.persistence.persistence, Some(persistence.is_some()));
+            assert_eq!(cli.persistence.saves_dir.as_deref(), persistence.map(|_| std::path::Path::new("save folder")));
+            assert!(!cli.persistence.recover_backup);
+            #[cfg(target_os = "linux")]
+            assert_eq!(cli.sysfs_root.as_deref(), Some(sysfs));
+            let effective = Settings::default().with_overrides(&cli.settings.overrides()).unwrap();
+            assert_eq!(effective.mode, openosaka_config::Mode::Wallpaper);
+            assert!(!effective.game.initialize);
+            assert_eq!(effective.game.save.as_str(), if persistence.is_some() { "chosen" } else { "old" });
+        }
+    }
+
+    #[test]
     fn the_wallpaper_cap_is_frame_max_fps_lowered_to_the_battery_cap_only_while_saving() {
         let cap = |fps: u32, battery: u32| {
             FrameCap::from_settings(&Settings {

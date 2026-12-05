@@ -536,6 +536,50 @@ mod tests {
     }
 
     #[test]
+    fn a_wallpaper_handover_is_accepted_by_the_real_window_parser() {
+        let settings = SettingsArgs {
+            config: Some("settings file.toml".into()),
+            content: Some("old content".into()),
+            preset: Some("original".into()),
+            set: vec![
+                ("app.mode".into(), "wallpaper".into()),
+                ("game.initialize".into(), "true".into()),
+                ("game.save".into(), "old".into()),
+            ],
+        };
+        let profile = openosaka_config::Persistence::new("save folder".into(), SaveName::new("chosen").unwrap());
+        for persistence in [Some(&profile), None] {
+            let args = openosaka_config::cli::switch_args(
+                &settings,
+                std::path::Path::new("content folder"),
+                Some(42),
+                persistence,
+                Some(std::path::Path::new("sysfs root")),
+                Mode::Window,
+            );
+            let cli =
+                Cli::try_parse_from([OsString::from("openosaka"), OsString::from("play")].into_iter().chain(args))
+                    .unwrap();
+            let Some(Command::Play(play)) = cli.command else { panic!("handover must run play") };
+            assert_eq!(cli.settings.config.as_deref(), Some(std::path::Path::new("settings file.toml")));
+            assert_eq!(cli.settings.content.as_deref(), Some(std::path::Path::new("content folder")));
+            assert_eq!(cli.settings.preset.as_deref(), Some("original"));
+            assert_eq!(play.seed, Some(42));
+            assert_eq!(play.persistence.persistence, Some(persistence.is_some()));
+            assert_eq!(play.persistence.saves_dir.as_deref(), persistence.map(|_| std::path::Path::new("save folder")));
+            assert!(!play.persistence.recover_backup);
+            assert_eq!(
+                play.sysfs_root.as_deref(),
+                cfg!(target_os = "linux").then_some(std::path::Path::new("sysfs root"))
+            );
+            let effective = openosaka_config::Settings::default().with_overrides(&cli.settings.overrides()).unwrap();
+            assert_eq!(effective.mode, Mode::Window);
+            assert!(!effective.game.initialize);
+            assert_eq!(effective.game.save.as_str(), if persistence.is_some() { "chosen" } else { "old" });
+        }
+    }
+
+    #[test]
     fn the_command_tree_is_consistent() {
         Cli::command().debug_assert();
     }
