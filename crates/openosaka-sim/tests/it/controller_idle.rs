@@ -7,6 +7,24 @@ use openosaka_sim::controller::{ActionWitness, Controller, Objects, Predicate, g
 use crate::support::synthetic;
 
 #[test]
+fn group_period_rejects_tracks_with_different_durations() {
+    use openosaka_content::anim::{ClipGroup, CurveSegment, ScalarTrack, TargetKind};
+
+    let track = |duration| ScalarTrack {
+        target: "node".into(),
+        target_kind: TargetKind::Node,
+        target_type: 4,
+        component: 0,
+        curve_name: "curve".into(),
+        segments: vec![CurveSegment { duration, delta: 0.0, base: 0.0 }],
+    };
+    let mut clip = ClipGroup { name: "group".into(), period: 10.0, tracks: vec![track(10.0), track(10.0)] };
+    assert_eq!(group_period(&clip), Some(10.0));
+    clip.tracks[1].segments[0].duration = 9.0;
+    assert_eq!(group_period(&clip), None);
+}
+
+#[test]
 fn an_empty_selection_preserves_deferred_action_until_a_successor_runs() {
     let (store, model) = (synthetic::world_store(), synthetic::osaka_model());
     let rest = ChainPose::rest(&model).unwrap();

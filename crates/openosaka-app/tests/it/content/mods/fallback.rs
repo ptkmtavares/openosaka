@@ -41,37 +41,26 @@ fn startup_falls_back_when_a_built_actor_breaks_a_base_garment() {
     .expect("base content starts");
 }
 
-/// A freshly built clip with inconsistent track periods fails only when the trial simulation assembles.
+/// A freshly built actor with a singular head fails only when the trial scene assembles.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn startup_falls_back_when_only_the_trial_world_fails() {
     let env = Env::new("fallback-trial");
-    let (json, mut bin) = split_glb(&base_bytes("anims/osakaWalk04.glb"));
-    let tracks = json["extensions"]["OPENOSAKA_scalar_tracks"]["tracks"].as_array().unwrap();
-    assert!(tracks.len() > 1);
-    let accessor = usize::try_from(tracks[0]["segments"].as_u64().unwrap()).unwrap();
-    let view = usize::try_from(json["accessors"][accessor]["bufferView"].as_u64().unwrap()).unwrap();
-    let offset = usize::try_from(
-        json["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0)
-            + json["accessors"][accessor]["byteOffset"].as_u64().unwrap_or(0),
-    )
-    .unwrap();
-    let duration = f32::from_le_bytes(bin[offset..offset + 4].try_into().unwrap());
-    bin[offset..offset + 4].copy_from_slice(&(duration + 1.0).to_le_bytes());
+    let (mut json, bin) = split_glb(&base_bytes("models/OSAKA.glb"));
+    let head = json["nodes"].as_array_mut().unwrap().iter_mut().find(|node| node["name"] == "head").unwrap();
+    head["extras"]["openosaka"]["rest"][6] = serde_json::json!(0.0);
+    head["scale"][0] = serde_json::json!(0.0);
     env.install(&super::Example {
-        id: "wrong-clip",
-        files: vec![("anims/osakaWalk04.glb".into(), join_glb(&json, &bin))],
+        id: "singular-head",
+        files: vec![("models/OSAKA.glb".into(), join_glb(&json, &bin))],
     });
     let store = env.store();
-    assert_eq!(store.origin("anims/osakaWalk04"), Some(Origin::Mod("wrong-clip")));
+    assert_eq!(store.origin("models/OSAKA"), Some(Origin::Mod("singular-head")));
 
     let pointer = CameraPointer::default();
     with_world::<_, WorldError>(spec(&store, &pointer), |input| {
         let warning = input.fallback.as_deref().expect("a fallback warning");
-        assert!(
-            warning.contains("wrong-clip") && warning.contains("osakaWalk04 has no consistent period"),
-            "{warning}"
-        );
+        assert!(warning.contains("singular-head") && warning.contains("singular 4x4 matrix"), "{warning}");
         assert!(input.content.mods().is_empty());
         let mut world = input.build()?;
         headless(&mut world, 30)
