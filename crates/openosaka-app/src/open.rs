@@ -107,7 +107,7 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
     for (path, reason) in &refused {
         failures += 1;
         let line = format!("{}: {reason}", path.display());
-        crate::write_fatal(&format!("openosaka: {line}"));
+        crate::write_fatal(format_args!("openosaka: {line}"));
         if cfg!(windows) || path.exists() {
             lines.push(line);
         }
@@ -122,7 +122,7 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
             Ended::Failed { reason, told } => {
                 failures += 1;
                 let line = format!("{}: {reason}", path.display());
-                crate::write_fatal(&format!("openosaka: {line}"));
+                crate::write_fatal(format_args!("openosaka: {line}"));
                 if !told {
                     lines.push(line);
                 }

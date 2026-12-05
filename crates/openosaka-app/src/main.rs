@@ -134,13 +134,13 @@ fn main() {
     match run(cli, launch) {
         Ok(()) => {}
         Err(AppError::NotSetUp(message)) => {
-            write_fatal(&format!("openosaka: {message}"));
+            write_fatal(format_args!("openosaka: {message}"));
             show_fatal(launch, &message);
             process::exit(EXIT_NOT_SET_UP);
         }
         #[cfg(feature = "wizard")]
         Err(AppError::Declined(message)) => {
-            write_fatal(&format!("openosaka: {message}"));
+            write_fatal(format_args!("openosaka: {message}"));
             desktop_error_shown();
             process::exit(if launch == Launch::Bare { EXIT_NOT_SET_UP } else { 1 });
         }
@@ -148,12 +148,12 @@ fn main() {
         Err(AppError::Reported) => process::exit(1),
         #[cfg(feature = "wizard")]
         Err(AppError::Shown(message)) => {
-            write_fatal(&format!("openosaka: {message}"));
+            write_fatal(format_args!("openosaka: {message}"));
             desktop_error_shown();
             process::exit(1);
         }
         Err(AppError::Other(error)) => {
-            write_fatal(&format!("openosaka: {error}"));
+            write_fatal(format_args!("openosaka: {error}"));
             show_fatal(launch, &error.to_string());
             process::exit(1);
         }
@@ -170,7 +170,7 @@ fn desktop_error_shown() {
 }
 
 /// Writes a fatal diagnostic even if Windows has an invalid standard error handle.
-fn write_fatal(message: &str) {
+fn write_fatal(message: std::fmt::Arguments<'_>) {
     use std::io::Write;
     drop(writeln!(std::io::stderr().lock(), "{message}"));
 }

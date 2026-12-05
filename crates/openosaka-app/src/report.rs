@@ -75,15 +75,17 @@ pub(crate) fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppErro
 pub(crate) fn on_crash(session: &Path) {
     let args = ARGS.get().cloned().unwrap_or_default();
     let Some(out) = default_out(session) else {
-        eprintln!("openosaka crashed; the session journal is in {}", session.display());
+        crate::write_fatal(format_args!("openosaka crashed; the session journal is in {}", session.display()));
         return;
     };
     match package(session, &args, &out) {
-        Ok(()) => eprintln!("openosaka crashed; bug report saved to {}\n{PRIVACY}", out.display()),
-        Err(error) => eprintln!(
+        Ok(()) => {
+            crate::write_fatal(format_args!("openosaka crashed; bug report saved to {}\n{PRIVACY}", out.display()))
+        }
+        Err(error) => crate::write_fatal(format_args!(
             "openosaka crashed; the bug report could not be saved ({error}); the session journal is in {}",
             session.display()
-        ),
+        )),
     }
 }
 
@@ -315,6 +317,27 @@ mod tests {
         symlink(&session, &alias).unwrap();
         assert!(package(&session, &SettingsArgs::default(), &alias.join("new/nested/report.zip")).is_err());
         assert_eq!(fs::read_dir(&session).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn crash_reporting_tolerates_unwritable_stderr() {
+        const CHILD: &str = "OPENOSAKA_TEST_CRASH_STDERR_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            on_crash(Path::new(""));
+            return;
+        }
+        let scratch = openosaka_testkit::Scratch::new("crash-stderr");
+        let path = scratch.join("read-only");
+        fs::write(&path, b"").unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "report::tests::crash_reporting_tolerates_unwritable_stderr"])
+            .env(CHILD, "1")
+            .stderr(File::open(path).unwrap())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "child failed: {:?}", output.status);
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "child ran no test");
     }
 
     #[test]
