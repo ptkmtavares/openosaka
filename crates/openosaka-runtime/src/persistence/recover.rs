@@ -33,9 +33,10 @@ impl ProfileStore {
         };
         // Independent create_new copy (streamed: oversized corruption is never held in memory).
         let quarantine = if malformed {
+            let mut src =
+                File::open(primary).map_err(|e| io_err(primary, "open primary", e, Publication::NotPublished))?;
             let path = self.unique(".corrupt");
-            let copy = || -> Result<(), (&'static str, io::Error)> {
-                let mut src = File::open(primary).map_err(|e| ("open primary", e))?;
+            let mut copy = || -> Result<(), (&'static str, io::Error)> {
                 let mut dst = point("create quarantine")
                     .and_then(|()| private_options().write(true).create_new(true).open(&path))
                     .map_err(|e| ("create quarantine", e))?;

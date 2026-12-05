@@ -9,5 +9,7 @@
 mod canvas;
 mod content;
 mod fidelity;
+#[cfg(unix)]
+mod persistence;
 mod pointer;
 mod support;
