@@ -10,18 +10,13 @@ use std::{
     ops::Deref,
     path::{Path, PathBuf},
     sync::{
-        Once, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+        PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicU32, Ordering},
     },
-    time::Duration,
 };
 
 static GATE: RwLock<()> = RwLock::new(());
 static SEQUENCE: AtomicU32 = AtomicU32::new(0);
-static REAPED: Once = Once::new();
-
-/// Directories of killed or timed-out test runs (their `Drop` never ran) older than this are removed by the next run.
-const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[expect(dead_code, reason = "held only for its lifetime")]
 enum Gate {
@@ -77,34 +72,9 @@ fn base() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("openosaka-test-scratch"))
 }
 
-/// Whether `name` is `<name>-<pid>-<sequence>`, the shape [`directory`] gives every scratch directory.
-fn is_scratch_name(name: &str) -> bool {
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    let mut parts = name.rsplitn(3, '-');
-    matches!((parts.next(), parts.next(), parts.next()), (Some(sequence), Some(pid), Some(stem)) if digits(sequence) && digits(pid) && !stem.is_empty())
-}
-
-/// Removes the scratch directories under `base` that are at least `max_age` old; anything else there is left alone.
-fn reap_stale(base: &Path, max_age: Duration) {
-    let Ok(entries) = fs::read_dir(base) else { return };
-    for entry in entries.flatten() {
-        let named = entry.file_name().to_str().is_some_and(is_scratch_name) && entry.path().is_dir();
-        let old = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age >= max_age);
-        if named && old {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
 fn directory(name: &str) -> PathBuf {
     let base = base();
     fs::create_dir_all(&base).unwrap();
-    REAPED.call_once(|| reap_stale(&base, STALE_AFTER));
     loop {
         let unique = format!("{name}-{}-{}", std::process::id(), SEQUENCE.fetch_add(1, Ordering::Relaxed));
         let path = base.join(unique);
@@ -177,21 +147,45 @@ mod tests {
         assert!(!path.exists());
     }
 
+    #[cfg(unix)]
     #[test]
-    fn only_directories_shaped_like_scratch_are_reaped() {
-        let scratch = Scratch::new("reap");
-        let stale = scratch.join("old-run-4242-7");
-        let foreign = scratch.join("notes-4242");
-        let file = scratch.join("log-1-2");
-        fs::create_dir(&stale).unwrap();
-        fs::create_dir(&foreign).unwrap();
-        fs::write(&file, "x").unwrap();
-        reap_stale(&scratch, Duration::from_secs(24 * 60 * 60));
-        assert!(stale.exists(), "a fresh directory is kept");
-        reap_stale(&scratch, Duration::ZERO);
-        assert!(!stale.exists() && foreign.exists());
-        assert!(file.exists(), "a plain file is not a scratch directory");
-        assert!(is_scratch_name("a-b-1-22") && !is_scratch_name("a-1") && !is_scratch_name("-1-2"));
+    fn creating_scratch_preserves_unrelated_old_directories() {
+        const CHILD: &str = "OPENOSAKA_TESTKIT_SCRATCH_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            drop(Scratch::new("child"));
+            return;
+        }
+
+        let scratch = Scratch::exclusive("foreign");
+        let base = scratch.join("shared");
+        let foreign = base.join("notes-4242-7");
+        fs::create_dir_all(&foreign).unwrap();
+        fs::write(foreign.join("important"), b"keep").unwrap();
+        fs::File::open(&foreign).unwrap().set_modified(std::time::SystemTime::UNIX_EPOCH).unwrap();
+
+        let log = scratch.join("child.log");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "scratch::tests::creating_scratch_preserves_unrelated_old_directories"])
+            .env("OPENOSAKA_TEST_SCRATCH", &base)
+            .env(CHILD, "1")
+            .stdout(fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("scratch child timed out");
+            }
+            std::thread::yield_now();
+        };
+        assert!(status.success(), "scratch child failed: {status}");
+        assert!(fs::read_to_string(log).unwrap().contains("1 passed"), "scratch child did not run its test");
+        assert_eq!(fs::read(foreign.join("important")).unwrap(), b"keep");
     }
 
     #[test]
