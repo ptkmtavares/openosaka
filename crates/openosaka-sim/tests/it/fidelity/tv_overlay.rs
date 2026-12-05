@@ -14,7 +14,9 @@ fn close(native: f32, captured: f64) -> bool {
 }
 
 fn assert_rows(native: &[[f32; 4]; 4], captured: &Value, context: &str) {
+    assert_eq!(captured.as_array().unwrap().len(), native.len(), "{context} row count");
     for (row, values) in captured.as_array().unwrap().iter().enumerate() {
+        assert_eq!(values.as_array().unwrap().len(), native[row].len(), "{context} row {row} length");
         for (column, value) in values.as_array().unwrap().iter().enumerate() {
             assert!(
                 close(native[row][column], value.as_f64().unwrap()),
@@ -26,6 +28,7 @@ fn assert_rows(native: &[[f32; 4]; 4], captured: &Value, context: &str) {
 }
 
 fn assert_vec(native: [f32; 4], captured: &Value, context: &str) {
+    assert_eq!(captured.as_array().unwrap().len(), native.len(), "{context} length");
     for (lane, value) in captured.as_array().unwrap().iter().enumerate() {
         assert!(
             close(native[lane], value.as_f64().unwrap()),
@@ -89,7 +92,7 @@ fn open_frame_reproduces_the_captured_overlay_draws() {
             texture.eq_ignore_ascii_case(captured["texture"]["engine_name"].as_str().unwrap()),
             "{context} texture {texture}"
         );
-        let Some(vs) = captured.get("vs_c0_c11") else { continue };
+        let vs = captured.get("vs_c0_c11").unwrap_or_else(|| panic!("{context}: missing vertex constants"));
         let wvp: Vec<Value> = (0..4).map(|index| vs[format!("c{index}")].clone()).collect();
         assert_rows(&draw.matrix_rows, &Value::Array(wvp), &format!("{context} c0..c3"));
         let pv: Vec<Value> = (4..8).map(|index| vs[format!("c{index}")].clone()).collect();
@@ -175,7 +178,9 @@ fn bodyblade_secondary_group_matches_live_skinned_draws_across_the_advertisement
     let clips = shop_clips(source);
     let setup = SceneSetup::source();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
-    for frame in evidence["draw_frames"].as_array().unwrap() {
+    let frames = evidence["draw_frames"].as_array().unwrap();
+    assert!(!frames.is_empty(), "captured bodyBlade frames");
+    for frame in frames {
         let update = frame["first_callback_update"].as_u64().unwrap() as u32;
         let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
         let mut shop = overlay((640, 480), "bodyBlade", CandidateDisplay::Item("BODYBLADE"), update, 0.0, 0.0);
@@ -208,6 +213,7 @@ fn bodyblade_secondary_group_matches_live_skinned_draws_across_the_advertisement
             .collect();
         let expected = frame["draws"].as_array().unwrap();
         assert_eq!(blade.len(), 2, "both captured black/yellow submeshes are visible");
+        assert_eq!(expected.len(), blade.len(), "captured bodyBlade draw count at update {update}");
         for (draw, captured) in blade.iter().zip(expected) {
             assert_eq!(draw.geometry.name, captured["geometry"].as_str().unwrap());
             assert_eq!(draw.vertex_count, captured["vertex_count"].as_u64().unwrap() as u32);
@@ -218,6 +224,7 @@ fn bodyblade_secondary_group_matches_live_skinned_draws_across_the_advertisement
             let expected_palette = captured["palette_rows"].as_array().unwrap();
             assert_eq!(palette.len(), expected_palette.len());
             for (bone, expected) in palette.iter().zip(expected_palette) {
+                assert_eq!(bone.len(), expected.as_array().unwrap().len(), "BODYBLADE bone row count");
                 for (row, expected) in bone.iter().zip(expected.as_array().unwrap()) {
                     assert_vec(*row, expected, "BODYBLADE live bone matrix");
                 }
