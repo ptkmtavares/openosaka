@@ -142,14 +142,8 @@ fn sale_board_uv_channels_match_the_captured_update_eight() {
         .unwrap()
         .iter()
         .find(|frame| frame["frame"] == "u8")
-        .unwrap()
-        .clone();
-    for (texture, c91, c92) in [
-        ("shopping_table", [0.973_877, -0.227_076_22, 0.0, 0.12659961], [0.227_076_22, 0.973_877, 0.0, -0.100_476_62]),
-        ("shopping_arrowA", [1.0, 0.0, 0.0, 0.428_920_33], [0.0, 1.0, 0.0, 0.0]),
-        ("shopping_bubble", [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 19.217_302]),
-        ("shopping_arrowB", [1.0, 0.0, 0.0, -0.835_616], [0.0, 1.0, 0.0, 0.0]),
-    ] {
+        .unwrap();
+    for texture in ["shopping_table", "shopping_arrowA", "shopping_bubble", "shopping_arrowB"] {
         let draw = prepared
             .draws
             .iter()
@@ -157,17 +151,18 @@ fn sale_board_uv_channels_match_the_captured_update_eight() {
                 draw.texture_resource_name == Some(texture) && draw.shader_family == ShaderFamily::OverlayStatic
             })
             .unwrap_or_else(|| panic!("{texture} plane is drawn"));
-        for (row, values) in [c91, c92].iter().enumerate() {
-            for (column, value) in values.iter().enumerate() {
+        for (row, register) in ["c91", "c92"].iter().enumerate() {
+            let captured = frame[texture][register].as_array().unwrap();
+            assert_eq!(captured.len(), draw.uv_rows[row].len(), "{texture} {register} length");
+            for (column, value) in captured.iter().enumerate() {
+                let value = value.as_f64().unwrap() as f32;
                 assert!(
                     (draw.uv_rows[row][column] - value).abs() <= 1e-5,
-                    "{texture} c{} lane {column}: native {} captured {value}",
-                    91 + row,
+                    "{texture} {register} lane {column}: native {} captured {value}",
                     draw.uv_rows[row][column]
                 );
             }
         }
-        assert!(frame[texture]["c91"].is_array(), "captured {texture} record present");
     }
 }
 #[test]
