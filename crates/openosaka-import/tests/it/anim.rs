@@ -104,10 +104,18 @@ fn mod_build_rejects_unequal_periods_only_for_runtime_constrained_groups() {
     scratch.build_mod("valid", &[("anims/osakaWalk04.glb", &valid)]).unwrap();
     let short = clip_with_periods("osakaWalk04", 0.5, 0.5);
     scratch.build_mod("short", &[("anims/osakaWalk04.glb", &short)]).unwrap();
+    let source =
+        synthetic(&[("single", &[[2.0, 0.0, 0.0]])], &[("x", "single", "markerRoot", 0)], &[("osakaStand01", &["x"])]);
+    let hga = parse_hga(&source).unwrap();
+    let rest = |_: &str| Some([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let single = group_to_glb(&hga, "osakaStand01", &rest).unwrap();
+    scratch.build_mod("single", &[("anims/osakaStand01.glb", &single)]).unwrap();
     let custom = clip_with_periods("customClip", 1.0, 2.0);
     scratch.build_mod("custom", &[("anims/customClip.glb", &custom)]).unwrap();
-    let loaded = scratch.store().load_anim("customClip").unwrap();
-    assert!(openosaka_sim::controller::group_period(&loaded).is_none());
+    let store = scratch.store();
+    assert!(openosaka_sim::controller::group_period(&store.load_anim("osakaWalk04").unwrap()).is_none());
+    assert_eq!(openosaka_sim::controller::group_period(&store.load_anim("osakaStand01").unwrap()), Some(2.0));
+    assert!(openosaka_sim::controller::group_period(&store.load_anim("customClip").unwrap()).is_none());
 }
 
 #[cfg(feature = "mods")]
