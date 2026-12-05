@@ -94,6 +94,7 @@ pub(crate) fn encode_opus_pcm(name: &str, channels: u16, sample_rate: u32, sampl
     let mut pcm = resample(channels, sample_rate, samples)?;
     let frames = pcm.len() / channels;
 
+    // The general audio mode covers music and mixed content. Source: Opus encoder API, application modes.
     let mut encoder =
         opus::Encoder::new(OPUS_RATE, layout, opus::Application::Audio).map_err(|e| encode_err("opus encoder", e))?;
     encoder.set_bitrate(opus::Bitrate::Bits(bitrate)).map_err(|e| encode_err("opus bitrate", e))?;
