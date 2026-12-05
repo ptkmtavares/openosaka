@@ -115,20 +115,25 @@ fn startup_falls_back_when_only_the_trial_world_fails() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn startup_returns_the_base_error_when_the_retry_fails_too() {
     let env = Env::new("fallback-fails");
-    // A base whose CLOTH garment file is missing: only the mod's CLOTH makes the first attempt reach it.
+    let garment = base_bytes("models/CLOTH.glb");
+    env.install(&super::Example { id: "garment", files: vec![("models/CLOTH.glb".into(), garment)] });
+    let actor = rename_node_glb(&base_bytes("models/OSAKA.glb"), "spine1", "spineMissing");
+    env.install(&super::Example { id: "bone-typo", files: vec![("models/OSAKA.glb".into(), actor)] });
+
+    // Only the built mod supplies CLOTH; the base retry must report the missing base garment.
     let base = env.content().join("base");
     std::fs::remove_file(&base).expect("unlink base link");
     link_tree(&base_content().join("base"), &base, &["models/CLOTH.glb"]);
-    let broken = rename_node_glb(&base_bytes("models/CLOTH.glb"), "spine1", "spineMissing");
-    install_unchecked(&env, "bone-typo", &[("models/CLOTH", "glb", broken)]);
     let store = env.store();
-    assert_eq!(store.mods().len(), 1);
+    assert_eq!(store.mods().len(), 2, "{:?}", store.warnings());
+    assert_eq!(store.origin("models/CLOTH"), Some(Origin::Mod("garment")));
+    assert_eq!(store.origin("models/OSAKA"), Some(Origin::Mod("bone-typo")));
 
     let pointer = CameraPointer::default();
     let error = with_world::<_, WorldError>(spec(&store, &pointer), |_| Ok(())).expect_err("both attempts fail");
     let message = error.to_string();
     assert!(message.contains("CLOTH"), "{message}");
-    assert!(!message.contains("spineMissing"), "the base error, not the mod's: {message}");
+    assert!(!message.contains("spine1"), "the base error, not the mod's: {message}");
 }
 
 /// `dest` mirrors `source` with symbolic links to the files, except those in `omit` (paths relative to `source`).
