@@ -63,14 +63,13 @@ pub(super) fn emit(name: &str, model: &Model) -> Result<Vec<u8>> {
 }
 
 fn emit_meshes(name: &str, model: &Model, bin: &mut Bin) -> Result<(Vec<Value>, Vec<bool>)> {
-    let context = |what: &str| format!("{name}: {what}");
     let mut gl_meshes = Vec::with_capacity(model.meshes.len());
     let mut skinned_mesh = vec![false; model.meshes.len()];
     let body_mesh = body_meshes(model);
     for (m, mesh) in model.meshes.iter().enumerate() {
         let mut primitives = Vec::with_capacity(mesh.prims.len());
         for (p, prim) in mesh.prims.iter().enumerate() {
-            let here = context(&format!("{}[{p}]", mesh.name));
+            let here = format!("{name}: {}[{p}]", mesh.name);
             let material = model
                 .materials
                 .get(prim.material)
@@ -180,7 +179,6 @@ fn body_meshes(model: &Model) -> Vec<bool> {
 }
 
 fn emit_materials(name: &str, model: &Model) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
-    let context = |what: &str| format!("{name}: {what}");
     let mut images = Vec::new();
     let mut gl_textures = Vec::new();
     for (i, texture) in model.textures.iter().enumerate() {
@@ -191,7 +189,7 @@ fn emit_materials(name: &str, model: &Model) -> Result<(Vec<Value>, Vec<Value>, 
     }
     let mut gl_materials = Vec::with_capacity(model.materials.len());
     for material in &model.materials {
-        let here = context(&format!("material {}", material.name));
+        let here = format!("{name}: material {}", material.name);
         let mut pbr = json!({ "baseColorFactor": material.rgba.iter().map(|c| num(&here, *c)).collect::<Result<Vec<_>>>()?, "metallicFactor": 0.0, "roughnessFactor": 1.0 });
         if let Some(texture) = material.texture {
             pbr["baseColorTexture"] = json!({ "index": texture });
@@ -208,10 +206,9 @@ fn emit_materials(name: &str, model: &Model) -> Result<(Vec<Value>, Vec<Value>, 
 }
 
 fn emit_nodes(name: &str, model: &Model, skinned_mesh: &[bool]) -> Result<Vec<Value>> {
-    let context = |what: &str| format!("{name}: {what}");
     let mut gl_nodes = Vec::with_capacity(model.nodes.len());
     for node in &model.nodes {
-        let here = context(&format!("node {}", node.name));
+        let here = format!("{name}: node {}", node.name);
         let mut gl = json!({ "name": node.name });
         if !node.children.is_empty() {
             gl["children"] = json!(node.children);

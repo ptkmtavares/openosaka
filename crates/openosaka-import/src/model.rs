@@ -222,7 +222,7 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
         if let NodeReference::Transform(transform) = node.reference
             && transform_node[transform].replace(index).is_some()
         {
-            return Err(ImportError::Contract(context(&format!("transform {} is referenced by two nodes", node.name))));
+            return Err(ImportError::Contract(format!("{name}: transform {} is referenced by two nodes", node.name)));
         }
     }
 
@@ -233,7 +233,7 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
     for (index, transform) in hgm.transforms.iter().enumerate() {
         if let Some(tail) = &transform.bind_tail {
             let node = transform_node[index].ok_or_else(|| {
-                ImportError::Contract(context(&format!("bone {} is not in the scene hierarchy", transform.name)))
+                ImportError::Contract(format!("{name}: bone {} is not in the scene hierarchy", transform.name))
             })?;
             transform_joint[index] = Some(joint_nodes.len());
             joint_nodes.push(node);
@@ -262,7 +262,7 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
             let (geometry_index, material_index) = (submesh.geometry_index, submesh.material_index);
             let geometry = &hgm.geometries[geometry_index];
             let material = &hgm.materials[material_index];
-            let here = context(&format!("{}/{}", mesh.name, geometry.name));
+            let here = format!("{name}: {}/{}", mesh.name, geometry.name);
             let GeometryData::Vertices { vertex_count, vertex_bytes, streams } = &geometry.data else {
                 return Err(ImportError::Contract(format!("{here}: skipped geometry payload")));
             };
@@ -393,7 +393,7 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
     let mut texture_of: BTreeMap<String, usize> = BTreeMap::new();
     let mut gl_materials: Vec<Value> = Vec::with_capacity(hgm.materials.len());
     for (index, material) in hgm.materials.iter().enumerate() {
-        let here = context(&format!("material {}", material.name));
+        let here = format!("{name}: material {}", material.name);
         let key = match (material.resource, material.texture_index) {
             (NO_TEXTURE, _) => None,
             (_, Some(texture)) => Some(hgm.textures[texture].filename),
@@ -454,7 +454,7 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
         match node.reference {
             NodeReference::Transform(index) => {
                 let transform = &hgm.transforms[index];
-                let here = context(&format!("node {}", node.name));
+                let here = format!("{name}: node {}", node.name);
                 let [tx, ty, tz, rx, ry, rz, sx, sy, sz] = transform.scalars;
                 gl["translation"] = nums(&here, &[tx, ty, tz])?;
                 gl["rotation"] = nums(&here, &rotation(rx, ry, rz))?;
