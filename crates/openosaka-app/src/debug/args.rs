@@ -26,6 +26,9 @@ pub(crate) enum DebugCommand {
     /// List the debug tools with their parameters
     Tools(ToolsArgs),
     /// Run a scenario file (one tool call per line)
+    #[command(
+        long_about = "Run a scenario file (one tool call per line).\n\nWhen a settings path is available, creates a missing settings file with defaults; if creation fails, warns and uses defaults."
+    )]
     Run(RunArgs),
     /// Rebuild a recorded session (a session folder or a report zip) and replay it
     Replay(ReplayArgs),
