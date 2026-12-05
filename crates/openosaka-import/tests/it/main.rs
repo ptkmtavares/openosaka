@@ -10,6 +10,8 @@ mod anim;
 mod content_model;
 mod game;
 mod game_source;
+mod hga_tga_boundaries;
+mod hgm_boundaries;
 #[cfg(feature = "mods")]
 mod hostile;
 mod legacy_save;
@@ -29,6 +31,8 @@ mod mod_profile;
 #[cfg(feature = "mods")]
 mod modpack;
 mod original;
+mod save_item_boundaries;
+mod selected_assets;
 mod sound;
 mod support;
 mod texture;

@@ -6,8 +6,6 @@ mod content_model;
 mod content_sound;
 mod content_texture;
 mod game;
-mod hga_tga_boundaries;
-mod hgm_boundaries;
 #[cfg(feature = "mods")]
 mod mod_anim;
 #[cfg(feature = "mods")]
@@ -15,8 +13,6 @@ mod mod_models;
 mod model;
 #[cfg(feature = "mods")]
 mod modpack;
-mod save_item_boundaries;
-mod selected_assets;
 mod sound;
 mod sound_pack;
 mod texture;
