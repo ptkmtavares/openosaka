@@ -71,6 +71,41 @@ fn assert_agrees(report: &Value) {
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn replay_warns_for_original_pacing_with_toml_string_quotes() {
+    use openosaka_runtime::journal::{Header, Journal};
+
+    let scratch = Scratch::new("pacing-quotes");
+    for (index, (literal, expected)) in
+        [("\"original\"", true), ("'original'", true), ("\"modern\"", false)].into_iter().enumerate()
+    {
+        let mut header =
+            Header::new("headless", openosaka_runtime::build_info(&[]), &openosaka_config::Settings::default());
+        header.settings.insert("game.pacing".into(), literal.into());
+        let dir = scratch.0.join(format!("session-{index}"));
+        drop(Journal::create(&dir, &header, None).unwrap());
+        let output = scratch
+            .app()
+            .args(["debug", "replay"])
+            .arg(&dir)
+            .arg("--json")
+            .arg("--out")
+            .arg(scratch.0.join(format!("out-{index}")))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(stderr(&output).matches("recording ran with game.pacing").count(), usize::from(expected));
+        let warns = report["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|warning| warning.as_str().is_some_and(|text| text.contains("recording ran with game.pacing")));
+        assert_eq!(warns, expected, "pacing {literal}: {report}");
+    }
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_recorded_session_replays_to_the_same_checkpoints() {
     let scratch = Scratch::new("folder");
     record(&scratch);

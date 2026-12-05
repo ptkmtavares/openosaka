@@ -166,7 +166,9 @@ impl Cursor {
                 missing.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(", ")
             ));
         }
-        if header.settings.get("game.pacing").is_some_and(|pacing| pacing == "\"original\"") {
+        if header.settings.get("game.pacing").is_some_and(|pacing| {
+            super::bundle::literal_value(pacing).is_ok_and(|value| value.as_str() == Some("original"))
+        }) {
             warnings
                 .push("the recording ran with game.pacing = \"original\"; the replay runs the modern pacing".into());
         }
@@ -361,8 +363,10 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
         replay: Some(ReplayStart { bundle: Box::new(bundle), run: false, until: None }),
     }))?)?;
     let described = started["replay"].clone();
+    let local_warning_count = warnings.len();
     for line in described["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         eprintln!("warning: {line}");
+        warnings.push(line.to_owned());
     }
 
     let mut trace = match args.trace_every {
@@ -403,7 +407,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
     let report_path = out.join("replay.json");
     fs::write(&report_path, serde_json::to_string_pretty(&report)?)
         .map_err(|error| format!("{}: {error}", report_path.display()))?;
-    for line in &warnings {
+    for line in &warnings[..local_warning_count] {
         eprintln!("warning: {line}");
     }
     if args.json {

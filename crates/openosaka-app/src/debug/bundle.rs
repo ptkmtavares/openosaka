@@ -206,7 +206,7 @@ fn check_format(header: &[u8]) -> Result<(), String> {
 }
 
 /// A TOML literal (`"vulkan"`, `true`, `[1.0, 2.0]`) as a value.
-fn literal_value(literal: &str) -> Result<toml::Value, String> {
+pub(super) fn literal_value(literal: &str) -> Result<toml::Value, String> {
     let mut table: toml::Table = format!("value = {literal}").parse().map_err(|error| format!("{literal}: {error}"))?;
     table.remove("value").ok_or_else(|| format!("{literal}: not a value"))
 }
