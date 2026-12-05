@@ -60,12 +60,17 @@ fn replay(scratch: &Scratch, bundle: &Path, out: &Path) -> Value {
     })
 }
 
+fn current_build_can_be_confirmed() -> bool {
+    let build = openosaka_runtime::build_info(&[]);
+    build.commit != "unknown" && build.dirty == Some(false)
+}
+
 fn assert_agrees(report: &Value) {
     assert_eq!(report["replayed_to"], 2400, "{report}");
     assert_eq!(report["checkpoints"]["compared"], 4, "{report}");
     assert_eq!(report["checkpoints"]["matched"], 4, "{report}");
     assert!(report["checkpoints"]["first_divergence"].is_null(), "{report}");
-    assert_eq!(report["build_match"], true, "{report}");
+    assert_eq!(report["build_match"], current_build_can_be_confirmed(), "{report}");
     assert_eq!(report["content_match"], true, "{report}");
 }
 
@@ -101,6 +106,37 @@ fn replay_warns_for_original_pacing_with_toml_string_quotes() {
             .iter()
             .any(|warning| warning.as_str().is_some_and(|text| text.contains("recording ran with game.pacing")));
         assert_eq!(warns, expected, "pacing {literal}: {report}");
+    }
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn replay_only_confirms_identical_clean_known_builds() {
+    use openosaka_runtime::journal::{Header, Journal};
+
+    let scratch = Scratch::new("build-match");
+    let build = openosaka_runtime::build_info(&[]);
+    let cases = [
+        ("unknown", "unknown".to_owned(), Some(false), false),
+        ("dirty", build.commit.clone(), Some(true), false),
+        ("unknown-cleanliness", build.commit.clone(), None, false),
+        ("different", "different-commit".to_owned(), Some(false), false),
+        ("same-clean", build.commit.clone(), Some(false), current_build_can_be_confirmed()),
+    ];
+    for (name, commit, dirty, expected) in cases {
+        let mut header = Header::new("headless", build.clone(), &openosaka_config::Settings::default());
+        header.build.commit = commit;
+        header.build.dirty = dirty;
+        let dir = scratch.0.join(format!("session-{name}"));
+        drop(Journal::create(&dir, &header, None).unwrap());
+        let report = replay(&scratch, &dir, &scratch.0.join(format!("out-{name}")));
+        assert_eq!(report["build_match"], expected, "{name}: {report}");
+        let warned = report["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|warning| warning.as_str().is_some_and(|text| text.contains("confirmed clean matching commit")));
+        assert_eq!(warned, !expected, "{name}: {report}");
     }
 }
 
@@ -233,7 +269,7 @@ fn the_world_replay_tool_leaves_the_replayed_world_to_inspect() {
     assert_eq!(started["checkpoints"]["compared"], 4, "{results}");
     assert_eq!(started["checkpoints"]["matched"], 4, "{results}");
     assert!(started["checkpoints"]["first_divergence"].is_null(), "{results}");
-    assert_eq!(started["replay"]["build_match"], true, "{results}");
+    assert_eq!(started["replay"]["build_match"], current_build_can_be_confirmed(), "{results}");
     assert_eq!(started["replay"]["header"]["seed"], 7, "{results}");
     assert_eq!(lines[1]["result"]["state"]["updates"], 2405, "{results}");
 }

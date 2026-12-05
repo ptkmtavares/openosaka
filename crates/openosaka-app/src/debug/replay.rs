@@ -142,13 +142,16 @@ impl Cursor {
                 .iter()
                 .zip(content.mods())
                 .all(|(recorded, now)| recorded.id == now.id && recorded.version == now.version);
-        let build_match = header.build.commit == setup.build.commit;
+        let build_match = header.build.commit == setup.build.commit
+            && header.build.commit != "unknown"
+            && header.build.dirty == Some(false)
+            && setup.build.dirty == Some(false);
         let content_match = fingerprint.is_some() && fingerprint == header.content.fingerprint;
         let mut warnings = Vec::new();
         if !build_match {
             warnings.push(format!(
-                "the recording was made by commit {} and this build is commit {}: a divergence may be a change since",
-                header.build.commit, setup.build.commit
+                "the recording build (commit {}, dirty {:?}) and this build (commit {}, dirty {:?}) do not have a confirmed clean matching commit",
+                header.build.commit, header.build.dirty, setup.build.commit, setup.build.dirty
             ));
         }
         if !content_match {
