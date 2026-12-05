@@ -73,6 +73,41 @@ fn debug_run_plays_a_scenario_and_saves_a_frame() -> TestResult {
 }
 
 #[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn debug_trace_preserves_output_when_scenario_exceeds_the_limit() -> TestResult {
+    let content = openosaka_testkit::content();
+    let scratch = Scratch::new("trace-scenario-limit")?;
+    let scenario = scratch.path().join("scenario.jsonl");
+    let out = scratch.path().join("trace.jsonl");
+    std::fs::write(
+        &scenario,
+        "{\"tool\":\"world_state\",\"save\":\"other.json\"}\n{\"tool\":\"world_step\",\"args\":{\"passes\":3}}\n",
+    )?;
+    for (updates, succeeds) in [("2", false), ("3", true)] {
+        std::fs::write(&out, b"previous trace")?;
+        let output = scratch
+            .command()
+            .arg("--content")
+            .arg(&content)
+            .args(["debug", "trace", "--seed", "1", "--updates", updates, "--scenario"])
+            .arg(&scenario)
+            .arg("--out")
+            .arg(&out)
+            .output()?;
+        assert_eq!(output.status.success(), succeeds, "updates={updates}: {}", stderr(&output));
+        let trace = std::fs::read(&out)?;
+        assert!(scratch.path().join("other.json").is_file(), "a distinct scenario save should work");
+        if succeeds {
+            let line: Value = serde_json::from_slice(&trace)?;
+            assert_eq!(line["u"], 3, "the exact boundary produces one trace line");
+        } else {
+            assert_eq!(trace, b"previous trace", "an overshooting scenario must not truncate the old trace");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter when the window feature is enabled"]
 fn debug_bench_power_adds_the_whole_run_measurements_and_the_renderers_adapter() -> TestResult {
     let scratch = Scratch::new("debug-bench-power")?;

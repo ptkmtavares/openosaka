@@ -686,6 +686,40 @@ fn debug_run_refuses_a_bad_scenario_and_records_a_failed_call() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "debug")]
+#[test]
+fn debug_trace_preserves_existing_output_when_world_cannot_start() -> TestResult {
+    let scratch = Scratch::new("trace-missing-content")?;
+    let out = scratch.path().join("trace.jsonl");
+    std::fs::write(&out, b"previous trace")?;
+    let output =
+        scratch.command().args(["debug", "trace", "--seed", "1", "--updates", "0", "--out"]).arg(&out).output()?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(std::fs::read(&out)?, b"previous trace");
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
+fn debug_trace_rejects_a_scenario_save_that_matches_its_output() -> TestResult {
+    let scratch = Scratch::new("trace-save-collision")?;
+    let out = scratch.path().join("trace-2.jsonl");
+    let scenario = scratch.path().join("scenario.jsonl");
+    std::fs::write(&out, b"previous trace")?;
+    std::fs::write(&scenario, "{\"tool\":\"world_state\",\"save\":\"trace-{i}.jsonl\",\"repeat\":3}\n")?;
+    let output = scratch
+        .command()
+        .args(["debug", "trace", "--seed", "1", "--updates", "0", "--scenario"])
+        .arg(&scenario)
+        .arg("--out")
+        .arg(&out)
+        .output()?;
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).contains("conflicts with trace"), "{}", stderr(&output));
+    assert_eq!(std::fs::read(&out)?, b"previous trace");
+    Ok(())
+}
+
 /// The report of `debug power --json` with `extra` arguments, run against this test process.
 #[cfg(feature = "debug")]
 fn power_report(scratch: &Scratch, extra: &[&str]) -> Result<Value, Box<dyn Error>> {
