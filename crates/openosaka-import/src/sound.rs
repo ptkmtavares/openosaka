@@ -31,8 +31,6 @@ const RESAMPLER_MAX_BLOCK_FRAMES: usize = 1 << 16;
 const MONO_BITRATE: i32 = 64_000;
 /// Encoder bitrate for stereo sounds (our choice, double the mono rate).
 const STEREO_BITRATE: i32 = 128_000;
-/// Bytes of the blake3 hash of the sound name used as the Ogg serial (read as a little-endian u32).
-const SERIAL_BYTES: usize = 4;
 /// `OpusHead` version byte (RFC 7845 section 5.1 defines version 1).
 const OPUS_HEAD_VERSION: u8 = 1;
 /// `OpusHead` output gain in Q7.8 dB. 0 leaves the decoded level unchanged.
@@ -57,14 +55,14 @@ fn chunk_frames(sample_rate: u32) -> usize {
 fn resample(channels: usize, sample_rate: u32, samples: &[i16]) -> Result<Vec<f32>> {
     let frames = samples.len() / channels;
     let input: Vec<f32> = samples.iter().map(|&s| f32::from(s) / I16_FULL_SCALE).collect();
-    let target = (frames as u64 * u64::from(OPUS_RATE) + u64::from(sample_rate) / 2) / u64::from(sample_rate);
-    let target = target as usize;
     if sample_rate == OPUS_RATE {
         return Ok(input);
     }
     if frames == 0 {
         return Ok(Vec::new());
     }
+    let target = (frames as u64 * u64::from(OPUS_RATE) + u64::from(sample_rate) / 2) / u64::from(sample_rate);
+    let target = target as usize;
     let adapter = InterleavedOwned::new_from(input, channels, frames).map_err(|e| encode_err("resampler input", e))?;
     let mut resampler =
         Fft::<f32>::new(sample_rate as usize, OPUS_RATE as usize, chunk_frames(sample_rate), channels, FixedSync::Both)
@@ -107,9 +105,9 @@ pub(crate) fn encode_opus_pcm(name: &str, channels: u16, sample_rate: u32, sampl
     let granule_end = (pre_skip + frames) as u64;
     pcm.resize((frames + pre_skip).next_multiple_of(FRAME) * channels, 0.0);
 
-    let serial = u32::from_le_bytes(
-        blake3::hash(name.as_bytes()).as_bytes()[..SERIAL_BYTES].try_into().unwrap_or([0; SERIAL_BYTES]),
-    );
+    let hash = blake3::hash(name.as_bytes());
+    let bytes = hash.as_bytes();
+    let serial = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     let mut writer = PacketWriter::new(Vec::new());
 
     let mut head = b"OpusHead".to_vec();
