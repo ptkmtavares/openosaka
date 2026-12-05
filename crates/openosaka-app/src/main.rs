@@ -165,7 +165,7 @@ fn main() {
 fn desktop_error_shown() {
     #[cfg(windows)]
     if std::env::var_os("OPENOSAKA_DESKTOP_LAUNCH").is_some() {
-        eprintln!("\u{1e}openosaka-error-shown\u{1e}");
+        write_fatal(format_args!("\u{1e}openosaka-error-shown\u{1e}"));
     }
 }
 

@@ -606,6 +606,17 @@ fn report_without_a_session_says_so() -> TestResult {
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn a_fatal_error_exits_normally_when_stderr_is_closed() -> TestResult {
+    let scratch = Scratch::new("fatal-closed-stderr")?;
+    let (reader, writer) = std::io::pipe()?;
+    drop(reader);
+    let status = scratch.command().arg("report").stderr(std::process::Stdio::from(writer)).status()?;
+    assert_eq!(status.code(), Some(1), "fatal error reporting did not return its normal exit status: {status}");
+    Ok(())
+}
+
 #[cfg(feature = "debug")]
 #[test]
 fn debug_tools_lists_the_mcp_tools_with_their_schemas() -> TestResult {
