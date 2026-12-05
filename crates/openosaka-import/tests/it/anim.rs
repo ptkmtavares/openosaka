@@ -127,11 +127,15 @@ fn inconsistent_game_clip_rebuild_preserves_the_previous_layer() {
     let built = scratch.mods().join(".built/walk/anims/osakaWalk04.glb");
     let previous = std::fs::read(&built).unwrap();
     let source = scratch.mods().join("walk/anims/osakaWalk04.glb");
-    std::fs::write(source, clip_with_periods("osakaWalk04", 1.0, 2.0)).unwrap();
+    std::fs::write(&source, clip_with_periods("osakaWalk04", 1.0, 2.0)).unwrap();
 
     let error = openosaka_import::modpack::build(&scratch.content(), &scratch.mods(), Some("walk")).unwrap_err();
     assert!(error.to_string().contains("inconsistent frame periods"), "{error}");
     assert_eq!(std::fs::read(built).unwrap(), previous);
+    std::fs::write(source, valid).unwrap();
+    let store = scratch.store();
+    assert_eq!(store.origin("anims/osakaWalk04"), Some(openosaka_content::Origin::Mod("walk")));
+    assert_eq!(openosaka_sim::controller::group_period(&store.load_anim("osakaWalk04").unwrap()), Some(2.0));
 }
 
 #[cfg(feature = "mods")]
