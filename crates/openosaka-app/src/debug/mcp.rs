@@ -94,10 +94,10 @@ fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let word =
-            chunk.iter().enumerate().fold(0u32, |word, (index, byte)| word | u32::from(*byte) << (16 - 8 * index));
+            chunk.iter().enumerate().fold(0u32, |word, (index, byte)| word | (u32::from(*byte) << (16 - 8 * index)));
         for index in 0..4usize {
             if index <= chunk.len() {
-                out.push(char::from(ALPHABET[(word >> (18 - 6 * index) & 63) as usize]));
+                out.push(char::from(ALPHABET[((word >> (18 - 6 * index)) & 63) as usize]));
             } else {
                 out.push('=');
             }
@@ -294,15 +294,20 @@ mod tests {
     #[test]
     fn base64_matches_the_rfc_4648_vectors() {
         for (input, encoded) in [
-            ("", ""),
-            ("f", "Zg=="),
-            ("fo", "Zm8="),
-            ("foo", "Zm9v"),
-            ("foob", "Zm9vYg=="),
-            ("fooba", "Zm9vYmE="),
-            ("foobar", "Zm9vYmFy"),
+            ("".as_bytes(), ""),
+            ("f".as_bytes(), "Zg=="),
+            ("fo".as_bytes(), "Zm8="),
+            ("foo".as_bytes(), "Zm9v"),
+            ("foob".as_bytes(), "Zm9vYg=="),
+            ("fooba".as_bytes(), "Zm9vYmE="),
+            ("foobar".as_bytes(), "Zm9vYmFy"),
+            (&[0xfb, 0xff, 0xbf], "+/+/"),
+            (&[0xff], "/w=="),
+            (&[0xff, 0xff], "//8="),
+            (&[0xff, 0xff, 0xff], "////"),
+            (b"\x89PNG\r\n\x1a\n", "iVBORw0KGgo="),
         ] {
-            assert_eq!(base64(input.as_bytes()), encoded);
+            assert_eq!(base64(input), encoded);
         }
     }
 }
