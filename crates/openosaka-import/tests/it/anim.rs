@@ -93,6 +93,19 @@ fn discontinuous_rotation_exports_a_split_preview() {
 }
 
 #[test]
+fn animation_decoder_rejects_a_different_requested_group() {
+    let bytes = synthetic(&[("cx", &[[1.0, 0.0, 0.0]])], &[("c", "cx", "N", 0)], &[("g", &["c"])]);
+    let hga = parse_hga(&bytes).unwrap();
+    let rest = |_: &str| Some([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    let glb = group_to_glb(&hga, "g", &rest).unwrap();
+    assert!(matches!(
+        openosaka_content::anim::decode_glb_anim("other", &glb),
+        Err(openosaka_content::ContentError::Contract(message))
+            if message.contains("\"g\"") && message.contains("\"other\"")
+    ));
+}
+
+#[test]
 fn preview_split_keys_remain_distinct_after_reimport() {
     let bytes =
         synthetic(&[("cx", &[[9014.275, 0.0, 0.0], [1.0, 0.0, 1.0]])], &[("c", "cx", "N", 0)], &[("g", &["c"])]);
