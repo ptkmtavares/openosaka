@@ -54,6 +54,8 @@ the ongoing routine.
 
 - A save is never replaced. `create`, `copy` and `import` refuse a name that is taken, and `export` refuses a file that
   exists. To start over under a name, delete the save first.
+- If a name has no listed save but its folder contains leftover files, `create`, `copy`, `rename` and `import` refuse to
+  replace it. Inspect or move the folder before retrying; it may contain a routine or a recoverable save.
 - A save that a running game has open can be listed, copied and exported, but not renamed or deleted: close the game
   first.
 - `copy` and `export` take the save's current progress, not its backup. A damaged save cannot be copied or exported;
