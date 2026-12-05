@@ -133,7 +133,7 @@ to a commit SHA and the compiler to an exact version (`rust-toolchain.toml`).
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | push to `main`, pull requests (not for docs-only changes) | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`). Dependabot updates compatible under Cargo's rules merge when both pass. |
+| `ci.yml` | push to `main`, pull requests | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`). Dependabot updates compatible under Cargo's rules merge when both pass. |
 | `extended.yml` | Rust code reaches `main`, before every release | Clippy and tests on Windows. |
 | `deny.yml` | weekly, and when the dependencies change | `cargo deny check` (`deny.toml`): RustSec advisories, licenses, duplicated crates, sources. |
 | `workflows.yml` | `.github/` changes | zizmor lints the workflows (`.github/zizmor.yml`). |
