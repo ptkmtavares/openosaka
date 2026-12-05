@@ -366,7 +366,7 @@ impl Presenter {
         let resolved = requested.resolve(&self.present_modes);
         if resolved != self.config.present_mode {
             self.config.present_mode = resolved;
-            if self.width != 0 && self.height != 0 {
+            if self.surface.is_some() && self.width != 0 && self.height != 0 {
                 self.reconfigure()?;
             }
         }
@@ -399,7 +399,7 @@ impl Presenter {
         }
         self.config.width = width;
         self.config.height = height;
-        if !self.offscreen {
+        if self.surface.is_some() {
             self.reconfigure()?;
         }
         self.width = width;
@@ -685,6 +685,20 @@ mod tests {
             assert_eq!(presenter.render_scale_milli(), scale);
             assert_eq!(presenter.take_scale_warning(), None);
         }
+    }
+
+    #[test]
+    #[ignore = "needs GPU"]
+    fn released_surface_defers_mode_and_resize_changes() {
+        let (_context, mut presenter) = headless((64, 48));
+        // Match the state of a window presenter after its native surface has been released.
+        presenter.offscreen = false;
+        presenter.present_modes.push(wgpu::PresentMode::Immediate);
+        presenter.config.present_mode = wgpu::PresentMode::Immediate;
+        presenter.release_surface();
+        assert_eq!(presenter.set_present_mode(PresentModeRequest::Fifo).unwrap(), wgpu::PresentMode::Fifo);
+        presenter.resize(32, 24).unwrap();
+        assert_eq!((presenter.width, presenter.height), (32, 24));
     }
 
     /// The SMAA targets exist only while the look asks for SMAA, follow the content rectangle and the render scale, and
