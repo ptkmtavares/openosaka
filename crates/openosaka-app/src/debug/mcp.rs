@@ -178,7 +178,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Changes runtime options of the running world: smooth transitions and lighting, physics contacts, hirahira, automatic camera, window clip, canvas. Presentation only; the simulation is unchanged. Only the given fields change."
+        description = "Changes the provided runtime options: smooth_transitions, smooth_lighting, secondary_physics (changing it restarts the hair), hirahira, automatic_camera, window_clip and canvas. Sound is unavailable in debug worlds."
     )]
     async fn config_set(&self, Parameters(p): Parameters<params::ConfigSet>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await
