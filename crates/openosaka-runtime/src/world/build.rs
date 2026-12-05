@@ -195,7 +195,8 @@ impl<'s> WorldInput<'s> {
         scene.load_committed_camera(self.progress.camera_words)?;
         self.console
             .say(format_args!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance));
-        let sound_events = super::sound_events::SoundEvents::new(self.content, &mut sim);
+        // Only the world that runs resolves the mods' sound events: a trial would decode every sound and warn twice.
+        let sound_events = if keep { super::sound_events::SoundEvents::new(self.content, &mut sim) } else { None };
         let mut world = Autonomous {
             console: self.console,
             sim,

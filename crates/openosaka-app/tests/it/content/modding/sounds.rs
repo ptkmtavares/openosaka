@@ -40,6 +40,37 @@ fn install_fixture(content: &Path, root: &Path, mods: &Path) {
     modpack::add(content, mods, &later).expect("install overriding sound pack");
 }
 
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn an_overridden_event_sound_is_warned_once() {
+    let scratch = crate::support::Scratch::exclusive("sound-event-warning").unwrap();
+    let content = openosaka_testkit::content();
+    let mods = scratch.join("mods");
+    let owner = scratch.join("owner-source");
+    modpack::init_sound_event("owner", &owner).unwrap();
+    modpack::add(&content, &mods, &owner).unwrap();
+
+    let shadow = scratch.join("shadow-source");
+    let sounds = shadow.join("sounds/openosaka-mod/owner");
+    fs::create_dir_all(&sounds).unwrap();
+    fs::write(shadow.join("mod.toml"), "api = 1\nid = \"shadow\"\nname = \"shadow\"\nversion = \"1.0.0\"\n").unwrap();
+    fs::copy(owner.join("sounds/openosaka-mod/owner/tap.wav"), sounds.join("tap.wav")).unwrap();
+    modpack::add(&content, &mods, &shadow).unwrap();
+
+    let output = scratch
+        .command()
+        .arg("play")
+        .arg("--content")
+        .arg(&content)
+        .args(["--set", &format!("paths.mods={}", mods.display()), "--persistence", "off", "--headless", "1"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let warning = "warning: sound-events/owner/stand: the sound belongs to another layer";
+    assert_eq!(stderr.lines().filter(|line| line.contains(warning)).count(), 1, "{stderr}");
+}
+
 struct Observation {
     state: WorldState,
     events: Vec<Event>,
