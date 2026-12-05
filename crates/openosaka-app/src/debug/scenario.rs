@@ -114,13 +114,13 @@ pub(super) fn execute(
     let mut failed = 0;
     for step in steps {
         for repetition in 0..step.repeat {
-            let request = tools::request(&step.tool, step.args.clone())?;
+            let result = tools::request(&step.tool, step.args.clone()).and_then(|request| client.call(request));
             let save = step.save.as_ref().map(|save| save.replace(INDEX_PLACEHOLDER, &repetition.to_string()));
             let mut entry = json!({ "line": step.line, "tool": step.tool });
             if step.repeated {
                 entry["i"] = json!(repetition);
             }
-            match client.call(request) {
+            match result {
                 Ok(output) => {
                     entry["ok"] = json!(true);
                     match output {
@@ -228,7 +228,7 @@ fn default_out() -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_results_collision, parse};
+    use super::*;
 
     #[test]
     fn results_log_cannot_be_a_scenario_save() {
@@ -262,6 +262,47 @@ mod tests {
         ] {
             let message = parse(text).err().unwrap();
             assert!(message.contains(needle), "{text:?}: {message}");
+        }
+    }
+
+    #[test]
+    fn missing_replay_is_recorded_and_keep_going_controls_later_calls() {
+        let scratch = openosaka_testkit::Scratch::new("scenario-missing-replay");
+        let settings = openosaka_config::Settings {
+            content: Some(scratch.join("content")),
+            mods: Some(scratch.join("mods")),
+            saves: Some(scratch.join("saves")),
+            ..Default::default()
+        };
+        let setup = super::super::engine::Setup::new(&settings, None);
+        let client = Client::start(setup).unwrap();
+        let steps = [
+            Step {
+                line: 1,
+                tool: "world_replay".into(),
+                args: json!({ "bundle": scratch.join("removed-bundle") }),
+                save: None,
+                repeat: 1,
+                repeated: false,
+            },
+            Step { line: 2, tool: "list_actions".into(), args: json!({}), save: None, repeat: 1, repeated: false },
+        ];
+        for (keep_going, count) in [(false, 1), (true, 2)] {
+            let mut results = Vec::new();
+            assert_eq!(execute(&client, &steps, scratch.as_ref(), keep_going, &mut results).unwrap(), 1);
+            let rows: Vec<Value> = std::str::from_utf8(&results)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(rows.len(), count, "keep_going={keep_going}");
+            assert_eq!(rows[0]["ok"], false);
+            assert_eq!(rows[0]["tool"], "world_replay");
+            assert!(rows[0]["error"].as_str().is_some_and(|error| !error.is_empty()));
+            if keep_going {
+                assert_eq!(rows[1]["ok"], true);
+                assert_eq!(rows[1]["tool"], "list_actions");
+            }
         }
     }
 }
