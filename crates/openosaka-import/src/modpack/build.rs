@@ -426,9 +426,12 @@ pub(super) fn build_source(
     let transaction = transaction::allocate(mods_dir, ".transactions", id)?;
     let staging = transaction.join("built");
     let result = (|| {
-        let report = convert_to(content_dir, mods_dir, id, source, &staging)?;
+        let mut report = convert_to(content_dir, mods_dir, id, source, &staging)?;
         let dest = transaction::check_built(mods_dir, id, true)?;
-        replace_dir(&staging, &dest, &transaction.join("previous-built"))?;
+        let previous = transaction.join("previous-built");
+        if let Some(error) = replace_dir(&staging, &dest, &previous)?.leftover_backup {
+            report.warnings.push(format!("could not remove previous layer {}: {error}", previous.display()));
+        }
         Ok(report)
     })()
     .map_err(|e| in_mod(id, e));
