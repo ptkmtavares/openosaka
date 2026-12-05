@@ -22,23 +22,7 @@ fn face(values: &[f32]) -> (String, Vec<String>) {
 /// Without hidden content no script queues a face, whatever it draws.
 #[test]
 fn no_face_is_queued_without_hidden_content() {
-    let keys = [
-        "senti",
-        "dance",
-        "chair",
-        "punchingBag",
-        "bodyBlade",
-        "lightSaber",
-        "teleporter",
-        "iceCream",
-        "kotatsu",
-        "papaMakura",
-        "japanet_ed",
-        "sleep",
-        "doorbell",
-        "conga",
-    ];
-    for key in keys {
+    for key in crate::action_table::KEYS.into_iter().chain(["doorbell"]) {
         for seed in 0..40 {
             assert_eq!(queued(key, false, seed, &["face"]), [], "{key} seed {seed}");
         }

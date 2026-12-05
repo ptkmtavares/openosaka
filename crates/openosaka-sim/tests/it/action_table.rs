@@ -8,7 +8,7 @@ use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
 
 /// Every key of `SCRIPTS` (`action/table.rs`): the keys of the original's dispatch `00445990`.
-const KEYS: [&str; 37] = [
+pub(crate) const KEYS: [&str; 37] = [
     "stand",
     "wash",
     "hiji",
