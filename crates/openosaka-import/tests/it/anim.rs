@@ -120,6 +120,22 @@ fn mod_build_rejects_unequal_periods_only_for_runtime_constrained_groups() {
 
 #[cfg(feature = "mods")]
 #[test]
+fn inconsistent_game_clip_rebuild_preserves_the_previous_layer() {
+    let scratch = crate::support::modpack::Scratch::synthetic("animation-rebuild");
+    let valid = clip_with_periods("osakaWalk04", 2.0, 2.0);
+    scratch.build_mod("walk", &[("anims/osakaWalk04.glb", &valid)]).unwrap();
+    let built = scratch.mods().join(".built/walk/anims/osakaWalk04.glb");
+    let previous = std::fs::read(&built).unwrap();
+    let source = scratch.mods().join("walk/anims/osakaWalk04.glb");
+    std::fs::write(source, clip_with_periods("osakaWalk04", 1.0, 2.0)).unwrap();
+
+    let error = openosaka_import::modpack::build(&scratch.content(), &scratch.mods(), Some("walk")).unwrap_err();
+    assert!(error.to_string().contains("inconsistent frame periods"), "{error}");
+    assert_eq!(std::fs::read(built).unwrap(), previous);
+}
+
+#[cfg(feature = "mods")]
+#[test]
 fn mod_build_keeps_unequal_periods_in_decoration_clips() {
     let scratch = crate::support::modpack::Scratch::synthetic("decor-period");
     let source = scratch.src("decor");
