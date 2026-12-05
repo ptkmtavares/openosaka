@@ -8,7 +8,7 @@ use std::{
     collections::BTreeMap,
     error::Error,
     fs,
-    io::Write,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -393,7 +393,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
     }
 
     let mut trace = match args.trace_every {
-        Some(_) => Some(fs::File::create(out.join("trace.jsonl")).map_err(|error| format!("trace.jsonl: {error}"))?),
+        Some(_) => Some(BufWriter::new(
+            fs::File::create(out.join("trace.jsonl")).map_err(|error| format!("trace.jsonl: {error}"))?,
+        )),
         None => None,
     };
     for (update, stopover) in planned_stopovers(stopovers, args.trace_every, until) {
@@ -407,6 +409,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
                 Output::Json(_) => return Err("the capture did not return an image".into()),
             }
         }
+    }
+    if let Some(trace) = trace.as_mut() {
+        trace.flush().map_err(|error| format!("trace.jsonl: {error}"))?;
     }
     let finished = json_of(client.call(Request::ReplayTo(Some(until)))?)?;
     drop(client);
