@@ -30,8 +30,8 @@ impl Sysfs {
     }
 
     /// Whether the computer runs on battery: a battery of the computer exists and no external supply is online. A
-    /// desktop has no battery and is never on battery. A battery whose `scope` is `Device` belongs to a peripheral (a
-    /// wireless mouse or headset registers one) and does not count, and neither does one that is `present` 0.
+    /// desktop has no battery and is never on battery. Supplies with `scope` `Device` belong to peripherals and do not
+    /// count; a battery with `present` 0 does not count either.
     pub(super) fn on_battery(&self) -> bool {
         let Ok(supplies) = fs::read_dir(self.root.join(POWER_SUPPLY)) else { return false };
         let (mut battery, mut external) = (false, false);
@@ -42,7 +42,8 @@ impl Sysfs {
                 battery |=
                     read(&dir, "scope").as_deref() != Some("Device") && read(&dir, "present").as_deref() != Some("0");
             } else if is_external_supply(&kind) {
-                external |= read(&dir, "online").as_deref() == Some("1");
+                external |=
+                    read(&dir, "online").as_deref() == Some("1") && read(&dir, "scope").as_deref() != Some("Device");
             }
         }
         battery && !external
@@ -54,10 +55,11 @@ impl Sysfs {
     }
 }
 
-/// A supply type that is power coming into the computer: the kernel's `Mains` and the `USB` family (`USB`, `USB_C`,
-/// `USB_PD`, ...). A `UPS` is not: it reports a battery behind the mains the computer is on.
+/// A supply type that is power coming into the computer: the kernel's `Mains`, `Wireless` (a Qi pad), `BrickID` (an
+/// Apple charger brick) and the `USB` family (`USB`, `USB_C`, `USB_PD`, ...). A `UPS` is not: it reports a battery
+/// behind the mains the computer is on. Source: `power_supply_type_text` of the Linux kernel's `power_supply_sysfs.c`.
 fn is_external_supply(kind: &str) -> bool {
-    kind == "Mains" || kind.starts_with("USB")
+    matches!(kind, "Mains" | "Wireless" | "BrickID") || kind.starts_with("USB")
 }
 
 /// The trimmed text of `dir/name`, `None` when the file is missing or unreadable.
@@ -117,6 +119,14 @@ mod tests {
         assert!(!tree.sysfs().on_battery(), "a USB supply online");
         tree.supply("ucsi-source-psy-1", &[("type", "USB_PD\n"), ("online", "0\n")]);
         assert!(tree.sysfs().on_battery(), "a USB-PD supply that is not online");
+        for kind in ["USB_PD", "Wireless", "BrickID"] {
+            tree.supply("wireless", &[("type", kind), ("online", "1"), ("scope", "System")]);
+            assert!(!tree.sysfs().on_battery(), "{kind} online");
+            tree.supply("wireless", &[("scope", "Device")]);
+            assert!(tree.sysfs().on_battery(), "peripheral {kind} does not power the system");
+            tree.supply("wireless", &[("scope", "System"), ("online", "0")]);
+            assert!(tree.sysfs().on_battery(), "{kind} offline");
+        }
     }
 
     #[test]
