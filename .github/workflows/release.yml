@@ -85,7 +85,12 @@ jobs:
         run: |
           name="openosaka-${GITHUB_REF_NAME}-${TARGET}"
           mkdir -p "dist/$name"
-          cp "target/release/openosaka$EXE" "target/release/openosaka-wallpaper$EXE" README.md LICENSE "dist/$name/"
+          cp "target/release/openosaka$EXE" "target/release/openosaka-wallpaper$EXE" LICENSE "dist/$name/"
+          sed \
+            -e "s|assets/brand/|https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/assets/brand/|g" \
+            -e "s|](CONTRIBUTING.md|](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CONTRIBUTING.md|g" \
+            -e "s|](AGENTS.md|](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/AGENTS.md|g" \
+            README.md > "dist/$name/README.md"
           cd dist
           if [ "$OS" = Windows ]; then
             cp ../target/release/openosaka-launcher.exe ../target/release/openosaka-wallpaper-launcher.exe "$name/"

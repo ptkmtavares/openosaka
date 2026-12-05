@@ -46,7 +46,9 @@ Every frame above is rendered by OpenOsaka from imported content, without retouc
 
 ## Getting started
 
-OpenOsaka is in initial development: version 0.1.0, with no release yet, so you build it from source. You need your own copy of the original game, [`rustup`](https://rustup.rs/) (it installs the pinned compiler on the first build) and `cmake`. On Linux, install `libasound2-dev` and `pkg-config` as well. On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). Then:
+OpenOsaka is in initial development. You need your own copy of the original game. If you have a release archive, unpack it and start `openosaka` (on Windows, `openosaka.exe` or `openosaka-launcher.exe`).
+
+To build from source, install [`rustup`](https://rustup.rs/) (it installs the pinned compiler on the first build) and `cmake`. On Linux, install `libasound2-dev` and `pkg-config` as well. On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). Then:
 
 ```sh
 cargo build --release -p openosaka-app -p openosaka-wallpaper
