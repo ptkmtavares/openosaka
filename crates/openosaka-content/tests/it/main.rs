@@ -6,6 +6,7 @@
 )]
 mod content;
 mod layers;
+mod manifest;
 mod model_contract;
 mod native_save;
 mod store;

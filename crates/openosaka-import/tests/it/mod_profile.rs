@@ -44,24 +44,6 @@ fn mod_profile_dependencies_and_atomic_application() {
 }
 
 #[test]
-fn mod_profile_manifest_requirements_are_strict() {
-    use openosaka_content::mods::ModManifest;
-    let header = "api = 2\nid = 'a'\nname = 'A'\nversion = '1'\n";
-    for suffix in [
-        "[[requires]]\nid = 'a'\n",
-        "[[requires]]\nid = 'b'\nversion = ''\n",
-        "[[requires]]\nid = 'b'\n[[requires]]\nid = 'b'\n",
-        "[[requires]]\nid = 'b'\nunknown = 1\n",
-    ] {
-        assert!(ModManifest::parse(&format!("{header}{suffix}")).is_err(), "{suffix}");
-    }
-    let exact =
-        ModManifest::parse(&format!("{header}[[requires]]\nid = 'b'\nversion = 'build=1'\n")).expect("exact label");
-    assert_eq!(exact.requires[0].version.as_deref(), Some("build=1"));
-    assert!(ModManifest::parse("api = 1\nid = 'a'\nname = 'A'\nversion = '1'\n[[requires]]\nid = 'b'\n").is_err());
-}
-
-#[test]
 fn mod_profile_starter_sound_is_a_buildable_pack() {
     let scratch = openosaka_testkit::Scratch::new("sound-starter");
     let content = scratch.join("content");
