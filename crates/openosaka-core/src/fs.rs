@@ -137,15 +137,12 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
 
 /// Replaces `dest` with `bytes`. The bytes are written and synced to a stage file next to `dest` (with the permissions
 /// of the file it replaces), renamed over it, and the directory entry is synced where the platform allows it. A reader
-/// sees the old file or the complete new one; when the write or the rename fails the stage is removed and `dest` is as
-/// it was. A stage that already exists, left by a crashed process whose id was reused, fails the call and is never
-/// touched.
+/// sees the old file or the complete new one. Failed writes and failed Unix renames attempt to remove the stage;
+/// after a Windows rename failure the destination state is unknown and any remaining stage is kept. A directory-sync
+/// error can occur after the new file is in place. A pre-existing stage is never touched.
 pub fn replace_file(dest: &Path, bytes: &[u8]) -> io::Result<()> {
     let stage = stage_file(dest, bytes, dest.exists()).map_err(|step| step.error)?;
-    publish_stage(&stage, dest, true).map_err(|step| {
-        let _ = fs::remove_file(&stage);
-        step.error
-    })?;
+    publish_stage(&stage, dest, true).map_err(|step| step.error)?;
     dest.parent().map_or(Ok(()), sync_dir)
 }
 
@@ -250,6 +247,23 @@ mod tests {
         assert_eq!(fs::read(&dest).unwrap(), b"old");
         for stage in stages {
             assert_eq!(fs::read(stage).unwrap(), b"other writer");
+        }
+    }
+
+    #[test]
+    fn a_failed_replacement_preserves_a_windows_stage_for_recovery() {
+        let dir = Scratch::new("core-replace-directory");
+        let dest = dir.join("existing-directory");
+        fs::create_dir(&dest).unwrap();
+        assert!(replace_file(&dest, b"new data").is_err());
+        assert!(dest.is_dir());
+        let stages: Vec<_> =
+            fs::read_dir(&*dir).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path != &dest).collect();
+        if cfg!(windows) {
+            assert_eq!(stages.len(), 1, "the unpublished stage remains available");
+            assert_eq!(fs::read(&stages[0]).unwrap(), b"new data");
+        } else {
+            assert!(stages.is_empty(), "a failed Unix replacement cleans up its stage");
         }
     }
 
