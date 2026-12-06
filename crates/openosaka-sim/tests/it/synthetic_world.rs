@@ -79,7 +79,7 @@ fn stepping_advances_the_update_count_and_the_game_clock() {
         sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
     }
     assert_eq!(sim.updates(), 600);
-    assert!(sim.world_seconds() > start, "the world clock runs");
+    assert_eq!(sim.world_seconds(), start + 1200.0, "600 updates at the default clock rate");
 }
 
 #[test]
@@ -269,7 +269,9 @@ fn the_ending_starts_on_request() {
     assert!(sim.ending().is_none());
     sim.start_ending();
     sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
-    assert!(sim.ending().is_some());
+    assert_eq!(sim.ending().unwrap().phase(), None);
+    sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    assert_eq!(sim.ending().unwrap().phase(), Some(openosaka_sim::ending::Phase::Init));
 }
 
 #[test]

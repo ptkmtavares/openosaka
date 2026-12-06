@@ -178,10 +178,12 @@ fn buying_reduces_the_balance_and_the_display_settles_on_it() {
     assert_eq!(balance.get(), 7940 - price);
     for _ in 0..200 {
         shop.update(16.666_666, ShopInput::default(), &mut balance, &mut items);
-        let view = shop.view();
-        if view.displayed_money == balance.get() as f32
-            && view.dial_targets.iter().fold(0u32, |number, digit| number * 10 + u32::from(*digit)) == balance.get()
-        {
+        if shop.view().state == openosaka_sim::shop::ShopStage::Paid {
+            // The dial samples the displayed balance before the countdown update.
+            shop.update(16.666_666, ShopInput::default(), &mut balance, &mut items);
+            let view = shop.view();
+            assert_eq!(view.displayed_money, balance.get() as f32);
+            assert_eq!(view.dial_targets, [0, 0, 0, 0, 2, 3, 4, 0]);
             return;
         }
     }
