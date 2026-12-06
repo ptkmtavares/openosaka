@@ -84,8 +84,8 @@ const FACE_GLOOM: f32 = 12.0;
 /// Milliseconds into `chairRide01` at which the face for the chair's fall starts, a little before the chair leaves upright
 /// (frame 580 at 60 per second). Source: the `chair` rotation track of `osakaChairRide01`, which leaves 0 at frame 600.
 const CHAIR_TIPS_MS: f32 = 9667.0;
-/// Milliseconds the chair takes to fall to the floor (frames 600 to 690). Source: the `chair` rotation track of
-/// `osakaChairRide01`, which reaches its lowest at frame 690.
+/// Milliseconds from the face cue at frame 580 until the chair reaches the floor at frame 690.
+/// Source: the `chair` rotation track of `osakaChairRide01`, which reaches its lowest at frame 690.
 const CHAIR_FALL_MS: f32 = 1833.0;
 /// Milliseconds into `chairRide01` at which the chair lies on the floor. Source: `CHAIR_TIPS_MS` plus `CHAIR_FALL_MS`.
 const CHAIR_LANDS_MS: f32 = CHAIR_TIPS_MS + CHAIR_FALL_MS;
