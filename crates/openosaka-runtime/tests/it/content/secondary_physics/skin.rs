@@ -3,7 +3,10 @@
 
 use openosaka_core::math::{dot, sub};
 
-use super::*;
+use super::{
+    Command, SEED, Session, SessionConfig, SessionError, Vec3, clip, content, dress_vertices, natural_samples, options,
+    reference_script, walk,
+};
 
 /// Distance from `p` to the triangle `abc` (closest point by regions, Ericson, Real-Time Collision Detection 5.1.5).
 pub(super) fn triangle_distance(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {

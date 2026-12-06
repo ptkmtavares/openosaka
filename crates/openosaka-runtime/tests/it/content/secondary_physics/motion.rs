@@ -3,7 +3,7 @@
 
 use openosaka_core::math::{dot, length, sub};
 
-use super::*;
+use super::{REFERENCE, REFERENCE_TICKS, Tick, Vec3, mean};
 
 /// Mean of the free hair guides in the head frame.
 fn hair_centre(tick: &Tick) -> Vec3 {

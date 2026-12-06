@@ -4,7 +4,10 @@
 use openosaka_core::math::{length, sub};
 
 use super::skin::triangle_distance;
-use super::*;
+use super::{
+    Command, SEED, Session, SessionConfig, SessionError, Vec3, clip, content, dress_vertices, natural_samples, options,
+    walk,
+};
 
 /// The drawn dress of the natural run of `seed` at each of `ticks` (ascending).
 fn natural_dress(seed: u32, on: bool, ticks: &[usize]) -> Vec<Vec<Vec3>> {
