@@ -167,6 +167,34 @@ fn replay_writes_trace_at_requested_intervals() {
     assert_eq!(updates, [2, 4]);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn replay_reports_a_trace_flush_failure() {
+    use openosaka_runtime::journal::{Header, Journal};
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::new("trace-flush");
+    let header = Header::new("headless", openosaka_runtime::build_info(&[]), &openosaka_config::Settings::default());
+    let session = scratch.0.join("session");
+    drop(Journal::create(&session, &header, None).unwrap());
+    let out = scratch.0.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    symlink("/dev/full", out.join("trace.jsonl")).unwrap();
+    let output = scratch
+        .app()
+        .env("LC_ALL", "C")
+        .args(["debug", "replay"])
+        .arg(&session)
+        .args(["--until", "1", "--trace-every", "1", "--json", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("No space left on device"), "{}", stderr(&output));
+    assert!(!out.join("replay.json").exists());
+}
+
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_recorded_session_replays_to_the_same_checkpoints() {
