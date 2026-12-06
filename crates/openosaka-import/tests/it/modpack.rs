@@ -36,6 +36,8 @@ fn mod_sound_event_build_checks_selectors_and_sound_duration() {
         ("wrong class", "event = 'item-shown'\nitem = 'greenCap'\nsound = 'tap'\n", 480, false),
         ("extra selector", "event = 'shop-offer'\nitem = 'greenCap'\naction = 'stand'\nsound = 'tap'\n", 480, false),
         ("zero marker", "event = 'action-frame'\naction = 'stand'\nframe = 0\nsound = 'tap'\n", 480, false),
+        ("at duration limit", "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n", 480_000, true),
+        ("one frame too long", "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n", 480_001, false),
         ("too long", "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n", 481_000, false),
     ];
     for (name, declaration, frames, valid) in cases {
