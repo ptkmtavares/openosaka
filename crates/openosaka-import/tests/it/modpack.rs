@@ -117,6 +117,50 @@ fn mod_sound_event_count_and_declaration_size_limits() {
     }
 }
 
+#[test]
+fn mod_decoration_count_and_declaration_size_limits() {
+    for (count, size, expected_error) in [
+        (32, 0, None),
+        (33, 0, Some("at most 32 decorations")),
+        (1, 16_384, None),
+        (1, 16_385, Some("declaration exceeds 16384 bytes")),
+    ] {
+        let scratch = openosaka_testkit::Scratch::new("decoration-limits");
+        let content = scratch.join("content");
+        openosaka_import::ContentWriter::new(&content.join("base"))
+            .expect("writer")
+            .finish(Vec::new(), Vec::new())
+            .expect("base");
+        let source = scratch.join("source");
+        openosaka_import::modpack::init_decor("test", &source).expect("starter");
+        let models = source.join("models/openosaka-mod/test/decor");
+        let model = std::fs::read(models.join("marker.glb")).unwrap();
+        std::fs::remove_file(models.join("marker.glb")).unwrap();
+        std::fs::remove_file(source.join("decor/marker.toml")).unwrap();
+        std::fs::remove_dir_all(source.join("anims")).unwrap();
+        for index in 0..count {
+            let slug = format!("item-{index:02}");
+            let mut text = String::from("position = [0.0, 25.0, 0.0]\n");
+            if size > 0 {
+                text.push('#');
+                text.push_str(&"x".repeat(size - text.len()));
+            }
+            std::fs::write(source.join(format!("decor/{slug}.toml")), text).unwrap();
+            std::fs::write(models.join(format!("{slug}.glb")), &model).unwrap();
+        }
+        let mods = scratch.join("mods");
+        let result = openosaka_import::modpack::add(&content, &mods, &source);
+        if let Some(expected) = expected_error {
+            let message = result.expect_err("over-limit decoration").to_string();
+            assert!(message.contains(expected), "{message}");
+        } else {
+            result.expect("within decoration limits");
+            let store = ContentStore::open_with_mods(&content, &mods).expect("store");
+            assert_eq!(store.room_decorations().len(), count);
+        }
+    }
+}
+
 fn assert_nothing_installed(scratch: &Scratch) {
     // `mods/.lock` is the writer lock; nothing else may be left by a refused mod.
     let left: Vec<_> = tree_of(&scratch.mods()).into_keys().filter(|path| path != ".lock").collect();
