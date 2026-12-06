@@ -115,9 +115,8 @@ fn weighted_index_by(len: usize, draw: u16, weight_at: impl Fn(usize) -> i32) ->
     len - 1
 }
 
-/// Weight of the hidden `doorbell` among the fallback records. It is the last record, which `weighted_index` gives
-/// `weight - 1` of the residuals, so about 2 in 230 fallback choices. Chosen to make it rare; the original has no such
-/// record.
+/// Weight of the hidden `doorbell` among the fallback records. The inclusive scan gives this final record one fewer
+/// residual than its weight; its probability also depends on the other eligible records. Not in the original.
 const DOORBELL_WEIGHT: i32 = 3;
 
 /// Fallback script choice (`0044b970`); asleep returns `sleeping` without RNG.
@@ -169,8 +168,9 @@ fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, blend: 
         out.push(Command { name: "blend", params: Params::floats(&[0.0, 15.0]) });
     }
 }
+
+/// Finds the stored origin in the bounded action-object table.
 fn action_origin(actor: &Actor<'_>, action_name: &'static str) -> Result<[f32; 3], ExpansionError> {
-    // ponytail: linear lookup over the source's bounded action-object table; index it only if it grows materially.
     actor
         .action_origins
         .iter()
