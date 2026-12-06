@@ -86,11 +86,15 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     if let Err(error) = relax_event_loop() {
         eprintln!("warning: cannot relax the event loop's timers: {error}");
     }
+    let requested_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
+        || std::env::var("WAYLAND_SOCKET").is_ok();
     let connection = match Connection::connect_to_env() {
         Ok(connection) => connection,
         // No Wayland compositor: an X session has no layer shell, its wallpaper is a desktop-type window.
-        Err(error) if std::env::var_os("DISPLAY").is_some() => {
-            eprintln!("warning: no Wayland compositor ({error}); using the X server");
+        Err(error) if std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty()) => {
+            if requested_wayland {
+                eprintln!("warning: no Wayland compositor ({error}); using the X server");
+            }
             return x11::run(run);
         }
         Err(error) => {
