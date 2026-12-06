@@ -16,9 +16,10 @@ use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_content::contract::{validate_model, validate_osaka_model};
 use openosaka_content::model::decode_glb_model;
-use openosaka_content::mods::{MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventSelector, parse_sound_event};
 use openosaka_content::mods::{
-    parse_decoration, validate_decoration_clip, validate_decoration_model, validate_decoration_textures,
+    MAX_DECORATION_BYTES, MAX_DECORATIONS, MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventSelector,
+    parse_decoration, parse_sound_event, validate_decoration_clip, validate_decoration_model,
+    validate_decoration_textures,
 };
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use openosaka_content::sound::decode_opus_sound;
@@ -500,12 +501,12 @@ fn write_layer(
             .filter(|(slug, ext)| !slug.contains('/') && ext.eq_ignore_ascii_case("toml"))
             .map(|(slug, _)| slug)
             .ok_or_else(|| reject(format!("{rel}: expected decor/<slug>.toml")))?;
-        if decorations.len() >= 32 {
-            return Err(reject(format!("{rel}: a pack may contain at most 32 decorations")));
+        if decorations.len() >= MAX_DECORATIONS {
+            return Err(reject(format!("{rel}: a pack may contain at most {MAX_DECORATIONS} decorations")));
         }
         let bytes = source.read(rel)?;
-        if bytes.len() > 16 * 1024 {
-            return Err(reject(format!("{rel}: declaration exceeds 16 KiB")));
+        if bytes.len() > MAX_DECORATION_BYTES {
+            return Err(reject(format!("{rel}: declaration exceeds {MAX_DECORATION_BYTES} bytes")));
         }
         let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
         let decor = parse_decoration(id, slug, text).map_err(|e| reject(format!("{rel}: {e}")))?;
@@ -551,7 +552,7 @@ fn write_layer(
         }
         let bytes = source.read(rel)?;
         if bytes.len() > MAX_SOUND_EVENT_BYTES {
-            return Err(reject(format!("{rel}: declaration exceeds 16 KiB")));
+            return Err(reject(format!("{rel}: declaration exceeds {MAX_SOUND_EVENT_BYTES} bytes")));
         }
         let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
         let binding = parse_sound_event(id, slug, text).map_err(|e| reject(format!("{rel}: {e}")))?;

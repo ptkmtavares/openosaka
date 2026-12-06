@@ -76,7 +76,7 @@ fn mod_sound_event_count_and_declaration_size_limits() {
         (32, 0, None),
         (33, 0, Some("too many sound events")),
         (1, 16_384, None),
-        (1, 16_385, Some("declaration exceeds 16 KiB")),
+        (1, 16_385, Some("declaration exceeds 16384 bytes")),
     ] {
         let scratch = openosaka_testkit::Scratch::new("sound-event-limits");
         let content = scratch.join("content");
