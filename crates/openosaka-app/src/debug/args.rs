@@ -578,4 +578,36 @@ mod tests {
         assert_eq!(parse_crop("1,2,3,4").unwrap(), Crop { x: 1, y: 2, width: 3, height: 4 });
         assert!(parse_crop("1,2,3").is_err() && parse_crop("1,2,0,4").is_err());
     }
+
+    #[test]
+    fn value_parsers_reject_invalid_switches_keys_and_crops() {
+        for input in ["1", "on", "true"] {
+            assert_eq!(parse_switch(input), Ok(true), "{input}");
+        }
+        for input in ["0", "off", "false"] {
+            assert_eq!(parse_switch(input), Ok(false), "{input}");
+        }
+        assert!(parse_switch("yes").is_err());
+        assert_eq!(parse_key_value("a=b=c").unwrap(), ("a".into(), "b=c".into()));
+        assert!(parse_key_value("=x").is_err());
+        assert!(parse_key_value("a").is_err());
+        assert_eq!(parse_crop(" 1, 2, 3, 4 ").unwrap(), Crop { x: 1, y: 2, width: 3, height: 4 });
+        assert!(parse_crop("-1,2,3,4").is_err());
+    }
+
+    #[test]
+    fn interval_rejects_out_of_range_and_non_finite_values() {
+        for (input, valid) in [
+            ("0.1", true),
+            ("1e-1", true),
+            ("3600", true),
+            ("0.09", false),
+            ("3601", false),
+            ("NaN", false),
+            ("inf", false),
+            ("abc", false),
+        ] {
+            assert_eq!(parse_interval(input).is_ok(), valid, "{input}");
+        }
+    }
 }
