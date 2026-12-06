@@ -340,14 +340,15 @@ pub fn validate_native(items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ItemKind, RECEIVERS, accessory_bucket, from_save};
+    use super::{ACCESSORY_NODES, ItemKind, RECEIVERS, accessory_bucket, from_save};
     use openosaka_content::save::{ItemKey, SavedItem};
 
     #[test]
-    fn every_e5440_receiver_has_an_accessory_bucket() {
+    fn every_accessory_receiver_has_a_bucket_and_scene_node() {
         for &(key, class, _) in &RECEIVERS {
             if class == ItemKind::Accessory {
                 assert!(accessory_bucket(key).is_some(), "{key} has no accessory bucket");
+                assert!(ACCESSORY_NODES.iter().any(|&(name, _)| name == key), "{key} has no scene node");
             }
         }
     }
