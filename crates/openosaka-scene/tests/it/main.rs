@@ -8,5 +8,4 @@
 mod content;
 mod fidelity;
 mod item_models;
-mod sdk_sincos;
 mod support;
