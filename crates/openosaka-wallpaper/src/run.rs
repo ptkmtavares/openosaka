@@ -120,9 +120,9 @@ impl Run {
         }
     }
 
-    /// Loads the content like `openosaka play` and calls `run` with the world input. The
-    /// input's `pointer` is the (never written) default pointer, clicks are empty, pacing is
-    /// modern, and audio is off unless `settings.audio.enabled` is explicit.
+    /// Loads the content like `openosaka play` and calls `run` with the world input. `pointer` is
+    /// the camera pointer written by the frontend's mouse, if enabled; clicks are empty, pacing is
+    /// modern, and audio follows `audio.enabled`.
     pub(crate) fn with_world<R>(
         &self,
         pointer: &CameraPointer,
@@ -258,7 +258,7 @@ impl FrameCap {
     }
 }
 
-/// Whether `name` is selected by `wallpaper_output` (`None` = all).
+/// Whether `name` is selected by `wallpaper.output` (`None` = all).
 #[cfg(target_os = "linux")]
 pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
     filter.is_none_or(|wanted| wanted == name)

@@ -73,7 +73,7 @@ fn names_match(wanted: &str, name: &str) -> bool {
     wanted.trim_start_matches(r"\\.\").eq_ignore_ascii_case(name.trim_start_matches(r"\\.\"))
 }
 
-/// `wallpaper_output`: `None` selects every monitor; a name selects one (`DISPLAY1` and
+/// `wallpaper.output`: `None` selects every monitor; a name selects one (`DISPLAY1` and
 /// `\\.\DISPLAY1` are the same, case-insensitive).
 pub(super) fn select_monitors(all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
     let Some(wanted) = wanted else {
