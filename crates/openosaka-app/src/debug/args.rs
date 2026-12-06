@@ -155,7 +155,7 @@ pub(crate) struct TraceArgs {
     /// Seed of the world
     #[arg(long, value_name = "N")]
     pub seed: u32,
-    /// Trace up to this update
+    /// Trace up to this update; the scenario must not advance beyond it
     #[arg(long, value_name = "U")]
     pub updates: u64,
     /// First update to write
@@ -170,7 +170,7 @@ pub(crate) struct TraceArgs {
     /// Output file (default `trace-<seed>.jsonl`)
     #[arg(long, value_name = "FILE")]
     pub out: Option<PathBuf>,
-    /// A scenario file to run inside the world before tracing
+    /// A scenario file to run inside the world before tracing; its saves must not use the trace file's name
     #[arg(long, value_name = "FILE")]
     pub scenario: Option<PathBuf>,
     #[command(flatten)]
