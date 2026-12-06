@@ -416,7 +416,8 @@ impl AppearanceState {
 fn eligible(active: u32, hirahira: bool) -> u32 {
     let mut mask = active;
     for (index, &(name, ordinary_exclusion)) in WARDROBE.iter().enumerate() {
-        if if hirahira { name == "clothDefault" } else { ordinary_exclusion } {
+        let excluded = if hirahira { name == "clothDefault" } else { ordinary_exclusion };
+        if excluded {
             mask &= !(1u32 << index);
         }
     }

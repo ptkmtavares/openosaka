@@ -497,7 +497,7 @@ fn offset_draw(rng: &mut Rng, scale: f32) -> f32 {
 }
 
 /// `D3DXVec3Normalize` (`00464970` → import `475b57`) of the original, as the shared form
-/// [`openosaka_core::math::normalize`] with the SDK's zero-length threshold (`0x28...`, as in the camera look-at). The
+/// [`openosaka_core::math::normalize`] with the SDK's zero-length threshold (`0x28800000`, as in the camera look-at). The
 /// original takes `RSQRTSS` and a Newton step; the shared form divides exactly, so a result is within the last bits of
 /// the original's. CONFIRMED against 64 captured particle velocities and 64 captured billboard matrices.
 fn normalize(v: Vec3) -> Vec3 {
