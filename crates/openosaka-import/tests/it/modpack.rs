@@ -68,6 +68,55 @@ fn mod_sound_event_build_checks_selectors_and_sound_duration() {
     }
 }
 
+#[test]
+fn mod_sound_event_count_and_declaration_size_limits() {
+    use crate::support::mod_inputs::wav;
+
+    for (count, size, expected_error) in [
+        (32, 0, None),
+        (33, 0, Some("too many sound events")),
+        (1, 16_384, None),
+        (1, 16_385, Some("declaration exceeds 16 KiB")),
+    ] {
+        let scratch = openosaka_testkit::Scratch::new("sound-event-limits");
+        let content = scratch.join("content");
+        openosaka_import::ContentWriter::new(&content.join("base"))
+            .expect("writer")
+            .finish(Vec::new(), Vec::new())
+            .expect("base");
+        let source = scratch.join("source");
+        let sound = wav(1, 48_000, &[0; 480]);
+        write_mod(
+            &source,
+            "test",
+            &[
+                ("mod.toml", b"api = 2\nid = 'test'\nname = 'Test'\nversion = '1'\n"),
+                ("sounds/openosaka-mod/test/tap.wav", &sound),
+            ],
+        );
+        let events = source.join("sound-events");
+        std::fs::create_dir(&events).unwrap();
+        for (index, entry) in openosaka_sim::registry::ENTRIES.iter().take(count).enumerate() {
+            let mut text = format!("event = 'action-start'\naction = '{}'\nsound = 'tap'\n", entry.action);
+            if size > 0 {
+                text.push('#');
+                text.push_str(&"x".repeat(size - text.len()));
+            }
+            std::fs::write(events.join(format!("event-{index:02}.toml")), text).unwrap();
+        }
+        let mods = scratch.join("mods");
+        let result = openosaka_import::modpack::add(&content, &mods, &source);
+        if let Some(expected) = expected_error {
+            let message = result.expect_err("over-limit event").to_string();
+            assert!(message.contains(expected), "{message}");
+        } else {
+            result.expect("within event limits");
+            let store = ContentStore::open_with_mods(&content, &mods).expect("store");
+            assert_eq!(store.sound_events().len(), count);
+        }
+    }
+}
+
 fn assert_nothing_installed(scratch: &Scratch) {
     // `mods/.lock` is the writer lock; nothing else may be left by a refused mod.
     let left: Vec<_> = tree_of(&scratch.mods()).into_keys().filter(|path| path != ".lock").collect();
