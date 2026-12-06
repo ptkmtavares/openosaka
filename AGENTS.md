@@ -85,7 +85,7 @@ cargo nextest run --workspace --offline --profile tier2 --run-ignored all       
 cargo nextest run --workspace --offline --profile fidelity --run-ignored all    # comparisons with the original's captured behavior
 ```
 
-Tests build with the `test` profile of `Cargo.toml` (optimised, no LTO), never `--release`: the same command locally and in CI. CI runs tier 1 with `CARGO_BUILD_WARNINGS=deny`, on Linux and on Windows; the hosted runners have no GPU, so the one GPU tier-1 test runs on lavapipe (Vulkan) and on WARP (Direct3D 12). `bash .github/scripts/features.sh` runs the feature-off checks locally.
+Tests build with the `test` profile of `Cargo.toml` (optimised, no LTO), never `--release`: the same command locally and in CI. CI sets `CARGO_BUILD_WARNINGS=deny`; Linux runs tier 1 on pull requests and pushes to main, Windows on relevant pushes to main, releases and manual dispatch. The hosted runners have no GPU, so GPU tier-1 tests use lavapipe (Vulkan) and WARP (Direct3D 12). `bash .github/scripts/features.sh` runs the feature-off checks locally.
 
 ## Work and delivery
 
