@@ -446,7 +446,15 @@ pub const WRAPPERS: [Binding; 26] = [
 ];
 #[cfg(test)]
 mod tests {
-    use super::{ENTRIES, TELEPORTING};
+    use super::{ENTRIES, HIDDEN_ENTRIES, TELEPORTING};
+
+    #[test]
+    fn action_names_do_not_shadow_another_registered_object() {
+        let mut names = std::collections::HashSet::new();
+        for entry in ENTRIES.iter().chain(&HIDDEN_ENTRIES) {
+            assert!(names.insert(entry.action), "duplicate registered action {}", entry.action);
+        }
+    }
 
     /// The category is exactly the table's door and teleporter-clip actions: a name in the category that is not an action, or a
     /// door or `teleporter0N` action outside it, is a mistake in [`TELEPORTING`].

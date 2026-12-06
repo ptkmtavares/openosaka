@@ -401,3 +401,16 @@ pub fn expand_script(key: &str, actor: &Actor<'_>, rng: &mut Rng) -> Result<Vec<
     expand_script_into(key, actor, rng, &mut out)?;
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_names_do_not_shadow_another_script() {
+        let mut names = std::collections::HashSet::new();
+        for &(name, _) in table::SCRIPTS {
+            assert!(names.insert(name), "duplicate script name {name}");
+        }
+    }
+}
