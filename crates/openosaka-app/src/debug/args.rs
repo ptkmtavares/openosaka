@@ -552,8 +552,8 @@ pub(crate) struct DressArgs {
     #[arg(long, value_name = "LIST", help_heading = "Pictures and comparison")]
     pub spots: Option<String>,
     /// Canvas of --spots and --pairs: small, medium or big (default: big)
-    #[arg(long, value_name = "SIZE", help_heading = "Pictures and comparison")]
-    pub canvas: Option<String>,
+    #[arg(long, value_enum, value_name = "SIZE", help_heading = "Pictures and comparison")]
+    pub canvas: Option<Canvas>,
     /// Write `dress-pairs.json` instead of the audit: from>to[,from>to...], each forced pair replayed for 220 ticks
     #[arg(long, value_name = "LIST", help_heading = "Pictures and comparison")]
     pub pairs: Option<String>,
@@ -609,5 +609,24 @@ mod tests {
         ] {
             assert_eq!(parse_interval(input).is_ok(), valid, "{input}");
         }
+    }
+
+    #[test]
+    fn dress_canvas_is_validated_by_the_command_line() {
+        use crate::cli::{Cli, Command};
+        use clap::Parser;
+
+        for (name, expected) in [("small", Canvas::Small), ("medium", Canvas::Medium), ("big", Canvas::Big)] {
+            let cli = Cli::try_parse_from(["openosaka", "debug", "audit", "dress", "--out", "out", "--canvas", name])
+                .unwrap();
+            let Some(Command::Debug { command: Some(DebugCommand::Audit(AuditCommand::Dress(args))) }) = cli.command
+            else {
+                panic!("not a dress audit");
+            };
+            assert_eq!(args.canvas, Some(expected));
+        }
+        let error = Cli::try_parse_from(["openosaka", "debug", "audit", "dress", "--out", "out", "--canvas", "huge"])
+            .unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
     }
 }

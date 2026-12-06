@@ -109,7 +109,10 @@ pub(crate) fn dress(settings_args: &SettingsArgs, args: crate::debug_args::Dress
     use openosaka_runtime::debug::{DressAuditOptions, dress_audit};
 
     let mut options = DressAuditOptions::default();
-    given!(options, args, seeds, updates, every, sequence, forced, forced_stride, modes, list, canvas);
+    given!(options, args, seeds, updates, every, sequence, forced, forced_stride, modes, list);
+    if let Some(canvas) = args.canvas {
+        options.canvas = super::world::canvas_text(canvas).to_owned();
+    }
     apply_group(&mut options.transition, &args.group);
     options.threads = args.threads;
     options.facts = args.facts;

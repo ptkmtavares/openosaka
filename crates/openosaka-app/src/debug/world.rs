@@ -27,7 +27,7 @@ pub(super) fn canvas_name(canvas: Canvas) -> CanvasName {
 }
 
 /// The canvas as the `world_start` tool spells it.
-fn canvas_text(canvas: Canvas) -> &'static str {
+pub(super) fn canvas_text(canvas: Canvas) -> &'static str {
     match canvas {
         Canvas::Small => "small",
         Canvas::Medium => "medium",
