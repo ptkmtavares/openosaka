@@ -488,6 +488,26 @@ mod tests {
     use super::{ALTERNATIVES, AppearanceState, INSTALLS};
 
     #[test]
+    fn every_clothing_receiver_can_be_selected_and_installed() {
+        use crate::items::{ItemKind, RECEIVERS};
+        use openosaka_content::save::{ItemKey, SavedItem};
+
+        for &(key, _) in &super::WARDROBE {
+            assert!(
+                RECEIVERS.iter().any(|&(name, kind, _)| name == key && kind == ItemKind::Clothing),
+                "{key} has no clothing receiver"
+            );
+        }
+        for &(key, _, _) in RECEIVERS.iter().filter(|(_, kind, _)| *kind == ItemKind::Clothing) {
+            let items = [SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: 1 }];
+            let chosen = super::choose_startup_clothing(&items, true, &mut crate::Rng::new(1));
+            assert_eq!(chosen, key, "{key} cannot be selected from its save record");
+            let appearance = AppearanceState::new(chosen);
+            assert!(appearance.node_gates().iter().any(|gate| gate.gate == 1.0), "{key} has no visible node");
+        }
+    }
+
+    #[test]
     fn every_install_entry_selects_a_valid_alternative_and_installs() {
         for install in &INSTALLS {
             assert!(install.selected_alternative < ALTERNATIVES.len(), "{} selects a missing alternative", install.key);
