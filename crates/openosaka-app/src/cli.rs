@@ -466,11 +466,18 @@ pub(crate) enum ModCommand {
         template: String,
     },
     /// Enable an installed mod at the end of the load order
-    Enable { id: String },
+    Enable {
+        /// The installed mod id
+        id: String,
+    },
     /// Disable a mod without deleting it
-    Disable { id: String },
+    Disable {
+        /// The installed mod id
+        id: String,
+    },
     /// Move an enabled mod before or after another enabled mod
     Move {
+        /// The enabled mod to move
         id: String,
         /// Place before this mod
         #[arg(long, required_unless_present = "after", conflicts_with = "after")]
@@ -480,9 +487,15 @@ pub(crate) enum ModCommand {
         after: Option<String>,
     },
     /// Replace an installed mod from a folder or zip, preserving its order
-    Update { path: PathBuf },
+    Update {
+        /// Replacement source folder or zip
+        path: PathBuf,
+    },
     /// Remove an installed mod and retain a recovery copy
-    Remove { id: String },
+    Remove {
+        /// The installed mod id
+        id: String,
+    },
     /// Export or apply an ordered mod loadout
     Profile {
         #[command(subcommand)]
@@ -496,9 +509,15 @@ pub(crate) enum ModCommand {
 #[derive(Subcommand, Debug)]
 pub(crate) enum ModProfileCommand {
     /// Export the enabled mods to a new profile file
-    Export { file: PathBuf },
+    Export {
+        /// Destination profile file
+        file: PathBuf,
+    },
     /// Apply a profile using already installed and built mods
-    Apply { file: PathBuf },
+    Apply {
+        /// Profile file to apply
+        file: PathBuf,
+    },
 }
 
 /// `openosaka doctor`.
