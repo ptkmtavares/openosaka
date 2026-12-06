@@ -33,6 +33,9 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+/// The documented 10-second event-sound limit at the decoded Opus rate of 48 kHz. Source: `docs/modding/Sounds.md`.
+const MAX_SOUND_EVENT_FRAMES: usize = 480_000;
+
 /// What `mod build` produced for one mod.
 #[derive(Debug)]
 pub struct BuildReport {
@@ -730,7 +733,7 @@ fn write_layer(
         let file = staging.join(format!("sounds/{}.opus", binding.member));
         let sound = decode_opus_sound(&binding.member, &std::fs::read(&file)?)
             .map_err(|e| reject(format!("{declaration}: {}: {e}", file.display())))?;
-        if sound.samples.len() / usize::from(sound.channels) > 480_000 {
+        if sound.samples.len() / usize::from(sound.channels) > MAX_SOUND_EVENT_FRAMES {
             return Err(reject(format!("{declaration}: {} exceeds 10 seconds", file.display())));
         }
         if let SoundEventSelector::ActionFrame { action, frame } = &binding.selector {
