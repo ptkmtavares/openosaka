@@ -54,3 +54,20 @@ fn texture_images_report_alpha_up_front_and_decode_level_zero_exactly() {
     }
     assert!(chains > 0 && with_alpha > 0, "the content has mip chains and alpha textures");
 }
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn rejects_osaka_model_missing_required_contract_node() {
+    let store = ContentStore::open(base_content()).unwrap();
+    let osaka = store.load_model("OSAKA").unwrap();
+    openosaka_content::contract::validate_osaka_model(&osaka).unwrap();
+    for required in ["osakaRoot", "DynamicsBone", "hairBackRBe"] {
+        let mut broken = osaka.clone();
+        for node in broken.nodes.iter_mut().filter(|node| node.name == required) {
+            node.name = format!("{required}Renamed");
+        }
+        let error = openosaka_content::contract::validate_osaka_model(&broken).unwrap_err().to_string();
+        assert!(error.contains(required), "{required}: {error}");
+        assert!(error.contains("OSAKA"), "{required}: {error}");
+    }
+}

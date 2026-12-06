@@ -1,7 +1,6 @@
 //! The content path (`ContentStore`: imported GLB models, clips and KTX2 textures) drives the autonomous scene with
-//! every dynamic outfit simulated, and OSAKA's scene contract is enforced on the loaded model.
+//! every dynamic outfit simulated.
 //! Parity with the original packs is checked once, at import time, by `openosaka-import`'s tests.
-use openosaka_content::contract::validate_osaka_model;
 use openosaka_content::{ModelAsset, OSAKA_ROOT_SCALE};
 use openosaka_scene::{
     animation::{CachedClip, PoseState},
@@ -100,21 +99,5 @@ fn content_scene_loads_every_outfit_and_simulates_its_cloth() {
             "cloth {index} exploded"
         );
         assert!(moved > 0.0, "cloth {index} was never simulated");
-    }
-}
-
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn rejects_osaka_model_missing_required_contract_node() {
-    let osaka = store().load_model("OSAKA").unwrap();
-    validate_osaka_model(&osaka).unwrap();
-    for required in ["osakaRoot", "DynamicsBone", "hairBackRBe"] {
-        let mut broken = osaka.clone();
-        for node in broken.nodes.iter_mut().filter(|node| node.name == required) {
-            node.name = format!("{required}Renamed");
-        }
-        let error = validate_osaka_model(&broken).unwrap_err().to_string();
-        assert!(error.contains(required), "{required}: {error}");
-        assert!(error.contains("OSAKA"), "{required}: {error}");
     }
 }
