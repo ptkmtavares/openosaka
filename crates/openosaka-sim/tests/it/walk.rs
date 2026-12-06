@@ -209,6 +209,17 @@ fn walk_motion_step_and_arrival_match_original() {
             u32::from(walk.stopped),
         ];
         assert_eq!(words, expected, "case {index}");
-        assert_eq!(running, !walk.stopped);
+        assert_eq!(running, !walk.stopped, "case {index}");
+        if before[5] & 0xff != 0 {
+            assert!(!walk.update(f32::from_bits(dt)), "stopped case {index} must stay stopped");
+            let again = [
+                walk.position[0].to_bits(),
+                walk.position[1].to_bits(),
+                walk.position[2].to_bits(),
+                walk.yaw.to_bits(),
+                u32::from(walk.stopped),
+            ];
+            assert_eq!(again, words, "stopped case {index} changed on a second update");
+        }
     }
 }

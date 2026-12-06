@@ -150,9 +150,11 @@ fn modern_elapsed_calendars_preserve_callback_day_and_cursor_states_across_prese
                     if callback == 0 {
                         first = (day.to_bits(), clip.cursor().to_bits());
                     }
+                    let cursor = clip.cursor().to_bits();
                     for _ in 0..presentation_queries {
                         assert!(clip.query_time().is_finite());
                     }
+                    assert_eq!(clip.cursor().to_bits(), cursor, "epoch {epoch}, queries {presentation_queries}");
                 }
                 assert_eq!(
                     (callbacks, pass.accumulator().to_bits(), day.to_bits(), clip.cursor().to_bits(), first.0, first.1),
