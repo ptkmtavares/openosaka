@@ -170,7 +170,7 @@ pub(crate) struct TraceArgs {
     /// Output file (default `trace-<seed>.jsonl`)
     #[arg(long, value_name = "FILE")]
     pub out: Option<PathBuf>,
-    /// A scenario file to run inside the world before tracing; its saves must not use the trace file's name
+    /// A scenario file to run inside the world before tracing; its saves must not name the trace output in its directory
     #[arg(long, value_name = "FILE")]
     pub scenario: Option<PathBuf>,
     #[command(flatten)]
