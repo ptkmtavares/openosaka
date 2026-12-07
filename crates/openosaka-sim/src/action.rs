@@ -122,35 +122,10 @@ fn weighted_index_by(len: usize, draw: u16, weight_at: impl Fn(usize) -> i32) ->
     len - 1
 }
 
-/// Weight of the hidden `doorbell` among the fallback records. The inclusive scan gives this final record one fewer
-/// residual than its weight; its probability also depends on the other eligible records. Not in the original.
-const DOORBELL_WEIGHT: i32 = 3;
-
-/// Fallback script choice (`0044b970`); asleep returns `sleeping` without RNG.
-pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
-    if actor.sleeping {
-        return "sleeping";
-    }
-    let mut records = [("", 0); 10];
-    records[..5].copy_from_slice(&[("stand", 10), ("dance", 50), ("wash", 30), ("box", 30), ("senti", 20)]);
-    let mut len = 5;
-    for (key, weight) in [("chair", 30), ("hechyo", 20), ("hiji", 30)] {
-        if actor.latest_history != Some(key) {
-            records[len] = (key, weight);
-            len += 1;
-        }
-    }
-    // FCOMPS 10.0 with TEST AH,41: append only when strictly greater and ordered.
-    if actor.latest_history != Some("roll") && actor.sleepiness > 10.0 {
-        records[len] = ("roll", 20);
-        len += 1;
-    }
-    if actor.layers.includes(Layer::OpenOsaka) {
-        records[len] = ("doorbell", DOORBELL_WEIGHT);
-        len += 1;
-    }
-    let index = weighted_index_by(len, rng.next_u15(), |index| records[index].1);
-    records[index].0
+/// Fallback script choice (`0044b970`): the `fallback` choice of the actor's rules; asleep returns `sleeping` without RNG.
+pub fn fallback_script<'a>(actor: &Actor<'a>, rng: &mut Rng) -> &'a str {
+    let rules: &'a Rules = actor.rules;
+    choose(rules.fallback(), actor, rng)
 }
 
 /// One pick of `choice`: the records that hold for `actor` in order (its layers, its latest history entry, its
@@ -256,22 +231,30 @@ enum Target {
 ///
 /// The bound is stored widened to `f64`: the comparison `f64::from(draw) < f64::from(bound)` is the binary32
 /// comparison of the original's `FCOMPS` tests, and it also expresses the one test the original does in double
-/// precision (the conga branch, `CONGA_05_CHANCE`).
+/// precision (the conga branch, gate `conga_05`). A named gate takes its bound from the actor's rules.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Cond {
     /// The draw is below the bound.
     Below(f64),
     /// The draw is at or above the bound.
     AtLeast(f64),
+    /// The draw is below the bound of the named gate.
+    BelowGate(&'static str),
+    /// The draw is at or above the bound of the named gate.
+    AtLeastGate(&'static str),
     /// Always (the last arm of a choice, or a draw that is consumed and ignored).
     Always,
 }
 
 impl Cond {
-    fn holds(self, draw: f32) -> bool {
+    fn holds(self, draw: f32, rules: &Rules) -> bool {
+        let draw = f64::from(draw);
         match self {
-            Self::Below(bound) => f64::from(draw) < bound,
-            Self::AtLeast(bound) => f64::from(draw) >= bound,
+            Self::Below(bound) => draw < bound,
+            Self::AtLeast(bound) => draw >= bound,
+            // A gate the rules lack (the built-in ones are checked by a test) never holds.
+            Self::BelowGate(gate) => rules.gate(gate).is_some_and(|bound| draw < bound),
+            Self::AtLeastGate(gate) => rules.gate(gate).is_some_and(|bound| draw >= bound),
             Self::Always => true,
         }
     }
@@ -339,7 +322,7 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
             }
             Step::Draw(arms) => {
                 let draw = crate::original::normalized(rng.next_u15());
-                if let Some(arm) = arms.iter().find(|arm| arm.when.holds(draw)) {
+                if let Some(arm) = arms.iter().find(|arm| arm.when.holds(draw, actor.rules)) {
                     run(arm.then, actor, rng, out)?;
                 }
             }

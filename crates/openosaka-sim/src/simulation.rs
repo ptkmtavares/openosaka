@@ -1,8 +1,6 @@
 //! Actor root preparation `00411210`: fallback/supplier selection, hourly needs, selection
 //! callback `0044bf80`, command insertion and history append, before the controller update.
-use crate::action::{
-    ActionOrigin, Actor, Command, ExpansionError, Name, Params, Selection, expand_selection, fallback_script,
-};
+use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Name, Params, Selection, choose, expand_selection};
 use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
@@ -143,7 +141,7 @@ impl Brain {
     ) -> Result<(), ExpansionError> {
         let mut key = "";
         if controller.queue_is_empty() && controller.current().is_none() {
-            key = fallback_script(&decision(self, world), rng);
+            key = choose(world.rules.fallback(), &decision(self, world), rng);
         }
         let saved = *self.saved_seconds.get_or_insert(world.seconds);
         if key.is_empty() {

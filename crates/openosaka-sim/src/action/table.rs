@@ -14,63 +14,6 @@ const P70: f32 = 0.7;
 const P80: f32 = 0.8;
 /// `FCOMPS 0.9` literal (binary32 `0x3f666666`): the `segway` body choice.
 const P90: f32 = 0.9;
-/// Probability below which the dance branch uses the monkey pose (original branch comment: FCOMPS 0.2).
-const DANCE_MONKEY_CHANCE: f32 = 0.2;
-/// Draw at or above which the body-blade branch adds an extra `bodyBlade00` cue.
-const BODY_BLADE_EXTRA_CHANCE: f32 = 0.3;
-/// Draw below which the ice-cream branch adds a second `iceCream02` cue.
-const ICE_CREAM_EXTRA_CHANCE: f32 = 0.3;
-/// Draw at or above which an otama step plays `otama01` instead of `otama00` (first and second steps).
-const OTAMA_VARIANT_CHANCE: f32 = 0.5;
-/// Draw at or above which the third otama step plays `otama01` instead of `otama00`.
-const OTAMA_THIRD_CHANCE: f32 = 0.2;
-/// Draw below which the sleep branch plays the `sleepUp00` sequence.
-const SLEEP_UP_CHANCE: f32 = 0.2;
-/// Draw at or above which the sleep branch uses the `sleep04` sequence with its parameter.
-const SLEEP_SPECIAL_CHANCE: f32 = 0.6;
-/// Draw below which the conga branch selects `conga02` with a random index.
-const CONGA_02_CHANCE: f32 = 0.3;
-/// Upper bound (on the f64-widened draw) of the conga branch that selects `conga05`: the original compares in double
-/// precision there, so the bound is a double and not the widened binary32 0.6.
-const CONGA_05_CHANCE: f64 = 0.6;
-/// Draw below which going to bed first sits on the edge of the bed, stands up and wanders a moment, with hidden content.
-/// Chosen; the original has no such draw.
-const BED_HESITATE_CHANCE: f32 = 0.2;
-/// Draw below which the hidden doorbell startles her. Chosen; the original has no such draw.
-const DOORBELL_STARTLE_CHANCE: f32 = 0.6;
-/// Draw below which she hesitates at the bed gloomily, with hidden content. Chosen; the original has no such draw.
-const BED_GLOOM_CHANCE: f32 = 0.7;
-/// Draw below which the ice cream makes her smile like a cat, with hidden content. Chosen; the original has no such draw.
-const ICE_CREAM_PURR_CHANCE: f32 = 0.5;
-/// Draw below which a lick of ice cream is a brain freeze, with hidden content. Chosen; the original has no such draw.
-const ICE_CREAM_FREEZE_CHANCE: f32 = 0.15;
-/// Draw below which the chair tipping over astonishes her, with hidden content. Chosen; the original has no such draw.
-const CHAIR_FALL_FACE_CHANCE: f32 = 0.5;
-/// Draw below which she is gloomy on the floor after the chair fell, with hidden content. Chosen; the original has no
-/// such draw.
-const CHAIR_FLOOR_FACE_CHANCE: f32 = 0.5;
-/// Draw below which the new television pleases her, with hidden content. Chosen; the original has no such draw.
-const TV_NEW_PURR_CHANCE: f32 = 0.8;
-/// Draw below which one arrival of the teleporter startles her, with hidden content. Chosen; the original has no such
-/// draw.
-const TELEPORT_STARTLE_CHANCE: f32 = 0.35;
-/// Draw below which the blade of the light saber lighting up astonishes her, with hidden content. Chosen; the original
-/// has no such draw.
-const LIGHT_SABER_STARTLE_CHANCE: f32 = 0.4;
-/// Draw below which the desk chair makes her gloomy, with hidden content. Chosen; the original has no such draw.
-const DESK_CHAIR_GLOOM_CHANCE: f32 = 0.3;
-/// Draw below which the `senti` look upwards makes her gloomy, with hidden content. Chosen; the original has no such draw.
-const SENTI_GLOOM_CHANCE: f32 = 0.2;
-/// Draw below which the pillow of `papaMakura` pleases her, with hidden content. Chosen; the original has no such draw.
-const PAPA_MAKURA_PURR_CHANCE: f32 = 0.4;
-/// Draw below which settling in at the kotatsu or rising from it pleases her, with hidden content. Chosen; the original
-/// has no such draw.
-const KOTATSU_PURR_CHANCE: f32 = 0.35;
-/// Draw below which she is pleased with herself after a pose, an exercise or a hug, with hidden content. Chosen; the
-/// original has no such draw.
-const PROUD_PURR_CHANCE: f32 = 0.3;
-/// Draw below which a gesture of `dance` pleases her, with hidden content. Chosen; the original has no such draw.
-const GESTURE_PURR_CHANCE: f32 = 0.25;
 
 /// Face 4: eyes of plain white circles and a small round mouth. No clip selects it. Source: the face textures
 /// `OSAKA_FACE_1..12` rendered on the actor.
@@ -103,6 +46,16 @@ const fn at_least(chance: f32) -> Cond {
     Cond::AtLeast(chance as f64)
 }
 
+/// The draw is below the named gate of the ruleset.
+const fn below_gate(gate: &'static str) -> Cond {
+    Cond::BelowGate(gate)
+}
+
+/// The draw is at or above the named gate of the ruleset.
+const fn at_least_gate(gate: &'static str) -> Cond {
+    Cond::AtLeastGate(gate)
+}
+
 /// Every other draw: the last arm of a choice.
 const OTHERWISE: Cond = Cond::Always;
 
@@ -130,11 +83,11 @@ const fn floats(name: &'static str, values: &[f32]) -> Step {
     Step::Emit(name, Params::floats(values))
 }
 
-/// With hidden content, the `face` cue `[delay in ms, (face, ms)..]` when one draw is below `$chance`. The draw is made
-/// only with hidden content, so the original's stream is the same without it.
+/// With hidden content, the `face` cue `[delay in ms, (face, ms)..]` when one draw is below the named gate. The draw is
+/// made only with hidden content, so the original's stream is the same without it.
 macro_rules! face_chance {
-    ($chance:expr, [$($value:expr),+ $(,)?]) => {
-        hidden(&[Step::Draw(&[arm(below($chance), &[floats(FACE_COMMAND, &[$($value),+])])])])
+    ($gate:expr, [$($value:expr),+ $(,)?]) => {
+        hidden(&[Step::Draw(&[arm(below_gate($gate), &[floats(FACE_COMMAND, &[$($value),+])])])])
     };
 }
 
@@ -186,7 +139,7 @@ const REIZOUKO_SIT: &[Step] =
 const KOTATSU_IN: &[Step] = &[
     walk(-100.0, 100.0, Blend::Before),
     walk_to("kotatsuIn00", Blend::After),
-    face_chance!(KOTATSU_PURR_CHANCE, [2500.0, FACE_CAT_SMILE, 1500.0]),
+    face_chance!("kotatsu_purr", [2500.0, FACE_CAT_SMILE, 1500.0]),
     cue("kotatsuIn00"),
 ];
 const KOTATSU_OUT: &[Step] =
@@ -217,8 +170,8 @@ const HECHYO: &[Step] = &[cue("hechyo01")];
 /// 00445eda..00446024: FCOMPS 0.7, TEST AH,1.
 const SENTI: &[Step] = &[
     Step::Draw(&[
-        arm(below(P70), &[face_chance!(SENTI_GLOOM_CHANCE, [483.0, FACE_GLOOM, 4000.0]), cue("senti00")]),
-        arm(OTHERWISE, &[face_chance!(SENTI_GLOOM_CHANCE, [2150.0, FACE_GLOOM, 3750.0]), cue("senti01")]),
+        arm(below(P70), &[face_chance!("senti_gloom", [483.0, FACE_GLOOM, 4000.0]), cue("senti00")]),
+        arm(OTHERWISE, &[face_chance!("senti_gloom", [2150.0, FACE_GLOOM, 3750.0]), cue("senti01")]),
     ]),
     emit("wait", &["3000t"]),
 ];
@@ -228,10 +181,10 @@ const DANCE: &[Step] = &[
     walk_drawn(Blend::Both),
     Step::Draw(&[
         arm(
-            below(DANCE_MONKEY_CHANCE),
-            &[face_chance!(GESTURE_PURR_CHANCE, [0.0, FACE_CAT_SMILE, 10000.0]), emit("monkey", &["10000t"])],
+            below_gate("dance_monkey"),
+            &[face_chance!("gesture_purr", [0.0, FACE_CAT_SMILE, 10000.0]), emit("monkey", &["10000t"])],
         ),
-        arm(OTHERWISE, &[face_chance!(GESTURE_PURR_CHANCE, [0.0, FACE_CAT_SMILE, 10000.0]), rolled("teijin00", 3, 0)]),
+        arm(OTHERWISE, &[face_chance!("gesture_purr", [0.0, FACE_CAT_SMILE, 10000.0]), rolled("teijin00", 3, 0)]),
     ]),
     emit("stand", &["5000t"]),
 ];
@@ -295,7 +248,7 @@ const CHAIR: &[Step] = &[Step::Draw(&[
                 arm(
                     below(P50),
                     &[
-                        face_chance!(DESK_CHAIR_GLOOM_CHANCE, [0.0, FACE_GLOOM, 6000.0]),
+                        face_chance!("desk_chair_gloom", [0.0, FACE_GLOOM, 6000.0]),
                         cue("chair02"),
                         floats("chair04", &[3.0]),
                         cue("chair03"),
@@ -317,8 +270,8 @@ const CHAIR: &[Step] = &[Step::Draw(&[
                 arm(
                     below(P70),
                     &[
-                        face_chance!(CHAIR_FALL_FACE_CHANCE, [CHAIR_TIPS_MS, FACE_ASTONISHED, CHAIR_FALL_MS]),
-                        face_chance!(CHAIR_FLOOR_FACE_CHANCE, [CHAIR_LANDS_MS, FACE_GLOOM, 3000.0]),
+                        face_chance!("chair_fall_face", [CHAIR_TIPS_MS, FACE_ASTONISHED, CHAIR_FALL_MS]),
+                        face_chance!("chair_floor_face", [CHAIR_LANDS_MS, FACE_GLOOM, 3000.0]),
                         cue("chairRide01"),
                     ],
                 ),
@@ -355,7 +308,7 @@ const PUNCHING_BAG: &[Step] = &[Step::Draw(&[
         &[
             walk_to("punchingBagP03", Blend::Both),
             cue("punchingBagP03"),
-            face_chance!(PROUD_PURR_CHANCE, [2000.0, FACE_CAT_SMILE, 8000.0]),
+            face_chance!("proud_purr", [2000.0, FACE_CAT_SMILE, 8000.0]),
             cue("punchingBag03"),
             emit("wait", &["20000t"]),
             emit("punchingBag03", &[LAST]),
@@ -375,7 +328,7 @@ const BODY_BLADE: &[Step] = &[
     walk(250.0, 100.0, Blend::Both),
     Step::Draw(&[
         arm(
-            at_least(BODY_BLADE_EXTRA_CHANCE),
+            at_least_gate("body_blade_extra"),
             &[cue("bodyBlade00"), cue("bodyBlade01"), walk(0.0, 200.0, Blend::Both), cue("bodyBlade01")],
         ),
         arm(
@@ -386,7 +339,7 @@ const BODY_BLADE: &[Step] = &[
                 floats("bodyBlade03", &[-200.0, -100.0]),
                 floats("bodyBlade03", &[-200.0, 250.0]),
                 floats("bodyBlade03", &[250.0, 100.0]),
-                face_chance!(PROUD_PURR_CHANCE, [6000.0, FACE_CAT_SMILE, 4000.0]),
+                face_chance!("proud_purr", [6000.0, FACE_CAT_SMILE, 4000.0]),
                 cue("bodyBlade04"),
             ],
         ),
@@ -402,9 +355,9 @@ const LIGHT_SABER: &[Step] = &[
     cue("lightSaberHandle00"),
     cue("lightSaberHandleL00"),
     walk(200.0, 200.0, Blend::Both),
-    face_chance!(LIGHT_SABER_STARTLE_CHANCE, [3000.0, FACE_ASTONISHED, 1500.0]),
+    face_chance!("light_saber_startle", [3000.0, FACE_ASTONISHED, 1500.0]),
     cue("lightSaber00"),
-    face_chance!(PROUD_PURR_CHANCE, [0.0, FACE_CAT_SMILE, 750.0]),
+    face_chance!("proud_purr", [0.0, FACE_CAT_SMILE, 750.0]),
     emit("lightSaber01", &["10"]),
     BLEND_15,
     cue("lightSaber02"),
@@ -477,11 +430,11 @@ const TELEPORTER: &[Step] = &[
             at_least(P70),
             &[
                 walk_to("teleporter01", Blend::Both),
-                face_chance!(TELEPORT_STARTLE_CHANCE, [TELEPORT_ARRIVALS_MS[0], FACE_ASTONISHED, 1000.0]),
-                face_chance!(TELEPORT_STARTLE_CHANCE, [TELEPORT_ARRIVALS_MS[1], FACE_ASTONISHED, 1000.0]),
-                face_chance!(TELEPORT_STARTLE_CHANCE, [TELEPORT_ARRIVALS_MS[2], FACE_ASTONISHED, 1000.0]),
-                face_chance!(TELEPORT_STARTLE_CHANCE, [TELEPORT_ARRIVALS_MS[3], FACE_ASTONISHED, 1000.0]),
-                face_chance!(TELEPORT_STARTLE_CHANCE, [TELEPORT_ARRIVALS_MS[4], FACE_ASTONISHED, 1000.0]),
+                face_chance!("teleport_startle", [TELEPORT_ARRIVALS_MS[0], FACE_ASTONISHED, 1000.0]),
+                face_chance!("teleport_startle", [TELEPORT_ARRIVALS_MS[1], FACE_ASTONISHED, 1000.0]),
+                face_chance!("teleport_startle", [TELEPORT_ARRIVALS_MS[2], FACE_ASTONISHED, 1000.0]),
+                face_chance!("teleport_startle", [TELEPORT_ARRIVALS_MS[3], FACE_ASTONISHED, 1000.0]),
+                face_chance!("teleport_startle", [TELEPORT_ARRIVALS_MS[4], FACE_ASTONISHED, 1000.0]),
                 cue("teleporter01"),
             ],
         ),
@@ -489,10 +442,10 @@ const TELEPORTER: &[Step] = &[
             OTHERWISE,
             &[
                 walk_to("teleporter00", Blend::Both),
-                face_chance!(TELEPORT_STARTLE_CHANCE, [TELEPORT_ARRIVALS_MS[0], FACE_ASTONISHED, 1000.0]),
+                face_chance!("teleport_startle", [TELEPORT_ARRIVALS_MS[0], FACE_ASTONISHED, 1000.0]),
                 cue("teleporter00"),
                 walk_to("teleporter00", Blend::Both),
-                face_chance!(TELEPORT_STARTLE_CHANCE, [TELEPORT_ARRIVALS_MS[0], FACE_ASTONISHED, 1000.0]),
+                face_chance!("teleport_startle", [TELEPORT_ARRIVALS_MS[0], FACE_ASTONISHED, 1000.0]),
                 cue("teleporter00"),
                 walk_to("teleporter02", Blend::Both),
                 cue("teleporter02"),
@@ -536,14 +489,14 @@ const ICE_CREAM: &[Step] = &[
     Step::Seq(REIZOUKO_OPEN),
     cue("iceCreamHandle00"),
     Step::Seq(REIZOUKO_SIT),
-    face_chance!(ICE_CREAM_PURR_CHANCE, [0.0, FACE_CAT_SMILE, 5500.0]),
+    face_chance!("ice_cream_purr", [0.0, FACE_CAT_SMILE, 5500.0]),
     cue("iceCream00"),
     cue("iceCream02"),
-    face_chance!(ICE_CREAM_FREEZE_CHANCE, [0.0, FACE_GLOOM, 2000.0]),
+    face_chance!("ice_cream_freeze", [0.0, FACE_GLOOM, 2000.0]),
     cue("iceCream02"),
     emit("wait", &["3000t"]),
     cue("iceCream02"),
-    Step::Draw(&[arm(below(ICE_CREAM_EXTRA_CHANCE), &[cue("iceCream02")])]),
+    Step::Draw(&[arm(below_gate("ice_cream_extra"), &[cue("iceCream02")])]),
     cue("iceCreamRelease00"),
     emit("wait", &["3000t"]),
     emit("eaten", &["iceCream"]),
@@ -563,10 +516,10 @@ const OTAMA: &[Step] = &[
     cue("doorIn00"),
     emit("roomOut", &["out2"]),
     emit("roomOut", &["in"]),
-    Step::Draw(&[arm(at_least(OTAMA_VARIANT_CHANCE), &[cue("otama01")]), arm(OTHERWISE, &[cue("otama00")])]),
-    Step::Draw(&[arm(at_least(OTAMA_VARIANT_CHANCE), &[cue("otama01")]), arm(OTHERWISE, &[cue("otama00")])]),
+    Step::Draw(&[arm(at_least_gate("otama_variant"), &[cue("otama01")]), arm(OTHERWISE, &[cue("otama00")])]),
+    Step::Draw(&[arm(at_least_gate("otama_variant"), &[cue("otama01")]), arm(OTHERWISE, &[cue("otama00")])]),
     emit("wait", &["3000t"]),
-    Step::Draw(&[arm(at_least(OTAMA_THIRD_CHANCE), &[cue("otama01")]), arm(OTHERWISE, &[cue("otama00")])]),
+    Step::Draw(&[arm(at_least_gate("otama_third"), &[cue("otama01")]), arm(OTHERWISE, &[cue("otama00")])]),
     emit("wait", &["5000t"]),
     emit("roomOut", &["out"]),
     cue("doorOut00"),
@@ -665,7 +618,7 @@ const KOTATSU: &[Step] = &[
             &[
                 cue("kotatsu06"),
                 Step::IfLayer(Layer::OpenOsaka, SNAIL, &[emit("wait", &["15000t"])]),
-                face_chance!(KOTATSU_PURR_CHANCE, [10000.0, FACE_CAT_SMILE, 5000.0]),
+                face_chance!("kotatsu_purr", [10000.0, FACE_CAT_SMILE, 5000.0]),
                 cue("kotatsu07"),
             ],
         ),
@@ -690,7 +643,7 @@ const PAPA_MAKURA: &[Step] = &[
     Step::Draw(&[arm(below(P50), &[cue("papaMakura01")]), arm(OTHERWISE, &[cue("papaMakura03")])]),
     emit("wait", &["5000t"]),
     emit("papaMakura02", &["30000t"]),
-    face_chance!(PAPA_MAKURA_PURR_CHANCE, [1667.0, FACE_CAT_SMILE, 6000.0]),
+    face_chance!("papa_makura_purr", [1667.0, FACE_CAT_SMILE, 6000.0]),
     cue("papaMakura04"),
     Step::Seq(KOTATSU_OUT),
 ];
@@ -707,7 +660,7 @@ const JAPANET_ED: &[Step] = &[
     hidden(&[floats(FACE_COMMAND, &[0.0, FACE_ASTONISHED, 2500.0, FACE_GLOOM, 3000.0])]),
     cue("tvBroken00"),
     emit("wait", &["13000t"]),
-    face_chance!(TV_NEW_PURR_CHANCE, [5000.0, FACE_CAT_SMILE, 5500.0]),
+    face_chance!("tv_new_purr", [5000.0, FACE_CAT_SMILE, 5500.0]),
     cue("tvNew00"),
 ];
 
@@ -732,14 +685,14 @@ const SLEEP: &[Step] = &[Step::IfLayer(
     Layer::OpenOsaka,
     &[Step::Draw(&[
         arm(
-            below(BED_HESITATE_CHANCE),
+            below_gate("bed_hesitate"),
             &[
                 walk_to("sleepIn", Blend::Both),
                 BLEND_40,
                 emit("sleepIn", &["2250t"]),
                 cue("sleepOut"),
                 walk_drawn(Blend::Before),
-                face_chance!(BED_GLOOM_CHANCE, [0.0, FACE_GLOOM, 2000.0]),
+                face_chance!("bed_gloom", [0.0, FACE_GLOOM, 2000.0]),
                 emit("stand", &["2000t"]),
                 Step::Seq(BED_IN),
             ],
@@ -768,7 +721,7 @@ const WAKEUP: &[Step] = &[
 /// it, often astonished, goes out to answer and comes back. Out of the room she does neither the bath nor the kitchen, so
 /// none of their sounds play.
 const DOORBELL: &[Step] = &[
-    face_chance!(DOORBELL_STARTLE_CHANCE, [0.0, FACE_ASTONISHED, 1500.0]),
+    face_chance!("doorbell_startle", [0.0, FACE_ASTONISHED, 1500.0]),
     emit("stand", &["1500t"]),
     Step::Seq(GO_OUT),
     emit("wait", &["6000t"]),
@@ -784,8 +737,8 @@ const SLEEPING_MOVE: &[Step] = &[
     emit("sleep", &["5000t"]),
     cue("sleep01"),
     Step::Draw(&[
-        arm(below(SLEEP_UP_CHANCE), &[cue("sleepUp00"), emit("wait", &["10000t"]), cue("sleepUp01")]),
-        arm(at_least(SLEEP_SPECIAL_CHANCE), &[floats("sleep04", &[5.0])]),
+        arm(below_gate("sleep_up"), &[cue("sleepUp00"), emit("wait", &["10000t"]), cue("sleepUp01")]),
+        arm(at_least_gate("sleep_special"), &[floats("sleep04", &[5.0])]),
         arm(OTHERWISE, &[cue("sleep03")]),
     ]),
     cue("sleep02"),
@@ -849,12 +802,12 @@ const CONGA: &[Step] = &[
     cue("congaOn00"),
     cue("conga00"),
     Step::Draw(&[
-        arm(below(CONGA_02_CHANCE), &[rolled("conga02", 4, 10)]),
-        arm(Cond::Below(CONGA_05_CHANCE), &[rolled("conga05", 2, 2), rolled("conga01", 4, 7)]),
+        arm(below_gate("conga_02"), &[rolled("conga02", 4, 10)]),
+        arm(below_gate("conga_05"), &[rolled("conga05", 2, 2), rolled("conga01", 4, 7)]),
         arm(OTHERWISE, &[rolled("conga05", 4, 7)]),
     ]),
     cue("conga06"),
-    face_chance!(PROUD_PURR_CHANCE, [0.0, FACE_CAT_SMILE, 2333.0]),
+    face_chance!("proud_purr", [0.0, FACE_CAT_SMILE, 2333.0]),
     cue("conga03"),
     cue("congaOff00"),
 ];
@@ -906,42 +859,37 @@ pub(super) const SCRIPTS: &[(&str, &[Step])] = &[
 mod tests {
     use super::*;
     use crate::rules::Rules;
+    use std::collections::BTreeSet;
 
-    /// Every named chance of the tables, with the ruleset's name for it.
-    const GATES: [(&str, f64); 25] = [
-        ("dance_monkey", DANCE_MONKEY_CHANCE as f64),
-        ("body_blade_extra", BODY_BLADE_EXTRA_CHANCE as f64),
-        ("ice_cream_extra", ICE_CREAM_EXTRA_CHANCE as f64),
-        ("otama_variant", OTAMA_VARIANT_CHANCE as f64),
-        ("otama_third", OTAMA_THIRD_CHANCE as f64),
-        ("sleep_up", SLEEP_UP_CHANCE as f64),
-        ("sleep_special", SLEEP_SPECIAL_CHANCE as f64),
-        ("conga_02", CONGA_02_CHANCE as f64),
-        ("conga_05", CONGA_05_CHANCE),
-        ("bed_hesitate", BED_HESITATE_CHANCE as f64),
-        ("doorbell_startle", DOORBELL_STARTLE_CHANCE as f64),
-        ("bed_gloom", BED_GLOOM_CHANCE as f64),
-        ("ice_cream_purr", ICE_CREAM_PURR_CHANCE as f64),
-        ("ice_cream_freeze", ICE_CREAM_FREEZE_CHANCE as f64),
-        ("chair_fall_face", CHAIR_FALL_FACE_CHANCE as f64),
-        ("chair_floor_face", CHAIR_FLOOR_FACE_CHANCE as f64),
-        ("tv_new_purr", TV_NEW_PURR_CHANCE as f64),
-        ("teleport_startle", TELEPORT_STARTLE_CHANCE as f64),
-        ("light_saber_startle", LIGHT_SABER_STARTLE_CHANCE as f64),
-        ("desk_chair_gloom", DESK_CHAIR_GLOOM_CHANCE as f64),
-        ("senti_gloom", SENTI_GLOOM_CHANCE as f64),
-        ("papa_makura_purr", PAPA_MAKURA_PURR_CHANCE as f64),
-        ("kotatsu_purr", KOTATSU_PURR_CHANCE as f64),
-        ("proud_purr", PROUD_PURR_CHANCE as f64),
-        ("gesture_purr", GESTURE_PURR_CHANCE as f64),
-    ];
-
-    #[test]
-    fn the_ruleset_gates_are_the_constants_of_the_tables() {
-        let rules = Rules::builtin();
-        for (name, constant) in GATES {
-            assert_eq!(rules.gate(name).map(f64::to_bits), Some(constant.to_bits()), "{name}");
+    fn gates_of(steps: &'static [Step], out: &mut BTreeSet<&'static str>) {
+        for step in steps {
+            match *step {
+                Step::Draw(arms) => {
+                    for arm in arms {
+                        if let Cond::BelowGate(gate) | Cond::AtLeastGate(gate) = arm.when {
+                            out.insert(gate);
+                        }
+                        gates_of(arm.then, out);
+                    }
+                }
+                Step::IfInNightwear(first, second) | Step::IfLayer(_, first, second) => {
+                    gates_of(first, out);
+                    gates_of(second, out);
+                }
+                Step::Seq(steps) => gates_of(steps, out),
+                Step::Emit(..) | Step::AtOrigin(..) | Step::Walk(..) | Step::Rolled(..) => {}
+            }
         }
-        assert_eq!(rules.gates().count(), GATES.len(), "a gate no table names");
+    }
+
+    /// A script that names a gate the ruleset lacks would never take that branch; a gate no script names is dead data.
+    #[test]
+    fn the_scripts_name_exactly_the_gates_of_the_built_in_ruleset() {
+        let mut named = BTreeSet::new();
+        for &(_, steps) in SCRIPTS {
+            gates_of(steps, &mut named);
+        }
+        let ruleset: BTreeSet<&str> = Rules::builtin().gates().map(|(name, _)| name).collect();
+        assert_eq!(named, ruleset);
     }
 }

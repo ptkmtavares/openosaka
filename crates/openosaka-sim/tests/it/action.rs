@@ -120,7 +120,7 @@ fn tokens(commands: &[Command]) -> Vec<(String, Vec<String>)> {
 type ExpectedCommands = Vec<(String, Vec<String>)>;
 
 struct Case<'a> {
-    key: &'static str,
+    key: &'a str,
     setup: Actor<'a>,
     seed: u32,
     expected: ExpectedCommands,

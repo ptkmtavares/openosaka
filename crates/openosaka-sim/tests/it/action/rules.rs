@@ -1,7 +1,7 @@
 //! The built-in ruleset against what the original does: the fallback choice and the gates of the original layer.
 use super::{actor, source_action_origins};
 use openosaka_sim::Rng;
-use openosaka_sim::action::{Actor, choose, fallback_script, pick, weighted_index};
+use openosaka_sim::action::{Actor, choose, pick, weighted_index};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::rules::{FALLBACK, Rules};
 
@@ -61,27 +61,6 @@ fn a_sleeping_actor_gets_its_key_without_a_draw_and_an_awake_one_makes_one() {
     let mut expected = Rng::new(42);
     expected.next_u15();
     assert_eq!(one.state(), expected.state());
-}
-
-/// Until the scripts read the ruleset, the function of the same name is the reference.
-#[test]
-fn the_choice_and_fallback_script_agree_over_many_seeds() {
-    let choice = Rules::builtin().choice(FALLBACK).expect("the fallback choice");
-    let origins = source_action_origins();
-    for layers in [Layers::ORIGINAL, Layers::ALL] {
-        for sleeping in [false, true] {
-            for history in [None, Some("chair"), Some("roll")] {
-                for sleepiness in [0.0_f32, 40.0] {
-                    for seed in 0..500 {
-                        let setup = Actor { layers, sleeping, latest_history: history, sleepiness, ..actor(origins) };
-                        let (mut a, mut b) = (Rng::new(seed), Rng::new(seed));
-                        assert_eq!(choose(choice, &setup, &mut a), fallback_script(&setup, &mut b), "seed {seed}");
-                        assert_eq!(a.state(), b.state(), "seed {seed} left another RNG state");
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// The original's own bounds, as the table recorded them: binary32 literals, one of them a double.
