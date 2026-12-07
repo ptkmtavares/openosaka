@@ -60,8 +60,8 @@ pub(super) struct Step {
     repeated: bool,
 }
 
-/// Parses a scenario. Every line is checked up front (JSON shape, tool name and arguments, the `save` path), so a
-/// scenario fails before it runs rather than half way.
+/// Parses a scenario, checking its JSON shape, tool arguments and save paths before it runs.
+/// Replay bundles are opened when their calls execute.
 pub(super) fn parse(text: &str) -> Result<Vec<Step>, String> {
     let mut steps = Vec::new();
     for (index, raw) in text.lines().enumerate() {
@@ -71,7 +71,7 @@ pub(super) fn parse(text: &str) -> Result<Vec<Step>, String> {
             continue;
         }
         let parsed: Line = serde_json::from_str(trimmed).map_err(|error| format!("line {line}: {error}"))?;
-        tools::request(&parsed.tool, parsed.args.clone()).map_err(|error| format!("line {line}: {error}"))?;
+        tools::validate(&parsed.tool, parsed.args.clone()).map_err(|error| format!("line {line}: {error}"))?;
         if let Some(save) = &parsed.save {
             check_save(save).map_err(|error| format!("line {line}: {error}"))?;
         }

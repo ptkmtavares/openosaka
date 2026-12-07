@@ -48,6 +48,26 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
     })
 }
 
+/// Checks a scenario call without opening a replay bundle until the call executes.
+pub(super) fn validate(tool: &str, args: Value) -> Result<(), String> {
+    let args = if args.is_null() { Value::Object(Map::new()) } else { args };
+    match tool {
+        "world_replay" => arguments::<params::WorldReplay>(tool, args).map(|_| ()),
+        "world_step" => {
+            let params = arguments::<params::WorldStep>(tool, args)?;
+            if params.passes > super::engine::MAX_PASSES {
+                return Err(format!(
+                    "passes {} is above the limit of {} per call",
+                    params.passes,
+                    super::engine::MAX_PASSES
+                ));
+            }
+            Ok(())
+        }
+        _ => request(tool, args).map(|_| ()),
+    }
+}
+
 /// The refusal of a tool name that does not exist, with the names that do (sorted).
 fn unknown_tool(tool: &str) -> String {
     let tools = mcp::tools();
