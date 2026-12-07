@@ -4,11 +4,13 @@ mod faces;
 mod gadgets;
 mod home;
 mod kitchen;
+mod rules;
 mod sleep;
 
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
 use openosaka_sim::layer::Layers;
+use openosaka_sim::rules::Rules;
 use std::sync::LazyLock;
 
 // The script tests need action names and distinct origins, not imported animation data.
@@ -78,6 +80,7 @@ fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
         latest_history: None,
         kotatsu_active: true,
         layers: Layers::ORIGINAL,
+        rules: Rules::builtin(),
         action_origins,
     }
 }

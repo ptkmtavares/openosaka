@@ -12,6 +12,7 @@ use crate::ending::{self, EndingScene, SceneStep};
 use crate::layer::Layers;
 use crate::predicate::command_predicate;
 use crate::registry::{self, RegistryError};
+use crate::rules::Rules;
 use crate::shop::{Shop, ShopInput, ShopView};
 use crate::sound::SoundGraph;
 use crate::supplier::{
@@ -78,6 +79,8 @@ pub struct World<'a> {
     pub action_origins: &'a [ActionOrigin<'a>],
     /// The layers played.
     pub layers: Layers,
+    /// The rules the scripts and choices read.
+    pub rules: &'a Rules,
 }
 
 impl Brain {
@@ -198,6 +201,7 @@ fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
         action_origins: world.action_origins,
         in_nightwear: brain.in_nightwear,
         layers: world.layers,
+        rules: world.rules,
     }
 }
 
@@ -409,6 +413,7 @@ pub struct Simulation<'a> {
     lighting: Lighting,
     context_flag: bool,
     layers: Layers,
+    rules: &'static Rules,
     brain: Brain,
     controller: Controller,
     objects: Objects<'a>,
@@ -489,6 +494,7 @@ impl<'a> Simulation<'a> {
             lighting: start.clock.lighting(),
             context_flag: start.context_flag,
             layers: start.layers,
+            rules: Rules::builtin(),
             brain,
             controller,
             objects: registry.objects,
@@ -648,6 +654,7 @@ impl<'a> Simulation<'a> {
             chiyo_mimi: self.items.chiyo_mimi(),
             action_origins: &self.origins,
             layers: self.layers,
+            rules: self.rules,
         };
         if !self.scripted_only {
             self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;

@@ -1,0 +1,151 @@
+# The built-in ruleset: what the simulation reads before any mod. `layer = "original"` is the original game's; the
+# rules of `layer = "openosaka"` play only with `game.hidden_content`. Every gate and choice says where its value is from.
+
+# Gates: a normalized draw below (or, where the script says so, at least) the chance picks the branch. A chance is read as
+# binary32, as the original's `FCOMPS` tests compare; `chance_f64` is the one bound the original compares in double
+# precision.
+
+[gate.dance_monkey]
+chance = 0.2
+layer = "original"
+source = "Draw below which the dance branch uses the monkey pose (original branch comment: FCOMPS 0.2)."
+
+[gate.body_blade_extra]
+chance = 0.3
+layer = "original"
+source = "Draw at or above which the body-blade branch adds an extra bodyBlade00 cue."
+
+[gate.ice_cream_extra]
+chance = 0.3
+layer = "original"
+source = "Draw below which the ice-cream branch adds a second iceCream02 cue."
+
+[gate.otama_variant]
+chance = 0.5
+layer = "original"
+source = "Draw at or above which an otama step plays otama01 instead of otama00 (first and second steps)."
+
+[gate.otama_third]
+chance = 0.2
+layer = "original"
+source = "Draw at or above which the third otama step plays otama01 instead of otama00."
+
+[gate.sleep_up]
+chance = 0.2
+layer = "original"
+source = "Draw below which the sleep branch plays the sleepUp00 sequence."
+
+[gate.sleep_special]
+chance = 0.6
+layer = "original"
+source = "Draw at or above which the sleep branch uses the sleep04 sequence with its parameter."
+
+[gate.conga_02]
+chance = 0.3
+layer = "original"
+source = "Draw below which the conga branch selects conga02 with a random index."
+
+[gate.conga_05]
+chance_f64 = 0.6
+layer = "original"
+source = "Upper bound of the conga branch that selects conga05: the original compares in double precision there, so the bound is a double and not the widened binary32 0.6."
+
+[gate.bed_hesitate]
+chance = 0.2
+layer = "openosaka"
+source = "Draw below which going to bed first sits on the edge of the bed, stands up and wanders a moment. Chosen; the original has no such draw."
+
+[gate.doorbell_startle]
+chance = 0.6
+layer = "openosaka"
+source = "Draw below which the doorbell startles her. Chosen; the original has no such draw."
+
+[gate.bed_gloom]
+chance = 0.7
+layer = "openosaka"
+source = "Draw below which she hesitates at the bed gloomily. Chosen; the original has no such draw."
+
+[gate.ice_cream_purr]
+chance = 0.5
+layer = "openosaka"
+source = "Draw below which the ice cream makes her smile like a cat. Chosen; the original has no such draw."
+
+[gate.ice_cream_freeze]
+chance = 0.15
+layer = "openosaka"
+source = "Draw below which a lick of ice cream is a brain freeze. Chosen; the original has no such draw."
+
+[gate.chair_fall_face]
+chance = 0.5
+layer = "openosaka"
+source = "Draw below which the chair tipping over astonishes her. Chosen; the original has no such draw."
+
+[gate.chair_floor_face]
+chance = 0.5
+layer = "openosaka"
+source = "Draw below which she is gloomy on the floor after the chair fell. Chosen; the original has no such draw."
+
+[gate.tv_new_purr]
+chance = 0.8
+layer = "openosaka"
+source = "Draw below which the new television pleases her. Chosen; the original has no such draw."
+
+[gate.teleport_startle]
+chance = 0.35
+layer = "openosaka"
+source = "Draw below which one arrival of the teleporter startles her. Chosen; the original has no such draw."
+
+[gate.light_saber_startle]
+chance = 0.4
+layer = "openosaka"
+source = "Draw below which the blade of the light saber lighting up astonishes her. Chosen; the original has no such draw."
+
+[gate.desk_chair_gloom]
+chance = 0.3
+layer = "openosaka"
+source = "Draw below which the desk chair makes her gloomy. Chosen; the original has no such draw."
+
+[gate.senti_gloom]
+chance = 0.2
+layer = "openosaka"
+source = "Draw below which the senti look upwards makes her gloomy. Chosen; the original has no such draw."
+
+[gate.papa_makura_purr]
+chance = 0.4
+layer = "openosaka"
+source = "Draw below which the pillow of papaMakura pleases her. Chosen; the original has no such draw."
+
+[gate.kotatsu_purr]
+chance = 0.35
+layer = "openosaka"
+source = "Draw below which settling in at the kotatsu or rising from it pleases her. Chosen; the original has no such draw."
+
+[gate.proud_purr]
+chance = 0.3
+layer = "openosaka"
+source = "Draw below which she is pleased with herself after a pose, an exercise or a hug. Chosen; the original has no such draw."
+
+[gate.gesture_purr]
+chance = 0.25
+layer = "openosaka"
+source = "Draw below which a gesture of dance pleases her. Chosen; the original has no such draw."
+
+# Choices: the records that hold for the actor, in order, and one draw among them (the original's inclusive weighted scan).
+
+# The script an actor with nothing queued starts. The doorbell is the OpenOsaka layer's: with a weight of 3 it follows
+# the original's records, and the inclusive scan gives a final record one fewer residual than its weight.
+[choice.fallback]
+when_sleeping = "sleeping"
+source = "0044b970"
+records = [
+  { key = "stand", weight = 10 },
+  { key = "dance", weight = 50 },
+  { key = "wash", weight = 30 },
+  { key = "box", weight = 30 },
+  { key = "senti", weight = 20 },
+  { key = "chair", weight = 30, unless_history = "chair" },
+  { key = "hechyo", weight = 20, unless_history = "hechyo" },
+  { key = "hiji", weight = 30, unless_history = "hiji" },
+  { key = "roll", weight = 20, unless_history = "roll", sleepiness_above = 10.0 },
+  { key = "doorbell", weight = 3, layer = "openosaka" },
+]

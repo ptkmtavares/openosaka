@@ -1,6 +1,7 @@
 //! The natural-sequence group: the queues the action builders produce, driven whole.
 
 use openosaka_sim::layer::Layers;
+use openosaka_sim::rules::Rules;
 use std::collections::HashMap;
 
 use openosaka_sim::action::{Command, Name, Params};
@@ -102,6 +103,7 @@ pub(in crate::debug) fn scripts(
                     latest_history: None,
                     kotatsu_active: false,
                     layers: Layers::ORIGINAL,
+                    rules: Rules::builtin(),
                     action_origins: origins,
                 };
                 let mut rng = openosaka_sim::Rng::new(natural_seed(draw));

@@ -3,6 +3,7 @@ use openosaka_sim::Rng;
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::controller::Controller;
 use openosaka_sim::layer::Layers;
+use openosaka_sim::rules::Rules;
 use openosaka_sim::simulation::{Brain, World};
 use openosaka_sim::supplier::Needs;
 
@@ -61,6 +62,7 @@ fn every_selectable_key_expands_to_registered_commands() {
                 latest_history: None,
                 kotatsu_active: true,
                 layers: Layers::ORIGINAL,
+                rules: Rules::builtin(),
                 action_origins: &built.origins,
             };
             let commands = openosaka_sim::action::expand_script(key, &actor, &mut openosaka_sim::Rng::new(7)).unwrap();
@@ -87,6 +89,7 @@ fn wakeup_selection_matches_the_live_wake_receipt() {
         seconds,
         context_flag: false,
         layers: Layers::ORIGINAL,
+        rules: Rules::builtin(),
         active: &active,
         candidate_registry: &[],
         chiyo_mimi: None,

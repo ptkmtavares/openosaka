@@ -901,3 +901,47 @@ pub(super) const SCRIPTS: &[(&str, &[Step])] = &[
     ("houchou", HOUCHOU),
     ("conga", CONGA),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::Rules;
+
+    /// Every named chance of the tables, with the ruleset's name for it.
+    const GATES: [(&str, f64); 25] = [
+        ("dance_monkey", DANCE_MONKEY_CHANCE as f64),
+        ("body_blade_extra", BODY_BLADE_EXTRA_CHANCE as f64),
+        ("ice_cream_extra", ICE_CREAM_EXTRA_CHANCE as f64),
+        ("otama_variant", OTAMA_VARIANT_CHANCE as f64),
+        ("otama_third", OTAMA_THIRD_CHANCE as f64),
+        ("sleep_up", SLEEP_UP_CHANCE as f64),
+        ("sleep_special", SLEEP_SPECIAL_CHANCE as f64),
+        ("conga_02", CONGA_02_CHANCE as f64),
+        ("conga_05", CONGA_05_CHANCE),
+        ("bed_hesitate", BED_HESITATE_CHANCE as f64),
+        ("doorbell_startle", DOORBELL_STARTLE_CHANCE as f64),
+        ("bed_gloom", BED_GLOOM_CHANCE as f64),
+        ("ice_cream_purr", ICE_CREAM_PURR_CHANCE as f64),
+        ("ice_cream_freeze", ICE_CREAM_FREEZE_CHANCE as f64),
+        ("chair_fall_face", CHAIR_FALL_FACE_CHANCE as f64),
+        ("chair_floor_face", CHAIR_FLOOR_FACE_CHANCE as f64),
+        ("tv_new_purr", TV_NEW_PURR_CHANCE as f64),
+        ("teleport_startle", TELEPORT_STARTLE_CHANCE as f64),
+        ("light_saber_startle", LIGHT_SABER_STARTLE_CHANCE as f64),
+        ("desk_chair_gloom", DESK_CHAIR_GLOOM_CHANCE as f64),
+        ("senti_gloom", SENTI_GLOOM_CHANCE as f64),
+        ("papa_makura_purr", PAPA_MAKURA_PURR_CHANCE as f64),
+        ("kotatsu_purr", KOTATSU_PURR_CHANCE as f64),
+        ("proud_purr", PROUD_PURR_CHANCE as f64),
+        ("gesture_purr", GESTURE_PURR_CHANCE as f64),
+    ];
+
+    #[test]
+    fn the_ruleset_gates_are_the_constants_of_the_tables() {
+        let rules = Rules::builtin();
+        for (name, constant) in GATES {
+            assert_eq!(rules.gate(name).map(f64::to_bits), Some(constant.to_bits()), "{name}");
+        }
+        assert_eq!(rules.gates().count(), GATES.len(), "a gate no table names");
+    }
+}

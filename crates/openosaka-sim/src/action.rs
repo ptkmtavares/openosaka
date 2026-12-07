@@ -5,6 +5,8 @@
 //! Arithmetic follows the sampled live x87 control word `007f` (24-bit, nearest).
 use crate::Rng;
 use crate::layer::{Layer, Layers};
+use crate::rules::Rules;
+use openosaka_content::ruleset::{Choice, MAX_CHOICE_RECORDS};
 use std::collections::HashMap;
 use std::num::NonZeroU16;
 use std::sync::LazyLock;
@@ -94,6 +96,8 @@ pub struct Actor<'a> {
     pub kotatsu_active: bool,
     /// Exact action-name to stored `+18` construction-matrix origin table used by `0044c840`.
     pub action_origins: &'a [ActionOrigin<'a>],
+    /// The rules the scripts and choices read: their gates and weighted records.
+    pub rules: &'a Rules,
 }
 
 /// Original weighted index for one RNG draw: `trunc(draw*total*scale)`, inclusive scan,
@@ -147,6 +151,34 @@ pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
     }
     let index = weighted_index_by(len, rng.next_u15(), |index| records[index].1);
     records[index].0
+}
+
+/// One pick of `choice`: the records that hold for `actor` in order (its layers, its latest history entry, its
+/// sleepiness), and the weighted scan of one draw among them. The schema guarantees a record that always holds.
+pub fn pick<'r>(choice: &'r Choice, actor: &Actor<'_>, draw: u16) -> &'r str {
+    let mut eligible = [0_usize; MAX_CHOICE_RECORDS];
+    let mut len = 0;
+    for (index, record) in choice.records.iter().enumerate() {
+        if actor.layers.includes(record.layer)
+            && record.unless_history.as_deref().is_none_or(|key| actor.latest_history != Some(key))
+            // FCOMPS with TEST AH,41: the record is appended only when strictly greater and ordered.
+            && record.sleepiness_above.is_none_or(|bound| actor.sleepiness > bound)
+        {
+            eligible[len] = index;
+            len += 1;
+        }
+    }
+    let records = &choice.records;
+    let picked = weighted_index_by(len, draw, |index| records[eligible[index]].weight);
+    &records[eligible[picked]].key
+}
+
+/// [`pick`] with the draw taken from `rng`; a choice that names a key for a sleeping actor answers it without a draw.
+pub fn choose<'r>(choice: &'r Choice, actor: &Actor<'_>, rng: &mut Rng) -> &'r str {
+    match &choice.when_sleeping {
+        Some(key) if actor.sleeping => key,
+        _ => pick(choice, actor, rng.next_u15()),
+    }
 }
 
 /// Destination X/Z (`0044c96b..0044c9ef`): X draw then Z draw.

@@ -10,6 +10,7 @@
 //! `openosaka-import` `content_anim`, `openosaka-app` `sim_original`, `openosaka-scene` `content_assets` and the session
 //! tests in this crate, which read the original data directly.
 use openosaka_sim::layer::Layers;
+use openosaka_sim::rules::Rules;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -233,6 +234,7 @@ fn run_flow(flow: Flow) -> Trace {
                     latest_history: None,
                     kotatsu_active: false,
                     layers: Layers::ORIGINAL,
+                    rules: Rules::builtin(),
                     action_origins: &ORIGINS,
                 };
                 for command in expand_script(key, &actor, &mut rng).expect("expand script") {

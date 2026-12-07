@@ -26,6 +26,7 @@ pub mod original;
 pub mod predicate;
 pub mod registry;
 pub mod root;
+pub mod rules;
 pub mod scheduler;
 pub mod shop;
 pub mod simulation;

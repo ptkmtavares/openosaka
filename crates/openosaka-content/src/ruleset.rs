@@ -181,6 +181,12 @@ impl Choice {
         if self.when_sleeping.as_deref().is_some_and(str::is_empty) {
             return Err(ContentError::Contract(format!("{here}: `when_sleeping` is empty")));
         }
+        // A pick among no record has no answer: one record always holds, whatever the actor and the layers played.
+        let always =
+            |r: &Record| r.layer == Layer::Original && r.unless_history.is_none() && r.sleepiness_above.is_none();
+        if !self.records.iter().any(always) {
+            return Err(ContentError::Contract(format!("{here}: no record of the original layer always holds")));
+        }
         Ok(())
     }
 }

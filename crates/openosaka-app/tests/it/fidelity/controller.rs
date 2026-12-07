@@ -3,6 +3,7 @@ use openosaka_sim::actor::ActorState;
 use openosaka_sim::controller::Controller;
 use openosaka_sim::layer::Layers;
 use openosaka_sim::registry;
+use openosaka_sim::rules::Rules;
 use openosaka_sim::simulation::{Brain, World};
 use openosaka_sim::supplier::hour_of_day;
 use openosaka_sim::{Rng, StartupTiming, advance_day_seconds_pc24};
@@ -72,6 +73,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
             seconds,
             context_flag: false,
             layers: Layers::ORIGINAL,
+            rules: Rules::builtin(),
             active: &active,
             candidate_registry: &[],
             chiyo_mimi: None,

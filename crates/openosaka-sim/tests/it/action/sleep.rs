@@ -6,6 +6,7 @@ use super::{
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target, fallback_script};
 use openosaka_sim::layer::Layers;
+use openosaka_sim::rules::Rules;
 
 fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let mut expected = target_walk_prefix("sleepIn", origins);
@@ -105,6 +106,7 @@ fn sleeping_fallback_consumes_no_rng() {
         latest_history: None,
         kotatsu_active: false,
         layers: Layers::ORIGINAL,
+        rules: Rules::builtin(),
         action_origins: &[],
     };
     assert_eq!(fallback_script(&asleep, &mut rng), "sleeping");
