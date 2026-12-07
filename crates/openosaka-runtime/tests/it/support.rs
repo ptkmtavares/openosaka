@@ -10,7 +10,7 @@ use openosaka_content::native_save::encode_native_save;
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_runtime::background::{Background, Level};
 use openosaka_runtime::{CameraPointer, Console, WorldSpec, install_profile_image};
-use openosaka_sim::items::RECEIVERS;
+use openosaka_sim::items::receivers;
 use openosaka_testkit::Scratch;
 
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
@@ -53,7 +53,7 @@ const REFERENCE_OWNED: [&str; 19] = [
 
 /// A native profile image with the camera `camera_words`, the `balance` and every receiver `owned` accepts owned.
 pub(crate) fn native_image(camera_words: [u32; 4], balance: u32, owned: impl Fn(&str) -> bool) -> Vec<u8> {
-    let items: Vec<SavedItem<'_>> = RECEIVERS
+    let items: Vec<SavedItem<'_>> = receivers()
         .iter()
         .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
         .collect();

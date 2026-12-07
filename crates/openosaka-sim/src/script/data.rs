@@ -3,7 +3,7 @@
 //! A prototype is a table with a `type`: `gate`, `choice`, `replace` or `script`. The functions they carry stay in the
 //! VM as handles; everything else is read into plain Rust values here, once, so a bad declaration fails the load.
 
-use super::ScriptError;
+use super::{ScriptError, tables};
 use crate::action::Selection;
 use crate::layer::Layer;
 use mlua::{Function, Lua, Table, Value};
@@ -83,6 +83,7 @@ pub(crate) struct ScriptDef {
 /// What the data stage declared.
 #[derive(Debug, Default)]
 pub(crate) struct Declared {
+    pub(crate) tables: super::tables::TableDefs,
     pub(crate) gates: BTreeMap<String, GateDef>,
     pub(crate) choices: BTreeMap<String, ChoiceDef>,
     pub(crate) replaces: BTreeMap<String, Vec<ReplaceDef>>,
@@ -131,15 +132,23 @@ fn get<T: mlua::FromLua>(prototype: &Table, field: &str, what: &str) -> Result<T
 fn declare(declared: &mut Declared, gates: &Table, prototype: &Table) -> Result<(), ScriptError> {
     let kind: String = get(prototype, "type", "a prototype")?;
     let name: String = get(prototype, "name", &format!("a {kind}"))?;
+    if name.is_empty() {
+        return Err(ScriptError::invalid(format!("a {kind} has an empty name")));
+    }
     let what = format!("{kind} `{name}`");
     match kind.as_str() {
         "gate" => declare_gate(declared, gates, prototype, &name, &what),
         "choice" => declare_choice(declared, prototype, &name, &what),
         "replace" => declare_replace(declared, prototype, &name, &what),
         "script" => declare_script(declared, prototype, &name, &what),
-        _ => {
-            Err(ScriptError::invalid(format!("{what}: the type `{kind}` is not one of gate, choice, replace, script")))
-        }
+        "item" => tables::declare_item(&mut declared.tables, prototype, &name, &what),
+        "accessory" => tables::declare_accessory(&mut declared.tables, prototype, &name, &what),
+        "action" => tables::declare_action(&mut declared.tables, prototype, &name, &what),
+        "garment" => tables::declare_garment(&mut declared.tables, prototype, &name, &what),
+        "alternative" => tables::declare_alternative(&mut declared.tables, prototype, &name, &what),
+        _ => Err(ScriptError::invalid(format!(
+            "{what}: the type `{kind}` is not one of gate, choice, replace, script, item, accessory, action, garment, alternative"
+        ))),
     }
 }
 

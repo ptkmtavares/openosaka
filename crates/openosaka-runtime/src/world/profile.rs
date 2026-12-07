@@ -17,7 +17,7 @@ use openosaka_scene::{
     SceneError,
     scene::{CONSTRUCTOR_CAMERA_WORDS, SceneSetup},
 };
-use openosaka_sim::items::{RECEIVERS, validate_native};
+use openosaka_sim::items::{receivers, validate_native};
 
 use super::console::Console;
 use crate::persistence::{ProfileStore, StoreError, ValidationError};
@@ -161,7 +161,7 @@ const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPin
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
 /// validated like any native save.
 pub(crate) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
-    let items: Vec<SavedItem<'_>> = RECEIVERS
+    let items: Vec<SavedItem<'_>> = receivers()
         .iter()
         .map(|&(key, _, _)| SavedItem {
             key: ItemKey::Ansi(key.as_bytes()),

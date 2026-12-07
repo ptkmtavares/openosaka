@@ -88,7 +88,7 @@ pub struct Actor<'a> {
     /// Actor byte `+5d`, selecting the change script variant.
     pub in_nightwear: bool,
     /// The layers played: the OpenOsaka layer also uses content the original stores and never reaches (the clips of
-    /// `registry::HIDDEN_ENTRIES`, the rarer variants).
+    /// `registry::hidden_entries()`, the rarer variants).
     pub layers: Layers,
     /// Registry `kotatsu` receiver activation (virtual `+18`).
     pub kotatsu_active: bool,

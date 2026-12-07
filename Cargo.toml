@@ -54,7 +54,7 @@ wayland-backend = { version = "=0.3.17", features = ["client_system"] }
 toml = "1"
 # The rules of a world are written in Luau (openosaka-sim: the data stage and the functions it declares, in a sandboxed
 # VM). `luau` builds the VM from source with the C++ compiler the bundled opus already needs a toolchain for; no `send`:
-# a world's VM stays on the thread that built it. See knowledge/rearchitecture/luau-spike.md.
+# a world's VM stays on the thread that built it.
 mlua = { version = "0.12", features = ["luau"] }
 # Vulkan and OpenGL everywhere; `dx12` is the Windows backend for machines without a Vulkan driver (WARP is its software
 # adapter). Its crates are Windows-only dependencies, so no other target builds them.

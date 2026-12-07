@@ -27,7 +27,7 @@ fn content() -> (synthetic::Store, openosaka_content::ModelAsset) {
 
 #[test]
 fn registry_inserts_fade_and_six_callbacks_between_wait_and_stand() {
-    let actions: Vec<&str> = registry::ENTRIES.iter().map(|entry| entry.action).collect();
+    let actions: Vec<&str> = registry::base_entries().iter().map(|entry| entry.action).collect();
     assert_eq!(
         &actions[..9],
         &["wait", "fadeColor", "changeAcce", "changeCloth", "roomOut", "eaten", "japanet", "ending", "stand"]
@@ -220,9 +220,9 @@ fn change_acce_select_wears_sets_and_bucket_picks_in_draw_order() {
 
 #[test]
 fn every_accessory_receiver_has_a_bucket() {
-    for (key, class, _) in openosaka_sim::items::RECEIVERS {
+    for (key, class, _) in openosaka_sim::items::receivers() {
         assert_eq!(
-            class == openosaka_sim::items::ItemKind::Accessory,
+            *class == openosaka_sim::items::ItemKind::Accessory,
             openosaka_sim::items::accessory_bucket(key).is_some(),
             "{key}"
         );

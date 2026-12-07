@@ -102,7 +102,7 @@ use drivers::{forced, merge, natural, parallel};
 use openosaka_content::ContentStore;
 use openosaka_core::math::Mat4;
 use openosaka_sim::action::Command;
-use openosaka_sim::registry::ENTRIES;
+use openosaka_sim::registry::base_entries;
 use reference::HIST_FLOOR;
 use report::report;
 use scoring::score;
@@ -460,7 +460,7 @@ struct Scored {
 }
 
 pub(super) fn clip_name(index: Option<usize>) -> &'static str {
-    index.map_or("-", |i| ENTRIES[i].action)
+    index.map_or("-", |i| base_entries()[i].action)
 }
 
 /// `Pass`: presented ratio <= threshold. `Introduced`: the authoritative pose is within the threshold, the presentation
@@ -738,7 +738,7 @@ mod tests {
 
     use openosaka_core::math::length;
     use openosaka_sim::action::{Command, Params};
-    use openosaka_sim::registry::ENTRIES;
+    use openosaka_sim::registry::base_entries;
 
     use super::gates::{
         ARRIVAL_MAX_INSTANCE_STEP, ARRIVAL_MAX_RATIO, ARRIVAL_REASON, BED_ENTRY_MAX_VS_AUTH, BED_ENTRY_REASON,
@@ -781,8 +781,10 @@ mod tests {
                 .map(command)
                 .to_vec(),
         };
-        let named: Vec<(&str, &str)> =
-            script_pairs(&script).into_iter().map(|(from, to)| (ENTRIES[from].action, ENTRIES[to].action)).collect();
+        let named: Vec<(&str, &str)> = script_pairs(&script)
+            .into_iter()
+            .map(|(from, to)| (base_entries()[from].action, base_entries()[to].action))
+            .collect();
         assert_eq!(named, [("walk", "washHands00"), ("washHands00", "washHands01"), ("washHands01", "wait")]);
     }
 
@@ -910,7 +912,7 @@ mod tests {
         }
         for (from, to) in GLIDE_PAIRS {
             assert!(
-                [from, to].iter().all(|name| ENTRIES.iter().any(|entry| entry.action == *name)),
+                [from, to].iter().all(|name| base_entries().iter().any(|entry| entry.action == *name)),
                 "{from} -> {to}: a pair of GLIDE_PAIRS that is no action of the table"
             );
         }

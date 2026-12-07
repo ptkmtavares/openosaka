@@ -818,16 +818,16 @@ mod tests {
     fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
         use openosaka_sim::{
             action::Params,
-            registry::{ENTRIES, Kind},
+            registry::{Kind, base_entries},
         };
         let scratch = Scratch::new("repeated-clip");
-        let entry = ENTRIES.iter().position(|e| matches!(e.kind, Kind::Clip { .. })).expect("a clip entry");
+        let entry = base_entries().iter().position(|e| matches!(e.kind, Kind::Clip { .. })).expect("a clip entry");
         for blend in [false, true] {
             let pointer = CameraPointer::default();
             with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
                 let mut world = input.build()?;
                 world.sim.set_scripted_only(true);
-                let name = ENTRIES[entry].action;
+                let name = base_entries()[entry].action;
                 let play = Params::words(&["300t"]);
                 assert!(world.sim.push_command(&Command { name: name.into(), params: play }));
                 if blend {
@@ -886,7 +886,8 @@ mod tests {
                 instance = now;
                 let started = world.sim.controller().current();
                 let watched = started != current
-                    && started.is_some_and(|index| watch.contains(&openosaka_sim::registry::ENTRIES[index].action));
+                    && started
+                        .is_some_and(|index| watch.contains(&openosaka_sim::registry::base_entries()[index].action));
                 current = started;
                 if moved <= RELOCATION_MIN && !watched {
                     continue;

@@ -26,6 +26,7 @@ mod fidelity;
 mod persistence;
 mod predicate;
 mod root;
+mod rules;
 mod setter;
 mod shopping;
 mod simulation;

@@ -27,8 +27,8 @@ use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANI
 use openosaka_core::fs::replace_dir;
 use openosaka_sim::{
     controller::has_inconsistent_game_clip_periods,
-    items::{ItemKind, RECEIVERS},
-    registry::{ENTRIES, Kind},
+    items::{ItemKind, receivers},
+    registry::{Kind, base_entries},
 };
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -616,7 +616,7 @@ fn write_layer(
         sound_paths.insert(paths[0].clone());
         match &binding.selector {
             SoundEventSelector::ActionStart { action } | SoundEventSelector::ActionFrame { action, .. } => {
-                let entry = ENTRIES
+                let entry = base_entries()
                     .iter()
                     .find(|entry| entry.action == action.as_str())
                     .ok_or_else(|| reject(format!("{rel}: unknown action {action:?}")))?;
@@ -642,7 +642,7 @@ fn write_layer(
             | SoundEventSelector::ShopPurchase { item }
             | SoundEventSelector::ItemWorn { item }
             | SoundEventSelector::ItemShown { item } => {
-                let kind = RECEIVERS
+                let kind = receivers()
                     .iter()
                     .find(|(key, _, _)| *key == item.as_str())
                     .map(|(_, kind, _)| *kind)
@@ -785,7 +785,7 @@ fn write_layer(
             return Err(reject(format!("{declaration}: {} exceeds 10 seconds", file.display())));
         }
         if let SoundEventSelector::ActionFrame { action, frame } = &binding.selector {
-            let entry = ENTRIES
+            let entry = base_entries()
                 .iter()
                 .find(|entry| entry.action == action.as_str())
                 .ok_or_else(|| reject(format!("{declaration}: unknown action {action}")))?;

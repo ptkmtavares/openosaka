@@ -1,256 +1,31 @@
 //! Clothing selection and appearance installation.
 
 use crate::Rng;
+use crate::tables::tables;
 use openosaka_content::save::SavedItem;
 
-/// Wardrobe in the original's registry order; the flag marks clothing excluded in ordinary mode. Source: `0042d8c0`.
-const WARDROBE: [(&str, bool); 22] = [
-    ("chuchu", true),
-    ("clothAzmanga", true),
-    ("clothBlue", true),
-    ("clothCheerLeader", true),
-    ("clothDefault", false),
-    ("clothHatan", true),
-    ("clothPink", true),
-    ("clothPink2", true),
-    ("clothTrainingA", false),
-    ("clothTrainingB", false),
-    ("clothYamayuri", true),
-    ("etona", true),
-    ("jazi", false),
-    ("jaziYellow", false),
-    ("leotard", false),
-    ("momo", true),
-    ("pajamaOrange", false),
-    ("swim", false),
-    ("swimNoSholder1", false),
-    ("swimNoSholder2", false),
-    ("swimSholder1", false),
-    ("swimSholder2", false),
-];
+/// A material and the texture it shows (`rules/clothing.luau`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TexturePair {
-    material: &'static str,
-    texture: &'static str,
+pub(crate) struct TexturePair {
+    pub(crate) material: &'static str,
+    pub(crate) texture: &'static str,
 }
 
+/// A body node variant a garment can select, and its textures.
 #[derive(Debug, Clone, Copy)]
-struct Alternative {
-    node: &'static str,
-    pairs: &'static [TexturePair],
+pub(crate) struct Alternative {
+    pub(crate) node: &'static str,
+    pub(crate) pairs: &'static [TexturePair],
 }
 
-const ALTERNATIVES: [Alternative; 2] = [
-    Alternative {
-        node: "osaka2003E",
-        pairs: &[
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_skinArm.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBody.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_skinLeg.tga" },
-            TexturePair { material: "osaka2003E_m5", texture: "osaka_skinNeck.tga" },
-        ],
-    },
-    Alternative { node: "osaka2003ENagasode", pairs: &[] },
-];
-
+/// The install inputs of one garment, CONFIRMED from a live run of the original.
 #[derive(Debug, Clone, Copy)]
-struct Install {
-    key: &'static str,
-    node: Option<&'static str>,
-    selected_alternative: usize,
-    pairs: &'static [TexturePair],
+pub(crate) struct Install {
+    pub(crate) key: &'static str,
+    pub(crate) node: Option<&'static str>,
+    pub(crate) selected_alternative: usize,
+    pub(crate) pairs: &'static [TexturePair],
 }
-
-// CONFIRMED install inputs, recorded from a live run of the original.
-const INSTALLS: [Install; 22] = [
-    Install {
-        key: "chuchu",
-        node: Some("chuchu"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodyChuchu.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legChuchu.tga" },
-        ],
-    },
-    Install {
-        key: "clothAzmanga",
-        node: Some("miniSkirt"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "miniSkirt_m4", texture: "clothAzmanga.tga" },
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armAzmanga.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinAzmanga.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legAzmanga.tga" },
-        ],
-    },
-    Install { key: "clothBlue", node: Some("clothBlue"), selected_alternative: 0, pairs: &[] },
-    Install {
-        key: "clothCheerLeader",
-        node: Some("miniSkirt"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "miniSkirt_m4", texture: "clothCheerLeader.tga" },
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armCheerLeader.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinCheerLeader.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legCheerLeader.tga" },
-            TexturePair { material: "osaka2003E_m5", texture: "osaka_neckCheerLeader.tga" },
-        ],
-    },
-    Install { key: "clothDefault", node: Some("osaka_clothStandard"), selected_alternative: 0, pairs: &[] },
-    Install {
-        key: "clothHatan",
-        node: Some("miniSkirt"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "miniSkirt_m4", texture: "clothHatan.tga" },
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armHatan.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinHatan.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legHatan.tga" },
-            TexturePair { material: "osaka2003E_m5", texture: "osaka_neckHatan.tga" },
-        ],
-    },
-    Install {
-        key: "clothPink",
-        node: Some("clothPink2"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "clothPink2_clothPink_m0", texture: "clothPink.tga" },
-            TexturePair { material: "clothPink2m0", texture: "clothPink.tga" },
-        ],
-    },
-    Install {
-        key: "clothPink2",
-        node: Some("clothPink2"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "clothPink2_clothPink_m0", texture: "clothOrange.tga" },
-            TexturePair { material: "clothPink2m0", texture: "clothOrange.tga" },
-        ],
-    },
-    Install {
-        key: "clothTrainingA",
-        node: None,
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armTrainingA.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodyTrainingA.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legTrainingApsd.tga" },
-            TexturePair { material: "osaka2003E_m5", texture: "osaka_neckTrainingA.tga" },
-        ],
-    },
-    Install {
-        key: "clothTrainingB",
-        node: None,
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armTrainingB.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodyTrainingB.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legTrainingBpsd.tga" },
-            TexturePair { material: "osaka2003E_m5", texture: "osaka_neckTrainingB.tga" },
-        ],
-    },
-    Install {
-        key: "clothYamayuri",
-        node: Some("miniSkirt"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "miniSkirt_m4", texture: "clothYamayuri.tga" },
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armYamayuri.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinYamayuri.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legYamayuri.tga" },
-        ],
-    },
-    Install {
-        key: "etona",
-        node: Some("etonaDress"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armEtona.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legEtona.tga" },
-            TexturePair { material: "osaka2003E_m5", texture: "osaka_neckEtona.tga" },
-        ],
-    },
-    Install {
-        key: "jazi",
-        node: Some("clothNagasode"),
-        selected_alternative: 1,
-        pairs: &[
-            TexturePair { material: "clothNagasode_m0", texture: "jazi.tga" },
-            TexturePair { material: "clothNagasode_m1", texture: "jazi.tga" },
-        ],
-    },
-    Install {
-        key: "jaziYellow",
-        node: Some("clothNagasode"),
-        selected_alternative: 1,
-        pairs: &[
-            TexturePair { material: "clothNagasode_m0", texture: "jaziYellow.tga" },
-            TexturePair { material: "clothNagasode_m1", texture: "jaziYellow.tga" },
-        ],
-    },
-    Install {
-        key: "leotard",
-        node: None,
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodyLeotard.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legLeotard.tga" },
-        ],
-    },
-    Install {
-        key: "momo",
-        node: Some("tightSkirt"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "osaka2003E_m0", texture: "osaka_armMomo.tga" },
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinMomo.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legMomo.tga" },
-            TexturePair { material: "osaka2003E_m5", texture: "osaka_neckMomo.tga" },
-        ],
-    },
-    Install {
-        key: "pajamaOrange",
-        node: Some("clothNagasode"),
-        selected_alternative: 1,
-        pairs: &[
-            TexturePair { material: "clothNagasode_m0", texture: "pajamaOrange.tga" },
-            TexturePair { material: "clothNagasode_m1", texture: "pajamaOrange.tga" },
-        ],
-    },
-    Install {
-        key: "swim",
-        node: Some("katahimo"),
-        selected_alternative: 0,
-        pairs: &[TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodySwim.tga" }],
-    },
-    Install {
-        key: "swimNoSholder1",
-        node: None,
-        selected_alternative: 0,
-        pairs: &[TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodySwimNS1.tga" }],
-    },
-    Install {
-        key: "swimNoSholder2",
-        node: None,
-        selected_alternative: 0,
-        pairs: &[TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodySwimNS2.tga" }],
-    },
-    Install {
-        key: "swimSholder1",
-        node: Some("katahimo"),
-        selected_alternative: 0,
-        pairs: &[
-            TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodySwimSholder1.tga" },
-            TexturePair { material: "osaka2003E_m4", texture: "osaka_legSwimSholder1.tga" },
-        ],
-    },
-    Install {
-        key: "swimSholder2",
-        node: Some("katahimo"),
-        selected_alternative: 0,
-        pairs: &[TexturePair { material: "osaka2003E_m1", texture: "osaka_skinBodySwimSholder2.tga" }],
-    },
-];
 
 /// One simulation-authored render gate, keyed by source scene-node name.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -279,7 +54,7 @@ pub struct AppearanceState {
 }
 
 pub(crate) fn routine_clothing(name: &str) -> Option<&'static str> {
-    INSTALLS.iter().find(|install| install.key == name).map(|install| install.key)
+    tables().installs.iter().find(|install| install.key == name).map(|install| install.key)
 }
 
 impl AppearanceState {
@@ -319,10 +94,11 @@ impl AppearanceState {
             }
         }
         let pairs = || {
-            ALTERNATIVES
+            tables()
+                .alternatives
                 .iter()
                 .flat_map(|alternative| alternative.pairs.iter())
-                .chain(INSTALLS.iter().flat_map(|install| install.pairs.iter()))
+                .chain(tables().installs.iter().flat_map(|install| install.pairs.iter()))
         };
         let count = reader.len(pairs().count())?;
         let mut textures: Vec<AppearanceTexture> = Vec::with_capacity(count);
@@ -343,7 +119,7 @@ impl AppearanceState {
 
     pub(crate) fn new(clothing: &'static str) -> Self {
         let mut state = Self {
-            node_gates: Vec::with_capacity(INSTALLS.len() + ALTERNATIVES.len()),
+            node_gates: Vec::with_capacity(tables().installs.len() + tables().alternatives.len()),
             textures: Vec::with_capacity(16),
         };
         state.install(clothing);
@@ -352,19 +128,20 @@ impl AppearanceState {
 
     pub(crate) fn install(&mut self, clothing: &'static str) {
         #[expect(clippy::expect_used, reason = "selected clothing has a live appearance install table entry")]
-        let install = INSTALLS
+        let install = tables()
+            .installs
             .iter()
             .find(|install| install.key == clothing)
             .expect("selected clothing has a live appearance install table entry");
-        for receiver in INSTALLS {
+        for receiver in &tables().installs {
             if let Some(node) = receiver.node {
                 self.set_gate(node, 0.0);
             }
         }
-        for (index, alternative) in ALTERNATIVES.iter().enumerate() {
+        for (index, alternative) in tables().alternatives.iter().enumerate() {
             self.set_gate(alternative.node, if index == install.selected_alternative { 1.0 } else { 0.0 });
         }
-        for pair in ALTERNATIVES[install.selected_alternative].pairs {
+        for pair in tables().alternatives[install.selected_alternative].pairs {
             self.set_texture(pair.material, pair.texture);
         }
         for pair in install.pairs {
@@ -387,10 +164,11 @@ impl AppearanceState {
 
     /// Iterates every filename in the live install table; repeated names are retained.
     pub fn texture_files() -> impl Iterator<Item = &'static str> {
-        ALTERNATIVES
+        tables()
+            .alternatives
             .iter()
             .flat_map(|alternative| alternative.pairs.iter())
-            .chain(INSTALLS.iter().flat_map(|install| install.pairs.iter()))
+            .chain(tables().installs.iter().flat_map(|install| install.pairs.iter()))
             .map(|pair| pair.texture)
     }
 
@@ -415,7 +193,7 @@ impl AppearanceState {
 /// `clothDefault`, ordinary mode drops entries whose argument7 flag is set.
 fn eligible(active: u32, hirahira: bool) -> u32 {
     let mut mask = active;
-    for (index, &(name, ordinary_exclusion)) in WARDROBE.iter().enumerate() {
+    for (index, &(name, ordinary_exclusion)) in tables().wardrobe.iter().enumerate() {
         let excluded = if hirahira { name == "clothDefault" } else { ordinary_exclusion };
         if excluded {
             mask &= !(1u32 << index);
@@ -434,10 +212,10 @@ fn select(eligible: u32, requested: Option<&str>, rng: &mut Rng) -> &'static str
     }
     if let Some(name) = requested {
         let name = if name == "pajama" { "pajamaOrange" } else { name };
-        if let Some(index) = WARDROBE.iter().position(|&(entry, _)| entry == name)
+        if let Some(index) = tables().wardrobe.iter().position(|&(entry, _)| entry == name)
             && eligible & (1u32 << index) != 0
         {
-            return WARDROBE[index].0;
+            return tables().wardrobe[index].0;
         }
     }
     let rank = u32::from(rng.next_u15()) % count;
@@ -445,7 +223,7 @@ fn select(eligible: u32, requested: Option<&str>, rng: &mut Rng) -> &'static str
     for _ in 0..rank {
         mask &= mask - 1;
     }
-    WARDROBE[mask.trailing_zeros() as usize].0
+    tables().wardrobe[mask.trailing_zeros() as usize].0
 }
 
 /// Chooses the initial unresolved clothing index from original save/config inputs.
@@ -454,7 +232,8 @@ fn select(eligible: u32, requested: Option<&str>, rng: &mut Rng) -> &'static str
 pub fn choose_startup_clothing(items: &[SavedItem<'_>], hirahira: bool, rng: &mut Rng) -> &'static str {
     let mut active = 0u32;
     for item in items {
-        if let Some(index) = WARDROBE.iter().position(|&(name, _)| item.key.matches_ansi_cstr(name.as_bytes())) {
+        if let Some(index) = tables().wardrobe.iter().position(|&(name, _)| item.key.matches_ansi_cstr(name.as_bytes()))
+        {
             let bit = 1u32 << index;
             if item.status == 1 {
                 active |= bit;
@@ -476,7 +255,7 @@ pub(crate) fn change_clothing(
     rng: &mut Rng,
 ) -> &'static str {
     let mut active = 0u32;
-    for (index, &(name, _)) in WARDROBE.iter().enumerate() {
+    for (index, &(name, _)) in tables().wardrobe.iter().enumerate() {
         if is_active(name) {
             active |= 1u32 << index;
         }
@@ -486,20 +265,20 @@ pub(crate) fn change_clothing(
 
 #[cfg(test)]
 mod tests {
-    use super::{ALTERNATIVES, AppearanceState, INSTALLS};
+    use super::{AppearanceState, tables};
 
     #[test]
     fn every_clothing_receiver_can_be_selected_and_installed() {
-        use crate::items::{ItemKind, RECEIVERS};
+        use crate::items::{ItemKind, receivers};
         use openosaka_content::save::{ItemKey, SavedItem};
 
-        for &(key, _) in &super::WARDROBE {
+        for &(key, _) in &tables().wardrobe {
             assert!(
-                RECEIVERS.iter().any(|&(name, kind, _)| name == key && kind == ItemKind::Clothing),
+                receivers().iter().any(|&(name, kind, _)| name == key && kind == ItemKind::Clothing),
                 "{key} has no clothing receiver"
             );
         }
-        for &(key, _, _) in RECEIVERS.iter().filter(|(_, kind, _)| *kind == ItemKind::Clothing) {
+        for &(key, _, _) in receivers().iter().filter(|(_, kind, _)| *kind == ItemKind::Clothing) {
             let items = [SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: 1 }];
             let chosen = super::choose_startup_clothing(&items, true, &mut crate::Rng::new(1));
             assert_eq!(chosen, key, "{key} cannot be selected from its save record");
@@ -510,8 +289,12 @@ mod tests {
 
     #[test]
     fn every_install_entry_selects_a_valid_alternative_and_installs() {
-        for install in &INSTALLS {
-            assert!(install.selected_alternative < ALTERNATIVES.len(), "{} selects a missing alternative", install.key);
+        for install in &tables().installs {
+            assert!(
+                install.selected_alternative < tables().alternatives.len(),
+                "{} selects a missing alternative",
+                install.key
+            );
             let _ = AppearanceState::new(install.key);
         }
     }

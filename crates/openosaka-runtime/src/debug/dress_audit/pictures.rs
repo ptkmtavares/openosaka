@@ -6,7 +6,7 @@ use std::fmt::{self, Write as _};
 
 use openosaka_content::ContentStore;
 use openosaka_scene::physics::BodyWitness;
-use openosaka_sim::registry::ENTRIES;
+use openosaka_sim::registry::base_entries;
 
 use super::drivers::{observed_pass, spec};
 use super::sample::{observe_error, observed_witness};
@@ -151,7 +151,7 @@ pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &
     let transition = TransitionCfg::new(content, &options.transition)?;
     let setup = build_setup(content)?;
     let find = |name: &str| {
-        ENTRIES.iter().position(|entry| entry.action == name).ok_or_else(|| AuditError::UnknownClip {
+        base_entries().iter().position(|entry| entry.action == name).ok_or_else(|| AuditError::UnknownClip {
             option: "pairs",
             pose_bearing: false,
             name: name.to_string(),

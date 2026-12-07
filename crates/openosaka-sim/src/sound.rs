@@ -6,7 +6,7 @@
 //! the pose did before; there is no edge latch.
 //!
 //! The walked tree is the live one (`ChainPose::children`): the 26 wrapper actions (`00403e90`,
-//! `registry::WRAPPERS`) move a node with `AddChild`, so a carried item's `<item>Handling` hangs under its
+//! `registry::wrappers()`) move a node with `AddChild`, so a carried item's `<item>Handling` hangs under its
 //! `<item>Init` at rest and under Osaka's `osakaHandling{L,R,C}` while held (CONFIRMED live).
 //! The ancestors the walker passes are therefore whatever the tree says: for a placed
 //! item `Handling`, `Init`, `Root`, the item element `<item>_root`; for a held one the hand, the arm/spine bones,
@@ -117,7 +117,7 @@ impl SoundGraph {
                 } else {
                     let name = pose.transforms()[root].name();
                     let key = name.strip_suffix("Root").unwrap_or(name);
-                    let receiver = crate::items::RECEIVERS
+                    let receiver = crate::items::receivers()
                         .iter()
                         .position(|&(r_key, class, _)| r_key == key && class == crate::items::ItemKind::RoomItem);
                     let rank = ELEMENT_ORDER

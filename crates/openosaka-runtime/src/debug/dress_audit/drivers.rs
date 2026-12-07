@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
-use openosaka_sim::registry::{ENTRIES, Kind};
+use openosaka_sim::registry::{Kind, base_entries};
 
 use super::{Cfg, Group, Mode, Observer, RunOut, Setup};
 use crate::debug::audit::{AuditError, with_world};
@@ -106,8 +106,8 @@ fn forced(
     worker: usize,
 ) -> Result<RunOut, AuditError> {
     let pointer = CameraPointer::default();
-    let pose_entries: Vec<usize> = (0..ENTRIES.len())
-        .filter(|&i| matches!(ENTRIES[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
+    let pose_entries: Vec<usize> = (0..base_entries().len())
+        .filter(|&i| matches!(base_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
         .collect();
     let all = cycles(&pose_entries, cfg.forced_stride);
     with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {

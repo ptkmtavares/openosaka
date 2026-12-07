@@ -1,6 +1,6 @@
 //! The gates of the groups and the accepted exceptions: which failing rows fail the audit, and why a row is excused.
 
-use openosaka_sim::registry::ENTRIES;
+use openosaka_sim::registry::base_entries;
 
 use super::{Gate, Group, POSITION_FLOOR, Scored, Shape, Verdict};
 use crate::world::transition::{OFF_STAGE_MIN, RELOCATION_MIN};
@@ -110,7 +110,7 @@ impl Scored {
     fn teleports(&self) -> bool {
         [&self.from, &self.to]
             .into_iter()
-            .any(|name| ENTRIES.iter().any(|entry| entry.action == name.as_str() && entry.teleports()))
+            .any(|name| base_entries().iter().any(|entry| entry.action == name.as_str() && entry.teleports()))
     }
     /// Why the row is an accepted exception ([`ACCEPTED_SOURCE_SNAPS`], [`TELEPORT_REASON`], the instance handoff of
     /// [`ARRIVAL_SOURCES`], the glides of [`GLIDE_PAIRS`], the bed entry of [`BED_ENTRY_FROM`]), if it is.

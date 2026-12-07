@@ -8,7 +8,7 @@ use openosaka_content::{
     native_save::encode_native_save,
     save::{ItemKey, ProgressView, SavedItem},
 };
-use openosaka_sim::items::{RECEIVERS, from_save};
+use openosaka_sim::items::{from_save, receivers};
 
 use crate::{ImportError, Result};
 
@@ -66,7 +66,7 @@ const PRESERVED_MAX_STATUS: u32 = 2;
 fn dropped_unknown_records(items: &[SavedItem<'_>], preserved: &[(String, u32)]) -> usize {
     items
         .iter()
-        .filter(|item| !RECEIVERS.iter().any(|&(key, _, _)| item.key.matches_ansi_cstr(key.as_bytes())))
+        .filter(|item| !receivers().iter().any(|&(key, _, _)| item.key.matches_ansi_cstr(key.as_bytes())))
         .filter(|item| {
             item.status > PRESERVED_MAX_STATUS
                 || !preserved.iter().any(|(key, _)| item.key.matches_ansi_cstr(key.as_bytes()))

@@ -9,7 +9,7 @@ use openosaka_content::{
 use openosaka_runtime::session::{
     Command, CommandError, Event, EventKind, OfferPhase, Profile, Session, SessionConfig, SessionError, WorldState,
 };
-use openosaka_sim::{ending::Phase, items::RECEIVERS};
+use openosaka_sim::{ending::Phase, items::receivers};
 use openosaka_testkit::Scratch;
 
 use crate::support::content;
@@ -41,7 +41,7 @@ fn profile_with(
     money: u32,
     owned: impl Fn(&str) -> bool,
 ) -> Persistence {
-    let items: Vec<SavedItem<'_>> = RECEIVERS
+    let items: Vec<SavedItem<'_>> = receivers()
         .iter()
         .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
         .collect();

@@ -10,7 +10,7 @@ use openosaka_scene::scene::{
 };
 use openosaka_sim::{
     AudioEvent,
-    items::ACCESSORY_NODES,
+    items::accessory_nodes,
     scheduler::INTERVAL_MS,
     shop::{Shop, ShopRoots, ShopStage, ShopView},
     simulation::{Items, SavedProgress, Simulation},
@@ -56,7 +56,7 @@ pub(super) fn shop_overlay(
     let candidate = shop.candidate?;
     let receiver = items.candidates.iter().find(|item| item.key == candidate.key);
     let clothing = receiver.is_some_and(|item| item.is_clothing);
-    let accessory_node = ACCESSORY_NODES.iter().find(|(key, _)| *key == candidate.key).map(|(_, node)| *node);
+    let accessory_node = accessory_nodes().iter().find(|(key, _)| *key == candidate.key).map(|(_, node)| *node);
     Some(ShopOverlay {
         viewport,
         tv_root: roots.tv(shop.updates),

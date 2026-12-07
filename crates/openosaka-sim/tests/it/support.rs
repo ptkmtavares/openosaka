@@ -47,7 +47,7 @@ pub(crate) mod synthetic {
     use std::ops::Deref;
 
     use openosaka_content::{ContentStore, ModelAsset, SceneNode, TransformNode};
-    use openosaka_sim::registry::ENTRIES;
+    use openosaka_sim::registry::base_entries;
     use openosaka_testkit::Scratch;
     use serde_json::json;
 
@@ -167,7 +167,7 @@ pub(crate) mod synthetic {
 
     /// Every clip group a world loads (the pose-free `wait`, `fade` and callback entries have none).
     pub(crate) fn all_groups() -> BTreeSet<&'static str> {
-        ENTRIES.iter().map(|entry| entry.group).filter(|group| !group.is_empty()).chain(EXTRA_GROUPS).collect()
+        base_entries().iter().map(|entry| entry.group).filter(|group| !group.is_empty()).chain(EXTRA_GROUPS).collect()
     }
 
     /// The store of [`all_groups`].

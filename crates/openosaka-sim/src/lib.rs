@@ -34,6 +34,7 @@ pub mod shop;
 pub mod simulation;
 pub mod sound;
 pub mod supplier;
+mod tables;
 pub mod walk;
 pub mod world;
 pub use clothing::{AppearanceNodeGate, AppearanceState, AppearanceTexture, choose_startup_clothing};

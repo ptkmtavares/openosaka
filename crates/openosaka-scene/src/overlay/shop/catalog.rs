@@ -130,7 +130,7 @@ fn clothing_sprite(key: &str) -> Option<&'static str> {
 }
 
 /// Candidate display kind for a registry key (`00426090`): the caller supplies the constructor-backed
-/// `ACCESSORY_NODES` OSAKA group for `004e5440` accessories; clothing uses its `clothR_*` sprite, and
+/// `accessory_nodes()` OSAKA group for `004e5440` accessories; clothing uses its `clothR_*` sprite, and
 /// `004e550c` item receivers use their `ITEM_MODELS` model under `*Handling`.
 pub fn candidate_display(key: &str, clothing: bool, accessory_node: Option<&'static str>) -> CandidateDisplay {
     if clothing {

@@ -1,8 +1,8 @@
-//! The Luau VM of a world: its sandbox, its budgets and the three stages of the rules written in it.
+//! The Luau VM of a world: its sandbox, its budgets and the stages of the rules written in it.
 //!
-//! The rules are Luau in the Factorio model (`knowledge/rearchitecture/ruleset-in-luau.md`): the data stage
-//! ([`data`]) runs once at load and declares gates, choices, replacements and scripts with `data:extend`; the run stage
-//! calls the functions they carry with the facts of the moment ([`facts`] for choices, [`actions`] for scripts).
+//! The rules are Luau in two stages: the data stage ([`data`]) runs once at load and declares gates, choices,
+//! replacements, scripts and the plain tables of items, actions and clothing with `data:extend`; the run stage calls the
+//! functions the prototypes carry with the facts of the moment ([`facts`] for choices, [`actions`] for scripts).
 //!
 //! The only library a file sees is a frozen copy of `math` (without `random`), `string`, `table` and `utf8`, and the
 //! few base functions that cannot reach the host. The only source of chance is the engine's draw, so the draw order is
@@ -11,11 +11,13 @@
 mod actions;
 mod data;
 mod facts;
+mod tables;
 
 pub(crate) use actions::ActionCall;
 pub use data::{ChoiceDef, ReplaceDef};
 pub(crate) use data::{Declared, MAX_STAGE_RECORDS, RecordDef, ScriptDef, WeightDef};
 pub(crate) use facts::{PickCall, with_facts};
+pub(crate) use tables::{ActionKindDef, AlternativeDef, CallbackName, ItemClass, PairDef, TableDefs};
 
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use std::cell::Cell;

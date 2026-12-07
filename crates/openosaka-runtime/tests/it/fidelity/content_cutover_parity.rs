@@ -19,7 +19,7 @@ use openosaka_content::{ContentStore, ModelAsset};
 use openosaka_import::original::save::SaveFile;
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};
 use openosaka_sim::action::{ActionOrigin, Actor, Command, Params, expand_script};
-use openosaka_sim::registry::{self, ENTRIES, Kind};
+use openosaka_sim::registry::{self, Kind, base_entries};
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;
 use openosaka_sim::simulation::{Simulation, Start};
@@ -366,7 +366,7 @@ fn the_face_selector_and_node_visibility_match_the_original_per_flow_and_clip() 
         );
     }
     let mut clips = serde_json::Map::new();
-    for entry in ENTRIES.iter().filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper)) {
+    for entry in base_entries().iter().filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper)) {
         let trace = clip_trace(entry.action);
         clips.insert(
             entry.action.to_owned(),

@@ -79,7 +79,7 @@ fn cues(
 fn every_wrapper_binding_moves_its_child_at_the_recorded_moment() {
     let mut resolved = 0;
     with_scene(|hgm, props| {
-        for binding in registry::WRAPPERS {
+        for binding in registry::wrappers() {
             {
                 let mut w = world(hgm, props);
                 let (Some(parent), Some(child)) =
@@ -320,14 +320,14 @@ fn reparent_appends_and_cue_order_follows_the_live_child_list() {
 fn wrapper_hook_zeroes_child_trs_at_its_boundary() {
     let mut animated_before_hook = 0;
     with_scene(|hgm, props| {
-        for binding in registry::WRAPPERS {
+        for binding in registry::wrappers() {
             let mut w = world(hgm, props);
             let (Some(parent), Some(child)) =
                 (w.actor.pose.index_of(binding.parent), w.actor.pose.index_of(binding.child))
             else {
                 continue;
             };
-            let object = (0..registry::ENTRIES.len()).find(|&i| w.objects.name(i) == binding.action).unwrap();
+            let object = (0..registry::base_entries().len()).find(|&i| w.objects.name(i) == binding.action).unwrap();
             let scale = w.actor.pose.transforms()[child].scalars()[6..].to_vec();
             if w.actor.pose.parent(child) == Some(parent) {
                 // A Release target is already the rest parent (AddChild is idempotent there): displace the node

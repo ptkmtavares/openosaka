@@ -6,15 +6,15 @@ use openosaka_content::{
     mods::{SoundEventBinding, SoundEventSelector, animation_ticket},
 };
 use openosaka_sim::{
-    items::{ItemKind, RECEIVERS},
-    registry::{ENTRIES, Kind},
+    items::{ItemKind, receivers},
+    registry::{Kind, base_entries},
     simulation::Simulation,
 };
 
 /// Maximum duration of a mod event sound, in seconds. Source: `docs/modding/Sounds.md`.
 const MAX_MOD_SOUND_SECONDS: usize = 10;
 
-/// The simulation condition that plays a mod's sound. Indices are positions in `ENTRIES` (actions) or `RECEIVERS`
+/// The simulation condition that plays a mod's sound. Indices are positions in `base_entries()` (actions) or `receivers()`
 /// (items).
 #[derive(Clone)]
 enum Trigger {
@@ -219,9 +219,9 @@ fn cycle_boundary(previous: Option<u64>, tick: u64, ticks: u32) -> bool {
         && previous.map_or(tick == 0, |previous| previous.checked_add(1) == Some(tick))
 }
 
-/// The position of the item `key` in `RECEIVERS`.
+/// The position of the item `key` in `receivers()`.
 fn receiver(key: &str) -> Option<usize> {
-    RECEIVERS.iter().position(|&(name, _, _)| name == key)
+    receivers().iter().position(|&(name, _, _)| name == key)
 }
 
 /// The item the open shop offer shows, if any.
@@ -234,14 +234,14 @@ fn offered(sim: &Simulation<'_>) -> Option<usize> {
 fn gate(trigger: &Trigger, sim: &Simulation<'_>) -> bool {
     match *trigger {
         Trigger::Worn(index) => {
-            let (key, kind, _) = RECEIVERS[index];
+            let (key, kind, _) = receivers()[index];
             match kind {
                 ItemKind::Clothing => sim.clothing() == key,
                 ItemKind::Accessory => sim.items().is_worn(key),
                 _ => false,
             }
         }
-        Trigger::Shown(index) => sim.items().scene_gate(RECEIVERS[index].0),
+        Trigger::Shown(index) => sim.items().scene_gate(receivers()[index].0),
         _ => false,
     }
 }
@@ -268,12 +268,12 @@ fn resolve(content: &ContentStore, source: &SoundEventBinding) -> Result<Trigger
 
 /// The trigger a selector names, or `None` when this game has no such action, item or cycle clip.
 fn trigger_of(content: &ContentStore, selector: &SoundEventSelector) -> Option<Trigger> {
-    let action = |name: &str| ENTRIES.iter().position(|entry| entry.action == name);
+    let action = |name: &str| base_entries().iter().position(|entry| entry.action == name);
     match selector {
         SoundEventSelector::ActionStart { action: name } => action(name).map(Trigger::ActionStart),
         SoundEventSelector::ActionFrame { action: name, frame } => {
             let index = action(name)?;
-            let entry = &ENTRIES[index];
+            let entry = &base_entries()[index];
             if !matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper) || *frame == 0 {
                 return None;
             }
@@ -283,10 +283,10 @@ fn trigger_of(content: &ContentStore, selector: &SoundEventSelector) -> Option<T
         SoundEventSelector::ShopOffer { item } => receiver(item).map(Trigger::Offer),
         SoundEventSelector::ShopPurchase { item } => receiver(item).map(Trigger::Purchase),
         SoundEventSelector::ItemWorn { item } => receiver(item)
-            .filter(|&i| matches!(RECEIVERS[i].1, ItemKind::Accessory | ItemKind::Clothing))
+            .filter(|&i| matches!(receivers()[i].1, ItemKind::Accessory | ItemKind::Clothing))
             .map(Trigger::Worn),
         SoundEventSelector::ItemShown { item } => {
-            receiver(item).filter(|&i| RECEIVERS[i].1 == ItemKind::RoomItem).map(Trigger::Shown)
+            receiver(item).filter(|&i| receivers()[i].1 == ItemKind::RoomItem).map(Trigger::Shown)
         }
         SoundEventSelector::DecorCycle { decor, clip } => {
             let decoration = content.room_decorations().iter().find(|entry| entry.id == *decor)?;

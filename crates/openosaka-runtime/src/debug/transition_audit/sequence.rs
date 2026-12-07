@@ -5,7 +5,7 @@ use openosaka_sim::rules::Rules;
 use std::collections::HashMap;
 
 use openosaka_sim::action::{Command, Name, Params};
-use openosaka_sim::registry::{ENTRIES, Kind};
+use openosaka_sim::registry::{Kind, base_entries};
 
 use super::analysis::analyze;
 use super::drivers::{bone_names, spec};
@@ -75,12 +75,12 @@ const SEQUENCE_LEAD_FRAMES: usize = 4;
 const SEQUENCE_MAX_FRAMES: usize = 60_000;
 
 fn entry_of(name: &str) -> Option<usize> {
-    ENTRIES.iter().position(|entry| entry.action == name)
+    base_entries().iter().position(|entry| entry.action == name)
 }
 
 /// Registry entries that carry or hold the actor's pose: the ones a transition is judged between.
 fn pose_bearing(entry: usize) -> bool {
-    matches!(ENTRIES[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper | Kind::Wait)
+    matches!(base_entries()[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper | Kind::Wait)
 }
 
 /// The builders' own queues, every branch they take within [`SEQUENCE_DRAWS`] draws. A script that does not start with a walk gets
@@ -114,7 +114,8 @@ pub(in crate::debug) fn scripts(
                 let structure = commands
                     .iter()
                     .map(|c| {
-                        let walk = entry_of(&c.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }));
+                        let walk =
+                            entry_of(&c.name).is_some_and(|i| matches!(base_entries()[i].kind, Kind::Walk { .. }));
                         let params = if walk { Vec::new() } else { c.params.iter().map(ToString::to_string).collect() };
                         (c.name.clone(), params)
                     })
@@ -127,7 +128,7 @@ pub(in crate::debug) fn scripts(
                 let first = commands.iter().find(|c| entry_of(&c.name).is_some_and(pose_bearing));
                 if let Some(first) = first
                     && !sleeping
-                    && !entry_of(&first.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }))
+                    && !entry_of(&first.name).is_some_and(|i| matches!(base_entries()[i].kind, Kind::Walk { .. }))
                     && let Some(origin) = origins.iter().find(|o| first.name == o.action_name)
                 {
                     let [x, _, z] = origin.stored_origin;

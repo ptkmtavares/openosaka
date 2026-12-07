@@ -8,7 +8,7 @@ use openosaka_scene::{
     overlay::shop::{CLOTHING_SPRITES, CandidateDisplay, SHOP_MODELS, ShopOverlay, candidate_display, tv_item_texture},
     scene::{AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout},
 };
-use openosaka_sim::{items::ACCESSORY_NODES, shop::ShopRoots};
+use openosaka_sim::{items::accessory_nodes, shop::ShopRoots};
 
 /// A shop frame retained across a canvas change (UI viewport 640x480 -> 600x480, aspect 4:3 -> 1.25, the roots of the
 /// new viewport) equals the fresh preparation of the same pass on the new canvas: overlay camera, skin matrices and
@@ -292,10 +292,10 @@ fn every_item_model_places_its_receiver_groups() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn chiyocap_uses_its_constructor_backed_osaka_node() {
-    for &(key, node) in &ACCESSORY_NODES {
+    for &(key, node) in accessory_nodes() {
         assert_eq!(candidate_display(key, false, Some(node)), CandidateDisplay::Accessory(node), "{key}");
     }
-    let node = ACCESSORY_NODES.iter().find(|(key, _)| *key == "chiyoCap").unwrap().1;
+    let node = accessory_nodes().iter().find(|(key, _)| *key == "chiyoCap").unwrap().1;
     let display = candidate_display("chiyoCap", false, Some(node));
     assert_eq!(display, CandidateDisplay::Accessory(node));
     assert!(!candidate_draws(display).is_empty(), "chiyoCap draws its OSAKA geometry");

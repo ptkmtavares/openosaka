@@ -65,7 +65,7 @@ use openosaka_content::ContentStore;
 use openosaka_sim::{
     action::{Name, Params},
     ending::Phase,
-    items::RECEIVERS,
+    items::receivers,
     shop::{Shop, ShopStage, ShopView},
 };
 
@@ -119,7 +119,7 @@ struct Watch {
 
 /// The registry's own `'static` spelling of the receiver `key`: events carry it without copying.
 fn receiver_key(key: &str) -> Option<&'static str> {
-    RECEIVERS.iter().map(|&(name, ..)| name).find(|&name| name == key)
+    receivers().iter().map(|&(name, ..)| name).find(|&name| name == key)
 }
 
 /// The item and price of the open shop offer, in the spelling events carry; `None` while the shop is closed.
@@ -485,8 +485,8 @@ impl<'s> Session<'s> {
             heading: sim.actor().instance[HEADING],
             sleeping: sim.brain().sleeping,
             needs: sim.brain().needs,
-            items: RECEIVERS.iter().map(|&(key, ..)| key).filter(|key| items.active(key)).collect(),
-            worn: RECEIVERS
+            items: receivers().iter().map(|&(key, ..)| key).filter(|key| items.active(key)).collect(),
+            worn: receivers()
                 .iter()
                 .map(|&(key, ..)| key)
                 .filter(|key| items.active(key) && items.is_worn(key))
@@ -567,7 +567,7 @@ impl<'s> Session<'s> {
             push(EventKind::MoneyChanged { from: watch.money, to: money });
             watch.money = money;
         }
-        for ((owned, candidate), &(key, ..)) in watch.owned.iter_mut().zip(&sim.items().candidates).zip(&RECEIVERS) {
+        for ((owned, candidate), &(key, ..)) in watch.owned.iter_mut().zip(&sim.items().candidates).zip(receivers()) {
             if *owned != candidate.owned {
                 *owned = candidate.owned;
                 push(if *owned { EventKind::ItemGained(key) } else { EventKind::ItemLost(key) });

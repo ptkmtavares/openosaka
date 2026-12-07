@@ -55,7 +55,7 @@ Patterns and modern idioms: `skill://openosaka-code`.
 
 ## Dependencies
 
-- A dependency only where a little own code cannot do the job (codecs, GPU, windowing, audio I/O, TOML, CLI, MCP), at its latest stable release.
+- A dependency only where a little own code cannot do the job (codecs, GPU, windowing, audio I/O, TOML, CLI, MCP, the Luau VM that runs the rules), at its latest stable release.
 - A new dependency needs maintainer approval [tidy `EXTERNAL`]. Versions live only in `[workspace.dependencies]`; members use `workspace = true` [tidy].
 
 How to evaluate, add or upgrade one: `skill://openosaka-deps`.

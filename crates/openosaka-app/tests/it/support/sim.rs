@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_content::{ContentStore, ModelAsset};
-use openosaka_sim::items::RECEIVERS;
+use openosaka_sim::items::receivers;
 
 /// The imported content directory (tier 2), read once.
 pub(crate) fn base_content() -> &'static Path {
@@ -66,7 +66,7 @@ pub(crate) struct Progression {
 
 impl Progression {
     fn of(owned: impl Fn(&str) -> bool) -> Self {
-        let items = RECEIVERS
+        let items = receivers()
             .iter()
             .map(|&(key, _, _)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
             .collect();

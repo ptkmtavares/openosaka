@@ -2,9 +2,9 @@
 //! time ratio).
 
 use openosaka_sim::{
-    items::{ItemKind, RECEIVERS},
+    items::{ItemKind, receivers},
     layer::Layers,
-    registry::{ENTRIES, Kind, entries},
+    registry::{Kind, base_entries, entries},
 };
 
 use super::Needs;
@@ -153,7 +153,7 @@ pub struct ActionInfo {
 
 /// Every registry action, in registry order.
 pub fn actions() -> Vec<ActionInfo> {
-    ENTRIES
+    base_entries()
         .iter()
         .map(|entry| ActionInfo {
             name: entry.action,
@@ -185,7 +185,7 @@ pub struct ItemInfo {
 
 /// Every item receiver, sorted by key.
 pub fn items() -> Vec<ItemInfo> {
-    RECEIVERS
+    receivers()
         .iter()
         .map(|&(key, class, price)| ItemInfo {
             key,
@@ -221,10 +221,10 @@ pub(super) fn known_action(name: &str, layers: Layers) -> Result<&'static str, C
 
 /// The registry's own spelling of the receiver `key`, or the error that lists every valid receiver.
 pub(super) fn known_item(key: &str) -> Result<&'static str, CommandError> {
-    RECEIVERS.iter().find(|&&(candidate, ..)| candidate == key).map(|&(candidate, ..)| candidate).ok_or_else(|| {
+    receivers().iter().find(|&&(candidate, ..)| candidate == key).map(|&(candidate, ..)| candidate).ok_or_else(|| {
         CommandError::UnknownItem {
             key: key.to_owned(),
-            valid: RECEIVERS.iter().map(|&(candidate, ..)| candidate).collect(),
+            valid: receivers().iter().map(|&(candidate, ..)| candidate).collect(),
         }
     })
 }

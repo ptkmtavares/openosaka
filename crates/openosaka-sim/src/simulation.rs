@@ -269,7 +269,7 @@ impl Items<'_> {
 
     /// The writer state of every known receiver in registry order: what [`Self::known_saved_items`] collects.
     fn known_saved_records(&self) -> impl Iterator<Item = SavedItem<'static>> + '_ {
-        crate::items::RECEIVERS.iter().zip(&self.candidates).map(|(&(key, class, _), candidate)| {
+        crate::items::receivers().iter().zip(&self.candidates).map(|(&(key, class, _), candidate)| {
             let present = if class == crate::items::ItemKind::RoomItem { candidate.present } else { candidate.owned };
             let status = if !present {
                 0
@@ -495,7 +495,7 @@ impl<'a> Simulation<'a> {
         let items = crate::items::from_save(progress.items);
         let save_spare = SavedProgress {
             balance: 0,
-            items: Vec::with_capacity(crate::items::RECEIVERS.len()),
+            items: Vec::with_capacity(crate::items::receivers().len()),
             unknown: Vec::with_capacity(items.unknown_saved.len()),
         };
         let sound = SoundGraph::new(&registry.construction_pose);
@@ -535,7 +535,7 @@ impl<'a> Simulation<'a> {
         let owned = simulation.items.active("ending");
         simulation.actor.pose.set_gate("Tv", if owned { 0.0 } else { 1.0 });
         simulation.actor.pose.set_gate("tv2003lcdvc", if owned { 1.0 } else { 0.0 });
-        for (key, node) in crate::items::ACCESSORY_NODES {
+        for (key, node) in crate::items::accessory_nodes() {
             simulation.actor.pose.set_gate(node, if simulation.items.is_worn(key) { 1.0 } else { 0.0 });
         }
         simulation
@@ -551,11 +551,11 @@ impl<'a> Simulation<'a> {
     }
 
     fn accessories_worn(&self) -> [bool; 39] {
-        // Candidates are built in RECEIVERS order, so a RECEIVERS position indexes `worn`.
+        // Candidates are built in receivers() order, so a receivers() position indexes `worn`.
         static INDICES: std::sync::LazyLock<[Option<usize>; 39]> = std::sync::LazyLock::new(|| {
             std::array::from_fn(|index| {
-                let name = crate::items::ACCESSORY_NODES[index].0;
-                crate::items::RECEIVERS.iter().position(|&(key, _, _)| key == name)
+                let name = crate::items::accessory_nodes()[index].0;
+                crate::items::receivers().iter().position(|&(key, _, _)| key == name)
             })
         });
         std::array::from_fn(|index| INDICES[index].is_some_and(|slot| self.items.worn[slot]))
@@ -704,7 +704,7 @@ impl<'a> Simulation<'a> {
         self.actor.callbacks.clear();
         for (index, worn) in self.accessories_worn().into_iter().enumerate() {
             if worn != worn_before[index] {
-                self.actor.pose.set_gate(crate::items::ACCESSORY_NODES[index].1, if worn { 1.0 } else { 0.0 });
+                self.actor.pose.set_gate(crate::items::accessory_nodes()[index].1, if worn { 1.0 } else { 0.0 });
             }
         }
         if !offline && ending_requested {
@@ -925,7 +925,7 @@ impl<'a> Simulation<'a> {
     /// is true over all priced receivers, both counted as integers and divided in f32. The caller scales by 100.
     pub fn completion_ratio(&self) -> f32 {
         let (mut owned, mut priced) = (0_i32, 0_i32);
-        for (&(_, class, price), candidate) in crate::items::RECEIVERS.iter().zip(&self.items.candidates) {
+        for (&(_, class, price), candidate) in crate::items::receivers().iter().zip(&self.items.candidates) {
             if price == 0 {
                 continue;
             }
