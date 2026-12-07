@@ -61,9 +61,16 @@ fn explicit_profile_persists_the_purchase_and_restores_the_camera_across_runs() 
     let on = ["--persistence", "on", "--saves-dir", saves_dir];
 
     // Run one starts from the seeded profile, buys the ending (a source shop close) and ends gracefully: the profile
-    // now holds the run's own state.
+    // now holds the run's own state. The offer opens when her routine reaches the TV, a moment that moves whenever the
+    // routine changes, so a click every 50 updates over a wide window finds it open; a click with no offer open does
+    // nothing, and none follows the purchase.
     seed_profile(&profile.0.join("saves/default"));
-    let first = profile_run(&profile, &[&["--click", "1064", "68", "172"][..], &on].concat(), "1300");
+    let clicks: Vec<String> = (1000..=2000)
+        .step_by(50)
+        .flat_map(|update| ["--click".to_owned(), update.to_string(), "68".to_owned(), "172".to_owned()])
+        .collect();
+    let first_args: Vec<&str> = clicks.iter().map(String::as_str).chain(on).collect();
+    let first = profile_run(&profile, &first_args, "2400");
     assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     let first = String::from_utf8_lossy(&first.stdout).into_owned();
     assert!(first.contains("ending owned true scene true"), "{first}");
