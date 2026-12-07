@@ -10,14 +10,14 @@ use openosaka_sim::{
     world::WorldClock,
 };
 
-/// Captured 640x480 client pixel of the visible "Click me to Buy" sign (`tests/shopping.rs`).
+/// Captured 640x480 client pixel of the visible "Click me to Buy" sign (`openosaka-sim/tests/it/shopping.rs`).
 const HIT: ShopInput = ShopInput { click: Some((68, 172)), viewport: (640, 480) };
 /// Far left of the sign: `Shop::hit_test` rejects it (X = -33600 < -32000 at 640x480).
 const MISS: ShopInput = ShopInput { click: Some((0, 0)), viewport: (640, 480) };
 const ENDING_SEED: u32 = 1_791_478_514;
 const MAX_STEPS: usize = 60_000;
 const POST_STEPS: usize = 600;
-/// EndRoll updates (`tests/ending.rs::end_roll_length_is_the_f32_cursor_count`).
+/// EndRoll updates (`openosaka-sim/tests/it/ending.rs::end_roll_length_is_the_f32_cursor_count`).
 const ROLL_UPDATES: usize = 7705;
 
 const JINGLE: AudioEvent = AudioEvent::Cue("tvJingle");
@@ -107,7 +107,7 @@ fn drive(
     run
 }
 
-/// Seed 1 opens the TV shop on `houchou` at update 6350 (`tests/shopping.rs`); the run continues past
+/// Seed 1 opens the TV shop on `houchou` at update 6350 (`openosaka-sim/tests/it/shopping.rs`); the run continues past
 /// the purchase through the close timer.
 fn shop_run(drain_every: usize, miss_first: bool) -> Run {
     let progression = Progression::reference();
@@ -119,7 +119,7 @@ fn shop_run(drain_every: usize, miss_first: bool) -> Run {
     })
 }
 
-/// The controlled ending save (`tests/ending.rs`), until the scene hands back plus `POST_STEPS`.
+/// The controlled ending save (`openosaka-sim/tests/it/ending.rs`), until the scene hands back plus `POST_STEPS`.
 fn ending_run(drain_every: usize) -> Run {
     let progression = Progression::controlled(&[]);
     let start = Start {
@@ -175,7 +175,7 @@ fn ending_emits_load_play_unload_at_the_fsm_transitions() {
     let created = run.created.expect("the ending scene is built");
     let opened = run.opened.expect("the offer opened the shop");
     // The scene exists before its first update; Init (1261 updates) starts it, FadeOut follows, and the
-    // 600th FadeOut update enters EndRoll (`tests/ending.rs` run-length table).
+    // 600th FadeOut update enters EndRoll (`openosaka-sim/tests/it/ending.rs` run-length table).
     let init = created + 1;
     let fade_out = init + 1261;
     let roll_exit = created + 1860 + ROLL_UPDATES;

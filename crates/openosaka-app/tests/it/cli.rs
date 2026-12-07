@@ -595,6 +595,17 @@ fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "debug")]
+#[test]
+fn a_crash_does_not_panic_again_when_stderr_is_closed() -> TestResult {
+    let scratch = Scratch::new("crash-closed-stderr")?;
+    let (reader, writer) = std::io::pipe()?;
+    drop(reader);
+    let status = scratch.command().args(["debug", "crash-test"]).stderr(std::process::Stdio::from(writer)).status()?;
+    assert_eq!(status.code(), Some(101), "panic hook aborted instead of unwinding: {status}");
+    Ok(())
+}
+
 #[test]
 fn report_without_a_session_says_so() -> TestResult {
     let scratch = Scratch::new("report-empty")?;

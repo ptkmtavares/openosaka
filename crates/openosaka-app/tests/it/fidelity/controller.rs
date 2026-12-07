@@ -53,7 +53,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
     let mut controller = Controller::default();
     assert!(controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &objects));
     let mut rng = Rng::new(1_791_478_514);
-    rng.next_u15(); // startup clothing draw (crates/openosaka-sim/tests/clothing.rs)
+    rng.next_u15(); // startup clothing draw (openosaka-sim/tests/it/clothing.rs)
     let mut brain = Brain::new();
     let mut timing = StartupTiming::new();
     let mut seconds = f32::from_bits(0x477d_2000);

@@ -23,7 +23,7 @@ struct Close {
     after: Option<SavedProgress>,
 }
 
-/// Seed 1 opens the TV shop on `houchou` (price 2850) at update 6350 (`tests/shopping.rs`); the accepted click
+/// Seed 1 opens the TV shop on `houchou` (price 2850) at update 6350 (`openosaka-sim/tests/it/shopping.rs`); the accepted click
 /// buys it and the later close is the request boundary. Steps without a close must carry no request.
 fn buy_and_close(progression: &Progression) -> Close {
     let start =

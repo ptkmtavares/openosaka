@@ -113,6 +113,8 @@ pub(crate) fn run(
             collect(&mut sim, update, &mut cues);
         }
     }
-    collect(&mut sim, updates - 1, &mut cues);
+    if let Some(last) = updates.checked_sub(1) {
+        collect(&mut sim, last, &mut cues);
+    }
     (cues, prints)
 }

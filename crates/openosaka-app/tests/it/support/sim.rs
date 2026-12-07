@@ -36,8 +36,8 @@ pub(crate) const CAMERA_WORDS: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1
 /// The balance of the reference save.
 pub(crate) const BALANCE: u32 = 7940;
 
-/// The receivers the reference save owns at the start; the other 66 are unowned.
-const REFERENCE_OWNED: [&str; 19] = [
+/// The receivers the reference save owns at the start; every receiver not listed is unowned.
+const REFERENCE_OWNED: &[&str] = &[
     "alianCap",
     "antenaCap",
     "aoringoCap",
@@ -73,7 +73,7 @@ impl Progression {
         Self { items }
     }
 
-    /// The reference save: 19 receivers owned, `ending` among the unowned.
+    /// The reference save, with `ending` among the unowned receivers.
     pub(crate) fn reference() -> Self {
         Self::of(|key| REFERENCE_OWNED.contains(&key))
     }

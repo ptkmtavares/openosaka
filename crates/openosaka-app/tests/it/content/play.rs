@@ -27,12 +27,9 @@ fn default_settings_start_headlessly_with_the_shipped_window_config() {
     assert!(text.lines().any(|line| line.starts_with("pass 1 updates 1 ")), "{text}");
 }
 
-/// The reported words after `label` up to the closing bracket, e.g. `camera [447c7bc8, ...]`.
+/// The reported camera words in the line containing `label`, including the brackets.
 fn camera_words<'a>(text: &'a str, label: &str) -> &'a str {
-    let line = text
-        .lines()
-        .find(|line| line.starts_with(label) || line.contains(label))
-        .unwrap_or_else(|| panic!("no {label:?} in:\n{text}"));
+    let line = text.lines().find(|line| line.contains(label)).unwrap_or_else(|| panic!("no {label:?} in:\n{text}"));
     let start = line.find('[').expect("camera words");
     &line[start..=line.find(']').expect("camera words end")]
 }

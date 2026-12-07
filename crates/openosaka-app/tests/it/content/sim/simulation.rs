@@ -1,11 +1,26 @@
+//! Determinism and visible state across simulation updates.
 use crate::support::sim::{Progression, osaka, store};
 use openosaka_sim::scheduler::INTERVAL_MS;
-use openosaka_sim::shop::ShopInput;
+use openosaka_sim::shop::{ShopInput, ShopStage};
 use openosaka_sim::simulation::{Simulation, Start};
 use openosaka_sim::world::WorldClock;
 
+#[derive(Debug, PartialEq)]
+struct Snapshot {
+    rng: u32,
+    world_bits: u32,
+    actor_bits: [u32; 3],
+    controller: Option<usize>,
+    shop_open: bool,
+    shop_stage: ShopStage,
+    displayed_money_bits: u32,
+    candidate_price: Option<u32>,
+    balance: u32,
+    save_writer_calls: u64,
+}
+
 /// Replays a fixed update window; the flag reports whether the ending scene ran in it.
-fn run(seed: u32, updates: usize) -> (Vec<[u32; 12]>, bool) {
+fn run(seed: u32, updates: usize) -> (Vec<Snapshot>, bool) {
     let progression = Progression::reference();
     let start =
         Start { seed, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
@@ -17,20 +32,18 @@ fn run(seed: u32, updates: usize) -> (Vec<[u32; 12]>, bool) {
         ending_seen |= sim.ending().is_some();
         let instance = sim.actor().instance;
         let shop = sim.shop();
-        states.push([
-            sim.rng_state(),
-            sim.world_seconds().to_bits(),
-            instance[0].to_bits(),
-            instance[2].to_bits(),
-            instance[4].to_bits(),
-            sim.controller().current().map_or(u32::MAX, |i| i as u32),
-            shop.open as u32,
-            shop.state as u32,
-            shop.displayed_money.to_bits(),
-            shop.candidate.map_or(u32::MAX, |candidate| candidate.price),
-            sim.brain().balance.get(),
-            sim.save_writer_calls() as u32,
-        ]);
+        states.push(Snapshot {
+            rng: sim.rng_state(),
+            world_bits: sim.world_seconds().to_bits(),
+            actor_bits: [instance[0].to_bits(), instance[2].to_bits(), instance[4].to_bits()],
+            controller: sim.controller().current(),
+            shop_open: shop.open,
+            shop_stage: shop.state,
+            displayed_money_bits: shop.displayed_money.to_bits(),
+            candidate_price: shop.candidate.map(|candidate| candidate.price),
+            balance: sim.brain().balance.get(),
+            save_writer_calls: sim.save_writer_calls(),
+        });
     }
     (states, ending_seen)
 }
@@ -42,9 +55,9 @@ fn autonomous_run_is_deterministic_through_shopping() {
     let (first, first_ending) = run(1_791_478_514, 12_000);
     let (second, second_ending) = run(1_791_478_514, 12_000);
     assert_eq!(first.len(), 12_000);
-    assert!(first.iter().any(|state| state[6] == 1), "seed reaches the shop");
-    assert!(first.windows(2).any(|pair| pair[0][6] == 1 && pair[1][6] == 0), "shop closes");
-    assert!(first.last().unwrap()[11] > 0, "shop close records the save-writer call");
+    assert!(first.iter().any(|state| state.shop_open), "seed reaches the shop");
+    assert!(first.windows(2).any(|pair| pair[0].shop_open && !pair[1].shop_open), "shop closes");
+    assert!(first.last().unwrap().save_writer_calls > 0, "shop close records the save-writer call");
     assert!(!first_ending, "this save does not reach the ending offer");
     assert_eq!((first, first_ending), (second, second_ending));
 }
@@ -55,7 +68,7 @@ fn autonomous_run_is_deterministic_through_shopping() {
 fn different_seeds_diverge() {
     let (a, _) = run(1_791_478_514, 6_000);
     let (b, _) = run(1_791_478_515, 6_000);
-    assert_ne!(a.iter().map(|s| s[5]).collect::<Vec<_>>(), b.iter().map(|s| s[5]).collect::<Vec<_>>());
+    assert_ne!(a.iter().map(|s| s.controller).collect::<Vec<_>>(), b.iter().map(|s| s.controller).collect::<Vec<_>>());
 }
 
 /// The install of an alternative-1 outfit (`pajamaOrange`) hides OSAKA's own body node

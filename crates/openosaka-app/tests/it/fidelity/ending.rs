@@ -1,4 +1,4 @@
-//! G5 ending through the simulation. The controlled save
+//! Ending through the simulation. The controlled save
 //! (84 normal receivers owned, `ending` unowned, balance 7940) offers the ending from supplier 7 with
 //! seed 1791478514; the click owns it at zero cost, and the ending scene runs to handback.
 
@@ -12,7 +12,7 @@ use openosaka_sim::{
 };
 
 const SEED: u32 = 1_791_478_514;
-/// Captured 640x480 client pixel of the visible "Click me to Buy" sign (`shopping.rs`).
+/// Captured 640x480 client pixel of the visible "Click me to Buy" sign (`openosaka-sim/tests/it/shopping.rs`).
 const CLICK: ShopInput = ShopInput { click: Some((68, 172)), viewport: (640, 480) };
 const MAX_STEPS: usize = 60_000;
 /// Updates recorded after handback, to check the return to normal play.
@@ -144,7 +144,7 @@ fn controlled_save_offers_the_ending_and_the_scene_runs_to_handback() {
     let fade_in = (created..finished).find(|&i| steps[i].phase == Some(Phase::FadeIn)).unwrap();
     let n = steps[fade_in].counter as usize;
     assert_eq!(n, ROLL_UPDATES, "EndRoll updates until its clip cursor reaches the bound");
-    assert_eq!(finished, created + 2104 + n, "1261 Init + 600 FadeOut + n EndRoll + 240 FadeIn + 6 Exit updates");
+    assert_eq!(finished, created + 2104 + n, "ending phases share three hand-over updates");
     assert_eq!(
         runs(&steps[created + 1..=finished]),
         vec![

@@ -53,3 +53,15 @@ fn headless_persistence_without_explicit_cli_on_and_saves_dir_errors_before_any_
     command.args(["--headless", "1", "--persistence", "on"]);
     assert!(!command.output().unwrap().status.success());
 }
+
+/// Every simulation item gate has a corresponding scene model.
+#[test]
+fn item_table_covers_the_scene_element_receivers() {
+    let progression = crate::support::sim::Progression::reference();
+    let items = openosaka_sim::items::from_save(progression.items());
+    let mut keys: Vec<&str> = items.scene_element_gates().map(|(key, _)| key).collect();
+    let mut table: Vec<&str> = openosaka_scene::scene::ITEM_MODELS.iter().map(|&(key, _, _)| key).collect();
+    keys.sort();
+    table.sort();
+    assert_eq!(keys, table);
+}

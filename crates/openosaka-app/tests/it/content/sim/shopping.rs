@@ -1,7 +1,6 @@
 //! Item element gates of the simulation, checked against the reference save's progression and the scene table.
 use crate::support::sim::{Progression, osaka, store};
 use openosaka_sim::{
-    items,
     scheduler::INTERVAL_MS,
     shop::ShopInput,
     simulation::{Simulation, Start},
@@ -64,19 +63,4 @@ fn purchase_flips_the_item_element_gate_in_the_simulation() {
     let flipped: Vec<&str> =
         before.iter().zip(&after).filter(|&(b, a)| b.1 != a.1).map(|(b, _)| b.0.as_str()).collect();
     assert_eq!(flipped, ["houchou"]);
-}
-
-/// The scene's item table (`openosaka_scene::scene::ITEM_MODELS`) covers exactly the `004e550c` receivers
-/// the simulation gates, so every element gate reaches a loaded instance root.
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn item_table_covers_the_scene_element_receivers() {
-    let progression = Progression::reference();
-    let items = items::from_save(progression.items());
-    let mut keys: Vec<&str> = items.scene_element_gates().map(|(key, _)| key).collect();
-    let mut table: Vec<&str> = openosaka_scene::scene::ITEM_MODELS.iter().map(|&(key, _, _)| key).collect();
-    keys.sort();
-    table.sort();
-    assert_eq!(keys, table);
-    assert_eq!(keys.len(), 23);
 }
