@@ -408,7 +408,8 @@ pub fn add(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<AddRepo
         if staged.manifest()?.0 != manifest {
             return Err(reject(format!("{}: mod changed during installation", source.display())));
         }
-        let build = build::convert_to(content_dir, mods_dir, id, &mut staged, &stage.join("built"))?;
+        let build = build::convert_to(content_dir, mods_dir, id, &mut staged, &stage.join("built"))
+            .map_err(|error| build::in_mod(id, error))?;
         drop(staged);
         moved(&mut moves, &stage.join("built"), &built)?;
         moved(&mut moves, &staged_path, &installed)?;
@@ -449,7 +450,8 @@ pub fn update(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<Upda
         if staged.manifest()?.0 != manifest {
             return Err(reject(format!("{}: mod changed during update", source.display())));
         }
-        let build = build::convert_to(content_dir, mods_dir, id, &mut staged, &stage.join("built"))?;
+        let build = build::convert_to(content_dir, mods_dir, id, &mut staged, &stage.join("built"))
+            .map_err(|error| build::in_mod(id, error))?;
         Ok((path, build))
     })();
     let (staged_path, build) = match staged_result {

@@ -1,6 +1,6 @@
 //! Author projects and validate or package them without publishing an installed layer.
 
-use super::build::{BuildReport, convert_to};
+use super::build::{BuildReport, convert_to, in_mod};
 use super::install::{LIMITS, ModSource};
 use super::reject;
 use crate::Result;
@@ -237,7 +237,8 @@ pub fn check(content_dir: &Path, mods_dir: &Path, source: &Path, pack: Option<&P
     let temporary = temporary_directory()?;
     let staging = temporary.join("built");
     let result = (|| {
-        let report = convert_to(content_dir, mods_dir, &manifest.id, &mut input, &staging)?;
+        let report = convert_to(content_dir, mods_dir, &manifest.id, &mut input, &staging)
+            .map_err(|error| in_mod(&manifest.id, error))?;
         let record = BuildRecord::read(&staging).map_err(|error| reject(format!("build.toml: {error}")))?;
         if !input.is_zip() {
             let manifest_hash = blake3::hash(&manifest_bytes).to_hex().to_string();

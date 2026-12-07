@@ -463,7 +463,7 @@ fn build_path(content_dir: &Path, mods_dir: &Path, id: &str, path: &Path) -> Res
 }
 
 /// Puts a mod id in front of a rejection so a build of several mods says which one failed.
-fn in_mod(id: &str, error: ImportError) -> ImportError {
+pub(super) fn in_mod(id: &str, error: ImportError) -> ImportError {
     match error {
         ImportError::Mod(message) => ImportError::Mod(format!("mod `{id}`: {message}")),
         other => other,
