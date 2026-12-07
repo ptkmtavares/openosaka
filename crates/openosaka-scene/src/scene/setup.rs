@@ -1,11 +1,13 @@
 use super::{
     CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraMode, ModelAsset, PoseNodeId, PoseState,
-    SceneError, contract,
+    QueuePass, SceneError, contract,
 };
 
+pub(crate) use crate::physics::HAIR_ANCHORS;
 pub(crate) use openosaka_content::contract::HAIR_NAMES;
-pub(crate) const HAIR_ANCHORS: [usize; 7] = [0, 3, 6, 8, 10, 12, 14];
+/// The seven free-end guides of the hair, in guide order.
 pub(crate) const HAIR_FREE: [usize; 7] = [2, 5, 7, 9, 11, 13, 15];
+/// Guides whose local transform the hair solver overrides, in override slot order.
 pub(crate) const HAIR_OVERRIDES: [usize; 9] = [0, 1, 3, 4, 6, 8, 10, 12, 14];
 /// Squared-length floor for the source's SSE vector normalization. Source: `0048c77a`, constant `0052f014`.
 pub(crate) const SOURCE_EPSILON: f32 = 1.4210855e-14;
@@ -27,25 +29,14 @@ pub(crate) struct SceneMaterialOwner {
     pub(super) fade_slot: Option<usize>,
 }
 
-#[derive(Clone, Copy)]
-struct CapturedAppearanceInput {
-    texture: Option<&'static str>,
-    uv: [f32; 5],
+impl SceneMaterialOwner {
+    /// Queue pass of the material's draws (`00469d60`): any of the flag bytes (`+60`, `+61`, geometry `+41`) selects the
+    /// secondary pass.
+    pub(crate) fn pass(&self) -> QueuePass {
+        if self.flags.iter().any(|&flag| flag != 0) { QueuePass::Secondary } else { QueuePass::Primary }
+    }
 }
 
-// CONFIRMED live: all 81 UV owners equal the 00467e50 constructor defaults.
-const SOURCE_APPEARANCE_INPUTS: [CapturedAppearanceInput; 2] = [
-    CapturedAppearanceInput { texture: None, uv: [0.0, 0.0, 0.0, 1.0, 1.0] },
-    CapturedAppearanceInput { texture: Some("maruKage"), uv: [0.0, 0.0, 0.0, 1.0, 1.0] },
-];
-
-pub(crate) fn captured_texture_uv(texture: &str) -> [f32; 5] {
-    SOURCE_APPEARANCE_INPUTS
-        .iter()
-        .find(|input| input.texture == Some(texture))
-        .unwrap_or(&SOURCE_APPEARANCE_INPUTS[0])
-        .uv
-}
 // Gate owners `+20..+34` of the world tick, in pointer order.
 pub(crate) const TIME_OF_DAY_GATE_OWNERS: [&str; 6] = [
     "skyCilinderDay",
@@ -87,6 +78,7 @@ pub struct SceneSetup {
 /// Light-point transform owner (`00452d30`): attached under `renderRootMain`, translation Y literal `0x43960000`
 /// at `0045313d`, no model roots.
 pub(crate) const LIGHT_TRANSFORM: &str = "renderPntLightTransRoom";
+/// Root scalars (TRS) of the light-point transform: translation `(0, 300, 0)`, no rotation, unit scale.
 pub(crate) const LIGHT_ROOT_SCALARS: [f32; 9] = [0.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
 /// Enqueue policy literals at the scene-context call site `00452d99`/`00452da6` (`00470a20` arguments).
@@ -200,7 +192,7 @@ pub(super) fn source_camera_config() -> CameraConfig {
         near: 1.0,
         far: 100.0,
         wheel_timeout: 3_000.0,
-        normalization_epsilon: 1.4210855e-14,
+        normalization_epsilon: SOURCE_EPSILON,
         auto_enabled: true,
     }
 }

@@ -3,10 +3,11 @@
 use super::stage::object_light;
 use super::{
     AMBIENT, BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, OVERLAY_SKIN_TYPE, PRIMITIVE_TRIANGLE_STRIP,
-    PreparedDraw, QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, contract, math, primitive,
+    PreparedDraw, QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive,
     shader_rows,
 };
 use crate::animation::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
+use crate::error::contract;
 use std::sync::LazyLock;
 
 /// Per-target UV channels (`TVAnimateTexture`), written into `channels` (emptied first): `(texture name, [tu, tv, rw, su,
@@ -46,13 +47,13 @@ fn texture_affine(channels: &[(&str, [f32; 5])], name: Option<&str>) -> [[f32; 4
     [[m00, m01, 0.0, tx], [m10, m11, 0.0, ty]]
 }
 
-/// Texture index and name for a loaded shop texture.
+/// Texture index and name for a loaded overlay texture (the shop's and the ending's).
 pub(crate) fn texture_index<'a>(assets: &'a SceneAssets, name: &str) -> Result<(&'a str, usize), SceneError> {
     assets
         .texture_name_indices
         .get(name)
         .map(|&index| (assets.textures[index].name.as_str(), index))
-        .ok_or_else(|| contract(format!("shop overlay texture {name} was not preloaded")))
+        .ok_or_else(|| contract(format!("overlay texture {name} was not preloaded")))
 }
 
 /// Texture name and frame id for an overlay material, unless `override_name` replaces it.

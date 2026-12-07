@@ -10,13 +10,17 @@
 //!
 //! Depends only on `openosaka-content` and `openosaka-core`. Must not depend on `openosaka-import`, `openosaka-sim`,
 //! `openosaka-render`, `openosaka-runtime`, `openosaka-audio`, `openosaka-config` or any windowing/GPU crate.
+/// Pose, cached clips and frame interpolation.
 pub mod animation;
 /// The source camera controller and its provider queue.
 pub mod camera;
+/// Reference replay and fixture readers.
 pub mod debug;
 mod error;
+/// TV shop, menu and ending presentation.
 pub mod overlay;
+/// Secondary motion and colliders.
 pub mod physics;
-/// Scene assets, prepared scenes, setup and queue, overlays and the collider world.
+/// Asset ownership, scene assembly, setup, the draw queue and prepared draws.
 pub mod scene;
 pub use error::SceneError;

@@ -18,9 +18,9 @@ pub(crate) fn contract(message: String) -> SceneError {
 pub enum SceneError {
     /// A curve or a matrix operation failed.
     Core(CoreError),
-    /// A model or a texture could not be read from the content.
+    /// A model, texture, clip or decoration could not be read from the content.
     Content {
-        /// What was read: `"model"` or `"texture"`.
+        /// What kind of content item was read: `"model"`, `"texture"`, `"clip"` or `"decoration"`.
         what: &'static str,
         /// Its logical name.
         name: String,

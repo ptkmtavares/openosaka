@@ -8,9 +8,9 @@ use super::{
     PreparedDraw, PreparedLight, PreparedScene, QueuePass, QueuedSceneEntry, ROOM_INSTANCE, Reprojection,
     ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError, SceneSetup, SecondaryStats, ShaderFamily, ShopClips,
     ShopScene, StrandClearance, SubmeshDef, TIME_OF_DAY_GATE_OWNERS, UiKind, UiLayout, Vec3, VertexSource,
-    append_actor_scene_queues, append_asset_scene_queues, argb_rgba, camera_chain, captured_texture_uv, contract,
-    depth_bucket, derive_strand_clearance, math, primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family,
-    shader_rows, shop, strip_instance_suffix,
+    append_actor_scene_queues, append_asset_scene_queues, argb_rgba, camera_chain, contract, depth_bucket,
+    derive_strand_clearance, math, primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family, shader_rows,
+    shop, strip_instance_suffix,
 };
 
 mod build;
@@ -28,7 +28,27 @@ const APPEARANCE_TEXTURES_HINT: usize = 16;
 /// Height added to the actor's world origin to form the camera's tracked candidate (`00445762`).
 const CAMERA_CANDIDATE_LIFT: f32 = 30.0;
 /// The nine hair guides the solver moves (all but the seven anchored roots), in guide order.
-const HAIR_GUIDES_OBSERVED: [usize; 9] = [1, 2, 4, 5, 7, 9, 11, 13, 15];
+const HAIR_GUIDES_OBSERVED: [usize; 9] = {
+    let mut guides = [0; 9];
+    let (mut filled, mut guide) = (0, 0);
+    while guide < HAIR_NAMES.len() {
+        let mut anchored = false;
+        let mut slot = 0;
+        while slot < HAIR_ANCHORS.len() {
+            if HAIR_ANCHORS[slot] == guide {
+                anchored = true;
+            }
+            slot += 1;
+        }
+        if !anchored {
+            guides[filled] = guide;
+            filled += 1;
+        }
+        guide += 1;
+    }
+    assert!(filled == guides.len());
+    guides
+};
 
 pub(super) struct AutonomousCloth {
     pub(super) asset_index: usize,
@@ -36,6 +56,27 @@ pub(super) struct AutonomousCloth {
     pub(super) solver: DynamicCloth,
     bones: Vec<PoseNodeId>,
     palette_scratch: Vec<Mat4>,
+}
+
+impl AutonomousCloth {
+    /// Whether the garment is drawn: a queue row of its model draws its geometry and the row's transform is render
+    /// enabled. A hidden garment's cloth keeps its last state.
+    fn is_drawn(
+        &self,
+        queue: &[ResolvedSceneQueue<'_>],
+        assets: &SceneAssets,
+        pose: &PoseState<'_>,
+    ) -> Result<bool, SceneError> {
+        for entry in queue.iter().filter(|entry| entry.asset_index == self.asset_index) {
+            let mesh = &assets.assets[entry.asset_index].model.meshes[entry.mesh_index];
+            if entry.submeshes.iter().any(|&submesh| mesh.submeshes[submesh].geometry_index == self.geometry_index)
+                && pose.render_enabled(entry.transform_node)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 struct ModVariant<'source> {
@@ -70,7 +111,9 @@ impl<'source> ModAnimation<'source> {
             return Err(contract(format!("decoration {id}: clip count does not match variants")));
         }
         for (variant, clip) in cycle.variants.iter().zip(clips) {
-            total += u32::from(variant.weight.get());
+            total = total
+                .checked_add(u32::from(variant.weight.get()))
+                .ok_or_else(|| contract(format!("decoration {id}: animation weights overflow")))?;
             let cached = crate::animation::CachedClip::new(clip, pose, asset)?;
             for control in cached.controls() {
                 if let crate::animation::CachedTarget::Scalar { node, component } = control.target
@@ -105,9 +148,11 @@ fn variant_for_ticket(mut ends: impl Iterator<Item = u32>, ticket: u32) -> Optio
     ends.position(|end| ticket < end)
 }
 
-fn animation_phase(tick: u64, ticks: u32, period: f32) -> (u64, f32) {
+/// Clip query time of a decoration animation at engine callback `tick`: the cycle of `ticks` callbacks retimes the
+/// clip's `period`.
+fn animation_query(tick: u64, ticks: u32, period: f32) -> f32 {
     let ticks = u64::from(ticks);
-    (tick / ticks, period * ((tick % ticks) as f32 / ticks as f32))
+    period * ((tick % ticks) as f32 / ticks as f32)
 }
 
 impl AutonomousScene<'_> {
@@ -127,7 +172,7 @@ impl AutonomousScene<'_> {
                 animation.ordinal = Some(ordinal);
             }
             let variant = &animation.variants[animation.selected];
-            let (_, query) = animation_phase(tick, animation.ticks, variant.period);
+            let query = animation_query(tick, animation.ticks, variant.period);
             variant.clip.apply_group(&mut self.pose, variant.name, query)?;
         }
         Ok(())
@@ -136,7 +181,7 @@ impl AutonomousScene<'_> {
 
 /// Stateful pose-driven scene preparation that does not replay fixture callbacks.
 ///
-/// `setup` contains measured stable owner state. Each [`update`](Self::update)
+/// `setup` holds the executable constants of the original's constructors; no capture is read. Each [`update`](Self::update)
 /// applies simulation inputs, [`advance_pass`](Self::advance_pass) advances
 /// camera/cloth preparation on callback one, and [`prepare`](Self::prepare)
 /// builds repeatable draw data without advancing those solvers. Call
@@ -287,10 +332,10 @@ impl<'source> AutonomousScene<'source> {
         self.hair_state.hair_override_at_consume
     }
 
-    /// Read-only witness: the seven free-end guides (`HAIR_FREE`) in the local space of the head as of the last `update`.
+    /// Read-only witness: the seven free-end guides (`HAIR_FREE`) in the local space of the head as of the last `update`,
+    /// in the head's own units: unlike the other two witnesses, the head's scale is not applied back.
     pub fn hair_free_guides_head_local(&self) -> Result<[Vec3; 7], SceneError> {
-        let inverse = math::inverse(&self.hair_state.hair_head_world)?;
-        Ok(HAIR_FREE.map(|index| math::transform_position(self.hair_state.hair.points()[index], &inverse)))
+        self.hair_head_local(HAIR_FREE, false)
     }
 
     /// Largest distance from the head origin to a free-end guide, in world units.
@@ -592,13 +637,9 @@ impl<'source> AutonomousScene<'source> {
         self.camera.committed_words()
     }
 
-    /// Applies one complete OSAKA pose and actor-instance update.
-    ///
-    /// `pose` must yield exactly one `(TRS, render gate, type-14 value)` tuple
-    /// per OSAKA model04 HGM transform, in HGM transform order. `held_texture_selector`
-    /// carries current texture-target type-14 values such as `osaka_face`.
-    /// Candidate positions are queued for the next automatic camera update,
-    /// matching the source Initial transition that consumes no candidate.
+    /// Writes one complete OSAKA pose and the actor instance: per [`PoseWrite`], the scalars when `written` (a source
+    /// property write also clears a hair override), the render gate and the texture selector of its transform, in HGM
+    /// transform order. `held_texture_selector` carries current texture-target type-14 values such as `osaka_face`.
     fn install_pose(
         &mut self,
         pose: impl ExactSizeIterator<Item = PoseWrite>,
@@ -653,6 +694,10 @@ impl<'source> AutonomousScene<'source> {
         Ok(())
     }
 
+    /// Applies one complete OSAKA pose and actor-instance update: `pose` must yield exactly one [`PoseWrite`] per OSAKA
+    /// model04 HGM transform, in HGM transform order. Candidate positions are queued for the next automatic camera
+    /// update, matching the source Initial transition that consumes no candidate. `camera_dt` is in milliseconds.
+    ///
     /// `source` is the authoritative simulation pose: the camera candidate (and so the camera controller and the
     /// committed save words) consumes it, never `pose`, which may be a presentation of it; its `body` is how that
     /// presentation relates to it, which the cloth updates of this pose read.
@@ -725,6 +770,8 @@ impl<'source> AutonomousScene<'source> {
 
     fn update_hair(&mut self) -> Result<(), SceneError> {
         let epoch = self.epoch;
+        // Early consumers of this epoch fill the SDK global cache of the head and the anchors; the hair reads fresh
+        // actor FK below, never those cached values (`scene.rs` tests pin it).
         let _ = self.pose.global_at(self.hair_state.head, epoch)?;
         // The head and all anchors share parent chains: one memo for this update (locals do not change here).
         self.hair_state.fk_memo.clear();
@@ -738,7 +785,7 @@ impl<'source> AutonomousScene<'source> {
             anchors[slot] = [world[12], world[13], world[14]];
         }
         // The modern hair (`secondary_physics`) replaces the original integration; without it the source solver runs.
-        let modern = match self.secondary.as_mut() {
+        match self.secondary.as_mut() {
             Some((world, hair)) => {
                 let started = std::time::Instant::now();
                 let drawn = self.pose.render_enabled(self.actor_root)?;
@@ -751,14 +798,12 @@ impl<'source> AutonomousScene<'source> {
                 };
                 hair.step(&mut self.hair_state.hair, anchors, &head_world, wind, drawn.then_some(&mut *world));
                 world.record(started.elapsed(), true);
-                true
             }
-            None => false,
-        };
-        if !modern {
-            for _ in 0..HAIR_SUBSTEPS {
-                self.hair_state.hair.integrate_step(anchors, self.hair_state.secondary_force);
-                self.hair_state.hair.constrain_pairs();
+            None => {
+                for _ in 0..HAIR_SUBSTEPS {
+                    self.hair_state.hair.integrate_step(anchors, self.hair_state.secondary_force);
+                    self.hair_state.hair.constrain_pairs();
+                }
             }
         }
         self.hair_state.hair_head_world = head_world;
@@ -779,9 +824,7 @@ impl<'source> AutonomousScene<'source> {
     ) -> Result<PreparedScene<'source, 'source>, SceneError> {
         self.install_pose(pose, held_texture_selector, instance, 0.0)?;
         self.pose.update_marukage_shadow(self.osaka_asset)?;
-        self.camera.set()?;
-        self.camera.project(projection.fov_factor, projection.aspect, projection.near, projection.far)?;
-        self.current_camera = Some(self.camera.provider_matrices()?);
+        self.current_camera = Some(self.install_camera(projection)?);
         let parents = if self.secondary.is_some() { Some(self.cloth_collider_parents()?) } else { None };
         for cloth in &mut self.garments.cloths {
             for (slot, &node) in cloth.bones.iter().enumerate() {
@@ -846,17 +889,7 @@ impl<'source> AutonomousScene<'source> {
             world.begin_tick(pose, epoch, &mut self.hair_state.fk_memo)?;
         }
         for cloth in &mut self.garments.cloths {
-            let mut drawn = false;
-            for entry in queue.iter().filter(|entry| entry.asset_index == cloth.asset_index) {
-                let mesh = &assets.assets[entry.asset_index].model.meshes[entry.mesh_index];
-                if entry.submeshes.iter().any(|&submesh| mesh.submeshes[submesh].geometry_index == cloth.geometry_index)
-                    && pose.render_enabled(entry.transform_node)?
-                {
-                    drawn = true;
-                    break;
-                }
-            }
-            if !drawn {
+            if !cloth.is_drawn(queue, assets, pose)? {
                 continue;
             }
             let Some(colliders) = colliders.as_ref() else { continue };
@@ -939,9 +972,9 @@ mod tests {
 
     #[test]
     fn mod_decoration_retimes_every_clip_to_the_cycle() {
-        assert_eq!(animation_phase(0, 120, 2.0), (0, 0.0));
-        assert_eq!(animation_phase(60, 120, 2.0), (0, 1.0));
-        assert_eq!(animation_phase(60, 120, 4.0), (0, 2.0));
-        assert_eq!(animation_phase(120, 120, 2.0), (1, 0.0));
+        assert_eq!(animation_query(0, 120, 2.0), 0.0);
+        assert_eq!(animation_query(60, 120, 2.0), 1.0);
+        assert_eq!(animation_query(60, 120, 4.0), 2.0);
+        assert_eq!(animation_query(120, 120, 2.0), 0.0);
     }
 }

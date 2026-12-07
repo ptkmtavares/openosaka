@@ -210,8 +210,7 @@ impl<'source> AutonomousScene<'source> {
             )));
         }
         let cloth_parents = [
-            pose.find_node(osaka_asset, "koshi")
-                .ok_or_else(|| contract("OSAKA/koshi: cloth parent is missing".into()))?,
+            koshi,
             pose.find_node(osaka_asset, "legL1")
                 .ok_or_else(|| contract("OSAKA/legL1: cloth parent is missing".into()))?,
             pose.find_node(osaka_asset, "legR1")

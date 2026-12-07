@@ -29,7 +29,7 @@ impl CameraController {
         let pose = self
             .pose_for(committed)
             .map_err(|error| contract(format!("committed camera words {words:08x?} derive no setter pose: {error}")))?;
-        let view = math::inverse(&math::multiply(&pose.local, &math::IDENTITY))
+        let view = view_of(&pose.local)
             .map_err(|error| contract(format!("committed camera words {words:08x?} derive no view matrix: {error}")))?;
         if [&pose.local, &pose.projection, &view].iter().any(|matrix| matrix.iter().any(|value| !value.is_finite())) {
             return Err(contract(format!("committed camera words {words:08x?} derive a non-finite matrix")));
@@ -49,8 +49,8 @@ impl CameraController {
 
     /// Generate the selected Eye/Target/Up setter pose and projection.
     pub fn set(&mut self) -> Result<(), SceneError> {
-        self.pose = None;
-        self.pose = Some(self.pose_for(self.committed)?);
+        let pose = self.pose_for(self.committed)?;
+        self.pose = Some(pose);
         Ok(())
     }
 
@@ -58,7 +58,7 @@ impl CameraController {
     /// (what a setter run now would produce): the camera as it stands before the next `update`.
     pub fn committed_matrices(&self) -> Result<CameraMatrices, SceneError> {
         let pose = self.pose_for(self.committed)?;
-        let view = math::inverse(&math::multiply(&pose.local, &math::IDENTITY))?;
+        let view = view_of(&pose.local)?;
         Ok(CameraMatrices { projection: pose.projection, view })
     }
 
@@ -85,10 +85,15 @@ impl CameraController {
     /// Produce the current provider V from the most recently generated setter.
     pub fn provider_matrices(&self) -> Result<CameraMatrices, SceneError> {
         let pose = self.pose.ok_or(SceneError::Order("camera provider requested before a camera setter"))?;
-        let global = math::multiply(&pose.local, &math::IDENTITY);
-        let view = math::inverse(&global)?;
+        let view = view_of(&pose.local)?;
         Ok(CameraMatrices { projection: pose.projection, view })
     }
+}
+
+/// View matrix of a setter's local pose. The local is multiplied by the identity first, as the source does with the
+/// camera node's parent global.
+fn view_of(local: &Mat4) -> Result<Mat4, SceneError> {
+    Ok(math::inverse(&math::multiply(local, &math::IDENTITY))?)
 }
 
 /// Setter eye (`00409d60`): `S+0x2a0`/`S+0x2a8` hold the configured eye X/Z, and `S+0x2a4` is

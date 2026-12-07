@@ -73,7 +73,7 @@ fn content_scene_loads_every_outfit_and_simulates_its_cloth() {
                 scalars.iter().map(|&scalars| openosaka_scene::scene::PoseWrite::written(scalars, 1.0)),
                 &[("osaka_face", 1.0)],
                 instance,
-                1.0 / 60.0,
+                1000.0 / 60.0,
                 CameraInput::default(),
                 &AuthoritativePose {
                     transforms,

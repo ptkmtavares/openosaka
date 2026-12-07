@@ -2,10 +2,8 @@
 //! item handle clips and the display kind of a key.
 use super::{CandidateDisplay, SceneError, TextureLoader};
 
-/// The evidenced item-pose clip: LIGHTSABER's captured `ha` scale is 0.154287 at the first hold.
-/// BODYBLADE selects its receiver's secondary skinned group and keeps the source bone rest pose;
-/// no visibility clip or blade-variant selector is involved.
-/// `(model, clip group)`; the group is the source member `OSAKALIGHTSABERHANDLE00` of `animation00.bin`.
+/// Clip group of the items whose handle pose is held at its first frame: `(model, clip group)`. The group is the source
+/// member `OSAKALIGHTSABERHANDLE00` of `animation00.bin`; LIGHTSABER's captured `ha` scale is 0.154287 at the first hold.
 pub const ITEM_HANDLE_GROUPS: &[(&str, &str)] = &[("LIGHTSABER", "osakaLightSaberHandle00")];
 
 /// Registry key to the `TV_ITEM` card texture the constructor pairs with it

@@ -6,6 +6,7 @@ use super::{
     VIEW_DEPTH, WHEEL_ORIGIN, WHEEL_SPACING, math,
 };
 
+/// Mesh nodes in model order, with their scene-node and mesh indices.
 pub(crate) fn mesh_nodes(assets: &SceneAssets, asset: usize) -> Vec<MeshNode<'_>> {
     assets.assets[asset]
         .model
@@ -28,16 +29,19 @@ pub(crate) fn overlay_projection(viewport: (u32, u32)) -> Mat4 {
     [2.0 / width, 0.0, 0.0, 0.0, 0.0, 2.0 / height, 0.0, 0.0, 0.0, 0.0, p22, 0.0, 0.0, 0.0, p32, 1.0]
 }
 
+/// View matrix shared by the shop and ending overlays.
 pub(crate) fn overlay_view() -> Mat4 {
     let mut view = math::IDENTITY;
     view[14] = VIEW_DEPTH;
     view
 }
 
+/// Translation matrix in the scene's row-vector convention.
 pub(super) fn translation(x: f32, y: f32, z: f32) -> Mat4 {
     [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0]
 }
 
+/// Directional light used by overlay draws.
 pub(crate) fn overlay_light() -> PreparedLight<'static> {
     let [x, y, z] = LIGHT_DIRECTION;
     PreparedLight {

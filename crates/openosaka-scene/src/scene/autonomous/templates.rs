@@ -1,7 +1,7 @@
 use super::{
     AutonomousCloth, CLOTH_TYPE6, CLOTH_TYPE7, FramePool, GeometryDef, HashMap, IN_FLIGHT, MaterialDef, MeshDef,
     PreparedCloth, PreparedDraw, PreparedLight, ResolvedSceneQueue, SceneAssets, SceneError, ShaderFamily, SubmeshDef,
-    captured_texture_uv, contract, primitive, shader_family, strip_instance_suffix,
+    contract, primitive, shader_family, strip_instance_suffix,
 };
 
 /// Sort key of a draw: context slot, secondary pass, depth bucket, queue position, submesh (the draw order of the source
@@ -195,27 +195,27 @@ fn build_row<'source>(
         let shader_family = shader_family(geometry, material).map_err(|error| {
             SceneError::within(format!("autonomous queue row {} submesh {}", queue_index + 1, submesh_index), error)
         })?;
-        let (texture_resource_name, texture_frame, texture_frame_id, uv_rows) = prepared_texture_from_setup(
-            assets,
-            owner.asset_index,
-            submesh.material_index,
-            shader_family,
-            queue_index,
-            face_selector,
-            inputs.appearance_textures,
-        )
-        .map_err(|error| {
-            SceneError::within(
-                format!(
-                    "autonomous queue row {} mesh {}/{} material {}",
-                    queue_index + 1,
-                    owner.source_mesh,
-                    owner.source_transform,
-                    material.name
-                ),
-                error,
+        let TextureBinding { name: texture_resource_name, frame: texture_frame, frame_id: texture_frame_id, uv_rows } =
+            texture_binding(
+                assets,
+                owner.asset_index,
+                submesh.material_index,
+                queue_index,
+                face_selector,
+                inputs.appearance_textures,
             )
-        })?;
+            .map_err(|error| {
+                SceneError::within(
+                    format!(
+                        "autonomous queue row {} mesh {}/{} material {}",
+                        queue_index + 1,
+                        owner.source_mesh,
+                        owner.source_transform,
+                        material.name
+                    ),
+                    error,
+                )
+            })?;
         let matrix_space = match shader_family {
             ShaderFamily::Room | ShaderFamily::Static => MatrixSpace::WorldViewProjection,
             ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat => {
@@ -276,16 +276,32 @@ fn build_row<'source>(
     Ok(())
 }
 
-#[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
-fn prepared_texture_from_setup<'source>(
+/// The texture a submesh draw binds.
+struct TextureBinding<'source> {
+    /// Name of the bound texture resource; `None` for a material without a texture (it samples `WHITETEX`).
+    name: Option<&'source str>,
+    /// Frame inside the resource.
+    frame: usize,
+    /// Index into `SceneAssets::textures` of the frame the renderer binds.
+    frame_id: usize,
+    /// Two shader rows of the texture-coordinate transform.
+    uv_rows: [[f32; 4]; 2],
+}
+
+/// Texture-coordinate transform of every queued draw: the identity. Source: CONFIRMED live, all 81 UV owners equal the
+/// `00467e50` constructor defaults (translation 0, angle 0, scale 1).
+const UNIT_UV: [[f32; 4]; 2] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
+
+/// The texture binding of one submesh: its HGM resource, an appearance override of the wardrobe, or `WHITETEX` for a
+/// material without a texture.
+fn texture_binding<'source>(
     assets: &'source SceneAssets,
     asset_index: usize,
     material_index: usize,
-    shader: ShaderFamily,
     queue_index: usize,
     face_selector: Option<f32>,
     appearance_textures: &HashMap<&'source str, &'source str>,
-) -> Result<(Option<&'source str>, usize, usize, [[f32; 4]; 2]), SceneError> {
+) -> Result<TextureBinding<'source>, SceneError> {
     let material = &assets.assets[asset_index].model.materials[material_index];
     let binding = assets.material_texture_resource(asset_index, material_index)?;
     let appearance_filename = (asset_index < assets.source_asset_count())
@@ -296,35 +312,6 @@ fn prepared_texture_from_setup<'source>(
                 .copied()
         })
         .flatten();
-    let bound_texture_name = match (appearance_filename, binding) {
-        (Some(filename), _) => filename,
-        (None, Some((resource_asset, resource))) => assets.assets[resource_asset]
-            .resources
-            .get(resource)
-            .ok_or_else(|| {
-                contract(format!(
-                    "autonomous queue row {}: static material {} has no exact HGM texture resource",
-                    queue_index + 1,
-                    material.name
-                ))
-            })?
-            .name
-            .as_str(),
-        (None, None) => "dummyTex",
-    };
-    let unit_uv = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
-    let uv_rows = if shader == ShaderFamily::Static && asset_index < assets.source_asset_count() {
-        let uv_values = captured_texture_uv(bound_texture_name);
-        let [translation_x, translation_y, angle, scale_x, scale_y] = uv_values;
-        if translation_x != 0.0 || translation_y != 0.0 || angle != 0.0 || scale_x != 1.0 || scale_y != 1.0 {
-            return Err(contract(format!(
-                "static UV owner {bound_texture_name:?}: non-neutral source transform is outside the qualified CPU profile"
-            )));
-        }
-        [[scale_x, 0.0, 0.0, translation_x], [0.0, scale_y, 0.0, translation_y]]
-    } else {
-        unit_uv
-    };
     let Some((resource_asset_index, resource_index)) = binding else {
         let white = assets.texture_name_indices.get("WHITETEX").copied().ok_or_else(|| {
             contract(format!(
@@ -332,7 +319,7 @@ fn prepared_texture_from_setup<'source>(
                 assets.assets[asset_index].name, material.name
             ))
         })?;
-        return Ok((None, 0, white, uv_rows));
+        return Ok(TextureBinding { name: None, frame: 0, frame_id: white, uv_rows: UNIT_UV });
     };
     let resource_asset = &assets.assets[resource_asset_index];
     let resource = resource_asset.resources.get(resource_index).ok_or_else(|| {
@@ -348,13 +335,13 @@ fn prepared_texture_from_setup<'source>(
         )));
     }
     if let Some(filename) = appearance_filename {
-        let texture_frame = assets.appearance_texture_index(filename).ok_or_else(|| {
+        let frame_id = assets.appearance_texture_index(filename).ok_or_else(|| {
             contract(format!(
                 "{}/{}: appearance texture {filename:?} was not preloaded from texture04",
                 resource_asset.name, material.name
             ))
         })?;
-        return Ok((Some(filename), 0, texture_frame, uv_rows));
+        return Ok(TextureBinding { name: Some(filename), frame: 0, frame_id, uv_rows: UNIT_UV });
     }
     let source_texture = resource_asset.model.textures.get(resource_index).ok_or_else(|| {
         contract(format!(
@@ -362,7 +349,7 @@ fn prepared_texture_from_setup<'source>(
             resource_asset.name, material.name
         ))
     })?;
-    let texture_frame = if asset_index < assets.source_asset_count()
+    let frame = if asset_index < assets.source_asset_count()
         && source_texture.filename.eq_ignore_ascii_case("osaka_face.tga")
     {
         let selector = face_selector.ok_or_else(|| {
@@ -375,7 +362,7 @@ fn prepared_texture_from_setup<'source>(
             )));
         }
         let decremented = (selector.trunc() as i32).saturating_sub(1);
-        if decremented < 0 { 0 } else { (decremented as usize).min(resource.frames.len() - 1) }
+        (decremented.max(0) as usize).min(resource.frames.len() - 1)
     } else if resource.frames.len() == 1 {
         0
     } else {
@@ -384,5 +371,5 @@ fn prepared_texture_from_setup<'source>(
             resource_asset.name, material.name, resource.name
         )));
     };
-    Ok((Some(resource.name.as_str()), texture_frame, resource.frames[texture_frame], uv_rows))
+    Ok(TextureBinding { name: Some(resource.name.as_str()), frame, frame_id: resource.frames[frame], uv_rows: UNIT_UV })
 }

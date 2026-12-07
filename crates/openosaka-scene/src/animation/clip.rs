@@ -193,10 +193,10 @@ impl<'a> CachedClip<'a> {
             )?);
             let target_type = TargetKind::from_code(track.target_type);
             let component = Channel::from_code(target_type, track.component);
-            let target = if matches!(component, Channel::Trs(_) | Channel::RenderGate)
-                && !(skip_missing && pose.find_transform(target_asset, &track.target).is_none())
-            {
-                let node = pose.find_transform(target_asset, &track.target).ok_or_else(|| {
+            let transform_target = matches!(component, Channel::Trs(_) | Channel::RenderGate);
+            let node = transform_target.then(|| pose.find_transform(target_asset, &track.target)).flatten();
+            let target = if transform_target && (!skip_missing || node.is_some()) {
+                let node = node.ok_or_else(|| {
                     contract(format!(
                         "clip {} track {}: {} transform {} is missing from asset {}",
                         clip.name,
@@ -244,9 +244,8 @@ impl<'a> CachedClip<'a> {
         &self.controls
     }
 
-    /// Samples the texture-channel controls (`target_type` 3, components 15..19) of one group at
-    /// `query`, as `(texture name, component, value)` in source order, into `samples` (emptied first). These are not
-    /// applied to the pose.
+    /// Samples unsupported texture-target controls of one group at `query`, as
+    /// `(texture name, component, value)` in source order, into `samples` (emptied first). These are not applied to the pose.
     pub(crate) fn texture_channels_into(
         &self,
         group_name: &str,

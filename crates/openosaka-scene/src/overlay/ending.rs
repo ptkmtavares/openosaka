@@ -7,33 +7,40 @@ use super::shop as tv_overlay;
 use crate::scene::BlendQueueId;
 use crate::scene::{
     AutonomousScene, CachedClip, CameraMatrices, ClipGroup, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
-    OverlayCamera, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedScene, QueuePass, SOURCE_EPSILON,
-    SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, VertexSource, contract, depth_bucket, math,
-    shader_rows,
+    OverlayCamera, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedScene, QUEUE_BUCKET_COUNT, QueuePass,
+    SOURCE_EPSILON, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, VertexSource, contract,
+    depth_bucket, math, shader_rows,
 };
 use std::sync::LazyLock;
 
 /// Models of the ending scene: `model/model03.bin` members `ENDROLL` and `SMOKE`.
-pub const ENDING_MODELS: &[&str] = &["ENDROLL", "SMOKE"];
+pub const ENDING_MODELS: &[&str] = &[ROLL_MODEL, SMOKE_MODEL];
 /// Initial capacity of the scratch that holds the `ENDROLL` group's material transparency samples (a size hint only).
 const ROLL_TRANSPARENCY_HINT: usize = 14;
 /// Smoke puffs the ending presents at most: the particle array of the ending in `openosaka_sim` (`PARTICLES`). Each puff
 /// draws the smoke model once.
 const SMOKE_PUFFS: usize = 64;
+/// Model of the end-roll credits.
 const ROLL_MODEL: &str = "ENDROLL";
+/// Model of one smoke puff.
 const SMOKE_MODEL: &str = "SMOKE";
+/// Clip group of the end-roll credits in the `ENDROLL` model's clip set.
 pub(crate) const ROLL_GROUP: &str = "endRoll";
 /// End images that replace the HGM's `dummy_end_*` resources at scene creation (`00469cb0`).
 const END_TEXTURES: [&str; 4] = ["END_CONGRATULATIONS", "END_GRADATION", "END_STAFF1", "END_STAFF2"];
 /// Credits root scale: `window height * 0.2083333` in x and y, `500` in z (EndRoll.update).
 const CREDITS_SCALE_PER_PIXEL: f32 = 0.2083333;
+/// Credits root depth scale (EndRoll.update).
 const CREDITS_DEPTH: f32 = 500.0;
-/// Indicator queue (`00452f2b` / `00470a66`), shared by the credits and mask.
+/// Far plane of the indicator queue (`00452f2b` / `00470a66`), shared by the credits and mask.
 const INDICATOR_FAR: f32 = 100_000.0;
-const INDICATOR_BUCKETS: usize = 1024;
-/// Mask quad (`endingMaskGeometry`): `(±80000, ±60000, -1000)`, UV `(0, 0)`.
+/// Bucket count of the indicator queue, the same as every other queue.
+const INDICATOR_BUCKETS: usize = QUEUE_BUCKET_COUNT;
+/// Half width of the mask quad (`endingMaskGeometry`: `(±80000, ±60000, -1000)`).
 const MASK_HALF_WIDTH: f32 = 80_000.0;
+/// Half height of the mask quad (`endingMaskGeometry`).
 const MASK_HALF_HEIGHT: f32 = 60_000.0;
+/// Depth of the mask quad (`endingMaskGeometry`), UV `(0, 0)`.
 const MASK_DEPTH: f32 = -1000.0;
 /// Vertices of the mask quad (a strip of two triangles).
 const MASK_VERTICES: usize = 4;
@@ -83,7 +90,7 @@ pub struct SmokePuff {
 pub struct EndingOverlay {
     /// Client viewport in pixels, width then height.
     pub viewport: (u32, u32),
-    /// Presentation gates: `root` is the indicator root `E`, `credits` is `X`, `mask` is `M`.
+    /// Indicator root `E`: when off, the credits and the mask are hidden.
     pub root: bool,
     /// Credits gate (`X`): with `root`, the credits roll is drawn.
     pub credits: bool,
@@ -124,8 +131,16 @@ pub(crate) struct EndingScene<'source> {
 pub(crate) struct EndingWorkspace<'source> {
     roll_nodes: Vec<tv_overlay::MeshNode<'source>>,
     smoke_nodes: Vec<tv_overlay::MeshNode<'source>>,
+    smoke_globals: Vec<Mat4>,
     pub(crate) main: Vec<PreparedDraw<'source, 'source>>,
     pub(crate) indicator: Vec<PreparedDraw<'source, 'source>>,
+}
+
+/// Asset indices of the ending's models and the credit queue state of the pass.
+struct EndingAssets {
+    roll: usize,
+    smoke: usize,
+    credits_opaque: bool,
 }
 
 /// Camera and stage of the ending's draws for one pass; the draws are in the scene's [`EndingWorkspace`].
@@ -161,13 +176,7 @@ impl<'source> EndingScene<'source> {
         pose: &PoseState<'source>,
         clip: &'source ClipGroup,
     ) -> Result<Self, SceneError> {
-        let asset = |name: &str| {
-            assets
-                .assets
-                .iter()
-                .position(|asset| asset.name == name)
-                .ok_or_else(|| contract(format!("ending scene requires model {name}")))
-        };
+        let asset = |name: &str| assets.require(name, "ending scene");
         let roll_asset = asset(ROLL_MODEL)?;
         let smoke_asset = asset(SMOKE_MODEL)?;
         // The main pass draws every puff with the whole smoke model at most; the indicator pass the credits' meshes and the
@@ -175,6 +184,7 @@ impl<'source> EndingScene<'source> {
         let work = EndingWorkspace {
             roll_nodes: tv_overlay::mesh_nodes(assets, roll_asset),
             smoke_nodes: tv_overlay::mesh_nodes(assets, smoke_asset),
+            smoke_globals: Vec::new(),
             main: Vec::with_capacity(SMOKE_PUFFS * assets.demand(smoke_asset).0),
             indicator: Vec::with_capacity(assets.demand(roll_asset).0 + 1),
         };
@@ -278,27 +288,28 @@ pub(crate) fn credits_root(height: u32) -> Mat4 {
 impl<'source> AutonomousScene<'source> {
     /// Installs the ending state for the next pass; `None` hides the ending (scene finished).
     pub fn set_ending(&mut self, overlay: Option<EndingOverlay>) -> Result<(), SceneError> {
-        match (self.overlays.ending.as_mut(), overlay) {
-            (Some(ending), overlay) => {
-                if overlay.is_none() {
-                    // The next ending scene creates fresh materials (marker clear).
-                    ending.credits_marked = false;
-                    ending.credits_opaque = false;
-                    // The smoke buffer of the overlay that goes is the next overlay's.
-                    if let Some(gone) = ending.overlay.take() {
-                        ending.smoke_spare = gone.smoke;
-                    }
-                }
-                ending.overlay = overlay;
+        let Some(ending) = self.overlays.ending.as_mut() else {
+            return if overlay.is_some() {
+                Err(contract("ending overlay requires the ENDROLL model and clip".into()))
+            } else {
                 Ok(())
+            };
+        };
+        if overlay.is_none() {
+            // The next ending scene creates fresh materials (marker clear).
+            ending.credits_marked = false;
+            ending.credits_opaque = false;
+            // The smoke buffer of the overlay that goes is the next overlay's.
+            if let Some(gone) = ending.overlay.take() {
+                ending.smoke_spare = gone.smoke;
             }
-            (None, None) => Ok(()),
-            (None, Some(_)) => Err(contract("ending overlay requires the ENDROLL model and clip".into())),
         }
+        ending.overlay = overlay;
+        Ok(())
     }
 
-    /// The installed ending overlay's smoke buffer, emptied, so the next overlay can refill its capacity; the buffer the
-    /// ending keeps for it before one is installed.
+    /// The installed ending overlay's smoke buffer, emptied, so the next overlay can refill its capacity. Before an
+    /// overlay is installed it is the buffer the ending keeps for that purpose.
     pub fn take_ending_smoke(&mut self) -> Vec<SmokePuff> {
         let Some(ending) = self.overlays.ending.as_mut() else { return Vec::new() };
         let mut smoke = match ending.overlay.as_mut() {
@@ -324,7 +335,9 @@ impl<'source> AutonomousScene<'source> {
         let Some(ending) = self.overlays.ending.as_mut() else { return Ok(()) };
         let Some(overlay) = ending.overlay.as_ref() else { return Ok(()) };
         let (cursor, mask_alpha) = (overlay.roll_cursor, overlay.mask_alpha);
-        ending.refresh_alpha(prepared.draws.make_mut(), cursor)?;
+        if cursor.is_some() {
+            ending.refresh_alpha(prepared.draws.make_mut(), cursor)?;
+        }
         if let Some(index) = prepared.draws.iter().position(|draw| draw.source_transform_name == MASK_NODE) {
             if (prepared.draws[index].material_rgba[3] != 1.0) == (mask_alpha != 1.0) {
                 prepared.draws.make_mut()[index].material_rgba[3] = mask_alpha;
@@ -363,7 +376,8 @@ impl<'source> AutonomousScene<'source> {
         // The overlay and the workspace leave the ending for the pass, so that the pass can use the scene as a whole,
         // and go back whatever the outcome.
         let mut work = std::mem::take(&mut ending.work);
-        let assets = (ending.roll_asset, ending.smoke_asset, ending.credits_opaque);
+        let assets =
+            EndingAssets { roll: ending.roll_asset, smoke: ending.smoke_asset, credits_opaque: ending.credits_opaque };
         let sampled = match overlay.roll_cursor {
             Some(cursor) => {
                 ending.roll.material_transparency_into(ROLL_GROUP, cursor.trunc(), &mut ending.transparency_scratch)
@@ -382,14 +396,15 @@ impl<'source> AutonomousScene<'source> {
     }
 
     /// [`ending_frame`](Self::ending_frame) for `overlay` in `work`, with the roll's material transparency already
-    /// sampled; `(roll, smoke, credits_opaque)` are the asset indices of the ending's models and its queue state.
+    /// sampled; `ending_assets` holds the asset indices of the ending's models and its queue state.
     fn ending_frame_in(
         &mut self,
         smoke_camera: CameraMatrices,
         overlay: &EndingOverlay,
-        (roll_asset, smoke_asset, credits_opaque): (usize, usize, bool),
+        ending_assets: EndingAssets,
         work: &mut EndingWorkspace<'source>,
     ) -> Result<Option<EndingFrame>, SceneError> {
+        let EndingAssets { roll: roll_asset, smoke: smoke_asset, credits_opaque } = ending_assets;
         work.main.clear();
         work.indicator.clear();
         let transparency =
@@ -418,13 +433,16 @@ impl<'source> AutonomousScene<'source> {
                 .ok_or_else(|| contract("the main context has no queue row for the ending smoke".into()))?;
             // Source order: the ending scene update enqueues the smoke (`0041d257`) before the main root (`00453930`),
             // so on an equal bucket smoke precedes the scene's rows; `prepare` shifts those rows behind these ordinals.
-            let first_sequence = 0_u64;
+            // The smoke nodes do not depend on the puff: resolve their globals once.
+            work.smoke_globals.clear();
+            for &(scene_index, _, _) in &work.smoke_nodes {
+                let node_id = self.pose.node_for_scene_node(smoke_asset, scene_index)?;
+                work.smoke_globals.push(self.pose.global_at(node_id, epoch)?);
+            }
             for (ordinal, puff) in overlay.smoke.iter().enumerate() {
-                for &(scene_index, name, mesh) in &work.smoke_nodes {
+                for (&(_, name, mesh), node) in work.smoke_nodes.iter().zip(&work.smoke_globals) {
                     // The factory enables the smoke mesh (`smokeShape+0x50 = 1`), so no render gate applies.
-                    let node_id = self.pose.node_for_scene_node(smoke_asset, scene_index)?;
-                    let node = self.pose.global_at(node_id, epoch)?;
-                    let world = puff_world(puff, &node, eye);
+                    let world = puff_world(puff, node, eye);
                     let bucket = depth_bucket(
                         math::multiply(&world, &smoke_camera.view)[14],
                         far,
@@ -453,7 +471,7 @@ impl<'source> AutonomousScene<'source> {
                         // The main pass has only the room light; smoke is lit by it (the indicator uses light 1).
                         draw.light_index = 0;
                         draw.bucket = bucket;
-                        draw.queue_sequence = first_sequence + ordinal as u64;
+                        draw.queue_sequence = ordinal as u64;
                         draw.blend_queue_id = Some(BlendQueueId::Smoke(ordinal));
                     }
                 }
@@ -509,9 +527,7 @@ impl<'source> AutonomousScene<'source> {
             }
         }
         if overlay.root && overlay.mask {
-            let index = work.indicator.len();
-            push_mask(assets, &view, &projection, overlay.mask_alpha, &mut work.indicator)?;
-            work.indicator[index].queue_sequence = queued_credits;
+            push_mask(assets, &view, &projection, overlay.mask_alpha, queued_credits, &mut work.indicator)?;
         }
         // 004715f0 flushes opaque before transparent, ascending buckets and FIFO records within each bucket.
         // Explicit enqueue/child ordinals retain equal-depth order without an allocating stable sort.
@@ -540,6 +556,7 @@ fn push_mask<'source>(
     view: &Mat4,
     projection: &Mat4,
     alpha: f32,
+    queue_sequence: u64,
     draws: &mut Vec<PreparedDraw<'source, 'source>>,
 ) -> Result<(), SceneError> {
     let model = &*MASK;
@@ -548,7 +565,7 @@ fn push_mask<'source>(
     let (_, white) = tv_overlay::texture_index(assets, "WHITETEX")?;
     let pass = if alpha == 1.0 { QueuePass::Primary } else { QueuePass::Secondary };
     draws.push(PreparedDraw {
-        queue_sequence: draws.len() as u64,
+        queue_sequence,
         blend_queue_id: None,
         material_sequence: 0,
         context_slot: 1,
@@ -568,8 +585,8 @@ fn push_mask<'source>(
         primitive_type: PRIMITIVE_TRIANGLE_STRIP,
         first_index: 0,
         index_count: model.geometry.index_count,
-        vertex_count: 4,
-        primitive_count: 2,
+        vertex_count: MASK_VERTICES as u32,
+        primitive_count: MASK_VERTICES as u32 - 2,
         vertex_source: VertexSource::Model,
         cloth_index: None,
         shader_family: ShaderFamily::OverlayFlat,

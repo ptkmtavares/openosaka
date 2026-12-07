@@ -1,6 +1,13 @@
-use super::{AutonomousScene, CameraProjection, SceneError, contract};
+use super::{AutonomousScene, CameraMatrices, CameraProjection, SceneError, contract};
 
 impl<'source> AutonomousScene<'source> {
+    /// Generates the setter pose and the projection of `projection` and returns the provider matrices.
+    pub(super) fn install_camera(&mut self, projection: CameraProjection) -> Result<CameraMatrices, SceneError> {
+        self.camera.set()?;
+        self.camera.project(projection.fov_factor, projection.aspect, projection.near, projection.far)?;
+        self.camera.provider_matrices()
+    }
+
     /// Advances camera/provider state and type-7 preparation on callback one.
     /// The shared force remains live for catch-up callbacks until [`Self::finish_pass`].
     pub fn advance_pass(&mut self, cloth_elapsed_ms: f32, projection: CameraProjection) -> Result<(), SceneError> {
@@ -15,9 +22,7 @@ impl<'source> AutonomousScene<'source> {
         }
         self.begin_ending_pass();
         let revision = self.revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
-        self.camera.set()?;
-        self.camera.project(projection.fov_factor, projection.aspect, projection.near, projection.far)?;
-        let camera = self.camera.provider_matrices()?;
+        let camera = self.install_camera(projection)?;
         self.step_secondary(cloth_elapsed_ms, true)?;
         self.current_camera = Some(camera);
         // The ending smoke was queued at callback one's scene update, before that update's camera update

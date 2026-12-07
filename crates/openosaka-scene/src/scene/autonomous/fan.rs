@@ -19,6 +19,9 @@ const BLADE_ANGLE: usize = 5;
 /// ramps of `osakaSenpukiOn00` and `osakaSenpukiOff00` reach or leave. Source: the `senpukiFanVC` rotation track of
 /// `osakaSenpuki00` (a step of 0.2 pi per frame).
 const FULL_TURN: f32 = 0.628;
+/// Squared-length floor of the blade axis normalisation. The fan is not source arithmetic, so the source's SSE floor
+/// does not apply.
+const AXIS_EPSILON: f32 = f32::EPSILON;
 /// Share of the way to the target the strength covers per update; it smooths the jitter of the sampled blade.
 const EASE: f32 = 0.1;
 /// Strength below which the fan counts as calm and the push is exactly zero.
@@ -55,7 +58,7 @@ impl Fan {
             return Ok([0.0; 3]);
         }
         let blade = pose.fresh_actor_fk(self.blade)?;
-        Ok(math::scale(math::normalize([blade[8], blade[9], blade[10]], f32::EPSILON), self.strength))
+        Ok(math::scale(math::normalize([blade[8], blade[9], blade[10]], AXIS_EPSILON), self.strength))
     }
 }
 

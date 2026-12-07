@@ -247,8 +247,8 @@ impl<'a> PoseState<'a> {
                     NodeReference::Transform(transform) => {
                         *self.transform_nodes[*asset].get(transform).ok_or_else(|| {
                             contract(format!(
-                                "{}/{}/{}: scene transform index {transform} is absent",
-                                self.asset_names[*asset], source.name, source.name
+                                "{}/{}: scene transform index {transform} is absent",
+                                self.asset_names[*asset], source.name
                             ))
                         })?
                     }
@@ -274,8 +274,8 @@ impl<'a> PoseState<'a> {
                 };
                 if seen_nodes[id] {
                     return Err(contract(format!(
-                        "{}/{}/{}: source transform is referenced by multiple scene nodes",
-                        self.asset_names[*asset], source.name, source.name
+                        "{}/{}: source transform is referenced by multiple scene nodes",
+                        self.asset_names[*asset], source.name
                     )));
                 }
                 seen_nodes[id] = true;
@@ -317,26 +317,15 @@ impl<'a> PoseState<'a> {
 
     fn index_nodes(&mut self) {
         self.global_cache = vec![None; self.nodes.len()];
-        self.shadow_nodes = (0..self.asset_names.len())
-            .map(|asset| {
-                let mut found = [None; 2];
-                for (index, node) in self.nodes.iter().enumerate().filter(|(_, node)| node.asset == asset) {
-                    if let Some(slot) = shadow_slot(node.name) {
-                        found[slot].get_or_insert(PoseNodeId(index));
-                    }
-                }
-                found
-            })
-            .collect();
-        self.node_indices = (0..self.asset_names.len())
-            .map(|asset| {
-                let mut map = HashMap::new();
-                for (index, node) in self.nodes.iter().enumerate().filter(|(_, node)| node.asset == asset) {
-                    map.entry(node.name).or_insert(PoseNodeId(index));
-                }
-                map
-            })
-            .collect();
+        self.shadow_nodes = vec![[None; 2]; self.asset_names.len()];
+        self.node_indices = (0..self.asset_names.len()).map(|_| HashMap::new()).collect();
+        for (index, node) in self.nodes.iter().enumerate() {
+            let id = PoseNodeId(index);
+            if let Some(slot) = shadow_slot(node.name) {
+                self.shadow_nodes[node.asset][slot].get_or_insert(id);
+            }
+            self.node_indices[node.asset].entry(node.name).or_insert(id);
+        }
         self.transform_indices = self
             .transform_nodes
             .iter()
@@ -350,7 +339,7 @@ impl<'a> PoseState<'a> {
             .collect();
     }
 
-    /// Looks up a source transform or an explicitly synthesized OSAKA root by name.
+    /// Looks up an imported or synthesized scene node by name.
     pub fn find_node(&self, asset: usize, name: &str) -> Option<PoseNodeId> {
         self.node_indices.get(asset)?.get(name).copied()
     }

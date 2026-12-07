@@ -1,4 +1,7 @@
-#![expect(clippy::neg_cmp_op_on_partial_ord, reason = "bit-exact source arithmetic: keep the original form")]
+#![expect(
+    clippy::neg_cmp_op_on_partial_ord,
+    reason = "the source's `!(a > b)` is true for NaN, unlike `a <= b`; the comparison form keeps that behaviour"
+)]
 use crate::{SceneError, error::contract};
 use openosaka_core::math::{self, Mat4, Vec3};
 
@@ -42,53 +45,82 @@ const OVERLOOK_TARGET: f32 = 2_700.0;
 /// Wait target scalar `B+0x20` (`0040bd99`).
 const WAIT_TARGET: f32 = 800.0;
 
-/// Limiter scalar box `[L+0x28, L+0x2c]` (`0040a330`): literals `0x44480000` (800) and `0x4528c000` (2700)
-/// in the limiter initializer `0040a200` (CONFIRMED). The live scalar stayed within `[809.99, 2690.08]`.
+/// Lower bound of the limiter scalar box `[L+0x28, L+0x2c]` (`0040a330`): literal `0x44480000` (800) in the limiter
+/// initializer `0040a200` (CONFIRMED). The live scalar stayed within `[809.99, 2690.08]`.
 const SCALAR_MIN: f32 = 800.0;
+/// Upper bound of the limiter scalar box: literal `0x4528c000` (2700) in `0040a200` (CONFIRMED).
 const SCALAR_MAX: f32 = 2_700.0;
 
-/// Owner vector box `L` (`0040a2a0`): x in `[-500,450]`, y in `[-100,300]`, z in `[-200,350]`
-/// (`0040a200` initializer).
+/// Lower corner of the owner vector box `L` (`0040a2a0`): x `-500`, y `-100`, z `-200` (`0040a200` initializer).
 const TARGET_MIN: Vec3 = [-500.0, -100.0, -200.0];
+/// Upper corner of the owner vector box `L` (`0040a2a0`): x `450`, y `300`, z `350` (`0040a200` initializer).
 const TARGET_MAX: Vec3 = [450.0, 300.0, 350.0];
 
 /// Speed scale `[4e43b8]` (16.666666) applied by `0040abb0`.
 const SPEED_SCALE: f32 = 16.666666;
 
-/// Track state constants. Ctor literals `0040b208`; the three values not written by the ctor (`T+0x3c`,
-/// `T+0x40`) are zero in every oracle Track callback (raw words).
-const TRACK_SCALAR_EPSILON: f32 = 10.0; // T+0x34
-const TRACK_SCALAR_K3: f32 = 0.0008; // T+0x38
-const TRACK_SCALAR_K2: f32 = 0.0; // T+0x3c, oracle raw 0
-const TRACK_SCALAR_A4: f32 = 0.0; // T+0x40, oracle raw 0
-const TRACK_VECTOR_EPSILON: f32 = 65.0; // T+0x44
-const TRACK_VECTOR_K1: f32 = 0.002; // T+0x48
-const TRACK_VECTOR_K2: f32 = 0.0002; // T+0x4c
-const TRACK_VECTOR_A: f32 = 60.0; // T+0x50
+// Track state constants. Ctor literals `0040b208`; the two values not written by the ctor (`T+0x3c`, `T+0x40`) are
+// zero in every oracle Track callback (raw words).
+/// Track scalar mover epsilon (`T+0x34`).
+const TRACK_SCALAR_EPSILON: f32 = 10.0;
+/// Track scalar mover `k3` (`T+0x38`).
+const TRACK_SCALAR_K3: f32 = 0.0008;
+/// Track scalar mover `k2` (`T+0x3c`, oracle raw 0).
+const TRACK_SCALAR_K2: f32 = 0.0;
+/// Track scalar mover `a4` (`T+0x40`, oracle raw 0).
+const TRACK_SCALAR_A4: f32 = 0.0;
+/// Track vector mover epsilon (`T+0x44`).
+const TRACK_VECTOR_EPSILON: f32 = 65.0;
+/// Track vector mover `k1` (`T+0x48`).
+const TRACK_VECTOR_K1: f32 = 0.002;
+/// Track vector mover `k2` (`T+0x4c`).
+const TRACK_VECTOR_K2: f32 = 0.0002;
+/// Track vector mover `a` (`T+0x50`).
+const TRACK_VECTOR_A: f32 = 60.0;
 
-/// Overlook constants: ctor `0040c43c`. `O+0x2c` and `O+0x3c` are 10.0 and `O+0x34`/`O+0x38`/`O+0x48` are 0 in
-/// every oracle Overlook callback.
-const OVERLOOK_SCALAR_EPSILON: f32 = 10.0; // O+0x2c
-const OVERLOOK_SCALAR_K3: f32 = 0.0006; // O+0x30
-const OVERLOOK_SCALAR_K2: f32 = 0.0; // O+0x34, oracle raw 0
-const OVERLOOK_SCALAR_A4: f32 = 0.0; // O+0x38, oracle raw 0
-const OVERLOOK_VECTOR_EPSILON: f32 = 10.0; // O+0x3c
-const OVERLOOK_VECTOR_K1: f32 = 0.001; // O+0x40
-const OVERLOOK_VECTOR_K2: f32 = 0.0002; // O+0x44
-const OVERLOOK_VECTOR_A: f32 = 0.0; // O+0x48, oracle raw 0
+// Overlook constants: ctor `0040c43c`. `O+0x2c` and `O+0x3c` are 10.0 and `O+0x34`/`O+0x38`/`O+0x48` are 0 in every
+// oracle Overlook callback.
+/// Overlook scalar mover epsilon (`O+0x2c`).
+const OVERLOOK_SCALAR_EPSILON: f32 = 10.0;
+/// Overlook scalar mover `k3` (`O+0x30`).
+const OVERLOOK_SCALAR_K3: f32 = 0.0006;
+/// Overlook scalar mover `k2` (`O+0x34`, oracle raw 0).
+const OVERLOOK_SCALAR_K2: f32 = 0.0;
+/// Overlook scalar mover `a4` (`O+0x38`, oracle raw 0).
+const OVERLOOK_SCALAR_A4: f32 = 0.0;
+/// Overlook vector mover epsilon (`O+0x3c`).
+const OVERLOOK_VECTOR_EPSILON: f32 = 10.0;
+/// Overlook vector mover `k1` (`O+0x40`).
+const OVERLOOK_VECTOR_K1: f32 = 0.001;
+/// Overlook vector mover `k2` (`O+0x44`).
+const OVERLOOK_VECTOR_K2: f32 = 0.0002;
+/// Overlook vector mover `a` (`O+0x48`, oracle raw 0).
+const OVERLOOK_VECTOR_A: f32 = 0.0;
 
-/// Wait constants: ctor `0040ba51`. Every value below is constant in every oracle Wait callback
-/// (raw state words), including the three that the ctor leaves unwritten.
-const WAIT_BAND_INNER: f32 = 0.2; // W+0x38
-const WAIT_BAND_OUTER: f32 = 0.4; // W+0x3c
-const WAIT_SCALAR_EPSILON: f32 = 10.0; // W+0x40
-const WAIT_SCALAR_K3: f32 = 0.001; // W+0x44
-const WAIT_SCALAR_K2: f32 = 0.0; // W+0x48, oracle raw 0
-const WAIT_SCALAR_A4: f32 = 0.0; // W+0x4c, oracle raw 0
-const WAIT_VECTOR_EPSILON: f32 = 24.0; // W+0x50
-const WAIT_VECTOR_K1: f32 = 0.0008; // W+0x54
-const WAIT_VECTOR_K2: f32 = 0.00005; // W+0x58 = 5e-5
-const WAIT_VECTOR_A: f32 = 20.0; // W+0x5c
+// Wait constants: ctor `0040ba51`. Every value below is constant in every oracle Wait callback (raw state words),
+// including the three that the ctor leaves unwritten.
+/// Inner edge of the wait band (`W+0x38`).
+const WAIT_BAND_INNER: f32 = 0.2;
+/// Outer edge of the wait band (`W+0x3c`).
+const WAIT_BAND_OUTER: f32 = 0.4;
+/// Wait scalar mover epsilon (`W+0x40`).
+const WAIT_SCALAR_EPSILON: f32 = 10.0;
+/// Wait scalar mover `k3` (`W+0x44`).
+const WAIT_SCALAR_K3: f32 = 0.001;
+/// Wait scalar mover `k2` (`W+0x48`, oracle raw 0).
+const WAIT_SCALAR_K2: f32 = 0.0;
+/// Wait scalar mover `a4` (`W+0x4c`, oracle raw 0).
+const WAIT_SCALAR_A4: f32 = 0.0;
+/// Wait vector mover epsilon (`W+0x50`).
+const WAIT_VECTOR_EPSILON: f32 = 24.0;
+/// Wait vector mover `k1` (`W+0x54`).
+const WAIT_VECTOR_K1: f32 = 0.0008;
+/// Wait vector mover `k2` (`W+0x58`).
+const WAIT_VECTOR_K2: f32 = 0.00005;
+/// Wait vector mover `a` (`W+0x5c`).
+const WAIT_VECTOR_A: f32 = 20.0;
+/// Ctor value of the target scalar `B+0x20` and its previous value `B+0x24` (`0040a370`).
+const CONSTRUCTOR_TARGET_SCALAR: f32 = 1_800.0;
 
 /// Manual orbit scale `0.004f` (`[4e4430]`, `0040cd0e`, `0040cd3a`): radians per unit of left-drag motion.
 const MANUAL_SCALE: f32 = 0.004;
@@ -118,7 +150,8 @@ pub enum CameraMode {
     Initial,
 }
 
-/// Explicit scalar camera constants for the measured reference profile.
+/// Scalar constants of the original's camera setter and limiter configuration (the camera owner's parameters read
+/// from the reference profile).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CameraConfig {
     /// World X of the fixed eye position.
@@ -269,9 +302,9 @@ pub struct CameraSourceState {
 
 /// Source-driven automatic camera controller: owner `B`, FSM `F`, and the Eye/Target/Up setter.
 ///
-/// Candidate positions are explicit source-event inputs. Forced-override branches (`B+0x68`) are
-/// implemented from the contract; no source writer has been observed for them. Manual input wiring is
-/// outside this type.
+/// Candidate positions are explicit source-event inputs. The forced override (`B+0x68`) is written by the ending
+/// scene (`cam+0x37c`, `0040d260`) through [`CameraController::set_forced`]; Manual input is an argument of
+/// [`CameraController::update`].
 pub struct CameraController {
     config: CameraConfig,
     state: CameraInitialState,
@@ -286,7 +319,7 @@ pub struct CameraController {
     /// B+0x28 accepted candidate count and B+0x38 its previous value.
     candidate_count: usize,
     previous_candidate_count: usize,
-    /// B+0x68 override with forced vector B+0x6c and scalar B+0x78. No writer observed.
+    /// B+0x68 override with forced vector B+0x6c and scalar B+0x78, written by the ending scene.
     forced: Option<(Vec3, f32)>,
     /// O+0x24 countdown.
     overlook_timer: f32,
@@ -317,9 +350,9 @@ impl CameraController {
             config,
             requested: initial.fsm,
             committed: (initial.target, initial.scalar),
-            // Ctor values of B+0x20 and B+0x24 (`0040a370`): both 1800.
-            target_scalar: 1_800.0,
-            previous_target_scalar: 1_800.0,
+            // Ctor values of B+0x20 and B+0x24 (`0040a370`).
+            target_scalar: CONSTRUCTOR_TARGET_SCALAR,
+            previous_target_scalar: CONSTRUCTOR_TARGET_SCALAR,
             state: initial,
             pose: None,
             candidate_count: 0,
@@ -430,7 +463,8 @@ impl CameraController {
     }
 
     /// Apply one source camera callback (`0040d5f0`): the return timer selects Manual or Automatic, then
-    /// the selected container updates from `input` (Manual) or `candidates` (Automatic).
+    /// the selected container updates from `input` (Manual) or `candidates` (Automatic). `dt` is in milliseconds,
+    /// the unit of every timer constant of this controller.
     ///
     /// The Wait band test evaluates the `004666c0` chain from the last commit; its NDC point is kept
     /// for [`Self::last_wait_chain`] until the next update.
@@ -663,18 +697,18 @@ mod tests {
     #[test]
     fn initial_sentinel_update_selects_the_measured_overlook_fsm() {
         let mut state = initial();
-        state.scalar = f32::from_bits(1_154_939_789);
+        state.scalar = f32::from_bits(0x44d6_fb8d);
         state.mode = CameraMode::Initial;
         state.fsm = CameraFsm::Track;
         let mut controller = CameraController::new(config(), state);
 
         // 0040aa40 dispatches the measured Initial reset into Overlook.
-        controller.update(f32::from_bits(1_099_253_678), CameraInput::default(), &[]).unwrap();
+        controller.update(f32::from_bits(0x4185_47ae), CameraInput::default(), &[]).unwrap();
 
         let updated = controller.state();
         assert_eq!(updated.mode, CameraMode::Automatic);
         assert_eq!(updated.fsm, CameraFsm::Overlook);
-        assert_eq!(updated.scalar.to_bits(), 1_155_020_050);
+        assert_eq!(updated.scalar.to_bits(), 0x44d8_3512);
         assert_eq!(updated.mean, [0.0; 3]);
         assert_eq!(updated.previous_mean, [0.0; 3]);
     }

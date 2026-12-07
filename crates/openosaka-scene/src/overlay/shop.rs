@@ -5,8 +5,8 @@ use super::ending as ending_overlay;
 use crate::scene::{
     Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, ITEM_MODELS,
     Mat4, ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
-    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, Vec3, VertexSource, contract,
-    math, primitive, shader_rows,
+    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, Vec3, VertexSource, math,
+    primitive, shader_rows,
 };
 
 mod catalog;
@@ -58,7 +58,7 @@ impl ShopClips {
 }
 
 /// What the candidate display shows for the current candidate (`00426090`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CandidateDisplay {
     /// Card plate only (no 3D item): the item plate and the sale board.
     Card,
@@ -67,12 +67,12 @@ pub enum CandidateDisplay {
     /// Clothing: the `clothSpriteImage` plane shows this `CLOTHR_*` texture (no 3D item).
     Clothing(&'static str),
     /// A `004e550c` item receiver (`ITEM_MODELS`): its model (name) under the `*Handling` group, placed by the
-    /// derived item law (`00426090`); the item clip is not yet played.
+    /// derived item law (`00426090`); the handle clip, when the model has one, is held at its first frame.
     Item(&'static str),
 }
 
 /// Shop presentation state for one engine pass, derived from the simulation's `ShopView`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShopOverlay {
     /// Client viewport in pixels; the overlay camera is `(w*100) x (h*100)`.
     pub viewport: (u32, u32),
@@ -123,7 +123,9 @@ impl ShopOverlay {
 /// Overlay constants captured on every overlay draw (`vs_c74_c84`). Their source in
 /// the shop or room lighting state is UNKNOWN, so they are held as measured values
 /// (identical at noon and at the late clock).
+/// Ambient colour of the overlay draws (`c74`), as measured.
 const AMBIENT: [f32; 4] = [0.35, 0.35, 0.35, 2.0];
+/// Diffuse colour of the overlay draws (`c75`), as measured.
 const DIFFUSE: [f32; 4] = [0.8, 0.8, 0.8, 1.0];
 /// World light direction, `c84.xyz`; `c82` is derived per draw from it (see `object_light`).
 const LIGHT_DIRECTION: [f32; 3] = [0.5, 0.707_106_65, 0.500_000_2];
@@ -135,11 +137,15 @@ const OVERLAY_SKIN_TYPE: u32 = 3;
 const DIAL_WHEELS: usize = 8;
 /// `100` HGM units per client pixel (`004267e0`/`00426820` scale; the overlay camera size follows it).
 const UNITS_PER_PIXEL: f32 = 100.0;
+/// Z of the overlay view: the eye looks at the stage from this distance along the view axis.
 const VIEW_DEPTH: f32 = -50_000.0;
+/// Near plane of the overlay's orthographic projection.
 const ORTHO_NEAR: f32 = 100.0;
+/// Far plane of the overlay's orthographic projection.
 const ORTHO_FAR: f32 = 100_000.0;
 /// Wheel `k` origin relative to the TV root: `(-14500 - 1500 k, -4000, 0)`.
 const WHEEL_ORIGIN: [f32; 2] = [-14_500.0, -4_000.0];
+/// Distance between two money-dial wheels along X.
 const WHEEL_SPACING: f32 = 1_500.0;
 /// `00425f10` multiplies the returned digit position by `4e5648` (`0.6283185f` radians).
 const RADIANS_PER_DIGIT: f32 = 0.6283185;
@@ -147,16 +153,23 @@ const RADIANS_PER_DIGIT: f32 = 0.6283185;
 /// `S = 7000 / w` (`w` the bounds half-extent), `c` the bounds centre and `p = (root.x - 11300, root.y + 14000,
 /// 10000)`. The tilt is the f32 `0x3f060a8b` (pi/6). Verified against greenCap, lightSaber and door rows.
 const ITEM_NUMERATOR: f32 = 7000.0;
+/// Tilt of the displayed item about Z, radians (pi/6).
 const ITEM_TILT: f32 = 0.5235984;
+/// Item origin relative to the TV root `(x, y)`.
 const ITEM_ORIGIN: [f32; 2] = [-11_300.0, 14_000.0];
+/// Item origin depth.
 const ITEM_DEPTH: f32 = 10_000.0;
 /// Scene nodes whose draws need an explicit depth or texture choice.
 const ITEM_PLATE_NODE: &str = "itemNamePlateShape";
+/// Scene node of the money box.
 const MONEY_BOX_NODE: &str = "money_boxShape";
+/// Scene node of the clothing sprite plane.
 const CLOTH_SPRITE_NODE: &str = "clothSpriteImageShape";
+/// Scene node of the clothing sprite's shadow.
 const CLOTH_SHADOW_NODE: &str = "clothShadowShape1";
 /// Parts absent from every captured frame of the non-clothing candidates (`ArrowShape`).
 const ALWAYS_HIDDEN_NODES: [&str; 1] = ["ArrowShape"];
+/// UV transform rows of an untransformed texture.
 const IDENTITY_UV: [[f32; 4]; 2] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
 
 /// Overlay camera rows: `c4..c7` = `V*P` and `c8..c11` = `P` (row-vector memory layout).
@@ -202,11 +215,15 @@ pub(crate) struct ShopWorkspace<'source> {
 
 /// Overlay camera, light and stage for one engine pass; its draws and palettes are in the scene's [`ShopWorkspace`].
 pub(crate) struct ShopFrame<'source> {
+    /// Overlay camera of the pass.
     pub camera: OverlayCamera,
+    /// Light of the TV and candidate draws.
     pub light: PreparedLight<'source>,
+    /// Light of the skinned candidate draws, when one is drawn.
     pub skin_light: Option<PreparedLight<'source>>,
     /// The UI viewport and shop stage the draws were prepared for.
     pub viewport: (u32, u32),
+    /// The shop stage the draws were prepared for.
     pub ui: UiKind,
 }
 
@@ -219,13 +236,7 @@ impl<'source> ShopScene<'source> {
         pose: &PoseState<'source>,
         clips: &'source ShopClips,
     ) -> Result<Self, SceneError> {
-        let asset = |name: &str| {
-            assets
-                .assets
-                .iter()
-                .position(|asset| asset.name == name)
-                .ok_or_else(|| contract(format!("shop overlay requires model {name}")))
-        };
+        let asset = |name: &str| assets.require(name, "shop overlay");
         let tv_asset = asset("TSU_HANTV")?;
         let animate_asset = asset("TVANIMATETEXTURE")?;
         let dial_asset = asset("MONEYDIAL")?;
@@ -243,11 +254,7 @@ impl<'source> ShopScene<'source> {
             [tv_asset, animate_asset, dial_asset].iter().map(|&asset| assets.demand(asset).0).sum::<usize>();
         let mut items = Vec::with_capacity(clips.items.len());
         for (model, clip) in &clips.items {
-            let asset = assets
-                .assets
-                .iter()
-                .position(|asset| asset.name == *model)
-                .ok_or_else(|| contract(format!("item clip model {model} is not loaded")))?;
+            let asset = assets.require(model, "item clip")?;
             items.push((*model, clip.name.as_str(), CachedClip::new_supported(clip, pose, asset)?));
         }
         let receivers = ITEM_MODELS
@@ -320,7 +327,7 @@ mod tests {
                 &crate::scene::model_source(osaka),
             )
             .unwrap();
-        scene.set_shop(Some(overlay.clone())).unwrap();
+        scene.set_shop(Some(overlay)).unwrap();
         // Seed two distinct synthetic camera inputs; camera FSM behavior is tested separately.
         scene.camera.bootstrap(1200.0, [0.0, 0.0, 0.0]);
         scene
@@ -350,7 +357,7 @@ mod tests {
         assert_eq!(tip, first_tip.map(f32::to_bits), "callback-one tip uses the queued camera");
 
         overlay.updates = 2;
-        scene.set_shop(Some(overlay.clone())).unwrap();
+        scene.set_shop(Some(overlay)).unwrap();
         scene.camera.bootstrap(1200.0, [300.0, 100.0, -200.0]);
         scene.camera.set().unwrap();
         let live_camera = scene.camera.provider_matrices().unwrap();

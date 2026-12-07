@@ -48,7 +48,7 @@ pub(super) fn candidate_speed(current: Vec3, previous: Vec3, dt: f32) -> f32 {
     (dx * dx + dz * dz).sqrt() / dt * SPEED_SCALE
 }
 
-/// Strict `speed > maxV0` decision shared by Overlook (`0040c5e7`) and Track (`0040b410`).
+/// Strict `speed > maxV0` decision shared by Overlook (`0040c5e7`), Track (`0040b410`) and the Wait update.
 pub(super) fn speed_exceeds_threshold(speed: f32) -> bool {
     speed > MAX_V0
 }

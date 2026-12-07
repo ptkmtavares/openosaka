@@ -9,9 +9,18 @@ use super::{
     ALWAYS_HIDDEN_NODES, ANIMATE_GROUP, AutonomousScene, CLOTH_SHADOW_NODE, CLOTH_SPRITE_NODE, CandidateDisplay,
     DIAL_WHEELS, ENDING_GROUP, ITEM_NUMERATOR, ITEM_PLATE_NODE, MONEY_BOX_NODE, Mat4, NodeReference, OverlayCamera,
     PreparedDraw, PreparedLight, SceneError, ShaderFamily, ShopFrame, ShopOverlay, ShopWorkspace, TV_GROUP, UiKind,
-    contract, math, shader_rows,
+    math, shader_rows,
 };
+use crate::error::contract;
 use crate::scene::BlendQueueId;
+
+/// Asset indices of the shop's models.
+struct ShopAssets {
+    tv: usize,
+    animate: usize,
+    dial: usize,
+    osaka: usize,
+}
 
 impl<'source> AutonomousScene<'source> {
     /// Installs the shop presentation for the next pass; `None` hides the overlay (shop closed).
@@ -36,11 +45,10 @@ impl<'source> AutonomousScene<'source> {
         if overlay.updates == 0 {
             return Ok(());
         }
-        let Some(draw) =
-            presentation.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon")
-        else {
+        let Some(index) = presentation.draws.iter().position(|draw| draw.source_transform_name == "TvBalloon") else {
             return Ok(());
         };
+        let draw = &mut presentation.draws.make_mut()[index];
         self.camera.set()?;
         let camera = self.camera.provider_matrices()?;
         draw.balloon_tip = Some(overlay.projected_balloon_tip(&math::multiply(&camera.view, &camera.projection)));
@@ -94,11 +102,16 @@ impl<'source> AutonomousScene<'source> {
         main_light: &PreparedLight<'source>,
     ) -> Result<Option<ShopFrame<'source>>, SceneError> {
         let Some(shop) = self.overlays.shop.as_mut() else { return Ok(None) };
-        let Some(overlay) = shop.overlay.clone() else { return Ok(None) };
+        let Some(overlay) = shop.overlay else { return Ok(None) };
         // The workspace leaves the shop for the pass, so that the pass can use the scene as a whole, and goes back
         // whatever the outcome.
         let mut work = std::mem::take(&mut shop.work);
-        let assets = (shop.tv_asset, shop.animate_asset, shop.dial_asset, shop.osaka_asset);
+        let assets = ShopAssets {
+            tv: shop.tv_asset,
+            animate: shop.animate_asset,
+            dial: shop.dial_asset,
+            osaka: shop.osaka_asset,
+        };
         let sampled = shop.animate.texture_channels_into(ANIMATE_GROUP, overlay.animate_query, &mut work.samples);
         let frame = sampled.and_then(|()| self.shop_frame_in(main_light, &overlay, assets, &mut work));
         if let Some(shop) = self.overlays.shop.as_mut() {
@@ -108,14 +121,15 @@ impl<'source> AutonomousScene<'source> {
     }
 
     /// [`shop_frame`](Self::shop_frame) for `overlay` in `work`, with the texture channels of the sale board already
-    /// sampled; `(tv, animate, dial, osaka)` are the asset indices of the shop's models.
+    /// sampled; `shop_assets` holds the asset indices of the shop's models.
     fn shop_frame_in(
         &mut self,
         main_light: &PreparedLight<'source>,
         overlay: &ShopOverlay,
-        (tv_asset, animate_asset, dial_asset, osaka_asset): (usize, usize, usize, usize),
+        shop_assets: ShopAssets,
         work: &mut ShopWorkspace<'source>,
     ) -> Result<ShopFrame<'source>, SceneError> {
+        let ShopAssets { tv: tv_asset, animate: animate_asset, dial: dial_asset, osaka: osaka_asset } = shop_assets;
         work.draws.clear();
         work.palette_rows.clear();
         uv_channels_into(&work.samples, &mut work.channels);
@@ -243,11 +257,7 @@ impl<'source> AutonomousScene<'source> {
                     }
                 }
                 CandidateDisplay::Item(name) => {
-                    let asset = assets
-                        .assets
-                        .iter()
-                        .position(|asset| asset.name == name)
-                        .ok_or_else(|| contract(format!("shop candidate model {name} is not loaded")))?;
+                    let asset = assets.require(name, "shop candidate")?;
                     let model = &assets.assets[asset].model;
                     let handling = model
                         .nodes
@@ -291,11 +301,11 @@ impl<'source> AutonomousScene<'source> {
                                 for binding in &assets.assets[asset].material_bones[draw.material_index] {
                                     let mut node = model.nodes.iter().position(|node|
                                         matches!(node.reference, NodeReference::Transform(transform) if transform == binding.transform))
-                                        .ok_or_else(|| contract(format!("BODYBLADE skin bone {} has no scene node", binding.transform)))?;
+                                        .ok_or_else(|| contract(format!("{name} skin bone {} has no scene node", binding.transform)))?;
                                     let mut bone_chain = work.locals[node].0;
                                     while node != handling {
                                         node = model.nodes[node].parent.ok_or_else(|| {
-                                            contract("BODYBLADE skin bone is outside its Handling group".into())
+                                            contract(format!("{name} skin bone is outside its Handling group"))
                                         })?;
                                         bone_chain = math::multiply(&bone_chain, &work.locals[node].0);
                                     }

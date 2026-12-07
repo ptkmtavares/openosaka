@@ -63,19 +63,7 @@ impl AutonomousScene<'_> {
             .cloths
             .iter()
             .map(|cloth| {
-                let mut drawn = false;
-                for entry in self.queue.iter().filter(|entry| entry.asset_index == cloth.asset_index) {
-                    let mesh = &self.assets.assets[entry.asset_index].model.meshes[entry.mesh_index];
-                    if entry
-                        .submeshes
-                        .iter()
-                        .any(|&submesh| mesh.submeshes[submesh].geometry_index == cloth.geometry_index)
-                        && self.pose.render_enabled(entry.transform_node)?
-                    {
-                        drawn = true;
-                        break;
-                    }
-                }
+                let drawn = cloth.is_drawn(&self.queue, self.assets, &self.pose)?;
                 Ok(ClothView {
                     drawn: drawn && actor_drawn,
                     rigid: cloth.solver.carried_points(&cloth.palette_scratch)?,

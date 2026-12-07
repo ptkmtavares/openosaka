@@ -196,7 +196,7 @@ pub struct PreparedDraw<'scene, 'source> {
     /// frame retained across a canvas aspect change rescales its clip-X row ([`PreparedScene::reproject`]). `false`
     /// for overlay-camera draws and other phases.
     pub perspective_projection: bool,
-    /// World matrix of the draw (column-major, translation in elements 12..15).
+    /// World matrix of the draw (row-vector layout, row-major: translation in elements 12..15).
     pub world: Mat4,
     /// Rows of [`PreparedScene::palette_rows`] holding this draw's bone palette; empty for unskinned draws.
     pub palette_rows: Range<usize>,
@@ -297,23 +297,31 @@ pub struct UiLayout {
 /// start, the layout it was prepared for, and the captured shop/ending stage.
 #[derive(Clone, Debug)]
 pub(crate) struct RetainedUi {
+    /// Index of the first overlay draw in [`PreparedScene::draws`].
     pub(crate) draw_start: usize,
+    /// Index of the first overlay palette row in [`PreparedScene::palette_rows`].
     pub(crate) palette_start: usize,
+    /// The UI viewport the overlay was laid out for.
     pub(crate) viewport: (u32, u32),
+    /// Which overlay the draws belong to.
     pub(crate) kind: UiKind,
 }
 
+/// The overlay a retained frame carries and what its re-layout needs of it.
 #[derive(Clone, Debug)]
 pub(crate) enum UiKind {
+    /// The TV shop.
     Shop {
         /// Root the overlay draws were placed under; `tv_live` is the captured stage (`updates > 0`).
         tv_root: [f32; 2],
+        /// Whether the shop was live (`updates > 0`) when the overlay was prepared.
         tv_live: bool,
         /// The balloon reads the live root from the second shop update (`updates > 1`).
         balloon_live: bool,
         /// Main camera of the latest balloon tip (callback one, then the final callback); `None` on the open frame.
         balloon_camera: Option<CameraMatrices>,
     },
+    /// The ending's credits and mask.
     Ending,
 }
 
@@ -439,9 +447,13 @@ pub(crate) fn shader_rows(matrix: &Mat4) -> [[f32; 4]; 4] {
 /// A one-submesh model the overlays generate (balloon triangle, ending mask): position+UV vertices of the flat
 /// program (stride 20), a strip index span and a `dummyTex` material.
 pub(crate) struct GeneratedModel {
+    /// The model's single mesh.
     pub mesh: MeshDef,
+    /// The mesh's single submesh.
     pub submesh: SubmeshDef,
+    /// Vertex and index buffers.
     pub geometry: GeometryDef,
+    /// Material of the submesh.
     pub material: MaterialDef,
 }
 

@@ -1,6 +1,6 @@
 use super::fixtures::source_fixtures;
 use crate::support::store;
-use openosaka_content::contract::HAIR_NAMES;
+use openosaka_content::{OSAKA_ROOT_SCALE, contract::HAIR_NAMES};
 use openosaka_core::{
     curve::CachedCurve,
     math::{self, Mat4, Vec3},
@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 const ANCHORS: [usize; 7] = [0, 3, 6, 8, 10, 12, 14];
 const OVERRIDES: [usize; 9] = [0, 1, 3, 4, 6, 8, 10, 12, 14];
-const EPSILON: f32 = f32::from_bits(679477248);
+const EPSILON: f32 = 1.4210855e-14;
 
 fn word_list(text: &str) -> Vec<u32> {
     text.split(',').map(|word| word.parse().expect("qualified fixture word")).collect()
@@ -117,7 +117,7 @@ fn run_profile(profile: &str) {
         assert_eq!(curves["osakaWalk04_ashiL2_rx"].0.sample(2.0).to_bits(), 0xb77ba882);
     }
     let identity_scalars = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-    let mut pose = PoseState::from_scene_assets(&scene, identity_scalars, [f32::from_bits(1099253678); 3]).unwrap();
+    let mut pose = PoseState::from_scene_assets(&scene, identity_scalars, OSAKA_ROOT_SCALE).unwrap();
     let actor = pose.find_node(osaka, "osaka_mdl_root").unwrap();
     let main_root = pose.find_node(osaka, "renderRootMain").unwrap();
     let instance_seeds = std::fs::read_to_string(fixtures.join("instance-inputs.tsv")).unwrap();

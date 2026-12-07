@@ -62,7 +62,7 @@ pub use setup::{
 pub(crate) use setup::{
     CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, LIGHT_ROOT_SCALARS,
     LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, SOURCE_EPSILON, SceneMaterialOwner,
-    TIME_OF_DAY_GATE_OWNERS, TIME_OF_DAY_MATERIAL_OWNERS, camera_chain, captured_texture_uv, strip_instance_suffix,
+    TIME_OF_DAY_GATE_OWNERS, TIME_OF_DAY_MATERIAL_OWNERS, camera_chain, strip_instance_suffix,
 };
 
 #[cfg(test)]
@@ -157,7 +157,7 @@ mod tests {
                         .map(|transform| PoseWrite::written(transform.scalars, transform.attribute as i32 as f32)),
                     &[],
                     instance,
-                    1.0 / 60.0,
+                    1000.0 / 60.0,
                     CameraInput::default(),
                     &AuthoritativePose {
                         transforms: osaka.transforms.len(),
@@ -285,7 +285,7 @@ mod tests {
                     scalars.iter().copied().map(|scalars| PoseWrite::written(scalars, 1.0)),
                     &[],
                     identity,
-                    1.0 / 60.0,
+                    1000.0 / 60.0,
                     CameraInput::default(),
                     &AuthoritativePose {
                         transforms: scalars.len(),
@@ -362,8 +362,8 @@ mod tests {
     /// left forearm, 0.3124 over, derives like its right twin).
     const CAPSULE_PARITY_TOLERANCE: f32 = 0.35;
 
-    /// The base descriptor's capsules before they were derived from the skin: bone, bone, radius, as measured on the imported
-    /// OSAKA (the 90th percentile of the skin distance in the T-pose, the hands the median plus the thumb).
+    /// The capsules of the base descriptor measured on the imported OSAKA: bone, bone, radius (the 90th percentile of the
+    /// skin distance in the T-pose, the hands the median plus the thumb).
     const MEASURED_CAPSULES: [(&str, &str, f32); 15] = [
         ("sholderL1", "udeL1", 5.7),
         ("udeL1", "udeL2", 4.8),
@@ -382,10 +382,10 @@ mod tests {
         ("ashiR1", "ashiR2", 6.0),
     ];
 
-    /// The 15 radii derived from the skin of the imported OSAKA against the table the base descriptor carried.
-    /// A capsule inside the tolerance has no literal in the base descriptor any more; one outside it keeps the literal of the table
-    /// (a per-capsule override: the hands are "the median plus the thumb" and the pelvis is not the 90th percentile of its skin, so
-    /// the plain rule overshoots them), and no capsule keeps a literal the derivation would have matched.
+    /// The 15 radii derived from the skin of the imported OSAKA against the measured table. Each derived radius stays
+    /// within [`CAPSULE_PARITY_TOLERANCE`] of the table, and the base descriptor carries a radius literal only for a
+    /// capsule outside it (a per-capsule override: the hands are "the median plus the thumb" and the pelvis is not the
+    /// 90th percentile of its skin, so the plain rule overshoots them), and keeps the table's value then.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_capsule_radii_match_the_base_descriptor() {
@@ -574,8 +574,7 @@ mod tests {
             let (mut moved, mut checked, mut outside) = (0, 0, Vec::new());
             for (source, derived) in source.iter().zip(&derived) {
                 assert_eq!(source.loose, derived.loose, "{}: the same points are loose", source.name);
-                let distance =
-                    |a: &Vec3, b: &Vec3| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+                let distance = |a: &Vec3, b: &Vec3| math::length([a[0] - b[0], a[1] - b[1], a[2] - b[2]]);
                 let drift: Vec<f32> = source
                     .trail
                     .iter()
@@ -611,7 +610,7 @@ mod tests {
         }
     }
 
-    /// The non-arm body capsules the dress did not meet in the base descriptor before they were derived from the pins, as `from->to`: the
+    /// The non-arm body capsules the dress does not meet, as `from->to`: the
     /// pelvis, whose `meets` has no `dress` (the skirt hangs from it). The arms are not pin-derived: their `meets` and `ignore_skin`
     /// stay data (hands cross a skirt).
     const MEASURED_DRESS_EXCLUDED: [&str; 1] = ["koshi->spine1"];

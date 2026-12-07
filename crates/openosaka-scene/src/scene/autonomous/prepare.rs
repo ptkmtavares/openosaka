@@ -158,14 +158,8 @@ impl<'source> AutonomousScene<'source> {
             // World, view and projection of the row: the same product for each of its room and static draws.
             let mut world_view_projection = None;
             for (material_ordinal, (template, material_owner)) in row.draws.iter().zip(&owner.materials).enumerate() {
-                // 00469d60: material +60/+61 OR geometry +41 selects the secondary pass. The owner's flags are the time of
-                // day's to fade, so the pass is read in every pass.
-                let pass =
-                    if material_owner.flags[0] != 0 || material_owner.flags[1] != 0 || material_owner.flags[2] != 0 {
-                        QueuePass::Secondary
-                    } else {
-                        QueuePass::Primary
-                    };
+                // The owner's flags are the time of day's to fade, so the pass is read in every pass.
+                let pass = material_owner.pass();
                 let bucket = depth_bucket(queued.signed_depth, owner.far, owner.bucket_count, pass)
                     .map_err(|error| SceneError::within(format!("autonomous queue row {}", queue_index + 1), error))?;
                 let matrix = match template.matrix_space {

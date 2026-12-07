@@ -25,8 +25,10 @@ use crate::scene::{
 use openosaka_core::text::StackText;
 use std::fmt::Write as _;
 
+/// The menu model.
+const MENU_MODEL: &str = "CONFIGMENU";
 /// Models the menu needs.
-pub const MENU_MODELS: &[&str] = &["CONFIGMENU"];
+pub const MENU_MODELS: &[&str] = &[MENU_MODEL];
 
 /// A setting value a star sets when chosen (the `WindowConfig`/`WindowMode` index or the bool of the row).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,8 +112,11 @@ pub struct MenuView {
 
 /// `0042a8b0` scales the root by `width * 0.15625` where the authored layout is 640 wide.
 const REFERENCE_WIDTH: f32 = 640.0;
+/// Half-size of a setting star's hit rectangle, in model units.
 const STAR_HALF: [f32; 2] = [8.0, 8.0];
+/// Half-size of the Initialize, Quit and OK buttons' hit rectangle, in model units.
 const BUTTON_HALF: [f32; 2] = [55.0, 16.0];
+/// Half-size of a dialog button's hit rectangle, in model units.
 const DIALOG_BUTTON_HALF: [f32; 2] = [24.0, 11.0];
 /// Dialog button node translations relative to their dialog node (`InitializecancelOVER`/`InitializeokOVER`; the
 /// `Quit_*` nodes are identical).
@@ -160,7 +165,6 @@ const BUTTONS: [ButtonSpec; 3] = [
 ];
 
 struct DialogSpec {
-    dialog: MenuDialog,
     opener: MenuTarget,
     frame: &'static str,
     /// Dialog node X/Z set by the constructor (`00428c70(70, 90, ..)` for quit, `(-45, 90, ..)` for initialize).
@@ -171,7 +175,6 @@ struct DialogSpec {
 
 const DIALOGS: [DialogSpec; 2] = [
     DialogSpec {
-        dialog: MenuDialog::Quit,
         opener: MenuTarget::Quit,
         frame: "dialogQuit",
         centre: [70.0, 90.0],
@@ -179,7 +182,6 @@ const DIALOGS: [DialogSpec; 2] = [
         ok: ["Quit_okOFF", "Quit_okOVER"],
     },
     DialogSpec {
-        dialog: MenuDialog::Initialize,
         opener: MenuTarget::Initialize,
         frame: "dialogInitialize",
         centre: [-45.0, 90.0],
@@ -189,8 +191,10 @@ const DIALOGS: [DialogSpec; 2] = [
 ];
 
 fn dialog_spec(dialog: MenuDialog) -> &'static DialogSpec {
-    #[expect(clippy::expect_used, reason = "DIALOGS lists a spec for every MenuDialog variant")]
-    DIALOGS.iter().find(|spec| spec.dialog == dialog).expect("every MenuDialog has a spec")
+    match dialog {
+        MenuDialog::Quit => &DIALOGS[0],
+        MenuDialog::Initialize => &DIALOGS[1],
+    }
 }
 
 /// Bytes of the longest `%.2f` text of a finite float: the sign, the 39 integer digits of `f32::MAX`, the point and
@@ -202,17 +206,28 @@ const BASIS_ELEMENTS: usize = 12;
 const GLOW_SCALE: f32 = 1.25;
 /// Alpha of the keyboard-focus preview star.
 const GLOW_ALPHA: f32 = 0.45;
+/// Advance of a digit glyph along the number, in model units.
 const DIGIT_ADVANCE: f32 = 12.0;
+/// Advance of the point and comma glyphs, in model units.
 const PUNCTUATION_ADVANCE: f32 = 6.0;
+/// Right edge and row (model X, Z) of the balance digits.
 const MONEY_RIGHT: [f32; 2] = [80.0, 75.0];
+/// Right edge and row (model X, Z) of the progress digits.
 const PERCENT_RIGHT: [f32; 2] = [80.0, 95.0];
+/// Model X, Z of the yen sign node.
 const YEN_AT: [f32; 2] = [92.0, 75.0];
+/// Model X, Z of the percent sign node.
 const PERCENT_SIGN_AT: [f32; 2] = [92.0, 95.0];
+/// Largest balance the menu prints (the source clamps to it).
 const BALANCE_MAX: u32 = 100_000_000;
 
+/// Y step between the depths of consecutive menu nodes of the orthographic view.
 const NODE_DEPTH_STEP: f32 = 0.01;
+/// Distance of the menu's orthographic view from the panel plane.
 const VIEW_DEPTH: f32 = 10.0;
+/// Near plane of the menu's orthographic projection.
 const ORTHO_NEAR: f32 = 1.0;
+/// Far plane of the menu's orthographic projection.
 const ORTHO_FAR: f32 = 100_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,11 +388,9 @@ fn selected(view: &MenuView, setting: MenuSetting) -> bool {
     }
 }
 
-/// Items the menu workspace holds before it grows. The workspace of the debug bench's menu view grew to 64 from an empty
-/// start; this leaves room for the dialogs and the longest balance (glyph nodes, buttons, stars).
+/// Items the menu workspace holds before it grows: the glyph nodes, buttons, stars and a dialog, with room to spare.
 const MENU_ITEMS_HINT: usize = 96;
-/// Draws of a menu scene a pool vector holds before it grows. The pool vectors of the debug bench's menu view grew to 16
-/// from an empty start.
+/// Draws of a menu scene a pool vector holds before it grows: one per item of a typical view.
 const MENU_DRAWS_HINT: usize = 32;
 
 /// One drawn group node: its world matrix, mesh and name, and its place in the order the nodes were listed.
@@ -435,7 +448,7 @@ impl<'source> MenuScene<'source> {
         let asset = assets
             .assets
             .iter()
-            .position(|asset| asset.name == MENU_MODELS[0])
+            .position(|asset| asset.name == MENU_MODEL)
             .ok_or_else(|| contract("CONFIGMENU was not resolved".into()))?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
@@ -486,14 +499,25 @@ impl<'source> MenuScene<'source> {
         world
     }
 
-    fn item(
+    fn item<'items>(
         &self,
         name: &str,
         overrides: &[(usize, [f32; 2])],
-        items: &mut Vec<Item<'source>>,
-    ) -> Result<(), SceneError> {
+        items: &'items mut Vec<Item<'source>>,
+    ) -> Result<&'items mut Item<'source>, SceneError> {
         let node = self.node(name)?;
+        self.item_at(node, overrides, items)
+    }
+
+    /// [`item`](Self::item) for a node already resolved.
+    fn item_at<'items>(
+        &self,
+        node: usize,
+        overrides: &[(usize, [f32; 2])],
+        items: &'items mut Vec<Item<'source>>,
+    ) -> Result<&'items mut Item<'source>, SceneError> {
         let model = self.model();
+        let name = model.nodes[node].name.as_str();
         let mesh = model.nodes[node]
             .children
             .iter()
@@ -502,21 +526,15 @@ impl<'source> MenuScene<'source> {
                 NodeReference::Transform(_) => None,
             })
             .ok_or_else(|| contract(format!("CONFIGMENU node {name} has no mesh")))?;
-        items.push(Item {
-            world: self.world(node, overrides),
-            mesh,
-            name: model.nodes[node].name.as_str(),
-            alpha: 1.0,
-            sequence: items.len(),
-        });
-        Ok(())
+        let at = items.len();
+        items.push(Item { world: self.world(node, overrides), mesh, name, alpha: 1.0, sequence: at });
+        Ok(&mut items[at])
     }
 
     fn glyph_items(&self, glyphs: &[Glyph], right: [f32; 2], items: &mut Vec<Item<'source>>) -> Result<(), SceneError> {
         for (glyph, centre) in layout_glyphs(glyphs, right[0]) {
-            let name = glyph.node_name()?;
-            let node = self.node(name)?;
-            self.item(name, &[(node, [centre, right[1]])], items)?;
+            let node = self.node(glyph.node_name()?)?;
+            self.item_at(node, &[(node, [centre, right[1]])], items)?;
         }
         Ok(())
     }
@@ -571,7 +589,7 @@ impl<'source> MenuScene<'source> {
         self.glyph_items(&work.glyphs, PERCENT_RIGHT, items)?;
         for (name, at) in [("nYen", YEN_AT), ("nPercent", PERCENT_SIGN_AT)] {
             let node = self.node(name)?;
-            self.item(name, &[(node, at)], items)?;
+            self.item_at(node, &[(node, at)], items)?;
         }
         // Keyboard-only feedback: reuse the authored star under the unchanged selected star. Pointer hover
         // remains exactly the original selector semantics, and hit areas never depend on this preview.
@@ -579,9 +597,7 @@ impl<'source> MenuScene<'source> {
             && dialog.is_none()
             && let Some(star) = STARS.iter().find(|star| hover == Some(MenuTarget::Setting(star.setting)))
         {
-            self.item(star.node, &[], items)?;
-            #[expect(clippy::expect_used, reason = "`item` pushed exactly one Item and returned Ok")]
-            let glow = items.last_mut().expect("item pushed the glow");
+            let glow = self.item(star.node, &[], items)?;
             for component in &mut glow.world[..BASIS_ELEMENTS] {
                 *component *= GLOW_SCALE;
             }
@@ -745,7 +761,8 @@ mod tests {
         Ok(glyphs)
     }
 
-    /// Ink centres of `7,940 円` and `16.67 %` measured on `after-menu.png` (640x480), columns of the red ink runs.
+    /// Ink centres of `7,940` with the yen sign and `16.67 %` measured on `after-menu.png` (640x480), columns of the
+    /// red ink runs.
     #[test]
     fn number_layout_matches_the_screenshot_ink() {
         let money_ink = [(349.0, 357.0), (362.0, 362.0), (367.0, 375.0), (378.0, 387.0), (391.0, 400.0)];
@@ -768,22 +785,19 @@ mod tests {
         assert_eq!(money(u32::MAX).len(), 11);
     }
 
-    /// The glyph text is the `%.2f` of the double, whatever its size: the buffer holds the largest float, and what is
-    /// not a number is refused.
+    /// The glyph text is the `%.2f` of the double, whatever its size (last digit first): the buffer holds the largest
+    /// float, and what is not a number is refused.
     #[test]
     fn percent_glyphs_are_the_characters_of_the_formatted_double() {
-        for progress in [0.0, -0.004, 16.67, 100.0, f32::MAX, f32::MIN, f32::MIN_POSITIVE] {
-            let expected: Vec<_> = format!("{:.2}", f64::from(progress))
-                .bytes()
-                .rev()
-                .filter_map(|byte| match byte {
-                    b'0'..=b'9' => Some(Glyph::Digit(byte - b'0')),
-                    b'.' => Some(Glyph::Point),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(percent(progress).unwrap(), expected, "{progress}");
-        }
+        use Glyph::{Digit, Point};
+        assert_eq!(percent(16.67).unwrap(), [Digit(7), Digit(6), Point, Digit(6), Digit(1)]);
+        assert_eq!(percent(100.0).unwrap(), [Digit(0), Digit(0), Point, Digit(0), Digit(0), Digit(1)]);
+        assert_eq!(percent(0.0).unwrap(), [Digit(0), Digit(0), Point, Digit(0)]);
+        // The sign is not a glyph.
+        assert_eq!(percent(-0.004).unwrap(), [Digit(0), Digit(0), Point, Digit(0)]);
+        // 39 integer digits of `f32::MAX`, the point and two decimals.
+        assert_eq!(percent(f32::MAX).unwrap().len(), 42);
+        assert_eq!(percent(f32::MIN).unwrap().len(), 42);
         assert!(percent(f32::NAN).is_err());
         assert!(percent(f32::INFINITY).is_err());
     }
@@ -885,7 +899,7 @@ mod tests {
             let [x, y, _, w] = math::transform_point4([0.0, 0.0, 0.0], &matrix);
             ((x / w + 1.0) * 320.0, (1.0 - y / w) * 240.0)
         };
-        // after-menu.png: quit button centre (328, 376), the selected resolution star (小, WindowConfig 0) at (359, 131)
+        // after-menu.png: quit button centre (328, 376), the selected small resolution star (WindowConfig 0) at (359, 131)
         let near = |name: &str, expected: (f32, f32)| {
             let (x, y) = pixel(name);
             assert!((x - expected.0).abs() < 0.01 && (y - expected.1).abs() < 0.01, "{name} at ({x}, {y})");

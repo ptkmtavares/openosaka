@@ -153,6 +153,7 @@ fn load(name: &str) -> (([u32; 3], u32), Vec<Row>) {
         }
     }
     let initial = initial.expect("fixture initial_commit header");
+    assert!(rows.len() >= 2, "{name}: fixture has no callbacks");
     for (index, row) in rows.iter().enumerate() {
         assert_eq!(row.k, index + 1, "fixture callbacks are consecutive");
     }

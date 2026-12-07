@@ -138,12 +138,23 @@ fn mix_transform(ends: &TransformEnds, a: &Mat4, b: &Mat4, t: f32) -> Mat4 {
     }
 }
 
-/// The three ways a draw's `matrix_rows` derive from the camera and the draw's world transform.
-fn composed_rows(kind: u8, world: &Mat4, view: &Mat4, projection: &Mat4) -> [[f32; 4]; 4] {
+/// The camera composition a draw uses for its shader rows.
+#[derive(Clone, Copy)]
+enum RowSource {
+    WorldViewProjection,
+    ViewProjection,
+    Projection,
+}
+
+impl RowSource {
+    const ALL: [Self; 3] = [Self::WorldViewProjection, Self::ViewProjection, Self::Projection];
+}
+
+fn composed_rows(kind: RowSource, world: &Mat4, view: &Mat4, projection: &Mat4) -> [[f32; 4]; 4] {
     match kind {
-        0 => shader_rows(&math::multiply(&math::multiply(world, view), projection)),
-        1 => shader_rows(&math::multiply(view, projection)),
-        _ => shader_rows(projection),
+        RowSource::WorldViewProjection => shader_rows(&math::multiply(&math::multiply(world, view), projection)),
+        RowSource::ViewProjection => shader_rows(&math::multiply(view, projection)),
+        RowSource::Projection => shader_rows(projection),
     }
 }
 
@@ -170,7 +181,7 @@ struct DrawPlan {
     source: usize,
     world: TransformEnds,
     /// The composition of world transform and camera that rebuilds `matrix_rows` in both frames, if any.
-    kind: Option<u8>,
+    kind: Option<RowSource>,
 }
 
 impl BlendPlan {
@@ -216,12 +227,13 @@ impl BlendPlan {
         {
             return false;
         }
-        let holds = |kind: u8, from_rows: &[[f32; 4]; 4], to_rows: &[[f32; 4]; 4]| {
-            let holds = |camera: &CameraMatrices, rows: &[[f32; 4]; 4]| {
-                composed_rows(kind, &math::IDENTITY, &camera.view, &camera.projection) == *rows
-            };
-            holds(&from.camera, from_rows) && holds(&to.camera, to_rows)
+        let camera_rows = |camera: &CameraMatrices| {
+            [
+                composed_rows(RowSource::ViewProjection, &math::IDENTITY, &camera.view, &camera.projection),
+                shader_rows(&camera.projection),
+            ]
         };
+        let (from_rows, to_rows) = (camera_rows(&from.camera), camera_rows(&to.camera));
         let sources = &self.pairing.sources;
         self.draws.extend(to.draws.iter().enumerate().map(|(index, b)| {
             let source = match pairing {
@@ -232,16 +244,23 @@ impl BlendPlan {
             DrawPlan {
                 source,
                 world: TransformEnds::new(&a.world, &b.world),
-                kind: (0..3).find(|&kind| {
-                    composed_rows(kind, &a.world, &from.camera.view, &from.camera.projection) == a.matrix_rows
-                        && composed_rows(kind, &b.world, &to.camera.view, &to.camera.projection) == b.matrix_rows
+                kind: RowSource::ALL.into_iter().find(|&kind| {
+                    let (left, right) = match kind {
+                        RowSource::WorldViewProjection => (
+                            composed_rows(kind, &a.world, &from.camera.view, &from.camera.projection),
+                            composed_rows(kind, &b.world, &to.camera.view, &to.camera.projection),
+                        ),
+                        RowSource::ViewProjection => (from_rows[0], to_rows[0]),
+                        RowSource::Projection => (from_rows[1], to_rows[1]),
+                    };
+                    left == a.matrix_rows && right == b.matrix_rows
                 }),
             }
         }));
         self.palette.extend(from.palette_rows.iter().zip(&to.palette_rows).map(|(a, b)| blend::AffineEnds::new(a, b)));
         self.view = TransformEnds::new(&from.camera.view, &to.camera.view);
-        self.pv_holds = holds(1, &from.pv_rows, &to.pv_rows);
-        self.projection_holds = holds(2, &from.projection_rows, &to.projection_rows);
+        self.pv_holds = from_rows[0] == from.pv_rows && to_rows[0] == to.pv_rows;
+        self.projection_holds = from_rows[1] == from.projection_rows && to_rows[1] == to.projection_rows;
         true
     }
 
@@ -302,13 +321,11 @@ impl BlendPlan {
             mix_transform(&self.view, &from.camera.view, &to.camera.view, t),
             blend::mix_all(&from.camera.projection, &to.camera.projection, t),
         );
-        out.pv_rows = if self.pv_holds {
-            composed_rows(1, &math::IDENTITY, &view, &projection)
-        } else {
-            blend::mix_rows(&from.pv_rows, &to.pv_rows, t)
-        };
+        let camera_rows =
+            [composed_rows(RowSource::ViewProjection, &math::IDENTITY, &view, &projection), shader_rows(&projection)];
+        out.pv_rows = if self.pv_holds { camera_rows[0] } else { blend::mix_rows(&from.pv_rows, &to.pv_rows, t) };
         out.projection_rows = if self.projection_holds {
-            shader_rows(&projection)
+            camera_rows[1]
         } else {
             blend::mix_rows(&from.projection_rows, &to.projection_rows, t)
         };
@@ -329,7 +346,11 @@ impl BlendPlan {
             let a = &from.draws[plan.source];
             let world = mix_transform(&plan.world, &a.world, &b.world, t);
             draw.matrix_rows = match plan.kind {
-                Some(kind) => composed_rows(kind, &world, &view, &projection),
+                Some(RowSource::WorldViewProjection) => {
+                    composed_rows(RowSource::WorldViewProjection, &world, &view, &projection)
+                }
+                Some(RowSource::ViewProjection) => camera_rows[0],
+                Some(RowSource::Projection) => camera_rows[1],
                 None => blend::mix_rows(&a.matrix_rows, &b.matrix_rows, t),
             };
             draw.world = world;

@@ -17,7 +17,7 @@ use openosaka_scene::camera::{
 
 const FIXTURE_DIR: &str = "camera-manual-20261009-01/fixtures";
 
-/// Every derived Manual capture. Runs 00, 01, 02, 05 and 06 were failed or unparsed attempts and have no fixture.
+/// Every derived Manual capture.
 const RUNS: [&str; 10] = [
     "03-explore-mouse.tsv",
     "04-diag-input.tsv",
@@ -166,6 +166,7 @@ fn load(name: &str) -> (([u32; 3], u32), bool, Vec<Row>) {
     let initial = initial.expect("fixture initial_commit header");
     let cameramode = cameramode.expect("fixture cameramode header");
     assert!(cameramode <= 1, "unmeasured CameraMode {cameramode}");
+    assert!(rows.len() >= 2, "{name}: fixture has no callbacks");
     for (index, row) in rows.iter().enumerate() {
         assert_eq!(row.k, index + 1, "fixture callbacks are consecutive");
         assert_eq!(row.enable, cameramode, "A+0x30c byte equals the CameraMode digit at callback {}", row.k);
