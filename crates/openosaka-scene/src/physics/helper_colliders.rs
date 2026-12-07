@@ -1,6 +1,7 @@
 //! The source helper colliders of the dress: six capsules and spheres generated from the HGM globals of the hip and the
 //! upper legs, and the shared secondary force the two leg helpers write while they are generated.
 use openosaka_core::math::{self, Mat4, Vec3};
+use std::sync::LazyLock;
 
 /// Shared secondary-force words (`00520438..440`), initialized by `00473de0`
 /// and restored only after the engine-pass queue flush (`004715a6`).
@@ -99,6 +100,10 @@ const COLLIDER_HELPERS: [HelperSource; 6] = [
     },
 ];
 
+/// Local helper transforms are fixed by the source table for the lifetime of the process.
+static LOCAL_HELPERS: LazyLock<[Mat4; HELPER_COUNT]> =
+    LazyLock::new(|| COLLIDER_HELPERS.map(|source| math::helper_matrix(source.translation, source.angles)));
+
 fn parent_matrix(parent: HelperParent, parents: &ColliderParents) -> &Mat4 {
     match parent {
         HelperParent::Koshi => &parents.koshi,
@@ -112,8 +117,8 @@ fn parent_matrix(parent: HelperParent, parents: &ColliderParents) -> &Mat4 {
 pub(crate) fn source_colliders(parents: ColliderParents, force: &mut Vec3, force_helpers: [bool; 2]) -> [Collider; 6] {
     core::array::from_fn(|index| {
         let source = COLLIDER_HELPERS[index];
-        let local = math::helper_matrix(source.translation, source.angles);
-        let world = math::multiply(&local, parent_matrix(source.parent, &parents));
+        let local = &LOCAL_HELPERS[index];
+        let world = math::multiply(local, parent_matrix(source.parent, &parents));
         let origin = math::transform_position([0.0; 3], &world);
         let radius_edge = math::transform_position([source.radius, 0.0, 0.0], &world);
         let radius_delta = math::sub(radius_edge, origin);

@@ -57,8 +57,7 @@ const PASSES: u32 = 2;
 /// Collision rounds over the guides and the middles of the segments per substep.
 const MIDDLE_ROUNDS: usize = 2;
 /// Natural frequency of a free guide around its rest position, radians per update. A guide whose rest moves at `v` units
-/// per update lags it by `2 DAMPING_RATIO v / NATURAL_FREQUENCY` (drag over stiffness): the original's 8 units of trail at
-/// a walking `v` of 0.7 (the rods and the roots shorten the lag of the guides near them, see the packet).
+/// per update lags it by `2 DAMPING_RATIO v / NATURAL_FREQUENCY` (drag over stiffness).
 pub(crate) const NATURAL_FREQUENCY: f32 = 0.11;
 /// Damping ratio of a free guide: 0.8 swings past its rest by 1.5% once and is within a tenth of the trail after about
 /// `2.3 / (0.8 NATURAL_FREQUENCY)` updates; 1 does not overshoot, 0.5 swings 16%.
@@ -152,7 +151,6 @@ impl ModernHair {
             root_of[b] = root_of[a];
         }
         let loose: [bool; GUIDES] = core::array::from_fn(|guide| !HAIR_ANCHORS.contains(&guide));
-        let loose_guides = loose;
         let mut probe_loose = [true; PROBES];
         probe_loose[..GUIDES].copy_from_slice(&loose);
         let mut probe_radius = [0.0; PROBES];
@@ -161,7 +159,7 @@ impl ModernHair {
             probe_radius[GUIDES + index] = clearance.radii[index];
         }
         Self {
-            solver: Solver::new(&links, &loose_guides, motion, PASSES, 1.0),
+            solver: Solver::new(&links, &loose, motion, PASSES, 1.0),
             root_of,
             loose,
             previous_head: None,
@@ -540,15 +538,10 @@ fn shift(points: &mut [Vec3], previous: &mut [Vec3], guide: usize, delta: Vec3) 
     previous[guide] = math::add(previous[guide], delta);
 }
 
-/// The share of the half-width the back strands keep from the body: a back strand is a ribbon that lies against the back, so its
-/// half-width runs sideways along the surface and only its thickness (~a quarter) counts against it. With the whole half-width the
-/// neck and shoulder shapes pushed the tips 18-35 degrees off the vertical at rest (they stood off the back). A rule of the
-/// clearance, not a measurement of the asset.
+/// The share of the half-width the back strands keep from the body: only the thickness of a ribbon lying against the
+/// back counts against the body.
 const BACK_CLEARANCE_SHARE: f32 = 0.25;
-/// The weight a guide's bone must hold of a strip vertex for the strand to carry the vertex. Measured on the imported OSAKA
-/// strip: the weights on a strand's first guide are either at most 0.071 (the blend toward a neighbouring bone, 18/255) or at
-/// least 0.498 (127/255, half of a vertex shared with the next bone or the static `hair_NonDeformation`): a quarter sits in
-/// the gap, and a half would drop the shared vertices (the weights are bytes, 127/255 is under a half).
+/// Minimum guide-bone weight for a strand to carry a strip vertex, including vertices shared with another bone.
 const CARRY_SHARE: f32 = 0.25;
 
 /// Broad clearance in world units and directional front clearances in the head frame.
@@ -592,9 +585,10 @@ pub(crate) fn derive_strand_clearance(
     let mut nodes = Vec::with_capacity(GUIDES);
     let mut guides: [Option<Vec3>; GUIDES] = [None; GUIDES];
     for (guide, name) in HAIR_NAMES.iter().enumerate() {
-        let node = pose
-            .find_node(osaka, name)
-            .ok_or_else(|| contract(format!("OSAKA/{name}: hair guide transform is missing")))?;
+        let node = pose.find_node(osaka, name).ok_or_else(|| {
+            let asset = assets.assets.get(osaka).map_or("unknown asset", |asset| asset.name.as_str());
+            contract(format!("{asset}/{name}: hair guide transform is missing"))
+        })?;
         // The bind matrix maps the bind pose to the origin: the guide stands where its inverse puts the origin.
         // A guide that is not a skin joint (a rigid mesh, an empty) has no bind matrix: it carries no strip, its strand measures 0.
         guides[guide] = bind_position(pose, node).ok();

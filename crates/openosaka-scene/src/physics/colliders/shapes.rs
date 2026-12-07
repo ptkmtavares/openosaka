@@ -55,6 +55,7 @@ pub(super) struct Capsule {
 }
 
 impl Capsule {
+    /// Prepares the axis and its reciprocal squared length for repeated queries.
     pub(super) fn of(shape: &Shape) -> Self {
         let ab = math::sub(shape.b, shape.a);
         let squared = math::dot(ab, ab);
@@ -66,6 +67,7 @@ impl Capsule {
         }
     }
 
+    /// Nearest point of the prepared axis to `p`.
     pub(super) fn nearest(&self, p: Vec3) -> Vec3 {
         let along = (math::dot(math::sub(p, self.a), self.ab) * self.inverse).clamp(0.0, 1.0);
         math::add(self.a, math::scale(self.ab, along))

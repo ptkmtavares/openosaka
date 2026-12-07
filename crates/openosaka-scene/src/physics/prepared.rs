@@ -17,14 +17,11 @@ impl PreparedCloth {
     pub fn output_vertices(&self) -> &[u8] {
         self.output_vertices.as_slice()
     }
-}
 
-impl PreparedCloth {
     /// Whether `blend_into` can mix `self` with `to`: equal sizes, whole f32 words.
-    #[expect(clippy::manual_is_multiple_of, reason = "bit-exact source arithmetic: keep the original form")]
     pub(crate) fn blendable(&self, to: &Self) -> bool {
         let len = self.output_vertices.len();
-        len == to.output_vertices.len() && len % 4 == 0
+        len == to.output_vertices.len() && len.is_multiple_of(4)
     }
 
     /// Whether `self` and `other` are the very same shared output buffer (a scene's `cloth` is its first `cloths` entry).
@@ -44,8 +41,7 @@ impl PreparedCloth {
         mixed.resize(b.len(), 0);
         // The exponent bits of an f32: all set for an infinity or a NaN.
         const F32_EXPONENT: u32 = 0x7F80_0000;
-        // Per word, compared as bits and selected without a branch, so that the loop vectorises (the same bits as a
-        // branch per word, five times faster): equal and non-finite words pass through, the others are mixed.
+        // Equal and non-finite words pass through; the others are mixed.
         let (a, _) = a.as_chunks::<4>();
         let (b, _) = b.as_chunks::<4>();
         let (words, _) = mixed.as_chunks_mut::<4>();

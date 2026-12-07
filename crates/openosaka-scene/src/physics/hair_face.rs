@@ -22,6 +22,7 @@ impl Triangle {
         math::add(math::add(math::scale(u.normal, a), math::scale(v.normal, b)), math::scale(w.normal, c))
     }
 
+    /// Returns the fraction of head-local travel to an entering crossing and its interpolated local normal.
     fn crossing(&self, start: Vec3, travel: Vec3) -> Option<(f32, Vec3)> {
         let [a, b, c] = self.vertices.map(|vertex| vertex.position);
         let (ab, ac, from) = (math::sub(b, a), math::sub(c, a), math::sub(start, a));
@@ -120,7 +121,7 @@ impl HairFace {
         Some(Self { triangles, nodes })
     }
 
-    /// First entering crossing of the loose probe against the moving surface, in head-local coordinates.
+    /// First entering crossing in head-local coordinates, as the displacement from `end` back to the surface and its normal.
     fn sweep(&self, start: Vec3, end: Vec3) -> Option<(Vec3, Vec3)> {
         let region = Bounds {
             min: core::array::from_fn(|i| start[i].min(end[i])),
@@ -220,6 +221,7 @@ pub(super) struct FaceFrame<'a> {
 }
 
 impl<'a> FaceFrame<'a> {
+    /// Builds a frame from head-local to world and world to head-local transforms.
     pub(super) fn new(forward: &'a Mat4, inverse: &'a Mat4) -> Self {
         let axes: [Vec3; 3] = core::array::from_fn(|i| [inverse[4 * i], inverse[4 * i + 1], inverse[4 * i + 2]]);
         let [x, y, z] = axes.map(|axis| math::dot(axis, axis));
@@ -238,6 +240,8 @@ impl<'a> FaceFrame<'a> {
         Self { forward, inverse, local_per_world_squared, uniform_scale_squared }
     }
 
+    /// Returns the world-space normal and signed gap at a world-space point, searching within `reach` world units.
+    /// If supplied, `entered_local` is the previous point in head-local coordinates for a swept crossing.
     pub(super) fn contact(
         &self,
         face: &HairFace,

@@ -17,7 +17,7 @@ use crate::{SceneError, animation::PoseState};
 pub struct CapsuleView {
     /// The names of its two bones, `from->to` (the descriptor's order).
     pub name: String,
-    /// The two ends of the axis.
+    /// One end of the axis.
     pub a: Vec3,
     /// The other end.
     pub b: Vec3,
@@ -44,6 +44,7 @@ pub struct BodyWitness {
 }
 
 impl BodyWitness {
+    /// Builds an independent collider world for observing the scene's body.
     pub(crate) fn new(
         assets: &SceneAssets,
         pose: &PoseState<'_>,

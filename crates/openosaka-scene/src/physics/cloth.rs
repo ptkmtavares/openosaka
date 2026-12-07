@@ -106,6 +106,7 @@ pub struct DynamicCloth {
     vertices: Vec<SourceVertex>,
     pairs: Vec<ClothPair>,
     dynamic_bone: usize,
+    max_vertex_bone: usize,
     stride: usize,
     lanes: usize,
     points: Vec<Vec3>,
@@ -154,21 +155,21 @@ impl DynamicCloth {
             other => {
                 return Err(contract(format!(
                     "{}/{}: expected type6 or type7 material, found type{other}",
-                    geometry.name, material.name
+                    material.name, geometry.name
                 )));
             }
         };
         let cloth = material.cloth.as_ref().ok_or_else(|| {
             contract(format!(
                 "{}/{}: type{} material has no cloth groups",
-                geometry.name, material.name, material.source_type
+                material.name, geometry.name, material.source_type
             ))
         })?;
         let dynamic_bone =
             material.bone_names.iter().position(|name| *name == cloth.dynamics_bone).ok_or_else(|| {
                 contract(format!(
                     "{}/{}: type{} material has no {} handle",
-                    geometry.name, material.name, material.source_type, cloth.dynamics_bone
+                    material.name, geometry.name, material.source_type, cloth.dynamics_bone
                 ))
             })?;
         if geometry.stride as usize != stride {
@@ -192,6 +193,8 @@ impl DynamicCloth {
         }
 
         let vertices = Self::parse_vertices(geometry, material, vertex_bytes, count, stride, lanes, dynamic_bone)?;
+        let max_vertex_bone =
+            vertices.iter().flat_map(|vertex| vertex.bones[..vertex.lanes].iter().copied()).max().unwrap_or(0);
 
         let pairs = Self::build_pairs(geometry, material, &vertices, &cloth.groups, count)?;
 
@@ -208,6 +211,7 @@ impl DynamicCloth {
             vertices,
             pairs,
             dynamic_bone,
+            max_vertex_bone,
             stride,
             lanes,
             output_vertices,
@@ -372,13 +376,15 @@ impl DynamicCloth {
                 self.dynamic_bone
             )));
         }
-        for vertex in &self.vertices {
-            for &bone in &vertex.bones[..vertex.lanes] {
-                if bone >= palettes.len() {
-                    return Err(contract(format!(
-                        "cloth palette has {} matrices but source vertex selects bone {bone}",
-                        palettes.len()
-                    )));
+        if self.max_vertex_bone >= palettes.len() {
+            for vertex in &self.vertices {
+                for &bone in &vertex.bones[..vertex.lanes] {
+                    if bone >= palettes.len() {
+                        return Err(contract(format!(
+                            "cloth palette has {} matrices but source vertex selects bone {bone}",
+                            palettes.len()
+                        )));
+                    }
                 }
             }
         }
@@ -542,12 +548,12 @@ impl DynamicCloth {
         self.pairs.iter().map(|pair| (pair.a.min(pair.b), pair.a.max(pair.b))).collect()
     }
 
-    /// Complete generated 60-byte-per-vertex source buffer.
+    /// Complete generated source buffer in the garment's vertex layout (56 bytes for type 6, 60 for type 7).
     pub fn output_vertices(&self) -> &[u8] {
         self.output_vertices.as_slice()
     }
 
-    /// FNV-1a over every solver word and hidden history except the emitted output bytes (determinism receipts).
+    /// FNV-1a over the initialized flag, solver points, baselines, and previous helper colliders.
     pub fn state_digest(&self) -> u64 {
         let mut hash = FNV_OFFSET_BASIS;
         let mut feed = |word: u32| {

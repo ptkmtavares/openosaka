@@ -1,11 +1,4 @@
-//! Hair and cloth secondary motion, the source's solvers and the state the modern solvers of `secondary_physics` build on:
-//!
-//! - `hair`: the sixteen hair points, their nine links and the source's integration stage;
-//! - `cloth`: the type-6 and type-7 dress, with the stage loop of the original dress (`cloth/source`), that of the modern
-//!   dress (`cloth/modern`) and the links derived for a cloth that lists none (`cloth/derived`);
-//! - `helper_colliders`: the six helper colliders the dress collides with, and the shared secondary force the leg helpers write;
-//! - `links`: the distance link and the integration and constraint stages the hair and the dress share;
-//! - `prepared`: the finished output of a garment, retained by a prepared scene and blended between two updates.
+//! Hair and cloth secondary motion, including the source solvers, modern solvers, and their collision geometry.
 #![expect(
     clippy::needless_range_loop,
     clippy::neg_cmp_op_on_partial_ord,

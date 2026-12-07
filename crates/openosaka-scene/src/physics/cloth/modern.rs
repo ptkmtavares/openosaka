@@ -517,21 +517,23 @@ fn helpers_moved(before: &[Collider; 6], now: &[Collider; 6], tolerance: f32) ->
 pub(super) fn skin_shares(vertices: &[SourceVertex], pairs: &[ClothPair], rows: f32) -> Vec<f32> {
     let mut links: Vec<Option<u32>> =
         vertices.iter().map(|vertex| (vertex.dynamic_weight == 0.0).then_some(0)).collect();
-    loop {
-        let mut grew = false;
-        for pair in pairs {
-            for (from, to) in [(pair.a, pair.b), (pair.b, pair.a)] {
-                if let Some(row) = links[from]
-                    && links[to].is_none_or(|known| known > row + 1)
-                {
-                    links[to] = Some(row + 1);
-                    grew = true;
-                }
+    let mut adjacent = vec![Vec::new(); vertices.len()];
+    for pair in pairs {
+        adjacent[pair.a].push(pair.b);
+        adjacent[pair.b].push(pair.a);
+    }
+    let mut queue: Vec<(usize, u32)> =
+        links.iter().enumerate().filter_map(|(index, row)| row.map(|row| (index, row))).collect();
+    let mut cursor = 0;
+    while cursor < queue.len() {
+        let (from, row) = queue[cursor];
+        for &to in &adjacent[from] {
+            if links[to].is_none() {
+                links[to] = Some(row + 1);
+                queue.push((to, row + 1));
             }
         }
-        if !grew {
-            break;
-        }
+        cursor += 1;
     }
     links.iter().map(|row| row.map_or(1.0, |row| ((row as f32 - 1.0) / rows).clamp(0.0, 1.0))).collect()
 }
@@ -715,10 +717,14 @@ mod tests {
         // A chain 0-1-2-3-4-5 hanging from the pin; 6 is linked to nothing.
         let pairs = [link(0, 1), link(1, 2), link(2, 3), link(3, 4), link(4, 5)];
         let rows = ClothProfile::skirt().skin.unwrap().rows;
-        let shares = skin_shares(&vertices, &pairs, rows);
+        let mut reversed = pairs;
+        reversed.reverse();
         let expected = [0.0, 0.0, 1.0 / rows, 2.0 / rows, 1.0, 1.0, 1.0];
-        for (index, (share, expected)) in shares.iter().zip(expected).enumerate() {
-            assert!((share - expected).abs() < 1e-6, "point {index} takes {share} of the push, not {expected}");
+        for links in [&pairs, &reversed] {
+            let shares = skin_shares(&vertices, links, rows);
+            for (index, (share, expected)) in shares.iter().zip(expected).enumerate() {
+                assert!((share - expected).abs() < 1e-6, "point {index} takes {share} of the push, not {expected}");
+            }
         }
     }
 

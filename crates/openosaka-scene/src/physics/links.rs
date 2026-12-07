@@ -21,14 +21,14 @@ pub(super) struct ClothPair {
 
 /// One integration stage: every point moves by its damped velocity plus its share (`1 / substeps`) of `force`.
 pub(super) fn integrate_points(points: &mut [Vec3], previous: &mut [Vec3], damping: f32, force: Vec3, substeps: u32) {
+    let acceleration = force.map(|component| component / substeps as f32);
     for (point, previous_point) in points.iter_mut().zip(previous) {
         let current = *point;
         let old = *previous_point;
         for axis in 0..3 {
             let delta = current[axis] - old[axis];
             let damped = delta * damping;
-            let acceleration = force[axis] / substeps as f32;
-            let velocity = damped + acceleration;
+            let velocity = damped + acceleration[axis];
             point[axis] = current[axis] + velocity;
         }
         *previous_point = current;
@@ -52,7 +52,7 @@ pub(super) fn apply_pair_constraints(points: &mut [Vec3], pairs: &[ClothPair]) {
     }
 }
 
-/// Puts the first end of every seam link (a weld, or a rest length at most [`SEAM_REST_LENGTH`]) on its second end.
+/// Puts the first end of every seam link (a weld, a rest length at most [`SEAM_REST_LENGTH`], or NaN) on its second end.
 pub(super) fn copy_short_seams(points: &mut [Vec3], pairs: &[ClothPair]) {
     for pair in pairs {
         if pair.welded || !(pair.rest_length > SEAM_REST_LENGTH) {

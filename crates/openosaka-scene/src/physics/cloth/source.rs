@@ -1,5 +1,5 @@
-//! The original dress: the stage loop of the source's type-6 and type-7 cloth, frozen. It is the only stage code the
-//! `secondary_physics = off` path runs, and it never reads anything of the modern dress ([`super::modern`]).
+//! The original dress stage loop for the source's type-6 and type-7 cloth. The shared seeding code also initializes
+//! modern state, but the `secondary_physics = off` stages do not use it.
 use openosaka_core::math::{self, Vec3};
 
 use super::{BodyEvent, ClothFrame, ClothUpdate, DynamicCloth, Stage, TYPE7_SUBSTEPS};

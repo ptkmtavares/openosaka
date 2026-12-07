@@ -15,6 +15,7 @@
 //!
 //! No allocation after [`Solver::new`], no randomness, one fixed order: the same inputs give the same bits.
 use openosaka_core::math::{self, Vec3};
+use std::collections::BTreeSet;
 
 /// A distance constraint between particles `a` and `b`.
 #[derive(Clone, Copy, Debug)]
@@ -58,25 +59,31 @@ pub(crate) struct Solver {
     motion: Motion,
     /// Gauss-Seidel passes over the links per substep.
     passes: u32,
+    /// Share of link stiffness applied in compression.
     compression: f32,
 }
 
 impl Solver {
-    /// `compression` is the share of a link's stiffness when it is shorter than its rest length (1 for a rod, small for cloth that folds). `loose[i]` says whether particle `i` moves; the links with no loose end are dropped. The links are ordered
-    /// outwards from the kinematic particles (a pass then carries a correction from a pin to the end of a chain, as the
-    /// source's serialized order does), and inside each ring of that order regrouped so that those that follow each other
-    /// share no particle (a link need not wait for the one before it, which is what makes the pass cheap).
+    /// `compression` is the share of stiffness applied to a link shorter than its rest length.
+    /// `loose[i]` says whether particle `i` moves; links with no loose end are dropped. Links are ordered outwards
+    /// from kinematic particles and regrouped within each ring so consecutive links share no particle.
     pub(crate) fn new(links: &[Link], loose: &[bool], motion: Motion, passes: u32, compression: f32) -> Self {
         let mut depth = vec![u32::MAX; loose.len()];
         let mut ring: Vec<usize> = (0..loose.len()).filter(|&i| !loose[i]).collect();
         for &i in &ring {
             depth[i] = 0;
         }
+        let mut adjacent = vec![Vec::new(); loose.len()];
+        for link in links {
+            adjacent[link.a].push(link.b);
+            if link.a != link.b {
+                adjacent[link.b].push(link.a);
+            }
+        }
         while !ring.is_empty() {
             let mut next = Vec::new();
             for &i in &ring {
-                for link in links.iter().filter(|link| link.a == i || link.b == i) {
-                    let other = if link.a == i { link.b } else { link.a };
+                for &other in &adjacent[i] {
                     if depth[other] == u32::MAX {
                         depth[other] = depth[i] + 1;
                         next.push(other);
@@ -87,7 +94,7 @@ impl Solver {
         }
         // A ring per depth, and one last ring for links no kinematic particle reaches.
         let deepest = depth.iter().copied().filter(|&d| d != u32::MAX).max().map_or(0, |d| d as usize);
-        let mut levels: Vec<Vec<(Vec<bool>, Vec<Edge>)>> = (0..=deepest + 1).map(|_| Vec::new()).collect();
+        let mut levels: Vec<Vec<(BTreeSet<usize>, Vec<Edge>)>> = (0..=deepest + 1).map(|_| Vec::new()).collect();
         for link in links {
             let (wa, wb) = (f32::from(u8::from(loose[link.a])), f32::from(u8::from(loose[link.b])));
             let total = wa + wb;
@@ -107,18 +114,22 @@ impl Solver {
                 level => level as usize,
             };
             let groups = &mut levels[level];
-            let slot = groups.iter().position(|(used, _)| !used[link.a] && !used[link.b]).unwrap_or_else(|| {
-                groups.push((vec![false; loose.len()], Vec::new()));
-                groups.len() - 1
-            });
-            groups[slot].0[link.a] = true;
-            groups[slot].0[link.b] = true;
+            let slot = groups
+                .iter()
+                .position(|(used, _)| !used.contains(&link.a) && !used.contains(&link.b))
+                .unwrap_or_else(|| {
+                    groups.push((BTreeSet::new(), Vec::new()));
+                    groups.len() - 1
+                });
+            groups[slot].0.insert(link.a);
+            groups[slot].0.insert(link.b);
             groups[slot].1.push(edge);
         }
         let edges = levels.into_iter().flatten().flat_map(|(_, edges)| edges).collect();
         Self { edges, loose: loose.to_vec(), motion, passes, compression }
     }
 
+    /// Replaces the motion parameters used by subsequent substeps.
     pub(crate) fn set_motion(&mut self, motion: Motion) {
         self.motion = motion;
     }

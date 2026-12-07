@@ -191,6 +191,7 @@ impl ColliderWorld {
         self.reference
     }
 
+    /// Contact and timing counters recorded by this world.
     pub(crate) fn stats(&self) -> SecondaryStats {
         self.stats
     }
@@ -219,6 +220,7 @@ impl ColliderWorld {
         })
     }
 
+    /// Adds the number of hair strands carried by their relocated roots.
     pub(crate) fn count_carried(&mut self, strands: usize) {
         self.stats.carried += strands as u64;
     }
@@ -272,20 +274,20 @@ impl ColliderWorld {
     /// for a point that is near enough.
     pub(crate) fn silhouette_shell(&self, point: Vec3, radius: f32, extra: &[Shape], reach: f32) -> Option<Vec3> {
         let (mut near, mut found) = (f32::INFINITY, None);
-        for (slot, shape) in self.current.iter().take(self.body.len()).chain(extra).enumerate() {
+        for shape in self.current.iter().take(self.body.len()).chain(extra) {
             let q = shape.nearest(point);
             let away = math::sub(point, q);
-            let gap = math::dot(away, away).sqrt() - shape.radius - radius;
+            let distance = math::dot(away, away).sqrt();
+            let gap = distance - shape.radius - radius;
             // Within reach of one shape is within reach: no need to look for the nearest.
             if gap <= reach {
                 return None;
             }
             if gap < near {
-                (near, found) = (gap, Some((slot, q, away, shape.radius)));
+                (near, found) = (gap, Some((q, away, shape.radius, distance)));
             }
         }
-        let (_, q, away, shape_radius) = found?;
-        let distance = math::length(away);
+        let (q, away, shape_radius, distance) = found?;
         let target = math::add(q, math::scale(away, (shape_radius + radius + reach) / distance));
         Some(self.feasible(target, point, radius))
     }
