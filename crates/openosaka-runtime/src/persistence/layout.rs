@@ -1,6 +1,7 @@
 //! Where a profile keeps its files and how its directory is made safe: the file names, the path resolution, the private
 //! creation and the check of an existing entry.
 
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -17,8 +18,25 @@ pub const LOCK: &str = "save.lock";
 pub(super) const ROUTINE: &str = "routine.openosaka";
 /// A pending first post-Initialize save must retain the previous backup across sessions.
 pub(super) const INITIALIZE_PENDING: &str = "initialize.pending";
-/// magic8 + schema4 + length4 + crc4: enough for the validator to classify an oversized file.
-pub(super) const HEADER_LEN: usize = 20;
+/// Prefix of the files a session leaves next to the primary: unfinished stages and quarantined malformed saves. It is
+/// `.` + [`PRIMARY`] + `.`, which `ProfileStore::unique` builds the names from.
+pub(super) const STRAY_PREFIX: &str = ".save.openosaka.";
+/// Suffix of an unfinished stage file. Source: `ProfileStore::stage`.
+pub(super) const STAGE_SUFFIX: &str = ".stage";
+/// Suffix of a malformed save that a recovery set aside. Source: `ProfileStore::recover`.
+pub(super) const QUARANTINE_SUFFIX: &str = ".corrupt";
+/// The files of a save inside a profile directory, apart from the lock.
+pub(super) const SAVE_FILES: [&str; 4] = [PRIMARY, BACKUP, ROUTINE, INITIALIZE_PENDING];
+
+/// Whether `name` is an unfinished stage or quarantined copy a session left beside the primary.
+pub(super) fn is_stray(name: &OsStr) -> bool {
+    name.to_string_lossy().starts_with(STRAY_PREFIX)
+}
+
+/// Whether `name` is one of the files a profile owns, apart from its lock.
+pub(super) fn is_save_file(name: &OsStr) -> bool {
+    SAVE_FILES.iter().any(|file| name == *file) || is_stray(name)
+}
 
 /// Absolute, symlink-free profile directory (it need not exist yet) outside every protected path.
 pub(super) fn resolve_dir(dir: &Path, protected: &[PathBuf]) -> Result<PathBuf, StoreError> {
@@ -49,9 +67,7 @@ pub(super) fn resolve_dir(dir: &Path, protected: &[PathBuf]) -> Result<PathBuf, 
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(io_err(p, "canonicalize protected path", e, Publication::NotPublished)),
         };
-        if canonical.starts_with(&p)
-            || [PRIMARY, BACKUP, LOCK, ROUTINE, INITIALIZE_PENDING].iter().any(|n| canonical.join(n) == p)
-        {
+        if canonical.starts_with(&p) || SAVE_FILES.iter().copied().chain([LOCK]).any(|n| canonical.join(n) == p) {
             return Err(unsafe_path(&canonical, "inside or aliasing a protected path"));
         }
     }

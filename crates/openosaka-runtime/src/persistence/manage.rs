@@ -1,21 +1,18 @@
 //! Looking at and moving a profile directory without opening it as a session: what it holds, whether a session has it,
 //! and holding it exclusively while it is renamed or erased.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, DirEntry, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::error::{Publication, StoreError, ValidationError, io_err, unsafe_path};
 use super::image::{Loaded, load};
-use super::layout::{BACKUP, INITIALIZE_PENDING, LOCK, PRIMARY, ROUTINE, check_entry, create_private_dir};
+use super::layout::{
+    BACKUP, LOCK, PRIMARY, QUARANTINE_SUFFIX, SAVE_FILES, check_entry, create_private_dir, is_save_file, is_stray,
+};
 
-/// Prefix of the files a session leaves next to the primary: unfinished stages and quarantined malformed saves.
-const STRAY_PREFIX: &str = ".save.openosaka.";
-/// Suffix of a malformed save that a recovery set aside. Source: `ProfileStore::recover`.
-const QUARANTINE_SUFFIX: &str = ".corrupt";
-
-/// What one of the two save files of a profile holds.
+/// What the primary save of a profile holds.
 #[derive(Debug)]
 pub enum Slot {
     /// There is no such file.
@@ -28,40 +25,45 @@ pub enum Slot {
         modified: Option<SystemTime>,
     },
     /// A file the validator rejected.
-    Rejected(ValidationError),
+    Rejected {
+        /// Why it was rejected.
+        error: ValidationError,
+        /// When the file was last written, where the platform says.
+        modified: Option<SystemTime>,
+    },
 }
 
-/// A profile directory as it is on disk: both files read under the size limit and checked, and whether a session has it.
+/// A profile directory as it is on disk: the primary read under the size limit and checked, whether a backup file is
+/// there, and whether a session has the profile.
 #[derive(Debug)]
 pub struct Inspection {
     /// The primary save.
     pub primary: Slot,
-    /// The backup of the previous primary.
-    pub backup: Slot,
+    /// The backup of the previous primary is there (it is not read).
+    pub backup: bool,
     /// A session holds the profile's lock.
     pub in_use: bool,
 }
 
-/// Reads and classifies both files of the profile `dir` without creating anything. `in_use` is found by taking the
-/// lock for an instant: a session that starts in that instant is told the profile is busy and can simply be started
-/// again.
+/// Reads and classifies the primary of the profile `dir` and looks for its backup without creating anything. `in_use`
+/// is found by taking the lock for an instant: a session that starts in that instant is told the profile is busy and
+/// can simply be started again.
 pub fn inspect(dir: &Path, validate: impl Fn(&[u8]) -> Result<(), ValidationError>) -> Result<Inspection, StoreError> {
-    let slot = |name: &str| -> Result<Slot, StoreError> {
-        let path = dir.join(name);
-        Ok(match load(&path, &validate)? {
-            Loaded::Missing => Slot::Missing,
-            Loaded::Valid(image) => {
-                Slot::Valid { image, modified: fs::metadata(&path).and_then(|meta| meta.modified()).ok() }
-            }
-            Loaded::Rejected(error) => Slot::Rejected(error),
-        })
-    };
     let in_use = match lease(dir) {
         Ok(_) => false,
         Err(StoreError::Busy { .. }) => true,
         Err(error) => return Err(error),
     };
-    Ok(Inspection { primary: slot(PRIMARY)?, backup: slot(BACKUP)?, in_use })
+    let path = dir.join(PRIMARY);
+    let modified = || fs::metadata(&path).and_then(|meta| meta.modified()).ok();
+    let primary = match load(&path, &validate)? {
+        Loaded::Missing => Slot::Missing,
+        Loaded::Valid(image) => Slot::Valid { image, modified: modified() },
+        Loaded::Rejected(error) => Slot::Rejected { error, modified: modified() },
+    };
+    let backup = dir.join(BACKUP);
+    check_entry(&backup)?;
+    Ok(Inspection { primary, backup: fs::symlink_metadata(&backup).is_ok(), in_use })
 }
 
 /// The exclusive hold on a profile directory that no session has: the proof that it can be renamed or erased.
@@ -93,11 +95,21 @@ pub fn lease(dir: &Path) -> Result<Lease, StoreError> {
     Ok(Lease { lock, dir: dir.to_owned() })
 }
 
+/// The entries of `dir`.
+fn list(dir: &Path) -> Result<Vec<DirEntry>, StoreError> {
+    let error = |source| io_err(dir, "list directory", source, Publication::NotPublished);
+    fs::read_dir(dir).map_err(error)?.map(|entry| entry.map_err(error)).collect()
+}
+
 impl Lease {
-    /// Moves the profile directory to `to`, which must not exist (a rename would replace an empty directory). The lock
-    /// is released first because a directory with a locked file cannot be moved on Windows.
+    /// Moves the profile directory to `to`, which must not exist ([`StoreError::Occupied`] otherwise: a rename would
+    /// replace an empty directory on Unix and fail on Windows). The lock is released first because a directory with a
+    /// locked file cannot be moved on Windows.
     pub fn rename(self, to: &Path) -> Result<(), StoreError> {
         let Self { lock, dir } = self;
+        if fs::symlink_metadata(to).is_ok() {
+            return Err(StoreError::Occupied { path: to.to_owned() });
+        }
         drop(lock);
         fs::rename(&dir, to).map_err(|error| io_err(&dir, "rename directory", error, Publication::NotPublished))
     }
@@ -134,18 +146,10 @@ impl Lease {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(io_err(&dir, "inspect directory", error, Publication::NotPublished)),
         }
-        let listing =
-            fs::read_dir(&dir).map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
         let mut own = Vec::new();
-        for entry in listing {
-            let entry = entry.map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
+        for entry in list(&dir)? {
             let name = entry.file_name();
-            if name == PRIMARY
-                || name == BACKUP
-                || name == ROUTINE
-                || name == INITIALIZE_PENDING
-                || name.to_string_lossy().starts_with(STRAY_PREFIX)
-            {
+            if is_save_file(&name) {
                 let is_dir = entry
                     .file_type()
                     .map_err(|error| io_err(&entry.path(), "inspect", error, Publication::NotPublished))?
@@ -172,19 +176,11 @@ impl Lease {
     /// the next attempt finds it.
     pub fn move_into(self, to: &Path) -> Result<(), StoreError> {
         let Self { lock, dir } = self;
-        let listing =
-            fs::read_dir(&dir).map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
         let mut files = Vec::new();
-        for entry in listing {
-            let entry = entry.map_err(|error| io_err(&dir, "list directory", error, Publication::NotPublished))?;
+        for entry in list(&dir)? {
             let name = entry.file_name();
-            let text = name.to_string_lossy();
-            if name == PRIMARY
-                || name == BACKUP
-                || name == ROUTINE
-                || name == INITIALIZE_PENDING
-                || (text.starts_with(STRAY_PREFIX) && text.ends_with(QUARANTINE_SUFFIX))
-            {
+            let kept_copy = is_stray(&name) && name.to_string_lossy().ends_with(QUARANTINE_SUFFIX);
+            if SAVE_FILES.iter().any(|file| name == *file) || kept_copy {
                 files.push(name);
             }
         }

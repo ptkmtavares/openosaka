@@ -39,7 +39,7 @@ pub struct Progress {
 pub enum Condition {
     /// A valid save.
     Ready(Progress),
-    /// There is no primary but there is a backup: `--recover-backup` restores it.
+    /// There is no primary but there is a backup: a recovery restores it.
     NeedsRecovery,
     /// The primary does not pass validation; the reason.
     Damaged(String),
@@ -181,15 +181,14 @@ impl Saves {
     /// Whether a save of this name exists: its folder (not a link) holds a primary or a backup file.
     pub fn exists(&self, name: &SaveName) -> bool {
         let dir = self.dir_of(name);
-        fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir())
-            && [PRIMARY, BACKUP].iter().any(|file| fs::symlink_metadata(dir.join(file)).is_ok())
+        fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir()) && holds_save(&dir)
     }
 
     /// Moves the one profile that sits directly in the folder `legacy` into the `default` save. Nothing happens
     /// when `legacy` holds no save. A `default` save that already has a file of its own stops the move and nothing is
     /// changed, so neither profile is lost.
     pub fn adopt(&self, legacy: &Path) -> Result<(), ProfileError> {
-        if ![PRIMARY, BACKUP].iter().any(|file| fs::symlink_metadata(legacy.join(file)).is_ok()) {
+        if !holds_save(legacy) {
             return Ok(());
         }
         let adopted = lease(legacy).and_then(|held| held.move_into(&self.dir_of(&SaveName::default())));
@@ -207,9 +206,7 @@ impl Saves {
         for entry in listing {
             let entry =
                 entry.map_err(|source| SavesError::Io { path: self.root.clone(), operation: "list", source })?;
-            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
             if let Some(name) = entry.file_name().to_str().and_then(|text| SaveName::new(text).ok())
-                && is_folder
                 && self.exists(&name)
             {
                 names.push(name);
@@ -289,9 +286,11 @@ impl Saves {
         fs::File::open(file)
             .and_then(|source| source.take(MAX_FILE_SIZE as u64 + 1).read_to_end(&mut bytes))
             .map_err(|error| io_error("read", error))?;
-        let oversized = || ValidationError::Invalid(format!("the file exceeds the {MAX_FILE_SIZE}-byte native limit"));
-        let checked =
-            if bytes.len() > MAX_FILE_SIZE { Err(oversized()) } else { validate_image(&bytes, &SceneSetup::source()) };
+        let checked = if bytes.len() > MAX_FILE_SIZE {
+            Err(ValidationError::too_large("file", MAX_FILE_SIZE))
+        } else {
+            validate_image(&bytes, &SceneSetup::source())
+        };
         checked.map_err(|error| SavesError::Image { path: file.to_owned(), error })?;
         self.vacate(name)?;
         install_profile_image(&self.dir_of(name), &bytes)?;
@@ -324,10 +323,11 @@ impl Saves {
     fn image(&self, name: &SaveName) -> Result<Vec<u8>, SavesError> {
         self.require(name)?;
         let dir = self.dir_of(name);
-        let Inspection { primary, .. } = inspect(&dir, |bytes| validate_image(bytes, &SceneSetup::source()))?;
+        let setup = SceneSetup::source();
+        let Inspection { primary, .. } = inspect(&dir, |bytes| validate_image(bytes, &setup))?;
         match primary {
             Slot::Valid { image, .. } => Ok(image),
-            Slot::Rejected(error) => Err(StoreError::Validation { path: dir.join(PRIMARY), error }.into()),
+            Slot::Rejected { error, .. } => Err(StoreError::Validation { path: dir.join(PRIMARY), error }.into()),
             Slot::Missing => Err(StoreError::RecoveryRequired { backup: dir.join(BACKUP) }.into()),
         }
     }
@@ -345,12 +345,21 @@ impl Saves {
         let Inspection { primary, backup, in_use } = inspection;
         let (condition, modified) = match primary {
             Slot::Valid { image, modified } => (progress_of(&image), modified),
-            Slot::Rejected(ValidationError::UnsupportedVersion(version)) => (Condition::NewerVersion(version), None),
-            Slot::Rejected(ValidationError::Invalid(reason)) => (Condition::Damaged(reason), None),
+            Slot::Rejected { error: ValidationError::UnsupportedVersion(version), modified } => {
+                (Condition::NewerVersion(version), modified)
+            }
+            Slot::Rejected { error: ValidationError::Invalid(reason), modified } => {
+                (Condition::Damaged(reason), modified)
+            }
             Slot::Missing => (Condition::NeedsRecovery, None),
         };
-        SaveInfo { name, dir, condition, backup: !matches!(backup, Slot::Missing), modified, in_use }
+        SaveInfo { name, dir, condition, backup, modified, in_use }
     }
+}
+
+/// Whether the folder `dir` holds a primary or a backup file, not looking at what they hold.
+fn holds_save(dir: &Path) -> bool {
+    [PRIMARY, BACKUP].iter().any(|file| fs::symlink_metadata(dir.join(file)).is_ok())
 }
 
 /// How far a validated image has got.
@@ -507,7 +516,7 @@ mod tests {
         fs::write(root.join("notes.txt"), "x").unwrap();
         let left = root.join("left");
         fs::create_dir_all(&left).unwrap();
-        fs::write(left.join("save.lock"), "").unwrap();
+        fs::write(left.join(LOCK), "").unwrap();
         assert_eq!(names(&saves), ["a"], "an invalid name, a plain file and a folder without a save are ignored");
 
         saves.create(&name("left")).expect("a lock file alone is not a save, so it does not block the name");

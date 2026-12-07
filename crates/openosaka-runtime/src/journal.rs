@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{BuildInfo, world::MenuCommand};
 
-/// The version of the journal's files; a build refuses a session with another one.
+/// The version of the journal's files; a replay refuses a session with another one.
 pub const JOURNAL_FORMAT: u32 = 1;
 /// The directory under the state directory that holds the sessions.
 pub const SESSIONS_DIR: &str = "sessions";
@@ -56,8 +56,8 @@ pub const LOCK_FILE: &str = "journal.lock";
 pub const MARKS_DIR: &str = "marks";
 /// The value of a setting that has none in [`Header::settings`].
 pub const UNSET: &str = "unset";
-/// Where the imported content keeps its manifest, relative to the content directory.
-const CONTENT_MANIFEST: &str = "base/content.toml";
+/// The directory of the imported content that holds its manifest.
+const CONTENT_BASE: &str = "base";
 
 /// The session directory of this process under the state directory `state`: `<state>/sessions/<unix>-<pid>`.
 pub fn session_dir(state: &Path) -> PathBuf {
@@ -71,7 +71,7 @@ pub fn unix_now() -> u64 {
 
 /// The BLAKE3 digest (lowercase hex) of the content manifest `base/content.toml`: it identifies the imported content.
 pub fn content_fingerprint(content: &Path) -> io::Result<String> {
-    let manifest = content.join(CONTENT_MANIFEST);
+    let manifest = content.join(CONTENT_BASE).join(openosaka_content::CONTENT_MANIFEST_FILE);
     let bytes = fs::read(&manifest)
         .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", manifest.display())))?;
     Ok(blake3::hash(&bytes).to_hex().to_string())
@@ -280,7 +280,7 @@ impl PointerInput {
         input
     }
 
-    /// Whether the camera did anything: a button or key held, or any motion or wheel.
+    /// Whether the camera did anything: the left button or Shift held, or any motion or wheel.
     pub(crate) fn moves_camera(&self) -> bool {
         self.left || self.shift || self.dx != 0 || self.dy != 0 || self.wheel != 0
     }
@@ -505,8 +505,9 @@ pub fn sessions(root: &Path) -> Vec<PathBuf> {
     let mut found: Vec<((u64, u64), PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
+            let path = entry.path();
             let id = session_id(&entry.file_name().to_string_lossy())?;
-            entry.path().is_dir().then(|| (id, entry.path()))
+            path.is_dir().then_some((id, path))
         })
         .collect();
     found.sort();
@@ -708,17 +709,18 @@ mod tests {
         let dir = scratch.join("1-2");
         let journal = Journal::create(&dir, &header(), Some(b"image")).expect("create");
         assert!(is_running(&dir));
-        for (index, kind) in every_kind().into_iter().enumerate() {
+        let kinds = every_kind();
+        for (index, kind) in kinds.iter().cloned().enumerate() {
             journal.record(index as u64, kind);
         }
-        assert_eq!(journal.last_update(), every_kind().len() as u64 - 1);
+        assert_eq!(journal.last_update(), kinds.len() as u64 - 1);
         assert_eq!(fs::read(dir.join(START_IMAGE_FILE)).expect("image"), b"image");
         let mut text = fs::read_to_string(dir.join(JOURNAL_FILE)).expect("journal");
         text.push_str("{\"u\":99,\"che");
         fs::write(dir.join(JOURNAL_FILE), text).expect("tear the last line");
         let (read_header, entries) = read_dir(&dir).expect("read");
         assert_eq!((read_header.format, read_header.frontend.as_str()), (JOURNAL_FORMAT, "headless"));
-        assert_eq!(entries.len(), every_kind().len());
+        assert_eq!(entries.len(), kinds.len());
         drop(journal);
         assert!(!is_running(&dir));
     }

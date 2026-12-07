@@ -13,6 +13,14 @@ pub enum ValidationError {
     /// The image is malformed or fails a domain check; carries the reason.
     Invalid(String),
 }
+
+impl ValidationError {
+    /// A file or image of `what` that is longer than the `limit` bytes the store accepts.
+    pub(crate) fn too_large(what: &str, limit: usize) -> Self {
+        Self::Invalid(format!("{what} exceeds the {limit}-byte limit"))
+    }
+}
+
 impl fmt::Display for ValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -32,13 +40,13 @@ pub enum Publication {
     PublishedUncertain,
     /// New data is visible and durable as far as known; only the owned stage could not be removed.
     PublishedCleanupFailed,
-    /// Windows rename error: the namespace state was not verified, neither published nor rolled
-    /// back is claimed. The retained last-good image and backup are untouched.
+    /// The namespace state after a Windows rename error was not verified: the new image may or may not be the primary.
+    /// The retained last-good image and backup are untouched.
     StateUnverified,
 }
 
-#[derive(Debug)]
 /// Why a profile store operation failed.
+#[derive(Debug)]
 pub enum StoreError {
     /// Another session owns the profile lock (never retried).
     Busy {
@@ -86,6 +94,7 @@ pub enum StoreError {
         publication: Publication,
     },
 }
+
 impl StoreError {
     /// True when the requested image may be (or is known to be) visible as the primary.
     pub fn published(&self) -> bool {
@@ -95,6 +104,7 @@ impl StoreError {
         )
     }
 }
+
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -111,11 +121,18 @@ impl fmt::Display for StoreError {
             }
             Self::Validation { path, error } => write!(f, "{}: {error}", path.display()),
             Self::Io { path, operation, source, publication } => {
-                write!(f, "{operation} {}: {source} ({publication:?})", path.display())
+                write!(f, "{operation} {}: {source}", path.display())?;
+                match publication {
+                    Publication::NotPublished => Ok(()),
+                    Publication::PublishedUncertain => write!(f, "; the new save is in place but may not be durable"),
+                    Publication::PublishedCleanupFailed => write!(f, "; the new save is in place"),
+                    Publication::StateUnverified => write!(f, "; the new save may already be in place"),
+                }
             }
         }
     }
 }
+
 impl std::error::Error for StoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -126,14 +143,17 @@ impl std::error::Error for StoreError {
     }
 }
 
+/// An I/O failure of `operation` on `path`.
 pub(super) fn io_err(path: &Path, operation: &'static str, source: io::Error, publication: Publication) -> StoreError {
     StoreError::Io { path: path.to_owned(), operation, source, publication }
 }
 
+/// A path that would escape or alias the profile directory.
 pub(super) fn unsafe_path(path: &Path, reason: &'static str) -> StoreError {
     StoreError::UnsafePath { path: path.to_owned(), reason }
 }
 
+/// A candidate file that failed validation.
 pub(super) fn rejected(path: &Path, error: ValidationError) -> StoreError {
     StoreError::Validation { path: path.to_owned(), error }
 }

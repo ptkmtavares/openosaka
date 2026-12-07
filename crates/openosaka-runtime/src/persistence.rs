@@ -1,8 +1,9 @@
 //! Single-writer native profile store: session-long advisory lock, validated last-good backup,
 //! staged publication and explicit recovery. std only; the byte format is owned by the caller's
-//! validation callback (codec + domain checks). Supported local filesystems only: no claim of
-//! power-loss durability (Unix requests a directory sync; Windows relies on std rename + file sync)
-//! and no defence against a hostile same-user process racing the directory.
+//! validation callback (codec + domain checks); the size limit comes from the native save module.
+//! Supported local filesystems only: no claim of power-loss durability (Unix requests a directory sync;
+//! Windows relies on std rename + file sync) and no defence against a hostile same-user process racing
+//! the directory.
 
 mod error;
 mod fault;
@@ -26,6 +27,7 @@ pub use manage::{Inspection, Lease, Slot, inspect, lease};
 use error::{io_err, rejected, unsafe_path};
 use image::{Loaded, load};
 use layout::{INITIALIZE_PENDING, ROUTINE, check_entry, create_private_dir, private_options, resolve_dir};
+use stage::Publish;
 
 /// Extra space for the runtime header and checksum around the simulation image.
 const ROUTINE_ENVELOPE_LIMIT: usize = 128;
@@ -91,7 +93,7 @@ impl ProfileStore {
         };
         let loaded = load(&primary, &validate)?;
         if recover {
-            store.recover(loaded, &primary, &backup, &validate)?;
+            store.recover(loaded, &validate)?;
             return Ok(store);
         }
         match loaded {
@@ -116,7 +118,7 @@ impl ProfileStore {
             let path = self.dir.join(INITIALIZE_PENDING);
             check_entry(&path)?;
             let stage = self.stage(&[])?;
-            self.publish(&stage, &path, false)?;
+            self.publish(&stage, &path, Publish::CreateNew)?;
             self.preserve_backup_once = true;
         }
         Ok(())
@@ -145,25 +147,20 @@ impl ProfileStore {
         self.recovery.as_ref()
     }
 
-    /// Read the opaque routine checkpoint under the profile lease, bounded to 2 MiB.
+    /// Read the opaque routine checkpoint under the profile lease, bounded to `MAX_ROUTINE_SIZE`.
     /// A missing checkpoint is not an error; unsupported versions are classified by the caller.
     pub fn read_routine(&self) -> Result<Option<Vec<u8>>, StoreError> {
         let Some((file, path, len)) = self.open_routine()? else { return Ok(None) };
+        let too_large = || rejected(&path, ValidationError::too_large("routine", MAX_ROUTINE_SIZE));
         if len > MAX_ROUTINE_SIZE as u64 {
-            return Err(rejected(
-                &path,
-                ValidationError::Invalid(format!("routine exceeds the {MAX_ROUTINE_SIZE}-byte limit")),
-            ));
+            return Err(too_large());
         }
         let mut bytes = Vec::with_capacity(len as usize);
         file.take((MAX_ROUTINE_SIZE + 1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|e| io_err(&path, "read routine", e, Publication::NotPublished))?;
         if bytes.len() > MAX_ROUTINE_SIZE {
-            return Err(rejected(
-                &path,
-                ValidationError::Invalid(format!("routine exceeds the {MAX_ROUTINE_SIZE}-byte limit")),
-            ));
+            return Err(too_large());
         }
         Ok(Some(bytes))
     }
@@ -199,10 +196,7 @@ impl ProfileStore {
     pub fn write_routine(&mut self, bytes: &[u8]) -> Result<(), StoreError> {
         let path = self.dir.join(ROUTINE);
         if bytes.len() > MAX_ROUTINE_SIZE {
-            return Err(rejected(
-                &path,
-                ValidationError::Invalid(format!("routine exceeds the {MAX_ROUTINE_SIZE}-byte limit")),
-            ));
+            return Err(rejected(&path, ValidationError::too_large("routine", MAX_ROUTINE_SIZE)));
         }
         check_entry(&path)?;
         let replace = match fs::symlink_metadata(&path) {
@@ -211,7 +205,7 @@ impl ProfileStore {
             Err(error) => return Err(io_err(&path, "inspect routine", error, Publication::NotPublished)),
         };
         let stage = self.stage(bytes)?;
-        self.publish(&stage, &path, replace)
+        self.publish(&stage, &path, Publish::of(replace))
     }
 
     /// Remove a routine checkpoint without touching progression. Missing is already invalidated.
@@ -244,10 +238,7 @@ impl ProfileStore {
     ) -> Result<(), StoreError> {
         let primary = self.dir.join(PRIMARY);
         if image.len() > MAX_FILE_SIZE {
-            return Err(rejected(
-                &primary,
-                ValidationError::Invalid(format!("image exceeds the {MAX_FILE_SIZE}-byte native limit")),
-            ));
+            return Err(rejected(&primary, ValidationError::too_large("image", MAX_FILE_SIZE)));
         }
         validate(&image).map_err(|e| rejected(&primary, e))?;
         let replace = self.current.is_some();
@@ -261,7 +252,7 @@ impl ProfileStore {
             };
             if !self.preserve_backup_once || !backup_valid {
                 let stage = self.stage(&previous)?;
-                self.publish(&stage, &backup, backup_exists).map_err(|e| match e {
+                self.publish(&stage, &backup, Publish::of(backup_exists)).map_err(|e| match e {
                     StoreError::Io { path, operation, source, .. } => {
                         StoreError::Io { path, operation, source, publication: Publication::NotPublished }
                     }
@@ -270,14 +261,16 @@ impl ProfileStore {
             }
         }
         let stage = self.stage(&image)?;
-        match self.publish(&stage, &primary, replace) {
-            Ok(()) => {}
-            Err(e) => {
-                if e.published() {
-                    self.current = Some(image);
-                }
-                return Err(e);
+        if let Err(e) = self.publish(&stage, &primary, Publish::of(replace)) {
+            // A Windows rename error leaves the primary unverified: the cache follows the file when it already is the
+            // new image, so the next commit backs up the image that is really there.
+            let landed = e.published()
+                || matches!(&e, StoreError::Io { publication: Publication::StateUnverified, .. })
+                    && fs::read(&primary).is_ok_and(|bytes| bytes == *image);
+            if landed {
+                self.current = Some(image);
             }
+            return Err(e);
         }
         self.current = Some(image);
         self.clear_initialize_marker()?;
@@ -289,13 +282,13 @@ impl ProfileStore {
 mod tests {
     //! The profile store's behavior: saves, backups, recovery, refusals and every interruption of the publish protocol.
 
-    use super::fault::FAULT;
-    use super::image::write_image;
+    use super::fault::{Checkpoint, FAULT, Fault};
     use super::*;
     use openosaka_testkit::Scratch;
-    use std::collections::VecDeque;
-    use std::io::{self, BufRead, BufReader, Write};
-    use std::process::{Command, Stdio};
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, ExitStatus, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     /// `v1:` valid, `v2:` future, anything else corrupt (mirrors codec/domain classification).
     fn validate(b: &[u8]) -> Result<(), ValidationError> {
@@ -341,6 +334,54 @@ mod tests {
             .count()
     }
 
+    /// Arms the fault at `at`: it lets `skip` hits pass, then fails (or parks the process when `block`).
+    fn arm(at: Checkpoint, block: bool, skip: u32) {
+        FAULT.with(|f| *f.borrow_mut() = Some(Fault { at, block, skip }));
+    }
+
+    fn disarm() {
+        FAULT.with(|f| *f.borrow_mut() = None);
+    }
+
+    /// A child test process, killed when dropped so a failed assertion never leaves it holding the profile lock.
+    struct Child(std::process::Child);
+
+    impl Child {
+        /// Runs `test` of this binary with `env` and returns once it prints READY; fails after a minute.
+        fn spawn(test: &str, env: &[(&str, &std::ffi::OsStr)]) -> Self {
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command
+                .args(["--exact", test, "--nocapture", "--test-threads=1"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            for (key, value) in env {
+                command.env(key, value);
+            }
+            let mut child = Self(command.spawn().unwrap());
+            let stdout = child.0.stdout.take().unwrap();
+            let (ready, wait) = mpsc::channel();
+            std::thread::spawn(move || {
+                if BufReader::new(stdout).lines().map_while(Result::ok).any(|line| line.ends_with("READY")) {
+                    let _ = ready.send(());
+                }
+            });
+            wait.recv_timeout(Duration::from_secs(60)).expect("the child never printed READY");
+            child
+        }
+
+        fn kill(&mut self) -> ExitStatus {
+            self.0.kill().unwrap();
+            self.0.wait().unwrap()
+        }
+    }
+
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
     #[test]
     fn routine_is_bounded_atomic_and_independent_of_progression() {
         let t = Tmp::new("routine");
@@ -349,10 +390,11 @@ mod tests {
         assert!(s.read_routine().unwrap().is_none());
         s.write_routine(b"old routine").unwrap();
         assert_eq!(s.read_routine().unwrap().unwrap(), b"old routine");
-        for point in ["create stage", "write stage", "sync stage"] {
-            FAULT.with(|f| *f.borrow_mut() = Some((point.into(), false, 0)));
+        for checkpoint in [Checkpoint::CreateStage, Checkpoint::WriteStage, Checkpoint::SyncStage] {
+            let point = checkpoint.operation();
+            arm(checkpoint, false, 0);
             assert!(s.write_routine(b"new routine").is_err(), "{point}");
-            FAULT.with(|f| *f.borrow_mut() = None);
+            disarm();
             assert_eq!(s.read_routine().unwrap().unwrap(), b"old routine", "{point}");
             assert_eq!(t.get(PRIMARY), b"v1:progress", "{point}");
         }
@@ -445,23 +487,18 @@ mod tests {
         fs::write(Path::new(&dir).join(".save.openosaka.0.0.1.stage"), b"v1:part").unwrap();
         println!("READY");
         std::io::stdout().flush().unwrap();
-        std::thread::sleep(std::time::Duration::from_secs(120));
+        std::thread::sleep(Duration::from_secs(120));
     }
 
     #[test]
     fn lock_released_and_state_valid_after_process_death() {
         let t = Tmp::exclusive("death");
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "persistence::tests::child_hold_lock", "--nocapture", "--test-threads=1"])
-            .env("OPENOSAKA_PERSIST_CHILD_DIR", t.dir())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        while !lines.next().expect("child exited early").unwrap().ends_with("READY") {}
+        let mut child = Child::spawn(
+            "persistence::tests::child_hold_lock",
+            &[("OPENOSAKA_PERSIST_CHILD_DIR", t.dir().as_os_str())],
+        );
         assert!(matches!(t.open(false), Err(StoreError::Busy { .. })));
-        child.kill().unwrap();
-        child.wait().unwrap();
+        child.kill();
         let mut s = t.open(false).unwrap();
         assert_eq!(*s.current_image().unwrap(), b"v1:child");
         s.commit(b"v1:parent".to_vec(), validate).unwrap();
@@ -662,7 +699,7 @@ mod tests {
         assert_eq!(t.get(PRIMARY), b"v1:b");
         assert_eq!(*s.current_image().unwrap(), b"v1:b");
         fs::remove_dir(t.file(BACKUP)).unwrap();
-        // a foreign primary appearing makes a first-publication link fail: not published
+        // A foreign primary appearing makes a first publication fail: not published.
         drop((s, t)); // one scratch per test: a nested shared gate acquisition can deadlock
         let t2 = Tmp::new("pre-publish2");
         let mut s2 = t2.open(false).unwrap();
@@ -676,57 +713,51 @@ mod tests {
     fn cleanup_failure_reports_committed_and_sync_failure_reports_uncertain() {
         let t = Tmp::new("hooks");
         let mut s = t.open(false).unwrap();
-        fault(Some(("remove stage", false)));
+        arm(Checkpoint::RemoveStage, false, 0);
         let e = s.commit(b"v1:a".to_vec(), validate).unwrap_err();
         assert!(matches!(e, StoreError::Io { publication: Publication::PublishedCleanupFailed, .. }));
         assert!(e.published());
         assert_eq!((t.get(PRIMARY), stages(&t)), (b"v1:a".to_vec(), 1));
         assert_eq!(*s.current_image().unwrap(), b"v1:a");
         // a backup-phase sync failure aborts before the primary changes
-        fault(Some(("sync dir", false)));
+        arm(Checkpoint::SyncDir, false, 0);
         let e = s.commit(b"v1:b".to_vec(), validate).unwrap_err();
         assert!(matches!(&e, StoreError::Io { publication: Publication::NotPublished, .. }));
         assert_eq!((t.get(PRIMARY), t.get(BACKUP)), (b"v1:a".to_vec(), b"v1:a".to_vec()));
         assert_eq!(*s.current_image().unwrap(), b"v1:a");
         // primary sync failure: visible, not rolled back, cache follows the visible file
-        fault(None);
+        disarm();
         drop((s, t)); // one scratch per test: a nested shared gate acquisition can deadlock
         let t2 = Tmp::new("hooks-sync");
         let mut s2 = t2.open(false).unwrap();
-        fault(Some(("sync dir", false)));
+        arm(Checkpoint::SyncDir, false, 0);
         let e = s2.commit(b"v1:b".to_vec(), validate).unwrap_err();
-        fault(None);
+        disarm();
         assert!(matches!(&e, StoreError::Io { publication: Publication::PublishedUncertain, .. }));
         assert!(e.published());
         assert_eq!(t2.get(PRIMARY), b"v1:b");
         assert_eq!(*s2.current_image().unwrap(), b"v1:b");
     }
 
-    fn fault(p: Option<(&str, bool)>) {
-        FAULT.with(|f| *f.borrow_mut() = p.map(|(n, a)| (n.to_owned(), a, 0)));
-    }
-    fn fault_nth(name: &str, block: bool, skip: u32) {
-        FAULT.with(|f| *f.borrow_mut() = Some((name.to_owned(), block, skip)));
-    }
-
     #[test]
     fn stage_failures_preserve_primary_backup_and_cache() {
         // skip 0 fails the backup stage; skip 1 fails the primary's own stage (backup already published)
-        for (point, skip) in [
-            ("create stage", 0),
-            ("write stage", 0),
-            ("sync stage", 0),
-            ("create stage", 1),
-            ("write stage", 1),
-            ("sync stage", 1),
+        for (checkpoint, skip) in [
+            (Checkpoint::CreateStage, 0),
+            (Checkpoint::WriteStage, 0),
+            (Checkpoint::SyncStage, 0),
+            (Checkpoint::CreateStage, 1),
+            (Checkpoint::WriteStage, 1),
+            (Checkpoint::SyncStage, 1),
         ] {
+            let point = checkpoint.operation();
             let t = Tmp::new(&format!("stage-{}-{skip}", point.replace(' ', "-")));
             let mut s = t.open(false).unwrap();
             s.commit(b"v1:a".to_vec(), validate).unwrap();
             s.commit(b"v1:b".to_vec(), validate).unwrap();
-            fault_nth(point, false, skip);
+            arm(checkpoint, false, skip);
             let e = s.commit(b"v1:c".to_vec(), validate).unwrap_err();
-            fault(None);
+            disarm();
             assert!(matches!(&e, StoreError::Io { publication: Publication::NotPublished, .. }), "{point}/{skip}: {e}");
             let backup: &[u8] = if skip == 0 { b"v1:a" } else { b"v1:b" };
             assert_eq!(
@@ -738,12 +769,13 @@ mod tests {
             s.commit(b"v1:c".to_vec(), validate).unwrap();
         }
         // first save has no backup phase: the fault lands in the primary's stage directly
-        for point in ["create stage", "write stage", "sync stage"] {
+        for checkpoint in [Checkpoint::CreateStage, Checkpoint::WriteStage, Checkpoint::SyncStage] {
+            let point = checkpoint.operation();
             let t = Tmp::new(&format!("first-{}", point.replace(' ', "-")));
             let mut s = t.open(false).unwrap();
-            fault(Some((point, false)));
+            arm(checkpoint, false, 0);
             let e = s.commit(b"v1:a".to_vec(), validate).unwrap_err();
-            fault(None);
+            disarm();
             assert!(matches!(&e, StoreError::Io { publication: Publication::NotPublished, .. }), "{point}: {e}");
             assert_eq!(
                 (t.file(PRIMARY).exists(), t.file(BACKUP).exists(), stages(&t), s.current_image()),
@@ -751,6 +783,10 @@ mod tests {
             );
         }
     }
+
+    /// The checkpoints the interruption test parks a child at.
+    const INTERRUPTED_AT: [Checkpoint; 4] =
+        [Checkpoint::CreateStage, Checkpoint::WriteStage, Checkpoint::SyncStage, Checkpoint::StageSynced];
 
     /// Child half: block (not exit) at a checkpoint of the third commit so the parent can inspect and kill it.
     #[test]
@@ -760,38 +796,36 @@ mod tests {
         else {
             return;
         };
+        let checkpoint = INTERRUPTED_AT.into_iter().find(|c| c.operation() == point).unwrap();
         let mut s = ProfileStore::open(Path::new(&dir), &[], false, validate).unwrap();
         s.commit(b"v1:a".to_vec(), validate).unwrap();
         s.commit(b"v1:b".to_vec(), validate).unwrap();
         // skip 1: the first hit is the backup stage, the second is the primary's stage
-        fault_nth(&point, true, 1);
+        arm(checkpoint, true, 1);
         let _ = s.commit(b"v1:c".to_vec(), validate);
         std::process::exit(3); // reached only if the checkpoint never blocked
     }
 
     #[test]
     fn process_killed_inside_primary_transaction_keeps_valid_primary_and_backup() {
-        for point in ["create stage", "write stage", "sync stage", "stage synced"] {
+        for checkpoint in INTERRUPTED_AT {
+            let point = checkpoint.operation();
             let t = Tmp::exclusive(&format!("interrupt-{}", point.replace(' ', "-")));
-            let mut child = Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "persistence::tests::child_interrupted_commit", "--nocapture", "--test-threads=1"])
-                .env("OPENOSAKA_PERSIST_CHILD_DIR", t.dir())
-                .env("OPENOSAKA_PERSIST_CHILD_POINT", point)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap();
-            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-            while !lines.next().expect("child exited early").unwrap().ends_with("READY") {}
+            let mut child = Child::spawn(
+                "persistence::tests::child_interrupted_commit",
+                &[
+                    ("OPENOSAKA_PERSIST_CHILD_DIR", t.dir().as_os_str()),
+                    ("OPENOSAKA_PERSIST_CHILD_POINT", std::ffi::OsStr::new(point)),
+                ],
+            );
             // child is blocked inside the primary's stage, before publication
             assert_eq!(
                 (t.get(PRIMARY), t.get(BACKUP), stages(&t)),
-                (b"v1:b".to_vec(), b"v1:b".to_vec(), usize::from(point != "create stage")),
+                (b"v1:b".to_vec(), b"v1:b".to_vec(), usize::from(checkpoint != Checkpoint::CreateStage)),
                 "{point}"
             );
             assert!(matches!(t.open(false), Err(StoreError::Busy { .. })), "{point}");
-            child.kill().unwrap();
-            let status = child.wait().unwrap();
+            let status = child.kill();
             // Unix kills by a signal (no exit code); Windows `TerminateProcess` sets exit code 1.
             let killed = if cfg!(windows) { status.code() == Some(1) } else { status.code().is_none() };
             assert!(killed, "{point}: killed, got {status:?}");
@@ -804,13 +838,14 @@ mod tests {
 
     #[test]
     fn quarantine_copy_failures_leave_primary_and_backup_untouched() {
-        for point in ["create quarantine", "copy quarantine", "sync quarantine"] {
+        for checkpoint in [Checkpoint::CreateQuarantine, Checkpoint::CopyQuarantine, Checkpoint::SyncQuarantine] {
+            let point = checkpoint.operation();
             let t = Tmp::new(&format!("quarantine-{}", point.replace(' ', "-")));
             t.put(PRIMARY, b"corrupt!");
             t.put(BACKUP, b"v1:good");
-            fault(Some((point, false)));
+            arm(checkpoint, false, 0);
             let e = t.open(true).err().expect("recovery must fail");
-            fault(None);
+            disarm();
             assert!(matches!(&e, StoreError::Io { publication: Publication::NotPublished, .. }), "{point}: {e}");
             assert_eq!(
                 (t.get(PRIMARY), t.get(BACKUP), stages(&t)),
@@ -824,48 +859,26 @@ mod tests {
         }
     }
 
-    /// std `Write` with scripted partial writes and failures.
-    enum Step {
-        Accept(usize),
-        Interrupt,
-        ZeroLen,
-        Fail,
-    }
-    struct Script {
-        steps: VecDeque<Step>,
-        out: Vec<u8>,
-    }
-    impl Write for Script {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            match self.steps.pop_front() {
-                Some(Step::Accept(n)) => {
-                    let n = n.min(buf.len());
-                    self.out.extend_from_slice(&buf[..n]);
-                    Ok(n)
-                }
-                Some(Step::Interrupt) => Err(io::ErrorKind::Interrupted.into()),
-                Some(Step::ZeroLen) => Ok(0),
-                Some(Step::Fail) => Err(io::Error::other("disk error")),
-                None => {
-                    self.out.extend_from_slice(buf);
-                    Ok(buf.len())
-                }
-            }
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
+    #[test]
+    fn the_stray_prefix_is_the_primary_name_between_dots() {
+        assert_eq!(layout::STRAY_PREFIX, format!(".{PRIMARY}."));
+        let t = Tmp::new("stray");
+        let mut s = t.open(false).unwrap();
+        let stray = s.unique(".stage");
+        assert!(layout::is_stray(stray.file_name().unwrap()));
     }
 
     #[test]
-    fn write_image_completes_partial_and_interrupted_writes_but_fails_on_zero_or_error() {
-        let mut w =
-            Script { steps: [Step::Accept(2), Step::Interrupt, Step::Accept(1), Step::Interrupt].into(), out: vec![] };
-        write_image(&mut w, b"v1:payload").unwrap();
-        assert_eq!(w.out, b"v1:payload");
-        let mut w = Script { steps: [Step::Accept(3), Step::ZeroLen].into(), out: vec![] };
-        assert_eq!(write_image(&mut w, b"v1:payload").unwrap_err().kind(), io::ErrorKind::WriteZero);
-        let mut w = Script { steps: [Step::Accept(3), Step::Fail].into(), out: vec![] };
-        assert_eq!(write_image(&mut w, b"v1:payload").unwrap_err().kind(), io::ErrorKind::Other);
+    fn a_rename_never_replaces_an_existing_entry() {
+        let t = Tmp::new("rename-occupied");
+        let from = t.file("from");
+        let to = t.file("to");
+        fs::create_dir_all(&from).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        let error = lease(&from).unwrap().rename(&to).unwrap_err();
+        assert!(matches!(error, StoreError::Occupied { .. }), "{error}");
+        assert!(from.is_dir());
+        lease(&from).unwrap().rename(&t.file("free")).unwrap();
+        assert!(t.file("free").is_dir() && !from.exists());
     }
 }
