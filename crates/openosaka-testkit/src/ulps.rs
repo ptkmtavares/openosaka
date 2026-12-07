@@ -44,8 +44,8 @@ pub fn close_to_original(actual: f32, expected: f32) -> bool {
 /// view/projection matrices differ by up to eight units of 1.0 (about 1e-6).
 pub(crate) const UNIT_SCALE_ULPS: u32 = 16;
 
-/// Whether `actual` is within [`ORIGINAL_ULPS`] of `expected`, or within [`UNIT_SCALE_ULPS`] units in the last place of
-/// `scale` (at least 1.0) of it.
+/// Whether `actual` is within [`ORIGINAL_ULPS`] of `expected`, or within 16 units in the last place of `scale` (at least
+/// 1.0) of it.
 pub fn close_at_scale(actual: f32, expected: f32, scale: f32) -> bool {
     if !scale.is_finite() || !actual.is_finite() || !expected.is_finite() {
         return close_to_original(actual, expected);

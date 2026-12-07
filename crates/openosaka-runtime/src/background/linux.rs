@@ -52,7 +52,7 @@ unsafe extern "C" {
 pub struct Os;
 
 impl Hook for Os {
-    /// The calling thread: its slack follows `level`; the nice value rises by [`BACKGROUND_NICE_STEP`] for
+    /// The calling thread: its slack follows `level`; the nice value rises by `BACKGROUND_NICE_STEP` for
     /// [`Level::Background`] and then stays (a thread cannot lower it again without privilege, so only a thread that is
     /// background for good asks for it).
     fn set(&self, level: Level) -> io::Result<()> {

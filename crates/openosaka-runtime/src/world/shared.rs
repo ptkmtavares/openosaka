@@ -125,7 +125,7 @@ pub enum Wake {
 /// replaced as its [`Frame::previous`]: the presenter skips stale frames but can still blend from the last), the
 /// presented count and the stop flags.
 ///
-/// The control lock is taken in one of two ways. The pass thread's own paths ([`Shared::apply_pause`]) report a
+/// The control lock is taken in one of two ways. The pass thread's own paths (`apply_pause`) report a
 /// poisoned lock as [`WorldError::Poisoned`], [`Shared::send_command`] and [`Shared::menu_values`] report it to the
 /// event loop, and the paths that only wake or stop the thread (`wake_pass`, `idle`, `wait_for_stop`, `finish`) take the
 /// guard anyway: a panic elsewhere must never keep the pass thread from being woken or stopped.

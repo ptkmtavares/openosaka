@@ -418,17 +418,14 @@ fn audio_check(settings: &Settings) -> Check {
 #[cfg(feature = "wallpaper")]
 fn wallpaper_file_available(path: &Path) -> bool {
     let Ok(metadata) = path.metadata() else { return false };
-    if !metadata.is_file() {
-        return false;
-    }
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(target_os = "linux"))]
     {
-        true
+        metadata.is_file()
     }
 }
 
