@@ -1,31 +1,44 @@
 //! What a session reports: the typed snapshot of the world between two updates ([`WorldState`]) and the events derived
 //! from comparing it before and after each update.
 
-use openosaka_sim::{AudioEvent, ending::Phase};
+use std::fmt;
+
+use openosaka_sim::{AudioEvent, ending::Phase, shop::ShopStage};
 
 use super::{Canvas, Needs};
 
-/// Where the shop offer is in its life (`ShopView::state`).
+/// Where the shop offer is in its life: the [`ShopStage`] of the open offer by the name a player would give it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OfferPhase {
-    /// Open and waiting for the click that buys it.
+    /// [`ShopStage::Offering`]: open and waiting for the click that buys it.
     Waiting,
-    /// The TV clip ended without a purchase; the offer is closing.
+    /// [`ShopStage::Expired`]: the TV clip ended without a purchase; the offer is closing.
     Expired,
-    /// Bought; the displayed balance is counting down.
+    /// [`ShopStage::Paying`]: bought; the displayed balance is counting down.
     Paying,
-    /// Bought and paid; the shop is closing.
+    /// [`ShopStage::Paid`]: bought and paid; the shop is closing.
     Closing,
 }
 
 impl OfferPhase {
-    pub(super) fn of(state: openosaka_sim::shop::ShopStage) -> Self {
+    pub(super) fn of(state: ShopStage) -> Self {
         match state {
-            openosaka_sim::shop::ShopStage::Offering => Self::Waiting,
-            openosaka_sim::shop::ShopStage::Paying => Self::Paying,
-            openosaka_sim::shop::ShopStage::Expired => Self::Expired,
-            openosaka_sim::shop::ShopStage::Paid => Self::Closing,
+            ShopStage::Offering => Self::Waiting,
+            ShopStage::Paying => Self::Paying,
+            ShopStage::Expired => Self::Expired,
+            ShopStage::Paid => Self::Closing,
         }
+    }
+}
+
+impl fmt::Display for OfferPhase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Waiting => "waiting for a click",
+            Self::Expired => "expired",
+            Self::Paying => "being paid",
+            Self::Closing => "paid, closing",
+        })
     }
 }
 
@@ -70,12 +83,11 @@ impl GameClock {
     }
 }
 
-/// How far the secondary physics (garments and hair) is from the body that drives it, in world units. Ordinary play
-/// stays below about 55 (cloth) and 4 (hair); a value in the hundreds is a garment stretched across the room or hair
-/// flung away from the head (which draws as a long streak).
+/// How far the secondary physics (garments and hair) is from the body that drives it. A garment far from its pins is
+/// stretched across the room; hair far from the head is flung away from it (which draws as a long streak).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reach {
-    /// The largest distance of a loose garment point from the centroid of its pinned points.
+    /// The largest distance of a loose garment point from the centroid of its pinned points, in world units.
     pub cloth: f32,
     /// The largest distance of a free hair guide from the head origin, in world units;
     /// infinite when the head pose is degenerate.
@@ -128,7 +140,7 @@ pub struct WorldState {
     pub heading: f32,
     /// Whether the actor is asleep ([`super::Command::SetSleeping`]).
     pub sleeping: bool,
-    /// The three need floats (`+50`, `+54`, `+58`) the supplier reads; their meaning is not named in the source.
+    /// The three needs (sleepiness, hunger, restlessness) the supplier reads.
     pub needs: Needs,
     /// Receiver keys that are owned (active), in registry order.
     pub items: Vec<&'static str>,

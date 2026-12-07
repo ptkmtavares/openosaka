@@ -29,9 +29,8 @@ fn drift_from_the_original(seed: u32, ticks: &[usize]) -> f32 {
 /// original's dress, its draping: while she sits down and sits (seed 4 on the desk
 /// chair from `chairDown00`, seed 7 on the bed from `sleepIn`) the modern skirt must stay where the original's is, on the thighs
 /// and over the knees, not under the thighs and behind the knees. Mean distance of the dress vertices from the original's.
-/// Measured on the chair: an earlier dress 10.3 u (its skirt kicked under the thighs and behind the knees by the swing that
-/// followed her sinking onto the seat), now 5.4 u. The bed was not told apart (9.0 u, 8.9 before: the skirt caught at
-/// the lip of the mattress was thrown over its edge and hung in front of it, see [`EXPOSED_LIMIT`]); now 5.9 u.
+/// The skirt must not be kicked under the thighs and behind the knees by the swing that follows her sinking onto the seat, nor
+/// caught at the lip of the mattress and thrown over its edge (see [`EXPOSED_LIMIT`]).
 const SIT_DRIFT: [(&str, f32); 2] = [("chair", 8.0), ("bed", 8.0)];
 
 #[test]
@@ -121,7 +120,7 @@ fn waist_gaps(script: &[Command], ticks: u32) -> Vec<(f32, f32)> {
     let sample = |on: bool| {
         let mut config = SessionConfig::new(SEED);
         config.visual = options(on);
-        Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<Vec<Sampled>, SessionError> {
+        Session::with(content(), &config, |session: &mut Session<'_>| -> Result<Vec<Sampled>, SessionError> {
             session.command(Command::SetAutonomy(false)).expect("autonomy");
             for command in script {
                 session.command(command.clone()).expect("script command");
@@ -168,9 +167,7 @@ fn waist_gaps(script: &[Command], ticks: u32) -> Vec<(f32, f32)> {
 /// The dress must not make a gap between the body and the waist, which would make her look to have a big waist.
 /// The dress vertices 6 to 22 units under the waist ring (the first rows of the skirt) must hug the skinned body mesh
 /// at least as close as the original's do, standing and walking (an unsigned distance: a vertex inside the body counts as a small
-/// gap, which the skin gate above rules out). Measured (mean over the samples of the median): the original's
-/// 2.8 u, an earlier dress 3.3 u, now 2.7 u.
-
+/// gap, which the skin gate above rules out).
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn the_skirt_hugs_the_waist_standing_and_walking() {
@@ -207,11 +204,9 @@ fn hem_lopsidedness(dress: &[Vec3], hem: &[usize], partners: &[usize]) -> (f32, 
 
 /// Most the modern hem may be more lopsided, on average over the ring, than the original's in the same update (units). The
 /// original's own hem tilts with some poses (up to 4 u sitting down); a hand at the hip or at her side must add none of its own.
-/// Measured: 0.4-0.6 u at rest, 6.9 u (hand at the hip) and 4.7 u (standing up beside the desk) before the fingers left the skin
-/// pass.
+/// The skin pass keeps the fingers off the skin: a hand at the hip or standing up beside the desk adds no lopsidedness.
 const HEM_EXCESS_MEAN: f32 = 1.0;
-/// Most that one hem vertex may be more lopsided than the original's worst in the same update (units). Measured: 1.2 u after,
-/// 15.5 u (hand at the hip) and 11.7 u (standing up) before.
+/// Most that one hem vertex may be more lopsided than the original's worst in the same update (units).
 const HEM_EXCESS_VERTEX: f32 = 3.0;
 
 /// A hand beside the skirt must not lift it. The skin

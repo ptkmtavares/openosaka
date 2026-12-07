@@ -12,7 +12,7 @@
 use std::{
     sync::atomic::Ordering,
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use openosaka_sim::{scheduler::INTERVAL_MS, simulation::Simulation};
@@ -46,15 +46,6 @@ pub fn modern_passes<'s>(
     result
 }
 
-/// Fresh per-launch seed: std `RandomState` (OS-seeded SipHash keys) hashed with the wall-clock nanoseconds.
-pub(super) fn random_seed() -> u32 {
-    use std::hash::{BuildHasher, Hasher};
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_nanos()));
-    let bits = hasher.finish();
-    (bits ^ (bits >> 32)) as u32
-}
-
 /// After the loop ends (stop requested, or the frontend is gone) the world waits for the frontend's
 /// [`Shared::finish`] verdict, then saves the final progression unless that end was fatal.
 fn run_passes<'s>(
@@ -67,15 +58,10 @@ fn run_passes<'s>(
 ) -> Result<(), WorldError> {
     let mut world = input.build()?;
     shared.publish(world.initial_frame()?);
-    if !wake(Wake::Pass) {
-        shared.wait_for_stop();
-        return if shared.fatal.load(Ordering::Acquire) {
-            Ok(())
-        } else {
-            world.finish().map_err(WorldError::FinalSave)
-        };
+    // A frontend that is already gone ends the run before its first pass; the journal records the end either way.
+    if wake(Wake::Pass) {
+        drive_passes(&mut world, shared, wake, clock, capture_after, background)?;
     }
-    drive_passes(&mut world, shared, wake, clock, capture_after, background)?;
     world.journal_end("quit", None);
     // Every frontend calls `Shared::finish` right after its loop returns.
     shared.wait_for_stop();
@@ -106,6 +92,8 @@ fn drive_passes<'s>(
     let mut served = 0;
     // The journal starts from the original rate: a different `game.speed` is its first entry.
     let mut last_speed = 1.0;
+    // What the world was last told about being hidden: it is told again only when that changes.
+    let mut last_hidden = None;
     while !shared.stop.load(Ordering::Acquire) {
         let Some(resumed) = shared.apply_pause(world, wake)? else { break };
         let speed = game_speed(shared);
@@ -121,7 +109,7 @@ fn drive_passes<'s>(
         if shared.stop.load(Ordering::Acquire) {
             break;
         }
-        let batch = (speed.floor() as u64).max(1);
+        let batch = batch_of(speed);
         // Target span for timely interpolation; catch-up can advance farther before publishing.
         let limit = u64::from(shared.publish_span.load(Ordering::Relaxed));
         let span = if limit == 0 { batch } else { batch.min(limit) };
@@ -131,17 +119,23 @@ fn drive_passes<'s>(
         // OS treat the thread as background work (`Background`: only while this holds, and given back at once when it
         // stops). The updates that come due while hidden run muted, also after a show that ended the sleep: their cues
         // are not played late.
-        let hidden = capture_after.is_none() && presentation_hidden(shared, clock);
-        world.set_hidden(hidden);
+        let capturing = capture_after.is_some();
+        let hidden = !capturing && presentation_hidden(shared.present_due_us(), elapsed_us(clock));
+        if last_hidden != Some(hidden) {
+            last_hidden = Some(hidden);
+            world.set_hidden(hidden);
+        }
         let silent = hidden && !world.audible();
         background.apply(silent);
         if silent {
             let target = hidden_ticks(speed).max(span);
             if due < target {
                 let wait = Duration::from_secs_f64(wait_us(ticks, target, now, speed) / US_PER_SECOND);
-                shared.idle(wait, true, || game_speed(shared) == speed && presentation_hidden(shared, clock));
+                shared.idle(wait, true, || {
+                    game_speed(shared) == speed && presentation_hidden(shared.present_due_us(), elapsed_us(clock))
+                });
                 // A show that ended the sleep gives the level back before the owed updates run.
-                background.apply(presentation_hidden(shared, clock));
+                background.apply(presentation_hidden(shared.present_due_us(), elapsed_us(clock)));
                 // Whatever ended the sleep (its time, a show, a menu command, a pause), the updates that came due run
                 // before anything else is applied: the order per-tick pacing would have kept.
                 due = owed(ticks, game.us(clock.elapsed(), speed));
@@ -162,8 +156,8 @@ fn drive_passes<'s>(
         // frame is built at the update per-update pacing would build it at, so what is shown is unchanged.
         let frames =
             Frames { interval_us: shared.present_interval_us(), due_us: shared.present_due_us(), served, limit };
-        let real_us = clock.elapsed().as_micros() as u64;
-        let Plan { span, target, cadenced } = if capture_after.is_none() && !world.audible() {
+        let real_us = elapsed_us(clock);
+        let Plan { span, target, cadenced } = if !capturing && !world.audible() {
             frames.plan(ticks, span, now, real_us, speed)
         } else {
             Plan::per_update(ticks, span)
@@ -185,18 +179,16 @@ fn drive_passes<'s>(
             ticks += due - MAX_CATCH_UP_BATCHES * batch;
             due = MAX_CATCH_UP_BATCHES * batch;
         }
-        let callbacks = visible_callbacks(due, span, batch, limit, capture_after.is_none());
+        let callbacks = visible_callbacks(due, span, batch, limit, capturing);
         ticks += callbacks;
-        let real_us = clock.elapsed().as_micros() as u64;
+        let real_us = elapsed_us(clock);
         let present_due = shared.present_due_us();
-        let prepare = frame_due(real_us, callbacks, speed, present_due, capture_after.is_some());
+        let prepare = frame_due(real_us, callbacks, speed, present_due, capturing);
         if prepare && present_due != 0 {
             served = present_due;
         }
         world.set_prepare_presentation(prepare);
-        world
-            .pass(callbacks as u32, capture_after.is_some() && !pinned)
-            .map_err(|error| WorldError::Pass(Box::new(error)))?;
+        world.pass(callbacks as u32, capturing && !pinned).map_err(|error| WorldError::Pass(Box::new(error)))?;
         if prepare && !pinned {
             pinned = publish_frame(world, shared, clock, capture_after)?;
         }
@@ -226,7 +218,7 @@ fn publish_frame<'s>(
 ) -> Result<bool, WorldError> {
     let pinned = capture_after.is_some_and(|after| world.presentation.updates >= after);
     let mut frame = snapshot(world)?;
-    frame.real_us = clock.elapsed().as_micros() as u64;
+    frame.real_us = elapsed_us(clock);
     shared.publish(frame);
     Ok(pinned)
 }
@@ -289,11 +281,22 @@ fn game_speed(shared: &Shared<'_>) -> f64 {
     f64::from(shared.speed_milli()) / f64::from(ORIGINAL_SPEED_MILLI)
 }
 
-/// An accelerated window can catch up in short batches when interpolation would otherwise limit a pass.
-fn visible_callbacks(due: u64, span: u64, batch: u64, limit: u64, not_capturing: bool) -> u64 {
+/// Microseconds on the pass thread's clock, which began at `clock`.
+fn elapsed_us(clock: Instant) -> u64 {
+    clock.elapsed().as_micros() as u64
+}
+
+/// Callbacks per pass at `speed`: its whole part, at least one.
+fn batch_of(speed: f64) -> u64 {
+    (speed.floor() as u64).max(1)
+}
+
+/// An accelerated window can catch up in short batches when interpolation would otherwise limit a pass; a capture keeps
+/// its pacing.
+fn visible_callbacks(due: u64, span: u64, batch: u64, limit: u64, capturing: bool) -> u64 {
     if limit == 0 {
         due
-    } else if not_capturing && batch > limit && due > span {
+    } else if !capturing && batch > limit && due > span {
         due.min(batch).min(MAX_VISIBLE_CATCH_UP)
     } else {
         due.min(span)
@@ -373,8 +376,11 @@ struct Frames {
 /// whether the presenter's frames set that (so the sleep is the frame's, not the update's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Plan {
+    /// Number of updates a pass may consume.
     span: u64,
+    /// Update count to reach before running the next pass.
     target: u64,
+    /// Whether presentation cadence, rather than update cadence, determines the target.
     cadenced: bool,
 }
 
@@ -408,11 +414,10 @@ impl Frames {
     }
 }
 
-/// Whether nothing is shown: the presenter said so (`u64::MAX`), or it is silent past its due time by
-/// [`STALE_PRESENT_US`]. A due time of `0` (the window's) means every pass is presented.
-fn presentation_hidden(shared: &Shared<'_>, clock: Instant) -> bool {
-    let due = shared.present_due_us();
-    due == u64::MAX || (due != 0 && clock.elapsed().as_micros() as u64 > due.saturating_add(STALE_PRESENT_US))
+/// Whether nothing is shown at `now_us` on the pass clock: the presenter said so (`due_us` is `u64::MAX`), or it is
+/// silent past its due time by [`STALE_PRESENT_US`]. A due time of `0` (the window's) means every pass is presented.
+fn presentation_hidden(due_us: u64, now_us: u64) -> bool {
+    due_us == u64::MAX || (due_us != 0 && now_us > due_us.saturating_add(STALE_PRESENT_US))
 }
 
 /// What the frame's simulation state means for the pointer (`00459bf0`: class 3 needs the TV shop, class 0 the
@@ -429,7 +434,7 @@ pub(super) fn interaction(sim: &Simulation<'_>) -> Interaction {
     Interaction { shop_open: sim.shop().open, ending: sim.ending().is_some() }
 }
 
-/// The first-callback scene and simulation state captured for the current engine pass.
+/// The scene and state the last callback of the engine pass presented.
 pub fn snapshot<'s>(world: &mut Autonomous<'s>) -> Result<Frame<'s>, WorldError> {
     let scene =
         world.presentation.frame.take().ok_or(WorldError::Contract("engine pass did not capture its presentation"))?;
@@ -456,7 +461,7 @@ mod tests {
     fn a_hidden_batch_runs_every_update_that_per_update_pacing_runs() {
         const STEPS_MS: u64 = 125_000;
         for speed in [0.25_f64, 1.0, 2.5, 7.0, 30.0] {
-            let span = (speed.floor() as u64).max(1);
+            let span = batch_of(speed);
             let target = hidden_ticks(speed).max(span);
             let (mut paced, mut hidden) = (0_u64, 0_u64);
             let (mut paced_wakes, mut hidden_wakes) = (0_u32, 0_u32);
@@ -501,28 +506,56 @@ mod tests {
 
     #[test]
     fn an_accelerated_window_catches_up_without_unbounded_control_delay() {
-        assert_eq!(visible_callbacks(100, 2, 100, 2, true), 32);
-        assert_eq!(visible_callbacks(10, 2, 100, 2, true), 10);
-        assert_eq!(visible_callbacks(100, 2, 100, 2, false), 2, "capture keeps its pacing");
-        assert_eq!(visible_callbacks(2, 2, 100, 2, true), 2, "a window on time keeps interpolation");
-        assert_eq!(visible_callbacks(100, 1, 1, 2, true), 1, "normal speed keeps its pacing");
-        assert_eq!(visible_callbacks(100, 100, 100, 0, true), 100, "non-interpolating passes are unchanged");
+        assert_eq!(visible_callbacks(100, 2, 100, 2, false), 32);
+        assert_eq!(visible_callbacks(10, 2, 100, 2, false), 10);
+        assert_eq!(visible_callbacks(100, 2, 100, 2, true), 2, "capture keeps its pacing");
+        assert_eq!(visible_callbacks(2, 2, 100, 2, false), 2, "a window on time keeps interpolation");
+        assert_eq!(visible_callbacks(100, 1, 1, 2, false), 1, "normal speed keeps its pacing");
+        assert_eq!(visible_callbacks(100, 100, 100, 0, false), 100, "non-interpolating passes are unchanged");
     }
 
     #[test]
     fn a_presenter_is_hidden_when_it_says_so_or_falls_silent_past_its_due_time() {
-        let shared = Shared::new(false);
-        // The pass clock began 10 s ago.
-        let clock = Instant::now().checked_sub(Duration::from_secs(10)).unwrap();
-        let hidden = |due_us| {
-            shared.set_present_due_us(due_us);
-            presentation_hidden(&shared, clock)
-        };
-        assert!(!hidden(0), "a due time of 0 presents every pass");
-        assert!(hidden(u64::MAX), "the presenter said nothing is shown");
-        assert!(!hidden(10_100_000), "due in the future");
-        assert!(!hidden(9_900_000), "100 ms late is a hiccup, not hidden");
-        assert!(hidden(9_000_000), "a second past its due time and silent");
+        // The pass clock stands at 10 s.
+        let now = 10_000_000;
+        assert!(!presentation_hidden(0, now), "a due time of 0 presents every pass");
+        assert!(presentation_hidden(u64::MAX, now), "the presenter said nothing is shown");
+        assert!(!presentation_hidden(10_100_000, now), "due in the future");
+        assert!(!presentation_hidden(9_900_000, now), "100 ms late is a hiccup, not hidden");
+        assert!(presentation_hidden(9_000_000, now), "a second past its due time and silent");
+    }
+
+    #[test]
+    fn the_next_frame_is_the_due_time_until_it_is_built_and_then_one_interval_later_or_further_when_late() {
+        assert_eq!(next_frame_us(1_000, false, 5_000, 50), 1_000, "not built yet");
+        assert_eq!(next_frame_us(1_000, true, 1_010, 50), 1_050, "built, and the next is still ahead");
+        assert_eq!(next_frame_us(100, true, 260, 50), 300, "late by whole intervals: 150, 200, 250 are past");
+        assert_eq!(next_frame_us(100, true, 260, 0), 100, "no cap, no interval to add");
+    }
+
+    #[test]
+    fn a_frame_is_built_at_the_update_that_ends_at_its_due_time() {
+        assert_eq!(frame_target(0.0, 0, 50_000, 1.0), 2);
+        assert_eq!(frame_target(0.0, 0, 50_000, 2.0), 5, "twice the speed, twice the updates in the same real time");
+    }
+
+    #[test]
+    fn a_pass_prepares_a_frame_when_it_reaches_the_due_time_while_the_presenter_is_not_stale() {
+        let due = 1_000_000;
+        assert!(frame_due(5, 1, 1.0, due, true), "a capture prepares every frame");
+        assert!(frame_due(5, 1, 1.0, 0, false), "a due time of 0 presents every pass");
+        assert!(frame_due(990_000, 1, 1.0, due, false), "the pass ends after the due time");
+        assert!(!frame_due(900_000, 1, 1.0, due, false), "the pass ends before the due time");
+        assert!(!frame_due(due + STALE_PRESENT_US + 1, 1, 1.0, due, false), "the presenter is silent");
+    }
+
+    #[test]
+    fn the_game_clock_never_rewinds_when_the_speed_changes() {
+        let mut clock = GameClock::default();
+        assert_eq!(clock.us(Duration::from_millis(10), 1.0), 10_000.0);
+        assert_eq!(clock.us(Duration::from_millis(20), 2.0), 30_000.0);
+        assert_eq!(clock.us(Duration::from_millis(20), 0.5), 30_000.0, "no real time passed");
+        assert_eq!(clock.us(Duration::from_millis(30), 0.5), 35_000.0);
     }
 
     /// What a presenter that shows a frame every `interval_us` saw of one pass thread: the update count of each frame it

@@ -8,14 +8,17 @@ use super::{DEGENERATE_ANGLE, GIMBAL_COS};
 /// Unit quaternion `[w, x, y, z]`; rotates like the column-vector transpose of `local_matrix`'s rotation.
 pub(super) type Quat = [f64; 4];
 
+/// Dot product of two quaternions; its sign tells the hemisphere they share.
 pub(super) fn dot(a: &Quat, b: &Quat) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
+/// The conjugate, the inverse of a unit quaternion.
 pub(super) fn conj(q: &Quat) -> Quat {
     [q[0], -q[1], -q[2], -q[3]]
 }
 
+/// The Hamilton product `a * b`: `b` first, then `a`.
 pub(super) fn mul(a: &Quat, b: &Quat) -> Quat {
     [
         a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
@@ -34,6 +37,7 @@ pub(super) fn rotation_vector(q: &Quat) -> [f64; 3] {
     v.map(|c| c * k)
 }
 
+/// The quaternion of a rotation vector (axis times angle, radians): the inverse of [`rotation_vector`].
 pub(super) fn exp(r: &[f64; 3]) -> Quat {
     let angle = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
     let k = if angle < DEGENERATE_ANGLE { 0.5 } else { (angle * 0.5).sin() / angle };

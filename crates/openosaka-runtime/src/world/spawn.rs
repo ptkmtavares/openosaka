@@ -1,3 +1,5 @@
+//! The engine pass thread's entry point.
+
 use std::io;
 use std::thread::{Builder, Scope, ScopedJoinHandle};
 use std::time::Instant;
@@ -6,8 +8,11 @@ use crate::background::{Background, Level};
 
 use super::{PASS_THREAD, Shared, Wake, WorldError, WorldInput, modern_passes};
 
-/// Starts the engine pass on its named thread, setting the thread's background policy before building the world.
-/// The frontend must signal its result with [`super::end_passes`] before the scope joins the thread.
+/// Starts the engine pass on its named thread, setting the thread's background policy (`level`) before building the
+/// world. The thread runs [`modern_passes`] for `input` against `shared`: `wake` is how it tells the frontend the world
+/// needs a redraw, `clock` is the instant the game clock starts from, and `capture_after` is the update after which
+/// frames are captured (`None` captures none). The frontend must signal its result with [`super::end_passes`] before the
+/// scope joins the thread.
 pub fn spawn_passes<'scope, 'env, 'source: 'scope>(
     scope: &'scope Scope<'scope, 'env>,
     input: WorldInput<'source>,

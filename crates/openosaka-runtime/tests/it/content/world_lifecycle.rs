@@ -49,6 +49,18 @@ mod end {
         let saves = scratch.join("profile");
         let profile = saves.join("default");
         let pointer = CameraPointer::default();
+        if sabotage {
+            // Mode bits stop an ordinary user only: say so instead of failing later for an unrelated reason.
+            let probe = scratch.join("probe");
+            std::fs::create_dir_all(&probe).unwrap();
+            std::fs::set_permissions(&probe, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
+            let stops = std::fs::File::create(probe.join("file")).is_err();
+            std::fs::set_permissions(&probe, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+            assert!(
+                stops,
+                "removing write permission does not stop this user (root?): run the tests as an ordinary user"
+            );
+        }
         let spec = ending_spec(&pointer, seeded(saves, &ending_image()));
         let result = with_world::<_, WorldError>(spec, |input| {
             let shared = Shared::new(false);

@@ -14,7 +14,8 @@ pub enum Profile {
     Directory(Persistence),
 }
 
-/// The canvas (`WindowConfig`) the session simulates at; clicks are in its pixels.
+/// The canvas (`WindowConfig`) the session simulates at; clicks are in its pixels. The sizes are the rectangular ones;
+/// with `Window&Clip` ([`SessionConfig::clip`]) the canvas is the square of the same config (`window_size_for`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Canvas {
     /// 640x480.
@@ -26,6 +27,7 @@ pub enum Canvas {
 }
 
 impl Canvas {
+    /// The `WindowConfig` value of the canvas.
     pub(super) fn window_config(self) -> u8 {
         match self {
             Self::Small => 0,
@@ -34,6 +36,8 @@ impl Canvas {
         }
     }
 
+    /// The canvas of a `WindowConfig` value; the world only ever holds the three it validated, so any other value
+    /// is read as the largest.
     pub(super) fn of(window_config: i32) -> Self {
         match window_config {
             0 => Self::Small,

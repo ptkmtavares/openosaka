@@ -18,27 +18,60 @@ const MAX_MOD_SOUND_SECONDS: usize = 10;
 /// (items).
 #[derive(Clone)]
 enum Trigger {
+    /// The action starts.
     ActionStart(usize),
+    /// The action's clip crosses the frame.
     ActionFrame(usize, u32),
+    /// The TV shop offers the item.
     Offer(usize),
+    /// The item is bought.
     Purchase(usize),
+    /// The clothing or accessory becomes worn.
     Worn(usize),
+    /// The room item becomes shown.
     Shown(usize),
+    /// A decoration's animation cycle picks the clip whose ticket range is `start..end` at a cycle boundary.
     Cycle { family: String, ticks: u32, total: NonZeroU32, start: u32, end: u32 },
 }
 
-struct Binding {
-    id: String,
-    member: String,
-    trigger: Trigger,
-    previous: bool,
+impl Trigger {
+    /// The order same-update triggers play in: by kind (declaration order), then by frame, then by binding index.
+    fn rank(&self, index: usize) -> (u8, u32, usize) {
+        match self {
+            Self::ActionStart(_) => (0, 0, index),
+            Self::ActionFrame(_, frame) => (1, *frame, index),
+            Self::Offer(_) => (2, 0, index),
+            Self::Purchase(_) => (3, 0, index),
+            Self::Worn(_) => (4, 0, index),
+            Self::Shown(_) => (5, 0, index),
+            Self::Cycle { .. } => (6, 0, index),
+        }
+    }
 }
 
+/// One mod sound bound to one trigger.
+struct Binding {
+    /// `<mod id>:<binding slug>`.
+    id: String,
+    /// The `sounds/` member the binding plays.
+    member: String,
+    trigger: Trigger,
+    /// The edge detector of the trigger: for `ActionFrame`, whether the frame was already crossed since the action's
+    /// last dispatch; for `Worn` and `Shown`, the gate value of the previous update (initially that of the start).
+    latched: bool,
+}
+
+/// The mod sound bindings of a world and the state that detects their edges between updates.
 pub(super) struct SoundEvents {
+    /// The bindings, ordered by id.
     bindings: Vec<Binding>,
+    /// The item the shop offered at the previous dispatch.
     offer: Option<usize>,
+    /// The tick of the previous dispatch (cycle boundaries need to see every tick).
     sampled_tick: Option<u64>,
+    /// The bindings that fire in the current dispatch, reused between calls.
     pending: Vec<usize>,
+    /// Every fired `(binding id, member)`, when a test or audit asked to see them.
     pub(super) recorded: Option<Vec<(String, String)>>,
 }
 
@@ -67,6 +100,9 @@ impl Rejection {
 }
 
 impl SoundEvents {
+    /// Resolves the bindings the mods declared; `None` when there are none or none is admitted. A rejected binding
+    /// warns on stderr. Of two bindings with one selector the later wins. Without mods nothing here runs, and a trial
+    /// world never builds this (it would decode every sound and warn a second time).
     pub(super) fn new(content: &ContentStore, sim: &mut Simulation<'_>) -> Option<Self> {
         let sources = content.sound_events();
         if sources.is_empty() {
@@ -84,8 +120,8 @@ impl SoundEvents {
                     continue;
                 }
             };
-            let previous = gate(&trigger, sim);
-            bindings.push(Binding { id: source.id.clone(), member: source.member.clone(), trigger, previous });
+            let latched = gate(&trigger, sim);
+            bindings.push(Binding { id: source.id.clone(), member: source.member.clone(), trigger, latched });
         }
         if bindings.is_empty() {
             return None;
@@ -99,6 +135,8 @@ impl SoundEvents {
         Some(Self { pending: Vec::with_capacity(bindings.len()), bindings, offer, sampled_tick: None, recorded: None })
     }
 
+    /// Fires the bindings whose condition this update made true and plays their sounds on `audio`, in the order of
+    /// [`Trigger::rank`]. `tick` is the update just simulated and `seed` the run's seed (cycle tickets draw from it).
     pub(super) fn dispatch(
         &mut self,
         sim: &mut Simulation<'_>,
@@ -117,12 +155,12 @@ impl SoundEvents {
                     (
                         Trigger::ActionFrame(action, _),
                         openosaka_sim::controller::ActionWitness::Dispatch { index: current },
-                    ) if *action == current => binding.previous = false,
+                    ) if *action == current => binding.latched = false,
                     (
                         Trigger::ActionFrame(action, frame),
                         openosaka_sim::controller::ActionWitness::Frame { index: current, from, to },
-                    ) if *action == current && !binding.previous && crosses(from, to, *frame) => {
-                        binding.previous = true;
+                    ) if *action == current && !binding.latched && crosses(from, to, *frame) => {
+                        binding.latched = true;
                         self.pending.push(index);
                     }
                     _ => {}
@@ -138,8 +176,8 @@ impl SoundEvents {
                 Trigger::Purchase(item) => charge == Some(*item),
                 Trigger::Worn(_) | Trigger::Shown(_) => {
                     let current = gate(&binding.trigger, sim);
-                    let rising = current && !binding.previous;
-                    binding.previous = current;
+                    let rising = current && !binding.latched;
+                    binding.latched = current;
                     rising
                 }
                 Trigger::Cycle { family, ticks, total, start, end } => {
@@ -155,15 +193,7 @@ impl SoundEvents {
         }
         self.offer = offer;
         self.sampled_tick = Some(tick);
-        self.pending.sort_unstable_by_key(|&index| match &self.bindings[index].trigger {
-            Trigger::ActionStart(_) => (0, 0, index),
-            Trigger::ActionFrame(_, frame) => (1, *frame, index),
-            Trigger::Offer(_) => (2, 0, index),
-            Trigger::Purchase(_) => (3, 0, index),
-            Trigger::Worn(_) => (4, 0, index),
-            Trigger::Shown(_) => (5, 0, index),
-            Trigger::Cycle { .. } => (6, 0, index),
-        });
+        self.pending.sort_unstable_by_key(|&index| self.bindings[index].trigger.rank(index));
         for &index in &self.pending {
             let binding = &self.bindings[index];
             #[cfg(feature = "audio")]
@@ -177,22 +207,30 @@ impl SoundEvents {
     }
 }
 
+/// Whether the frame `frame` lies in `(from, to]`: a clip that rewinds, or starts on the frame, does not cross it.
 fn crosses(from: f32, to: f32, frame: u32) -> bool {
     from < frame as f32 && frame as f32 <= to
 }
 
+/// Whether `tick` is a cycle boundary of a cycle of `ticks` ticks that the previous dispatch (`previous`) reached
+/// without skipping a tick.
 fn cycle_boundary(previous: Option<u64>, tick: u64, ticks: u32) -> bool {
     tick.is_multiple_of(u64::from(ticks))
         && previous.map_or(tick == 0, |previous| previous.checked_add(1) == Some(tick))
 }
 
+/// The position of the item `key` in `RECEIVERS`.
 fn receiver(key: &str) -> Option<usize> {
     RECEIVERS.iter().position(|&(name, _, _)| name == key)
 }
+
+/// The item the open shop offer shows, if any.
 fn offered(sim: &Simulation<'_>) -> Option<usize> {
     let shop = sim.shop();
     shop.candidate.filter(|_| shop.open).and_then(|candidate| receiver(candidate.key))
 }
+
+/// The condition a `Worn` or `Shown` trigger watches; every other trigger has none.
 fn gate(trigger: &Trigger, sim: &Simulation<'_>) -> bool {
     match *trigger {
         Trigger::Worn(index) => {

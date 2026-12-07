@@ -175,7 +175,10 @@ pub(crate) fn body_deviation(world: &Autonomous<'_>) -> BodyDeviation {
     let actor = world.sim.actor();
     let pose = &actor.pose;
     let bones = pose.osaka();
-    if !world.visual.smooth_transitions || world.transition.samples().len() != bones.len() {
+    if !world.visual.smooth_transitions
+        || !world.transition.evaluable()
+        || world.transition.samples().len() != bones.len()
+    {
         return BodyDeviation::default();
     }
     let place = |instance: &[f32; 9], local: &dyn Fn(usize) -> [f32; 9]| -> Vec<Mat4> {

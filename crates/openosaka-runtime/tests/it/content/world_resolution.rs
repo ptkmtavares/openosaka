@@ -20,7 +20,9 @@ fn catch_up_then_resolution_reprojects_the_shown_frame_only() {
             world.pass(1, false)?;
         }
         // 55 ms of backlog: three callbacks; the shown frame is the last one.
-        assert!(world.pass(3, false)? > 1);
+        let before = world.sim.updates();
+        world.pass(3, false)?;
+        assert_eq!(world.sim.updates() - before, 3, "three callbacks are three updates");
         let mut shown = snapshot(&mut world)?;
         let (updates_now, rng_now) = (world.sim.updates(), world.sim.rng_state());
         let (view, palette, old_projection, old_revision) = (

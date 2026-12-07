@@ -2,12 +2,11 @@
 //! copy, and the frames of a seed (with their blends) repeat exactly within one build. Both compare runs of this build
 //! with each other; nothing is recorded or compared with another build (`openosaka debug replay` does that).
 use openosaka_config::VisualOptions;
-use openosaka_content::ContentStore;
 use openosaka_runtime::session::{Command, Session, SessionConfig, SessionError};
 use openosaka_scene::animation::BlendPlan;
 use openosaka_scene::scene::{BlendQueueId, PreparedScene};
 
-use crate::support::base_content;
+use crate::support::content;
 
 /// Seed of the run: its shop opens at about update 6600, so the overlay draws are part of it.
 const SEED: u32 = 1;
@@ -71,10 +70,9 @@ fn scene_digest(scene: &PreparedScene<'_, '_>) -> u64 {
 /// into one reused scene by one refitted plan (as the window does) and into fresh copies by a fresh plan, which must
 /// agree.
 fn frame_words(visual: VisualOptions) -> Vec<u64> {
-    let content = ContentStore::open(base_content()).expect("open the base content");
     let mut config = SessionConfig::new(SEED);
     config.visual = visual;
-    Session::with(&content, &config, |session: &mut Session<'_>| -> Result<Vec<u64>, SessionError> {
+    Session::with(content(), &config, |session: &mut Session<'_>| -> Result<Vec<u64>, SessionError> {
         let mut words = Vec::new();
         let mut reused: Option<PreparedScene<'_, '_>> = None;
         let mut plan = BlendPlan::default();

@@ -12,11 +12,7 @@ use openosaka_runtime::session::{
 use openosaka_sim::{ending::Phase, items::RECEIVERS};
 use openosaka_testkit::Scratch;
 
-use crate::support::base_content;
-
-fn content() -> ContentStore {
-    ContentStore::open(base_content()).expect("open the base content")
-}
+use crate::support::content;
 
 /// Steps one pass at a time until `done` holds; fails after `limit` passes.
 fn step_until(
@@ -74,7 +70,7 @@ fn observe(content: &ContentStore, config: &SessionConfig, passes: u32) -> Vec<(
 fn the_same_seed_gives_the_same_states_and_events() {
     let content = content();
     let run = |seed| {
-        Session::with(&content, &SessionConfig::new(seed), |session| {
+        Session::with(content, &SessionConfig::new(seed), |session| {
             let mut observed: Vec<(WorldState, Vec<Event>)> = Vec::new();
             for _ in 0..8 {
                 session.step(250)?;
@@ -93,7 +89,7 @@ fn the_same_seed_gives_the_same_states_and_events() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn stepping_advances_updates_and_the_game_clock() {
     let content = content();
-    Session::with(&content, &SessionConfig::new(1), |session| {
+    Session::with(content, &SessionConfig::new(1), |session| {
         let start = session.state();
         assert_eq!(start.updates, 0);
         session.step(600)?;
@@ -109,7 +105,7 @@ fn stepping_advances_updates_and_the_game_clock() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn buying_an_offer_spends_the_money_and_owns_the_item() {
     let content = content();
-    Session::with(&content, &SessionConfig::new(1), |session| {
+    Session::with(content, &SessionConfig::new(1), |session| {
         let offered = step_until(session, 30_000, |state| {
             state.offer.as_ref().is_some_and(|offer| offer.phase == OfferPhase::Waiting)
         })?;
@@ -136,7 +132,7 @@ fn the_ending_is_reachable_by_buying_it_and_hands_back() {
     let scratch = Scratch::new("session-ending");
     let profile = profile_with(&scratch.dir(), STOCK_CAMERA, 1_000_000, |key| key != "ending");
     let config = SessionConfig { profile: Profile::Directory(profile), ..SessionConfig::new(1791478514) };
-    Session::with(&content, &config, |session| {
+    Session::with(content, &config, |session| {
         let offered = step_until(session, 60_000, |state| state.offer.as_ref().is_some_and(|offer| offer.ending))?;
         assert!(!offered.items.contains(&"ending"));
         session.command(Command::BuyOffer).expect("the ending offer is waiting");
@@ -161,7 +157,7 @@ fn the_ending_is_reachable_by_buying_it_and_hands_back() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_fresh_start_owns_the_starter_items_and_has_money() {
     let content = content();
-    Session::with(&content, &SessionConfig::new(1), |session| {
+    Session::with(content, &SessionConfig::new(1), |session| {
         let start = session.state();
         assert!(start.money > 0);
         for item in ["chair", "door", "tv"] {
@@ -181,7 +177,7 @@ fn an_ending_offer_nobody_buys_never_owns_or_starts_the_ending() {
     let scratch = Scratch::new("session-ending-declined");
     let profile = profile_with(&scratch.dir(), STOCK_CAMERA, 1_000_000, |key| key != "ending");
     let config = SessionConfig { profile: Profile::Directory(profile), ..SessionConfig::new(1791478514) };
-    Session::with(&content, &config, |session| {
+    Session::with(content, &config, |session| {
         step_until(session, 60_000, |state| state.offer.as_ref().is_some_and(|offer| offer.ending))?;
         session.drain_events();
         session.step(3_000)?;
@@ -204,7 +200,7 @@ fn a_profile_that_owns_everything_never_offers_or_starts_the_ending() {
     let scratch = Scratch::new("session-all-owned");
     let profile = profile_with(&scratch.dir(), STOCK_CAMERA, 1_000_000, |_| true);
     let config = SessionConfig { profile: Profile::Directory(profile), ..SessionConfig::new(1791478514) };
-    Session::with(&content, &config, |session| {
+    Session::with(content, &config, |session| {
         assert!(session.state().items.contains(&"ending"));
         for _ in 0..6 {
             session.step(500)?;
@@ -221,12 +217,12 @@ fn a_profile_that_owns_everything_never_offers_or_starts_the_ending() {
 fn a_profile_never_changes_the_simulation_a_stateless_session_produces() {
     let content = content();
     let scratch = Scratch::new("session-independence");
-    let stateless = observe(&content, &SessionConfig::new(1791478514), 1_200);
+    let stateless = observe(content, &SessionConfig::new(1791478514), 1_200);
     let config = SessionConfig {
         profile: Profile::Directory(Persistence::new(scratch.dir(), SaveName::default())),
         ..SessionConfig::new(1791478514)
     };
-    assert_eq!(observe(&content, &config, 1_200), stateless);
+    assert_eq!(observe(content, &config, 1_200), stateless);
 }
 
 #[test]
@@ -239,7 +235,7 @@ fn the_saved_camera_does_not_change_the_simulation() {
             ["chair", "door", "tv", "clothDefault", "clothPink", "nenekoCap"].contains(&key)
         });
         let config = SessionConfig { profile: Profile::Directory(profile), ..SessionConfig::new(1791478514) };
-        observe(&content, &config, 1_200)
+        observe(content, &config, 1_200)
     };
     let moved = [1000.0f32, 100.0, 50.0, 100.0].map(f32::to_bits);
     assert_eq!(run("session-camera-stock", STOCK_CAMERA), run("session-camera-moved", moved));
@@ -252,7 +248,7 @@ fn a_purchase_persists_in_the_profile_across_sessions() {
     let scratch = Scratch::new("session-persist");
     let profile = profile_with(&scratch.dir(), STOCK_CAMERA, 1_000_000, |key| key != "ending");
     let config = SessionConfig { profile: Profile::Directory(profile), ..SessionConfig::new(1791478514) };
-    let after_purchase = Session::with(&content, &config, |session| {
+    let after_purchase = Session::with(content, &config, |session| {
         step_until(session, 60_000, |state| state.offer.as_ref().is_some_and(|offer| offer.ending))?;
         session.command(Command::BuyOffer).expect("the ending offer is waiting");
         step_until(session, 600, |state| state.items.contains(&"ending"))?;
@@ -261,7 +257,7 @@ fn a_purchase_persists_in_the_profile_across_sessions() {
         Ok(session.state().money)
     })
     .expect("the first session runs");
-    Session::with(&content, &config, |session| {
+    Session::with(content, &config, |session| {
         let start = session.state();
         assert!(start.items.contains(&"ending"), "the purchase persisted: {:?}", start.items);
         assert_eq!(start.money, after_purchase);

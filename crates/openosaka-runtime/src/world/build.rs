@@ -1,5 +1,7 @@
+use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use openosaka_content::save::ProgressView;
 use openosaka_content::{ContentStore, ModelAsset};
@@ -8,21 +10,20 @@ use openosaka_scene::overlay::menu::MENU_MODELS;
 use openosaka_scene::overlay::shop::{SHOP_MODELS, ShopClips};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AutonomousScene, SceneAssets, SceneSetup};
 use openosaka_sim::{
-    scheduler::INTERVAL_MS,
     shop::ShopRoots,
     simulation::{Simulation, Start},
     world::WorldClock,
 };
 
-use super::autonomous::{Audio, Autonomous, Overlays, Presentation};
+use super::autonomous::{Audio, Autonomous, Overlays, Presentation, autobuy_windup_updates};
 use super::canvas::{projection, window_size_for};
 use super::console::Console;
 use super::error::WorldError;
 use super::input::CameraPointer;
-use super::passes::random_seed;
-use super::presentation::{LampTransition, Transition};
+use super::lighting::LampTransition;
 use super::profile;
 use super::routine;
+use super::transition::Transition;
 use crate::journal::{self, Journal, JournalSpec, ModEntry};
 use crate::persistence::ProfileStore;
 #[cfg(feature = "audio")]
@@ -41,7 +42,7 @@ pub struct WorldInput<'s> {
     pub hgm: &'s ModelAsset,
     /// Prop models whose transforms the actor's animation groups drive (`conga`, `chair`, `doorLocator`, ...).
     pub props: &'s [&'s ModelAsset],
-    /// Initial progression: the decoded native primary or the parsed legacy save, alive for `with_world`.
+    /// Initial progression: the decoded native primary, alive for `with_world`.
     pub progress: ProgressView<'s>,
     /// The session-long writer lock and last-good image; `None` is stateless.
     pub store: Option<ProfileStore>,
@@ -62,8 +63,8 @@ pub struct WorldInput<'s> {
     pub clicks: &'s [(u64, i32, i32)],
     /// Client size from `WindowConfig` (`window_size`).
     pub viewport: (u32, u32),
-    #[cfg(feature = "audio")]
     /// Audio engine to open where the passes run; `None` opens no device.
+    #[cfg(feature = "audio")]
     pub audio: Option<AudioSetup<'s>>,
     /// Presentation options; they never change the simulation.
     pub visual: VisualOptions,
@@ -116,8 +117,9 @@ pub struct AudioSetup<'s> {
 
 #[cfg(feature = "audio")]
 impl AudioSetup<'_> {
-    /// Source `PlaySegmentEx` flags 0 (primary segment): a new voice replaces the previous one
-    /// (a deliberate modern-presentation choice; the replacement itself is documentation-derived, LIKELY).
+    /// Loads the cue members and opens the output engine: a new voice replaces the previous one
+    /// ([`openosaka_audio::VoicePolicy::ReplacePrimary`], a deliberate modern-presentation choice; the replacement
+    /// itself is documentation-derived, LIKELY). Source: `PlaySegmentEx` flags 0 (primary segment).
     pub fn open(self) -> Result<openosaka_audio::Audio, openosaka_audio::AudioError> {
         let members = openosaka_audio::load_content_members(self.content)?;
         openosaka_audio::Audio::open(self.enabled, self.volume, openosaka_audio::VoicePolicy::ReplacePrimary, members)
@@ -163,14 +165,7 @@ impl<'s> WorldInput<'s> {
             _ => self.new_simulation(None)?,
         };
         let journal = if self.routine.is_some() {
-            self.journal.and_then(|journal| {
-                let image = sim.routine_image().map_err(std::io::Error::other);
-                if let Err(error) = image.and_then(|image| journal.write_start_routine(&image)) {
-                    eprintln!("warning: could not record the routine at startup: {error}");
-                    return None;
-                }
-                Some(journal)
-            })
+            self.journal.and_then(|journal| record_start_routine(journal, &sim))
         } else {
             self.journal
         };
@@ -179,7 +174,9 @@ impl<'s> WorldInput<'s> {
         let room_gate = sim.actor().room_flag.map(f32::to_bits);
         let mut scene = AutonomousScene::new_with_shop(self.assets, self.setup, self.shop)?;
         let skipped = scene.set_secondary_physics(self.visual.secondary_physics)?;
-        report_skipped(&skipped, keep, &mut std::io::stderr());
+        if keep {
+            report_skipped(&skipped, &mut std::io::stderr());
+        }
         if self.routine.is_some() || self.replay_routine.is_some() {
             if let Some(gate) = sim.actor().room_flag {
                 scene.set_actor_gate(gate)?;
@@ -204,7 +201,7 @@ impl<'s> WorldInput<'s> {
             scene,
             sound_events,
             skipped,
-            clicks: self.clicks.to_vec(),
+            clicks: self.clicks.iter().copied().collect(),
             overlays: Overlays {
                 viewport: self.viewport,
                 ui_viewport,
@@ -213,7 +210,7 @@ impl<'s> WorldInput<'s> {
                 clip: self.clip,
             },
             pointer: self.pointer,
-            held: Vec::new(),
+            shown_textures: Vec::new(),
             presentation: Presentation { frame: None, updates: 0, state: None, prepare: true },
             audio: Audio {
                 #[cfg(feature = "audio")]
@@ -238,7 +235,7 @@ impl<'s> WorldInput<'s> {
             pacing: self.pacing,
             cut: false,
             manual_camera_seen: true,
-            autobuy_updates: self.autobuy_ms.map(|ms| (ms as f32 / INTERVAL_MS).ceil() as u32),
+            autobuy_updates: self.autobuy_ms.map(autobuy_windup_updates),
             lamp: LampTransition::new(),
         };
         if let Some(image) = self.initialize
@@ -314,11 +311,15 @@ pub struct WorldSpec<'a> {
 
 /// Everything a world loads from one [`ContentStore`] (the world borrows it, so it lives while `run` does).
 struct Loaded {
+    /// The TV shop's animation clips.
     shop: ShopClips,
+    /// The models and textures of the autonomous, shop and ending scenes.
     assets: SceneAssets,
+    /// The optional CONFIGMENU assets, when the spec asked for them.
     menu: Option<SceneAssets>,
 }
 
+/// Loads the shop clips, the scene assets and (when `menu`) the CONFIGMENU assets from `content`.
 fn load(content: &ContentStore, menu: bool) -> Result<Loaded, WorldError> {
     let shop = ShopClips::load(content)?;
     let wardrobe_texture_files = openosaka_sim::AppearanceState::texture_files().collect::<Vec<_>>();
@@ -393,6 +394,8 @@ pub fn with_world<R, E: From<WorldError>>(
     with_world_replay(spec, None, run)
 }
 
+/// [`with_world`] with a routine image to restore the simulation from instead of starting it (the replay of a
+/// journaled session that began from a routine).
 pub(super) fn with_world_replay<R, E: From<WorldError>>(
     spec: WorldSpec<'_>,
     replay_routine: Option<&[u8]>,
@@ -403,7 +406,7 @@ pub(super) fn with_world_replay<R, E: From<WorldError>>(
     }
     let mut run = Some(run);
     let seed = spec.seed.unwrap_or_else(random_seed);
-    match world(&spec, spec.content, seed, replay_routine, None, &mut run) {
+    match attempt(&spec, spec.content, seed, replay_routine, None, &mut run) {
         Err(Failure::Content(error)) if !spec.content.mods().is_empty() => {
             let layers = spec.content.mods().iter().map(|info| format!("`{}`", info.id)).collect::<Vec<_>>().join(", ");
             let message = format!(
@@ -412,15 +415,24 @@ pub(super) fn with_world_replay<R, E: From<WorldError>>(
             eprintln!("{message}");
             // The base content that was already readable once; a store that cannot reopen it fails like any other.
             let base = spec.content.base_only().map_err(WorldError::BaseContent)?;
-            world(&spec, &base, seed, replay_routine, Some(message), &mut run).map_err(Failure::into_error)
+            attempt(&spec, &base, seed, replay_routine, Some(message), &mut run).map_err(Failure::into_error)
         }
         other => other.map_err(Failure::into_error),
     }
 }
 
+/// Fresh per-launch seed: std `RandomState` (OS-seeded SipHash keys) hashed with the wall-clock nanoseconds.
+fn random_seed() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_nanos()));
+    let bits = hasher.finish();
+    (bits ^ (bits >> 32)) as u32
+}
+
 /// One attempt of [`with_world`] on `content`. `run` is only taken once the world is ready to hand over, so a
 /// [`Failure::Content`] leaves it for the retry.
-fn world<R, E, F>(
+fn attempt<R, E, F>(
     spec: &WorldSpec<'_>,
     content: &ContentStore,
     seed: u32,
@@ -432,15 +444,26 @@ where
     F: FnOnce(WorldInput<'_>) -> Result<R, E>,
 {
     let loaded = load(content, spec.menu).map_err(Failure::Content)?;
-    let (setup, window_config, viewport, camera_auto) = scene_setup(spec).map_err(setup_failed)?;
-    let (store, source_save) = open_profile(spec, &setup).map_err(setup_failed)?;
+    // With mods the world is first assembled as a trial that can still fail on content and be retried on the base
+    // content, so the console lines before the trial wait until it has passed: a retry then prints them once.
+    let retryable = fallback.is_none() && !content.mods().is_empty();
+    let deferred = Mutex::new(Vec::<String>::new());
+    let sink = |line: fmt::Arguments<'_>| {
+        if let Ok(mut lines) = deferred.lock() {
+            lines.push(line.to_string());
+        }
+    };
+    let console = if retryable { Console::to(&sink) } else { spec.console };
+    let CanvasSetup { setup, window_config, viewport, camera_auto } =
+        scene_setup(spec, console).map_err(setup_failed)?;
+    let (store, source_save) = open_profile(spec, &setup, console).map_err(setup_failed)?;
     let parsed = source_save.parse(&setup).map_err(setup_failed)?;
     let hirahira = spec.hirahira.unwrap_or(DEFAULT_HIRAHIRA);
     let pacing = match spec.pacing {
         Pacing::Modern => "modern: fixed game clock, independent of the frame rate",
         Pacing::Original => "original: one update per presented frame, no limiter",
     };
-    spec.console.say(format_args!("pacing {pacing}"));
+    console.say(format_args!("pacing {pacing}"));
     // Explicit modern setting wins; otherwise the shipped original `SoundMode`.
     #[cfg(feature = "audio")]
     let audio_enabled = spec.audio.unwrap_or(DEFAULT_AUDIO);
@@ -452,7 +475,7 @@ where
         }
         false
     };
-    spec.console.say(format_args!("audio {} (volume {}%)", if audio_enabled { "on" } else { "off" }, spec.volume));
+    console.say(format_args!("audio {} (volume {}%)", if audio_enabled { "on" } else { "off" }, spec.volume));
     // The engine exists while sound is on, or while the menu may enable it later (`SetEnabled`); headless has none.
     #[cfg(feature = "audio")]
     let audio = (!spec.headless && (audio_enabled || spec.menu)).then_some(AudioSetup {
@@ -521,6 +544,11 @@ where
     if !content.mods().is_empty() {
         input.trial().map_err(Failure::Content)?;
     }
+    if retryable {
+        for line in deferred.into_inner().unwrap_or_default() {
+            spec.console.say(format_args!("{line}"));
+        }
+    }
     // The session journal is created last, once the world is certain to run (not for a failed trial).
     input.journal = spec.journal.as_ref().and_then(|journal| {
         open_journal(journal, spec, content, seed, input.fallback.as_deref(), source_save.start_image())
@@ -529,24 +557,36 @@ where
     run(input).map_err(Failure::Run)
 }
 
+/// Opens the profile of the run (or the fresh one when the spec asks to initialize) and reads the save it starts from.
 fn open_profile(
     spec: &WorldSpec<'_>,
     setup: &SceneSetup,
+    console: Console<'_>,
 ) -> Result<(Option<ProfileStore>, profile::Source), profile::ProfileError> {
     // Content roots and mod sources must remain outside the profile's reach.
     let protected: Vec<PathBuf> =
         spec.content.roots().iter().cloned().chain([spec.content.mods_dir().to_path_buf()]).collect();
-    let (store, source_save) = profile::open(spec.persistence.as_ref(), &protected, setup, spec.console)?;
-    let source_save =
-        if spec.initialize { profile::Source::native(Arc::new(profile::fresh_image(setup)?)) } else { source_save };
-    Ok((store, source_save))
+    profile::open(spec.persistence.as_ref(), &protected, setup, spec.initialize, console)
 }
 
-fn scene_setup(spec: &WorldSpec<'_>) -> Result<(SceneSetup, i32, (u32, u32), bool), WorldError> {
+/// What the spec's window settings decide before anything is loaded.
+struct CanvasSetup {
+    /// The scene constants of the source plus the camera mode and aspect.
+    setup: SceneSetup,
+    /// The effective `WindowConfig`.
+    window_config: i32,
+    /// The client size of that config (clipped or not).
+    viewport: (u32, u32),
+    /// The initial `CameraMode`.
+    camera_auto: bool,
+}
+
+/// Resolves the window settings of `spec` and says the `window` line.
+fn scene_setup(spec: &WorldSpec<'_>, console: Console<'_>) -> Result<CanvasSetup, WorldError> {
     let setup = SceneSetup::source();
     let window_config = i32::from(spec.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG));
     let viewport = window_size_for(window_config, spec.clip)?;
-    spec.console.say(format_args!(
+    console.say(format_args!(
         "window {}x{} (WindowConfig {window_config}{})",
         viewport.0,
         viewport.1,
@@ -554,7 +594,7 @@ fn scene_setup(spec: &WorldSpec<'_>) -> Result<(SceneSetup, i32, (u32, u32), boo
     ));
     let camera_auto = spec.camera_auto.unwrap_or(DEFAULT_CAMERA_AUTO);
     let setup = setup.with_camera_mode(camera_auto).with_camera_aspect(projection(viewport).aspect);
-    Ok((setup, window_config, viewport, camera_auto))
+    Ok(CanvasSetup { setup, window_config, viewport, camera_auto })
 }
 
 /// Creates the session directory of `journal` for a world about to run on `content` (`spec.content` is the content
@@ -595,14 +635,33 @@ fn open_journal(
     }
 }
 
-/// Prints the `warning:` lines of the colliders a mod's models lost (see `AutonomousScene::set_secondary_physics`) to `out`
-/// (stderr: stdout belongs to the MCP server) once per world that runs; a trial world (`keep` false) prints nothing.
-pub(super) fn report_skipped(lines: &[String], keep: bool, out: &mut impl std::io::Write) {
-    if keep {
-        for line in lines {
-            // A closed stderr loses a diagnostic, nothing else.
-            let _ = writeln!(out, "{line}");
+/// Records the routine image the run starts from into `journal`. A failure is a `warning:` and the world runs without a
+/// journal.
+fn record_start_routine(journal: Arc<Journal>, sim: &Simulation<'_>) -> Option<Arc<Journal>> {
+    let warn = |error: &dyn std::fmt::Display| {
+        eprintln!("warning: could not record the routine at startup: {error}");
+    };
+    match sim.routine_image() {
+        Ok(image) => match journal.write_start_routine(&image) {
+            Ok(()) => Some(journal),
+            Err(error) => {
+                warn(&error);
+                None
+            }
+        },
+        Err(error) => {
+            warn(&error);
+            None
         }
+    }
+}
+
+/// Prints the `warning:` lines of the colliders a mod's models lost (see `AutonomousScene::set_secondary_physics`) to
+/// `out` (stderr: stdout belongs to the MCP server).
+pub(super) fn report_skipped(lines: &[String], out: &mut impl std::io::Write) {
+    for line in lines {
+        // A closed stderr loses a diagnostic, nothing else.
+        let _ = writeln!(out, "{line}");
     }
 }
 
@@ -619,13 +678,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_trial_world_reports_nothing_and_the_world_that_runs_reports_once() {
+    fn skipped_collider_warnings_are_written_one_per_line() {
         let lines =
             ["warning: m/CHAIR: collider volume chairShape_000 skipped: its mesh is missing from the scene".to_owned()];
         let mut out = Vec::new();
-        report_skipped(&lines, false, &mut out);
-        assert!(out.is_empty(), "the trial build prints nothing");
-        report_skipped(&lines, true, &mut out);
+        report_skipped(&lines, &mut out);
         assert_eq!(String::from_utf8(out).expect("text"), format!("{}\n", lines[0]));
     }
 

@@ -3,6 +3,24 @@ use std::{error::Error, fmt};
 
 use super::{OfferPhase, WorldError};
 
+/// What a number a command takes had to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Limit {
+    /// Any finite number.
+    Finite,
+    /// More than zero and at most the maximum.
+    UpTo(f32),
+}
+
+impl fmt::Display for Limit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Finite => f.write_str("finite"),
+            Self::UpTo(max) => write!(f, "in (0, {max}]"),
+        }
+    }
+}
+
 /// Why a [`Command`](super::Command) was refused; the session is unchanged.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -43,12 +61,12 @@ pub enum CommandError {
     },
     /// A number outside what the command takes.
     OutOfRange {
-        /// The refused argument (`speed`, `time ratio`, ...).
+        /// The refused argument (`speed`, `time ratio`, `hunger`, ...).
         what: &'static str,
         /// The refused value.
         value: f32,
-        /// The accepted range, as text.
-        allowed: &'static str,
+        /// What the argument had to be.
+        allowed: Limit,
     },
     /// The scene refused the change.
     Scene(String),
@@ -60,7 +78,7 @@ impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoOffer => f.write_str("no shop offer is open"),
-            Self::OfferNotWaiting(phase) => write!(f, "the shop offer is not waiting for a click ({phase:?})"),
+            Self::OfferNotWaiting(phase) => write!(f, "the shop offer is not waiting for a click ({phase})"),
             Self::Unaffordable { price, money } => write!(f, "the offer costs {price} and the balance is {money}"),
             Self::Menu(error) => write!(f, "menu: {error}"),
             Self::UnknownAction { name, valid } => {
@@ -70,7 +88,7 @@ impl fmt::Display for CommandError {
                 write!(f, "{name:?} is not an animation clip; clips: {}", valid.join(", "))
             }
             Self::UnknownItem { key, valid } => write!(f, "unknown item {key:?}; valid items: {}", valid.join(", ")),
-            Self::OutOfRange { what, value, allowed } => write!(f, "{what} {value} is outside {allowed}"),
+            Self::OutOfRange { what, value, allowed } => write!(f, "{what} {value} must be {allowed}"),
             Self::Scene(error) => write!(f, "scene: {error}"),
             Self::Params(error) => write!(f, "action parameters: {error}"),
         }
@@ -123,4 +141,20 @@ impl From<WorldError> for SessionError {
 /// A world failure as the session reports it.
 pub(super) fn failed(error: impl Into<WorldError>) -> SessionError {
     SessionError::World(error.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::command::{MAX_SPEED, MAX_TIME_RATIO};
+    use super::*;
+
+    #[test]
+    fn a_refused_number_names_its_argument_and_the_limit_it_broke() {
+        let speed = CommandError::OutOfRange { what: "speed", value: 99.0, allowed: Limit::UpTo(MAX_SPEED) };
+        assert_eq!(speed.to_string(), "speed 99 must be in (0, 64]");
+        let ratio = CommandError::OutOfRange { what: "time ratio", value: 0.0, allowed: Limit::UpTo(MAX_TIME_RATIO) };
+        assert_eq!(ratio.to_string(), "time ratio 0 must be in (0, 100000]");
+        let hunger = CommandError::OutOfRange { what: "hunger", value: f32::NAN, allowed: Limit::Finite };
+        assert_eq!(hunger.to_string(), "hunger NaN must be finite");
+    }
 }

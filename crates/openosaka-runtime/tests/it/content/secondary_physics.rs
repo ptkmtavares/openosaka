@@ -11,16 +11,11 @@ mod motion;
 mod skin;
 
 use openosaka_config::VisualOptions;
-use openosaka_content::ContentStore;
 use std::sync::LazyLock;
 
 use openosaka_runtime::session::{ClothPiece, Command, Penetration, Session, SessionConfig, SessionError, Timing};
 
-use crate::support::base_content;
-
-fn content() -> ContentStore {
-    ContentStore::open(base_content()).expect("open the base content")
-}
+use crate::support::content;
 
 /// Seed of the scripted runs; the scripted actions do not depend on it.
 const SEED: u32 = 7;
@@ -76,7 +71,7 @@ fn natural_samples<T>(
 ) -> Vec<T> {
     let mut config = SessionConfig::new(seed);
     config.visual = options(on);
-    Session::with(&content(), &config, |session| {
+    Session::with(content(), &config, |session| {
         let mut seen = Vec::new();
         for tick in 0..=ticks.iter().copied().max().unwrap_or(0) {
             session.step(1)?;
@@ -94,7 +89,7 @@ fn natural_samples<T>(
 fn run(on: bool, setup: &[Command], script: &[Command], ticks: u32, vertices: bool) -> Vec<Tick> {
     let mut config = SessionConfig::new(SEED);
     config.visual = options(on);
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<Vec<Tick>, SessionError> {
+    Session::with(content(), &config, |session: &mut Session<'_>| -> Result<Vec<Tick>, SessionError> {
         session.command(Command::SetAutonomy(false)).expect("autonomy");
         for command in setup.iter().chain(script) {
             session.command(command.clone()).expect("script command");

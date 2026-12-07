@@ -15,6 +15,12 @@ pub(super) const DIGEST_EVERY: u64 = 600;
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 /// FNV-1a 64-bit prime.
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+/// Source transform name of the CRT television's draws.
+const CRT_TV_TRANSFORM: &str = "Tv";
+/// Source transform name of the LCD television's draws.
+const LCD_TV_TRANSFORM: &str = "tv2003lcdvc";
+/// Receiver key of the ending item.
+const ENDING_RECEIVER: &str = "ending";
 
 /// Deterministic run: `passes` engine passes of exactly one interval, digest every 600 passes. The session journal
 /// (if any) gets its `End` entry when the run is over.
@@ -55,12 +61,16 @@ fn run_headless(world: &mut Autonomous<'_>, passes: u64) -> Result<(), WorldErro
     let initial = if passes == 0 && world.presentation.frame.is_none() { Some(world.initial_frame()?) } else { None };
     let prepared = initial.as_ref().map(|frame| &frame.scene).or(world.presentation.frame.as_ref());
     let prepared = prepared.ok_or(WorldError::Contract(NO_PRESENTATION))?;
-    let crt_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "Tv").count();
-    let lcd_draws = prepared.draws.iter().filter(|draw| draw.source_transform_name == "tv2003lcdvc").count();
+    let (crt_draws, lcd_draws) =
+        prepared.draws.iter().fold((0, 0), |(crt, lcd), draw| match draw.source_transform_name {
+            CRT_TV_TRANSFORM => (crt + 1, lcd),
+            LCD_TV_TRANSFORM => (crt, lcd + 1),
+            _ => (crt, lcd),
+        });
     console.say(format_args!("tv draws crt {crt_draws} lcd {lcd_draws}"));
     console.say(format_args!(
         "ending owned {} scene {}",
-        world.sim.items().active("ending"),
+        world.sim.items().active(ENDING_RECEIVER),
         world.sim.ending().is_some()
     ));
     console.say(format_args!(
@@ -95,6 +105,8 @@ pub(super) fn state_line(sim: &Simulation<'_>) -> String {
     )
 }
 
+/// FNV-1a of everything a prepared scene presents: the projection and palette rows, the lights and every draw's matrix
+/// rows, material colour and texture frame. What a headless run prints to show two runs drew the same frame.
 pub(super) fn frame_digest(scene: &PreparedScene<'_, '_>) -> u64 {
     let mut digest = Fnv::default();
     scene.pv_rows.iter().for_each(|row| digest.floats(row));
@@ -122,11 +134,14 @@ impl Default for Fnv {
 }
 
 impl Fnv {
+    /// Folds `bytes` into the digest.
     fn bytes(&mut self, bytes: &[u8]) {
         for &byte in bytes {
             self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(FNV_PRIME);
         }
     }
+
+    /// Folds the exact bits of `values` into the digest.
     fn floats(&mut self, values: &[f32]) {
         values.iter().for_each(|value| self.bytes(&value.to_bits().to_le_bytes()));
     }
@@ -136,12 +151,13 @@ impl Fnv {
 pub fn report(world: &Autonomous<'_>, start: Instant, presented: u64, last_report: &mut u64) {
     let sim = &world.sim;
     let updates = sim.updates();
-    if updates > *last_report + DIGEST_EVERY - 1 {
+    if updates >= *last_report + DIGEST_EVERY {
         *last_report = updates;
         let seconds = start.elapsed().as_secs_f64();
+        let rate = if seconds > 0.0 { updates as f64 / seconds } else { 0.0 };
         world.console.say(format_args!(
             "{updates} updates in {seconds:.2}s ({:.2} updates/s), {presented} presents, world {:.0}s",
-            updates as f64 / seconds,
+            rate,
             sim.world_seconds()
         ));
     }

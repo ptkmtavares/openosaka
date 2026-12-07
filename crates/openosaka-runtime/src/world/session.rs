@@ -48,27 +48,32 @@
 //!   profile (single writer, native save) and publishes it when the shop closes and when the session ends. Debug
 //!   changes to money and items are part of the state a shop close publishes.
 //!
-//! The progression a session starts from is the profile's native save, or the original's fresh start (50000
-//! money, six receivers owned). A test that needs a richer start installs a native image into a scratch profile
-//! with `install_profile_image` and uses [`Profile::Directory`], or grants items with debug commands.
+//! The progression a session starts from is the profile's native save, or the original's fresh start. A test that
+//! needs a richer start installs a native image into a scratch profile with `install_profile_image` and uses
+//! [`Profile::Directory`], or grants items with debug commands.
 mod command;
 mod config;
 mod error;
 mod state;
 
 use super::error::WorldError;
-use command::{clip_names, finite, known_action, known_item, ranged};
+use command::{clip_names, finite, is_clip, known_action, known_item, ranged};
 use error::failed;
-pub use error::{CommandError, SessionError};
+pub use error::{CommandError, Limit, SessionError};
 use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
-use openosaka_sim::{action::Params, ending::Phase, items::RECEIVERS, shop::Shop};
+use openosaka_sim::{
+    action::Params,
+    ending::Phase,
+    items::RECEIVERS,
+    shop::{Shop, ShopStage, ShopView},
+};
 
 pub use openosaka_sim::supplier::Needs;
 
 use openosaka_scene::scene::SceneAssets;
 
-use super::shared::{MAX_BLEND_TICKS, PreviousFrame};
+use super::shared::{MAX_BLEND_TICKS, MenuCommand, PreviousFrame};
 use super::{
     HEADING,
     autonomous::{Autonomous, PERCENT},
@@ -104,7 +109,8 @@ const AUDIO_HINT: usize = 16;
 struct Watch {
     action: Option<usize>,
     shop_open: bool,
-    shop_state: i32,
+    /// The stage of the open offer; `None` while the shop is closed.
+    shop_stage: Option<ShopStage>,
     offer: Option<(&'static str, u32)>,
     ending: bool,
     money: u32,
@@ -116,12 +122,19 @@ fn receiver_key(key: &str) -> Option<&'static str> {
     RECEIVERS.iter().map(|&(name, ..)| name).find(|&name| name == key)
 }
 
+/// The item and price of the open shop offer, in the spelling events carry; `None` while the shop is closed.
+fn offered_item(shop: ShopView<'_>) -> Option<(&'static str, u32)> {
+    let candidate = shop.candidate.filter(|_| shop.open)?;
+    Some((receiver_key(candidate.key)?, candidate.price))
+}
+
 /// One running world; see the module docs.
 pub struct Session<'s> {
     world: Autonomous<'s>,
     assets: &'s SceneAssets,
     watch: Watch,
-    seed: u32,
+    /// A canvas-changing menu row was applied; frames must use the current canvas.
+    canvas_changed: bool,
     events: Vec<Event>,
     speed: f32,
     /// Fraction of an update carried between ticks at a speed that is not a whole number.
@@ -180,7 +193,7 @@ impl<'s> Session<'s> {
                 world,
                 assets,
                 watch,
-                seed: config.seed,
+                canvas_changed: false,
                 events: Vec::with_capacity(EVENT_LOG_HINT),
                 speed: 1.0,
                 carry: 0.0,
@@ -195,10 +208,10 @@ impl<'s> Session<'s> {
 
     /// Advances `ticks` ticks of the game clock: one engine update each at speed 1, none while paused.
     pub fn step(&mut self, ticks: u32) -> Result<(), SessionError> {
+        if self.paused {
+            return Ok(());
+        }
         for _ in 0..ticks {
-            if self.paused {
-                continue;
-            }
             self.carry += self.speed;
             let updates = self.carry.floor();
             self.carry -= updates;
@@ -219,7 +232,11 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::BuyOffer => self.buy_offer(),
-            Command::Menu(row) => self.world.apply_menu(row).map_err(|error| CommandError::Menu(error.to_string())),
+            Command::Menu(row) => {
+                self.world.apply_menu(row).map_err(|error| CommandError::Menu(error.to_string()))?;
+                self.canvas_changed |= matches!(row, MenuCommand::Resolution(_) | MenuCommand::Clip(_));
+                Ok(())
+            }
             Command::Pointer(input) => {
                 if let Some((x, y)) = input.click_ui {
                     self.world.pointer.scripted_click(x, y);
@@ -257,12 +274,12 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::SetTimeRatio(ratio) => {
-                ranged("time ratio", ratio, MAX_TIME_RATIO, "(0, 100000]")?;
+                ranged("time ratio", ratio, MAX_TIME_RATIO)?;
                 self.world.sim.set_time_ratio(ratio);
                 Ok(())
             }
             Command::SetSpeed(speed) => {
-                ranged("speed", speed, MAX_SPEED, "(0, 64]")?;
+                ranged("speed", speed, MAX_SPEED)?;
                 self.speed = speed;
                 Ok(())
             }
@@ -301,7 +318,7 @@ impl<'s> Session<'s> {
     fn play_clip(&mut self, clip: String, duration_ms: u32, timing: Timing) -> Result<(), CommandError> {
         let hidden_content = self.world.sim.hidden_content();
         let name = known_action(&clip, hidden_content)?;
-        if !clip_names(hidden_content).contains(&name) {
+        if !is_clip(name, hidden_content) {
             return Err(CommandError::NotAClip { name: clip, valid: clip_names(hidden_content) });
         }
         let params = Params::copy_of(&[format!("{duration_ms}t")]).map_err(CommandError::Params)?;
@@ -311,7 +328,7 @@ impl<'s> Session<'s> {
 
     fn set_needs(&mut self, needs: Needs) -> Result<(), CommandError> {
         for (what, value) in
-            [("need +50", needs.sleepiness), ("need +54", needs.hunger), ("need +58", needs.restlessness)]
+            [("sleepiness", needs.sleepiness), ("hunger", needs.hunger), ("restlessness", needs.restlessness)]
         {
             finite(what, value)?;
         }
@@ -322,7 +339,7 @@ impl<'s> Session<'s> {
     fn buy_offer(&mut self) -> Result<(), CommandError> {
         let shop = self.world.sim.shop();
         let Some(candidate) = shop.candidate.filter(|_| shop.open) else { return Err(CommandError::NoOffer) };
-        if shop.state != openosaka_sim::shop::ShopStage::Offering {
+        if shop.state != ShopStage::Offering {
             return Err(CommandError::OfferNotWaiting(OfferPhase::of(shop.state)));
         }
         let money = self.world.sim.balance();
@@ -364,24 +381,28 @@ impl<'s> Session<'s> {
     fn set_option(&mut self, setting: Setting) -> Result<(), CommandError> {
         match setting {
             Setting::SmoothTransitions(on) => {
+                if on && !self.world.visual.smooth_transitions {
+                    self.world.transition.request_reset();
+                }
                 self.world.visual.smooth_transitions = on;
             }
             Setting::SmoothLighting(on) => {
                 self.world.visual.smooth_lighting = on;
             }
             Setting::SecondaryPhysics(on) => {
-                self.world.visual.secondary_physics = on;
-                self.rebuild_secondary()?;
+                if self.world.visual.secondary_physics != on {
+                    self.rebuild_secondary(on)?;
+                    self.world.visual.secondary_physics = on;
+                }
             }
         }
         Ok(())
     }
 
-    fn rebuild_secondary(&mut self) -> Result<(), CommandError> {
-        let on = self.world.visual.secondary_physics;
+    fn rebuild_secondary(&mut self, on: bool) -> Result<(), CommandError> {
         let lines =
             self.world.scene.set_secondary_physics(on).map_err(|error| CommandError::Scene(error.to_string()))?;
-        super::build::report_skipped(&lines, true, &mut std::io::stderr());
+        super::build::report_skipped(&lines, &mut std::io::stderr());
         self.world.skipped = lines;
         Ok(())
     }
@@ -419,12 +440,15 @@ impl<'s> Session<'s> {
             self.world.presentation.updates = self.world.sim.updates();
             snapshot(&mut self.world).map_err(failed)?
         };
-        {
-            let updates = frame.updates;
-            frame.previous =
-                self.shown.take().filter(|shown| shown.updates < updates && updates - shown.updates <= MAX_BLEND_TICKS);
-            self.shown = Some(PreviousFrame { scene: frame.scene.clone(), real_us: frame.real_us, updates });
+        if self.canvas_changed {
+            // A prepared scene can still carry the prior canvas; reproject every frame after a canvas change.
+            let to = self.world.reprojection().map_err(failed)?;
+            frame.scene.reproject(&to);
         }
+        let updates = frame.updates;
+        frame.previous =
+            self.shown.take().filter(|shown| shown.updates < updates && updates - shown.updates <= MAX_BLEND_TICKS);
+        self.shown = Some(PreviousFrame { scene: frame.scene.clone(), real_us: frame.real_us, updates });
         Ok(frame)
     }
 
@@ -446,6 +470,7 @@ impl<'s> Session<'s> {
         let shop = sim.shop();
         let items = sim.items();
         let clock = sim.clock();
+        let [x, y, z, ..] = sim.actor().instance;
         WorldState {
             updates: sim.updates(),
             clock: GameClock { seconds: clock.seconds, ratio: clock.ratio },
@@ -456,7 +481,7 @@ impl<'s> Session<'s> {
             action: sim.controller().current().map(|index| sim.objects().name(index).to_owned()),
             queue: sim.controller().queue_names().map(str::to_owned).collect(),
             clothing: sim.clothing(),
-            position: [sim.actor().instance[0], sim.actor().instance[1], sim.actor().instance[2]],
+            position: [x, y, z],
             heading: sim.actor().instance[HEADING],
             sleeping: sim.brain().sleeping,
             needs: sim.brain().needs,
@@ -486,7 +511,7 @@ impl<'s> Session<'s> {
             },
             rng: sim.rng_state(),
             pose_digest: pose_digest(sim),
-            seed: self.seed,
+            seed: self.world.seed,
         }
     }
 
@@ -519,15 +544,15 @@ impl<'s> Session<'s> {
         }
         let shop = sim.shop();
         if shop.open && !watch.shop_open {
-            let candidate = shop.candidate.and_then(|candidate| Some((receiver_key(candidate.key)?, candidate.price)));
+            let candidate = offered_item(shop);
             if let Some((item, price)) = candidate {
                 push(EventKind::ShopOpened { item, price });
             }
             watch.offer = candidate;
         }
         if shop.open
-            && shop.state == openosaka_sim::shop::ShopStage::Paying
-            && (!watch.shop_open || watch.shop_state == 0)
+            && shop.state == ShopStage::Paying
+            && matches!(watch.shop_stage, None | Some(ShopStage::Offering))
             && let Some((item, price)) = watch.offer
         {
             push(EventKind::Purchased { item, price });
@@ -536,7 +561,7 @@ impl<'s> Session<'s> {
             push(EventKind::ShopClosed);
         }
         watch.shop_open = shop.open;
-        watch.shop_state = if shop.open { shop.state as i32 } else { 0 };
+        watch.shop_stage = shop.open.then_some(shop.state);
         let money = sim.balance();
         if money != watch.money {
             push(EventKind::MoneyChanged { from: watch.money, to: money });
@@ -562,11 +587,8 @@ impl Watch {
         Self {
             action: world.sim.controller().current(),
             shop_open: shop.open,
-            shop_state: if shop.open { shop.state as i32 } else { 0 },
-            offer: shop
-                .candidate
-                .filter(|_| shop.open)
-                .and_then(|candidate| Some((receiver_key(candidate.key)?, candidate.price))),
+            shop_stage: shop.open.then_some(shop.state),
+            offer: offered_item(shop),
             ending: world.sim.ending().is_some(),
             money: world.sim.balance(),
             owned: world.sim.items().candidates.iter().map(|candidate| candidate.owned).collect(),

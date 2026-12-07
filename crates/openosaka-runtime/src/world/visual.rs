@@ -52,17 +52,19 @@ fn rotation_of(words: &[f32; 9]) -> [f32; GROUP] {
     ROTATION_WORDS.map(|word| words[word])
 }
 
-/// Shortest and longest blend, milliseconds. Tuning knobs. The floor also bounds the no-overshoot cap, so a velocity
-/// running against a small offset can overshoot a little (150 ms measured fewer audit failures than 100 ms).
+/// Shortest blend, milliseconds. A tuning knob; it also bounds the no-overshoot cap, so a velocity running against a
+/// small offset can overshoot a little (150 ms gave fewer `transition_audit` failures than 100 ms).
 const BLEND_MIN_MS: f32 = 150.0;
+/// Longest blend, milliseconds. A tuning knob.
 const BLEND_MAX_MS: f32 = 450.0;
-/// The audit and the update loop run at 60 Hz; comfort bounds are stated per frame squared.
+/// The update interval the comfort bounds below are stated in, milliseconds.
 const FRAME_MS: f32 = 1000.0 / 60.0;
-/// Comfort bounds on the acceleration the blend adds, per frame squared: world units for translation, radians for local
-/// rotation, scale delta. They sit under the p99.9 of ordinary motion measured by the transition audit (global
-/// per bone: torso/hair pos_acc 0.5-2.0 units, limb rot_acc 0.06-0.12 rad).
+/// Comfort bound on the acceleration a translation blend adds, world units per frame squared. The comfort bounds sit
+/// under the p99.9 of ordinary motion measured by `transition_audit` (torso/hair 0.5-2.0 units, limb 0.06-0.12 rad).
 const TRANSLATION_ACCEL: f32 = 0.75 / (FRAME_MS * FRAME_MS);
+/// Comfort bound on the acceleration a local rotation blend adds, radians per frame squared.
 const ROTATION_ACCEL: f32 = 0.02 / (FRAME_MS * FRAME_MS);
+/// Comfort bound on the acceleration a scale blend adds, scale delta per frame squared.
 const SCALE_ACCEL: f32 = 0.01 / (FRAME_MS * FRAME_MS);
 /// The gameplay instance carries the whole body: its heading acts on bones up to this many units away, so its
 /// rotation bound is the translation bound divided by this reach.
@@ -102,8 +104,10 @@ pub(super) enum VisualEvent {
 
 /// TRS and its publication mask; gate/texture_selector publication stays with the source.
 pub(crate) struct VisualSample {
+    /// The nine presented words `[translation x3, rotation x3, scale x3]`.
     pub(crate) scalars: [f32; 9],
-    pub(super) written: bool,
+    /// Whether the source wrote the bone this update (the scene installs only written bones).
+    pub(crate) written: bool,
 }
 
 /// Stable history and residual storage for one transform (translation/Euler/scale).

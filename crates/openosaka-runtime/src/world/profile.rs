@@ -109,48 +109,53 @@ pub(crate) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), Val
     setup.validate_committed_camera(save.camera_words).map_err(|error| ValidationError::Invalid(error.to_string()))
 }
 
-/// Where this run's initial progression comes from; owns the bytes the progress view borrows: the store's
-/// validated primary image (shared with the store's last-good cache, never copied) or the fresh start.
-pub(super) struct Source {
-    image: Arc<Vec<u8>>,
-    /// The image is the original's fresh start ([`fresh_image`]), not a saved profile.
-    fresh: bool,
+/// Where this run's initial progression comes from; owns the bytes the progress view borrows.
+pub(super) enum Source {
+    /// The store's validated primary image, shared with the store's last-good cache and never copied.
+    Saved(Arc<Vec<u8>>),
+    /// The original's fresh start ([`fresh_image`]): no profile was read, or a pending Initialize replaced it.
+    Fresh(Arc<Vec<u8>>),
 }
 
 impl Source {
-    /// A saved profile's native image.
-    pub(super) fn native(image: Arc<Vec<u8>>) -> Self {
-        Self { image, fresh: false }
-    }
-
-    /// The original's fresh start.
-    pub(super) fn fresh(image: Arc<Vec<u8>>) -> Self {
-        Self { image, fresh: true }
-    }
-
+    /// The native image of this source, shared.
     pub(super) fn image(&self) -> Arc<Vec<u8>> {
-        Arc::clone(&self.image)
+        match self {
+            Self::Saved(image) | Self::Fresh(image) => Arc::clone(image),
+        }
+    }
+
+    /// The native image's bytes.
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Saved(image) | Self::Fresh(image) => image.as_slice(),
+        }
     }
 
     /// The native image a session journal keeps so that a replay starts from the same progression; `None` for the
     /// fresh start, which a replay rebuilds on its own.
     pub(super) fn start_image(&self) -> Option<&[u8]> {
-        (!self.fresh).then_some(self.image.as_slice())
+        match self {
+            Self::Saved(image) => Some(image.as_slice()),
+            Self::Fresh(_) => None,
+        }
     }
 
+    /// Decodes the image and checks its committed camera words against `setup`.
     pub(super) fn parse(&self, setup: &SceneSetup) -> Result<NativeSave<'_>, ProfileError> {
-        let save = parse_native_save(&self.image).map_err(ProfileError::Native)?;
+        let save = parse_native_save(self.bytes()).map_err(ProfileError::Native)?;
         setup.validate_committed_camera(save.camera_words).map_err(ProfileError::SavedCamera)?;
         Ok(save)
     }
 }
 
-/// Balance of the constructor's fresh progression, actor `+60`. CONFIRMED by two real startups:
-/// with `ClearMode = 1` the original never loads `tsu_han.dat` and starts
-/// with 50000, the constructor's committed camera words ([`CONSTRUCTOR_CAMERA_WORDS`]) and only these six
-/// receivers owned (status 1); every other status is 0. A game folder with no `tsu_han.dat` (a clean install) starts
-/// the same: `0045a1e0` returns success without reading when the file does not open.
+/// Balance of the constructor's fresh progression, actor `+60`. With `ClearMode = 1` the original never loads
+/// `tsu_han.dat` and starts with this balance, the constructor's committed camera words ([`CONSTRUCTOR_CAMERA_WORDS`])
+/// and only the receivers of [`FRESH_OWNED`] owned (status 1); every other status is 0. A game folder with no
+/// `tsu_han.dat` (a clean install) starts the same: `0045a1e0` returns success without reading when the file does not
+/// open. CONFIRMED by two real startups.
 const FRESH_BALANCE: u32 = 50_000;
+/// The receivers the fresh start owns (see [`FRESH_BALANCE`]).
 const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPink", "nenekoCap"];
 
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
@@ -182,18 +187,19 @@ pub(super) fn initialize(
     Ok(())
 }
 
-/// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else
-/// the original's verified fresh start ([`fresh_image`]). A profile sitting directly in the state directory is adopted as the `default` save
-/// first, and any other save must exist. `protected` paths can never become the profile directory.
-/// The `profile:` lines go to `console`.
+/// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else the
+/// original's verified fresh start ([`fresh_image`]), which is also the source whenever `initialize` asks for it (the
+/// profile is opened and locked all the same). A profile sitting directly in the state directory is adopted as the
+/// `default` save first, and any other save must exist. `protected` paths can never become the profile directory. The
+/// `profile:` lines go to `console`.
 pub(super) fn open(
     persistence: Option<&Persistence>,
     protected: &[PathBuf],
     setup: &SceneSetup,
+    initialize: bool,
     console: Console<'_>,
 ) -> Result<(Option<ProfileStore>, Source), ProfileError> {
-    let say = |line: String| console.say(format_args!("{line}"));
-    let Some(persistence) = persistence else { return Ok((None, Source::fresh(Arc::new(fresh_image(setup)?)))) };
+    let Some(persistence) = persistence else { return Ok((None, Source::Fresh(Arc::new(fresh_image(setup)?)))) };
     let saves = Saves::at(&persistence.saves.root);
     if let Some(legacy) = &persistence.saves.legacy {
         saves.adopt(legacy)?;
@@ -205,20 +211,28 @@ pub(super) fn open(
     let store = ProfileStore::open(&dir, protected, persistence.recover, |bytes| validate_image(bytes, setup))?;
     if let Some(recovery) = store.recovery() {
         match &recovery.quarantine {
-            Some(path) => {
-                say(format!("profile: recovered the backup; the malformed primary is preserved at {}", path.display()))
-            }
-            None => say("profile: recovered the backup over a missing primary".to_owned()),
+            Some(path) => console.say(format_args!(
+                "profile: recovered the backup; the malformed primary is preserved at {}",
+                path.display()
+            )),
+            None => console.say(format_args!("profile: recovered the backup over a missing primary")),
         }
     }
     let source = match store.current_image() {
+        _ if initialize => {
+            console.say(format_args!("profile: Initialize pending; progression starts from the fresh state"));
+            Source::Fresh(Arc::new(fresh_image(setup)?))
+        }
         Some(image) => {
-            say(format!("profile: loaded the native save from {}", dir.display()));
-            Source::native(image)
+            console.say(format_args!("profile: loaded the native save from {}", dir.display()));
+            Source::Saved(image)
         }
         None => {
-            say(format!("profile: no native save in {}; progression starts from the fresh state", dir.display()));
-            Source::fresh(Arc::new(fresh_image(setup)?))
+            console.say(format_args!(
+                "profile: no native save in {}; progression starts from the fresh state",
+                dir.display()
+            ));
+            Source::Fresh(Arc::new(fresh_image(setup)?))
         }
     };
     Ok((Some(store), source))
@@ -242,6 +256,16 @@ mod tests {
     use openosaka_content::native_save::encode_native_save;
     use openosaka_sim::items::from_save;
     use std::fs;
+
+    /// [`super::open`] for a run that does not ask to initialize.
+    fn open(
+        persistence: Option<&Persistence>,
+        protected: &[PathBuf],
+        setup: &SceneSetup,
+        console: Console<'_>,
+    ) -> Result<(Option<ProfileStore>, Source), ProfileError> {
+        super::open(persistence, protected, setup, false, console)
+    }
 
     fn setup() -> SceneSetup {
         SceneSetup::source().with_camera_aspect(4.0 / 3.0)
@@ -311,7 +335,7 @@ mod tests {
         let (store, source) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
         assert!(store.is_some());
         assert_eq!(
-            source.image.as_slice(),
+            source.bytes(),
             fresh_image(&setup).unwrap().as_slice(),
             "an empty profile starts from the fresh state"
         );
@@ -328,6 +352,21 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_initialize_starts_fresh_over_a_saved_profile_and_says_so() {
+        let (tmp, setup) = (Tmp::new("initialize-source"), setup());
+        let persistence = on(tmp.dir());
+        let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
+        store.unwrap().commit(image(STOCK, 111), |bytes| validate_image(bytes, &setup)).unwrap();
+        let lines = std::sync::Mutex::new(Vec::<String>::new());
+        let sink = |line: std::fmt::Arguments<'_>| lines.lock().unwrap().push(line.to_string());
+        let (_store, source) = super::open(Some(&persistence), &[], &setup, true, Console::to(&sink)).unwrap();
+        assert!(source.start_image().is_none(), "the fresh start is not a saved profile");
+        assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
+        let lines = lines.lock().unwrap();
+        assert!(lines.iter().all(|line| !line.contains("loaded the native save")), "{lines:?}");
+    }
+
+    #[test]
     fn initialize_publishes_fresh_progress_and_preserves_previous_backup_on_retry() {
         let (tmp, setup) = (Tmp::new("initialize"), setup());
         let persistence = on(tmp.dir());
@@ -335,7 +374,7 @@ mod tests {
         let mut store = store.unwrap();
         let previous = image(STOCK, 111);
         store.commit(previous.clone(), |bytes| validate_image(bytes, &setup)).unwrap();
-        let source = Source::native(Arc::new(fresh_image(&setup).unwrap()));
+        let source = Source::Saved(Arc::new(fresh_image(&setup).unwrap()));
         initialize(&mut store, source.image(), &setup).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
         drop((source, store));

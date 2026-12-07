@@ -7,7 +7,7 @@ use openosaka_sim::{
 };
 
 use super::Needs;
-use super::error::CommandError;
+use super::error::{CommandError, Limit};
 use crate::journal::PointerInput;
 use crate::world::shared::MenuCommand;
 
@@ -61,7 +61,6 @@ pub enum Command {
     Pointer(PointerInput),
     /// One row of the menu (camera, hirahira, sound, cue, resolution, clip).
     Menu(MenuCommand),
-
     /// Runs the registry action `action` (see [`actions`]) with the source's command tokens `params` (`"300t"` for a
     /// clip that runs 300 ticks, `"x"`, `"z"` for a walk target), now or after the queue.
     ForceAction {
@@ -92,7 +91,7 @@ pub enum Command {
     },
     /// With `false` the actor stops choosing its own actions: only forced ones run, and it idles in between.
     SetAutonomy(bool),
-    /// The three need words the supplier reads; their meaning is not named in the source.
+    /// The three needs (sleepiness, hunger, restlessness) the supplier reads.
     SetNeeds(Needs),
     /// The sleeping flag only: it plays no transition (force `sleepIn` for that).
     SetSleeping(bool),
@@ -202,6 +201,12 @@ fn entries(hidden_content: bool) -> impl Iterator<Item = &'static Entry> {
     ENTRIES.iter().chain(hidden)
 }
 
+/// Whether the registry action `name` is an animation clip (a clip, or a wrapper that plays one).
+pub(super) fn is_clip(name: &str, hidden_content: bool) -> bool {
+    entries(hidden_content).any(|entry| entry.action == name && matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
+}
+
+/// Every clip action name, for the error that lists the valid ones.
 pub(super) fn clip_names(hidden_content: bool) -> Vec<&'static str> {
     entries(hidden_content)
         .filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
@@ -209,6 +214,7 @@ pub(super) fn clip_names(hidden_content: bool) -> Vec<&'static str> {
         .collect()
 }
 
+/// The registry's own spelling of the action `name`, or the error that lists every valid action.
 pub(super) fn known_action(name: &str, hidden_content: bool) -> Result<&'static str, CommandError> {
     entries(hidden_content).find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
         CommandError::UnknownAction {
@@ -218,6 +224,7 @@ pub(super) fn known_action(name: &str, hidden_content: bool) -> Result<&'static 
     })
 }
 
+/// The registry's own spelling of the receiver `key`, or the error that lists every valid receiver.
 pub(super) fn known_item(key: &str) -> Result<&'static str, CommandError> {
     RECEIVERS.iter().find(|&&(candidate, ..)| candidate == key).map(|&(candidate, ..)| candidate).ok_or_else(|| {
         CommandError::UnknownItem {
@@ -227,10 +234,16 @@ pub(super) fn known_item(key: &str) -> Result<&'static str, CommandError> {
     })
 }
 
+/// Refuses a non-finite number for the argument `what`.
 pub(super) fn finite(what: &'static str, value: f32) -> Result<(), CommandError> {
-    if value.is_finite() { Ok(()) } else { Err(CommandError::OutOfRange { what, value, allowed: "a finite number" }) }
+    if value.is_finite() { Ok(()) } else { Err(CommandError::OutOfRange { what, value, allowed: Limit::Finite }) }
 }
 
-pub(super) fn ranged(what: &'static str, value: f32, max: f32, allowed: &'static str) -> Result<(), CommandError> {
-    if value > 0.0 && value <= max { Ok(()) } else { Err(CommandError::OutOfRange { what, value, allowed }) }
+/// Refuses a number outside `(0, max]` for the argument `what`.
+pub(super) fn ranged(what: &'static str, value: f32, max: f32) -> Result<(), CommandError> {
+    if value > 0.0 && value <= max {
+        Ok(())
+    } else {
+        Err(CommandError::OutOfRange { what, value, allowed: Limit::UpTo(max) })
+    }
 }

@@ -13,7 +13,7 @@ const MEASURED_TICKS: u32 = 3000;
 fn reference_session<T>(on: bool, read: impl FnOnce(&mut Session<'_>) -> T) -> T {
     let mut config = SessionConfig::new(SEED);
     config.visual = options(on);
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<T, SessionError> {
+    Session::with(content(), &config, |session: &mut Session<'_>| -> Result<T, SessionError> {
         session.command(Command::SetAutonomy(false)).expect("autonomy");
         for command in reference_script() {
             session.command(command).expect("script command");
@@ -94,14 +94,13 @@ fn the_cost_of_each_garment_is_reported() {
     assert!(garments <= stats.nanos, "the garments cost {garments} ns of the world's {} ns", stats.nanos);
 }
 
-/// Switching the setting off and on starts the garments' cost over (it was kept, so a garment's
-/// share could exceed the new world's total).
+/// Switching the setting off and on starts the garments' cost over: a garment's share never exceeds the new world's total.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn switching_the_secondary_physics_off_and_on_restarts_the_cost_of_each_garment() {
     let mut config = SessionConfig::new(SEED);
     config.visual = options(true);
-    let (before, after) = Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<_, SessionError> {
+    let (before, after) = Session::with(content(), &config, |session: &mut Session<'_>| -> Result<_, SessionError> {
         session.command(Command::SetAutonomy(false)).expect("autonomy");
         for command in reference_script() {
             session.command(command).expect("script command");

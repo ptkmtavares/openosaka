@@ -23,12 +23,6 @@ pub(crate) fn content() -> &'static ContentStore {
     &STORE
 }
 
-/// The imported content directory for tests opening their own store.
-pub(crate) fn base_content() -> &'static std::path::Path {
-    static PATH: LazyLock<PathBuf> = LazyLock::new(openosaka_testkit::content);
-    &PATH
-}
-
 /// The committed camera of the reference save (the used `tsu_han.dat` the original's behaviour was captured with; the
 /// original ships no save): scalar, then the target.
 const PROFILE_CAMERA: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];

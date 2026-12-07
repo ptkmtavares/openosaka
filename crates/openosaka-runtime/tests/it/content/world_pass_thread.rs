@@ -13,10 +13,30 @@ use std::{
 };
 
 use openosaka_runtime::background::{Background, Hook, Level};
-use openosaka_runtime::{CameraPointer, MAX_BLEND_TICKS, Shared, Wake, WorldError, modern_passes, with_world};
+use openosaka_runtime::{CameraPointer, Frame, MAX_BLEND_TICKS, Shared, Wake, WorldError, modern_passes, with_world};
 use openosaka_testkit::Scratch;
 
 use crate::support::{foreground, real_spec, stateless_spec};
+
+/// The longest the world may take to build on the pass thread and publish its first frame (slow under load).
+const FIRST_FRAME: Duration = Duration::from_secs(120);
+
+/// Waits for the next frame the pass thread publishes. When it ends without one or takes longer than [`FIRST_FRAME`] the
+/// pass thread is told to stop and the test fails, instead of waiting for ever.
+fn next_frame<'s>(shared: &Shared<'s>, pass: &thread::ScopedJoinHandle<'_, impl Sized>) -> Frame<'s> {
+    let deadline = Instant::now() + FIRST_FRAME;
+    loop {
+        if let Some(frame) = shared.take() {
+            return frame;
+        }
+        if pass.is_finished() || Instant::now() > deadline {
+            shared.stop.store(true, Ordering::Release);
+            shared.finish(false);
+            panic!("the pass thread published no frame (it ended, or {FIRST_FRAME:?} went by)");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
 
 /// A platform that records every level the pass thread asks for.
 #[derive(Default)]
@@ -72,9 +92,7 @@ fn hide_and_show(floor: Level) -> Asked {
                 modern_passes(input, &shared, &wake, Instant::now(), None, background)
             });
             // The world builds on the pass thread (slow under load): its first published frame ends the load.
-            while shared.take().is_none() {
-                thread::sleep(Duration::from_millis(5));
-            }
+            next_frame(&shared, &pass);
             thread::sleep(SHOWN_FOR);
             asked.shown = recorder.levels();
 
@@ -144,9 +162,7 @@ fn a_pass_thread_wakes_for_each_frame_of_a_30_fps_presenter_and_loses_no_update(
         thread::scope(|scope| {
             let pass = scope.spawn(|| modern_passes(input, &shared, &wake, clock, None, foreground()));
             // The world builds on the pass thread: the first published frame is the cold one.
-            while shared.take().is_none() {
-                thread::sleep(Duration::from_millis(5));
-            }
+            next_frame(&shared, &pass);
             let first_pass = passes.load(Ordering::SeqCst);
             let begun = clock.elapsed();
             let (mut due, mut shown) = (begun + INTERVAL, 0_u64);
@@ -215,9 +231,7 @@ fn a_hidden_pass_thread_batches_loses_no_update_and_shows_at_once() {
         thread::scope(|scope| {
             let pass = scope.spawn(|| modern_passes(input, &shared, &wake, clock, None, foreground()));
             // The world builds on the pass thread (slow under load): its first published frame is the cold one.
-            while shared.take().is_none() {
-                thread::sleep(Duration::from_millis(5));
-            }
+            next_frame(&shared, &pass);
             thread::sleep(HIDDEN_FOR);
             assert!(shared.take().is_none(), "a hidden pass thread built a frame");
             assert_eq!(passes.load(Ordering::SeqCst), 1, "a hidden pass thread woke the presenter");
@@ -261,20 +275,16 @@ fn simulation_speed_scales_the_callback_rate() {
             shared.set_speed_milli(speed_milli);
             let wake = |_: Wake| true;
             thread::scope(|scope| {
-                let _pass = scope.spawn(|| modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
+                let pass = scope.spawn(|| modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
                 // The world builds on the pass thread (slow under load): measure from the first game update on.
-                let latest = || loop {
-                    if let Some(frame) = shared.take() {
-                        break frame.updates;
-                    }
-                    thread::sleep(Duration::from_millis(5));
-                };
+                let latest = || next_frame(&shared, &pass).updates;
                 while latest() == 0 {}
                 let (began, before) = (Instant::now(), latest());
                 thread::sleep(Duration::from_secs(3));
                 let (elapsed, after) = (began.elapsed(), latest());
                 shared.stop.store(true, Ordering::Release);
                 shared.finish(false);
+                pass.join().unwrap()?;
                 let per_second = (after - before) as f64 / elapsed.as_secs_f64();
                 println!("speed {speed_milli}: {per_second:.2} updates/s");
                 Ok(per_second)
@@ -304,7 +314,7 @@ fn a_fast_run_publishes_frames_at_most_two_updates_apart() {
         shared.set_publish_span(MAX_BLEND_TICKS as u32);
         let wake = |_: Wake| true;
         thread::scope(|scope| {
-            let _pass = scope.spawn(|| modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
+            let pass = scope.spawn(|| modern_passes(input, &shared, &wake, Instant::now(), None, foreground()));
             let (mut pairs, mut widest, mut first) = (0u32, 0u64, None);
             let (mut last, began) = (0u64, Instant::now());
             while began.elapsed() < Duration::from_secs(4) {
@@ -322,6 +332,7 @@ fn a_fast_run_publishes_frames_at_most_two_updates_apart() {
             }
             shared.stop.store(true, Ordering::Release);
             shared.finish(false);
+            pass.join().unwrap()?;
             let (at, from) = first.expect("the run published frames");
             let rate = (last - from) as f64 / at.elapsed().as_secs_f64().max(1e-9);
             println!("pairs {pairs}, widest {widest}, rate {rate:.1}/s");

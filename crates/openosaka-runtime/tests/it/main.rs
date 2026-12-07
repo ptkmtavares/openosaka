@@ -12,4 +12,5 @@ mod fidelity;
 #[cfg(unix)]
 mod persistence;
 mod pointer;
+mod session_names;
 mod support;

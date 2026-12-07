@@ -99,6 +99,7 @@ impl fmt::Display for CommandQueueError {
 impl std::error::Error for CommandQueueError {}
 
 /// Messages from the pass thread to the event loop.
+#[derive(Debug)]
 pub enum Wake {
     /// A pass finished; present the newest frame.
     Pass,
@@ -120,8 +121,14 @@ pub enum Wake {
     Failed(String),
 }
 
-/// State shared by the event loop and the pass thread: a 1-slot mailbox (each pass overwrites the
-/// frame before it, so presentation skips stale frames), the presented count and the stop flags.
+/// State shared by the event loop and the pass thread: the mailbox of published frames (the newest, and the one it
+/// replaced as its [`Frame::previous`]: the presenter skips stale frames but can still blend from the last), the
+/// presented count and the stop flags.
+///
+/// The control lock is taken in one of two ways. The pass thread's own paths ([`Shared::apply_pause`]) report a
+/// poisoned lock as [`WorldError::Poisoned`], [`Shared::send_command`] and [`Shared::menu_values`] report it to the
+/// event loop, and the paths that only wake or stop the thread (`wake_pass`, `idle`, `wait_for_stop`, `finish`) take the
+/// guard anyway: a panic elsewhere must never keep the pass thread from being woken or stopped.
 pub struct Shared<'s> {
     slot: Mutex<Option<Frame<'s>>>,
     /// Frames the frontend presented so far; the frontend increments it and the pass thread reports it.
@@ -141,18 +148,29 @@ pub struct Shared<'s> {
     present_interval_us: AtomicU64,
     /// The pass thread sleeps in [`Shared::idle`] as a hidden-presentation sleep: a presenter that shows again must wake it.
     hidden_waiting: AtomicBool,
+    /// What the event loop and the pass thread hand each other: pause requests, menu commands and the menu values.
     control: Mutex<PauseControl>,
+    /// Signalled when `control` changes or the stop flag is set.
     changed: Condvar,
+    /// The newest reprojection not yet applied to a frame: see [`Shared::take_reprojection`].
     reprojection: Mutex<Option<Reprojection>>,
 }
 
+/// The control state both threads read and write under [`Shared::control`].
 struct PauseControl {
+    /// The pause state the newest request asked for.
     desired: bool,
+    /// The pause state the pass thread applied last; `None` before the first request is applied.
     applied: Option<bool>,
+    /// Id of the newest pause request (wrapping: ids only need to differ from the one before).
     request: u64,
+    /// Id of the newest request the pass thread applied; a pending request is one that differs from `request`.
     applied_request: Option<u64>,
+    /// Menu commands waiting for the pass thread, with their ids.
     commands: VecDeque<(u64, MenuCommand)>,
+    /// Id of the newest command (wrapping like `request`).
     next_command: u64,
+    /// The menu values as of the last pause or command the pass thread applied.
     values: Option<MenuValues>,
 }
 
@@ -188,10 +206,21 @@ impl<'s> Shared<'s> {
         }
     }
 
-    /// Sets the game speed multiplier in thousandths; the pass thread applies it at its next pass. A sleeping pass
-    /// thread wakes to recompute its deadline at the new speed.
+    /// The control lock for the pass thread's own paths: a poisoned lock is an error.
+    fn control_guard(&self) -> Result<MutexGuard<'_, PauseControl>, WorldError> {
+        self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))
+    }
+
+    /// The control lock for the paths that wake or stop the pass thread: poison is ignored.
+    fn control_unpoisoned(&self) -> MutexGuard<'_, PauseControl> {
+        self.control.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sets the game speed multiplier in thousandths (`0` is treated as `1`: a stopped clock is a pause, not a speed);
+    /// the pass thread applies it at its next pass. A sleeping pass thread wakes to recompute its deadline at the new
+    /// speed.
     pub fn set_speed_milli(&self, milli: u32) {
-        self.speed_milli.store(milli, Ordering::Relaxed);
+        self.speed_milli.store(milli.max(1), Ordering::Relaxed);
         self.wake_pass();
     }
 
@@ -227,7 +256,7 @@ impl<'s> Shared<'s> {
 
     /// Wakes the pass thread if it sleeps in [`Shared::idle`]. Taking the lock orders this after the sleeper's check.
     fn wake_pass(&self) {
-        let _control = self.control.lock().unwrap_or_else(PoisonError::into_inner);
+        let _control = self.control_unpoisoned();
         self.changed.notify_all();
     }
 
@@ -236,7 +265,7 @@ impl<'s> Shared<'s> {
     /// [`Shared::set_present_due_us`] wakes the sleeper only when `hidden`). Returns early or on time: the caller
     /// looks at the clock and decides.
     pub(super) fn idle(&self, timeout: Duration, hidden: bool, unchanged: impl Fn() -> bool) {
-        let control = self.control.lock().unwrap_or_else(PoisonError::into_inner);
+        let control = self.control_unpoisoned();
         self.hidden_waiting.store(hidden, Ordering::SeqCst);
         drop(
             self.changed
@@ -254,9 +283,9 @@ impl<'s> Shared<'s> {
     /// Blocks until [`Shared::stop`] is set. [`Shared::finish`] sets it under the control lock and signals, so a wait that
     /// checked the flag under the same lock cannot miss it.
     pub(super) fn wait_for_stop(&self) {
-        let mut control = self.control.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut control = self.control_unpoisoned();
         while !self.stop.load(Ordering::Acquire) {
-            control = self.changed.wait(control).unwrap_or_else(|poisoned| poisoned.into_inner());
+            control = self.changed.wait(control).unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -274,7 +303,7 @@ impl<'s> Shared<'s> {
     /// [`Wake::PauseApplied`] acknowledges.
     pub fn request_pause(&self, paused: bool) -> u64 {
         let mut control = lock(&self.control, "pause control");
-        control.request = control.request.saturating_add(1);
+        control.request = control.request.wrapping_add(1);
         control.desired = paused;
         let request = control.request;
         self.changed.notify_all();
@@ -288,7 +317,7 @@ impl<'s> Shared<'s> {
         if control.commands.len() >= MAX_COMMANDS {
             return Err(CommandQueueError::Full);
         }
-        control.next_command += 1;
+        control.next_command = control.next_command.wrapping_add(1);
         let id = control.next_command;
         control.commands.push_back((id, command));
         self.changed.notify_all();
@@ -308,56 +337,45 @@ impl<'s> Shared<'s> {
         wake: &(dyn Fn(Wake) -> bool + Sync),
     ) -> Result<Option<bool>, WorldError> {
         let mut resumed = false;
-        let mut control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
+        let mut control = self.control_guard()?;
         loop {
             if self.stop.load(Ordering::Acquire) {
                 return Ok(Some(resumed));
             }
             if let Some((id, command)) = control.commands.pop_front() {
                 drop(control);
-                let mut result = world.apply_menu(command);
-                if result.is_ok() {
-                    world.journal_menu(command);
-                }
-                if result.is_ok() && matches!(command, MenuCommand::Resolution(_) | MenuCommand::Clip(_)) {
-                    // The shown frame was projected for the old canvas aspect.
-                    // The frontend owns the shown frame once it took it: hand it the reprojection, or apply it to a
-                    // frame still waiting in the mailbox.
-                    result = world.reprojection().map(|to| {
-                        let mut slot = lock(&self.slot, "frame mailbox");
-                        match slot.as_mut() {
-                            Some(frame) => frame.scene.reproject(&to),
-                            None => *lock(&self.reprojection, "reprojection slot") = Some(to),
-                        }
-                    });
-                }
-                control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
+                let result = self.apply_command(world, command);
+                control = self.control_guard()?;
                 control.values = Some(world.menu_values());
                 drop(control);
                 if !wake(Wake::CommandApplied { id, error: result.err().map(|error| error.to_string()) }) {
                     return Ok(None);
                 }
-                control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
+                control = self.control_guard()?;
                 continue;
             }
             if control.applied_request != Some(control.request) {
-                let paused = control.desired;
-                let request = control.request;
+                let (paused, request, was_paused) = (control.desired, control.request, control.applied == Some(true));
+                // The audio device, the pointer and the journal are touched without the lock: the event loop takes it
+                // for every request, command and frame.
+                drop(control);
                 #[cfg(feature = "audio")]
                 world.set_audio_paused(paused);
                 world.pointer.drain();
-                resumed |= !paused && control.applied == Some(true);
+                world.journal_paused(paused);
+                let values = world.menu_values();
+                control = self.control_guard()?;
+                resumed |= !paused && was_paused;
                 control.applied = Some(paused);
                 control.applied_request = Some(request);
-                world.journal_paused(paused);
-                control.values = Some(world.menu_values());
+                control.values = Some(values);
                 drop(control);
                 if !wake(Wake::PauseApplied { request, paused }) {
                     return Ok(None);
                 }
-                control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
                 // Acknowledgement delivery can synchronously enqueue another request.
                 // Reconcile it before allowing another pass or waiting on the Condvar.
+                control = self.control_guard()?;
                 continue;
             }
             if !control.desired {
@@ -365,6 +383,23 @@ impl<'s> Shared<'s> {
             }
             control = self.wait_paused(control, || world.settle_audio())?;
         }
+    }
+
+    /// Applies one menu command on the pass thread and journals it. A canvas change also reprojects the shown frame,
+    /// which was projected for the old canvas aspect: a frame still in the mailbox gets the reprojection at once, and
+    /// one the frontend already took gets it through [`Shared::take_reprojection`].
+    fn apply_command(&self, world: &mut Autonomous<'s>, command: MenuCommand) -> Result<(), WorldError> {
+        world.apply_menu(command)?;
+        world.journal_menu(command);
+        if matches!(command, MenuCommand::Resolution(_) | MenuCommand::Clip(_)) {
+            let to = world.reprojection()?;
+            let mut slot = lock(&self.slot, "frame mailbox");
+            match slot.as_mut() {
+                Some(frame) => frame.scene.reproject(&to),
+                None => *lock(&self.reprojection, "reprojection slot") = Some(to),
+            }
+        }
+        Ok(())
     }
 
     /// One wait of a paused pass thread. The audio engine still has a stream to pause and a device to close while the
@@ -379,7 +414,7 @@ impl<'s> Shared<'s> {
     ) -> Result<MutexGuard<'a, PauseControl>, WorldError> {
         drop(control);
         let due = settle();
-        let control = self.control.lock().map_err(|_| WorldError::Poisoned("pause control"))?;
+        let control = self.control_guard()?;
         if self.stop.load(Ordering::Acquire)
             || !control.commands.is_empty()
             || control.applied_request != Some(control.request)
@@ -419,7 +454,7 @@ impl<'s> Shared<'s> {
     /// Called once when the frontend loop has ended: stops the pass thread, which then either saves
     /// (normal end) or skips the save (`fatal`).
     pub fn finish(&self, fatal: bool) {
-        let _control = self.control.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _control = self.control_unpoisoned();
         self.fatal.store(fatal, Ordering::Release);
         self.stop.store(true, Ordering::Release);
         self.changed.notify_all();
@@ -455,14 +490,25 @@ pub fn end_passes<E: From<WorldError>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
     use std::time::Instant;
 
     /// A sleep nothing may end by itself within the test.
     const LONG: Duration = Duration::from_secs(30);
     /// What ends a sleep must do it far sooner than [`LONG`], even on a loaded machine.
     const PROMPT: Duration = Duration::from_secs(10);
-    /// How long the other thread waits before it acts, so the sleeper is asleep by then.
+    /// How long the sleep of a test that nothing ends lasts.
     const LATER: Duration = Duration::from_millis(100);
+
+    /// Waits until the sleeper has entered its wait (it sets `entered` under the control lock, so the act that follows
+    /// cannot slip in before the sleep begins). Polls with a deadline; never sleeps a fixed time.
+    fn until_entered(entered: &AtomicBool) {
+        let started = Instant::now();
+        while !entered.load(Ordering::Acquire) {
+            assert!(started.elapsed() < PROMPT, "the sleeper never began to wait");
+            thread::yield_now();
+        }
+    }
 
     /// A mailbox in the state the pass thread sleeps in: the initial pause state applied, nothing queued.
     fn ready() -> Shared<'static> {
@@ -474,8 +520,8 @@ mod tests {
         shared
     }
 
-    /// How long the pass thread's `idle(timeout, hidden, unchanged)` lasted while `act` ran on another thread
-    /// [`LATER`] after it began.
+    /// How long the pass thread's `idle(timeout, hidden, unchanged)` lasted while `act` ran on another thread once the
+    /// sleeper had begun to wait.
     fn slept(
         shared: &Shared<'_>,
         timeout: Duration,
@@ -483,13 +529,17 @@ mod tests {
         unchanged: impl Fn() -> bool,
         act: impl FnOnce() + Send,
     ) -> Duration {
+        let entered = AtomicBool::new(false);
         thread::scope(|scope| {
             scope.spawn(|| {
-                thread::sleep(LATER);
+                until_entered(&entered);
                 act();
             });
             let started = Instant::now();
-            shared.idle(timeout, hidden, unchanged);
+            shared.idle(timeout, hidden, || {
+                entered.store(true, Ordering::Release);
+                unchanged()
+            });
             started.elapsed()
         })
     }
@@ -552,15 +602,20 @@ mod tests {
     }
 
     /// How long a paused pass thread's `wait_paused` lasted: `settle` is what the audio engine would answer, and `act`
-    /// runs on another thread [`LATER`] after it began.
+    /// runs on another thread once `settle` has begun.
     fn waited(shared: &Shared<'_>, settle: impl FnOnce() -> Option<Duration>, act: impl FnOnce() + Send) -> Duration {
+        let entered = AtomicBool::new(false);
         thread::scope(|scope| {
             scope.spawn(|| {
-                thread::sleep(LATER);
+                until_entered(&entered);
                 act();
             });
             let started = Instant::now();
             let control = lock(&shared.control, "pause control");
+            let settle = || {
+                entered.store(true, Ordering::Release);
+                settle()
+            };
             drop(shared.wait_paused(control, settle).expect("the lock is not poisoned"));
             started.elapsed()
         })
@@ -588,14 +643,17 @@ mod tests {
     #[test]
     fn a_paused_wait_with_nothing_due_sleeps_until_something_wakes_it() {
         let shared = ready();
+        let acted = AtomicBool::new(false);
         let waited = waited(
             &shared,
             || None,
             || {
+                acted.store(true, Ordering::Release);
                 shared.request_pause(true);
             },
         );
-        assert!(waited >= LATER && waited < PROMPT, "{waited:?}");
+        assert!(acted.load(Ordering::Acquire), "the wait ended before anything woke it: {waited:?}");
+        assert!(waited < PROMPT, "{waited:?}");
     }
 
     #[test]
@@ -609,7 +667,7 @@ mod tests {
             },
             || {},
         );
-        assert!(waited < LATER, "the wait came back at once: {waited:?}");
+        assert!(waited < PROMPT, "the wait came back at once: {waited:?}");
     }
 
     /// A world over the ending run's profile, the pass thread's pause protocol applied to it.
@@ -650,7 +708,7 @@ mod tests {
             assert_eq!(shared.apply_pause(world, &wake)?, Some(true));
             assert_eq!(*seen.lock().unwrap(), vec![(0, true), (1, false)]);
             assert_eq!(state_line(&world.sim), before);
-            assert_eq!(world.pass(1, false)?, 1);
+            world.pass(1, false)?;
             shared.request_pause(true);
             let finish = |event| {
                 if matches!(event, Wake::PauseApplied { paused: true, .. }) {

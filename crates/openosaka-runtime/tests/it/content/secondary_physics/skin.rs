@@ -97,7 +97,7 @@ fn skin_depth(skin: &[(Vec3, Vec3)], triangles: &[[u32; 3]], ignored: &[bool], d
 fn skin_run(setup: &[Command], script: &[Command], ticks: u32) -> Vec<(usize, Vec<f32>)> {
     let mut config = SessionConfig::new(SEED);
     config.visual = options(true);
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<Vec<(usize, Vec<f32>)>, SessionError> {
+    Session::with(content(), &config, |session: &mut Session<'_>| -> Result<Vec<(usize, Vec<f32>)>, SessionError> {
         session.command(Command::SetAutonomy(false)).expect("autonomy");
         for command in setup.iter().chain(script) {
             session.command(command.clone()).expect("script command");
@@ -128,8 +128,8 @@ fn skin_run(setup: &[Command], script: &[Command], ticks: u32) -> Vec<(usize, Ve
 /// last bit of a division leaves the reference run with no fault at all, another with a single sample 12.5 u deep out of
 /// 534. The share of samples is what tells a dress that goes through the body (most samples are faults) from that spike,
 /// so `SKIN_WORST` only catches a dress wholly through the body. Tighter settings of the skin pass (`CONTACT_REACH`,
-/// `BODY_SKIN_OFFSET`) make the dress shake in the held bed, kotatsu or TV poses (swept in `scripts/sweep3.sh`), so this is
-/// the best setting that keeps every other gate.
+/// `BODY_SKIN_OFFSET`) make the dress shake in the held bed, kotatsu or TV poses, so this is the best setting that keeps every
+/// other gate.
 const SKIN_TOLERANCE: f32 = 1.0;
 const SKIN_FAULT_SHARE: f32 = 0.2;
 const SKIN_WORST: f32 = 15.0;

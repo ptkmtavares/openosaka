@@ -1,14 +1,18 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use openosaka_content::{native_save::encode_native_save, save::ProgressView};
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::overlay::ending::{EndingOverlay, SmokePuff};
 use openosaka_scene::overlay::shop::{ShopOverlay, candidate_display, tv_item_texture};
-use openosaka_scene::scene::{AutonomousScene, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout};
+use openosaka_scene::scene::{
+    AuthoritativePose, AutonomousScene, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout,
+};
 use openosaka_sim::{
+    AudioEvent,
     items::ACCESSORY_NODES,
     scheduler::INTERVAL_MS,
-    shop::{ShopRoots, ShopView},
+    shop::{Shop, ShopRoots, ShopStage, ShopView},
     simulation::{Items, SavedProgress, Simulation},
 };
 
@@ -17,16 +21,27 @@ use super::console::Console;
 use super::diagnostics::{DIGEST_EVERY, pose_digest, state_line};
 use super::error::WorldError;
 use super::input::CameraPointer;
+use super::lighting::LampTransition;
 use super::passes::interaction;
-use super::presentation::{LampTransition, PoseBoundary, Step, Transition};
 use super::profile::{self, ProfileError};
 use super::shared::{Frame, MenuCommand, MenuValues};
+use super::transition::{PoseBoundary, Step, Transition};
 use crate::journal::{EntryKind, Journal, MenuEntry, PointerInput};
 use crate::persistence::ProfileStore;
 use openosaka_config::{Pacing, VisualOptions};
 
 /// Scale from a unit ratio to a percent (the menu's completion value, [`super::session::WorldState::completion_percent`]).
 pub(super) const PERCENT: f32 = 100.0;
+
+/// Update counter that selects the TV roots of the opening frame ([`ShopRoots::tv`]): the open writer's roots.
+const SHOP_OPENING_UPDATES: u32 = 0;
+/// Update counter that selects the TV roots of every later frame: the live roots.
+const SHOP_LIVE_UPDATES: u32 = 1;
+
+/// The autobuy windup of `windup_ms` milliseconds in shop updates, rounded up so the click never comes early.
+pub(super) fn autobuy_windup_updates(windup_ms: u32) -> u32 {
+    (windup_ms as f32 / INTERVAL_MS).ceil() as u32
+}
 
 /// Shop presentation for one update: `None` while the TV shop is closed.
 pub(super) fn shop_overlay(
@@ -56,6 +71,7 @@ pub(super) fn shop_overlay(
         animate_query: shop.animate_clip_time.trunc(),
     })
 }
+
 /// Current ending state for the next scene pass; `None` before the scene exists.
 fn ending_overlay(sim: &Simulation<'_>, viewport: (u32, u32), mut smoke: Vec<SmokePuff>) -> Option<EndingOverlay> {
     let scene = sim.ending()?;
@@ -78,31 +94,48 @@ fn ending_overlay(sim: &Simulation<'_>, viewport: (u32, u32), mut smoke: Vec<Smo
     })
 }
 
+/// What the last pass presented, kept for the frontend and the headless digests.
 pub(crate) struct Presentation<'s> {
+    /// The prepared scene of the pass's last callback; `None` before the first pass or when presentation is off.
     pub(crate) frame: Option<PreparedScene<'s, 's>>,
+    /// Simulation updates at the moment `frame` was prepared.
     pub(super) updates: u64,
+    /// The state line captured with `frame` when the pass asked for it.
     pub(super) state: Option<String>,
+    /// Whether passes build a frame at all (see [`Autonomous::set_prepare_presentation`]).
     pub(super) prepare: bool,
 }
 
+/// The canvas the overlays are laid out for.
 pub(super) struct Overlays {
+    /// The canvas the 3D scene is projected for.
     pub(super) viewport: (u32, u32),
+    /// The canvas the UI overlays (shop, ending) are laid out in; differs from `viewport` for a proportional UI.
     pub(super) ui_viewport: (u32, u32),
+    /// The TV roots of `ui_viewport`.
     pub(super) shop_roots: ShopRoots,
+    /// The `WindowConfig` of `viewport`.
     pub(super) window_config: i32,
+    /// Whether the canvas is the square `Window&Clip` one.
     pub(super) clip: bool,
 }
 
+/// The audio side of a world: the engine that plays the simulation's events and the bookkeeping around it.
 pub(super) struct Audio<'s> {
+    /// The output engine; `None` when the world plays nothing (headless, sound off in the settings, no feature).
     #[cfg(feature = "audio")]
     pub(super) engine: Option<openosaka_audio::Audio>,
+    /// The content the ending track is decoded from.
     #[cfg(feature = "audio")]
     pub(super) content: Option<&'s openosaka_content::ContentStore>,
+    /// `audio.mute_when_hidden`: the engine is muted while nobody sees the game.
     #[cfg(feature = "audio")]
     pub(super) mute_when_hidden: bool,
+    /// The ending track was requested and not unloaded yet (a sound switched on later still needs it).
     #[cfg(feature = "audio")]
     pub(super) ending_music: bool,
-    pub(super) recorded: Option<Vec<openosaka_sim::AudioEvent>>,
+    /// Every audio event the simulation raised, when a test or audit asked to see them.
+    pub(super) recorded: Option<Vec<AudioEvent>>,
     #[cfg(not(feature = "audio"))]
     pub(super) lifetime: std::marker::PhantomData<&'s ()>,
 }
@@ -111,34 +144,48 @@ pub(super) struct Audio<'s> {
 pub struct Autonomous<'s> {
     /// The game simulation: actor, brain, shop, items, ending and clock.
     pub sim: Simulation<'s>,
+    /// The scene the simulation's state is presented in.
     pub(crate) scene: AutonomousScene<'s>,
+    /// The seed the run started with; mod animations and sound events draw their variation from it.
     pub(super) seed: u32,
     /// The colliders a mod's models lost when the collider world was last built (the `warning:` lines; see
     /// `AutonomousScene::set_secondary_physics`).
     pub(super) skipped: Vec<String>,
-    pub(super) held: Vec<(&'s str, f32)>,
+    /// The `(texture selector, value)` pairs the actor shows this update, rebuilt every update and handed to the scene.
+    pub(super) shown_textures: Vec<(&'s str, f32)>,
     /// Camera input read at each camera update.
     pub(super) pointer: &'s CameraPointer,
-    /// Scripted clicks not yet fed to a step, sorted by update.
-    pub(super) clicks: Vec<(u64, i32, i32)>,
+    /// Scripted clicks `(update, x, y)` not yet fed to a step, sorted by `(update, x, y)`.
+    pub(super) clicks: VecDeque<(u64, i32, i32)>,
+    /// The canvas and UI layout the overlays are built for.
     pub(super) overlays: Overlays,
+    /// What the last pass presented.
     pub(crate) presentation: Presentation<'s>,
+    /// The mod sound events bound to simulation conditions; `None` without mods.
     pub(super) sound_events: Option<super::sound_events::SoundEvents>,
+    /// The audio engine and its bookkeeping.
     pub(super) audio: Audio<'s>,
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
     pub(super) store: Option<ProfileStore>,
+    /// Publishes the routine record next to the save at the end of the run; `None` when the run is not a routine.
     pub(super) routine: Option<super::routine::Publisher>,
+    /// The scene constants of the source plus the camera settings of this run.
     pub(super) setup: &'s SceneSetup,
+    /// Presentation options; they never change the simulation.
     pub(crate) visual: VisualOptions,
     /// The presented pose and its blends (see [`Transition`]).
     pub(crate) transition: Transition,
+    /// The bits of the `f32` room gate the actor last wrote (`None` before any); a change is a presentation cut.
     pub(crate) room_gate: Option<u32>,
+    /// The lamp's flash and fade between the simulation's lighting states.
     pub(super) lamp: LampTransition,
+    /// How callbacks map to engine passes (see [`Pacing`]).
     pub(super) pacing: Pacing,
     /// Autobuy windup in shop updates; `None` = off.
     pub(super) autobuy_updates: Option<u32>,
     /// A pose reset, room gate change or camera override toggle happened since the last published frame.
     pub(super) cut: bool,
+    /// Whether the previous update read manual camera input (it did not while the camera override was set).
     pub(super) manual_camera_seen: bool,
     /// The session journal this world records its inputs and state checks into; `None` records nothing. Recording
     /// only reads the world.
@@ -156,6 +203,35 @@ fn request_music(audio: &mut openosaka_audio::Audio, content: Option<&openosaka_
         audio.load_music(openosaka_audio::MusicSource::from_store(content));
     }
 }
+
+/// Plays the audio events of one callback on `audio`'s engine (nothing without one).
+#[cfg(feature = "audio")]
+fn play_audio_events(audio: &mut Audio<'_>, events: &[AudioEvent]) {
+    let Some(engine) = audio.engine.as_mut() else { return };
+    for &event in events {
+        match event {
+            AudioEvent::Cue(key) => {
+                engine.play_cue(key);
+            }
+            AudioEvent::LoadMusic => {
+                audio.ending_music = true;
+                request_music(engine, audio.content);
+            }
+            AudioEvent::PlayMusic => {
+                engine.play_music(std::time::Instant::now());
+            }
+            AudioEvent::UnloadMusic => {
+                audio.ending_music = false;
+                engine.stop_all();
+                engine.unload_music();
+            }
+        }
+    }
+}
+
+/// Without the `audio` feature there is no engine to play the events.
+#[cfg(not(feature = "audio"))]
+fn play_audio_events(_audio: &mut Audio<'_>, _events: &[AudioEvent]) {}
 
 impl Autonomous<'_> {
     #[cfg(feature = "audio")]
@@ -210,12 +286,12 @@ impl Autonomous<'_> {
     /// Maps a declared canvas pixel (`--click`, a session click) to the UI viewport through the pixel centre, which is
     /// the identity for `ui_scale=original` and never double-floors for a proportional UI.
     pub(super) fn canvas_to_ui(&self, x: i32, y: i32) -> (i32, i32) {
-        let ui = |value: i32, ui: u32, canvas: u32| {
-            ((f64::from(value) + 0.5) * f64::from(ui) / f64::from(canvas)).floor() as i32
+        let scale = |value: i32, ui_extent: u32, canvas_extent: u32| {
+            ((f64::from(value) + 0.5) * f64::from(ui_extent) / f64::from(canvas_extent)).floor() as i32
         };
         (
-            ui(x, self.overlays.ui_viewport.0, self.overlays.viewport.0),
-            ui(y, self.overlays.ui_viewport.1, self.overlays.viewport.1),
+            scale(x, self.overlays.ui_viewport.0, self.overlays.viewport.0),
+            scale(y, self.overlays.ui_viewport.1, self.overlays.viewport.1),
         )
     }
 
@@ -341,9 +417,10 @@ impl Autonomous<'_> {
         }
         Ok(())
     }
+
     /// Graceful end of the run (normal close, handled signal or end of a headless run): writes the final
-    /// progression and committed camera. No-op without a profile or while `context_flag` suppresses saves.
-    /// Fatal errors never call this.
+    /// progression and committed camera, then publishes the routine. Writes nothing when the world has no profile or
+    /// the simulation took no save request. Fatal errors never call this.
     pub fn finish(&mut self) -> Result<(), ProfileError> {
         if self.store.is_none() {
             return Ok(());
@@ -378,7 +455,7 @@ impl Autonomous<'_> {
     /// One engine pass of `callbacks` update callbacks (`00466250`). Only the last callback presents (camera/provider
     /// matrices, cloth bytes, draw data and palettes are prepared once, for the final state); the callbacks before it
     /// run the logic and the strict secondary physics without emitting any presentation.
-    pub fn pass(&mut self, callbacks: u32, capture_state: bool) -> Result<u32, WorldError> {
+    pub fn pass(&mut self, callbacks: u32, capture_state: bool) -> Result<(), WorldError> {
         for callback in 0..callbacks {
             let last_callback = callback + 1 == callbacks;
             self.update_callback()?;
@@ -393,7 +470,7 @@ impl Autonomous<'_> {
         }
         self.scene.finish_pass();
         self.settle_audio();
-        Ok(callbacks)
+        Ok(())
     }
 
     /// Advances one simulation callback and updates the scene in source order.
@@ -405,17 +482,8 @@ impl Autonomous<'_> {
         let previous_clothing = self.sim.clothing();
         let light_flag = self.sim.clock().flag;
         let mut shop_input = self.pointer.take_shop_input(self.overlays.ui_viewport);
-        if let Some(windup) = self.autobuy_updates {
-            let shop = self.sim.shop();
-            // ponytail: the offer is only opened for an affordable candidate; the price check is a guard.
-            if shop_input.click.is_none()
-                && shop.open
-                && shop.state == openosaka_sim::shop::ShopStage::Offering
-                && shop.updates >= windup
-                && shop.candidate.is_some_and(|candidate| candidate.price <= self.sim.balance())
-            {
-                shop_input.click = Some(openosaka_sim::shop::Shop::centre_click(self.overlays.ui_viewport));
-            }
+        if shop_input.click.is_none() {
+            shop_input.click = self.autobuy_click();
         }
         // The journal keeps the shop click the step takes (after autobuy, so a replay needs no autobuy) and the
         // update it belongs to.
@@ -462,8 +530,8 @@ impl Autonomous<'_> {
             if let Some(gate) = actor.room_flag {
                 self.scene.set_actor_gate(gate)?;
             }
-            self.held.clear();
-            self.held.extend(actor.shown_texture_selectors());
+            self.shown_textures.clear();
+            self.shown_textures.extend(actor.shown_texture_selectors());
             let dt = self.sim.last_dt();
             let step =
                 Step { boundary, reset_pose, gate_changed, teleport, dt, smooth: self.visual.smooth_transitions };
@@ -471,20 +539,16 @@ impl Autonomous<'_> {
             let pose = self.transition.pose(actor);
             let pointer = self.pointer.take();
             Self::journal_pointer(self.journal.as_ref(), u, click_ui, Some(pointer));
-            let camera = if manual_camera {
-                pointer
-            } else {
-                CameraInput { flag: false, left_button: false, shift: false, mouse_dx: 0, mouse_dy: 0, wheel: 0 }
-            };
+            let camera = if manual_camera { pointer } else { CameraInput { flag: false, ..CameraInput::default() } };
             // The camera candidate (and the committed save camera) is authoritative: never the presented pose.
             let authoritative = actor.pose.osaka();
-            let source = openosaka_scene::scene::AuthoritativePose {
+            let source = AuthoritativePose {
                 transforms: authoritative.len(),
                 scalars: |index| *authoritative[index].scalars(),
                 instance: actor.instance,
                 body: presented.body,
             };
-            self.scene.update(pose, &self.held, presented.instance, dt, camera, &source)?;
+            self.scene.update(pose, &self.shown_textures, presented.instance, dt, camera, &source)?;
             for (slot, (prop, written, gate_written)) in actor.pose.props().enumerate() {
                 let sample = self.transition.present_prop(slot, prop.scalars(), written, gate_written, &step);
                 if sample.written || gate_written {
@@ -495,8 +559,8 @@ impl Autonomous<'_> {
                     )?;
                 }
             }
-            self.scene.sample_mod_animations(self.seed, self.sim.updates().saturating_sub(1))?;
             let tick = self.sim.updates().saturating_sub(1);
+            self.scene.sample_mod_animations(self.seed, tick)?;
             if let Some(events) = &mut self.sound_events {
                 events.dispatch(
                     &mut self.sim,
@@ -511,10 +575,25 @@ impl Autonomous<'_> {
         Ok(())
     }
 
+    /// The shop click autobuy presses this update: the centre of the screen once an affordable offer has waited its
+    /// windup. `None` when autobuy is off or no such offer is waiting.
+    fn autobuy_click(&self) -> Option<(i32, i32)> {
+        let windup = self.autobuy_updates?;
+        let shop = self.sim.shop();
+        (shop.open
+            && shop.state == ShopStage::Offering
+            && shop.updates >= windup
+            && shop.candidate.is_some_and(|candidate| candidate.price <= self.sim.balance()))
+        .then(|| Shop::centre_click(self.overlays.ui_viewport))
+    }
+
+    /// Feeds the scripted click of this update to the pointer. Of two on one update the later in the queue replaces the
+    /// earlier, and a click whose update has already passed is dropped.
     fn apply_scripted_clicks(&mut self) {
-        while self.clicks.first().is_some_and(|&(at, _, _)| at <= self.sim.updates()) {
-            let (at, x, y) = self.clicks.remove(0);
-            if at == self.sim.updates() {
+        let updates = self.sim.updates();
+        while self.clicks.front().is_some_and(|&(at, _, _)| at <= updates) {
+            let Some((at, x, y)) = self.clicks.pop_front() else { break };
+            if at == updates {
                 let (x, y) = self.canvas_to_ui(x, y);
                 self.pointer.scripted_click(x, y);
             }
@@ -531,12 +610,19 @@ impl Autonomous<'_> {
         Ok(())
     }
 
-    fn update_appearance(&mut self, light_flag: bool) -> Result<(), WorldError> {
+    /// Presents the actor's wardrobe and the owned items' scene elements.
+    fn sync_appearance(&mut self) -> Result<(), WorldError> {
         self.scene.set_appearance(
             self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
             self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),
         )?;
         self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
+        Ok(())
+    }
+
+    /// Presents the wardrobe, the item gates and the lamp-blended time of day.
+    fn update_appearance(&mut self, light_flag: bool) -> Result<(), WorldError> {
+        self.sync_appearance()?;
         let lighting = self.lamp.present(&self.sim, light_flag, self.visual.smooth_lighting);
         self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
         Ok(())
@@ -548,28 +634,7 @@ impl Autonomous<'_> {
         if let Some(recorded) = self.audio.recorded.as_mut() {
             recorded.extend_from_slice(audio_events);
         }
-        #[cfg(feature = "audio")]
-        for &event in audio_events {
-            if let Some(audio) = self.audio.engine.as_mut() {
-                match event {
-                    openosaka_sim::AudioEvent::Cue(key) => {
-                        audio.play_cue(key);
-                    }
-                    openosaka_sim::AudioEvent::LoadMusic => {
-                        self.audio.ending_music = true;
-                        request_music(audio, self.audio.content);
-                    }
-                    openosaka_sim::AudioEvent::PlayMusic => {
-                        audio.play_music(std::time::Instant::now());
-                    }
-                    openosaka_sim::AudioEvent::UnloadMusic => {
-                        self.audio.ending_music = false;
-                        audio.stop_all();
-                        audio.unload_music();
-                    }
-                }
-            }
-        }
+        play_audio_events(&mut self.audio, audio_events);
         self.sim.clear_audio_events();
     }
 
@@ -578,6 +643,8 @@ impl Autonomous<'_> {
         self.presentation.prepare = prepare;
     }
 
+    /// Prepares the pass's presentation from the state after its last callback: advances the cloth, prepares the scene
+    /// and, when asked, captures the state line. Does nothing but advance the cloth while presentation is off.
     pub(super) fn capture_presentation(&mut self, capture_state: bool) -> Result<(), WorldError> {
         self.presentation.frame = None;
         // Cloth advances one canonical tick per pass: one callback per frame (original) or the fixed game clock (modern).
@@ -595,15 +662,11 @@ impl Autonomous<'_> {
 impl<'s> Autonomous<'s> {
     /// Construction frame at update zero, with no simulation or secondary integration.
     pub fn initial_frame(&mut self) -> Result<Frame<'s>, WorldError> {
-        self.scene.set_appearance(
-            self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
-            self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),
-        )?;
-        self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
+        self.sync_appearance()?;
         let lighting = *self.sim.lighting();
         self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
-        self.held.clear();
-        self.held.extend(self.sim.actor().shown_texture_selectors());
+        self.shown_textures.clear();
+        self.shown_textures.extend(self.sim.actor().shown_texture_selectors());
         let actor = self.sim.actor();
         let pose = actor.pose.osaka().iter().map(|transform| PoseWrite {
             scalars: *transform.scalars(),
@@ -611,7 +674,8 @@ impl<'s> Autonomous<'s> {
             texture_selector: transform.texture_selector(),
             written: true,
         });
-        let scene = self.scene.initial_frame(pose, &self.held, actor.instance, projection(self.overlays.viewport))?;
+        let scene =
+            self.scene.initial_frame(pose, &self.shown_textures, actor.instance, projection(self.overlays.viewport))?;
         Ok(Frame {
             scene,
             interaction: interaction(&self.sim),
@@ -630,8 +694,8 @@ impl<'s> Autonomous<'s> {
     pub fn reprojection(&mut self) -> Result<Reprojection, WorldError> {
         let ui = UiLayout {
             viewport: self.overlays.ui_viewport,
-            tv_open: self.overlays.shop_roots.tv(0),
-            tv_live: self.overlays.shop_roots.tv(1),
+            tv_open: self.overlays.shop_roots.tv(SHOP_OPENING_UPDATES),
+            tv_live: self.overlays.shop_roots.tv(SHOP_LIVE_UPDATES),
         };
         self.scene.reprojection(projection(self.overlays.viewport).aspect, ui).map_err(WorldError::from)
     }
@@ -1360,7 +1424,8 @@ mod tests {
                 let mut callbacks = 0;
                 let mut engine = EnginePass::default();
                 for &elapsed in schedule {
-                    callbacks = world.pass(engine.run(elapsed, INTERVAL_MS), false)?;
+                    callbacks = engine.run(elapsed, INTERVAL_MS);
+                    world.pass(callbacks, false)?;
                 }
                 let presentation = world.presentation.frame.as_ref().unwrap();
                 assert!(!presentation.cloths.is_empty());
@@ -1464,22 +1529,31 @@ mod tests {
 
     /// The shop overlay the world builds from the shop's state.
     mod shop {
-        use openosaka_sim::shop::ShopInput;
+        use openosaka_sim::Money;
+        use openosaka_sim::shop::{ShopInput, ShopTick};
 
         use super::*;
+
+        /// A shop with `key` on offer at `price` and the fresh start's items, with 7940 money.
+        fn open_shop(key: &'static str, price: u32, ending: bool) -> (Shop<'static>, Items<'static>, Money) {
+            let mut shop = Shop::new(content()).unwrap();
+            let items = openosaka_sim::items::from_save(&[]);
+            let balance = Money::new(7940);
+            shop.open(key, price, ending, balance.get());
+            (shop, items, balance)
+        }
+
+        /// One shop update of an interval; the shop must stay active.
+        fn tick(shop: &mut Shop<'_>, items: &mut Items<'_>, balance: &mut Money) {
+            assert_eq!(shop.update(INTERVAL_MS, ShopInput::default(), balance, items), ShopTick::Active);
+        }
 
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn shop_update_conversion_uses_current_presentation() {
-            let mut shop = Shop::new(content()).unwrap();
-            let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = openosaka_sim::Money::new(7940);
-            shop.open("greenCap", 5600, false, balance.get());
+            let (mut shop, mut items, mut balance) = open_shop("greenCap", 5600, false);
             for _ in 0..8 {
-                assert!(
-                    shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
-                        == openosaka_sim::shop::ShopTick::Active
-                );
+                tick(&mut shop, &mut items, &mut balance);
             }
             let view = shop.view();
             let overlay = shop_overlay(view, &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
@@ -1489,24 +1563,17 @@ mod tests {
             assert_eq!(overlay.dial_positions, view.dial_positions);
         }
 
-        /// Autobuy can only buy while the offer is still waiting for a click (`state == 0`): the default windup must end
-        /// before the TV clip does, or the offer closes unbought.
+        /// Autobuy can only buy while the offer is still waiting for a click (`ShopStage::Offering`): the default
+        /// windup must end before the TV clip does, or the offer closes unbought.
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn default_autobuy_windup_ends_before_the_normal_offer_clip_does() {
-            let mut shop = Shop::new(content()).unwrap();
-            let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = openosaka_sim::Money::new(7940);
-            shop.open("greenCap", 5600, false, balance.get());
-            while shop.view().state == openosaka_sim::shop::ShopStage::Offering {
-                assert!(
-                    shop.update(INTERVAL_MS, ShopInput::default(), &mut balance, &mut items)
-                        == openosaka_sim::shop::ShopTick::Active
-                );
+            let (mut shop, mut items, mut balance) = open_shop("greenCap", 5600, false);
+            while shop.view().state == ShopStage::Offering {
+                tick(&mut shop, &mut items, &mut balance);
             }
             let waited = shop.view().updates;
-            let windup =
-                (openosaka_config::Settings::default().game.autobuy_windup_ms as f32 / INTERVAL_MS).ceil() as u32;
+            let windup = autobuy_windup_updates(openosaka_config::Settings::default().game.autobuy_windup_ms);
             assert!(windup < waited, "the default windup of {windup} updates outlasts the offer clip of {waited}");
         }
 
@@ -1517,10 +1584,7 @@ mod tests {
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn shop_overlay_roots_follow_the_first_pass_chronology() {
-            let mut shop = Shop::new(content()).unwrap();
-            let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = openosaka_sim::Money::new(7940);
-            shop.open("greenCap", 5600, false, balance.get());
+            let (mut shop, mut items, mut balance) = open_shop("greenCap", 5600, false);
             let viewport = (800, 600);
             let bits = |root: [f32; 2]| root.map(f32::to_bits);
             let open_words = [(-4300.0f32).to_bits(), 2350.0f32.to_bits()];
@@ -1529,18 +1593,12 @@ mod tests {
             let open_frame = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!(open_frame.updates, 0);
             assert_eq!((bits(open_frame.tv_root), bits(open_frame.balloon_root)), (open_words, open_words));
-            assert!(
-                shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
-                    == openosaka_sim::shop::ShopTick::Active
-            );
+            tick(&mut shop, &mut items, &mut balance);
             let first = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!(first.updates, 1);
             openosaka_testkit::assert_words_close_to_original(&bits(first.tv_root), &live_words, "first live tv root");
             assert_eq!(bits(first.balloon_root), open_words);
-            assert!(
-                shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
-                    == openosaka_sim::shop::ShopTick::Active
-            );
+            tick(&mut shop, &mut items, &mut balance);
             let second = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
             openosaka_testkit::assert_words_close_to_original(&bits(second.tv_root), &live_words, "tv root");
             openosaka_testkit::assert_words_close_to_original(&bits(second.balloon_root), &live_words, "balloon root");
@@ -1549,14 +1607,8 @@ mod tests {
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn ending_offer_variant_reaches_the_shop_overlay() {
-            let mut shop = Shop::new(content()).unwrap();
-            let mut items = openosaka_sim::items::from_save(&[]);
-            let mut balance = openosaka_sim::Money::new(7940);
-            shop.open("ending", 0, true, balance.get());
-            assert!(
-                shop.update(16.666666, ShopInput::default(), &mut balance, &mut items)
-                    == openosaka_sim::shop::ShopTick::Active
-            );
+            let (mut shop, mut items, mut balance) = open_shop("ending", 0, true);
+            tick(&mut shop, &mut items, &mut balance);
             let overlay = shop_overlay(shop.view(), &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
             assert!(overlay.ending_offer);
             assert_eq!(overlay.updates, 1);

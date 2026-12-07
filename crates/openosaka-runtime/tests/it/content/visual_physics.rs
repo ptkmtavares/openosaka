@@ -2,16 +2,9 @@
 //! Each test compares a run with the modern presentation on against the same run with it off (the simulation is
 //! identical, only the garment differs), so the assertions are relative to the original behavior, never frozen numbers.
 use openosaka_config::VisualOptions;
-use openosaka_content::ContentStore;
-use openosaka_runtime::session::Needs;
-use openosaka_runtime::session::Timing;
-use openosaka_runtime::session::{Command, Session, SessionConfig, SessionError};
+use openosaka_runtime::session::{Command, Needs, Session, SessionConfig, SessionError, Timing};
 
-use crate::support::base_content;
-
-fn content() -> ContentStore {
-    ContentStore::open(base_content()).expect("open the base content")
-}
+use crate::support::content;
 
 /// Seed of the runs below; the scripted actions do not depend on it, the natural ones do.
 const SEED: u32 = 7;
@@ -24,7 +17,7 @@ fn clip(name: &str, duration_ms: u32) -> Command {
 fn cloth_reach(visual: VisualOptions, setup: &[Command], ticks: u32) -> Vec<f32> {
     let mut config = SessionConfig::new(SEED);
     config.visual = visual;
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<Vec<f32>, SessionError> {
+    Session::with(content(), &config, |session: &mut Session<'_>| -> Result<Vec<f32>, SessionError> {
         for command in setup {
             session.command(command.clone()).expect("setup command");
         }
@@ -44,7 +37,7 @@ fn default_with_secondary(on: bool) -> VisualOptions {
 }
 
 /// After sleeping and getting up, the dress hangs from the body again: the collider world must not leave loose points
-/// inside the bed (reach 77 against 47 with the old thin-sheet room meshes, from `sleepOut` on, for the rest of the run).
+/// inside the bed: from `sleepOut` on, the garment's reach stays at its usual level for the rest of the run.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn dress_follows_the_body_after_getting_up_from_the_bed() {
@@ -71,7 +64,7 @@ fn smoothing_only() -> VisualOptions {
 
 /// With the light saber owned and its needs set, the first natural run uses it: `wait→lightSaber02` starts a run of
 /// source pose snaps and `lightSaber02→walk` ends it. The smoothed body glides through them and the dress must glide
-/// with it (reach 158 against 43 before the fix: a long pink ribbon left behind in the room).
+/// with it: no pink ribbon is left behind in the room.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn dress_follows_the_smoothed_body_through_the_light_saber_transitions() {
@@ -100,7 +93,7 @@ fn light_saber_run(
 ) {
     let mut config = SessionConfig::new(SEED);
     config.visual = visual;
-    Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<(), SessionError> {
+    Session::with(content(), &config, |session: &mut Session<'_>| -> Result<(), SessionError> {
         session.command(Command::GrantItem("lightSaber".into())).expect("grant");
         session
             .command(Command::SetNeeds(Needs { sleepiness: 50.0, hunger: 10.0, restlessness: 80.0 }))
@@ -131,7 +124,7 @@ fn physics_summary_reports_the_pieces_and_the_secondary_counters() {
     for secondary in [true, false] {
         let mut config = SessionConfig::new(SEED);
         config.visual = default_with_secondary(secondary);
-        Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<(), SessionError> {
+        Session::with(content(), &config, |session: &mut Session<'_>| -> Result<(), SessionError> {
             for command in &cycle {
                 session.command(command.clone()).expect("command");
             }
@@ -215,9 +208,9 @@ const BODY_MEAN_LIMIT: f32 = 6.0;
 const BODY_MAX_LIMIT: f32 = 20.0;
 
 /// `lightSaber02→walk` of seed 7 (updates 3884-3900): the presented body stays near the authoritative one. The
-/// authoritative pose of the second `lightSaber02` used to alternate between two poses every update (a clip started on
-/// `continue` instead of `last`, the token the original pushes), so the smoothed body was up to 92 units (mean 50)
-/// from it here. The wait before it is left out: the gameplay moves the actor 38 units there and the layer glides it.
+/// authoritative pose of the second `lightSaber02` holds one pose (a clip starts on `last`, the token the original pushes,
+/// not on `continue`), so the smoothed body does not alternate with it. The wait before it is left out: the gameplay moves
+/// the actor 38 units there and the layer glides it.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn smoothed_body_stays_near_the_authoritative_pose_after_the_light_saber_blend() {

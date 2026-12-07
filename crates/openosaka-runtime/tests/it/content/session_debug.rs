@@ -1,19 +1,14 @@
-//! The debug commands of the session driver: each one's effect as `state()` and the events show it. The names the
-//! commands accept are checked without content; the rest runs the real world.
-use openosaka_content::ContentStore;
+//! The debug commands of the session driver: each one's effect as `state()` and the events show it.
+use openosaka_runtime::MenuCommand;
 use openosaka_runtime::session::{
-    ActionKind, Command, CommandError, EventKind, MAX_SPEED, Needs, OfferPhase, Session, SessionConfig, SessionError,
-    Setting, Timing, WorldState, actions, items,
+    Command, CommandError, EventKind, MAX_SPEED, Needs, OfferPhase, Session, SessionConfig, SessionError, Setting,
+    Timing, WorldState,
 };
 
-use crate::support::base_content;
-
-fn content() -> ContentStore {
-    ContentStore::open(base_content()).expect("open the base content")
-}
+use crate::support::content;
 
 fn session_run<R>(run: impl FnOnce(&mut Session<'_>) -> Result<R, SessionError>) -> R {
-    Session::with(&content(), &SessionConfig::new(7), run).expect("the session runs")
+    Session::with(content(), &SessionConfig::new(7), run).expect("the session runs")
 }
 
 fn step_until(
@@ -35,19 +30,6 @@ fn kinds(session: &mut Session<'_>) -> Vec<EventKind> {
     session.drain_events().map(|event| event.kind).collect()
 }
 
-#[test]
-fn the_registry_names_a_command_accepts_are_listed() {
-    let actions = actions();
-    assert_eq!(actions.iter().find(|action| action.name == "walk").map(|action| action.kind), Some(ActionKind::Walk));
-    assert_eq!(actions.iter().find(|action| action.name == "wait").map(|action| action.kind), Some(ActionKind::Wait));
-    assert_eq!(actions.iter().find(|action| action.name == "stand").map(|action| action.kind), Some(ActionKind::Clip));
-    assert!(actions.iter().filter(|action| action.kind == ActionKind::Clip).count() > 100);
-    let items = items();
-    assert!(items.iter().any(|item| item.key == "ending" && item.ending));
-    assert!(items.iter().any(|item| item.key == "greenCap" && item.wearable && item.price > 0));
-    assert!(items.windows(2).all(|pair| pair[0].key < pair[1].key), "sorted by key");
-}
-
 /// The pack's kotatsu crawl exists only in a world with hidden content: refused without it, and with it it plays through
 /// the production update.
 #[test]
@@ -56,7 +38,7 @@ fn the_hidden_clip_plays_only_in_a_world_with_hidden_content() {
     for hidden_content in [false, true] {
         let mut config = SessionConfig::new(7);
         config.hidden_content = hidden_content;
-        Session::with(&content(), &config, |session| {
+        Session::with(content(), &config, |session| {
             session.command(Command::SetAutonomy(false)).expect("autonomy off");
             let crawl = Command::PlayClip { clip: "kotatsu10".into(), duration_ms: 1500, timing: Timing::Now };
             let forced = session.command(crawl);
@@ -157,10 +139,7 @@ fn state_commands_show_in_the_state_and_the_clock_runs_from_where_it_was_set() {
         assert_eq!((state.clock.hour(), state.clock.minute(), state.clock.ratio), (12, 0, 600.0));
         session.drain_events();
         session.step(3)?;
-        assert!(
-            kinds(session).contains(&EventKind::MoneyChanged { from: 50_000, to: 123_456 })
-                || session.state().money == 123_456
-        );
+        assert_eq!(session.state().money, 123_456);
         let later = session.state();
         assert!(later.clock.seconds > 12.0 * 3600.0, "{:?}", later.clock);
         Ok(())
@@ -300,13 +279,34 @@ fn a_frame_can_be_prepared_without_changing_the_simulation() {
     });
 }
 
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn resized_frames_keep_the_new_aspect_without_an_update() {
+    for initial_updates in [0, 1] {
+        session_run(|session| {
+            session.step(initial_updates)?;
+            let before = session.frame()?.scene.camera.projection;
+            session.command(Command::Menu(MenuCommand::Resolution(2))).expect("resize");
+            for _ in 0..2 {
+                let frame = session.frame()?;
+                assert_eq!(frame.scene.camera.projection[5], before[5]);
+                assert_eq!(frame.scene.camera.projection[0], before[5] / 1.25);
+            }
+            session.step(1)?;
+            let frame = session.frame()?;
+            assert_eq!(frame.scene.camera.projection[0], frame.scene.camera.projection[5] / 1.25);
+            Ok(())
+        });
+    }
+}
+
 /// Hair and garments stay on the body through forced actions that put the actor somewhere else in one update, with and
-/// without the smoothing layer. The game only changes place between matching poses; a forced action does not, and used
-/// to leave the dress stranded where the actor had stood (a long streak across the room) or slide her through it.
+/// without the smoothing layer. The game only changes place between matching poses; a forced action does not, and must not
+/// leave the dress stranded where the actor had stood (a long streak across the room) or slide her through it.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_forced_relocation_leaves_garments_and_hair_on_the_body() {
-    // Natural play and these forced actions stay under 55 (cloth) and 4 (hair); the failure was 250 to 430.
+    // Natural play and these forced actions stay under 55 (cloth) and 4 (hair).
     const CLOTH: f32 = 100.0;
     const HAIR: f32 = 10.0;
     for smooth in [true, false] {

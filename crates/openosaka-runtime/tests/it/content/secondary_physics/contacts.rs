@@ -242,7 +242,7 @@ fn tv_scenario() -> Scenario {
     let natural = {
         let mut config = SessionConfig::new(SEED);
         config.visual = options(true);
-        Session::with(&content(), &config, |session: &mut Session<'_>| -> Result<Vec<Tick>, SessionError> {
+        Session::with(content(), &config, |session: &mut Session<'_>| -> Result<Vec<Tick>, SessionError> {
             let mut seen = Vec::new();
             for _ in 0..TV_TICKS {
                 session.step(1)?;
