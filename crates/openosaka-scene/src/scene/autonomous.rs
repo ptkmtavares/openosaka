@@ -345,6 +345,16 @@ impl<'source> AutonomousScene<'source> {
         hair_reach_world(&self.hair_state.hair_head_world, HAIR_FREE.map(|index| points[index]))
     }
 
+    /// The hair points `indices` in the local space of the head as of the last `update`; with `world_units` the head's
+    /// own scale is applied back, so a unit is a unit of the room.
+    fn hair_head_local<const N: usize>(&self, indices: [usize; N], world_units: bool) -> Result<[Vec3; N], SceneError> {
+        let head = &self.hair_state.hair_head_world;
+        let inverse = math::inverse(head)?;
+        let scale = if world_units { (head[0] * head[0] + head[1] * head[1] + head[2] * head[2]).sqrt() } else { 1.0 };
+        let points = self.hair_state.hair.points();
+        Ok(indices.map(|index| math::transform_position(points[index], &inverse).map(|value| value * scale)))
+    }
+
     /// Read-only witness: the skinned vertices of the actor's body mesh as `(position, normal)`, as of the last update,
     /// and its triangles (indices into them), for measuring how far a garment is inside the body (empty while the secondary physics is off). Never changes the
     /// simulation.
@@ -357,24 +367,14 @@ impl<'source> AutonomousScene<'source> {
     /// Read-only witness: the seven anchored roots (`HAIR_ANCHORS`) in the frame of the head, in world units like
     /// [`hair_guides_head_local`](Self::hair_guides_head_local): what the strands hang from.
     pub fn hair_roots_head_local(&self) -> Result<[Vec3; 7], SceneError> {
-        let inverse = math::inverse(&self.hair_state.hair_head_world)?;
-        let head = &self.hair_state.hair_head_world;
-        let scale = (head[0] * head[0] + head[1] * head[1] + head[2] * head[2]).sqrt();
-        Ok(crate::physics::HAIR_ANCHORS.map(|index| {
-            math::transform_position(self.hair_state.hair.points()[index], &inverse).map(|value| value * scale)
-        }))
+        self.hair_head_local(HAIR_ANCHORS, true)
     }
 
     /// Read-only witness: the nine free guides (every guide but the seven anchored roots) in the frame of the head as of
     /// the last `update`, in guide order and in world units (the head's own scale is applied back, so a unit is a unit
     /// of the room). They fix the drawn strands, which only depend on guide directions.
     pub fn hair_guides_head_local(&self) -> Result<[Vec3; 9], SceneError> {
-        let inverse = math::inverse(&self.hair_state.hair_head_world)?;
-        let head = &self.hair_state.hair_head_world;
-        let scale = (head[0] * head[0] + head[1] * head[1] + head[2] * head[2]).sqrt();
-        Ok(HAIR_GUIDES_OBSERVED.map(|index| {
-            math::transform_position(self.hair_state.hair.points()[index], &inverse).map(|value| value * scale)
-        }))
+        self.hair_head_local(HAIR_GUIDES_OBSERVED, true)
     }
 
     /// How far the hair (guides and segment middles, with the strand's half-width) is inside the room and the body
