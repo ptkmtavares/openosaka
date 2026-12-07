@@ -66,7 +66,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
 const DEV_INTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-app", &["openosaka-audio", "openosaka-import", "openosaka-scene", "openosaka-sim"]),
     ("openosaka-import", &["openosaka-scene"]),
-    ("openosaka-runtime", &["openosaka-audio", "openosaka-config", "openosaka-import"]),
+    ("openosaka-runtime", &["openosaka-audio", "openosaka-import"]),
     ("openosaka-sim", &["openosaka-scene"]),
 ];
 
