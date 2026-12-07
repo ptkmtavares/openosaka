@@ -496,7 +496,7 @@ where
     };
     let (hgm, props) = osaka_and_props(&loaded.assets).map_err(Failure::Content)?;
     let mut clicks = spec.clicks.clone();
-    clicks.sort();
+    clicks.sort_by_key(|click| click.0);
     let mut input = WorldInput {
         journal: None,
         routine,

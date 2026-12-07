@@ -155,7 +155,7 @@ pub struct Autonomous<'s> {
     pub(super) shown_textures: Vec<(&'s str, f32)>,
     /// Camera input read at each camera update.
     pub(super) pointer: &'s CameraPointer,
-    /// Scripted clicks `(update, x, y)` not yet fed to a step, sorted by `(update, x, y)`.
+    /// Scripted clicks `(update, x, y)` not yet fed to a step, in the order they were given (stable by update).
     pub(super) clicks: VecDeque<(u64, i32, i32)>,
     /// The canvas and UI layout the overlays are built for.
     pub(super) overlays: Overlays,
@@ -587,8 +587,8 @@ impl Autonomous<'_> {
         .then(|| Shop::centre_click(self.overlays.ui_viewport))
     }
 
-    /// Feeds the scripted click of this update to the pointer. Of two on one update the later in the queue replaces the
-    /// earlier, and a click whose update has already passed is dropped.
+    /// Feeds the scripted click of this update to the pointer. Clicks run in the order given; of two on one update the
+    /// later replaces the earlier, and a click whose update has already passed is dropped.
     fn apply_scripted_clicks(&mut self) {
         let updates = self.sim.updates();
         while self.clicks.front().is_some_and(|&(at, _, _)| at <= updates) {
