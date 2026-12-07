@@ -8,8 +8,8 @@ use std::fmt;
 const MAGIC: &[u8; 8] = b"OPENOSV\0";
 /// Schema version written by this encoder.
 const SCHEMA: u32 = 1;
-/// Magic, schema, payload length and checksum.
-const HEADER: usize = 20;
+/// Magic (8 bytes), schema (4), payload length (4) and checksum (4): enough to classify an oversized file.
+pub const HEADER: usize = 20;
 /// Maximum number of saved items in one native save.
 pub const MAX_ITEMS: usize = 255;
 /// Largest key representable by the record's one-byte length.

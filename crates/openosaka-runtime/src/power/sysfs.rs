@@ -1,6 +1,5 @@
 //! Power state read from sysfs. No daemon and no D-Bus: two directories the kernel fills in. The root is `/` for a real
-//! run; the tests and the frontends' hidden `--sysfs-root` option point it at a fixture directory so the user's `/sys`
-//! is never involved.
+//! run; the tests and the frontends' test option point it at a fixture directory so the user's `/sys` is never involved.
 
 use std::{
     fs,
@@ -67,6 +66,16 @@ fn read(dir: &Path, name: &str) -> Option<String> {
     fs::read_to_string(dir.join(name)).ok().map(|text| text.trim().to_owned())
 }
 
+/// Writes the fixture `files` (path below `root`, text) the way the kernel would provide them.
+#[cfg(test)]
+pub(super) fn write_tree(root: &Path, files: &[(&str, &str)]) {
+    for (relative, text) in files {
+        let path = root.join(relative);
+        fs::create_dir_all(path.parent().expect("fixture paths have a parent")).expect("fixture directory");
+        fs::write(path, text).expect("fixture file");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use openosaka_testkit::Scratch;
@@ -78,9 +87,7 @@ mod tests {
 
     impl Tree<'_> {
         fn file(&self, relative: &str, text: &str) {
-            let path = self.0.join(relative);
-            fs::create_dir_all(path.parent().expect("fixture paths have a parent")).expect("fixture directory");
-            fs::write(path, text).expect("fixture file");
+            write_tree(self.0, &[(relative, text)]);
         }
 
         fn supply(&self, name: &str, files: &[(&str, &str)]) {
@@ -160,6 +167,24 @@ mod tests {
         assert!(!tree.sysfs().on_battery());
         tree.supply("BAT0", &[("type", "Battery\n")]);
         assert!(tree.sysfs().on_battery(), "a UPS online does not count as the computer's own mains");
+    }
+
+    #[test]
+    fn every_kernel_input_type_counts_as_external_power_and_a_ups_does_not() {
+        for (kind, external) in [
+            ("Mains", true),
+            ("USB", true),
+            ("USB_C", true),
+            ("USB_PD", true),
+            ("USB_PD_DRP", true),
+            ("Wireless", true),
+            ("BrickID", true),
+            ("UPS", false),
+            ("Battery", false),
+            ("Unknown", false),
+        ] {
+            assert_eq!(is_external_supply(kind), external, "{kind}");
+        }
     }
 
     #[test]

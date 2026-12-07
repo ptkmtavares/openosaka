@@ -19,7 +19,7 @@ const PR_SET_TIMERSLACK: c_int = 29;
 const PRIO_PROCESS: c_int = 0;
 
 /// Timer slack of a thread that is shown but never waited on closely (the wallpaper): its sleeps may end this much
-/// late so the kernel can fold them into a wakeup that happens anyway. A sixth of one update at the original rate
+/// late so the kernel can fold them into a wakeup that happens anyway. An eighth of one update at the original rate
 /// (16.7 ms): the pass thread's deadlines are absolute, so a late wake is made up by the next pass and never adds up.
 const BACKGROUND_SLACK: Duration = Duration::from_millis(2);
 /// Timer slack while nothing is shown or heard: the pass thread's sleeps are a second long (`HIDDEN_BATCH`), so a 5 %
@@ -48,7 +48,8 @@ unsafe extern "C" {
 }
 
 /// What this platform does for a [`Level`].
-pub(super) struct Os;
+#[derive(Clone, Copy, Debug)]
+pub struct Os;
 
 impl Hook for Os {
     /// The calling thread: its slack follows `level`; the nice value rises by [`BACKGROUND_NICE_STEP`] for
@@ -71,6 +72,7 @@ pub(super) fn relax_event_loop() -> io::Result<()> {
     timer_slack(BACKGROUND_SLACK)
 }
 
+/// Restores the default timer slack of the event-loop thread: the thread is about to become the interactive frontend.
 pub(super) fn restore_event_loop() -> io::Result<()> {
     timer_slack(Duration::ZERO)
 }
@@ -135,12 +137,12 @@ mod tests {
             let raised = (base + BACKGROUND_NICE_STEP).min(MAX_NICE);
             let default = slack_ns();
             Os.set(Level::Hidden).unwrap();
-            assert_eq!(slack_ns(), HIDDEN_SLACK.as_nanos() as u64);
+            assert_eq!(slack_ns(), u64::try_from(HIDDEN_SLACK.as_nanos()).unwrap());
             assert_eq!(nice(), base, "hidden leaves the nice value alone");
             Os.set(Level::Foreground).unwrap();
             assert_eq!(slack_ns(), default, "foreground restores the thread's default slack");
             Os.set(Level::Background).unwrap();
-            assert_eq!(slack_ns(), BACKGROUND_SLACK.as_nanos() as u64);
+            assert_eq!(slack_ns(), u64::try_from(BACKGROUND_SLACK.as_nanos()).unwrap());
             assert_eq!(nice(), raised, "the step is added to the thread's own nice value");
             Os.set(Level::Hidden).unwrap();
             assert_eq!(nice(), raised, "a nice value stays raised");

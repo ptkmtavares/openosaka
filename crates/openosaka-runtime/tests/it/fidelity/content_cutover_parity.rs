@@ -6,9 +6,9 @@
 //! `scenario3_face_visibility`) before the packs were removed; everything compares exactly. The reference is read
 //! only: a missing file or section fails, it is never regenerated.
 //!
-//! The other contracts the file used to freeze (animation periods, sound fires, cloth and hair bounds, shop and ending
-//! progression) are covered by `openosaka-import` `content_anim`, `openosaka-app` `sim_original`, `openosaka-scene`
-//! `content_assets` and the session tests in this crate, which read the original data directly.
+//! The other contracts (animation periods, sound fires, cloth and hair bounds, shop and ending progression) are covered by
+//! `openosaka-import` `content_anim`, `openosaka-app` `sim_original`, `openosaka-scene` `content_assets` and the session
+//! tests in this crate, which read the original data directly.
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 

@@ -73,7 +73,11 @@ impl Power {
 
     /// Whether power is being saved: on battery or in the power-saving mode.
     pub fn saving(&self) -> bool {
-        self.on_battery() || self.power_saver()
+        match &self.source {
+            Source::Sysfs(sysfs) => sysfs.on_battery() || sysfs.power_saver(),
+            #[cfg(windows)]
+            Source::System => windows::status().is_some_and(|status| status.on_battery || status.power_saver),
+        }
     }
 }
 
@@ -113,11 +117,7 @@ mod tests {
 
     /// A tree with the files the kernel would provide, written the way the sysfs tests write them.
     fn tree(scratch: &Scratch, files: &[(&str, &str)]) -> Power {
-        for (path, text) in files {
-            let path = scratch.join(path);
-            std::fs::create_dir_all(path.parent().expect("fixture paths have a parent")).expect("fixture directory");
-            std::fs::write(path, text).expect("fixture file");
-        }
+        sysfs::write_tree(scratch, files);
         Power::at(scratch.to_path_buf())
     }
 

@@ -3,6 +3,7 @@
 //!
 //! - [`background`]: telling the OS when the game is background work (a hidden window, the wallpaper): Linux timer
 //!   slack and nice value, Windows EcoQoS, one narrow [`background::Background`] per thread.
+//! - `build_info`: [`BuildInfo`], the commit, profile, target and features a binary was built with.
 //! - [`power`]: what the system says about power (on battery, power saver) and the frame cap that follows from it.
 //! - [`pacer`]: the schedule of a frame cap (a nominal time grid), one for the window and the wallpaper.
 //! - [`persistence`]: profile store (session lock, last-good image, import/recover).
@@ -12,11 +13,13 @@
 //!   `canvas` (window/canvas sizes, clip mask, projection), `input` (`CameraPointer`),
 //!   `autonomous` (`Autonomous`: simulation + scene pass, overlays, pose boundaries),
 //!   `console` (`Console`: where the world's stdout lines go; the library never prints them),
-//!   `diagnostics` (headless run, state line, frame digest, report),
-//!   `passes` (pass thread, game clock, snapshots), `build` (`WorldInput`/`WorldSpec`/`with_world`),
-//!   `shared` (`Shared` mailbox, `Frame`, menu commands, wake events), `presentation` (the one interface of the presentation layer
-//!   `Autonomous` speaks to) and `profile`; the smoothing layer behind it is `transition`, `visual` and `lighting`.
-//! - [`debug`]: the transition and dress audits.
+//!   `diagnostics` (headless run, state line, frame digest, report), `error` (`WorldError`),
+//!   `passes` (pass thread, game clock, snapshots), `physics` (the garments' secondary physics driver),
+//!   `build` (`WorldInput`/`WorldSpec`/`with_world`), `routine` (the modern routine checkpoint),
+//!   `shared` (`Shared` mailbox, `Frame`, menu commands, wake events), `sound_events` (the simulation's sound cues),
+//!   `spawn` (starting the pass thread) and `profile`; the smoothing layer `Autonomous` presents through is
+//!   `transition`, `visual` and `lighting`.
+//! - [`debug`]: the library entry points of the transition and dress audits.
 //!
 //! All game data comes from an imported [`openosaka_content::ContentStore`]. Depends on `openosaka-content` (also the
 //! native profile codec), `openosaka-core`, `openosaka-scene`, `openosaka-sim` and `openosaka-config`; `openosaka-audio`

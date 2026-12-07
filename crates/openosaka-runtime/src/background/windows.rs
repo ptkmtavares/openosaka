@@ -36,7 +36,8 @@ unsafe extern "system" {
 }
 
 /// What this platform does for a [`Level`].
-pub(super) struct Os;
+#[derive(Clone, Copy, Debug)]
+pub struct Os;
 
 impl Hook for Os {
     /// The whole process. [`Level::Hidden`] adds [`IGNORE_TIMER_RESOLUTION`], which a Windows older than 11 refuses:

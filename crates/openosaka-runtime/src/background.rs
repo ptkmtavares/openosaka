@@ -44,17 +44,15 @@ pub trait Hook: Sync {
 }
 
 /// The hook of the operating system this was built for.
+#[cfg(any(target_os = "linux", windows))]
+pub use platform::Os;
+
+/// The hook of the operating system this was built for: macOS and the others keep the defaults (the wallpaper does
+/// not run there; the window keeps its own policy).
+#[cfg(not(any(target_os = "linux", windows)))]
 #[derive(Clone, Copy, Debug)]
 pub struct Os;
 
-#[cfg(any(target_os = "linux", windows))]
-impl Hook for Os {
-    fn set(&self, level: Level) -> io::Result<()> {
-        platform::Os.set(level)
-    }
-}
-
-/// macOS and the others: the defaults stay (the wallpaper does not run there; the window keeps its own policy).
 #[cfg(not(any(target_os = "linux", windows)))]
 impl Hook for Os {
     fn set(&self, _: Level) -> io::Result<()> {
@@ -65,10 +63,15 @@ impl Hook for Os {
 /// Timer slack for the event-loop thread of a frontend that is background work for its whole life (the wallpaper):
 /// call it from that thread before it spawns others, which inherit it. Windows has nothing per thread, the process-wide
 /// state of the pass thread covers it. A failure is returned for the frontend to report.
+#[cfg(any(target_os = "linux", windows))]
 pub fn relax_event_loop() -> io::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
-    return platform::relax_event_loop();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    platform::relax_event_loop()
+}
+
+/// Timer slack for the event-loop thread of a frontend that is background work for its whole life (the wallpaper):
+/// nothing on this system.
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn relax_event_loop() -> io::Result<()> {
     Ok(())
 }
 
