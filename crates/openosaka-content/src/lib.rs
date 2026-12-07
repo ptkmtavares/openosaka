@@ -13,6 +13,7 @@ pub mod mods;
 pub mod native_save;
 pub mod patch;
 pub mod physics;
+pub mod ruleset;
 pub mod save;
 /// Decoded sound members and the audio error type.
 pub mod sound;

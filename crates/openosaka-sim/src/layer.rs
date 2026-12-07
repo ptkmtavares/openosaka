@@ -4,15 +4,7 @@
 //! [`Layer::OpenOsaka`] rules are what OpenOsaka adds on top, such as the content the original stores and never
 //! reaches. A rule that belongs to a layer other than the original's says so ([`crate::action::Step::IfLayer`],
 //! [`crate::registry::entries`]) instead of reading a flag.
-
-/// One layer of gameplay rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Layer {
-    /// What the original game does. Always played.
-    Original,
-    /// What OpenOsaka adds on top of the original; `game.hidden_content` plays it.
-    OpenOsaka,
-}
+pub use openosaka_content::ruleset::Layer;
 
 /// The layers a world plays with: the original's, and optionally OpenOsaka's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
