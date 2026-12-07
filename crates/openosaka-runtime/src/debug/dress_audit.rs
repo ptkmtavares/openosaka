@@ -1,14 +1,10 @@
-#![expect(
-    clippy::expect_used,
-    reason = "the audit probes the scene of a world it just built (the body witness, the dress cloth, its views); a missing one is a bug of the engine or the content and ends the run"
-)]
 //! Dress visibility audit: what the eye sees of the modern dress on the PRESENTED pose (after the visual layer; what the
 //! renderer draws), measured against the body capsules and the skinned body mesh, in `modern`, `modern-nosmooth` and `original`
 //! (the yardstick: the original game's dress with its six helper colliders).
 //!
 //! ```text
 //! openosaka debug audit dress --out DIR            # flags below; the library entry point is `audit::dress_audit`
-//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(=debug::dress_audit::tests::dress_audit)'
+//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(the_dress_audit_gate_passes)'
 //! ```
 //!
 //! The existing measure of the dress (`DynamicCloth::penetration`, the gates built on it) looks at dress POINTS against the
@@ -94,8 +90,6 @@ const HOPS: usize = 16;
 /// Upper edges (in samples) of the buckets of the run-length histogram of points held deeper than `max_push`.
 const RUN_EDGES: [u32; 5] = [1, 3, 9, 24, 99];
 const RUN_BUCKETS: usize = RUN_EDGES.len() + 1;
-/// Fraction of the seeds' natural-seed spacing of the transition audit (a prime, so consecutive LCG seeds are not correlated).
-const SEED_STEP: u32 = 7919;
 /// Distinct instants the JSON lists for the sheets (the markdown shows `--list` of them).
 const JSON_LIST: usize = 200;
 /// Updates two listed instants of one run must be apart (a pose held for seconds is one instant, not thirty).
@@ -167,7 +161,7 @@ struct Cfg<'a> {
 impl<'a> Cfg<'a> {
     /// Resolves `options` against `content`; a malformed mode list is an error.
     fn new(content: &'a ContentStore, options: &DressAuditOptions) -> Result<Self, AuditError> {
-        let modes = options
+        let mut modes = options
             .modes
             .split(',')
             .map(|name| {
@@ -178,6 +172,13 @@ impl<'a> Cfg<'a> {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // A mode named twice would queue every job twice and double the samples of its tables.
+        let mut seen = Vec::new();
+        modes.retain(|mode| {
+            let new = !seen.contains(mode);
+            seen.push(*mode);
+            new
+        });
         Ok(Self {
             content,
             seeds: options.seeds,
@@ -260,7 +261,8 @@ struct Setup {
 
 const GROUP_NONE: u8 = u8::MAX;
 
-struct Instant<'a> {
+/// The measured moment of the dress and the body: the points of the dress and the body shapes of one sampled update.
+struct Moment<'a> {
     points: &'a [V],
     loose: &'a [bool],
     rigid: &'a [V],
@@ -429,13 +431,13 @@ pub(super) fn run(content: &ContentStore, options: &DressAuditOptions) -> Result
     if let Some(list) = &options.pairs {
         return Ok(single("dress-pairs.json", pairs(content, options, list)?));
     }
+    let transition = TransitionCfg::new(content, &options.transition)?;
     let started = std::time::Instant::now();
     let setup = build_setup(content)?;
     eprintln!("{}", setup.facts.text);
     if cfg.facts_only {
         return Ok(single("dress-facts.md", setup.facts.text));
     }
-    let transition = TransitionCfg::new(content, &options.transition)?;
     let runs = run_all(&setup, &cfg, &transition)?;
     let (json, md) = report(&cfg, &setup, &runs, started.elapsed());
     let mut files = vec![("dress-audit.json".to_string(), json), ("dress-audit.md".to_string(), md)];
@@ -466,14 +468,6 @@ mod tests {
     use crate::debug::transition_audit::FORCED_SEED;
     use crate::world::CameraPointer;
 
-    #[test]
-    #[ignore = "needs imported content (OPENOSAKA_CONTENT); heavy audit, see module docs"]
-    fn dress_audit() {
-        let output =
-            crate::debug::audit::dress_audit(crate::world::test_content(), &DressAuditOptions::default()).unwrap();
-        crate::debug::audit::finish("openosaka-dress-audit", &output);
-    }
-
     /// The instrument must not be part of the experiment: the dress of a run that is observed every update ends in the very state of a
     /// run nobody looks at, and the points it measures are the vertices the renderer is given.
     #[test]
@@ -498,7 +492,7 @@ mod tests {
                 let mut observer = Observer::new(&setup, &cfg, mode, Group::Natural, FORCED_SEED);
                 for _ in 0..UPDATES {
                     world.pass(1, false)?;
-                    observer.after(&mut world);
+                    observer.after(&mut world)?;
                 }
                 let drawn: Vec<u8> = world.scene.cloth_outputs().nth(setup.cloth).expect("output").to_vec();
                 let points: Vec<V> =

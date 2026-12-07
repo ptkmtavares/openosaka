@@ -1,4 +1,5 @@
 //! Tests requiring imported content.
+mod audits;
 mod presented_frames;
 mod secondary_physics;
 mod session;

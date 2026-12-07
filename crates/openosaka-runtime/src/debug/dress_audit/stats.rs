@@ -2,6 +2,7 @@
 //! correlation.
 
 use super::{Group, Sample, Stat};
+use crate::debug::audit::nearest_rank;
 use crate::debug::transition_audit::clip_name;
 
 pub(super) fn stat(mut values: Vec<f32>) -> Stat {
@@ -12,7 +13,7 @@ pub(super) fn stat(mut values: Vec<f32>) -> Stat {
     let n = values.len();
     Stat {
         mean: (values.iter().map(|&v| f64::from(v)).sum::<f64>() / n as f64) as f32,
-        p99: values[(((n - 1) as f64) * 0.99).round() as usize],
+        p99: nearest_rank(&values, 0.99),
         max: values[n - 1],
     }
 }
@@ -61,7 +62,7 @@ pub(super) fn clip_pair(s: &Sample) -> String {
 }
 
 pub(super) fn clip_label(clip: u16) -> String {
-    if clip == 0 { "-".to_string() } else { clip_name(Some(usize::from(clip) - 1)) }
+    clip_name(usize::from(clip).checked_sub(1)).to_owned()
 }
 
 pub(super) type Key = (Group, u32, u32);

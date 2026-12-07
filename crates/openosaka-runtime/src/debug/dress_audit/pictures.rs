@@ -9,6 +9,7 @@ use openosaka_scene::physics::BodyWitness;
 use openosaka_sim::registry::ENTRIES;
 
 use super::drivers::{observed_pass, spec};
+use super::sample::{observe_error, observed_witness};
 use super::setup::build_setup;
 use super::stats::clip_label;
 use super::{Cfg, DRESS_MODEL, FOOT_DROP, Group, Mode, Observer, RunOut, SPOT_PAD, V};
@@ -36,6 +37,21 @@ fn screen_box(pv_rows: &[[f32; 4]; 4], viewport: (u32, u32), points: &[V]) -> Op
     Some(out)
 }
 
+/// The pixel size of the canvas of the window-config index `resolution`.
+fn canvas_size(resolution: u8) -> Result<(u32, u32), AuditError> {
+    crate::world::window_size(i32::from(resolution)).map_err(observe_error)
+}
+
+/// Adds to `around` the ends of the lower-leg capsules of `witness`, the foot hanging [`FOOT_DROP`] under the ankle.
+fn add_lower_legs(witness: &BodyWitness, around: &mut Vec<V>) {
+    for capsule in
+        witness.capsules().iter().filter(|c| c.name.contains("ashiL1->ashiL2") || c.name.contains("ashiR1->ashiR2"))
+    {
+        around.push(capsule.a);
+        around.push([capsule.b[0], capsule.b[1] - FOOT_DROP, capsule.b[2]]);
+    }
+}
+
 pub(super) fn spots(content: &ContentStore, resolution: u8, list: &str) -> Result<String, AuditError> {
     let mut wanted: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for item in list.split(',').filter(|i| !i.trim().is_empty()) {
@@ -52,37 +68,28 @@ pub(super) fn spots(content: &ContentStore, resolution: u8, list: &str) -> Resul
             world.set_prepare_presentation(true);
             let mut found = Vec::new();
             let last = updates.iter().copied().max().unwrap_or(0);
-            let mut witness = None;
+            let mut kept = None;
             for update in 1..=last {
                 world.pass(1, false)?;
                 if !updates.contains(&update) {
                     continue;
                 }
                 let shapes = world.scene.cloth_shapes();
-                let cloth = shapes.iter().position(|s| s.model == DRESS_MODEL).expect("the dress");
-                let points: Vec<V> = world.scene.cloth_states().nth(cloth).map(|(p, _)| p.to_vec()).unwrap_or_default();
-                if witness.is_none() {
-                    witness = Some(world.scene.body_witness()?);
-                }
-                let witness = witness.as_mut().expect("witness");
-                world.scene.observe_body(witness)?;
-                let mut around = points;
-                for capsule in witness
-                    .capsules()
+                let cloth = shapes
                     .iter()
-                    .filter(|c| c.name.contains("ashiL1->ashiL2") || c.name.contains("ashiR1->ashiR2"))
-                {
-                    around.push(capsule.a);
-                    around.push([capsule.b[0], capsule.b[1] - FOOT_DROP, capsule.b[2]]);
-                }
-                let _ = &world.presentation.frame;
-                let Some(frame) = world.presentation.frame.as_ref() else { continue };
-                let canvas_size = match resolution {
-                    0 => (640, 480),
-                    1 => (800, 600),
-                    _ => (1280, 1024),
-                };
-                if let Some(b) = screen_box(&frame.pv_rows, canvas_size, &around) {
+                    .position(|s| s.model == DRESS_MODEL)
+                    .ok_or_else(|| observe_error(format!("the world has no cloth of the model {DRESS_MODEL}")))?;
+                let points: Vec<V> = world.scene.cloth_states().nth(cloth).map(|(p, _)| p.to_vec()).unwrap_or_default();
+                let witness = observed_witness(&mut world, kept.take())?;
+                let mut around = points;
+                add_lower_legs(&witness, &mut around);
+                kept = Some(witness);
+                let frame = world
+                    .presentation
+                    .frame
+                    .as_ref()
+                    .ok_or_else(|| observe_error(format!("no presented frame at update {update}")))?;
+                if let Some(b) = screen_box(&frame.pv_rows, canvas_size(resolution)?, &around) {
                     found.push((update, b));
                 }
             }
@@ -108,24 +115,13 @@ fn pair_tick(
 ) -> Result<Option<String>, AuditError> {
     let before = observer.samples.len();
     observed_pass(world, observer)?;
-    let Some(sample) = (observer.samples.len() > before).then(|| observer.samples.last().cloned()).flatten() else {
-        return Ok(None);
-    };
+    let Some(sample) = observer.samples.get(before) else { return Ok(None) };
     let cloth = observer.setup.cloth;
     let points: Vec<V> = world.scene.cloth_states().nth(cloth).map(|(p, _)| p.to_vec()).unwrap_or_default();
     world.scene.observe_body(witness).map_err(|error| AuditError::Observe { cause: error.to_string() })?;
     let mut around = points;
-    for capsule in
-        witness.capsules().iter().filter(|c| c.name.contains("ashiL1->ashiL2") || c.name.contains("ashiR1->ashiR2"))
-    {
-        around.push(capsule.a);
-        around.push([capsule.b[0], capsule.b[1] - FOOT_DROP, capsule.b[2]]);
-    }
-    let canvas_size = match resolution {
-        0 => (640, 480),
-        1 => (800, 600),
-        _ => (1280, 1024),
-    };
+    add_lower_legs(witness, &mut around);
+    let canvas_size = canvas_size(resolution)?;
     let found = world.presentation.frame.as_ref().and_then(|frame| screen_box(&frame.pv_rows, canvas_size, &around));
     let boxed = found.map_or_else(
         || "null".to_string(),

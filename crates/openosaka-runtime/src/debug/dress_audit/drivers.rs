@@ -1,15 +1,15 @@
 //! Running the corpus: the world of each run, the natural, natural-sequence and forced drivers and the worker threads.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
 use openosaka_sim::registry::{ENTRIES, Kind};
 
-use super::{Cfg, Group, Mode, Observer, RunOut, SEED_STEP, Setup};
+use super::{Cfg, Group, Mode, Observer, RunOut, Setup};
 use crate::debug::audit::{AuditError, with_world};
 use crate::debug::transition_audit::{
-    Cfg as TransitionCfg, FORCED_SEED, Script, Visit, cycles, drive, drive_script, scripts,
+    Cfg as TransitionCfg, FORCED_SEED, Script, Visit, cycles, drive, drive_script, natural_seed, scripts,
 };
 use crate::world::Autonomous;
 use crate::world::CameraPointer;
@@ -54,13 +54,12 @@ pub(super) const MEDIUM: u8 = 1;
 /// One observed update: the world pass, then the observer's look at it.
 pub(super) fn observed_pass(world: &mut Autonomous<'_>, observer: &mut Observer<'_>) -> Result<(), AuditError> {
     world.pass(1, false).map_err(|error| AuditError::Pass { cause: error.to_string() })?;
-    observer.after(world);
-    Ok(())
+    observer.after(world)
 }
 
 fn natural(setup: &Setup, cfg: &Cfg<'_>, mode: Mode, index: u32) -> Result<RunOut, AuditError> {
     let pointer = CameraPointer::default();
-    let seed = FORCED_SEED.wrapping_add(index.wrapping_mul(SEED_STEP));
+    let seed = natural_seed(index);
     with_world(spec(cfg.content, mode, &pointer, seed, MEDIUM), |input| {
         let mut world = input.build()?;
         let mut observer = Observer::new(setup, cfg, mode, Group::Natural, seed);
@@ -148,40 +147,55 @@ pub(super) fn run_all(setup: &Setup, cfg: &Cfg<'_>, transition: &TransitionCfg<'
         }
     }
     let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
     let started = std::time::Instant::now();
     let results = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..cfg.threads {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(&(mode, job)) = jobs.get(index) else { break };
-                    let out = match job {
-                        Job::Natural(i) => natural(setup, cfg, mode, i),
-                        Job::Sequence(w) => sequence(setup, cfg, transition, mode, w),
-                        Job::Forced(w) => forced(setup, cfg, transition, mode, w),
-                    };
-                    if let Ok(out) = &out {
-                        eprintln!(
-                            "[dress-audit] {index}/{} {} {:?} done at {:?}: {} samples",
-                            jobs.len(),
-                            mode.name(),
-                            out.group,
-                            started.elapsed(),
-                            out.samples.len()
-                        );
+        let workers: Vec<_> = (0..cfg.threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    loop {
+                        // A failed job ends the run: no worker starts another 36000-update job whose result is dropped.
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&(mode, job)) = jobs.get(index) else { break };
+                        if failed.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let out = match job {
+                            Job::Natural(i) => natural(setup, cfg, mode, i),
+                            Job::Sequence(w) => sequence(setup, cfg, transition, mode, w),
+                            Job::Forced(w) => forced(setup, cfg, transition, mode, w),
+                        };
+                        match &out {
+                            Ok(out) => eprintln!(
+                                "[dress-audit] {index}/{} {} {:?} done at {:?}: {} samples",
+                                jobs.len(),
+                                mode.name(),
+                                out.group,
+                                started.elapsed(),
+                                out.samples.len()
+                            ),
+                            Err(_) => failed.store(true, Ordering::Relaxed),
+                        }
+                        // A poisoned lock only means a sibling worker panicked; the results already pushed are still whole.
+                        results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((index, out));
                     }
-                    // A poisoned lock only means a sibling worker panicked; the results already pushed are still whole.
-                    results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(out);
-                }
-            });
+                })
+            })
+            .collect();
+        let mut panicked = false;
+        for worker in workers {
+            if worker.join().is_err() {
+                failed.store(true, Ordering::Relaxed);
+                panicked = true;
+            }
         }
-    });
-    let mut out = results
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
+        if panicked { Err(AuditError::WorkerPanicked) } else { Ok(()) }
+    })?;
+    // The error of the run is the one of the first job (in job order) that failed, whatever order the workers finished in.
+    let mut results = results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    results.sort_by_key(|(index, _)| *index);
+    let mut out = results.into_iter().map(|(_, out)| out).collect::<Result<Vec<_>, _>>()?;
     out.sort_by_key(|r| (r.mode, r.group, r.id));
     Ok(out)
 }

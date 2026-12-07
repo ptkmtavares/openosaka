@@ -10,6 +10,7 @@ use openosaka_scene::physics::BodyWitness;
 
 use super::drivers::{MEDIUM, spec};
 use super::geometry::{hit_ray, triangle_boxes, unit};
+use super::sample::{cloth_state, observe_error, observed_witness};
 use super::{COVER_RAY, DRESS_MODEL, Facts, GROUP_NONE, Mode, Role, Row, Setup, V};
 use crate::debug::audit::{AuditError, with_world};
 use crate::debug::transition_audit::FORCED_SEED;
@@ -43,6 +44,8 @@ pub(super) fn hop_distances(count: usize, links: &[(u32, u32, f32)], loose: &[bo
 const FACING: f32 = 0.35;
 /// Share of the normal pointing down above which a vertex of the hips is the underside (the crotch).
 const UNDERSIDE: f32 = 0.5;
+/// Rest length at or under which a link is a weld of two coincident points, not a real link (world units).
+const WELD_LENGTH: f32 = 0.01;
 
 /// The group of a body-mesh vertex: its bone, the hips and the torso split by where the normal faces (`forward` is the direction
 /// the body faces on the floor in the pose the groups are made in).
@@ -75,14 +78,14 @@ pub(super) fn build_setup(content: &ContentStore) -> Result<Setup, AuditError> {
     let original = with_world(spec(content, Mode::Original, &pointer, FORCED_SEED, MEDIUM), |input| {
         let mut world = input.build()?;
         world.pass(1, false)?;
-        Ok(setup_of(&mut world))
+        Ok(setup_of(&mut world)?)
     })
     .map_err(|error| AuditError::World { context: "the setup world".to_string(), cause: error.to_string() })?;
     // The same instant of the modern dress: the coverage of the standing rest pose must not depend on the dress that is worn.
     let modern_covered = with_world(spec(content, Mode::Modern, &pointer, FORCED_SEED, MEDIUM), |input| {
         let mut world = input.build()?;
         world.pass(1, false)?;
-        Ok(covered_vertices(&mut world, original.cloth, &original.triangles))
+        Ok(covered_vertices(&mut world, original.cloth, &original.triangles)?)
     })
     .map_err(|error| AuditError::World { context: "the modern setup world".to_string(), cause: error.to_string() })?;
     let mut setup = original;
@@ -97,32 +100,36 @@ pub(super) fn build_setup(content: &ContentStore) -> Result<Setup, AuditError> {
     Ok(setup)
 }
 
-/// The body-mesh vertices covered by the dress triangles right now (the rest-pose mask rule), for any world.
-fn covered_vertices(world: &mut Autonomous<'_>, cloth: usize, triangles: &[[u32; 3]]) -> Vec<u32> {
-    let mut witness = world.scene.body_witness().expect("witness");
-    world.scene.observe_body(&mut witness).expect("observe");
-    let points: Vec<V> = world.scene.cloth_states().nth(cloth).map(|(p, _)| p.to_vec()).unwrap_or_default();
-    let boxes = triangle_boxes(&points, triangles);
+/// The body-mesh vertices that the dress triangles cover seen from `witness` (the rest-pose mask rule).
+fn covered_mask(witness: &BodyWitness, points: &[V], triangles: &[[u32; 3]]) -> Vec<u32> {
+    let boxes = triangle_boxes(points, triangles);
     let skin = witness.skin();
     let ignored = witness.vertex_bones();
     (0..skin.len())
         .filter(|&v| !ignored[v].1)
-        .filter(|&v| hit_ray(skin[v].0, unit(skin[v].1), COVER_RAY, &points, triangles, &boxes))
+        .filter(|&v| hit_ray(skin[v].0, unit(skin[v].1), COVER_RAY, points, triangles, &boxes))
         .map(|v| v as u32)
         .collect()
 }
 
-fn setup_of(world: &mut Autonomous<'_>) -> Setup {
+/// The body-mesh vertices covered by the dress triangles right now, for any world.
+fn covered_vertices(world: &mut Autonomous<'_>, cloth: usize, triangles: &[[u32; 3]]) -> Result<Vec<u32>, AuditError> {
+    let witness = observed_witness(world, None)?;
+    let (points, _) = cloth_state(world, cloth)?;
+    Ok(covered_mask(&witness, &points, triangles))
+}
+
+fn setup_of(world: &mut Autonomous<'_>) -> Result<Setup, AuditError> {
     let shapes = world.scene.cloth_shapes();
-    let cloth = shapes.iter().position(|shape| shape.model == DRESS_MODEL).expect("the pink dress");
+    let cloth = shapes
+        .iter()
+        .position(|shape| shape.model == DRESS_MODEL)
+        .ok_or_else(|| observe_error(format!("the world has no cloth of the model {DRESS_MODEL}")))?;
     let shape = &shapes[cloth];
-    let view = world.scene.cloth_views().expect("views").swap_remove(cloth);
-    let mut witness = world.scene.body_witness().expect("witness");
-    world.scene.observe_body(&mut witness).expect("observe");
-    let (points, loose): (Vec<V>, Vec<bool>) =
-        world.scene.cloth_states().nth(cloth).map(|(p, l)| (p.to_vec(), l.to_vec())).expect("cloth state");
-    #[expect(clippy::expect_used, reason = "the cloth solver constructs one loose flag per point")]
-    let held = witness.held_by_pins(&points, &loose).expect("cloth state has one loose flag per point");
+    let view = world.scene.cloth_views().map_err(observe_error)?.swap_remove(cloth);
+    let witness = observed_witness(world, None)?;
+    let (points, loose) = cloth_state(world, cloth)?;
+    let held = witness.held_by_pins(&points, &loose).map_err(observe_error)?;
     let capsules = witness.capsules();
     let mut rows: Vec<Row> = capsules
         .iter()
@@ -137,7 +144,7 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
             Row { name: capsule.name.clone(), role, leg: is_leg_capsule(&capsule.name) }
         })
         .collect();
-    let helpers = view.helpers.expect("helper colliders");
+    let helpers = view.helpers.ok_or_else(|| observe_error("the dress has no helper colliders"))?;
     rows.extend((0..helpers.len()).map(|i| Row { name: format!("helper {i}"), role: Role::Helper, leg: i < 2 }));
 
     let triangles = shape.triangles.clone();
@@ -147,7 +154,7 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
 
     // The facts.
     let mut text = String::new();
-    let link_lengths: Vec<f32> = shape.links.iter().map(|l| l.2).filter(|&rest| rest > 0.01).collect();
+    let link_lengths: Vec<f32> = shape.links.iter().map(|l| l.2).filter(|&rest| rest > WELD_LENGTH).collect();
     let welds = shape.links.len() - link_lengths.len();
     let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
     let edges: Vec<f32> = triangles
@@ -239,13 +246,8 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
     let skin = witness.skin();
     let bone_names = witness.bone_names();
     let vertex_bones = witness.vertex_bones();
-    let forward = forward_of(&witness);
-    let boxes = triangle_boxes(&points, &triangles);
-    let mask: Vec<u32> = (0..skin.len())
-        .filter(|&v| !vertex_bones[v].1)
-        .filter(|&v| hit_ray(skin[v].0, unit(skin[v].1), COVER_RAY, &points, &triangles, &boxes))
-        .map(|v| v as u32)
-        .collect();
+    let forward = forward_of(&witness)?;
+    let mask = covered_mask(&witness, &points, &triangles);
     let mut groups: Vec<String> = Vec::new();
     let mut group_of = vec![GROUP_NONE; skin.len()];
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -299,13 +301,13 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
             if covered.is_empty() { "-".to_string() } else { format!("{lo:.1} .. {hi:.1}") }
         );
     }
-    let links: Vec<(u32, u32, f32)> = shape.links.iter().copied().filter(|l| l.2 > 0.01).collect();
+    let links: Vec<(u32, u32, f32)> = shape.links.iter().copied().filter(|l| l.2 > WELD_LENGTH).collect();
     let free_tri: Vec<bool> = triangles.iter().map(|t| t.iter().all(|&v| loose[v as usize])).collect();
     let eligible: Vec<bool> = (0..points.len()).map(|i| loose[i] && hops[i] >= 2).collect();
-    Setup {
+    Ok(Setup {
         cloth,
         triangles,
-        max_push: max_push_of(shape),
+        max_push: shape.profile.max_push,
         rows,
         links,
         free_tri,
@@ -316,7 +318,7 @@ fn setup_of(world: &mut Autonomous<'_>) -> Setup {
         group_of,
         groups,
         facts: Facts { text, json },
-    }
+    })
 }
 
 /// The body capsules of the leg metric L: the shins and the feet (the thighs are helpers 0 and 1).
@@ -324,18 +326,18 @@ fn is_leg_capsule(name: &str) -> bool {
     matches!(name, "LegL2->ashiL1" | "LegR2->ashiR1" | "ashiL1->ashiL2" | "ashiR1->ashiR2")
 }
 
-fn max_push_of(shape: &openosaka_scene::scene::ClothShape) -> f32 {
-    shape.profile.max_push
-}
-
 /// The direction the body faces on the floor: from the ankle to the mean of the vertices the foot bone carries.
-fn forward_of(witness: &BodyWitness) -> V {
+fn forward_of(witness: &BodyWitness) -> Result<V, AuditError> {
     let (skin, bones, names) = (witness.skin(), witness.vertex_bones(), witness.bone_names());
     let mut sum = [0.0_f32; 3];
     for foot in ["ashiL2", "ashiR2"] {
         let Some(slot) = names.iter().position(|n| n == foot) else { continue };
-        let ankle =
-            witness.capsules().iter().find(|c| c.name.ends_with(&format!("->{foot}"))).map(|c| c.b).unwrap_or([0.0; 3]);
+        let ankle = witness
+            .capsules()
+            .iter()
+            .find(|c| c.name.ends_with(&format!("->{foot}")))
+            .map(|c| c.b)
+            .ok_or_else(|| observe_error(format!("the body has no capsule that ends at {foot}")))?;
         let carried: Vec<V> = (0..skin.len()).filter(|&v| usize::from(bones[v].0) == slot).map(|v| skin[v].0).collect();
         if carried.is_empty() {
             continue;
@@ -344,5 +346,8 @@ fn forward_of(witness: &BodyWitness) -> V {
         sum = add(sum, sub(mean, ankle));
     }
     sum[1] = 0.0;
-    unit(sum)
+    if sum == [0.0; 3] {
+        return Err(observe_error("no foot of the body carries a vertex: it has no facing"));
+    }
+    Ok(unit(sum))
 }

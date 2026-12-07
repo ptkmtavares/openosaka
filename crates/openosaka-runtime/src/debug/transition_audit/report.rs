@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use super::gates::{DEFECT_SHARE, FLIP_SHARE};
 use super::{ACCEPTED_LISTED, Cfg, Group, METRICS, Scored, Verdict};
 use crate::debug::audit::nearest_rank;
 
@@ -164,9 +165,9 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
         json.push_str("]}");
         let _ = writeln!(
             md,
-            "\nFailing transitions by class: `flip` the presented peak stays within 0.9-1.25x of the authoritative pop (a source pop, mostly an instance \
+            "\nFailing transitions by class: `flip` the presented peak stays within {FLIP_SHARE}-{DEFECT_SHARE}x of the authoritative pop (a source pop, mostly an instance \
             teleport flipping a limb through pi, that the layer passes through and mode off shows with the same metric); `limit` reduced, but by less than {}x \
-            (the cubic's limit); `defect` the layer adds more than 1.25x of the authoritative pop, or pops where the authoritative pose does not.\n\n\
+            (the cubic's limit); `defect` the layer adds more than {DEFECT_SHARE}x of the authoritative pop, or pops where the authoritative pose does not.\n\n\
             |group|gate|failing|flip|limit|defect|of which teleport|fail the gate|accepted|\n|---|---|---|---|---|---|---|---|---|",
             1.0 / cfg.reduction
         );
@@ -188,7 +189,7 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
         }
         let _ = writeln!(
             md,
-            "\nAccepted exceptions (`ACCEPTED_SOURCE_SNAPS`, the real teleports and the walk arrival; listed, not hidden):\n\n\
+            "\nAccepted exceptions (see `Scored::accepted`; the reason is in the last column; listed, not hidden):\n\n\
             |group|from|to|bone|metric|ratio|raw ratio (no floor)|auth|inst step|seed|frame|reason|\n|---|---|---|---|---|---|---|---|---|---|---|---|"
         );
         let mut listed = std::collections::BTreeMap::<(&str, &str), usize>::new();

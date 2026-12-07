@@ -8,7 +8,7 @@ use openosaka_sim::registry::{ENTRIES, Kind};
 use super::analysis::analyze;
 use super::drivers::{bone_names, spec};
 use super::trace::step;
-use super::{Capturer, Cfg, FORCED_SEED, Output, RefStore, Script, Trace, clip_name};
+use super::{Capturer, Cfg, FORCED_SEED, Output, RefStore, Script, Trace, clip_name, natural_seed};
 use crate::debug::audit::{AuditError, with_world};
 use crate::world::Autonomous;
 use crate::world::CameraPointer;
@@ -67,8 +67,6 @@ const FROZEN_BY: &[&str] = &["japanet", "ending"];
 const SEQUENCE_DRAWS: u32 = 32;
 /// Scripts kept per distinct command structure: a second draw changes the walk targets, hence the walk lengths into the action.
 const SEQUENCE_SAMPLES: usize = 2;
-/// Seed spacing of the script draws (a prime, as the natural seeds): consecutive LCG seeds give correlated first draws.
-const SEQUENCE_SEED_STEP: u32 = 7919;
 /// Idle updates before a script is queued, so the first boundary event lies past the frames the metrics need (`clusters` starts at 3).
 const SEQUENCE_LEAD_FRAMES: usize = 4;
 /// Updates a script may take (about 17 minutes of play): the longest builders queue under 2 minutes of clips and waits.
@@ -105,7 +103,7 @@ pub(in crate::debug) fn scripts(
                     hidden_content: false,
                     action_origins: origins,
                 };
-                let mut rng = openosaka_sim::Rng::new(FORCED_SEED.wrapping_add(draw * SEQUENCE_SEED_STEP));
+                let mut rng = openosaka_sim::Rng::new(natural_seed(draw));
                 let mut commands = openosaka_sim::action::expand_script(key, &actor, &mut rng).map_err(|error| {
                     AuditError::World { context: format!("expanding script {key}"), cause: error.to_string() }
                 })?;

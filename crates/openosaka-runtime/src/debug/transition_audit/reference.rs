@@ -2,13 +2,23 @@
 
 use super::{BINS, Hist, MIN_SAMPLES, RefStore};
 
+/// Values at or under this (and NaN) fall in the first bin: the lower edge of a [`Hist`].
+pub(super) const HIST_FLOOR: f32 = 1e-5;
+/// Bins per power of ten of a [`Hist`]: a bin is a 12 % wide step.
+const BINS_PER_DECADE: f32 = 20.0;
+/// Decades below 1 that [`HIST_FLOOR`] lies: `log10(1e-5)`.
+const FLOOR_DECADES: f32 = 5.0;
+
 impl Hist {
     pub(super) fn new() -> Self {
         Self { bins: vec![0; BINS], n: 0 }
     }
-    #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
     fn bin(value: f32) -> usize {
-        if !(value > 1e-5) { 0 } else { (((value.log10() + 5.0) * 20.0) as usize).min(BINS - 1) }
+        if value.is_nan() || value <= HIST_FLOOR {
+            0
+        } else {
+            (((value.log10() + FLOOR_DECADES) * BINS_PER_DECADE) as usize).min(BINS - 1)
+        }
     }
     pub(super) fn add(&mut self, value: f32) {
         self.bins[Self::bin(value)] += 1;
@@ -21,16 +31,35 @@ impl Hist {
         for (index, &count) in self.bins.iter().enumerate() {
             seen += u64::from(count);
             if seen >= want {
-                return 10f32.powf((index + 1) as f32 / 20.0 - 5.0);
+                return 10f32.powf((index + 1) as f32 / BINS_PER_DECADE - FLOOR_DECADES);
             }
         }
-        10f32.powf(BINS as f32 / 20.0 - 5.0)
+        10f32.powf(BINS as f32 / BINS_PER_DECADE - FLOOR_DECADES)
     }
     fn merge(&mut self, other: &Hist) {
         for (a, b) in self.bins.iter_mut().zip(&other.bins) {
             *a += b;
         }
         self.n += other.n;
+    }
+}
+
+/// Adds the histograms of `other` to those of `mine` under every key; a key `mine` lacks gets a copy.
+fn merge_into<K: Copy + Eq + std::hash::Hash>(
+    mine: &mut std::collections::HashMap<K, [Hist; 6]>,
+    other: &std::collections::HashMap<K, [Hist; 6]>,
+) {
+    for (key, hists) in other {
+        match mine.get_mut(key) {
+            Some(mine) => {
+                for (a, b) in mine.iter_mut().zip(hists) {
+                    a.merge(b);
+                }
+            }
+            None => {
+                mine.insert(*key, hists.clone());
+            }
+        }
     }
 }
 
@@ -48,31 +77,10 @@ impl RefStore {
             h.add(v);
         }
     }
-    pub(super) fn merge(&mut self, other: RefStore) {
-        for (key, hists) in other.clip {
-            match self.clip.get_mut(&key) {
-                Some(mine) => {
-                    for (a, b) in mine.iter_mut().zip(&hists) {
-                        a.merge(b);
-                    }
-                }
-                None => {
-                    self.clip.insert(key, hists);
-                }
-            }
-        }
-        for (key, hists) in other.global {
-            match self.global.get_mut(&key) {
-                Some(mine) => {
-                    for (a, b) in mine.iter_mut().zip(&hists) {
-                        a.merge(b);
-                    }
-                }
-                None => {
-                    self.global.insert(key, hists);
-                }
-            }
-        }
+    /// Adds what `other` collected; `other` stays whole (several references are built from the same workers' stores).
+    pub(super) fn merge(&mut self, other: &RefStore) {
+        merge_into(&mut self.clip, &other.clip);
+        merge_into(&mut self.global, &other.global);
     }
     /// p99.9 of `metric` for `bone` in `clip` (global bone distribution when the clip has too few samples).
     pub(super) fn p999(&self, clip: Option<usize>, bone: usize, metric: usize) -> f32 {

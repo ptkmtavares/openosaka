@@ -7,7 +7,8 @@
 use super::transition_audit as transitions;
 use openosaka_content::ContentStore;
 
-/// `with_world` for the audits, whose closures fail with boxed errors of their own.
+/// `with_world` for the audits, whose closures fail with boxed errors of their own: it only pins the closure's error type, so
+/// that the audits' closures infer it.
 pub(super) fn with_world<R>(
     spec: crate::world::WorldSpec<'_>,
     run: impl FnOnce(crate::world::WorldInput<'_>) -> Result<R, Box<dyn std::error::Error>>,
@@ -50,7 +51,7 @@ const DRESS_LIST: usize = 30;
 /// A gate that fails is not an error: it is in [`AuditOutput::failures`]. The texts are what `openosaka debug audit` prints.
 #[derive(Debug)]
 pub enum AuditError {
-    /// An option does not hold what its syntax asks for: `` `option` must expected, found `found` ``.
+    /// An option does not hold what its syntax asks for. Rendered as `` `<option>` must <expected>, found `<found>` ``.
     BadOption {
         /// The option, as its `--flag` is named.
         option: &'static str,
@@ -59,7 +60,7 @@ pub enum AuditError {
         /// What it was given.
         found: String,
     },
-    /// One item of a list option is malformed: `` `option`: `item` is not shape ``.
+    /// One item of a list option is malformed. Rendered as `` `<option>`: `<item>` is not <shape>  ``.
     BadItem {
         /// The option, as its `--flag` is named.
         option: &'static str,
@@ -334,44 +335,4 @@ pub fn transition_audit(content: &ContentStore, options: &TransitionAuditOptions
 /// run; the dress audit enforces no gate, so [`AuditOutput::failures`] stays empty.
 pub fn dress_audit(content: &ContentStore, options: &DressAuditOptions) -> Result<AuditOutput, AuditError> {
     super::dress_audit::run(content, options)
-}
-
-/// What the `#[ignore]`d audit tests do with an audit's output: write its files under the temp directory `name` and
-/// assert that no gate failed.
-#[cfg(test)]
-pub(super) fn finish(name: &str, output: &AuditOutput) {
-    let dir = std::env::temp_dir().join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    for (file, text) in &output.files {
-        std::fs::write(dir.join(file), text).unwrap();
-    }
-    eprintln!("[audit] wrote {} files to {}", output.files.len(), dir.display());
-    assert!(output.failures.is_empty(), "the audit gates failed:\n{}", output.failures.join("\n"));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The defaults are the standard runs the audits had as environment knobs; the gate is the default transition run.
-    #[test]
-    fn the_default_options_are_the_standard_runs() {
-        let t = TransitionAuditOptions::default();
-        assert_eq!((t.modes.as_str(), t.enforce.as_str(), t.seeds, t.updates), ("off,on", "on", 20, 36_000));
-        assert_eq!((t.forced, t.forced_stride, t.sequence, t.table), (true, 1, true, true));
-        assert_eq!((t.play_ms, t.blend, t.window), (600.0, 30.0, 30));
-        assert_eq!((t.threshold, t.reduction, t.teleport, t.cloth_limit), (1.5, 0.5, 8.0, 80.0));
-        assert!(t.threads.is_none() && t.scripts.is_none() && t.floors.is_none() && t.pair.is_none());
-        assert!(!t.plain && !t.loose && !t.list_bones);
-    }
-
-    #[test]
-    fn the_default_dress_options_are_the_standard_run() {
-        let d = DressAuditOptions::default();
-        assert_eq!((d.seeds, d.updates, d.every, d.list), (12, 36_000, 4, 30));
-        assert_eq!((d.sequence, d.forced, d.forced_stride, d.facts), (true, false, 8, false));
-        assert_eq!((d.modes.as_str(), d.canvas.as_str()), ("modern,modern-nosmooth,original", "big"));
-        assert!(d.spots.is_none() && d.pairs.is_none() && d.dump.is_none() && d.threads.is_none());
-        assert_eq!(d.transition.play_ms, 600.0);
-    }
 }

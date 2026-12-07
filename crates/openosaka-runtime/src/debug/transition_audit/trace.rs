@@ -43,6 +43,21 @@ impl Trace {
         self.cloth.clear();
         self.body.clear();
     }
+    /// Reserves room for `frames` more frames of every series, for a run whose length is known.
+    pub(super) fn reserve(&mut self, frames: usize) {
+        let samples = frames * self.bones;
+        for v in [&mut self.rv, &mut self.tl, &mut self.wp, &mut self.rp, &mut self.trv, &mut self.twp] {
+            v.reserve(samples);
+        }
+        self.dm.reserve(samples);
+        self.rr.reserve(samples);
+        self.tr.reserve(samples);
+        self.reset.reserve(samples);
+        self.inst.reserve(frames);
+        self.info.reserve(frames);
+        self.cloth.reserve(frames);
+        self.body.reserve(frames);
+    }
     pub(super) fn frames(&self) -> usize {
         self.info.len()
     }
@@ -193,7 +208,7 @@ impl Capturer {
     /// Append the presented pose of the last callback (`Transition::samples`) and its controller info.
     /// World positions compose the gameplay instance, translation included: at walk arrivals and door handoffs the
     /// source moves the instance and counter-moves koshi, so only the composite is meaningful.
-    fn capture(&mut self, world: &Autonomous<'_>, info: Info, trace: &mut Trace) {
+    fn capture(&mut self, world: &Autonomous<'_>, info: Info, trace: &mut Trace) -> Result<(), AuditError> {
         let actor = world.sim.actor();
         let pose = &actor.pose;
         let instance =
@@ -217,7 +232,11 @@ impl Capturer {
             let local = local_matrix(&s);
             let (parent, relative_parent) = match pose.parent(bone) {
                 Some(p) => {
-                    assert!(p < bone, "bone {bone} parent {p} not evaluated first");
+                    if p >= bone {
+                        return Err(AuditError::Observe {
+                            cause: format!("bone {bone}: its parent {p} is not evaluated first"),
+                        });
+                    }
                     (self.world[p], self.relative[p])
                 }
                 None => (instance, openosaka_core::math::IDENTITY),
@@ -248,6 +267,7 @@ impl Capturer {
         let body = physics::body_deviation(world);
         trace.body.push([body.mean, body.max]);
         trace.info.push(info);
+        Ok(())
     }
 }
 
@@ -264,6 +284,5 @@ pub(super) fn step(world: &mut Autonomous<'_>, capturer: &mut Capturer, trace: &
         event: before != after,
         action_event: before.current != after.current || before.pending != after.pending,
     };
-    capturer.capture(world, info, trace);
-    Ok(())
+    capturer.capture(world, info, trace)
 }

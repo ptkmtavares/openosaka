@@ -6,11 +6,41 @@ use super::geometry::{
     box_of, boxes_meet, hit_ray, nearest_hit, point_segment_distance, segment_triangle_distance, triangle_boxes, unit,
 };
 use super::{
-    COVER_RAY, Cfg, DEPTH_SEEN, Deep, GROUP_NONE, Group, HOPS, Instant, Mode, Observer, PIERCE_RAY, PIERCE_SHALLOW,
+    COVER_RAY, Cfg, DEPTH_SEEN, Deep, GROUP_NONE, Group, HOPS, Mode, Moment, Observer, PIERCE_RAY, PIERCE_SHALLOW,
     PIERCED_TRIANGLE, RUN_EDGES, Role, RowSample, RunOut, STILL_BODY, Sample, Setup, Snap, V,
 };
+use crate::debug::audit::{AuditError, nearest_rank};
 use crate::world::Autonomous;
 use crate::world::physics;
+use openosaka_scene::physics::BodyWitness;
+
+/// An audit error for a scene that cannot be observed.
+pub(super) fn observe_error(cause: impl std::fmt::Display) -> AuditError {
+    AuditError::Observe { cause: cause.to_string() }
+}
+
+/// The body witness of `world` (`kept`, or a new one) brought up to the world's current update.
+pub(super) fn observed_witness(
+    world: &mut Autonomous<'_>,
+    kept: Option<BodyWitness>,
+) -> Result<BodyWitness, AuditError> {
+    let mut witness = match kept {
+        Some(witness) => witness,
+        None => world.scene.body_witness().map_err(observe_error)?,
+    };
+    world.scene.observe_body(&mut witness).map_err(observe_error)?;
+    Ok(witness)
+}
+
+/// The points and the loose flags of the cloth `cloth` of `world`.
+pub(super) fn cloth_state(world: &Autonomous<'_>, cloth: usize) -> Result<(Vec<V>, Vec<bool>), AuditError> {
+    world
+        .scene
+        .cloth_states()
+        .nth(cloth)
+        .map(|(points, loose)| (points.to_vec(), loose.to_vec()))
+        .ok_or_else(|| observe_error(format!("the world has no cloth state {cloth}")))
+}
 
 pub(super) fn bucket(length: u32) -> usize {
     RUN_EDGES.iter().position(|&edge| length <= edge).unwrap_or(RUN_EDGES.len())
@@ -40,7 +70,7 @@ impl<'a> Observer<'a> {
 
     /// One update of the world was run: note its clip and, every `every` updates, measure the dress; the update before a
     /// measured one is snapshotted for the jitter.
-    pub(super) fn after(&mut self, world: &mut Autonomous<'_>) {
+    pub(super) fn after(&mut self, world: &mut Autonomous<'_>) -> Result<(), AuditError> {
         self.count += 1;
         let clip = world.sim.controller().current().map_or(0, |i| u16::try_from(i + 1).unwrap_or(u16::MAX));
         self.clips.push(clip);
@@ -49,49 +79,41 @@ impl<'a> Observer<'a> {
             self.cur_clip = clip;
         }
         if self.count.is_multiple_of(self.every) {
-            self.sample(world);
+            self.sample(world)?;
         }
         if (self.count + 1).is_multiple_of(self.every) {
-            self.snapshot(world);
+            self.snapshot(world)?;
         }
+        Ok(())
     }
 
     /// The points of the dress and the body capsules of this update, kept for the next one.
-    fn snapshot(&mut self, world: &mut Autonomous<'_>) {
-        let mut witness = match self.witness.take() {
-            Some(witness) => witness,
-            None => world.scene.body_witness().expect("witness"),
-        };
-        world.scene.observe_body(&mut witness).expect("observe");
-        let points: Vec<V> =
-            world.scene.cloth_states().nth(self.setup.cloth).map(|(p, _)| p.to_vec()).expect("cloth state");
+    fn snapshot(&mut self, world: &mut Autonomous<'_>) -> Result<(), AuditError> {
+        let witness = observed_witness(world, self.witness.take())?;
+        let (points, _) = cloth_state(world, self.setup.cloth)?;
         let bodies = witness.capsules().iter().map(|c| (c.a, c.b, c.radius)).collect();
         self.witness = Some(witness);
         self.snap = Some(Snap { update: self.count, points, bodies });
+        Ok(())
     }
 
     /// Measures the dress now.
-    fn sample(&mut self, world: &mut Autonomous<'_>) {
+    fn sample(&mut self, world: &mut Autonomous<'_>) -> Result<(), AuditError> {
         let setup = self.setup;
-        let views = world.scene.cloth_views().expect("cloth views");
+        let views = world.scene.cloth_views().map_err(observe_error)?;
         if !views[setup.cloth].drawn {
             self.hidden += 1;
             self.last_sampled = None;
-            return;
+            return Ok(());
         }
-        let mut witness = match self.witness.take() {
-            Some(witness) => witness,
-            None => world.scene.body_witness().expect("witness"),
-        };
-        world.scene.observe_body(&mut witness).expect("observe");
-        let (points, loose): (Vec<V>, Vec<bool>) =
-            world.scene.cloth_states().nth(setup.cloth).map(|(p, l)| (p.to_vec(), l.to_vec())).expect("cloth state");
+        let witness = observed_witness(world, self.witness.take())?;
+        let (points, loose) = cloth_state(world, setup.cloth)?;
         let view = &views[setup.cloth];
-        let helpers = view.helpers.expect("helpers");
+        let helpers = view.helpers.ok_or_else(|| observe_error("the dress has no helper colliders"))?;
         let capsules = witness.capsules();
         let mut shapes: Vec<(V, V, f32)> = capsules.iter().map(|c| (c.a, c.b, c.radius)).collect();
         shapes.extend(helpers);
-        let instant = Instant { points: &points, loose: &loose, rigid: &view.rigid, shapes, skin: witness.skin() };
+        let instant = Moment { points: &points, loose: &loose, rigid: &view.rigid, shapes, skin: witness.skin() };
         let reach = physics::cloth_pieces(world).get(setup.cloth).map_or(0.0, |piece| piece.reach);
         let solver_depth =
             world.scene.cloth_penetrations().and_then(|found| found.get(setup.cloth).map(|p| p.body)).unwrap_or(0.0);
@@ -125,11 +147,12 @@ impl<'a> Observer<'a> {
                 sample.still = true;
                 sample.jit_mean = moved.iter().sum::<f32>() / moved.len() as f32;
                 sample.jit_max = moved[moved.len() - 1];
-                sample.jit_p99 = moved[(((moved.len() - 1) as f64) * 0.99).round() as usize];
+                sample.jit_p99 = nearest_rank(&moved, 0.99);
             }
         }
         self.witness = Some(witness);
         self.samples.push(sample);
+        Ok(())
     }
 
     /// The runs still open end here (the world, or the continuity of the samples, ended).
@@ -158,7 +181,7 @@ impl<'a> Observer<'a> {
 }
 
 /// Measures one instant (see the module documentation): M1, M2, M3 and M4.
-fn measure(setup: &Setup, now: &Instant<'_>, runs: &mut [u32], deep: &mut Deep, update: u32) -> Sample {
+fn measure(setup: &Setup, now: &Moment<'_>, runs: &mut [u32], deep: &mut Deep, update: u32) -> Sample {
     let rows = setup.rows.len();
     let mut sample = Sample {
         group: Group::Natural,

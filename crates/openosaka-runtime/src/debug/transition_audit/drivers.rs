@@ -42,13 +42,19 @@ pub(super) fn spec<'a>(cfg: &Cfg<'a>, pointer: &'a CameraPointer, smooth: bool, 
     }
 }
 
+fn list_bones_once(listed: &std::sync::Once, enabled: bool, print: impl FnOnce()) {
+    if enabled {
+        listed.call_once(print);
+    }
+}
+
 pub(super) fn bone_names(world: &Autonomous<'_>, cfg: &Cfg<'_>) -> Vec<String> {
-    if cfg.list_bones {
+    list_bones_once(&cfg.listed_bones, cfg.list_bones, || {
         let pose = &world.sim.actor().pose;
         for (i, t) in pose.osaka().iter().enumerate() {
             eprintln!("[bone] {i} {} parent {:?}", t.name(), pose.parent(i).map(|p| pose.osaka()[p].name()));
         }
-    }
+    });
     world.sim.actor().pose.osaka().iter().map(|t| t.name().to_string()).collect()
 }
 
@@ -58,6 +64,7 @@ pub(super) fn natural(cfg: &Cfg<'_>, smooth: bool, seed: u32) -> Result<Output, 
         let mut world = input.build()?;
         let bones = bone_names(&world, cfg);
         let mut trace = Trace::new(bones.len(), cfg);
+        trace.reserve(cfg.updates as usize);
         let mut capturer = Capturer::new(bones.len());
         for _ in 0..cfg.updates {
             step(&mut world, &mut capturer, &mut trace)?;
@@ -151,7 +158,7 @@ pub(in crate::debug) fn drive(
         ends.push(queued);
         pushed += 1;
     }
-    let (mut started, mut tail, mut history) = (0, 0, vec![]);
+    let (mut started, mut tail, mut history) = (0, 0, Vec::<(u8, bool, Option<usize>, usize)>::new());
     // A visit may take this long since the previous one started: clips queued without a duration token (`play_ms` 0) play to
     // their end, so a total budget scaled by the play time would run out in the middle of a cycle. The floor lets a still-running
     // slow walk of the previous cycle finish before a two-visit cycle starts.
@@ -161,8 +168,7 @@ pub(in crate::debug) fn drive(
         since_start += 1;
         advance(world)?;
         let c = world.sim.controller();
-        let now =
-            (c.state().as_u8(), c.blending(), clip_name(c.current()), c.queue_names().collect::<Vec<_>>().join(","));
+        let now = (c.state().as_u8(), c.blending(), c.current(), c.queue_len());
         if history.last() != Some(&now) {
             history.push(now);
         }
@@ -184,18 +190,24 @@ pub(in crate::debug) fn drive(
         }
     }
     let c = world.sim.controller();
-    eprintln!("{history:?}");
-    if let Some(i) = c.current() {
-        eprintln!(
-            "words {:?} dt {} shop {} ",
+    let words = c.current().map_or_else(String::new, |i| {
+        format!(
+            ", words {:?} dt {} shop {}",
             world.sim.objects().snapshot(i).map(f32::from_bits),
             world.sim.last_dt(),
             world.sim.shop().open
-        );
-    }
+        )
+    });
+    let recent: Vec<String> = history
+        .iter()
+        .rev()
+        .take(12)
+        .rev()
+        .map(|(state, blending, current, queued)| format!("({state}, {blending}, {}, {queued})", clip_name(*current)))
+        .collect();
     Err(AuditError::Stalled {
         detail: format!(
-            "forced drive did not finish ({} of {} visits): state {} current {:?} pending {:?} blending {} queue {:?}, last visit {}",
+            "forced drive did not finish ({} of {} visits): state {} current {:?} pending {:?} blending {} queue {:?}, last visit {}; recent (state, blending, current, queued): {}{words}",
             pushed,
             visits.len(),
             c.state().as_u8(),
@@ -203,7 +215,8 @@ pub(in crate::debug) fn drive(
             c.pending(),
             c.blending(),
             c.queue_names().collect::<Vec<_>>(),
-            ENTRIES[visits[pushed - 1].entry].action
+            ENTRIES[visits[pushed - 1].entry].action,
+            recent.join(" ")
         ),
     })
 }
@@ -298,7 +311,7 @@ pub(super) fn merge(outputs: Vec<Output>) -> Output {
     let mut merged = Output { raws: vec![], refs: RefStore::default(), bones: vec![], missing: 0, designated: 0 };
     for o in outputs {
         merged.raws.extend(o.raws);
-        merged.refs.merge(o.refs);
+        merged.refs.merge(&o.refs);
         merged.missing += o.missing;
         merged.designated += o.designated;
         if merged.bones.is_empty() {
@@ -306,4 +319,24 @@ pub(super) fn merge(outputs: Vec<Output>) -> Output {
         }
     }
     merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_audit_lists_bones_once_despite_parallel_worlds() {
+        let output = std::sync::Mutex::new(Vec::new());
+        for bone in ["first content", "second content"] {
+            let listed = std::sync::Once::new();
+            list_bones_once(&listed, false, || output.lock().unwrap().push("disabled"));
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| list_bones_once(&listed, true, || output.lock().unwrap().push(bone)));
+                }
+            });
+        }
+        assert_eq!(*output.lock().unwrap(), ["first content", "second content"]);
+    }
 }

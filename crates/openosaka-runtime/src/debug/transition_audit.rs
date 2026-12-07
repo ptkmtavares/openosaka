@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! openosaka debug audit transitions --out DIR      # flags below; the library entry point is `audit::transition_audit`
-//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(=debug::transition_audit::tests::transition_audit)'
+//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(the_transition_audit_gate_passes)'
 //! ```
 //!
 //! Sources: (1) natural: `--seeds` real-world seeds stepped `--updates` updates each;
@@ -47,10 +47,8 @@
 //!   scored on the composite). The basis is chosen from the AUTHORITATIVE series (whichever is smaller) and applied to
 //!   the presented one, so a layer that double-counts or drops the instance translation cannot pick the favourable form.
 //!   A gameplay-instance teleport (step > `--teleport`) removes the position metrics of just the frames whose
-//!   second-difference window holds it (rotation is always judged). `--loose` restores the earlier rules (basis chosen
-//!   from the scored series, whole transition rotation-only on a teleport) to compare numbers across the tightening;
-//!   `--plain` restores the plain series and judges every frame
-//!   (the pre-scope verdict; with `--modes off` it reproduces the numbers of the first audit).
+//!   second-difference window holds it (rotation is always judged). `--loose` chooses the basis from the scored series and
+//!   judges a transition with a teleport on rotation only; `--plain` scores the plain series and judges every frame.
 //! - `failing vs global` repeats the verdict with each reference floored at the bone's global (all clips) p99.9.
 //! - Gates (`Gate`): the natural groups are `strict` (every uncured or introduced row fails); the forced groups gate
 //!   `introduced` and `defect` rows only, their `limit` and `flip` rows are reported (`Shape`). In every group the accepted
@@ -105,6 +103,7 @@ use openosaka_content::ContentStore;
 use openosaka_core::math::Mat4;
 use openosaka_sim::action::Command;
 use openosaka_sim::registry::ENTRIES;
+use reference::HIST_FLOOR;
 use report::report;
 use scoring::score;
 use sequence::sequence;
@@ -125,28 +124,36 @@ enum Scope {
     Excess,
     Reset,
 }
+/// Bins of one [`Hist`]: `reference::BINS_PER_DECADE` per decade above [`HIST_FLOOR`].
 const BINS: usize = 192;
+/// Samples a clip's histogram of a bone needs before it is that clip's reference; with fewer the bone's global one is.
 const MIN_SAMPLES: u64 = 20;
-pub(super) const FORCED_SEED: u32 = 1791895437;
+/// The seed of the forced and the sequence worlds, and of the first natural world. Any value would do: it stays fixed so
+/// that the reports of two runs describe the same worlds.
+pub(super) const FORCED_SEED: u32 = 1_791_895_437;
+/// Spacing of the natural seeds, and of the script draws (a prime: consecutive LCG seeds give correlated first draws).
+pub(super) const SEED_STEP: u32 = 7919;
+
+/// The seed of the natural run number `index`.
+pub(super) fn natural_seed(index: u32) -> u32 {
+    FORCED_SEED.wrapping_add(index.wrapping_mul(SEED_STEP))
+}
+
 /// Floor of the rotation metrics (rad per frame, and per frame squared for the acceleration): the angle at which a limb
 /// bone's tip moves about 1 px, so a bone is not charged for a swing the player cannot see. A forearm, shin or bracelet arm is
 /// 30-40 units long (about 21-28 px at 0.7 px per unit, `physics-facts.md`, LIKELY approximate), so 1.5 units (the position
-/// floor) at 37 units is 0.04 rad (2.3 degrees). Measured ordinary rotation noise (global p99.9 per bone, 111 bones, 3.9 million
-/// frames, `transition-audit-0031/final`): `rot_step` 0.14-0.25 (no bone below the floor), `rot_acc` median 0.063, 0.056-0.126 for
-/// the limbs, and 26 of 111 near-static bones below 0.04 (7 below the earlier 0.01). Evidence for the move from 0.01: `walk ->
-/// furo01`, forearm `rot_acc` 0.036 (1.45x the walking swing's 0.025, below the limb ordinary p99.9 of 0.06-0.13) failed against
-/// 0.01 with a ratio of 3.6. The report keeps the ratio against the unfloored reference (`ratio_raw`) next to it.
+/// floor) at 37 units is 0.04 rad (2.3 degrees). The ordinary rotation noise of the 26 near-static bones of 111 lies below
+/// it. The report keeps the ratio against the unfloored reference (`ratio_raw`) next to it.
 const ROTATION_FLOOR: f32 = 0.04;
 /// Floor of the position metrics (world units per frame, and per frame squared for the acceleration): about 1 px at the
 /// default camera, so a bone is not charged for a pop the player cannot see. One unit of the model is about 0.7 px at the
 /// default 800x600 camera (`physics-facts.md`; LIKELY, approximate, not a per-bone projection), so 1.5 units is about 1.05 px.
-/// Evidence for the value: the `stand -> stand` rows (the planted foot slides 0.2 unit per frame and the
-/// instance steps 1.2 units, 1 px) failed against the earlier 0.25 floor with a ratio of 4.9, and nothing the layer does
-/// to a bone by under 1 px is visible. The report keeps the ratio against the unfloored reference (`ratio_raw`) next to it.
+/// The planted foot of a `stand -> stand` slides 0.2 unit per frame and the instance steps 1.2 units (1 px): nothing the layer
+/// does to a bone by under 1 px is visible. The report keeps the ratio against the unfloored reference (`ratio_raw`) next to it.
 const POSITION_FLOOR: f32 = 1.5;
 /// Smallest reference of the unfloored ratio (`ratio_raw`): a bone that never moves in ordinary play would divide by zero.
-/// It is the lower edge of the histogram (`Hist::bin` treats anything under 1e-5 as empty), so it never changes a verdict.
-const UNFLOORED_REFERENCE: f32 = 1e-5;
+/// It is the lower edge of the histogram ([`HIST_FLOOR`]), so it never changes a verdict.
+const UNFLOORED_REFERENCE: f32 = HIST_FLOOR;
 /// Milliseconds each forced clip plays before the next one is queued (`--play-ms`; 0 queues the clips without a
 /// duration token, as the builders queue most of them, so each plays to its end).
 pub(super) const DEFAULT_PLAY_MS: f32 = 600.0;
@@ -174,7 +181,6 @@ fn switch_list(name: &'static str, text: &str) -> Result<Vec<bool>, AuditError> 
 
 /// The settings of a run: [`TransitionAuditOptions`] resolved (lists parsed, defaults filled in) next to the content the
 /// worlds are built from.
-#[derive(Clone)]
 pub(super) struct Cfg<'a> {
     /// The imported content every world of the audit is built from.
     content: &'a ContentStore,
@@ -213,6 +219,8 @@ pub(super) struct Cfg<'a> {
     explain: Option<String>,
     /// Print every bone's index, name and parent.
     list_bones: bool,
+    /// Ensures parallel worlds list the bones once per audit.
+    listed_bones: std::sync::Once,
     /// The forced pair (or 3+ clip sequence) to replay alone.
     pair: Option<String>,
 }
@@ -225,13 +233,26 @@ impl<'a> Cfg<'a> {
         let mut floors =
             [ROTATION_FLOOR, POSITION_FLOOR, ROTATION_FLOOR, POSITION_FLOOR, POSITION_FLOOR, POSITION_FLOOR];
         if let Some(text) = &options.floors {
-            for (slot, part) in floors.iter_mut().zip(text.split(',')) {
-                *slot = part.trim().parse().map_err(|_| AuditError::BadItem {
+            let values = text
+                .split(',')
+                .map(|part| {
+                    part.trim().parse::<f32>().ok().filter(|value| value.is_finite() && *value >= 0.0).ok_or_else(
+                        || AuditError::BadItem {
+                            option: "floors",
+                            item: part.trim().to_string(),
+                            shape: "a finite number of at least 0",
+                        },
+                    )
+                })
+                .collect::<Result<Vec<f32>, _>>()?;
+            let [rot_step, pos_step, rot_acc, pos_acc] = values[..] else {
+                return Err(AuditError::BadOption {
                     option: "floors",
-                    item: part.trim().to_string(),
-                    shape: "a number",
-                })?;
-            }
+                    expected: "list four numbers: rot_step,pos_step,rot_acc,pos_acc",
+                    found: text.clone(),
+                });
+            };
+            floors[..4].copy_from_slice(&[rot_step, pos_step, rot_acc, pos_acc]);
         }
         Ok(Self {
             content,
@@ -260,6 +281,7 @@ impl<'a> Cfg<'a> {
             dump_bone: options.dump_bone,
             explain: options.explain.clone(),
             list_bones: options.list_bones,
+            listed_bones: std::sync::Once::new(),
             pair: options.pair.clone(),
         })
     }
@@ -437,8 +459,8 @@ struct Scored {
     body_max_peak: f32,
 }
 
-pub(super) fn clip_name(index: Option<usize>) -> String {
-    index.map_or_else(|| "-".to_string(), |i| ENTRIES[i].action.to_string())
+pub(super) fn clip_name(index: Option<usize>) -> &'static str {
+    index.map_or("-", |i| ENTRIES[i].action)
 }
 
 /// `Pass`: presented ratio <= threshold. `Introduced`: the authoritative pose is within the threshold, the presentation
@@ -522,12 +544,30 @@ struct Group {
     gate: Gate,
 }
 
+/// What one smooth-transitions mode of the audit collected.
+struct ModeRun {
+    smooth: bool,
+    /// The natural seeds.
+    natural: Vec<Output>,
+    /// The natural-sequence and forced groups.
+    groups: Vec<GroupRun>,
+}
+
+/// A natural-sequence or forced group of one mode.
+struct GroupRun {
+    name: String,
+    gate: Gate,
+    output: Output,
+}
+
+/// Rows of the table of the ordinary motion of the bones that the markdown lists.
+const ORDINARY_LISTED: usize = 12;
+
 /// Runs the audit for every mode of `cfg`: the natural seeds, the natural-sequence group and the forced matrix, scores them
 /// against the ordinary-motion references, and returns the report files and the failed gates.
-#[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
 pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
     let started = std::time::Instant::now();
-    let mut collected: Vec<(bool, Vec<Output>, Vec<(String, Gate, Output)>)> = vec![];
+    let mut collected: Vec<ModeRun> = vec![];
     // Reference motion comes from the original (`off`) run when it is part of this audit.
     let mut order = cfg.modes.clone();
     order.sort_by_key(|&smooth| smooth);
@@ -541,12 +581,12 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
                 if index >= cfg.seeds as usize {
                     break;
                 }
-                parts.push(natural(cfg, smooth, 1791895437_u32.wrapping_add(index as u32 * 7919))?);
+                parts.push(natural(cfg, smooth, natural_seed(index as u32))?);
             }
             Ok(merge(parts))
         })?;
         eprintln!("[audit] smooth={smooth} natural done at {:?}", started.elapsed());
-        let mut forced_out = vec![];
+        let mut groups = vec![];
         if cfg.sequence {
             let out = merge(parallel(cfg.threads, |worker| sequence(cfg, smooth, worker, cfg.threads))?);
             eprintln!(
@@ -555,39 +595,56 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
                 out.designated,
                 out.raws.len()
             );
-            forced_out.push(("natural-sequence".to_string(), Gate::Strict, out));
+            groups.push(GroupRun { name: "natural-sequence".to_string(), gate: Gate::Strict, output: out });
         }
         if cfg.forced {
             for class in [Class::Blend, Class::Hard] {
                 let out = parallel(cfg.threads, |worker| forced(cfg, smooth, class, worker, cfg.threads))?;
-                forced_out.push((format!("forced/{}", class.name()), Gate::DefectsOnly, merge(out)));
+                groups.push(GroupRun {
+                    name: format!("forced/{}", class.name()),
+                    gate: Gate::DefectsOnly,
+                    output: merge(out),
+                });
                 eprintln!("[audit] smooth={smooth} forced {class:?} done at {:?}", started.elapsed());
             }
         }
-        collected.push((smooth, natural_out, forced_out));
+        collected.push(ModeRun { smooth, natural: natural_out, groups });
     }
-    let reference_of = |smooth: bool| -> Result<RefStore, AuditError> {
-        let source = collected
+    // The mode whose run supplies the ordinary-motion reference of `smooth`: the `off` run when there is one.
+    let source_of = |smooth: bool| {
+        collected
             .iter()
-            .find(|c| !c.0)
-            .or_else(|| collected.iter().find(|c| c.0 == smooth))
-            .ok_or(AuditError::NoMode)?;
-        let mut refs = RefStore::default();
-        for o in &source.1 {
-            refs.merge(o.refs.clone());
-        }
-        for (_, _, o) in &source.2 {
-            refs.merge(o.refs.clone());
-        }
-        Ok(refs)
+            .find(|run| !run.smooth)
+            .or_else(|| collected.iter().find(|run| run.smooth == smooth))
+            .map(|run| run.smooth)
+            .ok_or(AuditError::NoMode)
     };
+    // One reference per source, built once: it is a merge of every histogram the source's workers filled.
+    let mut references: HashMap<bool, RefStore> = HashMap::new();
+    for run in &collected {
+        let source = source_of(run.smooth)?;
+        if let std::collections::hash_map::Entry::Vacant(entry) = references.entry(source) {
+            let from = collected.iter().find(|run| run.smooth == source).ok_or(AuditError::NoMode)?;
+            let mut refs = RefStore::default();
+            for output in from.natural.iter().chain(from.groups.iter().map(|group| &group.output)) {
+                refs.merge(&output.refs);
+            }
+            entry.insert(refs);
+        }
+    }
+    let bones = collected
+        .iter()
+        .flat_map(|run| run.natural.iter().chain(run.groups.iter().map(|group| &group.output)))
+        .map(|output| &output.bones)
+        .find(|bones| !bones.is_empty())
+        .cloned()
+        .unwrap_or_default();
     let mut results = vec![];
-    for (smooth, natural_out, forced_out) in &collected {
-        let refs = reference_of(*smooth)?;
-        let bones = natural_out.iter().map(|o| &o.bones).find(|b| !b.is_empty()).cloned().unwrap_or_default();
+    for run in &collected {
+        let refs = &references[&source_of(run.smooth)?];
         let mut groups = vec![];
         let mut natural_rows: Vec<Scored> =
-            natural_out.iter().flat_map(|o| o.raws.iter()).map(|r| score(r, &refs, cfg, &bones)).collect();
+            run.natural.iter().flat_map(|o| o.raws.iter()).map(|r| score(r, refs, cfg, &bones)).collect();
         for class in [Class::Blend, Class::Hard, Class::WalkEvent] {
             let (rows, rest): (Vec<_>, Vec<_>) = natural_rows.into_iter().partition(|r| r.class == class);
             natural_rows = rest;
@@ -599,28 +656,21 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
                 gate: Gate::Strict,
             });
         }
-        for (name, gate, out) in forced_out {
-            let rows = out.raws.iter().map(|r| score(r, &refs, cfg, &bones)).collect();
+        for group in &run.groups {
+            let rows = group.output.raws.iter().map(|r| score(r, refs, cfg, &bones)).collect();
             groups.push(Group {
-                name: name.clone(),
+                name: group.name.clone(),
                 rows,
-                missing: out.missing,
-                designated: out.designated,
-                gate: *gate,
+                missing: group.output.missing,
+                designated: group.output.designated,
+                gate: group.gate,
             });
         }
-        results.push((*smooth, groups));
+        results.push((run.smooth, groups));
     }
     let (mut json, mut md) = report(cfg, &results);
     // The ordinary-motion distribution the ratios are measured against (global per bone, all clips pooled).
-    let ordinary = reference_of(order[0])?;
-    let bones = collected
-        .iter()
-        .flat_map(|c| c.1.iter())
-        .map(|o| &o.bones)
-        .find(|b| !b.is_empty())
-        .cloned()
-        .unwrap_or_default();
+    let ordinary = &references[&source_of(order.first().copied().ok_or(AuditError::NoMode)?)?];
     let mut table: Vec<(usize, [f32; 4], u64)> = (0..bones.len())
         .filter_map(|bone| {
             ordinary.global.get(&bone).map(|h| (bone, std::array::from_fn(|m| h[m].quantile(0.999)), h[0].n))
@@ -640,10 +690,10 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
     table.sort_by(|a, b| b.1[1].total_cmp(&a.1[1]));
     let _ = writeln!(
         md,
-        "## Ordinary motion p99.9 per frame (global per bone; 12 largest pos_step of {} bones)\n\n|bone|samples|rot_step|pos_step|rot_acc|pos_acc|\n|---|---|---|---|---|---|",
+        "## Ordinary motion p99.9 per frame (global per bone; {ORDINARY_LISTED} largest pos_step of {} bones)\n\n|bone|samples|rot_step|pos_step|rot_acc|pos_acc|\n|---|---|---|---|---|---|",
         bones.len()
     );
-    for (bone, v, n) in table.iter().take(12) {
+    for (bone, v, n) in table.iter().take(ORDINARY_LISTED) {
         let _ = writeln!(md, "|{}|{n}|{:.4}|{:.3}|{:.4}|{:.3}|", bones[*bone], v[0], v[1], v[2], v[3]);
     }
     let files = vec![("transition-audit.json".to_string(), json), ("transition-audit.md".to_string(), md)];
@@ -684,8 +734,7 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
 
 #[cfg(test)]
 mod tests {
-    //! The transition audit's tests: the gate (tier 2), and the option lists, the rotation helpers, the script pairs and the
-    //! accepted exceptions (tier 1).
+    //! The transition audit's tests: the option lists, the rotation helpers, the script pairs and the accepted exceptions.
 
     use openosaka_core::math::length;
     use openosaka_sim::action::{Command, Params};
@@ -698,16 +747,6 @@ mod tests {
     use super::sequence::script_pairs;
     use super::trace::{rel_vec, rot3, unit_scale};
     use super::{Class, Hist, POSITION_FLOOR, Scored, Script, Verdict, switch_list};
-    use crate::debug::audit::TransitionAuditOptions;
-
-    #[test]
-    #[ignore = "needs imported content (OPENOSAKA_CONTENT); heavy audit, see module docs"]
-    fn transition_audit() {
-        let output =
-            crate::debug::audit::transition_audit(crate::world::test_content(), &TransitionAuditOptions::default())
-                .unwrap();
-        crate::debug::audit::finish("openosaka-transition-audit", &output);
-    }
 
     #[test]
     fn mode_lists_take_on_and_off_only() {

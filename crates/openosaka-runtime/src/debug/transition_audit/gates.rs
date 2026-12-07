@@ -29,7 +29,7 @@ const ACCEPTED_SOURCE_SNAPS: [(&str, &str); 4] =
 /// (the transition's authoritative ratio, floored at 1: ordinary motion counts as a pop of 1; `inst_step` is the largest instance
 /// step of the window, which near [`RELOCATION_MIN`] may differ from the layer's per-update test by a walking step): before the
 /// cut the presentation may lag the source (a blend in flight, the carried swing of a walk) and the cut lands that lag with the
-/// pop. Relocations that are not real teleports (the bed, a chair, the kotatsu) are judged as before the cut existed. Reported
+/// pop. Relocations that are not real teleports (the bed, a chair, the kotatsu) are judged like any other row. Reported
 /// with its numbers, never hidden.
 const TELEPORT_MAX_VS_AUTH: f32 = 3.0;
 pub(super) const TELEPORT_REASON: &str =
@@ -63,7 +63,7 @@ const SNAP_REASON: &str = "source relocates the body (source pop passed through)
 /// presented position and velocity and the bone overshoots the target before it settles, a smooth path. CONFIRMED by per-frame dumps
 /// (`--dump`, `DynamicsBone` under koshi): `furo01` seed 1791895437 frame 788, a 79 unit offset, overshoot 13.6 units (17%);
 /// `otama01` seed 1791895437 frame 55, a 324 unit pop at the cycle's first walk, 24.8 units from its end and still moving 19 units
-/// per update at the handoff, overshoot about 10 units. MEASURED `pos_acc` ratios in the 200-seed audit at 83457c0: 1.97 (`furo01`,
+/// per update at the handoff, overshoot about 10 units. MEASURED `pos_acc` ratios in the 200-seed audit: 1.97 (`furo01`,
 /// forced blend), 2.45 (`furo01`, forced hard), 2.10 (`otama01`, forced blend; the authoritative ratio is 1.65). Scope: the pairs of
 /// [`GLIDE_PAIRS`] (data: one entry per observed pair), that bone and metric, a ratio at most [`GLIDE_MAX_RATIO`]. Reported with its
 /// numbers, never hidden.
@@ -83,6 +83,13 @@ const BED_ENTRY_BONE: &str = "teL_e";
 pub(super) const BED_ENTRY_MAX_VS_AUTH: f32 = 1.5;
 pub(super) const BED_ENTRY_REASON: &str = "forced-only pair, never played; bed entry is not a teleport so it blends";
 
+/// A failing row whose presented ratio exceeds this share of the authoritative source pop is a `defect` (the layer adds to
+/// the pop).
+pub(super) const DEFECT_SHARE: f32 = 1.25;
+/// A failing row whose presented ratio is at least this share of the source pop is a `flip` (the layer passes the pop
+/// through); between the two shares of [`DEFECT_SHARE`] and this one the layer reduced it only a little.
+pub(super) const FLIP_SHARE: f32 = 0.9;
+
 impl Scored {
     pub(super) fn failing(&self) -> bool {
         matches!(self.verdict, Verdict::Uncured | Verdict::Introduced)
@@ -90,9 +97,9 @@ impl Scored {
     /// The shape of a failing row.
     pub(super) fn shape(&self) -> Option<Shape> {
         self.failing().then(|| {
-            if self.verdict == Verdict::Introduced || self.ratio > 1.25 * self.class_auth_ratio {
+            if self.verdict == Verdict::Introduced || self.ratio > DEFECT_SHARE * self.class_auth_ratio {
                 Shape::Defect
-            } else if self.ratio >= 0.9 * self.class_auth_ratio {
+            } else if self.ratio >= FLIP_SHARE * self.class_auth_ratio {
                 Shape::Flip
             } else {
                 Shape::Limit
@@ -121,7 +128,7 @@ impl Scored {
             && self.bone == GLIDE_BONE
             && self.ratio <= GLIDE_MAX_RATIO
         {
-            // Before the handoff rule (which no longer names bones and would take these rows too): the row keeps its own reason.
+            // Before the handoff rule (which names no bone and would take these rows too): the row keeps its own reason.
             Some(GLIDE_REASON)
         } else if ARRIVAL_SOURCES.contains(&self.from.as_str())
             && self.metric == ARRIVAL_METRIC

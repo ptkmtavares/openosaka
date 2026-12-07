@@ -77,10 +77,11 @@ impl Report<'_> {
             return;
         }
         let original = self.index(Mode::Original);
-        fn top<'s>(mut v: Vec<&'s Sample>, by: &dyn Fn(&Sample) -> f32, n: usize) -> Vec<&'s Sample> {
-            v.sort_by(|a, b| by(b).total_cmp(&by(a)).then(key(a).cmp(&key(b))));
+        fn top<'s>(v: Vec<&'s Sample>, by: &dyn Fn(&Sample) -> f32, n: usize) -> Vec<&'s Sample> {
+            let mut ranked: Vec<_> = v.into_iter().map(|sample| (by(sample), sample)).collect();
+            ranked.sort_by(|(a, sa), (b, sb)| b.total_cmp(a).then(key(sa).cmp(&key(sb))));
             let mut picked: Vec<&Sample> = Vec::new();
-            for s in v {
+            for (_, s) in ranked {
                 if picked.len() == n {
                     break;
                 }
