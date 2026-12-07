@@ -1,10 +1,10 @@
-// Six measured DX8 vertex programs, independent of the selected wgpu backend.
+// DX8 vertex programs, independent of the selected wgpu backend.
 // Instruction sequences match the original's DX8 vertex programs.
 // The values the programs read are GENERATED from source scene data, never captured GPU arrays. The original's
 // constant registers are kept as named fields: per draw (`DrawBlock`, group 0) what the source rewrites for each
 // draw, per frame (`FrameConstants` and `skin_palette`, group 1) what is the same for the whole frame.
 
-// Per draw: a dynamic-offset block (one 256-byte slot per draw).
+// Per draw: a dynamic-offset block, aligned to the device's uniform offset alignment.
 struct DrawBlock {
     // The draw's transform: c0..c3 (room, static and overlay programs), c4..c7 (dynamic cloth) or c8..c11 (skins).
     matrix: array<vec4<f32>, 4>,
@@ -32,7 +32,7 @@ struct Light {
 // Per frame.
 struct FrameConstants {
     // API raster-origin conversion in canonical wgpu/D3D clip coordinates:
-    // XY=(1/physical_width,-1/physical_height), Z is the RGB gain, W is unused. Backend owns Y conversion.
+    // XY=(1/physical_width,-1/physical_height), Z is the RGB gain, W is unused.
     raster_origin: vec4<f32>,
     // c74: multiplies the lit colour; source lighting does so only when the draw sets `global_multiplier`.
     global_multiplier: vec4<f32>,
@@ -201,8 +201,7 @@ struct Skin2Input {
     output.uv = input.uv;
     return output;
 }
-// TV shop overlay programs (`f000000e`: VA 0x50e050; `f000000c`: VA 0x513c58), decoded from the
-// qualified EXE VS 1.1 bytecode.
+// TV shop overlay programs, VS 1.1 bytecode. Source: original vertex shaders at 0x50e050 and 0x513c58.
 // Unlike source_lighting, the light is an unnormalised dp4 with c82 (halved direction, bias 0.5 in w).
 fn overlay_light(normal: vec3<f32>, light_rgba: vec4<f32>) -> vec4<f32> {
     let amount = dot(vec4<f32>(normal, 1.0), draw.object_light);
@@ -234,8 +233,8 @@ fn overlay_light(normal: vec3<f32>, light_rgba: vec4<f32>) -> vec4<f32> {
 }
 
 
-// Generated TvBalloon triangle (`f0000001`, VA 0x50db38): position through c0..c3, colour c78
-// (`mov oD0, c78`), texture coordinate from v1 (`mov oT0.xy, v1`); decoded from the qualified EXE.
+// Generated TvBalloon triangle: position through c0..c3, colour c78, texture coordinate from v1.
+// Source: original VS 1.1 bytecode at 0x50db38.
 struct FlatInput {
     @location(0) position: vec3<f32>,
     @location(5) uv: vec2<f32>,
@@ -249,6 +248,6 @@ struct FlatInput {
 }
 
 @fragment fn fs_modulate(input: VertexOutput) -> @location(0) vec4<f32> {
-    // Measured stage0 color AND alpha MODULATE, linear UNORM source pixels.
+    // Stage 0 modulates both colour and alpha using linear UNORM source pixels.
     return __SAMPLE_SOURCE__ * input.diffuse;
 }

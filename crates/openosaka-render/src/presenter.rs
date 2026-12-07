@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::{
     PresentModeRequest, RenderError,
-    context::{ErrorSink, block_on, with_error_scopes},
+    context::{ErrorSink, take_error, with_error_scopes},
     group::{Group, GroupKey, Groups, lock, target_fits},
     layout::{SceneLayout, largest_fitting_scale, scene_extent, scene_layout},
     look::{PresentLook, Resampling},
@@ -187,8 +187,19 @@ impl Presenter {
         canvas: (u32, u32),
         fit: Fit,
     ) -> Self {
+        Self::with_target(context, Some(surface), setup, canvas, fit, false)
+    }
+
+    fn with_target(
+        context: &crate::GpuContext,
+        surface: Option<wgpu::Surface<'static>>,
+        setup: SurfaceSetup,
+        canvas: (u32, u32),
+        fit: Fit,
+        offscreen: bool,
+    ) -> Self {
         Self {
-            surface: Some(surface),
+            surface,
             config: setup.config,
             present_modes: setup.present_modes,
             width: 0,
@@ -215,7 +226,7 @@ impl Presenter {
             stage_shown: false,
             shown_generation: 0,
             has_readable_frame: false,
-            offscreen: false,
+            offscreen,
             pre_present: None,
         }
     }
@@ -223,8 +234,7 @@ impl Presenter {
     /// A presenter with no surface: [`crate::GpuContext::draw`] renders the scene to the source target only and
     /// [`crate::GpuContext::readback_rgba`] reads it back; `size` is both the canvas and the image size.
     pub(crate) fn offscreen(context: &crate::GpuContext, size: (u32, u32)) -> Result<Self, RenderError> {
-        let mut presenter = Self {
-            surface: None,
+        let setup = SurfaceSetup {
             config: wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format: wgpu::TextureFormat::Rgba8Unorm,
@@ -237,33 +247,8 @@ impl Presenter {
                 color_space: wgpu::SurfaceColorSpace::Auto,
             },
             present_modes: vec![wgpu::PresentMode::Fifo],
-            width: 0,
-            height: 0,
-            canvas: size,
-            fit: Fit::Letterbox,
-            device: context.device.clone(),
-            errors: context.errors.clone(),
-            present_layout: context.present_layout.clone(),
-            depth_format: context.depth_format,
-            targets: None,
-            groups: context.groups.clone(),
-            reported_clamp: None,
-            requested_scale_milli: RENDER_SCALE_UNIT,
-            render_scale_milli: RENDER_SCALE_UNIT,
-            look: PresentLook::default(),
-            ui_brightness_percent: DEFAULT_BRIGHTNESS_PERCENT,
-            share_scene: false,
-            own_scene: false,
-            seen_groups: 0,
-            present_sampler: context.present_sampler.clone(),
-            smaa: Arc::clone(&context.smaa),
-            stage: None,
-            stage_shown: false,
-            shown_generation: 0,
-            has_readable_frame: false,
-            offscreen: true,
-            pre_present: None,
         };
+        let mut presenter = Self::with_target(context, None, setup, size, Fit::Letterbox, true);
         presenter.resize(size.0, size.1)?;
         Ok(presenter)
     }
@@ -299,10 +284,10 @@ impl Presenter {
             self.ui_brightness_percent = options.ui_brightness_percent;
             self.has_readable_frame = false;
         }
-        let latency = u32::from(options.latency);
+        let latency = u32::from(options.latency.clamp(1, 3));
         if latency != self.config.desired_maximum_frame_latency {
             self.config.desired_maximum_frame_latency = latency;
-            if self.surface.is_some() && self.width != 0 && self.height != 0 && !self.offscreen {
+            if self.surface.is_some() && self.width != 0 && self.height != 0 {
                 self.reconfigure()?;
             }
         }
@@ -410,17 +395,14 @@ impl Presenter {
     /// Applies the stored configuration (extent, present mode) to the surface; requires a nonzero extent.
     pub(crate) fn reconfigure(&self) -> Result<(), RenderError> {
         let surface = self.surface()?;
-        let validation_scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        surface.configure(&self.device, &self.config);
-        if let Some(error) = block_on(validation_scope.pop()) {
-            return Err(RenderError::context("configuring native surface", error));
-        }
-        self.take_uncaptured_error()
-            .map_or(Ok(()), |error| Err(RenderError::context("configuring native surface", error)))
+        with_error_scopes(&self.device, "configuring native surface", || {
+            surface.configure(&self.device, &self.config);
+            Ok(())
+        })
     }
 
     pub(crate) fn take_uncaptured_error(&self) -> Option<String> {
-        self.errors.lock().ok()?.take()
+        take_error(&self.errors)
     }
 
     /// The scene target (and the stage) for the current surface, canvas and options: the group of the extent the view is
@@ -614,14 +596,14 @@ impl RenderTargets {
         }
     }
 
-    pub(crate) fn scene_kind(&self) -> crate::pipelines::PresentKind {
+    pub(crate) fn scene_kind(&self) -> PresentKind {
         self.look.kind(self.resampling())
     }
 
     /// Whether the frame is composed in the stage (offscreen draws and readback) rather than read straight from the
     /// scene target: the present pass changes it, or SMAA made another image of it.
     pub(crate) fn needs_stage(&self) -> bool {
-        self.smaa.is_some() || self.scene_kind() != crate::pipelines::PresentKind::Copy
+        self.smaa.is_some() || self.scene_kind() != PresentKind::Copy
     }
 }
 

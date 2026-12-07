@@ -344,9 +344,12 @@ impl SmaaTargets {
         encoder: &mut wgpu::CommandEncoder,
         view_pipeline: Option<&wgpu::RenderPipeline>,
         held: Option<u64>,
-    ) -> bool {
+    ) -> Result<bool, RenderError> {
+        if self.view.is_some() != view_pipeline.is_some() {
+            return Err(RenderError("SMAA view and resampling pipeline do not match".into()));
+        }
         if held.is_some() && self.made_from.get() == held {
-            return false;
+            return Ok(false);
         }
         let (width, height) = self.size;
         let rect = (0, 0, width, height);
@@ -359,7 +362,7 @@ impl SmaaTargets {
         present_pass(encoder, &self.output, &kit.blend_pipeline, &self.blend_group, rect);
         #[cfg(test)]
         self.encodes.set(self.encodes.get() + 1);
-        true
+        Ok(true)
     }
 
     /// Records that the output was made from the scene target at `generation`, once the frame that encoded it was
@@ -373,24 +376,13 @@ impl SmaaTargets {
 mod tests {
     use super::*;
 
-    /// The lookup textures are the reference's, byte for byte: the sizes of `AreaTex.h` (160 by 560 texels of two bytes)
-    /// and `SearchTex.h` (64 by 16 of one), and texels read off the headers.
+    /// Lookup dimensions match the reference textures.
     #[test]
     fn the_lookup_textures_are_the_references_bytes() {
         assert_eq!(AREA_TEXELS.len(), 179_200);
         assert_eq!(AREA_TEXELS.len(), (AREA_SIZE.0 * AREA_SIZE.1 * 2) as usize);
         assert_eq!(SEARCH_TEXELS.len(), 1024);
         assert_eq!(SEARCH_TEXELS.len(), (SEARCH_SIZE.0 * SEARCH_SIZE.1) as usize);
-        // The first non-zero bytes and the last one of the area texture, and the first bytes of the search texture.
-        assert_eq!(&AREA_TEXELS[..33], &[0; 33]);
-        assert_eq!(AREA_TEXELS[33], 0x1f);
-        assert_eq!(&AREA_TEXELS[160..164], &[0x40, 0x3d, 0x41, 0x3d]);
-        assert_eq!(AREA_TEXELS[179_007], 0x5f);
-        assert!(AREA_TEXELS[179_008..].iter().all(|&byte| byte == 0));
-        assert_eq!(&SEARCH_TEXELS[..8], &[0xfe, 0xfe, 0x00, 0x7f, 0x7f, 0x00, 0x00, 0xfe]);
-        assert_eq!(&SEARCH_TEXELS[33..35], &[0xfe, 0x7f]);
-        assert_eq!(SEARCH_TEXELS[745], 0x7f);
-        assert!(SEARCH_TEXELS[746..].iter().all(|&byte| byte == 0));
     }
 
     /// 64-bit FNV-1a of a whole lookup file: a change anywhere in them shows.
@@ -417,7 +409,7 @@ mod tests {
         let source = SmaaSource { view: &scene.view, size: (8, 8), filter: UpscaleFilter::Linear };
         let encoded = |targets: &SmaaTargets, held| {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            let ran = targets.encode(&mut encoder, None, held);
+            let ran = targets.encode(&mut encoder, None, held).unwrap();
             context.queue.submit([encoder.finish()]);
             ran
         };

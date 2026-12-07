@@ -394,7 +394,7 @@ impl GpuContext {
         // SMAA reads the scene target as it is after the scene pass, also when another output drew it (`reuse`); an
         // output already made from the frame the target holds is left as it is.
         if let Some(smaa) = &targets.smaa {
-            smaa.encode(&mut encoder, smaa_view_pipeline.as_ref(), reuse.then_some(group.generation));
+            smaa.encode(&mut encoder, smaa_view_pipeline.as_ref(), reuse.then_some(group.generation))?;
         }
         if staged {
             let stage =
@@ -484,6 +484,21 @@ impl GpuContext {
         if !reuse {
             group.generation += 1;
         }
+        if let Some(error) = self.take_uncaptured_error() {
+            return Err(RenderError::context("wgpu reported an uncaptured device error", error));
+        }
+        if let Some((surface_texture, _)) = acquired {
+            if let Some(hook) = &presenter.pre_present {
+                hook();
+            }
+            self.queue.present(surface_texture);
+        }
+        if suboptimal {
+            presenter.reconfigure()?;
+        }
+        if let Some(error) = self.take_uncaptured_error() {
+            return Err(RenderError::context("wgpu reported an uncaptured device error", error));
+        }
         if let Some(smaa) = &targets.smaa {
             smaa.mark_made(group.generation);
         }
@@ -498,21 +513,6 @@ impl GpuContext {
             {
                 slots.mark_uploaded();
             }
-        }
-        if let Some(error) = self.take_uncaptured_error() {
-            return Err(RenderError::context("submitting source render/presentation passes", error));
-        }
-        if let Some((surface_texture, _)) = acquired {
-            if let Some(hook) = &presenter.pre_present {
-                hook();
-            }
-            self.queue.present(surface_texture);
-        }
-        if suboptimal {
-            presenter.reconfigure()?;
-        }
-        if let Some(error) = self.take_uncaptured_error() {
-            return Err(RenderError::context("wgpu reported an uncaptured device error", error));
         }
         if !reuse {
             group.drawn = share.then_some(frame);

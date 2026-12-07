@@ -43,7 +43,7 @@ pub(crate) const DRAW_BLOCK_BYTES: u64 = (DRAW_RASTER + ROW_BYTES) as u64;
 
 // Per frame: the `FrameConstants` struct and the `skin_palette` array of `shaders/scene.wgsl` (group 1, bindings 0
 // and 1), two bindings of one buffer.
-/// Offset of the raster origin row: `(1/width, -1/height)`, RGB gain, and one unused word.
+/// Offset of the raster origin row: `(1/width, -1/height)`, brightness gain, and one unused word.
 const FRAME_RASTER_ORIGIN: usize = 0;
 /// Offset of the global multiplier row (`c74`): multiplies the lit colour; source lighting does so only when the
 /// draw sets `global_multiplier`.
@@ -68,33 +68,43 @@ pub(crate) const FRAME_BLOCK_BYTES: u64 = (FRAME_LIGHTS + MAX_LIGHTS * LIGHT_BYT
 pub(crate) const PALETTE_BINDING_ROWS: usize = 1024;
 /// Bytes of the skin palette binding.
 pub(crate) const PALETTE_BYTES: u64 = (PALETTE_BINDING_ROWS * ROW_BYTES) as u64;
+
 /// Bone palette entries one draw may address from its first (the source's per-draw register window of 28 matrices).
 const DRAW_PALETTE_ENTRIES: usize = 28;
 
-/// Writes `f32` words into `dest` at `offset`, in the device's native byte order; byte storage has no `f32`
-/// alignment guarantee, so nothing is reinterpreted.
-fn put_words(dest: &mut [u8], offset: usize, words: impl IntoIterator<Item = f32>) {
-    for (slot, word) in dest[offset..].as_chunks_mut::<WORD_BYTES>().0.iter_mut().zip(words) {
-        slot.copy_from_slice(&word.to_ne_bytes());
+/// Writes native-order words without silently dropping data when the destination is too short.
+fn put_bytes(
+    dest: &mut [u8],
+    offset: usize,
+    words: impl IntoIterator<Item = [u8; WORD_BYTES]>,
+) -> Result<(), RenderError> {
+    let dest = dest.get_mut(offset..).ok_or_else(|| RenderError("constant offset is out of bounds".into()))?;
+    let mut slots = dest.as_chunks_mut::<WORD_BYTES>().0.iter_mut();
+    for word in words {
+        let slot = slots.next().ok_or_else(|| RenderError("constant destination is too small".into()))?;
+        *slot = word;
     }
+    Ok(())
 }
 
-/// [`put_words`] for rows.
-fn put_rows<'a>(dest: &mut [u8], offset: usize, rows: impl IntoIterator<Item = &'a [f32; 4]>) {
-    put_words(dest, offset, rows.into_iter().flatten().copied());
+/// Writes floating-point words in the device's native byte order.
+fn put_words(dest: &mut [u8], offset: usize, words: impl IntoIterator<Item = f32>) -> Result<(), RenderError> {
+    put_bytes(dest, offset, words.into_iter().map(f32::to_ne_bytes))
 }
 
-/// Writes `u32` words into `dest` at `offset`, in the device's native byte order.
-fn put_index_words(dest: &mut [u8], offset: usize, words: [u32; 4]) {
-    for (slot, word) in dest[offset..].as_chunks_mut::<WORD_BYTES>().0.iter_mut().zip(words) {
-        slot.copy_from_slice(&word.to_ne_bytes());
-    }
+/// Writes floating-point rows in the device's native byte order.
+fn put_rows<'a>(
+    dest: &mut [u8],
+    offset: usize,
+    rows: impl IntoIterator<Item = &'a [f32; 4]>,
+) -> Result<(), RenderError> {
+    put_words(dest, offset, rows.into_iter().flatten().copied())
 }
 
 /// One presenter's constant buffers for one [`SceneResources`], with the draw bind groups that bind them. Per
 /// presenter because the buffers are rewritten for each presenter's surface extent and revision.
 ///
-/// Per draw a 256-byte slot of `draw_buffer` (matrix, material, ambient, light direction, texture rows, the first
+/// Per draw an alignment-rounded slot of `draw_buffer` (matrix, material, ambient, light direction, texture rows, the first
 /// row of its palette and the index of its light) at a dynamic offset; per frame one `frame_buffer` holding the
 /// constants and lights and, at the next offset alignment, every bone palette row of the frame, which draws address
 /// by their first row. Only uniform buffers with dynamic offsets: the GLES 3.0 baseline has no storage buffers.
@@ -252,6 +262,9 @@ impl UniformSlots {
         extent: SceneExtent,
     ) -> Result<(), RenderError> {
         if self.packed_revision != Some(extent.revision(scene)) {
+            // A failed rebuild may leave the windows or scratch buffers partially replaced.
+            self.packed_revision = None;
+            self.uploaded_revision = None;
             self.ensure_palette_capacity(device, resources, scene)?;
         }
         if self.write_uniforms(resources, scene, extent)? {
@@ -277,8 +290,15 @@ impl UniformSlots {
         scene: &PreparedScene<'_, '_>,
     ) -> Result<(), RenderError> {
         let mut reach = PALETTE_BINDING_ROWS;
+        self.palette_windows.clear();
         for window in palette_windows(&scene.draws, resources.palette_align_rows) {
-            reach = reach.max(window? + PALETTE_BINDING_ROWS);
+            let window = window?;
+            reach = reach.max(window + PALETTE_BINDING_ROWS);
+            let offset = window
+                .checked_mul(ROW_BYTES)
+                .and_then(|offset| u32::try_from(offset).ok())
+                .ok_or_else(|| RenderError("palette window offset exceeds wgpu's limit".into()))?;
+            self.palette_windows.push(offset);
         }
         let rows = reach.max(scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY);
         if rows <= self.palette_capacity_rows {
@@ -322,18 +342,15 @@ impl UniformSlots {
         }
         // D3D8 pixel centers are integer-based; wgpu viewport centers are half-integer.
         // NDC spans two units across each extent, so a half-pixel shift is +/-1/extent.
-        // The sign follows the canonical clip Y direction; native image parity remains unverified.
         let gain = f32::from(brightness_percent) / f32::from(DEFAULT_BRIGHTNESS_PERCENT);
         let raster_origin = [1.0 / width as f32, -1.0 / height as f32, gain, 0.0];
         write_frame_constants(&mut self.frame_scratch[..self.palette_offset], scene, raster_origin)?;
         let palette_end = self.palette_offset + scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY * ROW_BYTES;
-        put_rows(&mut self.frame_scratch[self.palette_offset..palette_end], 0, scene.palette_rows.iter().flatten());
+        put_rows(&mut self.frame_scratch[self.palette_offset..palette_end], 0, scene.palette_rows.iter().flatten())?;
         let stride = usize::try_from(resources.uniform_stride)
             .map_err(|_| RenderError("uniform stride does not fit host address space".into()))?;
-        self.palette_windows.clear();
-        let windows = palette_windows(&scene.draws, resources.palette_align_rows);
-        for (index, (draw, window)) in scene.draws.iter().zip(windows).enumerate() {
-            let window = window?;
+        for (index, draw) in scene.draws.iter().enumerate() {
+            let window = self.palette_windows[index] as usize / ROW_BYTES;
             // Scale the credits text with the canvas, but keep its backdrop and the ending fade mask covering the
             // whole target. Scaling those fills would leave the expanded room visible around them.
             let clip_scale = if matches!(draw.source_transform_name, "endingMask" | "backgroundEndRollShape") {
@@ -347,7 +364,6 @@ impl UniformSlots {
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
             write_draw_block(dest, scene, draw, clip_scale, window)?;
-            self.palette_windows.push((window * ROW_BYTES) as u32);
         }
         self.packed_revision = Some(revision);
         Ok(true)
@@ -362,10 +378,10 @@ fn frame_bindings(
     rows: usize,
 ) -> Result<(wgpu::Buffer, wgpu::BindGroup), RenderError> {
     let size = resources.frame_palette_offset + (rows * ROW_BYTES) as u64;
-    if size > device.limits().max_buffer_size {
+    let limit = device.limits().max_buffer_size;
+    if size > limit {
         return Err(RenderError(format!(
-            "frame palette of {rows} rows needs a {size}-byte buffer, over the device limit {}",
-            device.limits().max_buffer_size
+            "frame palette of {rows} rows needs a {size}-byte buffer, over the device limit {limit}"
         )));
     }
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -438,16 +454,19 @@ pub(crate) fn write_frame_constants(
     scene: &PreparedScene<'_, '_>,
     raster_origin: [f32; 4],
 ) -> Result<(), RenderError> {
+    let dest = dest
+        .get_mut(..FRAME_BLOCK_BYTES as usize)
+        .ok_or_else(|| RenderError("frame constant slot is too small".into()))?;
     if scene.lights.len() > MAX_LIGHTS {
         return Err(RenderError(format!("prepared scene has {} lights, at most {MAX_LIGHTS} fit", scene.lights.len())));
     }
     // A scene's palette is unbounded: draws reach it through windows ([`palette_windows`]).
-    put_words(dest, FRAME_RASTER_ORIGIN, raster_origin);
-    put_words(dest, FRAME_GLOBAL_MULTIPLIER, [1.0; 4]);
-    put_words(dest, FRAME_LIGHT_PARAMS, [0.0, 0.5, 1.0, 2.0]);
-    put_words(dest, FRAME_UPPER_CLAMP, [1.0; 4]);
+    put_words(dest, FRAME_RASTER_ORIGIN, raster_origin)?;
+    put_words(dest, FRAME_GLOBAL_MULTIPLIER, [1.0; 4])?;
+    put_words(dest, FRAME_LIGHT_PARAMS, [0.0, 0.5, 1.0, 2.0])?;
+    put_words(dest, FRAME_UPPER_CLAMP, [1.0; 4])?;
     for (index, light) in scene.lights.iter().enumerate() {
-        put_rows(dest, FRAME_LIGHTS + index * LIGHT_BYTES, [&light.rgba, &light.view_position, &light.world_position]);
+        put_rows(dest, FRAME_LIGHTS + index * LIGHT_BYTES, [&light.rgba, &light.view_position, &light.world_position])?;
     }
     Ok(())
 }
@@ -473,18 +492,20 @@ pub(crate) fn write_draw_block(
     let palette_row = u32::try_from(if draw.palette_rows.is_empty() {
         0
     } else {
-        (draw.palette_rows.start * PALETTE_ROWS_PER_ENTRY).saturating_sub(palette_origin)
+        (draw.palette_rows.start * PALETTE_ROWS_PER_ENTRY)
+            .checked_sub(palette_origin)
+            .ok_or_else(|| RenderError(format!("draw {} palette window starts after its rows", draw.queue_sequence)))?
     })
     .map_err(|_| RenderError(format!("draw {} palette row does not fit a word", draw.queue_sequence)))?;
     let light_index = u32::try_from(draw.light_index)
         .map_err(|_| RenderError(format!("draw {} light index does not fit a word", draw.queue_sequence)))?;
-    put_rows(dest, DRAW_MATRIX, &draw.matrix_rows);
-    put_words(dest, DRAW_MATERIAL, draw.material_rgba);
+    put_rows(dest, DRAW_MATRIX, &draw.matrix_rows)?;
+    put_words(dest, DRAW_MATERIAL, draw.material_rgba)?;
     let extra = draw.material_extra.unwrap_or([0.0; 4]);
-    put_words(dest, DRAW_AMBIENT, std::array::from_fn::<f32, 4, _>(|lane| draw.ambient[lane] + extra[lane]));
-    put_words(dest, DRAW_OBJECT_LIGHT, draw.object_light_position);
-    put_rows(dest, DRAW_UV, &draw.uv_rows);
-    put_index_words(dest, DRAW_INDICES, [palette_row, light_index, 0, 0]);
-    put_words(dest, DRAW_RASTER, [clip_scale[0], clip_scale[1], 0.0, 0.0]);
+    put_words(dest, DRAW_AMBIENT, std::array::from_fn::<f32, 4, _>(|lane| draw.ambient[lane] + extra[lane]))?;
+    put_words(dest, DRAW_OBJECT_LIGHT, draw.object_light_position)?;
+    put_rows(dest, DRAW_UV, &draw.uv_rows)?;
+    put_bytes(dest, DRAW_INDICES, [palette_row, light_index, 0, 0].map(u32::to_ne_bytes))?;
+    put_words(dest, DRAW_RASTER, [clip_scale[0], clip_scale[1], 0.0, 0.0])?;
     Ok(())
 }

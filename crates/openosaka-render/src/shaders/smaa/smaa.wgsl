@@ -10,9 +10,8 @@
 // size (a pixel centre), and the reference's vertex-shader offsets are computed in the fragment shader. The texture
 // origin is the top left, as in Direct3D, which the lookup textures and the reference's y direction assume.
 //
-// WGSL has no loops with a data-dependent bound the GLES 3.0 baseline likes, no derivatives are used, and swizzles
-// cannot be assigned: the reference's `while` searches become `for` loops over their maximum step count that stop on
-// the same condition, and swizzle assignments are written out.
+// The reference's `while` searches use bounded `for` loops for the GLES 3.0 baseline, stopping on the same condition.
+// No derivatives are used. WGSL cannot assign to swizzles, so those assignments are written out.
 //
 // The bindings used by each entry point (the bind group layouts of `smaa.rs`):
 //   fs_edges:   color_image
@@ -190,11 +189,12 @@ fn diag_weights(texcoord: vec2<f32>, edge: vec2<f32>, rt: vec4<f32>) -> vec2<f32
 
     if (d.x + d.y > 2.0) {
         let coords = vec4<f32>(-d.x, -d.x, d.y, d.y) * rt.xyxy + texcoord.xyxy;
+        let right = textureSampleLevel(edges_image, linear_sampler, coords.zw, 0.0, vec2<i32>(1, 0));
         let c = vec4<f32>(
             textureSampleLevel(edges_image, linear_sampler, coords.xy, 0.0, vec2<i32>(-1, 0)).g,
             textureSampleLevel(edges_image, linear_sampler, coords.xy, 0.0, vec2<i32>(0, -1)).r,
-            textureSampleLevel(edges_image, linear_sampler, coords.zw, 0.0, vec2<i32>(1, 0)).g,
-            textureSampleLevel(edges_image, linear_sampler, coords.zw, 0.0, vec2<i32>(1, 0)).r
+            right.g,
+            right.r
         );
         var cc = 2.0 * c.xz + c.yw;
         cc = select(cc, vec2<f32>(0.0), d.zw >= vec2<f32>(0.9));

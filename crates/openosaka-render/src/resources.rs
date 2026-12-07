@@ -8,7 +8,8 @@ use crate::{
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     pipelines::{
-        create_clamp_sampler, create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout, vertex_stride,
+        TRIANGLE_LIST, create_clamp_sampler, create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout,
+        vertex_stride,
     },
     transcode::{Prepared, for_each_ordered, prepare_texture},
     uploads::Uploads,
@@ -56,6 +57,9 @@ pub(crate) struct SceneResources {
     pub(crate) pipelines: Vec<wgpu::RenderPipeline>,
     /// The same pipelines for the multisampled scene pass; `None` with one sample per pixel, where `pipelines` serve it.
     multisampled_pipelines: Option<Vec<wgpu::RenderPipeline>>,
+    depth_format: wgpu::TextureFormat,
+    mip_bias: i32,
+    has_list_pipelines: bool,
     /// The samples per pixel of the scene pass these resources were built for.
     pub(crate) samples: u32,
     pub(crate) scene_layout: wgpu::BindGroupLayout,
@@ -154,15 +158,22 @@ impl SceneResources {
         let mip_bias = if quality.mipmaps { quality.mip_bias_milli } else { 0 };
         // The scene pass draws at `samples` per pixel, the interface's pass over the stage at one.
         let sample_counts: &[u32] = if samples > 1 { &[1, samples] } else { &[1] };
-        let mut sets =
-            create_scene_pipelines(device, depth_format, &scene_layout, &frame_layout, mip_bias, sample_counts)
-                .into_iter();
+        let mut sets = create_scene_pipelines(
+            device,
+            depth_format,
+            &scene_layout,
+            &frame_layout,
+            mip_bias,
+            sample_counts,
+            &[false],
+        )
+        .into_iter();
         let pipelines = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
         let multisampled_pipelines = sets.next();
         // CONFIRMED in the original's effective pipeline: every texture is bound with mip count 1, so it samples
-        // level 0 only. `mipmaps=off` (default) keeps exactly that: one uploaded level, `lod_max_clamp` 0 and no
+        // level 0 only. `mipmaps=off` keeps exactly that: one uploaded level, `lod_max_clamp` 0 and no
         // anisotropy. `mipmaps=on` is opt-in: scene textures upload the content's whole
-        // chain and the sampler may reach every level (trilinear, anisotropic up to `sampling.anisotropy`); UI and mask
+        // chain and the sampler may reach every level (trilinear, anisotropic up to `graphics.anisotropy`); UI and mask
         // textures stay one level, so the shared sampler still reads their level 0 only.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some(if quality.mipmaps {
@@ -179,7 +190,7 @@ impl SceneResources {
             lod_min_clamp: 0.0,
             lod_max_clamp: if quality.mipmaps { MAX_LOD_CLAMP } else { 0.0 },
             compare: None,
-            anisotropy_clamp: if quality.mipmaps { u16::from(quality.anisotropy) } else { 1 },
+            anisotropy_clamp: if quality.mipmaps { u16::from(quality.anisotropy.clamp(1, 16)) } else { 1 },
             border_color: None,
         });
         let clamp_sampler = create_clamp_sampler(device);
@@ -217,29 +228,22 @@ impl SceneResources {
             },
         )?;
 
-        let mut geometry_buffers: Vec<Vec<Option<GeometryBuffers>>> = assets
+        let geometry_buffers: Vec<Vec<Option<GeometryBuffers>>> = assets
             .assets
             .iter()
-            .map(|asset| std::iter::repeat_with(|| None).take(asset.model.geometries.len()).collect())
+            .map(|asset| {
+                let mut buffers = Vec::new();
+                buffers.resize_with(asset.model.geometries.len(), || None);
+                buffers
+            })
             .collect();
-        let mut generated: Option<GeometryBuffers> = None;
-        let mut generated_tip_words = None;
-        for draw in &scene.draws {
-            prepare_geometry(
-                device,
-                queue,
-                assets,
-                draw,
-                &mut geometry_buffers,
-                &mut generated,
-                &mut generated_tip_words,
-            )?;
-            validate_draw(scene, draw, textures.len(), &geometry_buffers, &generated)?;
-        }
-        Ok(Self {
+        let mut resources = Self {
             id: NEXT_RESOURCES_ID.fetch_add(1, Ordering::Relaxed),
             pipelines,
             multisampled_pipelines,
+            depth_format,
+            mip_bias,
+            has_list_pipelines: false,
             samples,
             scene_layout,
             frame_layout,
@@ -247,15 +251,17 @@ impl SceneResources {
             clamp_sampler,
             textures,
             geometry_buffers,
-            generated,
-            generated_tip_words,
+            generated: None,
+            generated_tip_words: None,
             uniform_stride,
             frame_palette_offset,
             palette_align_rows: usize::try_from(alignment).unwrap_or(usize::MAX).div_ceil(ROW_BYTES).max(1),
             draw_capacity,
             uploaded_cloth_revision: None,
-            validated_revision: Some((scene.producer_id, scene.revision)),
-        })
+            validated_revision: None,
+        };
+        resources.prepare_frame(device, queue, assets, scene)?;
+        Ok(resources)
     }
 
     /// The pipelines for the scene pass, which draws at the context's sample count.
@@ -292,7 +298,27 @@ impl SceneResources {
                     &mut self.generated,
                     &mut self.generated_tip_words,
                 )?;
-                validate_draw(scene, draw, self.textures.len(), &self.geometry_buffers, &self.generated)?;
+                validate_draw(scene, draw, self.textures.len(), &self.geometry_buffers, self.generated.as_ref())?;
+            }
+            if !self.has_list_pipelines && scene.draws.iter().any(|draw| draw.primitive_type == TRIANGLE_LIST) {
+                let sample_counts: &[u32] = if self.samples > 1 { &[1, self.samples] } else { &[1] };
+                let sets = with_error_scopes(device, "creating triangle-list pipelines", || {
+                    Ok(create_scene_pipelines(
+                        device,
+                        self.depth_format,
+                        &self.scene_layout,
+                        &self.frame_layout,
+                        self.mip_bias,
+                        sample_counts,
+                        &[true],
+                    ))
+                })?;
+                for (pipelines, list) in
+                    std::iter::once(&mut self.pipelines).chain(self.multisampled_pipelines.iter_mut()).zip(sets)
+                {
+                    pipelines.extend(list);
+                }
+                self.has_list_pipelines = true;
             }
             self.validated_revision = Some(revision);
         }
@@ -352,15 +378,11 @@ impl SceneResources {
 
 /// GPU buffers of a draw: the generated slot for generated draws, else its model geometry slot.
 pub(crate) fn draw_buffers<'a>(
-    generated: &'a Option<GeometryBuffers>,
+    generated: Option<&'a GeometryBuffers>,
     geometry_buffers: &'a [Vec<Option<GeometryBuffers>>],
     draw: &PreparedDraw<'_, '_>,
 ) -> Option<&'a GeometryBuffers> {
-    if draw.generated {
-        generated.as_ref()
-    } else {
-        geometry_buffers.get(draw.asset_index)?.get(draw.geometry_index)?.as_ref()
-    }
+    if draw.generated { generated } else { geometry_buffers.get(draw.asset_index)?.get(draw.geometry_index)?.as_ref() }
 }
 
 /// Upper bound of the sampler's level of detail with `mipmaps=on`: wgpu's own default, far above any chain
@@ -379,10 +401,8 @@ fn uploaded_bytes(levels: &[Vec<u8>], mipmaps: bool) -> usize {
     levels.iter().take(kept).map(Vec::len).sum()
 }
 
-/// Texture bytes written between two flushes of the queue during the first upload. wgpu copies each `write_texture`
-/// into its own host-visible staging buffer and frees it only once the submission that carries it has completed, so
-/// without a flush the whole catalogue (22.5 MiB at level 0) is staged at once; flushing about every 4 MiB bounds
-/// that transient to one batch, for about six waits on an idle GPU.
+/// Texture bytes written between queue flushes. Each `write_texture` stages data until submission completes, so
+/// flushing in batches bounds transient host-visible staging memory.
 pub(crate) const UPLOAD_BATCH_BYTES: usize = 4 * 1024 * 1024;
 
 /// Submits the pending texture writes and waits for them, which releases their staging buffers.
@@ -716,5 +736,5 @@ fn prepare_geometry(
 }
 
 fn align_up(value: u64, alignment: u64) -> Option<u64> {
-    value.checked_add(alignment - 1).map(|value| value / alignment * alignment)
+    value.checked_next_multiple_of(alignment)
 }

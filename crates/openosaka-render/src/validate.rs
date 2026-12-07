@@ -15,7 +15,7 @@ pub(crate) fn validate_draw(
     draw: &PreparedDraw<'_, '_>,
     texture_count: usize,
     geometry_buffers: &[Vec<Option<GeometryBuffers>>],
-    generated: &Option<GeometryBuffers>,
+    generated: Option<&GeometryBuffers>,
 ) -> Result<(), RenderError> {
     if draw.matrix_register_base != draw.shader_family.matrix_register_base() {
         return Err(RenderError(format!(
@@ -70,9 +70,10 @@ pub(crate) fn validate_draw(
             draw.queue_sequence
         )));
     }
-    if draw.vertex_source == VertexSource::DynamicCloth && draw.cloth_index.is_none()
-        || draw.vertex_source == VertexSource::Model && draw.cloth_index.is_some()
-    {
+    if matches!(
+        (draw.vertex_source, draw.cloth_index),
+        (VertexSource::DynamicCloth, None) | (VertexSource::Model, Some(_))
+    ) {
         return Err(RenderError(format!(
             "draw {} has an inconsistent dynamic cloth solver reference",
             draw.queue_sequence
@@ -97,10 +98,7 @@ pub(crate) fn validate_draw(
             draw.generated
         )));
     }
-    if draw.vertex_source == VertexSource::DynamicCloth {
-        let cloth_index = draw
-            .cloth_index
-            .ok_or_else(|| RenderError(format!("draw {} has no dynamic cloth solver index", draw.queue_sequence)))?;
+    if let (VertexSource::DynamicCloth, Some(cloth_index)) = (draw.vertex_source, draw.cloth_index) {
         let cloth = scene.cloths.get(cloth_index).ok_or_else(|| {
             RenderError(format!("draw {} references an absent prepared dynamic cloth solver", draw.queue_sequence))
         })?;

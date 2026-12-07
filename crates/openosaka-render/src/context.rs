@@ -56,9 +56,9 @@ enum Choice<'a> {
     Named(&'a str),
 }
 
-/// Whether the adapter called `adapter_name` is the one `wanted` names: a case-insensitive substring.
+/// Whether `adapter_name` contains the already lowercased `wanted` text.
 fn name_matches(adapter_name: &str, wanted: &str) -> bool {
-    adapter_name.to_lowercase().contains(&wanted.to_lowercase())
+    adapter_name.to_lowercase().contains(wanted)
 }
 
 /// What a run that found no adapter for a named choice does next: ask again with the profile's own preference and
@@ -174,6 +174,11 @@ fn supported_samples(
 /// Uncaptured wgpu device errors, shared with every presenter of the device.
 pub(crate) type ErrorSink = Arc<Mutex<Option<String>>>;
 
+/// Drains errors reported by the device, including from a recovered poisoned sink.
+pub(crate) fn take_error(errors: &ErrorSink) -> Option<String> {
+    errors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+}
+
 /// One wgpu instance, adapter and device, with the scene resources (textures, geometry, pipelines) uploaded once for
 /// every [`Presenter`] drawn through it.
 pub struct GpuContext {
@@ -189,6 +194,8 @@ pub struct GpuContext {
     pub(crate) depth_format: wgpu::TextureFormat,
     pub(crate) errors: ErrorSink,
     pub(crate) present_layout: wgpu::BindGroupLayout,
+    /// Presentation shader shared by all surface formats and processing modes.
+    present_shader: wgpu::ShaderModule,
     /// Stretches a scene target of another size over the content rectangle ([`PresentKind::Resample`]).
     pub(crate) present_sampler: wgpu::Sampler,
     /// The SMAA passes' shared resources, built when a presenter first asks for SMAA (see [`crate::smaa`]).
@@ -322,16 +329,20 @@ fn find_adapter(
             step.admits(&adapter)?;
             Ok(adapter)
         }
-        Choice::Named(wanted) => block_on(instance.enumerate_adapters(step.backends))
-            .into_iter()
-            .find(|adapter| {
-                let software = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
-                name_matches(&adapter.get_info().name, wanted)
-                    && step.admits(adapter).is_ok()
-                    && (step.software != Software::Only || software)
-                    && surface.is_none_or(|surface| adapter.is_surface_supported(surface))
-            })
-            .ok_or_else(|| format!("no adapter named {wanted:?}")),
+        Choice::Named(wanted) => {
+            let needle = wanted.to_lowercase();
+            block_on(instance.enumerate_adapters(step.backends))
+                .into_iter()
+                .find(|adapter| {
+                    let info = adapter.get_info();
+                    let software = info.device_type == wgpu::DeviceType::Cpu;
+                    name_matches(&info.name, &needle)
+                        && step.admits(adapter).is_ok()
+                        && (step.software != Software::Only || software)
+                        && surface.is_none_or(|surface| adapter.is_surface_supported(surface))
+                })
+                .ok_or_else(|| format!("no adapter named {wanted:?}"))
+        }
     }
 }
 
@@ -468,19 +479,17 @@ impl GpuContext {
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
         let backends = step.backends;
-        let display_check = display.clone();
+        window
+            .window_handle()
+            .map_err(|error| AttemptError::Fatal(RenderError::context("querying native window handle", error)))?;
+        display
+            .display_handle()
+            .map_err(|error| AttemptError::Fatal(RenderError::context("querying native display handle", error)))?;
         let instance = wgpu::Instance::new(instance_descriptor(backends).with_display_handle(Box::new(display)));
         let surface = match instance.create_surface(Arc::clone(window)) {
             Ok(surface) => surface,
             Err(error) => {
-                // A live target can lack a presentation backend before adapter
-                // selection (e.g. no Vulkan ICD). Invalid native handles remain fatal.
-                window.window_handle().map_err(|error| {
-                    AttemptError::Fatal(RenderError::context("querying native window handle", error))
-                })?;
-                display_check.display_handle().map_err(|error| {
-                    AttemptError::Fatal(RenderError::context("querying native display handle", error))
-                })?;
+                // A live target can lack a presentation backend before adapter selection (e.g. no Vulkan ICD).
                 return Err(AttemptError::AdapterUnavailable(format!(
                     "creating native surface for {backends:?}: {error}"
                 )));
@@ -489,11 +498,6 @@ impl GpuContext {
         let adapter = find_adapter(&instance, step, choice, Some(&surface), step.software == Software::Only)
             .map_err(AttemptError::AdapterUnavailable)?;
 
-        if !adapter.is_surface_supported(&surface) {
-            return Err(AttemptError::AdapterUnavailable(
-                "adapter does not support the requested window surface".into(),
-            ));
-        }
         let setup = surface_setup(&adapter, &surface, transparent).map_err(AttemptError::Fatal)?;
         let context = Self::from_adapter(instance, adapter, quality).map_err(AttemptError::Fatal)?;
         Ok(Attempt { context, surface, setup })
@@ -537,6 +541,7 @@ impl GpuContext {
         for step in plan(selection, cfg!(windows)) {
             let instance = wgpu::Instance::new(instance_descriptor(step.backends));
             let passes: &[bool] = match step.software {
+                Software::Allowed if matches!(choice, Choice::Named(_)) => &[false],
                 Software::Allowed => &[false, true],
                 Software::Excluded => &[false],
                 Software::Only => &[true],
@@ -604,14 +609,23 @@ impl GpuContext {
         let (device, queue) = block_on(adapter.request_device(&descriptor)).map_err(|error| {
             RenderError::context(format!("requesting {:?} device {}", adapter_info.backend, adapter_info.name), error)
         })?;
-        let errors = Arc::new(Mutex::new(None));
+        let errors: ErrorSink = Arc::new(Mutex::new(None));
         let error_sink = Arc::clone(&errors);
         device.on_uncaptured_error(Arc::new(move |error| {
-            if let Ok(mut slot) = error_sink.lock() {
-                *slot = Some(error.to_string());
+            let mut slot = error_sink.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let message = error.to_string();
+            if let Some(previous) = slot.as_mut() {
+                previous.push_str("; ");
+                previous.push_str(&message);
+            } else {
+                *slot = Some(message);
             }
         }));
         let present_layout = present_bind_layout(&device);
+        let present_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("present pass (copy, resample, process)"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/present.wgsl").into()),
+        });
         let present_sampler = create_clamp_sampler(&device);
         let smaa = SmaaLibrary::new(&device, &queue, &present_layout, &present_sampler);
         let belt = wgpu::util::StagingBelt::new(device.clone(), BELT_CHUNK_BYTES);
@@ -625,6 +639,7 @@ impl GpuContext {
             depth_format,
             errors,
             present_layout,
+            present_shader,
             present_sampler,
             smaa,
             present_pipelines: Vec::new(),
@@ -717,7 +732,7 @@ impl GpuContext {
     }
 
     pub(crate) fn take_uncaptured_error(&self) -> Option<String> {
-        self.errors.lock().ok()?.take()
+        take_error(&self.errors)
     }
 
     /// The presentation pipeline of `kind` for `format`, created on first use.
@@ -727,7 +742,7 @@ impl GpuContext {
         {
             return pipeline.clone();
         }
-        let pipeline = create_present_pipeline(&self.device, format, &self.present_layout, kind);
+        let pipeline = create_present_pipeline(&self.device, format, &self.present_layout, &self.present_shader, kind);
         self.present_pipelines.push((format, kind, pipeline.clone()));
         pipeline
     }
@@ -870,7 +885,7 @@ mod tests {
     #[test]
     fn an_adapter_name_matches_by_case_insensitive_substring() {
         let check = |name: &str, wanted: &str, expected: bool| {
-            assert_eq!(name_matches(name, wanted), expected, "{wanted:?} in {name:?}");
+            assert_eq!(name_matches(name, &wanted.to_lowercase()), expected, "{wanted:?} in {name:?}");
         };
         check("Example Discrete GPU 1000", "example", true);
         check("Example Discrete GPU 1000", "DISCRETE gpu", true);

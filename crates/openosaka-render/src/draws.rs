@@ -43,16 +43,26 @@ pub(crate) fn encode_draws<'a>(
     // The palette window is bound with the first draw and again whenever it moves.
     let mut bound_window = None;
     for (index, draw) in draws.iter().enumerate().map(|(offset, draw)| (first + offset, draw)) {
-        let geometry = draw_buffers(&resources.generated, &resources.geometry_buffers, draw)
+        let geometry = draw_buffers(resources.generated.as_ref(), &resources.geometry_buffers, draw)
             .ok_or_else(|| RenderError(format!("draw {index} geometry was not validated before encoding")))?;
         let window = *windows.get(index).ok_or_else(|| RenderError(format!("draw {index} has no palette window")))?;
         if bound_window != Some(window) {
             encoder.set_bind_group(1, Some(frame_group), &[window]);
             bound_window = Some(window);
         }
-        let dynamic_offset = (index as u64 * resources.uniform_stride) as u32;
-        encoder.set_pipeline(&pipelines[pipeline_index(draw)]);
-        encoder.set_bind_group(0, Some(&groups[draw.texture_frame_id]), &[dynamic_offset]);
+        let dynamic_offset = u64::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_mul(resources.uniform_stride))
+            .and_then(|offset| u32::try_from(offset).ok())
+            .ok_or_else(|| RenderError(format!("draw {index} dynamic offset exceeds wgpu's limit")))?;
+        let pipeline = pipelines
+            .get(pipeline_index(draw))
+            .ok_or_else(|| RenderError(format!("draw {index} has no matching pipeline")))?;
+        let group = groups
+            .get(draw.texture_frame_id)
+            .ok_or_else(|| RenderError(format!("draw {index} has no texture bind group")))?;
+        encoder.set_pipeline(pipeline);
+        encoder.set_bind_group(0, Some(group), &[dynamic_offset]);
         encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
         encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
@@ -92,9 +102,8 @@ impl DrawShape {
 
 /// The draw commands of the primary scene for one presenter, kept as a render bundle while consecutive presents draw
 /// the same shapes (every present between two published frames, and most published frames: a frame changes numbers,
-/// not what is drawn). It saves re-encoding every draw at each present, on every backend: on GL, where wgpu replays the
-/// bundle's commands one by one, a frame of the room still makes 19 fewer wgpu allocations (76 to 57) and takes
-/// about 2 % less time on a software rasterizer, because the draws are validated once, when the bundle is recorded.
+/// not what is drawn). It saves re-encoding and revalidating every draw at each present, including on GL where wgpu
+/// replays the bundle's commands one by one.
 ///
 /// It lives in the presenter's [`UniformSlots`], whose bind groups the commands name: a rebuilt `SceneResources`
 /// (a new `id`) drops both together. The first present of a new shape list is encoded directly; the bundle is

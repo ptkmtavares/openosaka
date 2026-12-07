@@ -6,9 +6,8 @@ use crate::RenderError;
 
 /// The buffer writes a frame makes every time it is drawn (the constants and the cloth vertices), each a copy command at
 /// the start of the frame's own encoder from a chunk of the context's [`StagingBelt`]. A `Queue::write_buffer` makes
-/// its own staging buffer for each call and an encoder of its own for the copies; the belt reuses its chunks, which
-/// removes about eight wgpu allocations from a frame of the room and sixteen from one with the menu. The chunks go back
-/// to the belt once the GPU has read them: [`GpuContext::draw`](crate::GpuContext::draw) closes them before the submit
+/// its own staging buffer for each call and an encoder of its own for the copies; the belt reuses its chunks.
+/// The chunks go back to the belt once the GPU has read them: [`GpuContext::draw`](crate::GpuContext::draw) closes them before the submit
 /// and recalls them after it.
 pub(crate) struct Uploads<'a> {
     belt: &'a mut StagingBelt,

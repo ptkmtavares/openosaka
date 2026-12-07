@@ -151,6 +151,7 @@ pub(crate) fn create_scene_pipelines(
     frame_layout: &wgpu::BindGroupLayout,
     mip_bias_milli: i32,
     sample_counts: &[u32],
+    topologies: &[bool],
 ) -> Vec<Vec<wgpu::RenderPipeline>> {
     let layouts = [Some(scene_layout), Some(frame_layout)];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -173,45 +174,19 @@ pub(crate) fn create_scene_pipelines(
         .replace("__PALETTE_BINDING_ROWS__", &PALETTE_BINDING_ROWS.to_string())
         .replace("__SAMPLE_SOURCE__", &sample);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("five measured source vertex programs"),
+        label: Some("scene vertex programs"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let shader = &shader;
     let layout = &layout;
-    // Qualified -03 source: the copied 00465a93-00465ac3 initializer sets
-    // RS27=1/RS19=5/RS20=6, and all 122 source-cache observations agree.
-    // This fixed blend contract is for the selected slice, not every game variant.
+    // Source: the render-state initializer at 0x00465a93 uses SRCALPHA/INVSRCALPHA blending.
     let mut pipelines: Vec<Vec<wgpu::RenderPipeline>> =
-        sample_counts.iter().map(|_| Vec::with_capacity(PIPELINES_PER_TOPOLOGY * 2)).collect();
-    // Source models are strips; content (mod) models may be triangle lists: each topology gets the full set.
-    for list in [false, true] {
-        // CONFIRMED source pass table at 0x4715f0: primary draws set RS14=1,
-        // secondary draws set RS14=0; PreparedDraw.depth_write selects the variant.
-        // RS23=4 is LESS_EQUAL across the slice, with RS22=1 (no culling).
-        for (family, narrow) in [
-            (ShaderFamily::Room, false),
-            (ShaderFamily::Static, false),
-            (ShaderFamily::Skin4, false),
-            (ShaderFamily::Skin3, false),
-            (ShaderFamily::Dynamic, false),
-            (ShaderFamily::Skin2, false),
-            (ShaderFamily::OverlayStatic, false),
-            (ShaderFamily::OverlayRoom, false),
-            (ShaderFamily::OverlayFlat, false),
-            (ShaderFamily::Dynamic, true),
-        ] {
+        sample_counts.iter().map(|_| Vec::with_capacity(PIPELINES_PER_TOPOLOGY * topologies.len())).collect();
+    // Source models are strips; content (mod) models may be triangle lists.
+    for &list in topologies {
+        // Source: the pass table at 0x4715f0 selects depth writes per pass and LESS_EQUAL comparison.
+        for (family, narrow, entry_point, name) in FAMILIES {
             for depth_write in [false, true] {
-                let entry_point = match family {
-                    ShaderFamily::Room => "vs_room",
-                    ShaderFamily::Static => "vs_static",
-                    ShaderFamily::Skin4 => "vs_skin4",
-                    ShaderFamily::Skin3 => "vs_skin3",
-                    ShaderFamily::Skin2 => "vs_skin2",
-                    ShaderFamily::Dynamic => "vs_dynamic",
-                    ShaderFamily::OverlayStatic => "vs_overlay_static",
-                    ShaderFamily::OverlayRoom => "vs_overlay_room",
-                    ShaderFamily::OverlayFlat => "vs_overlay_flat",
-                };
                 let (stride, attributes) = vertex_layout_for(family, narrow);
                 let buffers = [Some(wgpu::VertexBufferLayout {
                     array_stride: stride as u64,
@@ -220,85 +195,12 @@ pub(crate) fn create_scene_pipelines(
                 })];
                 let color_targets = [Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::SrcAlpha,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::SrcAlpha,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
+                    blend: Some(SCENE_BLEND),
                     write_mask: wgpu::ColorWrites::ALL,
                 })];
+                let label = format!("{name} depth-{}", if depth_write { "write" } else { "read" });
                 let mut descriptor = wgpu::RenderPipelineDescriptor {
-                    label: Some(match family {
-                        ShaderFamily::Room => {
-                            if depth_write {
-                                "room depth-write"
-                            } else {
-                                "room depth-read"
-                            }
-                        }
-                        ShaderFamily::Static => {
-                            if depth_write {
-                                "static depth-write"
-                            } else {
-                                "static depth-read"
-                            }
-                        }
-                        ShaderFamily::Skin4 => {
-                            if depth_write {
-                                "skin4 depth-write"
-                            } else {
-                                "skin4 depth-read"
-                            }
-                        }
-                        ShaderFamily::Skin3 => {
-                            if depth_write {
-                                "skin3 depth-write"
-                            } else {
-                                "skin3 depth-read"
-                            }
-                        }
-                        ShaderFamily::Skin2 => {
-                            if depth_write {
-                                "skin2 depth-write"
-                            } else {
-                                "skin2 depth-read"
-                            }
-                        }
-                        ShaderFamily::Dynamic => match (narrow, depth_write) {
-                            (false, true) => "dynamic depth-write",
-                            (false, false) => "dynamic depth-read",
-                            (true, true) => "dynamic56 depth-write",
-                            (true, false) => "dynamic56 depth-read",
-                        },
-                        ShaderFamily::OverlayStatic => {
-                            if depth_write {
-                                "overlay static depth-write"
-                            } else {
-                                "overlay static depth-read"
-                            }
-                        }
-                        ShaderFamily::OverlayRoom => {
-                            if depth_write {
-                                "overlay room depth-write"
-                            } else {
-                                "overlay room depth-read"
-                            }
-                        }
-                        ShaderFamily::OverlayFlat => {
-                            if depth_write {
-                                "overlay flat depth-write"
-                            } else {
-                                "overlay flat depth-read"
-                            }
-                        }
-                    }),
+                    label: Some(&label),
                     layout: Some(layout),
                     vertex: wgpu::VertexState {
                         module: shader,
@@ -372,8 +274,8 @@ impl PresentKind {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Copy => "fullscreen copy to actual native UNORM surface",
-            Self::Resample => "fullscreen linear resample to actual native UNORM surface",
+            Self::Copy => "fullscreen copy",
+            Self::Resample => "fullscreen linear resample",
             Self::Process => "fullscreen filter, anti-aliasing, sharpen and colour grading",
         }
     }
@@ -383,6 +285,7 @@ pub(crate) fn create_present_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     present_layout: &wgpu::BindGroupLayout,
+    shader: &wgpu::ShaderModule,
     kind: PresentKind,
 ) -> wgpu::RenderPipeline {
     let present_layout_ref = [Some(present_layout)];
@@ -391,11 +294,6 @@ pub(crate) fn create_present_pipeline(
         bind_group_layouts: &present_layout_ref,
         immediate_size: 0,
     });
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("exact source-image presentation"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/present.wgsl").into()),
-    });
-    let shader = &shader;
     let layout = &layout;
     let targets = [Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -526,13 +424,38 @@ pub(crate) fn draw_layout(draw: &PreparedDraw<'_, '_>) -> (usize, &'static [wgpu
     vertex_layout_for(draw.shader_family, dynamic_narrow(draw))
 }
 
-/// Family/depth pipelines of one topology: ten families (Dynamic-56 last) times depth read/write.
-const PIPELINES_PER_TOPOLOGY: usize = 20;
+/// Scene pipeline variants in the same order used for construction and lookup.
+const FAMILIES: [(ShaderFamily, bool, &str, &str); 10] = [
+    (ShaderFamily::Room, false, "vs_room", "room"),
+    (ShaderFamily::Static, false, "vs_static", "static"),
+    (ShaderFamily::Skin4, false, "vs_skin4", "skin4"),
+    (ShaderFamily::Skin3, false, "vs_skin3", "skin3"),
+    (ShaderFamily::Dynamic, false, "vs_dynamic", "dynamic"),
+    (ShaderFamily::Skin2, false, "vs_skin2", "skin2"),
+    (ShaderFamily::OverlayStatic, false, "vs_overlay_static", "overlay static"),
+    (ShaderFamily::OverlayRoom, false, "vs_overlay_room", "overlay room"),
+    (ShaderFamily::OverlayFlat, false, "vs_overlay_flat", "overlay flat"),
+    (ShaderFamily::Dynamic, true, "vs_dynamic", "dynamic56"),
+];
+const PIPELINES_PER_TOPOLOGY: usize = FAMILIES.len() * 2;
 
-/// Dynamic-56 is appended after the nine family pairs created by `create_scene_pipelines`; triangle-list draws
-/// (`primitive_type` 4) use the second topology block.
+/// The source's source-alpha blend applies equally to colour and alpha.
+/// Source: render-state initializer at 0x00465a93.
+const SCENE_BLEND_COMPONENT: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::SrcAlpha,
+    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+    operation: wgpu::BlendOperation::Add,
+};
+const SCENE_BLEND: wgpu::BlendState = wgpu::BlendState { color: SCENE_BLEND_COMPONENT, alpha: SCENE_BLEND_COMPONENT };
+
+/// Triangle-list draws use the second topology block.
 pub(crate) fn pipeline_index(draw: &PreparedDraw<'_, '_>) -> usize {
-    let family = if dynamic_narrow(draw) { 9 } else { family_index(draw.shader_family) };
+    let Some(family) = FAMILIES
+        .iter()
+        .position(|&(family, narrow, _, _)| family == draw.shader_family && narrow == dynamic_narrow(draw))
+    else {
+        return usize::MAX;
+    };
     let topology = if draw.primitive_type == TRIANGLE_LIST { PIPELINES_PER_TOPOLOGY } else { 0 };
     topology + family * 2 + usize::from(draw.depth_write)
 }
@@ -540,16 +463,20 @@ pub(crate) fn pipeline_index(draw: &PreparedDraw<'_, '_>) -> usize {
 /// D3D primitive type of a triangle list (`PreparedDraw::primitive_type`; strips are `5`).
 pub(crate) const TRIANGLE_LIST: u32 = 4;
 
-fn family_index(family: ShaderFamily) -> usize {
-    match family {
-        ShaderFamily::Room => 0,
-        ShaderFamily::Static => 1,
-        ShaderFamily::Skin4 => 2,
-        ShaderFamily::Skin3 => 3,
-        ShaderFamily::Dynamic => 4,
-        ShaderFamily::Skin2 => 5,
-        ShaderFamily::OverlayStatic => 6,
-        ShaderFamily::OverlayRoom => 7,
-        ShaderFamily::OverlayFlat => 8,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scene_shader_compiles_with_and_without_mip_bias() {
+        let (context, _) = crate::tests::headless((4, 4));
+        let device = &context.device;
+        let scene = scene_bind_layout(device);
+        let frame = frame_bind_layout(device);
+        for bias in [0, -250, 500] {
+            let _pipelines =
+                create_scene_pipelines(device, context.depth_format, &scene, &frame, bias, &[1], &[false, true]);
+            assert_eq!(context.take_uncaptured_error(), None, "scene pipelines with mip bias {bias}");
+        }
     }
 }

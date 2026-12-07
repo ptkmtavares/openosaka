@@ -23,6 +23,8 @@
 //! - `stage`: the full-size image of a presenter whose scene target is not the size of its rectangle, where the 2D
 //!   interface is drawn at the full size (`graphics.render_scale`);
 //! - `smaa`: SMAA 1x (`graphics.post_aa = "smaa"`), its three passes and targets, in front of the present pass;
+//! - `present_mode`: resolution of requested surface present modes;
+//! - `transcode`: bounded parallel texture transcoding;
 //! - `splash`: the startup splash window.
 //!
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.
@@ -243,7 +245,7 @@ mod tests {
             for (first_entry, light_index, clip_scale) in [(0, 0, [1.0; 2]), (5, 1, [0.75, 1.0]), (27, 1, [1.0, 0.5])] {
                 draw.palette_rows = first_entry..first_entry + 1;
                 draw.light_index = light_index;
-                let mut storage = vec![0xa5; 256 + 4];
+                let mut storage = vec![0xa5; (DRAW_BLOCK_BYTES as usize).next_multiple_of(256) + 4];
                 let offset = (0..4)
                     .find(|offset| !(storage.as_ptr() as usize + offset).is_multiple_of(std::mem::align_of::<f32>()))
                     .unwrap();
@@ -302,83 +304,39 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn same_size_generated_balloon_rewrites_the_bound_vertex_buffer() {
-        let names: Vec<_> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
-        let assets = SceneAssets::resolve(content(), &names).unwrap();
-        let clips = ShopClips::load(content()).unwrap();
-        let setup = SceneSetup::source();
-        let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
-        scene
-            .set_shop(Some(ShopOverlay {
-                viewport: (640, 480),
-                tv_root: [1600.0, -1550.0],
-                balloon_root: [1600.0, -1550.0],
-                card: None,
-                display: CandidateDisplay::Card,
-                ending_offer: false,
-                dial_positions: [0.0; 8],
-                updates: 0,
-                spin: 0.0,
-                tv_query: 0.0,
-                animate_query: 0.0,
+        with_prepared_scene(true, |_, frame| {
+            let draw =
+                frame.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
+            let source_bytes = draw.geometry.vertex_bytes.to_vec();
+
+            let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+            descriptor.backends = wgpu::Backends::VULKAN;
+            let instance = wgpu::Instance::new(descriptor);
+            let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: None,
+                power_preference: wgpu::PowerPreference::LowPower,
+                force_fallback_adapter: false,
+                apply_limit_buckets: false,
             }))
             .unwrap();
-        let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
-        // The pose passed is the static HGM pose, so it is also the authoritative one.
-        scene
-            .update(
-                osaka.transforms.iter().map(|transform| {
-                    openosaka_scene::scene::PoseWrite::written(transform.scalars, transform.attribute as i32 as f32)
-                }),
-                &[("osaka_face", 1.0)],
-                [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
-                0.0,
-                CameraInput::default(),
-                &openosaka_scene::scene::model_source(osaka),
-            )
-            .unwrap();
-        scene
-            .advance_pass(
-                16.666666,
-                CameraProjection {
-                    fov_factor: openosaka_scene::scene::FOV_FACTOR,
-                    aspect: 4.0 / 3.0,
-                    near: openosaka_scene::scene::NEAR_PLANE,
-                    far: openosaka_scene::scene::FAR_PLANE,
-                },
-            )
-            .unwrap();
-        scene.finish_pass();
-        let mut frame = scene.prepare().unwrap();
-        let draw = frame.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
-        let source_bytes = draw.geometry.vertex_bytes.to_vec();
-
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::VULKAN;
-        let instance = wgpu::Instance::new(descriptor);
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: None,
-            power_preference: wgpu::PowerPreference::LowPower,
-            force_fallback_adapter: false,
-            apply_limit_buckets: false,
-        }))
-        .unwrap();
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
-        let mut slot = None;
-        let mut tip_words = None;
-        prepare_generated_geometry(&device, &queue, draw, &mut slot, &mut tip_words).unwrap();
-        // This is the same selection used immediately before RenderPass::set_vertex_buffer.
-        let bound = draw_buffers(&slot, &[], draw).unwrap().vertex.clone();
-        assert_eq!(vertex_readback(&device, &queue, &bound), source_bytes);
-        for tip in [[7100.0, 6850.0], [6900.0, 6850.0], [5600.0, 6950.0]] {
-            draw.balloon_tip = Some(tip);
+            let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+            let mut slot = None;
+            let mut tip_words = None;
             prepare_generated_geometry(&device, &queue, draw, &mut slot, &mut tip_words).unwrap();
-            let mut scratch = [0u8; 60];
-            let expected = draw.generated_vertex_bytes(&mut scratch).unwrap();
-            assert_eq!(vertex_readback(&device, &queue, &bound), expected);
-            assert_eq!(draw.geometry.vertex_bytes, source_bytes, "constructor/source stays immutable");
-            assert_eq!(&expected[..40], &source_bytes[..40]);
-            assert_eq!(&expected[48..], &source_bytes[48..]);
-        }
+            // This is the same selection used immediately before RenderPass::set_vertex_buffer.
+            let bound = draw_buffers(slot.as_ref(), &[], draw).unwrap().vertex.clone();
+            assert_eq!(vertex_readback(&device, &queue, &bound), source_bytes);
+            for tip in [[7100.0, 6850.0], [6900.0, 6850.0], [5600.0, 6950.0]] {
+                draw.balloon_tip = Some(tip);
+                prepare_generated_geometry(&device, &queue, draw, &mut slot, &mut tip_words).unwrap();
+                let mut scratch = [0u8; 60];
+                let expected = draw.generated_vertex_bytes(&mut scratch).unwrap();
+                assert_eq!(vertex_readback(&device, &queue, &bound), expected);
+                assert_eq!(draw.geometry.vertex_bytes, source_bytes, "constructor/source stays immutable");
+                assert_eq!(&expected[..40], &source_bytes[..40]);
+                assert_eq!(&expected[48..], &source_bytes[48..]);
+            }
+        });
     }
 
     #[test]
@@ -560,10 +518,15 @@ mod tests {
             view_formats: &[],
         });
         let rect = (0, 0, 1, 8);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("present test shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/present.wgsl").into()),
+        });
         let pipeline = create_present_pipeline(
             device,
             wgpu::TextureFormat::Rgba8Unorm,
             &context.present_layout,
+            &shader,
             PresentKind::Resample,
         );
         let group = create_present_group(
@@ -908,6 +871,16 @@ mod tests {
                     );
                 }
             }
+            // A rejected revision must not leave its palette windows associated with the preceding revision.
+            let mut invalid = scene.clone();
+            invalid.revision += 1;
+            for draw in invalid.draws.make_mut() {
+                draw.palette_rows = 0..0;
+            }
+            invalid.draws.make_mut()[0].light_index = invalid.lights.len();
+            assert!(context.draw(&mut presenter, assets, &invalid, None).is_err());
+            context.draw(&mut presenter, assets, scene, None).unwrap();
+            assert_eq!(context.readback_rgba(&mut presenter).unwrap(), one_window);
         });
     }
 

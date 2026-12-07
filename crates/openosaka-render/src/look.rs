@@ -410,7 +410,7 @@ mod tests {
         let pipeline = targets.view_kind().map(|kind| context.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, kind));
         let (device, queue) = (&context.device, &context.queue);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        targets.encode(&mut encoder, pipeline.as_ref(), None);
+        targets.encode(&mut encoder, pipeline.as_ref(), None).unwrap();
         queue.submit([encoder.finish()]);
         let bytes = crate::tests::level_readback(device, queue, targets.output().texture(), 0, size);
         assert_eq!(context.take_uncaptured_error(), None, "the passes are valid");

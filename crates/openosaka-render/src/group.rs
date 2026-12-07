@@ -25,6 +25,9 @@ const CAPACITY_STEP: u32 = 128;
 /// A group, shared by the presenters whose content rectangle it fits.
 pub(crate) type Group = Arc<Mutex<SceneGroup>>;
 
+/// A non-owning reference to a shared scene group.
+type WeakGroup = Weak<Mutex<SceneGroup>>;
+
 /// What a group's constants and target are made for: the extent of the scene target, its clip-space scale
 /// (see [`crate::scene_layout`]) and whether the 2D interface is left out of it. Equal keys draw equal
 /// images for the same frame.
@@ -32,6 +35,7 @@ pub(crate) type Group = Arc<Mutex<SceneGroup>>;
 pub(crate) struct GroupKey {
     pub(crate) width: u32,
     pub(crate) height: u32,
+    /// Clip-scale bits, stored exactly so group keys can be compared for equality.
     clip_scale: [u32; 2],
     /// The target holds the 3D view only: each presenter draws the 2D interface after resampling, anti-aliasing,
     /// sharpening or grading it.
@@ -195,8 +199,7 @@ pub(crate) fn readback_layout(limits: &wgpu::Limits, width: u32, height: u32) ->
     let row_bytes =
         width.checked_mul(RGBA_BYTES as u32).ok_or_else(|| RenderError("RGBA target row size overflows u32".into()))?;
     let padded_bytes_per_row = row_bytes
-        .checked_add(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1)
-        .map(|value| value / wgpu::COPY_BYTES_PER_ROW_ALIGNMENT * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+        .checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
         .ok_or_else(|| RenderError("padded RGBA target row size overflows u32".into()))?;
     let readback_size = u64::from(padded_bytes_per_row)
         .checked_mul(u64::from(height))
@@ -236,7 +239,7 @@ struct Registry {
 }
 
 /// A group's key and a way to find it while some presenter holds it.
-type Registered = (GroupKey, Weak<Mutex<SceneGroup>>);
+type Registered = (GroupKey, WeakGroup);
 
 impl Groups {
     /// The registry of a context whose scene targets have `samples` samples per pixel.

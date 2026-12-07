@@ -23,15 +23,10 @@ use openosaka_scene::scene::NamedTexture;
 
 use crate::RenderError;
 
-/// The most worker threads a texture load uses. Our choice, from measurement (first upload of the scene's 232 textures,
-/// 135 of them transcoded to BC7, median of 5 runs on a 12-thread machine): 1 worker 80 ms, 2 workers 57, 4 workers 46,
-/// 6 workers 45, 8 workers 48, 12 workers 53. The upload on the calling thread and the few large textures set the floor
-/// near 45 ms, so more workers only add resident memory (about 1 MiB of RSS per worker).
+/// Caps texture workers to bound transient memory while allowing decoding to overlap GPU uploads.
 const MAX_TEXTURE_WORKERS: usize = 4;
 
-/// Textures per worker that may be decoded and not yet uploaded. Bounds the transient memory of a load to a few
-/// textures per worker (the sequential load held one) while keeping every worker busy when an upload waits on the GPU;
-/// one per worker left them idle (53 ms against 46 at four workers), four gained nothing.
+/// Decoded textures per worker that may wait for upload, bounding transient memory while keeping workers busy.
 const LOOKAHEAD_PER_WORKER: usize = 2;
 
 /// A texture decoded for upload.
@@ -105,7 +100,8 @@ where
         drop(sender);
         // However this closure ends, workers waiting for room must wake and leave so that the scope can join them.
         let _stop = StopOnDrop(gate);
-        let mut waiting: Vec<Option<R>> = std::iter::repeat_with(|| None).take(items.len()).collect();
+        let mut waiting: Vec<Option<R>> = Vec::new();
+        waiting.resize_with(items.len(), || None);
         for index in 0..items.len() {
             let result = loop {
                 if let Some(result) = waiting[index].take() {
@@ -203,13 +199,16 @@ mod tests {
     fn results_are_accepted_in_item_order_whatever_order_they_finish_in() {
         let items: Vec<u64> = (0..64).collect();
         let mut seen = Vec::new();
-        // Early items take longest, so a later one always finishes first.
+        let later_started = std::sync::Barrier::new(2);
+        // The first item cannot finish its work until the second has started.
         let done: Result<(), ()> = pipeline(
             &items,
             4,
             8,
             |&item| {
-                thread::sleep(std::time::Duration::from_micros(64 - item));
+                if item < 2 {
+                    later_started.wait();
+                }
                 item * 2
             },
             |index, doubled| {
@@ -250,6 +249,7 @@ mod tests {
         let (workers, lookahead) = (4, 5);
         let accepted = AtomicUsize::new(0);
         let furthest = AtomicUsize::new(0);
+        let window_filled = std::sync::Barrier::new(2);
         let done: Result<(), ()> = pipeline(
             &items,
             workers,
@@ -257,10 +257,14 @@ mod tests {
             |&item| {
                 let ahead = item.saturating_sub(accepted.load(Ordering::SeqCst));
                 furthest.fetch_max(ahead, Ordering::SeqCst);
+                if item == lookahead - 1 {
+                    window_filled.wait();
+                }
             },
             |index, ()| {
-                // A slow caller: the workers get as far ahead as the window lets them.
-                thread::sleep(std::time::Duration::from_micros(200));
+                if index == 0 {
+                    window_filled.wait();
+                }
                 accepted.store(index + 1, Ordering::SeqCst);
                 Ok(())
             },
