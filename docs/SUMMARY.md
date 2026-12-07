@@ -10,6 +10,7 @@
 - [Settings](play/Settings.md)
 - [Wallpaper](play/Wallpaper.md)
 - [Troubleshooting](play/Troubleshooting.md)
+- [Compatibility](Compatibility.md)
 
 # Modding
 
