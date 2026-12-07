@@ -220,7 +220,9 @@ fn a_modern_routine_replays_without_the_live_profile() {
     let scratch = Scratch::new("routine-replay");
     let content_path = openosaka_testkit::content();
     let content = ContentStore::open(&content_path).unwrap();
-    let settings = Settings { content: Some(content_path), resolution: Some(1), ..Settings::default() };
+    let mut settings = Settings { content: Some(content_path), resolution: Some(1), ..Settings::default() };
+    // The header records the settings the replay runs with: they must say what the recorded world ran with.
+    settings.game.hidden_content = false;
     let pointer = CameraPointer::default();
     let profile = scratch.0.join("profiles");
     let session = scratch.0.join("state/openosaka/sessions/routine");
@@ -233,7 +235,7 @@ fn a_modern_routine_replays_without_the_live_profile() {
         resolution: settings.resolution,
         camera_auto: None,
         hirahira: None,
-        hidden_content: false,
+        hidden_content: settings.game.hidden_content,
         menu: false,
         initialize: false,
         clip: false,
