@@ -1,5 +1,6 @@
 //! Hostile inputs for the mod readers. A mod's files are untrusted: a reader refuses what is broken with its typed
-//! error, never panics (the release profile aborts) and never allocates past the runtime's own decode budget.
+//! error and never panics (the release profile aborts). Allocation checks count Rust allocations on the calling thread
+//! only; native allocations and other threads are not measured.
 //!
 //! Each reader's test builds a valid file, damages it with the generators here (a cut, a flipped bit, a header field
 //! that lies, a repeated or removed run of bytes, an edited glTF value) and checks that the result is either accepted
@@ -9,7 +10,7 @@
 use crate::support::modpack::{Scratch, stored, tree_of, write_zip};
 use openosaka_content::texture::MAX_DECODED_BYTES;
 use openosaka_import::modpack;
-use proptest::prelude::*;
+use proptest::prelude::{BoxedStrategy, Just, Strategy, TestCaseError, any, prop, prop_assert, prop_oneof};
 use proptest::sample::select;
 use proptest::strategy::Union;
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
@@ -19,8 +20,7 @@ use std::cell::Cell;
 use std::fmt::Debug;
 use zip::CompressionMethod;
 
-/// The most a reader may hold at once while it converts one hostile file: the runtime's decode budget, which every
-/// converter must stay inside whatever a header claims.
+/// The ceiling for measured Rust allocations on the calling thread, equal to the runtime's decode budget.
 pub(crate) const CEILING: usize = 512 << 20;
 const _: () = assert!(CEILING as u64 == MAX_DECODED_BYTES);
 
@@ -335,7 +335,7 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// `work`'s result and the most bytes it held live at once on this thread.
+/// `work`'s result and peak live bytes allocated through Rust's global allocator on the calling thread.
 pub(crate) fn peak_bytes<R>(work: impl FnOnce() -> R) -> (R, usize) {
     LIVE.with(|live| live.set(0));
     PEAK.with(|peak| peak.set(0));
@@ -343,9 +343,12 @@ pub(crate) fn peak_bytes<R>(work: impl FnOnce() -> R) -> (R, usize) {
     (result, usize::try_from(PEAK.with(Cell::get)).unwrap_or(0))
 }
 
-/// Fails the case when `peak` is past the [`CEILING`].
+/// Fails the case when measured calling-thread Rust allocations exceed [`CEILING`].
 pub(crate) fn within_ceiling(peak: usize) -> Result<(), TestCaseError> {
-    prop_assert!(peak <= CEILING, "the reader held {peak} bytes at once, past the {CEILING}-byte ceiling");
+    prop_assert!(
+        peak <= CEILING,
+        "the reader held {peak} Rust-allocated bytes on this thread, past the {CEILING}-byte ceiling"
+    );
     Ok(())
 }
 

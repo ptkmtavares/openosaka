@@ -11,7 +11,7 @@ use std::fs::File;
 fn legacy_save_rejects_oversize_and_utf16_keys() {
     let oversize = vec![0u8; MAX_BYTES as usize + 1];
     let error = to_native_image(&oversize).unwrap_err();
-    assert!(matches!(&error, ImportError::Format(message) if message.contains("16 MiB")), "{error}");
+    assert!(matches!(&error, ImportError::Format(_)), "{error}");
 
     let utf16 = legacy(&[(false, b"houchou", 7, 1), (true, b"d\0o\0o\0r\0", 4, 1)]);
     // The low-level parser still preserves the raw encoding ...

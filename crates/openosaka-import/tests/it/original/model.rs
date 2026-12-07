@@ -10,51 +10,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-/// `AUTONOMOUS_MODELS` (autonomous scene + garments + item models), `MENU_MODELS`, `SHOP_MODELS`, `ENDING_MODELS`
-/// (`SMOKE` included). Copied: openosaka-import must not depend on openosaka-scene.
-const MODELS: &[&str] = &[
-    "ROOM",
-    "OSAKA",
-    "CHAIR",
-    "CONGA",
-    "DOMOHORNWINKLE",
-    "DOOR",
-    "DYNAMICSCLOTHPINK",
-    "KOTATSU",
-    "TV",
-    "CLOTH",
-    "OSAKANAGASODE",
-    "DYNAMICSCLOTHBLUE",
-    "CHUCHU",
-    "KATAHIMO",
-    "MINISKIRT",
-    "NAGASODE",
-    "TIGHTSKIRT",
-    "ETONADRESS",
-    "BODYBLADE",
-    "BODYVAC",
-    "BELTVIBRATOR",
-    "DIABOLOS",
-    "FLYPANB",
-    "FURIN",
-    "HOUCHOU",
-    "ICECREAM",
-    "LIGHTSABER",
-    "MILK",
-    "OTAMA",
-    "PAPAMAKURA",
-    "PUNCHINGBAG",
-    "REIZOUKO",
-    "SEGWAY",
-    "SENPUKI",
-    "TELEPORTER", //
-    "CONFIGMENU", //
-    "TSU_HANTV",
-    "TVANIMATETEXTURE",
-    "MONEYDIAL", //
-    "ENDROLL",
-    "SMOKE",
-];
 
 const CLOTH_MODELS: &[&str] =
     &["DYNAMICSCLOTHPINK", "DYNAMICSCLOTHBLUE", "CHUCHU", "MINISKIRT", "TIGHTSKIRT", "ETONADRESS"];
@@ -284,7 +239,7 @@ fn f32_at(bytes: &[u8], offset: usize) -> f32 {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn glbs_validate_and_are_deterministic() {
-    for name in MODELS {
+    for name in openosaka_import::model_names() {
         let hgm = parse(name);
         let glb = convert(name, &hgm);
         assert_eq!(glb, convert(name, &hgm), "{name}: two conversions differ");
@@ -296,7 +251,7 @@ fn glbs_validate_and_are_deterministic() {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn vertex_order_and_positions_are_preserved() {
-    for name in MODELS {
+    for name in openosaka_import::model_names() {
         let hgm = parse(name);
         let glb = parse_glb(&convert(name, &hgm));
         for mesh in &hgm.meshes {
@@ -340,7 +295,7 @@ fn vertex_order_and_positions_are_preserved() {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn index_streams_are_identical() {
-    for name in MODELS {
+    for name in openosaka_import::model_names() {
         let hgm = parse(name);
         let glb = parse_glb(&convert(name, &hgm));
         for mesh in &hgm.meshes {
@@ -365,7 +320,7 @@ fn index_streams_are_identical() {
 #[test]
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn node_names_and_parents_are_preserved() {
-    for name in MODELS {
+    for name in openosaka_import::model_names() {
         let hgm = parse(name);
         let glb = parse_glb(&convert(name, &hgm));
         let nodes = glb.array("nodes");
@@ -429,7 +384,7 @@ fn skinned_rest_positions_match_shader_formula() {
         joint_matrices(&osaka_glb).into_iter().filter(|(_, external, _)| !external).map(|(n, _, m)| (n, m)).collect();
     let (mut max_error, mut vertices, mut off_unit_sum, mut dropped_lanes, mut externals) =
         (0.0f64, 0usize, 0usize, 0usize, 0usize);
-    for name in MODELS {
+    for name in openosaka_import::model_names() {
         let hgm = parse(name);
         let glb = parse_glb(&convert(name, &hgm));
         let globals = rest_globals(&hgm);
@@ -664,7 +619,7 @@ fn dynamics_bone_is_local_when_the_garment_owns_it() {
 #[ignore = "needs the original game (OPENOSAKA_ORIGINAL)"]
 fn textures_materials_and_shaders() {
     let mut saw_extra = false;
-    for name in MODELS {
+    for name in openosaka_import::model_names() {
         let hgm = parse(name);
         let glb = parse_glb(&convert(name, &hgm));
         let materials = glb.array("materials");

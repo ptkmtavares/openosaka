@@ -1,4 +1,4 @@
-//! Helpers of the `legacy_save` tests shared by the tier-1 and tier-2 cases.
+//! Helpers of the `legacy_save` tests.
 
 /// Legacy bytes with one record per entry: `(unicode, key bytes, key units, status)`.
 pub(crate) fn legacy(records: &[(bool, &[u8], u8, u32)]) -> Vec<u8> {

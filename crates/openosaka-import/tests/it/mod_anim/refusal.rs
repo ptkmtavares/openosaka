@@ -5,7 +5,7 @@ use crate::support::mod_anim::{Curves, Doc, chan, convert, convert_with, doc, eu
 use crate::support::modpack::error;
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_import::modpack::convert_animation;
-use proptest::prelude::*;
+use proptest::prelude::{TestCaseError, any, prop, prop_assert, prop_assume};
 use serde_json::{Value, json};
 
 /// The converter refuses `doc` with a message naming `needle`.

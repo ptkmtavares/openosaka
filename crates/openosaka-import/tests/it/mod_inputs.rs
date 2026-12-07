@@ -6,7 +6,7 @@ use crate::support::modpack::{Scratch, error};
 use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_testkit::crc32_reference as crc32;
-use proptest::prelude::*;
+use proptest::prelude::{TestCaseError, prop_assert};
 use proptest::sample::select;
 
 fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
@@ -111,7 +111,7 @@ fn riff(chunks: &[(&[u8; 4], &[u8], u32)]) -> Vec<u8> {
     out
 }
 
-/// A `fmt ` body: PCM, `channels`, `rate`, byte rate, block align, 16 bits.
+/// A mono 16-bit PCM `fmt ` body at `rate`.
 fn fmt_body(rate: u32) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend_from_slice(&1u16.to_le_bytes());
@@ -250,9 +250,8 @@ fn ui_images_keep_exact_pixels_in_one_level_and_clip_masks_are_single_channel() 
 
 #[test]
 fn a_ktx2_whose_descriptor_the_reader_cannot_open_is_refused() {
-    // `ktx2` 0.5 turns each of the four texel block dimensions into `NonZeroU8::new(byte + 1).unwrap()`: a descriptor that
-    // writes 255 aborts the process (release builds abort on a panic) while the file is opened. Found by damaging a valid
-    // KTX2 with proptest; the first basic block's descriptor starts 16 bytes after the DFD offset (header word at 48).
+    // A descriptor byte of 255 overflows the reader's NonZeroU8 conversion and would abort a release build.
+    // The first basic block's descriptor starts 16 bytes after the DFD offset (header word at 48).
     let scratch = Scratch::new("ktx2-dimensions");
     let valid = texture(&scratch, "textures/x", "seed.png", &gradient(16, 16, false).png()).expect("a valid seed");
     let dfd = u32::from_le_bytes(valid[48..52].try_into().expect("four bytes")) as usize;
@@ -284,7 +283,7 @@ fn extension_content_mismatch_and_unknown_extensions_rejected() {
 }
 
 #[test]
-fn texture_over_16384_rejected_before_decode() {
+fn texture_over_the_side_cap_is_refused_from_the_header() {
     let scratch = Scratch::new("huge");
     // A real image one texel over the side cap of a mod texture (8192, what common GPUs can sample).
     let wide = Img::blank(16385, 1).png();
@@ -293,7 +292,7 @@ fn texture_over_16384_rejected_before_decode() {
     // A header that declares 100000x100000 and has nothing to decode: refused from the header alone.
     let message = error(texture(&scratch, "textures/x", "huge.png", &png_declaring(100_000, 100_000)));
     assert!(message.contains("100000x100000") && message.contains("8192"), "{message}");
-    // The runtime loader's old 16384 side is over the mod cap too, and refused from the header.
+    // A declared 16384 side is over the mod cap and is refused from the PNG header.
     let message = error(texture(&scratch, "textures/x", "big.png", &png_declaring(16384, 16384)));
     assert!(message.contains("16384x16384") && message.contains("8192"), "{message}");
     // Zero-sized.
@@ -332,7 +331,7 @@ fn wav_22050_mono_resampled_to_48k_opus() {
     let both = sound_stereo(&scratch, &stereo);
     assert_eq!(both.channels, 2);
     assert_eq!(both.samples.len(), 48_000);
-    // 48 kHz input is not resampled; 8-bit and 24-bit PCM convert too.
+    // 48 kHz input is not resampled.
     let same = decoded(&sound_bytes(&scratch, "same.wav", &wav(1, 48_000, &sine(48_000, 1, 0.25))));
     assert_eq!(same.samples.len(), 12_000);
 }
@@ -605,8 +604,7 @@ fn rate_192k_still_converts() {
 
 #[test]
 fn a_one_hertz_sound_does_not_plan_a_giant_resampler() {
-    // Found by the hostile WAV property: the resampler's FFT block is its chunk times the rate ratio, so 1 Hz asked for
-    // a 49-million-point FFT (over 2 GiB) from a 440-byte file. 220 samples at 1 Hz are 220 s, under the 10-minute cap.
+    // The resampler block must not scale with the rate ratio: 1 Hz would otherwise plan a 49-million-point FFT.
     let scratch = Scratch::new("one-hertz");
     let (result, peak) = peak_bytes(|| sound(&scratch, "sounds/x", "slow.wav", &wav(1, 1, &sine(22_050, 1, 0.01))));
     result.expect("220 s is under the cap");

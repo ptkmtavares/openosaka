@@ -6,7 +6,7 @@ use crate::support::mod_models::{
 use crate::support::modpack::Scratch;
 use crate::support::modpack::{error, write_files};
 use openosaka_import::modpack::convert_model;
-use proptest::prelude::*;
+use proptest::prelude::{TestCaseError, prop_assert};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::Path;
@@ -29,7 +29,7 @@ fn malformed_gltf_is_refused_with_a_message() {
         ),
         ("sparse accessor", Box::new(|j| j["accessors"][0]["sparse"] = json!({ "count": 1 })), "sparse"),
         ("missing buffer", Box::new(|j| j["bufferViews"][0]["buffer"] = json!(3)), "buffer"),
-        ("negative stride", Box::new(|j| j["bufferViews"][0]["byteStride"] = json!(1)), "byteStride"),
+        ("stride below element size", Box::new(|j| j["bufferViews"][0]["byteStride"] = json!(1)), "byteStride"),
         ("huge offset", Box::new(|j| j["bufferViews"][0]["byteOffset"] = json!(u64::MAX)), "bufferView"),
         ("huge byteLength", Box::new(|j| j["bufferViews"][0]["byteLength"] = json!(u64::MAX)), "bufferView"),
         (
@@ -78,7 +78,7 @@ fn malformed_gltf_is_refused_with_a_message() {
             Box::new(|j| j["extensionsRequired"] = json!(["KHR_draco_mesh_compression"])),
             "KHR_draco_mesh_compression",
         ),
-        ("non finite rotation", Box::new(|j| j["nodes"][0]["rotation"] = json!([0.0, 0.0, 0.0, 0.0])), "rotation"),
+        ("zero quaternion", Box::new(|j| j["nodes"][0]["rotation"] = json!([0.0, 0.0, 0.0, 0.0])), "rotation"),
         ("scale beyond f32", Box::new(|j| j["nodes"][0]["scale"] = json!([1e39, 1.0, 1.0])), "finite"),
     ];
     for (what, edit, needle) in &cases {
@@ -158,7 +158,7 @@ fn input_files_over_256_mib_are_refused_unread() {
         let file = std::fs::File::create(dir.join(name)).expect("file");
         file.set_len((256 << 20) + 1).expect("sparse");
         let message = error(convert_model("PROP", &dir.join(name), &HashSet::new()));
-        assert!(message.contains("256 MiB"), "{name}: {message}");
+        assert!(message.contains(&(256u64 << 20).to_string()), "{name}: {message}");
     }
 }
 

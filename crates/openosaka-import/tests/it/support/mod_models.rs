@@ -264,7 +264,7 @@ pub(crate) fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
     out
 }
 
-/// A skinned quad of `lanes` influences: vertex weights `weights`, all joints distinct per lane.
+/// A skinned quad with vertex weights `weights` and a distinct joint per lane.
 pub(crate) fn skinned(gl: &mut Gl, mesh: &str, material: usize, weights: [f32; 4]) -> usize {
     let mut prim = Prim::quad(material);
     prim.joints = Some(vec![[0, 1, 2, 3]; 4]);
@@ -280,7 +280,7 @@ pub(crate) fn convert_json(edit: impl Fn(&mut Value)) -> openosaka_import::Resul
     convert_files(&scratch, "prop.glb", &[("prop.glb", &pack(&json, &gl.bin.data))])
 }
 
-/// A skinned quad whose two lanes weight `joints[0]` and `joints[1]`.
+/// A skinned quad whose two weighted lanes use the given joint indices.
 pub(crate) fn skinned_with(gl: &mut Gl, mesh: &str, material: usize, lanes: [u16; 2]) -> usize {
     let mut prim = Prim::quad(material);
     prim.joints = Some(vec![[lanes[0], lanes[1], 0, 0]; 4]);
@@ -289,7 +289,7 @@ pub(crate) fn skinned_with(gl: &mut Gl, mesh: &str, material: usize, lanes: [u16
 }
 
 /// A skirt over the joints `DynamicsBone`, `b1`, `b2`, as Blender writes it: `openosaka` on the material is a String of JSON.
-/// `strip` is the cloth's primitive; `groups` and `physics` go into the JSON.
+/// `strip` is the cloth's primitive; `osaka` supplies the material's JSON.
 pub(crate) fn blender_skirt(strip: Prim, osaka: Value) -> Gl {
     let mut gl = Gl::new();
     let material = gl.material("cloth_mat");
