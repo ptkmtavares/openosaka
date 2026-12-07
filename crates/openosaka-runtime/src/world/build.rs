@@ -5,10 +5,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use openosaka_content::save::ProgressView;
 use openosaka_content::{ContentStore, ModelAsset};
-use openosaka_scene::overlay::ending::ENDING_MODELS;
-use openosaka_scene::overlay::menu::MENU_MODELS;
-use openosaka_scene::overlay::shop::{SHOP_MODELS, ShopClips};
-use openosaka_scene::scene::{AutonomousScene, SceneAssets, SceneSetup, autonomous_garment_models, autonomous_models};
+use openosaka_scene::overlay::ending::ending_models;
+use openosaka_scene::overlay::menu::menu_models;
+use openosaka_scene::overlay::shop::{ShopClips, shop_models};
+use openosaka_scene::scene::{
+    AutonomousScene, SceneAssets, SceneSetup, actor_model, autonomous_garment_models, autonomous_models,
+};
 use openosaka_sim::{
     layer::Layers,
     shop::ShopRoots,
@@ -324,14 +326,15 @@ struct Loaded {
 fn load(content: &ContentStore, menu: bool) -> Result<Loaded, WorldError> {
     let shop = ShopClips::load(content)?;
     let wardrobe_texture_files = openosaka_sim::AppearanceState::texture_files().collect::<Vec<_>>();
-    let model_names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let model_names: Vec<&str> =
+        autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
     let assets = SceneAssets::resolve_with_texture04_files(
         content,
         &model_names,
         &wardrobe_texture_files,
         content.room_decorations(),
     )?;
-    let menu = menu.then(|| SceneAssets::resolve(content, MENU_MODELS)).transpose()?;
+    let menu = menu.then(|| SceneAssets::resolve(content, menu_models())).transpose()?;
     Ok(Loaded { shop, assets, menu })
 }
 
@@ -341,7 +344,7 @@ fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset
     let osaka = assets
         .assets
         .iter()
-        .find(|asset| asset.name == "OSAKA")
+        .find(|asset| asset.name == actor_model())
         .ok_or(WorldError::Contract("OSAKA model is not loaded"))?;
     let props = assets
         .assets
@@ -349,10 +352,10 @@ fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset
         .take(assets.source_asset_count())
         .filter(|asset| {
             let name = asset.name.as_str();
-            name != "OSAKA"
+            name != actor_model()
                 && !autonomous_garment_models().contains(&name)
-                && !SHOP_MODELS.contains(&name)
-                && !ENDING_MODELS.contains(&name)
+                && !shop_models().contains(&name)
+                && !ending_models().contains(&name)
         })
         .map(|asset| &asset.model)
         .collect();

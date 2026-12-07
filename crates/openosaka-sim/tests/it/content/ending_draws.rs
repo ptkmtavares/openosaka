@@ -2,8 +2,8 @@
 use crate::support::ending::{PROJECTION, ending_clips, ending_source};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::ending::{ENDING_MODELS, EndingOverlay, SmokePuff},
-    overlay::shop::SHOP_MODELS,
+    overlay::ending::{EndingOverlay, SmokePuff, ending_models},
+    overlay::shop::shop_models,
     scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout, autonomous_models},
 };
 use openosaka_sim::{
@@ -20,7 +20,7 @@ use openosaka_sim::{
 fn smoke_billboards_face_the_pre_update_camera_while_the_forced_camera_moves() {
     let source = ending_source();
     let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let setup = SceneSetup::source();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
@@ -93,7 +93,7 @@ fn smoke_billboards_face_the_pre_update_camera_while_the_forced_camera_moves() {
 fn retained_credits_follow_a_new_canvas_like_a_fresh_one() {
     let source = ending_source();
     let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let setup = SceneSetup::source();
     let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
@@ -181,7 +181,7 @@ fn retained_credits_follow_a_new_canvas_like_a_fresh_one() {
 fn retained_smoke_keeps_its_own_fov_under_a_new_aspect() {
     let source = ending_source();
     let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let setup = SceneSetup::source();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;

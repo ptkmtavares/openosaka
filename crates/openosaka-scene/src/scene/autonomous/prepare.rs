@@ -1,10 +1,11 @@
 use super::templates::DrawTemplate;
 use super::{
-    AutonomousScene, CLEAR_ARGB, CLEAR_DEPTH, DrawKey, LIGHT_TRANSFORM, MatrixSpace, PreparedDraw, PreparedLight,
-    PreparedScene, QueuePass, QueuedSceneEntry, RetainedUi, SceneError, TemplateInputs, UiKind, VertexSource,
-    argb_rgba, contract, depth_bucket, math, shader_rows, shop,
+    AutonomousScene, CLEAR_ARGB, CLEAR_DEPTH, DrawKey, MatrixSpace, PreparedDraw, PreparedLight, PreparedScene,
+    QueuePass, QueuedSceneEntry, RetainedUi, SceneError, TemplateInputs, UiKind, VertexSource, argb_rgba, contract,
+    depth_bucket, math, shader_rows, shop,
 };
 use super::{CameraMatrices, Mat4, PoseState};
+use crate::catalog::light_owner;
 use crate::overlay::ending::EndingFrame;
 use crate::overlay::shop::OverlayCamera;
 use crate::scene::BlendQueueId;
@@ -82,7 +83,7 @@ impl<'source> AutonomousScene<'source> {
             math::transform_point4([world_position[0], world_position[1], world_position[2]], &camera.view);
         Ok(PreparedLight {
             sequence: 0,
-            source_transform_name: LIGHT_TRANSFORM,
+            source_transform_name: light_owner().transform.as_str(),
             rgba: self.gates.time_of_day_vectors[0],
             world_position,
             view_position,

@@ -2,14 +2,14 @@ use super::{
     AuthoritativePose, BodyEvent, BodyMesh, BodyWitness, CLEAR_ARGB, CLEAR_DEPTH, CLOTH_TYPE6, CLOTH_TYPE7,
     CameraController, CameraInput, CameraMatrices, CameraMode, CameraProjection, ClothFrame, ColliderParents,
     ColliderWorld, DynamicCloth, EndingScene, FNV_OFFSET_BASIS, FNV_PRIME, FramePool, GarmentCost, GeometryDef,
-    HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, HAIR_SUBSTEPS, Hair, HashMap, IN_FLIGHT, LIGHT_ROOT_SCALARS,
-    LIGHT_TRANSFORM, Mat4, MaterialDef, MeshDef, ModernHair, NEXT_SCENE_PRODUCER_ID, NodeReference, OSAKA_ROOT_SCALE,
-    Ordering, Penetration, PoseNodeId, PoseState, PoseWrite, PreparedCloth, PreparedDraw, PreparedLight, PreparedScene,
-    QueuePass, QueuedSceneEntry, ROOM_INSTANCE, Reprojection, ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError,
-    SceneSetup, SecondaryStats, ShaderFamily, ShopClips, ShopScene, StrandClearance, SubmeshDef, UiKind, UiLayout,
-    Vec3, VertexSource, append_actor_scene_queues, append_asset_scene_queues, argb_rgba, autonomous_garment_models,
-    camera_chain, contract, depth_bucket, derive_strand_clearance, item_models, math, primitive, resolve_pose_node,
-    resolve_time_of_day_gate, shader_family, shader_rows, shop, strip_instance_suffix,
+    HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, HAIR_SUBSTEPS, Hair, HashMap, IN_FLIGHT, Mat4, MaterialDef,
+    MeshDef, ModernHair, NEXT_SCENE_PRODUCER_ID, NodeReference, OSAKA_ROOT_SCALE, Ordering, Penetration, PoseNodeId,
+    PoseState, PoseWrite, PreparedCloth, PreparedDraw, PreparedLight, PreparedScene, QueuePass, QueuedSceneEntry,
+    Reprojection, ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError, SceneSetup, SecondaryStats, ShaderFamily,
+    ShopClips, ShopScene, StrandClearance, SubmeshDef, UiKind, UiLayout, Vec3, VertexSource, append_actor_scene_queues,
+    append_asset_scene_queues, argb_rgba, autonomous_garment_models, camera_chain, contract, depth_bucket,
+    derive_strand_clearance, item_models, math, primitive, resolve_pose_node, resolve_time_of_day_gate, room_instance,
+    shader_family, shader_rows, shop, strip_instance_suffix,
 };
 use openosaka_rules::tables::FADES;
 

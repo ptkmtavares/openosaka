@@ -1,12 +1,12 @@
 //! TV shop overlay. The overlay draws the `TSU_HANTV`,
 //! `TVANIMATETEXTURE` and `MONEYDIAL` pose under the TV root, plus the candidate display of
 //! `00426090`, with its own orthographic camera (100 HGM units per client pixel) after the room.
-use crate::catalog::{animate_group, ending_group, roll_group, tv_group};
+use crate::catalog::{animate_group, ending_group, overlay_constants, roll_group, tv_group};
 use crate::scene::{
     Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, Mat4,
     ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
-    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, Vec3, VertexSource, item_models,
-    math, primitive, shader_rows,
+    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, VertexSource, item_models, math,
+    primitive, shader_rows,
 };
 
 mod catalog;
@@ -20,8 +20,7 @@ pub use catalog::{candidate_display, tv_item_texture};
 pub(crate) use draw::{push_mesh_draws, texture_index};
 pub(crate) use stage::{mesh_nodes, object_light, overlay_light, overlay_projection, overlay_view};
 
-/// Shop models attached to the autonomous scene (catalog `model/model01.bin`).
-pub const SHOP_MODELS: &[&str] = &["TSU_HANTV", "TVANIMATETEXTURE", "MONEYDIAL"];
+pub use crate::catalog::shop_models;
 
 /// Clip groups of the TV shop (`anims/<group>.glb`).
 pub struct ShopClips {
@@ -102,7 +101,7 @@ pub struct ShopOverlay {
 /// `00466780` projects the fixed `(0,75,-145)` anchor to client pixels; `0045bcb0` truncates them, then
 /// `004267e0/00426820` convert them to vertex 2 in TV-root space (`root` is the balloon root word pair).
 pub(crate) fn balloon_tip(viewport: (u32, u32), root: [f32; 2], view_projection: &Mat4) -> [f32; 2] {
-    let clip = math::transform_point4(BALLOON_ANCHOR, view_projection);
+    let clip = math::transform_point4(overlay_constants().balloon_anchor, view_projection);
     let px = ((clip[0] / clip[3] + 1.0) * viewport.0 as f32 * 0.5).trunc();
     let py = ((1.0 - clip[1] / clip[3]) * viewport.1 as f32 * 0.5).trunc();
     [
@@ -118,17 +117,6 @@ impl ShopOverlay {
     }
 }
 
-/// Overlay constants captured on every overlay draw (`vs_c74_c84`). Their source in
-/// the shop or room lighting state is UNKNOWN, so they are held as measured values
-/// (identical at noon and at the late clock).
-/// Ambient colour of the overlay draws (`c74`), as measured.
-const AMBIENT: [f32; 4] = [0.35, 0.35, 0.35, 2.0];
-/// Diffuse colour of the overlay draws (`c75`), as measured.
-const DIFFUSE: [f32; 4] = [0.8, 0.8, 0.8, 1.0];
-/// World light direction, `c84.xyz`; `c82` is derived per draw from it (see `object_light`).
-const LIGHT_DIRECTION: [f32; 3] = [0.5, 0.707_106_65, 0.500_000_2];
-/// Fixed point the speech balloon's tip is projected from, in world units (`00466780`).
-const BALLOON_ANCHOR: Vec3 = [0.0, 75.0, -145.0];
 /// Material type code of the overlay's skinned parts (the Skin3 family).
 const OVERLAY_SKIN_TYPE: u32 = 3;
 /// Money dial wheels: one per digit position of `ShopOverlay::dial_positions`.
@@ -235,10 +223,10 @@ impl<'source> ShopScene<'source> {
         clips: &'source ShopClips,
     ) -> Result<Self, SceneError> {
         let asset = |name: &str| assets.require(name, "shop overlay");
-        let tv_asset = asset("TSU_HANTV")?;
-        let animate_asset = asset("TVANIMATETEXTURE")?;
-        let dial_asset = asset("MONEYDIAL")?;
-        let osaka_asset = asset("OSAKA")?;
+        let tv_asset = asset(crate::catalog::tv_model())?;
+        let animate_asset = asset(crate::catalog::tv_animate_model())?;
+        let dial_asset = asset(crate::catalog::money_dial_model())?;
+        let osaka_asset = asset(crate::catalog::actor_model())?;
         let mut work = ShopWorkspace {
             tv_nodes: mesh_nodes(assets, tv_asset),
             dial_node: mesh_nodes(assets, dial_asset).first().copied(),
@@ -292,7 +280,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn balloon_refresh_keeps_callback_one_draw_camera_but_uses_callback_last_projection() {
         let store = crate::scene::test_store();
-        let names: Vec<_> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
+        let names: Vec<_> = autonomous_models().iter().chain(shop_models()).copied().collect();
         let assets = SceneAssets::resolve(&store, &names).unwrap();
         let clips = ShopClips::load(&store).unwrap();
         let setup = SceneSetup::source();
@@ -384,7 +372,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn reprojection_keeps_the_captured_fov_while_the_live_zoom_moves() {
         let store = crate::scene::test_store();
-        let names: Vec<_> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
+        let names: Vec<_> = autonomous_models().iter().chain(shop_models()).copied().collect();
         let assets = SceneAssets::resolve(&store, &names).unwrap();
         let clips = ShopClips::load(&store).unwrap();
         let setup = SceneSetup::source();

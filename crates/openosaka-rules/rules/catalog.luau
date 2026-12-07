@@ -220,3 +220,17 @@ data:extend {
   { type = "end_material", name = "aeeYouNextTime", texture = "END_STAFF2" },
   { type = "end_material", name = "URL1", texture = "END_STAFF2" },
 }
+
+-- The models the scene finds by role rather than by list: the actor, the room (with the element its instance hangs under),
+-- the TV shop's three models, the ending's two and the settings menu's panel (`model/model01.bin` to `model03.bin`). The
+-- shop, ending and menu model sets are these roles in this order.
+data:extend {
+  { type = "model_role", name = "actor", model = "OSAKA" },
+  { type = "model_role", name = "room", model = "ROOM", element = "room_root" },
+  { type = "model_role", name = "tv", model = "TSU_HANTV" },
+  { type = "model_role", name = "tv_animate", model = "TVANIMATETEXTURE" },
+  { type = "model_role", name = "money_dial", model = "MONEYDIAL" },
+  { type = "model_role", name = "ending_roll", model = "ENDROLL" },
+  { type = "model_role", name = "ending_smoke", model = "SMOKE" },
+  { type = "model_role", name = "menu", model = "CONFIGMENU" },
+}

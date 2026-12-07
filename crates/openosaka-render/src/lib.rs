@@ -164,7 +164,7 @@ mod tests {
     use openosaka_content::ContentStore;
     use openosaka_scene::{
         camera::CameraInput,
-        overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopClips, ShopOverlay},
+        overlay::shop::{CandidateDisplay, ShopClips, ShopOverlay, shop_models},
         scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, autonomous_models},
     };
 
@@ -664,8 +664,8 @@ mod tests {
     fn ui_and_mask_textures_are_flagged_level_zero_and_scene_textures_are_not() {
         let names: Vec<_> = autonomous_models()
             .iter()
-            .chain(SHOP_MODELS)
-            .chain(openosaka_scene::overlay::ending::ENDING_MODELS)
+            .chain(shop_models())
+            .chain(openosaka_scene::overlay::ending::ending_models())
             .copied()
             .collect();
         let assets = SceneAssets::resolve(content(), &names).unwrap();
@@ -673,7 +673,10 @@ mod tests {
             |name: &str| assets.textures.iter().find(|texture| texture.name == name).map(|texture| texture.ui);
         assert_eq!(flagged("WHITETEX"), Some(true));
         for asset in assets.assets.iter().filter(|asset| {
-            SHOP_MODELS.iter().chain(openosaka_scene::overlay::ending::ENDING_MODELS).any(|name| *name == asset.name)
+            shop_models()
+                .iter()
+                .chain(openosaka_scene::overlay::ending::ending_models())
+                .any(|name| *name == asset.name)
         }) {
             for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                 assert!(assets.textures[frame].ui, "{}: {}", asset.name, assets.textures[frame].name);
@@ -701,14 +704,14 @@ mod tests {
     fn only_the_menu_textures_are_flagged_edge_clamped() {
         let names: Vec<_> = autonomous_models()
             .iter()
-            .chain(SHOP_MODELS)
-            .chain(openosaka_scene::overlay::ending::ENDING_MODELS)
-            .chain(openosaka_scene::overlay::menu::MENU_MODELS)
+            .chain(shop_models())
+            .chain(openosaka_scene::overlay::ending::ending_models())
+            .chain(openosaka_scene::overlay::menu::menu_models())
             .copied()
             .collect();
         let assets = SceneAssets::resolve(content(), &names).unwrap();
         for asset in &assets.assets {
-            let menu = openosaka_scene::overlay::menu::MENU_MODELS.contains(&asset.name.as_str());
+            let menu = openosaka_scene::overlay::menu::menu_models().contains(&asset.name.as_str());
             for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                 assert_eq!(
                     assets.textures[frame].edge_clamped, menu,
@@ -726,7 +729,7 @@ mod tests {
         shop: bool,
         run: impl FnOnce(&SceneAssets, &mut openosaka_scene::scene::PreparedScene<'_, '_>) -> R,
     ) -> R {
-        let names: Vec<_> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
+        let names: Vec<_> = autonomous_models().iter().chain(shop_models()).copied().collect();
         let assets = SceneAssets::resolve(content(), &names).unwrap();
         let clips = ShopClips::load(content()).unwrap();
         let setup = SceneSetup::source();

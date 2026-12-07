@@ -32,12 +32,13 @@ pub(crate) mod frame_vec;
 pub(crate) mod prepared;
 pub(crate) mod queue;
 pub(crate) mod setup;
+pub(crate) use crate::catalog::room_instance;
 use crate::debug::parse_value;
 pub use assets::{
-    Asset, BoneBinding, NamedTexture, SceneAssets, TextureResource, autonomous_garment_models, autonomous_models,
-    item_models, selected_models,
+    Asset, BoneBinding, NamedTexture, SceneAssets, TextureResource, actor_model, autonomous_garment_models,
+    autonomous_models, item_models, selected_models,
 };
-pub(crate) use assets::{ROOM_INSTANCE, TextureLoader, primitive};
+pub(crate) use assets::{TextureLoader, primitive};
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
 pub use frame_vec::FrameVec;
 pub(crate) use frame_vec::{FramePool, IN_FLIGHT};
@@ -60,9 +61,8 @@ pub use setup::{
     SceneSetup, model_source,
 };
 pub(crate) use setup::{
-    CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, LIGHT_ROOT_SCALARS,
-    LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, SOURCE_EPSILON, SceneMaterialOwner, camera_chain,
-    strip_instance_suffix,
+    CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, QUEUE_BUCKET_COUNT,
+    QUEUE_CONTEXT_SLOT, SOURCE_EPSILON, SceneMaterialOwner, camera_chain, strip_instance_suffix,
 };
 
 #[cfg(test)]

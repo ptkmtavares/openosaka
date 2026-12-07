@@ -7,14 +7,19 @@
 
 mod catalog;
 mod items;
+mod overlay;
 mod shop;
 mod sound;
 mod world;
 
-pub use catalog::{CatalogDefs, ItemModelDef, ModelSetDef, PairedName};
+pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName};
 pub use items::{
     AccessoryDef, ActionDef, ActionKindDef, AlternativeDef, CallbackName, GarmentDef, ItemClass, ItemDef, MAX_GARMENTS,
     PairDef,
+};
+pub use overlay::{
+    ButtonDef, DialogDef, LightOwnerDef, MenuButtonDef, MenuDialogDef, MenuLayoutDef, MenuSettingDef, OverlayDefs,
+    OverlayLightDef, StarDef,
 };
 pub use shop::{EndingTuning, ShopTuning};
 pub use world::{FADES, FadeDef, PALETTES, PaletteDef, WorldDef};
@@ -50,6 +55,8 @@ pub struct TableDefs {
     pub cues: Vec<(String, String)>,
     /// The scene's asset catalogs.
     pub catalog: CatalogDefs,
+    /// The overlay scenes' constants and the menu's layout.
+    pub overlay: OverlayDefs,
     /// The world clock's start.
     pub world: Option<WorldDef>,
     /// The lighting palettes, in blend order.
@@ -151,12 +158,13 @@ impl TableDefs {
             }
         }
         self.check_catalog()?;
-        self.check_world()
+        self.check_world()?;
+        self.check_overlay()
     }
 }
 
 /// The files of the built-in tables, in the order the data stage runs them.
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 9] = [
     ("items.luau", include_str!("../rules/items.luau")),
     ("registry.luau", include_str!("../rules/registry.luau")),
     ("clothing.luau", include_str!("../rules/clothing.luau")),
@@ -165,6 +173,7 @@ const FILES: [(&str, &str); 8] = [
     ("ending.luau", include_str!("../rules/ending.luau")),
     ("catalog.luau", include_str!("../rules/catalog.luau")),
     ("world.luau", include_str!("../rules/world.luau")),
+    ("overlay.luau", include_str!("../rules/overlay.luau")),
 ];
 
 static TABLES: LazyLock<TableDefs> = LazyLock::new(builtin);
@@ -203,8 +212,15 @@ fn declare(defs: &mut TableDefs, prototype: &Table) -> Result<(), ScriptError> {
         "world" => world::declare_world(defs, prototype, &what),
         "palette" => world::declare_palette(defs, prototype, &name, &what),
         "time_fade" => world::declare_time_fade(defs, prototype, &name, &what),
+        "model_role" => catalog::declare_model_role(defs, prototype, &name, &what),
+        "overlay_light" => overlay::declare_overlay_light(defs, prototype, &what),
+        "light_owner" => overlay::declare_light_owner(defs, prototype, &name, &what),
+        "menu_layout" => overlay::declare_menu_layout(defs, prototype, &what),
+        "menu_star" => overlay::declare_menu_star(defs, prototype, &name, &what),
+        "menu_button" => overlay::declare_menu_button(defs, prototype, &name, &what),
+        "menu_dialog" => overlay::declare_menu_dialog(defs, prototype, &name, &what),
         _ => Err(ScriptError::invalid(format!(
-            "{what}: the type `{kind}` is not one of item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending, model_set, item_model, item_handle, shop_card, clothing_sprite, end_texture, end_material, world, palette, time_fade"
+            "{what}: the type `{kind}` is not one of item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending, model_set, item_model, item_handle, shop_card, clothing_sprite, end_texture, end_material, world, palette, time_fade, model_role, overlay_light, light_owner, menu_layout, menu_star, menu_button, menu_dialog"
         ))),
     }
 }
@@ -255,6 +271,57 @@ mod tests {
             ),
             ("data:extend { { type = \"time_fade\", name = \"g\", materials = { \"a\" } } }", "exactly two"),
             ("data:extend { { type = \"time_fade\", name = \"g\", materials = { \"a\", \"b\" } } }", "time fades"),
+            ("data:extend { { type = \"model_role\", name = \"pilot\", model = \"M\" } }", "the roles are"),
+            ("data:extend { { type = \"model_role\", name = \"actor\", model = \"M\" } }", "twice"),
+            (
+                "data:extend { { type = \"model_role\", name = \"menu\", model = \"M\", element = \"e\" } }",
+                "only the room role",
+            ),
+            ("data:extend { { type = \"model_role\", name = \"menu\", model = \"\" } }", "names a model"),
+            (
+                "data:extend { { type = \"overlay_light\", name = \"o\", ambient = { 0, 0, 0, 0 }, diffuse = { 0, 0, 0, 0 }, direction = { 0, 0, 1 }, balloon_anchor = { 0, 0, 0 } } }",
+                "twice",
+            ),
+            (
+                "data:extend { { type = \"overlay_light\", name = \"o\", ambient = { 0, 0, 0 }, diffuse = { 0, 0, 0, 0 }, direction = { 0, 0, 1 }, balloon_anchor = { 0, 0, 0 } } }",
+                "exactly 4 numbers",
+            ),
+            (
+                "data:extend { { type = \"light_owner\", name = \"l\", root_scalars = { 0, 0, 0, 0, 0, 0, 1, 1, 1 } } }",
+                "twice",
+            ),
+            (
+                "data:extend { { type = \"menu_star\", name = \"s\", setting = \"volume\", value = 1, centre = { 0, 0 } } }",
+                "is not one of resolution",
+            ),
+            (
+                "data:extend { { type = \"menu_star\", name = \"s\", setting = \"fix\", value = true, centre = { 0, 0 } } }",
+                "twice",
+            ),
+            (
+                "data:extend { { type = \"menu_star\", name = \"s\", setting = \"resolution\", value = 3, centre = { 0, 0 } } }",
+                "whole number",
+            ),
+            (
+                "data:extend { { type = \"menu_star\", name = \"s\", setting = \"fix\", value = 1, centre = { 0, 0 } } }",
+                "not a boolean",
+            ),
+            (
+                "data:extend { { type = \"menu_button\", name = \"help\", normal = \"a\", over = \"b\", centre = { 0, 0 } } }",
+                "buttons are initialize",
+            ),
+            (
+                "data:extend { { type = \"menu_button\", name = \"quit\", normal = \"a\", over = \"b\", centre = { 0, 0 } } }",
+                "twice",
+            ),
+            (
+                "data:extend { { type = \"menu_dialog\", name = \"help\", frame = \"f\", centre = { 0, 0 }, cancel = { \"a\", \"b\" }, ok = { \"c\", \"d\" } } }",
+                "dialogs are quit",
+            ),
+            (
+                "data:extend { { type = \"menu_dialog\", name = \"quit\", frame = \"f\", centre = { 0, 0 }, cancel = { \"a\" }, ok = { \"c\", \"d\" } } }",
+                "off and over",
+            ),
             (
                 "data:extend { { type = \"action\", name = \"x\", kind = \"clip\", group = \"g\", zero_root = false, teleports = 1 } }",
                 "not a boolean",
@@ -392,6 +459,40 @@ mod tests {
             let mut files = FILES[..7].to_vec();
             files.push(("world.luau", &edited));
             let error = load(&files).expect_err("the world is refused").to_string();
+            assert!(error.contains(named), "{named}: {error}");
+        }
+    }
+
+    #[test]
+    fn overlays_and_roles_the_scene_reads_cannot_be_left_out() {
+        let catalog = FILES[6];
+        let overlay = FILES[8];
+        let with = |catalog: &str, overlay: &str| {
+            let mut files = FILES[..6].to_vec();
+            files.extend([("catalog.luau", catalog), FILES[7], ("overlay.luau", overlay)]);
+            load(&files).expect_err("the set is refused").to_string()
+        };
+        let role = "  { type = \"model_role\", name = \"actor\", model = \"OSAKA\" },\n";
+        let error = with(&catalog.1.replace(role, ""), overlay.1);
+        assert!(error.contains("model role `actor` is missing"), "{error}");
+        let error = with(&catalog.1.replace(", element = \"room_root\"", ""), overlay.1);
+        assert!(error.contains("element its instance hangs under"), "{error}");
+        let star = "  { type = \"menu_star\", name = \"star15\", setting = \"sound\", value = true, centre = { 160.29214, 37.951805 } },\n";
+        let button = "  { type = \"menu_button\", name = \"decide\", normal = \"ok0\", over = \"ok1\", centre = { 124, 136 } },\n";
+        for (from, named) in [
+            (star, "15 menu stars"),
+            (button, "2 menu buttons"),
+            ("  { type = \"light_owner\"", "the light owner is missing"),
+        ] {
+            let edited = if from.starts_with("  { type = \"light_owner\"") {
+                let start = overlay.1.find(from).expect("the owner line");
+                let end = start + overlay.1[start..].find('\n').expect("a line end") + 1;
+                format!("{}{}", &overlay.1[..start], &overlay.1[end..])
+            } else {
+                overlay.1.replace(from, "")
+            };
+            assert_ne!(edited, overlay.1, "{named}");
+            let error = with(catalog.1, &edited);
             assert!(error.contains(named), "{named}: {error}");
         }
     }

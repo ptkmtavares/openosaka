@@ -23,12 +23,11 @@ use crate::scene::{
     PreparedDraw, PreparedLight, PreparedScene, SceneAssets, SceneError, contract, math, shader_rows,
 };
 use openosaka_core::text::StackText;
+use openosaka_rules::tables::{MenuButtonDef, MenuDialogDef, MenuSettingDef, tables};
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
-/// The menu model.
-const MENU_MODEL: &str = "CONFIGMENU";
-/// Models the menu needs.
-pub const MENU_MODELS: &[&str] = &[MENU_MODEL];
+pub use crate::catalog::menu_models;
 
 /// A setting value a star sets when chosen (the `WindowConfig`/`WindowMode` index or the bool of the row).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,45 +109,11 @@ pub struct MenuView {
     pub offset_x: f32,
 }
 
-/// `0042a8b0` scales the root by `width * 0.15625` where the authored layout is 640 wide.
-const REFERENCE_WIDTH: f32 = 640.0;
-/// Half-size of a setting star's hit rectangle, in model units.
-const STAR_HALF: [f32; 2] = [8.0, 8.0];
-/// Half-size of the Initialize, Quit and OK buttons' hit rectangle, in model units.
-const BUTTON_HALF: [f32; 2] = [55.0, 16.0];
-/// Half-size of a dialog button's hit rectangle, in model units.
-const DIALOG_BUTTON_HALF: [f32; 2] = [24.0, 11.0];
-/// Dialog button node translations relative to their dialog node (`InitializecancelOVER`/`InitializeokOVER`; the
-/// `Quit_*` nodes are identical).
-const DIALOG_CANCEL: [f32; 2] = [64.908516, -21.636171];
-const DIALOG_OK: [f32; 2] = [64.908516, 5.409043];
-
 struct StarSpec {
     node: &'static str,
     setting: MenuSetting,
     centre: [f32; 2],
 }
-
-/// `star..star15` in node order. Entry order of each setting is `0042a7c0`/`00428f60`: WindowConfig lists
-/// `star2, star1, star` (value 0 is the right-most star), the others list their nodes left to right.
-const STARS: [StarSpec; 16] = [
-    StarSpec { node: "star", setting: MenuSetting::Resolution(2), centre: [-5.647149, -109.308464] },
-    StarSpec { node: "star1", setting: MenuSetting::Resolution(1), centre: [16.941446, -107.13648] },
-    StarSpec { node: "star2", setting: MenuSetting::Resolution(0), centre: [38.66125, -109.308464] },
-    StarSpec { node: "star3", setting: MenuSetting::Shape(0), centre: [-6.515941, -65.00006] },
-    StarSpec { node: "star4", setting: MenuSetting::Shape(1), centre: [16.507051, -67.60644] },
-    StarSpec { node: "star5", setting: MenuSetting::Shape(2), centre: [38.66125, -66.30325] },
-    StarSpec { node: "star6", setting: MenuSetting::Fix(false), centre: [138.57234, -108.00527] },
-    StarSpec { node: "star7", setting: MenuSetting::Fix(true), centre: [162.02974, -106.26769] },
-    StarSpec { node: "star8", setting: MenuSetting::Topmost(false), centre: [139.87553, -68.04083] },
-    StarSpec { node: "star9", setting: MenuSetting::Topmost(true), centre: [162.02974, -68.90963] },
-    StarSpec { node: "star10", setting: MenuSetting::Camera(false), centre: [140.30994, -23.732437] },
-    StarSpec { node: "star11", setting: MenuSetting::Camera(true), centre: [163.33292, -25.904417] },
-    StarSpec { node: "star12", setting: MenuSetting::Hirahira(false), centre: [139.00674, 6.240891] },
-    StarSpec { node: "star13", setting: MenuSetting::Hirahira(true), centre: [163.33292, 5.806495] },
-    StarSpec { node: "star14", setting: MenuSetting::Sound(false), centre: [138.13795, 38.820595] },
-    StarSpec { node: "star15", setting: MenuSetting::Sound(true), centre: [160.29214, 37.951805] },
-];
 
 struct ButtonSpec {
     target: MenuTarget,
@@ -157,43 +122,149 @@ struct ButtonSpec {
     centre: [f32; 2],
 }
 
-/// `00428f60` binds quit (`+0x44`), initialize (`+0x48`) and ok (`+0x4c`); layout is left to right.
-const BUTTONS: [ButtonSpec; 3] = [
-    ButtonSpec { target: MenuTarget::Initialize, normal: "initialize0", over: "initialize1", centre: [-108.0, 136.0] },
-    ButtonSpec { target: MenuTarget::Quit, normal: "quit0", over: "quit1", centre: [8.0, 136.0] },
-    ButtonSpec { target: MenuTarget::Decide, normal: "ok0", over: "ok1", centre: [124.0, 136.0] },
-];
-
 struct DialogSpec {
     opener: MenuTarget,
     frame: &'static str,
-    /// Dialog node X/Z set by the constructor (`00428c70(70, 90, ..)` for quit, `(-45, 90, ..)` for initialize).
+    /// Dialog node X/Z set by the constructor.
     centre: [f32; 2],
     cancel: [&'static str; 2],
     ok: [&'static str; 2],
 }
 
-const DIALOGS: [DialogSpec; 2] = [
-    DialogSpec {
-        opener: MenuTarget::Quit,
-        frame: "dialogQuit",
-        centre: [70.0, 90.0],
-        cancel: ["Quit_cancelOFF", "Quit_cancelOVER"],
-        ok: ["Quit_okOFF", "Quit_okOVER"],
-    },
-    DialogSpec {
-        opener: MenuTarget::Initialize,
-        frame: "dialogInitialize",
-        centre: [-45.0, 90.0],
-        cancel: ["InitializecancelOFF", "InitializecancelOVER"],
-        ok: ["InitializeokOFF", "InitializeokOVER"],
-    },
-];
+/// The panel's measurements and node tables, declared in `rules/overlay.luau`, with every name borrowed from the rules.
+struct Layout {
+    /// `0042a8b0` scales the root by `width * 0.15625` where the authored layout is this wide.
+    reference_width: f32,
+    /// Half-size of a setting star's hit rectangle, in model units.
+    star_half: [f32; 2],
+    /// Half-size of the Initialize, Quit and OK buttons' hit rectangle, in model units.
+    button_half: [f32; 2],
+    /// Half-size of a dialog button's hit rectangle, in model units.
+    dialog_button_half: [f32; 2],
+    /// Dialog cancel button node translation relative to its dialog node.
+    dialog_cancel: [f32; 2],
+    /// Dialog OK button node translation relative to its dialog node.
+    dialog_ok: [f32; 2],
+    /// Advance of a digit glyph along the number, in model units.
+    digit_advance: f32,
+    /// Advance of the point and comma glyphs, in model units.
+    punctuation_advance: f32,
+    /// Right edge and row (model X, Z) of the balance digits.
+    money_right: [f32; 2],
+    /// Right edge and row (model X, Z) of the progress digits.
+    percent_right: [f32; 2],
+    /// Model X, Z of the yen sign node.
+    yen_at: [f32; 2],
+    /// Model X, Z of the percent sign node.
+    percent_sign_at: [f32; 2],
+    /// Largest balance the menu prints (the source clamps to it).
+    balance_max: u32,
+    /// The glyph nodes of the digits, by digit.
+    digit_nodes: Vec<&'static str>,
+    /// The glyph node of the point.
+    point_node: &'static str,
+    /// The glyph node of the comma.
+    comma_node: &'static str,
+    /// `star..star15` in node order.
+    stars: Vec<StarSpec>,
+    /// Initialize, Quit and OK, left to right.
+    buttons: Vec<ButtonSpec>,
+    /// The Quit dialog, then the Initialize dialog.
+    dialogs: [DialogSpec; 2],
+}
+
+fn menu_setting(setting: MenuSettingDef) -> MenuSetting {
+    match setting {
+        MenuSettingDef::Resolution(value) => MenuSetting::Resolution(value),
+        MenuSettingDef::Shape(value) => MenuSetting::Shape(value),
+        MenuSettingDef::Fix(value) => MenuSetting::Fix(value),
+        MenuSettingDef::Topmost(value) => MenuSetting::Topmost(value),
+        MenuSettingDef::Camera(value) => MenuSetting::Camera(value),
+        MenuSettingDef::Hirahira(value) => MenuSetting::Hirahira(value),
+        MenuSettingDef::Sound(value) => MenuSetting::Sound(value),
+    }
+}
+
+fn menu_target(button: MenuButtonDef) -> MenuTarget {
+    match button {
+        MenuButtonDef::Initialize => MenuTarget::Initialize,
+        MenuButtonDef::Quit => MenuTarget::Quit,
+        MenuButtonDef::Decide => MenuTarget::Decide,
+    }
+}
+
+impl Layout {
+    #[expect(clippy::expect_used, reason = "`TableDefs::check` refused the tables without both dialogs")]
+    fn of_rules() -> Self {
+        let defs = tables();
+        let menu = defs.menu();
+        let dialog = |wanted: MenuDialogDef, opener: MenuTarget| {
+            let dialog = defs
+                .overlay
+                .dialogs
+                .iter()
+                .find(|dialog| dialog.opener == wanted)
+                .expect("`TableDefs::check` found the dialog");
+            DialogSpec {
+                opener,
+                frame: &dialog.frame,
+                centre: dialog.centre,
+                cancel: dialog.cancel.each_ref().map(String::as_str),
+                ok: dialog.ok.each_ref().map(String::as_str),
+            }
+        };
+        Self {
+            reference_width: menu.reference_width,
+            star_half: menu.star_half,
+            button_half: menu.button_half,
+            dialog_button_half: menu.dialog_button_half,
+            dialog_cancel: menu.dialog_cancel,
+            dialog_ok: menu.dialog_ok,
+            digit_advance: menu.digit_advance,
+            punctuation_advance: menu.punctuation_advance,
+            money_right: menu.money_right,
+            percent_right: menu.percent_right,
+            yen_at: menu.yen_at,
+            percent_sign_at: menu.percent_sign_at,
+            balance_max: menu.balance_max,
+            digit_nodes: menu.digit_nodes.iter().map(String::as_str).collect(),
+            point_node: &menu.point_node,
+            comma_node: &menu.comma_node,
+            stars: defs
+                .overlay
+                .stars
+                .iter()
+                .map(|star| StarSpec { node: &star.node, setting: menu_setting(star.setting), centre: star.centre })
+                .collect(),
+            buttons: defs
+                .overlay
+                .buttons
+                .iter()
+                .map(|button| ButtonSpec {
+                    target: menu_target(button.target),
+                    normal: &button.normal,
+                    over: &button.over,
+                    centre: button.centre,
+                })
+                .collect(),
+            dialogs: [
+                dialog(MenuDialogDef::Quit, MenuTarget::Quit),
+                dialog(MenuDialogDef::Initialize, MenuTarget::Initialize),
+            ],
+        }
+    }
+}
+
+static LAYOUT: LazyLock<Layout> = LazyLock::new(Layout::of_rules);
+
+fn layout() -> &'static Layout {
+    &LAYOUT
+}
 
 fn dialog_spec(dialog: MenuDialog) -> &'static DialogSpec {
     match dialog {
-        MenuDialog::Quit => &DIALOGS[0],
-        MenuDialog::Initialize => &DIALOGS[1],
+        MenuDialog::Quit => &layout().dialogs[0],
+        MenuDialog::Initialize => &layout().dialogs[1],
     }
 }
 
@@ -206,20 +277,6 @@ const BASIS_ELEMENTS: usize = 12;
 const GLOW_SCALE: f32 = 1.25;
 /// Alpha of the keyboard-focus preview star.
 const GLOW_ALPHA: f32 = 0.45;
-/// Advance of a digit glyph along the number, in model units.
-const DIGIT_ADVANCE: f32 = 12.0;
-/// Advance of the point and comma glyphs, in model units.
-const PUNCTUATION_ADVANCE: f32 = 6.0;
-/// Right edge and row (model X, Z) of the balance digits.
-const MONEY_RIGHT: [f32; 2] = [80.0, 75.0];
-/// Right edge and row (model X, Z) of the progress digits.
-const PERCENT_RIGHT: [f32; 2] = [80.0, 95.0];
-/// Model X, Z of the yen sign node.
-const YEN_AT: [f32; 2] = [92.0, 75.0];
-/// Model X, Z of the percent sign node.
-const PERCENT_SIGN_AT: [f32; 2] = [92.0, 95.0];
-/// Largest balance the menu prints (the source clamps to it).
-const BALANCE_MAX: u32 = 100_000_000;
 
 /// Y step between the depths of consecutive menu nodes of the orthographic view.
 const NODE_DEPTH_STEP: f32 = 0.01;
@@ -237,26 +294,24 @@ enum Glyph {
     Comma,
 }
 
-/// The glyph nodes of the digits, by digit.
-const DIGIT_NODES: [&str; 10] = ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9"];
-
 impl Glyph {
     fn advance(self) -> f32 {
         match self {
-            Self::Digit(_) => DIGIT_ADVANCE,
-            Self::Point | Self::Comma => PUNCTUATION_ADVANCE,
+            Self::Digit(_) => layout().digit_advance,
+            Self::Point | Self::Comma => layout().punctuation_advance,
         }
     }
 
     /// The `CONFIGMENU` group node that draws the glyph.
     fn node_name(self) -> Result<&'static str, SceneError> {
         match self {
-            Self::Digit(digit) => DIGIT_NODES
+            Self::Digit(digit) => layout()
+                .digit_nodes
                 .get(usize::from(digit))
                 .copied()
                 .ok_or_else(|| contract(format!("menu digit {digit} has no glyph node"))),
-            Self::Point => Ok("nConma"),
-            Self::Comma => Ok("nKanma"),
+            Self::Point => Ok(layout().point_node),
+            Self::Comma => Ok(layout().comma_node),
         }
     }
 }
@@ -265,7 +320,7 @@ impl Glyph {
 /// into `glyphs`, emptied first.
 fn money_glyphs_into(balance: u32, glyphs: &mut Vec<Glyph>) {
     glyphs.clear();
-    let mut rest = balance.min(BALANCE_MAX);
+    let mut rest = balance.min(layout().balance_max);
     let mut count = 0;
     loop {
         glyphs.push(Glyph::Digit((rest % 10) as u8));
@@ -310,7 +365,7 @@ fn layout_glyphs(glyphs: &[Glyph], right: f32) -> impl Iterator<Item = (Glyph, f
 
 /// The original's scale (`0042a8b0`: `w * 0.15625`, with the `0.01` pointer factor): `w / 640`.
 pub fn source_scale(viewport: (u32, u32)) -> f32 {
-    viewport.0 as f32 / REFERENCE_WIDTH
+    viewport.0 as f32 / layout().reference_width
 }
 
 /// Model-space point of a viewport pixel (`0042a8e0`).
@@ -333,9 +388,26 @@ fn inside(point: [f32; 2], centre: [f32; 2], half: [f32; 2]) -> bool {
         && point[1] < centre[1] + half[1]
 }
 
-/// Settings stars in Tab order: rows top to bottom, each row's stars left to right (resolution + fix, shape +
-/// topmost, camera, hirahira, sound), as indices into `STARS`.
-const TAB_ORDER: [usize; 16] = [0, 1, 2, 6, 7, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15];
+/// Settings in Tab order: rows top to bottom, each row's stars left to right (resolution + fix, shape + topmost, camera,
+/// hirahira, sound). The resolution lists its right-most star (value 0) last, as the stars are laid out.
+const TAB_ORDER: [MenuSetting; 16] = [
+    MenuSetting::Resolution(2),
+    MenuSetting::Resolution(1),
+    MenuSetting::Resolution(0),
+    MenuSetting::Fix(false),
+    MenuSetting::Fix(true),
+    MenuSetting::Shape(0),
+    MenuSetting::Shape(1),
+    MenuSetting::Shape(2),
+    MenuSetting::Topmost(false),
+    MenuSetting::Topmost(true),
+    MenuSetting::Camera(false),
+    MenuSetting::Camera(true),
+    MenuSetting::Hirahira(false),
+    MenuSetting::Hirahira(true),
+    MenuSetting::Sound(false),
+    MenuSetting::Sound(true),
+];
 
 /// Keyboard Tab order: settings rows top to bottom, then Initialize, Quit, Decide; only the two dialog choices
 /// while a dialog is up.
@@ -343,8 +415,8 @@ pub fn menu_targets(dialog: Option<MenuDialog>) -> Vec<MenuTarget> {
     if dialog.is_some() {
         return vec![MenuTarget::DialogCancel, MenuTarget::DialogConfirm];
     }
-    let mut targets: Vec<_> = TAB_ORDER.iter().map(|&star| MenuTarget::Setting(STARS[star].setting)).collect();
-    targets.extend(BUTTONS.iter().map(|button| button.target));
+    let mut targets: Vec<_> = TAB_ORDER.iter().map(|&setting| MenuTarget::Setting(setting)).collect();
+    targets.extend(layout().buttons.iter().map(|button| button.target));
     targets
 }
 
@@ -360,19 +432,26 @@ pub fn menu_hit(viewport: (u32, u32), scale: f32, dialog: Option<MenuDialog>, x:
         let origin = dialog_spec(dialog).centre;
         let at = |offset: [f32; 2]| [origin[0] + offset[0], origin[1] + offset[1]];
         // `00428e00` keeps the last matching button, so ok wins over cancel.
-        return if inside(point, at(DIALOG_OK), DIALOG_BUTTON_HALF) {
+        return if inside(point, at(layout().dialog_ok), layout().dialog_button_half) {
             Some(MenuTarget::DialogConfirm)
-        } else if inside(point, at(DIALOG_CANCEL), DIALOG_BUTTON_HALF) {
+        } else if inside(point, at(layout().dialog_cancel), layout().dialog_button_half) {
             Some(MenuTarget::DialogCancel)
         } else {
             None
         };
     }
-    STARS
+    layout()
+        .stars
         .iter()
-        .find(|star| inside(point, star.centre, STAR_HALF))
+        .find(|star| inside(point, star.centre, layout().star_half))
         .map(|star| MenuTarget::Setting(star.setting))
-        .or_else(|| BUTTONS.iter().find(|button| inside(point, button.centre, BUTTON_HALF)).map(|button| button.target))
+        .or_else(|| {
+            layout()
+                .buttons
+                .iter()
+                .find(|button| inside(point, button.centre, layout().button_half))
+                .map(|button| button.target)
+        })
 }
 
 /// Whether `setting` is the current value of its row.
@@ -448,7 +527,7 @@ impl<'source> MenuScene<'source> {
         let asset = assets
             .assets
             .iter()
-            .position(|asset| asset.name == MENU_MODEL)
+            .position(|asset| asset.name == menu_models()[0])
             .ok_or_else(|| contract("CONFIGMENU was not resolved".into()))?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
@@ -576,7 +655,7 @@ impl<'source> MenuScene<'source> {
         let items = &mut work.items;
 
         self.item("background", &[], items)?;
-        for button in &BUTTONS {
+        for button in &layout().buttons {
             let over = match dialog {
                 Some(dialog) => dialog_spec(dialog).opener == button.target,
                 None => hover == Some(button.target),
@@ -584,10 +663,10 @@ impl<'source> MenuScene<'source> {
             self.item(if over { button.over } else { button.normal }, &[], items)?;
         }
         money_glyphs_into(view.balance, &mut work.glyphs);
-        self.glyph_items(&work.glyphs, MONEY_RIGHT, items)?;
+        self.glyph_items(&work.glyphs, layout().money_right, items)?;
         percent_glyphs_into(view.progress, &mut work.glyphs)?;
-        self.glyph_items(&work.glyphs, PERCENT_RIGHT, items)?;
-        for (name, at) in [("nYen", YEN_AT), ("nPercent", PERCENT_SIGN_AT)] {
+        self.glyph_items(&work.glyphs, layout().percent_right, items)?;
+        for (name, at) in [("nYen", layout().yen_at), ("nPercent", layout().percent_sign_at)] {
             let node = self.node(name)?;
             self.item_at(node, &[(node, at)], items)?;
         }
@@ -595,7 +674,7 @@ impl<'source> MenuScene<'source> {
         // remains exactly the original selector semantics, and hit areas never depend on this preview.
         if view.keyboard_focus
             && dialog.is_none()
-            && let Some(star) = STARS.iter().find(|star| hover == Some(MenuTarget::Setting(star.setting)))
+            && let Some(star) = layout().stars.iter().find(|star| hover == Some(MenuTarget::Setting(star.setting)))
         {
             let glow = self.item(star.node, &[], items)?;
             for component in &mut glow.world[..BASIS_ELEMENTS] {
@@ -603,7 +682,7 @@ impl<'source> MenuScene<'source> {
             }
             glow.alpha = GLOW_ALPHA;
         }
-        for star in STARS.iter().filter(|star| selected(view, star.setting)) {
+        for star in layout().stars.iter().filter(|star| selected(view, star.setting)) {
             self.item(star.node, &[], items)?;
         }
         if let Some(dialog) = dialog {
@@ -726,7 +805,7 @@ mod tests {
     use super::*;
 
     fn assets() -> SceneAssets {
-        SceneAssets::resolve(&crate::scene::test_store(), MENU_MODELS).unwrap()
+        SceneAssets::resolve(&crate::scene::test_store(), menu_models()).unwrap()
     }
 
     fn view() -> MenuView {
@@ -773,8 +852,8 @@ mod tests {
             laid.into_iter().map(|(_, centre)| 320.0 + centre).collect::<Vec<_>>()
         };
         for (measured, laid) in [
-            (money_ink, centres(money(7940), MONEY_RIGHT[0])),
-            (percent_ink, centres(percent(16.67).unwrap(), PERCENT_RIGHT[0])),
+            (money_ink, centres(money(7940), layout().money_right[0])),
+            (percent_ink, centres(percent(16.67).unwrap(), layout().percent_right[0])),
         ] {
             assert_eq!(laid.len(), measured.len());
             for ((low, high), predicted) in measured.into_iter().zip(laid) {
@@ -850,17 +929,17 @@ mod tests {
                 "{name} quad {low:?}..{high:?} must contain its hit rectangle"
             );
         };
-        for star in &STARS {
-            contained(star.node, star.centre, STAR_HALF);
+        for star in &layout().stars {
+            contained(star.node, star.centre, layout().star_half);
         }
-        for button in &BUTTONS {
-            contained(button.normal, button.centre, BUTTON_HALF);
-            contained(button.over, button.centre, BUTTON_HALF);
+        for button in &layout().buttons {
+            contained(button.normal, button.centre, layout().button_half);
+            contained(button.over, button.centre, layout().button_half);
         }
-        for spec in &DIALOGS {
-            for (names, offset) in [(spec.cancel, DIALOG_CANCEL), (spec.ok, DIALOG_OK)] {
+        for spec in &layout().dialogs {
+            for (names, offset) in [(spec.cancel, layout().dialog_cancel), (spec.ok, layout().dialog_ok)] {
                 for name in names {
-                    contained(name, offset, DIALOG_BUTTON_HALF);
+                    contained(name, offset, layout().dialog_button_half);
                 }
             }
         }

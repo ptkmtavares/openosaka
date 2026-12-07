@@ -244,7 +244,7 @@ impl<'source> SceneState<'source> {
         let osaka_asset = assets
             .assets
             .iter()
-            .position(|asset| asset.name == "OSAKA")
+            .position(|asset| asset.name == crate::catalog::actor_model())
             .ok_or_else(|| contract("selected source scene requires OSAKA".into()))?;
         let (actor_scalars, instance_scale) = reference_actor_scalars(inputs)?;
         let mut pose = PoseState::from_scene_assets(assets, actor_scalars, instance_scale)?;
@@ -423,7 +423,7 @@ fn configure_reference_pose<'source>(
             assets.assets.iter().position(|candidate| candidate.name == *asset_name).ok_or_else(|| {
                 contract(format!("environment-scalar-inputs.tsv: asset {asset_name:?} is not selected"))
             })?;
-        if asset == osaka_asset && name != "renderPntLightTransRoom" {
+        if asset == osaka_asset && name != &crate::catalog::light_owner().transform {
             return Err(contract(format!(
                 "environment-scalar-inputs.tsv: actor pose {asset_name}/{name} must come from source animation"
             )));

@@ -21,7 +21,7 @@ use std::{
 use openosaka_config::cli::SettingsArgs;
 use openosaka_content::ContentStore;
 use openosaka_runtime::session::{Session, SessionConfig, SessionError};
-use openosaka_scene::overlay::menu::MENU_MODELS;
+use openosaka_scene::overlay::menu::menu_models;
 use openosaka_scene::scene::SceneAssets;
 use serde_json::{Value, json};
 
@@ -206,7 +206,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
             config.hidden_content = setup.resolved.game.hidden_content;
             config.canvas = canvas;
             let menu_assets = (overlay == Some(Overlay::Menu))
-                .then(|| SceneAssets::resolve(&store, MENU_MODELS))
+                .then(|| SceneAssets::resolve(&store, menu_models()))
                 .transpose()
                 .map_err(|error| format!("the menu assets: {error}"))?;
             // Counting starts once the content is open; only the snapshots around each update and frame read it.

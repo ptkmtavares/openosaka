@@ -1,7 +1,7 @@
-//! The scene's asset catalogs: model sets, the model and element each item owns, and the shop's and the ending's textures.
+//! The scene's asset catalogs: model sets and roles, the model and element each item owns, and the shop's and the ending's textures.
 
 use super::TableDefs;
-use crate::read::{only_fields, required_strings, required_text};
+use crate::read::{only_fields, required_strings, required_text, text};
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -28,6 +28,21 @@ pub struct ItemModelDef {
     pub element: String,
 }
 
+/// The roles a scene finds a model by.
+const MODEL_ROLES: [&str; 8] =
+    ["actor", "room", "tv", "tv_animate", "money_dial", "ending_roll", "ending_smoke", "menu"];
+
+/// A model a scene finds by role.
+#[derive(Debug, Clone)]
+pub struct ModelRoleDef {
+    /// The role.
+    pub name: String,
+    /// The content's model name.
+    pub model: String,
+    /// The scene element the model's instance hangs under, when it has one.
+    pub element: Option<String>,
+}
+
 /// Two names a catalog pairs: a key and what it maps to.
 #[derive(Debug, Clone)]
 pub struct PairedName {
@@ -42,6 +57,8 @@ pub struct PairedName {
 pub struct CatalogDefs {
     /// The three model sets.
     pub model_sets: Vec<ModelSetDef>,
+    /// The models the scene finds by role.
+    pub model_roles: Vec<ModelRoleDef>,
     /// The item receivers' models and elements.
     pub item_models: Vec<ItemModelDef>,
     /// Item models whose handle pose is held at its first frame, with the clip group.
@@ -94,6 +111,31 @@ pub(super) fn declare_model_set(
         return Err(declared_twice(what));
     }
     defs.catalog.model_sets.push(ModelSetDef { name: name.to_owned(), models });
+    Ok(())
+}
+
+pub(super) fn declare_model_role(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "model", "element"], what)?;
+    if !MODEL_ROLES.contains(&name) {
+        return Err(ScriptError::invalid(format!("{what}: the roles are {}", MODEL_ROLES.join(", "))));
+    }
+    let model = required_text(prototype, "model", what)?;
+    let element = text(prototype, "element", what)?;
+    if element.is_some() && name != "room" {
+        return Err(ScriptError::invalid(format!("{what}: only the room role names an element")));
+    }
+    if model.is_empty() || element.as_deref() == Some("") {
+        return Err(ScriptError::invalid(format!("{what}: a role names a model")));
+    }
+    if defs.catalog.model_roles.iter().any(|role| role.name == name) {
+        return Err(declared_twice(what));
+    }
+    defs.catalog.model_roles.push(ModelRoleDef { name: name.to_owned(), model, element });
     Ok(())
 }
 
@@ -183,6 +225,14 @@ impl TableDefs {
             if let Some(model) = models.iter().find(|model| !autonomous.contains(model)) {
                 return invalid(format!("the model `{model}` of the `{name}` set is not in the autonomous set"));
             }
+        }
+        for role in MODEL_ROLES {
+            if !catalog.model_roles.iter().any(|declared| declared.name == role) {
+                return invalid(format!("the model role `{role}` is missing"));
+            }
+        }
+        if !catalog.model_roles.iter().any(|role| role.name == "room" && role.element.is_some()) {
+            return invalid("the model role `room` names the element its instance hangs under".to_owned());
         }
         let class_of = |key: &str| self.items.iter().find(|item| item.name == key).map(|item| item.class);
         let autonomous = catalog.model_sets.iter().find(|set| set.name == "autonomous").map(|set| &set.models);

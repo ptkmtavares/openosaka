@@ -3,7 +3,7 @@
 //! the ending's images, the clip groups the shop and the ending share with the simulation, and the gates and materials
 //! the hour fades.
 
-use openosaka_rules::tables::tables;
+use openosaka_rules::tables::{LightOwnerDef, ModelRoleDef, OverlayLightDef, tables};
 use std::sync::LazyLock;
 
 /// The catalogs, with every name borrowed from the rules for the life of the process.
@@ -19,6 +19,16 @@ struct Catalog {
     end_materials: Vec<(&'static str, &'static str)>,
     fade_gates: Vec<&'static str>,
     fade_materials: Vec<[&'static str; 2]>,
+    shop_models: Vec<&'static str>,
+    ending_models: Vec<&'static str>,
+    menu_models: Vec<&'static str>,
+    actor: &'static str,
+    room: (&'static str, &'static str),
+    tv: &'static str,
+    tv_animate: &'static str,
+    money_dial: &'static str,
+    roll: &'static str,
+    smoke: &'static str,
 }
 
 static CATALOG: LazyLock<Catalog> = LazyLock::new(Catalog::of_rules);
@@ -28,7 +38,7 @@ fn pairs(list: &'static [openosaka_rules::tables::PairedName]) -> Vec<(&'static 
 }
 
 impl Catalog {
-    #[expect(clippy::expect_used, reason = "`TableDefs::check` refused the tables without the three model sets")]
+    #[expect(clippy::expect_used, reason = "`TableDefs::check` refused the tables without the sets and the roles")]
     fn of_rules() -> Self {
         let defs = &tables().catalog;
         let set = |name: &str| -> Vec<&'static str> {
@@ -41,7 +51,25 @@ impl Catalog {
                 .map(String::as_str)
                 .collect()
         };
+        let role_def = |name: &str| -> &'static ModelRoleDef {
+            defs.model_roles.iter().find(|role| role.name == name).expect("`TableDefs::check` found the model role")
+        };
+        let role = |name: &str| -> &'static str { role_def(name).model.as_str() };
+        let room = role_def("room");
         Self {
+            actor: role("actor"),
+            room: (
+                &room.model,
+                room.element.as_deref().expect("`TableDefs::check` found the element of the room role"),
+            ),
+            tv: role("tv"),
+            tv_animate: role("tv_animate"),
+            money_dial: role("money_dial"),
+            roll: role("ending_roll"),
+            smoke: role("ending_smoke"),
+            shop_models: vec![role("tv"), role("tv_animate"), role("money_dial")],
+            ending_models: vec![role("ending_roll"), role("ending_smoke")],
+            menu_models: vec![role("menu")],
             selected: set("selected"),
             garments: set("garments"),
             autonomous: set("autonomous"),
@@ -135,4 +163,65 @@ pub(crate) fn time_of_day_gate_owners() -> &'static [&'static str] {
 /// The material pair each of [`time_of_day_gate_owners`] colours, in the same order.
 pub(crate) fn time_of_day_material_owners() -> &'static [[&'static str; 2]] {
     &CATALOG.fade_materials
+}
+
+/// The actor's model.
+pub fn actor_model() -> &'static str {
+    CATALOG.actor
+}
+
+/// The room's model and the scene element its instance hangs under (`0045af90` -> `0042c780(.., "room", "roomRoot", ..)`):
+/// created before the actor and the receivers.
+pub(crate) fn room_instance() -> (&'static str, &'static str) {
+    CATALOG.room
+}
+
+/// The TV shop's model.
+pub(crate) fn tv_model() -> &'static str {
+    CATALOG.tv
+}
+
+/// The model that carries the sale board's UV channels.
+pub(crate) fn tv_animate_model() -> &'static str {
+    CATALOG.tv_animate
+}
+
+/// The money dial's model.
+pub(crate) fn money_dial_model() -> &'static str {
+    CATALOG.money_dial
+}
+
+/// The end-roll credits' model.
+pub(crate) fn roll_model() -> &'static str {
+    CATALOG.roll
+}
+
+/// The model of one smoke puff.
+pub(crate) fn smoke_model() -> &'static str {
+    CATALOG.smoke
+}
+
+/// Models the TV shop attaches to the autonomous scene.
+pub fn shop_models() -> &'static [&'static str] {
+    &CATALOG.shop_models
+}
+
+/// Models of the ending scene.
+pub fn ending_models() -> &'static [&'static str] {
+    &CATALOG.ending_models
+}
+
+/// Models the settings menu needs.
+pub fn menu_models() -> &'static [&'static str] {
+    &CATALOG.menu_models
+}
+
+/// The room's light-point transform and its root scalars.
+pub(crate) fn light_owner() -> &'static LightOwnerDef {
+    tables().light_owner()
+}
+
+/// The constants every overlay draw carries.
+pub(crate) fn overlay_constants() -> OverlayLightDef {
+    tables().overlay_light()
 }

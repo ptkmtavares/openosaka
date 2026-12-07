@@ -3,7 +3,7 @@ use super::support::reverse_json;
 use crate::support::tv_overlay::{PROJECTION, is_overlay, load_source, overlay, scene_overlay_draws, shop_clips};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopOverlay},
+    overlay::shop::{CandidateDisplay, ShopOverlay, shop_models},
     scene::{AutonomousScene, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily, autonomous_models},
 };
 use openosaka_sim::shop::{Shop, ShopInput, ShopRoots};
@@ -41,7 +41,7 @@ fn assert_vec(native: [f32; 4], captured: &Value, context: &str) {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_REVERSE)"]
 fn open_frame_reproduces_the_captured_overlay_draws() {
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let clips = shop_clips(source);
     let setup = SceneSetup::source();
@@ -115,7 +115,7 @@ fn open_frame_reproduces_the_captured_overlay_draws() {
 fn sale_board_uv_channels_match_the_captured_update_eight() {
     // The captured UV sample has TVAnimateTexture time floor(0.96 * 8) = 7; it is independent of wheel/controller pairing.
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let clips = shop_clips(source);
     let setup = SceneSetup::source();
@@ -173,7 +173,7 @@ fn sale_board_uv_channels_match_the_captured_update_eight() {
 fn bodyblade_secondary_group_matches_live_skinned_draws_across_the_advertisement() {
     let evidence = reverse_json("bodyblade-visual-live");
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let clips = shop_clips(source);
     let setup = SceneSetup::source();

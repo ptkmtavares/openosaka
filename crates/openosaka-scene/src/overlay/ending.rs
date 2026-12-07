@@ -4,7 +4,7 @@
 //! [`EndingOverlay`](crate::overlay::ending::EndingOverlay).
 
 use super::shop as tv_overlay;
-use crate::catalog::roll_group;
+use crate::catalog::{roll_group, roll_model, smoke_model};
 use crate::scene::BlendQueueId;
 use crate::scene::{
     AutonomousScene, CachedClip, CameraMatrices, ClipGroup, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
@@ -14,17 +14,12 @@ use crate::scene::{
 };
 use std::sync::LazyLock;
 
-/// Models of the ending scene: `model/model03.bin` members `ENDROLL` and `SMOKE`.
-pub const ENDING_MODELS: &[&str] = &[ROLL_MODEL, SMOKE_MODEL];
+pub use crate::catalog::ending_models;
 /// Initial capacity of the scratch that holds the `ENDROLL` group's material transparency samples (a size hint only).
 const ROLL_TRANSPARENCY_HINT: usize = 14;
 /// Smoke puffs the ending presents at most: the particle array of the ending in `openosaka_sim` (`PARTICLES`). Each puff
 /// draws the smoke model once.
 const SMOKE_PUFFS: usize = 64;
-/// Model of the end-roll credits.
-const ROLL_MODEL: &str = "ENDROLL";
-/// Model of one smoke puff.
-const SMOKE_MODEL: &str = "SMOKE";
 /// Credits root scale: `window height * 0.2083333` in x and y, `500` in z (EndRoll.update).
 const CREDITS_SCALE_PER_PIXEL: f32 = 0.2083333;
 /// Credits root depth scale (EndRoll.update).
@@ -161,8 +156,8 @@ impl<'source> EndingScene<'source> {
         clip: &'source ClipGroup,
     ) -> Result<Self, SceneError> {
         let asset = |name: &str| assets.require(name, "ending scene");
-        let roll_asset = asset(ROLL_MODEL)?;
-        let smoke_asset = asset(SMOKE_MODEL)?;
+        let roll_asset = asset(roll_model())?;
+        let smoke_asset = asset(smoke_model())?;
         // The main pass draws every puff with the whole smoke model at most; the indicator pass the credits' meshes and the
         // mask.
         let work = EndingWorkspace {

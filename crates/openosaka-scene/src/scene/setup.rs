@@ -57,12 +57,6 @@ pub struct SceneSetup {
     pub(super) camera_initial: CameraInitialState,
 }
 
-/// Light-point transform owner (`00452d30`): attached under `renderRootMain`, translation Y literal `0x43960000`
-/// at `0045313d`, no model roots.
-pub(crate) const LIGHT_TRANSFORM: &str = "renderPntLightTransRoom";
-/// Root scalars (TRS) of the light-point transform: translation `(0, 300, 0)`, no rotation, unit scale.
-pub(crate) const LIGHT_ROOT_SCALARS: [f32; 9] = [0.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-
 /// Enqueue policy literals at the scene-context call site `00452d99`/`00452da6` (`00470a20` arguments).
 pub(crate) const QUEUE_CONTEXT_SLOT: u32 = 0;
 pub(crate) const QUEUE_BUCKET_COUNT: usize = 1024;

@@ -125,7 +125,7 @@ impl<'a> PoseState<'a> {
                 )));
             }
         }
-        let mut actor_assets = models.iter().filter(|(_, name, _)| *name == "OSAKA");
+        let mut actor_assets = models.iter().filter(|(_, name, _)| *name == crate::catalog::actor_model());
         let actor_asset = actor_assets
             .next()
             .map(|(index, _, _)| *index)
@@ -196,7 +196,7 @@ impl<'a> PoseState<'a> {
         let external_root = self.nodes.len();
         self.nodes.push(PoseNode {
             asset: actor_asset,
-            asset_name: "OSAKA",
+            asset_name: crate::catalog::actor_model(),
             name: "osaka_mdl_root",
             kind: NodeKind::ActorRoot,
             scalars: actor_root_scalars,
@@ -212,7 +212,7 @@ impl<'a> PoseState<'a> {
         for name in ["rootTrans", "renderRootMain"] {
             self.nodes.push(PoseNode {
                 asset: actor_asset,
-                asset_name: "OSAKA",
+                asset_name: crate::catalog::actor_model(),
                 name,
                 kind: NodeKind::IdentityRoot,
                 scalars: identity_scalars,

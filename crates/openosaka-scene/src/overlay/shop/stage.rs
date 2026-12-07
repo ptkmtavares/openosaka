@@ -1,10 +1,11 @@
 //! The stage of the overlay: its orthographic camera and light, and the placement of the money dial wheels and of the
 //! candidate item under the TV root.
 use super::{
-    Asset, DIFFUSE, ITEM_DEPTH, ITEM_ORIGIN, ITEM_TILT, LIGHT_DIRECTION, Mat4, MeshNode, ModelAsset, NodeReference,
-    ORTHO_FAR, ORTHO_NEAR, PoseState, PreparedLight, RADIANS_PER_DIGIT, SceneAssets, SceneError, UNITS_PER_PIXEL,
-    VIEW_DEPTH, WHEEL_ORIGIN, WHEEL_SPACING, math,
+    Asset, ITEM_DEPTH, ITEM_ORIGIN, ITEM_TILT, Mat4, MeshNode, ModelAsset, NodeReference, ORTHO_FAR, ORTHO_NEAR,
+    PoseState, PreparedLight, RADIANS_PER_DIGIT, SceneAssets, SceneError, UNITS_PER_PIXEL, VIEW_DEPTH, WHEEL_ORIGIN,
+    WHEEL_SPACING, math,
 };
+use crate::catalog::overlay_constants;
 
 /// Mesh nodes in model order, with their scene-node and mesh indices.
 pub(crate) fn mesh_nodes(assets: &SceneAssets, asset: usize) -> Vec<MeshNode<'_>> {
@@ -43,11 +44,11 @@ pub(super) fn translation(x: f32, y: f32, z: f32) -> Mat4 {
 
 /// Directional light used by overlay draws.
 pub(crate) fn overlay_light() -> PreparedLight<'static> {
-    let [x, y, z] = LIGHT_DIRECTION;
+    let [x, y, z] = overlay_constants().direction;
     PreparedLight {
         sequence: 0,
         source_transform_name: "",
-        rgba: DIFFUSE,
+        rgba: overlay_constants().diffuse,
         world_position: [x, y, z, 0.0],
         view_position: [x * 0.5, y * 0.5, z * 0.5, 0.5],
     }
@@ -56,7 +57,7 @@ pub(crate) fn overlay_light() -> PreparedLight<'static> {
 /// `c82`: the world light direction in object space, normalised, halved, with bias `0.5` in w.
 pub(crate) fn object_light(world: &Mat4) -> Result<[f32; 4], SceneError> {
     let inverse = math::inverse(world)?;
-    let [x, y, z] = LIGHT_DIRECTION;
+    let [x, y, z] = overlay_constants().direction;
     let direction: [f32; 3] =
         std::array::from_fn(|column| x * inverse[column] + y * inverse[4 + column] + z * inverse[8 + column]);
     let length = (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]).sqrt();

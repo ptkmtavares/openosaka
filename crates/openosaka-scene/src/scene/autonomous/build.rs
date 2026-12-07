@@ -2,11 +2,12 @@
 //! the garment cloths and the overlays they need.
 use super::{
     APPEARANCE_TEXTURES_HINT, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6, CLOTH_TYPE7, CameraController,
-    DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, LIGHT_ROOT_SCALARS, LIGHT_TRANSFORM,
-    NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering, PoseNodeId, PoseState, PrepareCache, ROOM_INSTANCE,
-    SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, append_actor_scene_queues, append_asset_scene_queues,
-    autonomous_garment_models, camera_chain, contract, item_models, math, resolve_pose_node, resolve_time_of_day_gate,
+    DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering,
+    PoseNodeId, PoseState, PrepareCache, SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene,
+    append_actor_scene_queues, append_asset_scene_queues, autonomous_garment_models, camera_chain, contract,
+    item_models, math, resolve_pose_node, resolve_time_of_day_gate, room_instance,
 };
+use crate::catalog::light_owner;
 use crate::catalog::time_of_day_gate_owners;
 
 impl<'source> AutonomousScene<'source> {
@@ -38,7 +39,7 @@ impl<'source> AutonomousScene<'source> {
         let osaka_asset = assets
             .assets
             .iter()
-            .position(|asset| asset.name == "OSAKA")
+            .position(|asset| asset.name == crate::catalog::actor_model())
             .ok_or_else(|| contract("selected source scene requires OSAKA".into()))?;
         let garment_assets = garment_models
             .iter()
@@ -72,9 +73,9 @@ impl<'source> AutonomousScene<'source> {
             .assets
             .iter()
             .take(assets.source_asset_count())
-            .position(|candidate| candidate.name == ROOM_INSTANCE.0);
+            .position(|candidate| candidate.name == room_instance().0);
         let mut receivers = Vec::with_capacity(item_models().len() + 1);
-        let mut roots = vec![ROOM_INSTANCE];
+        let mut roots = vec![room_instance()];
         roots.extend(item_models().iter().map(|&(_, model, instance)| (model, instance)));
         for (model, instance) in roots {
             let Some(asset) =
@@ -99,7 +100,8 @@ impl<'source> AutonomousScene<'source> {
             }
         }
         // Light-point transform root (`00452d30`): under `renderRootMain`, no model roots.
-        pose.add_instance_root(osaka_asset, LIGHT_TRANSFORM, LIGHT_ROOT_SCALARS, render_root)?;
+        let light = light_owner();
+        pose.add_instance_root(osaka_asset, &light.transform, light.root_scalars, render_root)?;
 
         if let Some(room) = room {
             append_asset_scene_queues(assets, &pose, room, &mut queue)?;
@@ -265,12 +267,14 @@ impl<'source> AutonomousScene<'source> {
             assets.assets.iter().flat_map(|asset| asset.material_bones.iter().map(Vec::len)).max().unwrap_or(0);
         let palette_scratch = vec![math::IDENTITY; palette_capacity];
         let ending = shop
-            .filter(|_| assets.assets.iter().any(|asset| asset.name == "ENDROLL"))
+            .filter(|_| assets.assets.iter().any(|asset| asset.name == crate::catalog::roll_model()))
             .map(|clips| EndingScene::new(assets, &pose, &clips.roll))
             .transpose()?;
         let shop = shop.map(|clips| ShopScene::new(assets, &pose, clips)).transpose()?;
-        let light_node = resolve_pose_node(assets, &pose, LIGHT_TRANSFORM, Some(osaka_asset))
-            .map_err(|error| SceneError::within(format!("light owner transform {LIGHT_TRANSFORM:?}"), error))?;
+        let light_node =
+            resolve_pose_node(assets, &pose, &light_owner().transform, Some(osaka_asset)).map_err(|error| {
+                SceneError::within(format!("light owner transform {:?}", light_owner().transform), error)
+            })?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;

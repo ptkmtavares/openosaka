@@ -2,11 +2,11 @@
 //! speech balloon.
 use super::stage::object_light;
 use super::{
-    AMBIENT, BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, OVERLAY_SKIN_TYPE, PRIMITIVE_TRIANGLE_STRIP,
-    PreparedDraw, QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive,
-    shader_rows,
+    BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, OVERLAY_SKIN_TYPE, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw,
+    QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive, shader_rows,
 };
 use crate::animation::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
+use crate::catalog::overlay_constants;
 use crate::error::contract;
 use std::sync::LazyLock;
 
@@ -191,7 +191,7 @@ pub(crate) fn push_mesh_draws<'source>(
             material_rgba: material.rgba,
             material_extra: None,
             source_flags: [0; 3],
-            ambient: AMBIENT,
+            ambient: overlay_constants().ambient,
             uv_rows,
             light_index: 1,
             object_light_position,
@@ -252,7 +252,7 @@ pub(super) fn push_balloon<'source>(
         material_rgba: model.material.rgba,
         material_extra: None,
         source_flags: [0; 3],
-        ambient: AMBIENT,
+        ambient: overlay_constants().ambient,
         uv_rows: IDENTITY_UV,
         light_index: 1,
         object_light_position: object_light(&world)?,

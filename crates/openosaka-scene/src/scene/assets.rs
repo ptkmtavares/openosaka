@@ -9,12 +9,9 @@ pub(crate) struct DecorationAsset {
     pub(crate) clips: Vec<ClipGroup>,
 }
 
-pub use crate::catalog::{autonomous_garment_models, autonomous_models, item_models, selected_models};
+pub use crate::catalog::{actor_model, autonomous_garment_models, autonomous_models, item_models, selected_models};
 /// Frames of the numbered face texture (`osaka_face_1` .. `osaka_face_12`) the original loads for the face selector.
 const FACE_FRAMES: usize = 12;
-/// Room element (`0045af90` -> `0042c780(.., "room", "roomRoot", ..)`): created before the actor and the receivers.
-pub(crate) const ROOM_INSTANCE: (&str, &str) = ("ROOM", "room_root");
-
 /// One texture record of a model (`ModelAsset::textures`) bound to its loaded frames (`SceneAssets::textures`).
 pub struct TextureResource {
     /// Texture record name as the HGM spells it.
@@ -317,17 +314,17 @@ impl SceneAssets {
             textures.load("WHITETEX")?;
         }
         textures.ui_scope = true;
-        if assets.iter().any(|asset| asset.name == "TSU_HANTV") {
+        if assets.iter().any(|asset| asset.name == crate::catalog::tv_model()) {
             shop::load_shop_textures(&mut textures)?;
         }
-        if assets.iter().any(|asset| asset.name == "ENDROLL") {
+        if assets.iter().any(|asset| asset.name == crate::catalog::roll_model()) {
             ending::load_end_textures(&mut textures)?;
         }
         textures.ui_scope = false;
         // The overlay models' own textures and the white mask/`__NOTEX__` image stay level 0 too.
         for asset in &assets {
-            let menu = menu::MENU_MODELS.contains(&asset.name.as_str());
-            if menu || shop::SHOP_MODELS.iter().chain(ending::ENDING_MODELS).any(|&name| name == asset.name) {
+            let menu = menu::menu_models().contains(&asset.name.as_str());
+            if menu || shop::shop_models().iter().chain(ending::ending_models()).any(|&name| name == asset.name) {
                 for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                     textures.list[frame].ui = true;
                     textures.list[frame].edge_clamped |= menu;
@@ -337,7 +334,7 @@ impl SceneAssets {
         if let Some(&white) = textures.index.get("WHITETEX") {
             textures.list[white].ui = true;
         }
-        let osaka_asset = assets.iter().position(|asset| asset.name == "OSAKA");
+        let osaka_asset = assets.iter().position(|asset| asset.name == crate::catalog::actor_model());
         for asset in &assets {
             for (material, own) in asset.model.materials.iter().zip(&asset.material_resources) {
                 if own.is_none() && material.source_resource != NO_TEXTURE {
@@ -454,12 +451,13 @@ impl SceneAssets {
         if material.source_resource == NO_TEXTURE {
             return Ok(None);
         }
-        let osaka = self.assets.iter().position(|asset| asset.name == "OSAKA").ok_or_else(|| {
-            contract(format!(
-                "{}/{}: imported material texture {:?} requires OSAKA",
-                asset.name, material.name, material.source_resource
-            ))
-        })?;
+        let osaka =
+            self.assets.iter().position(|asset| asset.name == crate::catalog::actor_model()).ok_or_else(|| {
+                contract(format!(
+                    "{}/{}: imported material texture {:?} requires OSAKA",
+                    asset.name, material.name, material.source_resource
+                ))
+            })?;
         let resource = self.assets[osaka]
             .resources
             .iter()
