@@ -1,7 +1,6 @@
 //! Whether the compositor shows an output's wallpaper surface, judged from how long its frame callbacks take. A Wayland
 //! client is not told that a window covers its surface; a compositor that does not show it stops answering the callbacks
-//! (or answers about once a second), and one that shows it answers within a refresh. Measured on the desktop: 60 answers a
-//! second while shown, 1 while covered by a full-screen or any output-sized window.
+//! (or answers about once a second), and one that shows it answers within a refresh.
 
 use std::time::{Duration, Instant};
 

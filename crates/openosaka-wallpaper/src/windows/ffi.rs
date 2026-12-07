@@ -12,13 +12,13 @@ use std::{
     ffi::c_void,
     io, ptr,
     sync::{
-        OnceLock,
+        LazyLock, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
     time::Duration,
 };
 
-use super::logic::{Hwnd, Layout, Notice, Probe, Rect, idle_for, is_desktop_class};
+use super::logic::{Hwnd, Layout, Notice, Probe, Rect, SPAWN_VARIANTS, idle_for, is_desktop_class};
 
 #[repr(C)]
 #[derive(Default)]
@@ -38,7 +38,7 @@ struct POINT {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GUID {
     data1: u32,
     data2: u16,
@@ -221,20 +221,22 @@ fn find_window(class: &str) -> Option<Hwnd> {
     nonzero(unsafe { FindWindowW(class.as_ptr(), ptr::null()) })
 }
 
-fn find_child(parent: Hwnd, after: Hwnd, class: &str) -> Option<Hwnd> {
-    let class = wide(class);
+static SHELL_DEFVIEW: LazyLock<Vec<u16>> = LazyLock::new(|| wide("SHELLDLL_DefView"));
+static WORKER_WINDOW: LazyLock<Vec<u16>> = LazyLock::new(|| wide("WorkerW"));
+
+fn find_child(parent: Hwnd, after: Hwnd, class: &[u16]) -> Option<Hwnd> {
     // SAFETY: as `find_window`; handles are plain values, invalid ones make the call return null.
     nonzero(unsafe { FindWindowExW(parent, after, class.as_ptr(), ptr::null()) })
 }
 
 unsafe extern "system" fn classic_worker_proc(hwnd: Hwnd, lparam: isize) -> i32 {
-    if find_child(hwnd, 0, "SHELLDLL_DefView").is_none() {
+    if find_child(hwnd, 0, &SHELL_DEFVIEW).is_none() {
         return 1;
     }
     // SAFETY: `lparam` points to the `Probe` held by `probe_tree`; EnumWindows is synchronous.
     let probe = unsafe { &mut *(lparam as *mut Probe) };
     probe.classic_icon_host = Some(hwnd);
-    probe.classic_worker = find_child(0, hwnd, "WorkerW");
+    probe.classic_worker = find_child(0, hwnd, &WORKER_WINDOW);
     0
 }
 
@@ -245,8 +247,8 @@ fn probe_tree(probe: &mut Probe) {
     probe.classic_worker = None;
     // SAFETY: the callback only dereferences `probe`, which lives past the synchronous call.
     unsafe { EnumWindows(classic_worker_proc, probe as *mut _ as isize) };
-    probe.progman_worker = probe.progman.and_then(|p| find_child(p, 0, "WorkerW"));
-    probe.progman_defview = probe.progman.and_then(|p| find_child(p, 0, "SHELLDLL_DefView"));
+    probe.progman_worker = probe.progman.and_then(|p| find_child(p, 0, &WORKER_WINDOW));
+    probe.progman_defview = probe.progman.and_then(|p| find_child(p, 0, &SHELL_DEFVIEW));
 }
 
 /// Requests a shell wallpaper host. The undocumented message variants and their effects vary by Explorer version.
@@ -254,7 +256,7 @@ pub(super) fn probe() -> Probe {
     let mut probe = Probe::default();
     probe_tree(&mut probe);
     if let Some(progman) = probe.progman {
-        for (wparam, lparam) in [(0xD, 1), (0xD, 0), (0, 0)] {
+        for (wparam, lparam) in SPAWN_VARIANTS {
             // Do not send the legacy variant if the first variants already exposed a WorkerW.
             if wparam == 0 && (probe.classic_worker.is_some() || probe.progman_worker.is_some()) {
                 break;
@@ -534,17 +536,28 @@ impl Helper {
             let session = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) != 0;
             let power = POWER_SETTINGS
                 .iter()
-                .map(|guid| RegisterPowerSettingNotification(hwnd, guid, DEVICE_NOTIFY_WINDOW_HANDLE))
+                .filter_map(|guid| {
+                    let handle = RegisterPowerSettingNotification(hwnd, guid, DEVICE_NOTIFY_WINDOW_HANDLE);
+                    if handle == 0 {
+                        eprintln!("warning: wallpaper: power notification registration failed for {guid:?}");
+                        None
+                    } else {
+                        Some(handle)
+                    }
+                })
                 .collect::<Vec<_>>();
             (hwnd, power, session)
         };
+        if !session {
+            eprintln!("warning: wallpaper: session lock notifications unavailable");
+        }
         eprintln!(
             "helper window ready (session notifications {}; power notifications registered {}/{})",
-            if session { "on" } else { "FAILED" },
-            power.iter().filter(|handle| **handle != 0).count(),
+            if session { "on" } else { "unavailable" },
+            power.len(),
             POWER_SETTINGS.len()
         );
-        Ok(Self { hwnd, power: power.into_iter().filter(|handle| *handle != 0).collect(), session })
+        Ok(Self { hwnd, power, session })
     }
 }
 

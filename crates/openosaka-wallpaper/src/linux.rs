@@ -72,13 +72,10 @@ use wayland_backend::client::WaylandError;
 
 use wall::{Pacing, Wall};
 
-/// Upper bound on one wait: keeps the periodic stats line coming while nothing is presented.
-const STATS_EVERY: Duration = crate::run::STATS_PERIOD;
-
 /// How often the power state is read from sysfs. The wake the loop has anyway for its statistics line: a paused
 /// wallpaper wakes no more often than it did before the power conditions, and unplugging pauses it (or lowers its
 /// frame rate) within one period.
-const POWER_POLL: Duration = STATS_EVERY;
+const POWER_POLL: Duration = Duration::from_secs(10);
 
 pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     crate::run::check_mode(&run.settings)?;
@@ -245,7 +242,7 @@ fn prepare_outputs(
     if wall.outs.is_empty() {
         let names: Vec<String> = wall.outputs.outputs().filter_map(|output| wall.outputs.info(&output)?.name).collect();
         return Err(format!(
-            "no output matches wallpaper_output={:?}; available outputs: {}",
+            "no output matches wallpaper.output={:?}; available outputs: {}",
             wall.filter.as_deref().unwrap_or("all"),
             names.join(", ")
         )
@@ -344,7 +341,8 @@ fn event_loop(
         // Another thread (the Vulkan WSI) may already have queued events for us.
         let Some(guard) = queue.prepare_read() else { continue };
         let now = Instant::now();
-        let mut timeout = deadline.map_or(STATS_EVERY, |at| at.saturating_duration_since(now).min(STATS_EVERY));
+        let mut timeout = deadline
+            .map_or(crate::run::STATS_PERIOD, |at| at.saturating_duration_since(now).min(crate::run::STATS_PERIOD));
         if let Some(at) = cover_due {
             timeout = timeout.min(at.saturating_duration_since(now));
         }

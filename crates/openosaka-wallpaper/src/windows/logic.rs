@@ -48,10 +48,10 @@ impl Rect {
     /// e.g. a child window's position inside its parent's client area.
     pub(super) fn relative_to(self, origin: (i32, i32)) -> Self {
         Self {
-            left: self.left - origin.0,
-            top: self.top - origin.1,
-            right: self.right - origin.0,
-            bottom: self.bottom - origin.1,
+            left: self.left.saturating_sub(origin.0),
+            top: self.top.saturating_sub(origin.1),
+            right: self.right.saturating_sub(origin.0),
+            bottom: self.bottom.saturating_sub(origin.1),
         }
     }
 
@@ -75,18 +75,21 @@ fn names_match(wanted: &str, name: &str) -> bool {
 
 /// `wallpaper.output`: `None` selects every monitor; a name selects one (`DISPLAY1` and
 /// `\\.\DISPLAY1` are the same, case-insensitive).
-pub(super) fn select_monitors(all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
+pub(super) fn select_monitors(mut all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
     let Some(wanted) = wanted else {
         return if all.is_empty() { Err("no monitors found".to_owned()) } else { Ok(all) };
     };
-    let names: Vec<_> = all.iter().map(|monitor| monitor.name.clone()).collect();
-    let chosen: Vec<_> = all.into_iter().filter(|monitor| names_match(wanted, &monitor.name)).collect();
-    if chosen.is_empty() {
-        Err(format!("wallpaper_output {wanted:?} matches no monitor (available: {})", names.join(", ")))
+    if all.iter().any(|monitor| names_match(wanted, &monitor.name)) {
+        all.retain(|monitor| names_match(wanted, &monitor.name));
+        Ok(all)
     } else {
-        Ok(chosen)
+        let names: Vec<&str> = all.iter().map(|monitor| monitor.name.as_str()).collect();
+        Err(format!("wallpaper.output {wanted:?} matches no monitor (available: {})", names.join(", ")))
     }
 }
+
+/// Undocumented Progman spawn requests tried in order, with the legacy form last.
+pub(super) const SPAWN_VARIANTS: [(usize, isize); 3] = [(0xD, 1), (0xD, 0), (0, 0)];
 
 /// What the shell window tree looked like when probed (after the 0x052C message).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,7 +103,7 @@ pub(super) struct Probe {
     /// Top-level window hosting the icon view, if found during enumeration.
     pub classic_icon_host: Option<Hwnd>,
     /// SendMessageTimeout return and last error for each attempted spawn message.
-    pub spawn_results: [(isize, u32); 3],
+    pub spawn_results: [(isize, u32); SPAWN_VARIANTS.len()],
     pub spawn_attempts: usize,
 }
 
@@ -317,6 +320,11 @@ mod tests {
         let right = Rect::at(0, -200, 2560, 1440).relative_to((-1920, -200));
         assert_eq!((right.left, right.top), (1920, 0));
         assert_eq!(Rect { left: 5, top: 5, right: 1, bottom: 1 }.width(), 0);
+        let extreme = Rect { left: i32::MIN, top: i32::MAX, right: i32::MAX, bottom: i32::MIN };
+        assert_eq!(
+            extreme.relative_to((i32::MAX, i32::MIN)),
+            Rect { left: i32::MIN, top: i32::MAX, right: 0, bottom: 0 }
+        );
     }
 
     #[test]

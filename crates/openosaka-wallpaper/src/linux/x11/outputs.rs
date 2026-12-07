@@ -14,15 +14,15 @@ pub(super) struct Monitor {
 }
 
 /// The monitors `wanted` selects (`None` and `"all"` select every one), or why none is.
-pub(super) fn select(all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
+pub(super) fn select(mut all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
     let wanted = wanted.filter(|name| *name != "all");
-    let names: Vec<String> = all.iter().map(|monitor| monitor.name.clone()).collect();
-    let chosen: Vec<Monitor> = all.into_iter().filter(|monitor| output_selected(wanted, &monitor.name)).collect();
-    if !chosen.is_empty() {
-        return Ok(chosen);
+    if all.iter().any(|monitor| output_selected(wanted, &monitor.name)) {
+        all.retain(|monitor| output_selected(wanted, &monitor.name));
+        return Ok(all);
     }
     match wanted {
         Some(wanted) => {
+            let names: Vec<&str> = all.iter().map(|monitor| monitor.name.as_str()).collect();
             Err(format!("wallpaper.output {wanted:?} matches no monitor (available: {})", names.join(", ")))
         }
         None => Err("the X server reports no monitor".to_owned()),

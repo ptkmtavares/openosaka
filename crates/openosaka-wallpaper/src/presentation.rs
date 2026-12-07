@@ -341,8 +341,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         let drawable = outputs.iter_mut().any(|output| output.as_mut().window.is_some());
         self.apply_pause(outputs);
         self.apply_cap();
+        let paused = self.paused();
         if let Some(hint) = output_hint(drawable, &mut self.unavailable) {
-            self.shared.set_present_due_us(if drawable && self.paused().is_some() { u64::MAX } else { hint });
+            self.shared.set_present_due_us(if drawable && paused.is_some() { u64::MAX } else { hint });
             if drawable {
                 self.dirty = true;
             } else {
@@ -353,10 +354,10 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
         if self.redraw_due.is_some_and(|at| at <= now) {
             self.redraw_due = None;
-            if self.paused().is_none() {
+            if paused.is_none() {
                 self.present(event_loop, outputs);
             }
-        } else if self.dirty && self.redraw_due.is_none() && self.paused().is_none() && drawable {
+        } else if self.dirty && self.redraw_due.is_none() && paused.is_none() && drawable {
             self.request_present(event_loop, outputs);
         }
         if let Some(line) = self.stats.line(now) {
@@ -455,7 +456,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         let mut presented = false;
         for output in outputs {
             let output = output.as_mut();
-            let Some(window) = output.window.clone() else { continue };
+            let Some(window) = output.window.as_ref() else { continue };
             let size = window.inner_size();
             if size.width == 0 || size.height == 0 || (output.covered && skip_covered) {
                 continue;
@@ -464,7 +465,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 let surface = (size.width, size.height);
                 let mut pooled = self
                     .pool
-                    .attach(window, self.display.clone(), surface, &self.output)
+                    .attach(window.clone(), self.display.clone(), surface, &self.output)
                     .map_err(|error| error.to_string())?;
                 let context = self.pool.context(pooled.context);
                 if !pooled.shared {

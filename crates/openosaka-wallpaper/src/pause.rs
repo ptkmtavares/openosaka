@@ -50,9 +50,7 @@ impl PauseReason {
     /// the context holds its GPU memory the whole time and rebuilding it costs a fraction of a second once. The ones
     /// that come and go with what the user does (a full-screen application, a covering window, a lock, a display that
     /// turns off) keep it, so the wallpaper is back on the next frame. A software adapter (`software`: llvmpipe,
-    /// lavapipe) never releases: its "GPU" memory is process memory that the allocator does not give back (measured:
-    /// after the first release about 3 MiB of 190 MiB), so the release saves nothing and every resume pays a rebuild
-    /// on the CPU.
+    /// lavapipe) retains its resources because its GPU memory is process memory that the allocator may keep.
     pub(crate) fn releases_gpu(self, software: bool) -> bool {
         !software && matches!(self, Self::Idle | Self::OnBattery | Self::PowerSaver)
     }

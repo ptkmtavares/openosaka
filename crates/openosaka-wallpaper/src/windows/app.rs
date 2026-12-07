@@ -245,7 +245,7 @@ impl<'a, 's> App<'a, 's> {
             Err(error) => match retry_delay(tries) {
                 Some(delay) => {
                     eprintln!("attach failed (attempt {}): {error}; retrying in {delay:?}", tries + 1);
-                    self.desktop.attach_retry = Some((now + delay, tries + 1));
+                    self.desktop.attach_retry = Some((Instant::now() + delay, tries + 1));
                 }
                 None => self.presentation.fail(event_loop, format!("cannot attach to the desktop: {error}")),
             },

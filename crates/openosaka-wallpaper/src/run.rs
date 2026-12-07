@@ -39,7 +39,7 @@ The wallpaper also reads display.fit (see `openosaka config explain display.fit`
 The mouse over the visible desktop does what controls.camera_key, controls.zoom_key and controls.shop_key bind (a drag turns the camera, unless drag.camera_rotation is false; the wheel zooms, a click on the TV shop offer buys); with all three off the desktop is left to the system.\n\
 A setting that both frontends read (scope `shared` in `openosaka config explain`) can have a value of the wallpaper's own in a table named after it, e.g. [wallpaper.controls] camera_key = \"off\", or --set wallpaper.controls.camera_key=off.\n\
 Audio follows audio.enabled (on by default, as in the window) and is silent while the wallpaper is paused (audio.mute_when_hidden).\n\
-Progress persists in the shared native save (settings game.persistence, game.save and paths.saves); one session owns a save, so a second one on the same save exits busy: use --persistence off or another save (--set game.save=NAME). A handled SIGINT/SIGTERM saves before exiting."
+Progress persists in the shared native save (settings game.persistence, game.save and paths.saves); one session owns a save, so a second one on the same save exits busy: use --persistence off or another save (--set game.save=NAME). On Linux, a handled SIGINT/SIGTERM saves before exiting."
 )]
 pub(crate) struct WallpaperCli {
     #[command(flatten)]

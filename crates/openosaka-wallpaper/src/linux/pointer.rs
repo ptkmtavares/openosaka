@@ -1,7 +1,6 @@
-//! The Wayland pointer: `wl_seat` pointer events on the layer surfaces become the wallpaper's mouse (`crate::mouse`).
-//! Only when the control bindings give the mouse something to do; the surfaces then keep the whole input region a layer surface has by default (the
-//! compositor gives the pointer to a background surface only where nothing is above it, which is the visible desktop).
-//! The first seat with a pointer is the one followed.
+//! The Wayland pointer: `wl_seat` events on layer surfaces feed `openosaka_input::Mouse` when the control bindings use it.
+//! In that case the surfaces keep their default input region. The compositor gives a background surface pointer events
+//! only where nothing is above it, which is the visible desktop. The first seat with a pointer is followed.
 
 use std::sync::Arc;
 

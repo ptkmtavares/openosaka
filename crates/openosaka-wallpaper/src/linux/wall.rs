@@ -256,11 +256,16 @@ impl Wall {
 impl Wall {
     /// Creates the layer surface for `output` when it is selected and has none yet.
     pub(super) fn add_output(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
-        if self.outs.iter().any(|out| out.wl_output == output) {
-            return;
-        }
         let info = self.outputs.info(&output);
         let name = info.as_ref().and_then(|info| info.name.clone());
+        if let Some(existing) = self.outs.iter_mut().find(|out| out.wl_output == output) {
+            if existing.name == "(unnamed)"
+                && let Some(name) = name
+            {
+                existing.name = name;
+            }
+            return;
+        }
         let selected = match &name {
             Some(name) => output_selected(self.filter.as_deref(), name),
             None => self.filter.is_none(),
