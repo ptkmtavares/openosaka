@@ -2,15 +2,9 @@
 //! day clock, hour transition factor and the time-of-day render inputs.
 //! Arithmetic under x87 control word `007f` (24-bit precision), i.e. f32 operations.
 use crate::advance_day_seconds_pc24;
+use crate::tables::tables;
+use openosaka_rules::tables::FADES;
 
-/// Palettes `P[index][vector]` used by `00453e70` (words checked against the original's world tick).
-const PALETTES: [[[f32; 4]; 4]; 5] = [
-    [[0.8, 0.8, 0.95, 1.0], [0.5, 0.5, 0.8, 1.0], [0.35, 0.35, 0.35, 1.0], [0.65, 0.65, 0.7, 1.0]],
-    [[1.0, 1.0, 1.0, 1.0], [0.45, 0.4, 0.55, 1.0], [0.5, 0.5, 0.5, 1.0], [0.7, 0.7, 0.7, 1.0]],
-    [[0.9, 0.9, 0.5, 1.0], [0.4, 0.3, 0.55, 1.0], [0.5, 0.4, 0.3, 1.0], [0.6, 0.6, 0.6, 1.0]],
-    [[0.8, 0.8, 0.8, 1.0], [0.2, 0.2, 0.3, 1.0], [0.75, 0.7, 0.6, 1.0], [0.5, 0.5, 0.5, 1.0]],
-    [[0.3, 0.3, 0.6, 1.0], [0.2, 0.2, 0.5, 1.0], [0.3, 0.3, 0.3, 1.0], [0.3, 0.3, 0.3, 1.0]],
-];
 /// Reciprocal of seconds per hour (1/3600), binary32 0x3991a2b4; converts seconds-in-hour to a 0..1 fraction.
 pub(crate) const INV_HOUR: f32 = 0.00027777778;
 /// Seconds per hour, binary32 3600.0; the day clock is split into hours with it.
@@ -19,33 +13,8 @@ const SECONDS_PER_HOUR: f32 = 3600.0;
 const INV_MINUTE: f32 = 0.016666668;
 /// Seconds per minute, binary32 60.0.
 const SECONDS_PER_MINUTE: f32 = 60.0;
-/// Day-clock value at construction: binary32 64800.0 (18:00).
-const START_SECONDS: f32 = 64800.0;
-/// Day-clock rate at construction: binary32 120.0.
-const START_RATIO: f32 = 120.0;
 /// Hours in which lighting blends across the hour: the factor falls from 1 towards 0 over its minutes.
 const BLEND_HOURS: [i32; 4] = [6, 11, 15, 17];
-
-/// World owner keys written through the gate/material fades, in world-pointer order (live
-/// name join, checked against a live run of the original): gates `+20..+34` and their
-/// material pairs `+38..+64`.
-pub const FADE_GATES: [&str; 6] = [
-    "skyCilinderDay",
-    "skyCilinderEvening",
-    "skyCilinderNight",
-    "room_mado1_Day",
-    "room_mado2_evening",
-    "room_mado0_Night",
-];
-/// Material name pairs for `FADE_GATES`, one pair per gate.
-pub const FADE_MATERIALS: [[&str; 2]; 6] = [
-    ["skyCilinderDay_m0", "skyCilinderDay_m1"],
-    ["skyCilinderEvening_m0", "skyCilinderEvening_m1"],
-    ["skyCilinderNight_m0", "skyCilinderNight_m1"],
-    ["room_mado1_Day_m0", "room_mado1_Day_m1"],
-    ["room_mado2_evening_m0", "room_mado2_evening_m1"],
-    ["room_mado0_Night_m0", "room_mado0_Night_m1"],
-];
 
 /// Time-of-day render inputs written by one tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,10 +22,10 @@ pub struct Lighting {
     /// `render+238` (point-light owner, `00474b30`), `+44c` (ambient owner, `00474890`),
     /// `+498` and `+6ac` (owners at `+490`/`+6a4`).
     pub vectors: [[f32; 4]; 4],
-    /// Arguments of `0045b880(a,b,c)` then `0045ba20(a,b,c)`. Slot `i` sets gate
-    /// `FADE_GATES[i]` `+0x124` to 1.0 when positive (else 0) and both `FADE_MATERIALS[i]` to
+    /// Arguments of `0045b880(a,b,c)` then `0045ba20(a,b,c)`. Slot `i` sets the gate
+    /// of `time_fade` `i` (`rules/world.luau`) `+0x124` to 1.0 when positive (else 0) and both its materials to
     /// colour `(1,1,1,fade)` via `00469cd0` (`+40 = 1-fade`, `+61 = fade != 1`).
-    pub fades: [f32; 6],
+    pub fades: [f32; FADES],
 }
 
 /// World clock state.
@@ -71,9 +40,10 @@ pub struct WorldClock {
 }
 
 impl Default for WorldClock {
-    /// Constructor `0045af90`: 64800f (`477d2000`), ratio 120f (`42f00000`), flag 1.
+    /// Constructor `0045af90` (`start_seconds` and `start_ratio` of `rules/world.luau`), flag 1.
     fn default() -> Self {
-        Self { seconds: START_SECONDS, ratio: START_RATIO, flag: true }
+        let start = tables().world;
+        Self { seconds: start.start_seconds, ratio: start.start_ratio, flag: true }
     }
 }
 
@@ -111,9 +81,34 @@ impl WorldClock {
             _ => (night, 0, 1.0, [0.0, 0.0, 1.0], [rest, 0.0, 1.0]),
         };
         let g = 1.0 - f;
+        let palettes = &tables().palettes;
+        let (first_palette, second_palette) = (&palettes[p], &palettes[q]);
         let vectors = core::array::from_fn(|vector| {
-            core::array::from_fn(|lane| PALETTES[p][vector][lane] * f + PALETTES[q][vector][lane] * g)
+            core::array::from_fn(|lane| first_palette[vector][lane] * f + second_palette[vector][lane] * g)
         });
         Lighting { vectors, fades: [first[0], first[1], first[2], second[0], second[1], second[2]] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_starts_at_the_constructors_words() {
+        let clock = WorldClock::default();
+        assert_eq!(clock.seconds.to_bits(), 0x477d_2000, "64800.0");
+        assert_eq!(clock.ratio.to_bits(), 0x42f0_0000, "120.0");
+        assert!(clock.flag);
+    }
+
+    #[test]
+    fn an_hour_without_a_blend_lights_with_one_palette() {
+        let palettes = &tables().palettes;
+        // (hour, awake, palette): the blend factor is 1, so the hour's first palette is the lighting.
+        for (hour, flag, palette) in [(8, true, 0), (13, true, 1), (16, true, 2), (21, true, 3), (21, false, 4)] {
+            let clock = WorldClock { seconds: hour as f32 * 3600.0, ratio: 0.0, flag };
+            assert_eq!(clock.lighting().vectors, palettes[palette], "hour {hour}, awake {flag}");
+        }
     }
 }

@@ -1,6 +1,6 @@
 //! The rules of a world in the Luau VM of `openosaka-rules`: the data stage that declares gates, choices, replacements and
-//! scripts ([`data`]), and the run stage that calls the functions they carry with the facts of the moment ([`facts`] for
-//! choices, [`actions`] for scripts).
+//! scripts (`data`), and the run stage that calls the functions they carry with the facts of the moment (`facts` for
+//! choices, `actions` for scripts).
 
 mod actions;
 mod data;

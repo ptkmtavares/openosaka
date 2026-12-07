@@ -24,7 +24,7 @@ pub(crate) struct SceneMaterialOwner {
     pub(super) transparency: f32,
     pub(super) extra: Option<[f32; 4]>,
     pub(super) flags: [u8; 3],
-    /// The slot of [`TIME_OF_DAY_MATERIAL_OWNERS`] that names this material: the time-of-day fade it follows. The names are
+    /// The slot of [`time_of_day_material_owners()`] that names this material: the time-of-day fade it follows. The names are
     /// fixed, so the match is made once, when the owner is built.
     pub(super) fade_slot: Option<usize>,
 }
@@ -36,24 +36,6 @@ impl SceneMaterialOwner {
         if self.flags.iter().any(|&flag| flag != 0) { QueuePass::Secondary } else { QueuePass::Primary }
     }
 }
-
-// Gate owners `+20..+34` of the world tick, in pointer order.
-pub(crate) const TIME_OF_DAY_GATE_OWNERS: [&str; 6] = [
-    "skyCilinderDay",
-    "skyCilinderEvening",
-    "skyCilinderNight",
-    "room_mado1_Day",
-    "room_mado2_evening",
-    "room_mado0_Night",
-];
-pub(crate) const TIME_OF_DAY_MATERIAL_OWNERS: [[&str; 2]; 6] = [
-    ["skyCilinderDay_m0", "skyCilinderDay_m1"],
-    ["skyCilinderEvening_m0", "skyCilinderEvening_m1"],
-    ["skyCilinderNight_m0", "skyCilinderNight_m1"],
-    ["room_mado1_Day_m0", "room_mado1_Day_m1"],
-    ["room_mado2_evening_m0", "room_mado2_evening_m1"],
-    ["room_mado0_Night_m0", "room_mado0_Night_m1"],
-];
 
 /// Projection callback inputs supplied for one engine pass.
 #[derive(Clone, Copy, Debug, PartialEq)]

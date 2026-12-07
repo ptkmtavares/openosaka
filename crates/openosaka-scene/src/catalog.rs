@@ -1,6 +1,7 @@
 //! The scene's asset catalogs as the scene reads them, declared in Luau in `openosaka-rules` and read once per process:
 //! the model sets, the model and scene element of each item, the shop's card and sprite textures, the item handle clips,
-//! the ending's images and the clip groups the shop and the ending share with the simulation.
+//! the ending's images, the clip groups the shop and the ending share with the simulation, and the gates and materials
+//! the hour fades.
 
 use openosaka_rules::tables::tables;
 use std::sync::LazyLock;
@@ -16,6 +17,8 @@ struct Catalog {
     clothing_sprites: Vec<(&'static str, &'static str)>,
     end_textures: Vec<&'static str>,
     end_materials: Vec<(&'static str, &'static str)>,
+    fade_gates: Vec<&'static str>,
+    fade_materials: Vec<[&'static str; 2]>,
 }
 
 static CATALOG: LazyLock<Catalog> = LazyLock::new(Catalog::of_rules);
@@ -52,6 +55,8 @@ impl Catalog {
             clothing_sprites: pairs(&defs.clothing_sprites),
             end_textures: defs.end_textures.iter().map(String::as_str).collect(),
             end_materials: pairs(&defs.end_materials),
+            fade_gates: tables().fades.iter().map(|fade| fade.gate.as_str()).collect(),
+            fade_materials: tables().fades.iter().map(|fade| fade.materials.each_ref().map(String::as_str)).collect(),
         }
     }
 }
@@ -120,4 +125,14 @@ pub(crate) fn animate_group() -> &'static str {
 /// The clip group of the end-roll credits.
 pub(crate) fn roll_group() -> &'static str {
     &tables().ending().roll_group
+}
+
+/// Gate owners `+20..+34` of the world tick, in pointer order: the six gates the hour fades.
+pub(crate) fn time_of_day_gate_owners() -> &'static [&'static str] {
+    &CATALOG.fade_gates
+}
+
+/// The material pair each of [`time_of_day_gate_owners`] colours, in the same order.
+pub(crate) fn time_of_day_material_owners() -> &'static [[&'static str; 2]] {
+    &CATALOG.fade_materials
 }

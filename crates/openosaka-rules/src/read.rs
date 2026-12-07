@@ -66,7 +66,7 @@ pub fn flag(table: &Table, field: &str, what: &str) -> Result<Option<bool>, Scri
 }
 
 /// A boolean field that must be present.
-pub fn required_flag(table: &Table, field: &str, what: &str) -> Result<bool, ScriptError> {
+pub(crate) fn required_flag(table: &Table, field: &str, what: &str) -> Result<bool, ScriptError> {
     flag(table, field, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
@@ -88,12 +88,12 @@ pub fn number(table: &Table, field: &str, what: &str) -> Result<Option<f64>, Scr
 }
 
 /// A number field that must be present.
-pub fn required_number(table: &Table, field: &str, what: &str) -> Result<f64, ScriptError> {
+pub(crate) fn required_number(table: &Table, field: &str, what: &str) -> Result<f64, ScriptError> {
     number(table, field, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
 /// A whole number from 0 to `max`.
-pub fn required_whole(table: &Table, field: &str, max: u32, what: &str) -> Result<u32, ScriptError> {
+pub(crate) fn required_whole(table: &Table, field: &str, max: u32, what: &str) -> Result<u32, ScriptError> {
     let number = required_number(table, field, what)?;
     if number.fract() != 0.0 || number < 0.0 || number > f64::from(max) {
         return Err(invalid(what, format_args!("`{field}` is {number}, a whole number from 0 to {max} is expected")));
@@ -145,7 +145,7 @@ pub fn tables(list: &Table, what: &str) -> Result<Vec<Table>, ScriptError> {
 }
 
 /// The two texts of a `{ first, second }` pair.
-pub fn text_pair(pair: &Table, what: &str) -> Result<(String, String), ScriptError> {
+pub(crate) fn text_pair(pair: &Table, what: &str) -> Result<(String, String), ScriptError> {
     let mut texts = Vec::with_capacity(2);
     for value in pair.sequence_values::<Value>() {
         match value.map_err(|e| ScriptError::lua(what, e))? {
@@ -163,9 +163,13 @@ pub fn text_pair(pair: &Table, what: &str) -> Result<(String, String), ScriptErr
     Ok((first, second))
 }
 
-/// A list of exactly `N` numbers, as binary32.
-pub fn required_floats<const N: usize>(table: &Table, field: &str, what: &str) -> Result<[f32; N], ScriptError> {
-    let list = required_table(table, field, what)?;
+/// A list of exactly `N` numbers, as binary32, in the field `field` of `table`.
+pub(crate) fn required_floats<const N: usize>(table: &Table, field: &str, what: &str) -> Result<[f32; N], ScriptError> {
+    float_list(&required_table(table, field, what)?, field, what)
+}
+
+/// The `N` numbers of `list`, as binary32; `field` names it in an error.
+pub(crate) fn float_list<const N: usize>(list: &Table, field: &str, what: &str) -> Result<[f32; N], ScriptError> {
     let mut numbers = Vec::with_capacity(N);
     for value in list.sequence_values::<Value>() {
         let value = value.map_err(|e| ScriptError::lua(what, e))?;
@@ -180,7 +184,7 @@ pub fn required_floats<const N: usize>(table: &Table, field: &str, what: &str) -
 }
 
 /// A list of texts that must be present: no hole, no field that is not a position, only strings.
-pub fn required_strings(table: &Table, field: &str, what: &str) -> Result<Vec<String>, ScriptError> {
+pub(crate) fn required_strings(table: &Table, field: &str, what: &str) -> Result<Vec<String>, ScriptError> {
     let list = required_table(table, field, what)?;
     let mut found = Vec::new();
     for value in list.sequence_values::<Value>() {

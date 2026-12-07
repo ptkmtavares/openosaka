@@ -6,12 +6,12 @@ use super::{
     LIGHT_TRANSFORM, Mat4, MaterialDef, MeshDef, ModernHair, NEXT_SCENE_PRODUCER_ID, NodeReference, OSAKA_ROOT_SCALE,
     Ordering, Penetration, PoseNodeId, PoseState, PoseWrite, PreparedCloth, PreparedDraw, PreparedLight, PreparedScene,
     QueuePass, QueuedSceneEntry, ROOM_INSTANCE, Reprojection, ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError,
-    SceneSetup, SecondaryStats, ShaderFamily, ShopClips, ShopScene, StrandClearance, SubmeshDef,
-    TIME_OF_DAY_GATE_OWNERS, UiKind, UiLayout, Vec3, VertexSource, append_actor_scene_queues,
-    append_asset_scene_queues, argb_rgba, autonomous_garment_models, camera_chain, contract, depth_bucket,
-    derive_strand_clearance, item_models, math, primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family,
-    shader_rows, shop, strip_instance_suffix,
+    SceneSetup, SecondaryStats, ShaderFamily, ShopClips, ShopScene, StrandClearance, SubmeshDef, UiKind, UiLayout,
+    Vec3, VertexSource, append_actor_scene_queues, append_asset_scene_queues, argb_rgba, autonomous_garment_models,
+    camera_chain, contract, depth_bucket, derive_strand_clearance, item_models, math, primitive, resolve_pose_node,
+    resolve_time_of_day_gate, shader_family, shader_rows, shop, strip_instance_suffix,
 };
+use openosaka_rules::tables::FADES;
 
 mod build;
 mod fan;
@@ -260,7 +260,7 @@ pub(crate) struct Overlays<'source> {
 
 pub(crate) struct Gates {
     pub(crate) time_of_day_vectors: [[f32; 4]; 4],
-    pub(crate) fade_gate_nodes: [Option<PoseNodeId>; 6],
+    pub(crate) fade_gate_nodes: [Option<PoseNodeId>; FADES],
     pub(crate) item_gate_nodes: Vec<Option<PoseNodeId>>,
 }
 
@@ -431,8 +431,8 @@ impl<'source> AutonomousScene<'source> {
     /// ambient), item-light (`+498`) and item-light (`+6ac`). The selected scene
     /// has no item-light consumer, so the last two entries are accepted in the
     /// documented order but do not affect `PreparedScene`. Slot `i` of `fades`
-    /// drives gate `TIME_OF_DAY_GATE_OWNERS[i]` and material pair
-    /// `TIME_OF_DAY_MATERIAL_OWNERS[i]`, as the original world tick does.
+    /// drives gate `time_of_day_gate_owners()[i]` and material pair
+    /// `time_of_day_material_owners()[i]`, as the original world tick does.
     /// Owners absent from the selected scene are skipped.
     pub fn set_time_of_day(&mut self, vectors: [[f32; 4]; 4], fades: [f32; 6]) -> Result<(), SceneError> {
         if vectors.iter().flatten().any(|value| !value.is_finite()) || fades.iter().any(|value| !value.is_finite()) {

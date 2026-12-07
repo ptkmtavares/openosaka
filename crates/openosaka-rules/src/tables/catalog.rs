@@ -6,7 +6,7 @@ use crate::vm::ScriptError;
 use mlua::Table;
 
 /// The model sets a catalog declares.
-pub(super) const MODEL_SETS: [&str; 3] = ["selected", "garments", "autonomous"];
+const MODEL_SETS: [&str; 3] = ["selected", "garments", "autonomous"];
 
 /// One model set: the models a scene loads, in load order.
 #[derive(Debug, Clone)]
@@ -175,6 +175,13 @@ impl TableDefs {
         for set in MODEL_SETS {
             if !catalog.model_sets.iter().any(|declared| declared.name == set) {
                 return invalid(format!("the model set `{set}` is missing"));
+            }
+        }
+        let set_of = |name: &str| catalog.model_sets.iter().find(|set| set.name == name).map(|set| &set.models);
+        for name in ["selected", "garments"] {
+            let (Some(models), Some(autonomous)) = (set_of(name), set_of("autonomous")) else { continue };
+            if let Some(model) = models.iter().find(|model| !autonomous.contains(model)) {
+                return invalid(format!("the model `{model}` of the `{name}` set is not in the autonomous set"));
             }
         }
         let class_of = |key: &str| self.items.iter().find(|item| item.name == key).map(|item| item.class);

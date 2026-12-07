@@ -4,10 +4,10 @@ use super::{
     APPEARANCE_TEXTURES_HINT, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6, CLOTH_TYPE7, CameraController,
     DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, LIGHT_ROOT_SCALARS, LIGHT_TRANSFORM,
     NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering, PoseNodeId, PoseState, PrepareCache, ROOM_INSTANCE,
-    SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, TIME_OF_DAY_GATE_OWNERS, append_actor_scene_queues,
-    append_asset_scene_queues, autonomous_garment_models, camera_chain, contract, item_models, math, resolve_pose_node,
-    resolve_time_of_day_gate,
+    SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, append_actor_scene_queues, append_asset_scene_queues,
+    autonomous_garment_models, camera_chain, contract, item_models, math, resolve_pose_node, resolve_time_of_day_gate,
 };
+use crate::catalog::time_of_day_gate_owners;
 
 impl<'source> AutonomousScene<'source> {
     /// Creates the selected-model scene used by fixture replay tests.
@@ -145,7 +145,7 @@ impl<'source> AutonomousScene<'source> {
             .collect();
         let queue_capacity = queue.len();
         let fade_gate_nodes = std::array::from_fn(|index| {
-            resolve_time_of_day_gate(assets, &pose, &queue, TIME_OF_DAY_GATE_OWNERS[index])
+            resolve_time_of_day_gate(assets, &pose, &queue, time_of_day_gate_owners()[index])
         });
 
         let hair_nodes_vec = HAIR_NAMES

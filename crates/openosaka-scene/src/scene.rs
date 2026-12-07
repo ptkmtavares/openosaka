@@ -61,8 +61,8 @@ pub use setup::{
 };
 pub(crate) use setup::{
     CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, LIGHT_ROOT_SCALARS,
-    LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, SOURCE_EPSILON, SceneMaterialOwner,
-    TIME_OF_DAY_GATE_OWNERS, TIME_OF_DAY_MATERIAL_OWNERS, camera_chain, strip_instance_suffix,
+    LIGHT_TRANSFORM, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, SOURCE_EPSILON, SceneMaterialOwner, camera_chain,
+    strip_instance_suffix,
 };
 
 #[cfg(test)]

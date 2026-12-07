@@ -1,5 +1,5 @@
 //! The plain tables of the built-in rules as the simulation uses them: the item receivers, the accessories, the registered
-//! actions, the wardrobe, the sound cues and the shop's and the ending's timing, declared in Luau in `openosaka-rules` and
+//! actions, the wardrobe, the sound cues, the shop's and the ending's timing and the world's lighting, declared in Luau in `openosaka-rules` and
 //! read once per process.
 //!
 //! The tables carry no function, so no VM is kept: the rows are the data stage's own `'static` strings, mapped to the types
@@ -11,7 +11,8 @@ use crate::items::ItemKind;
 use crate::layer::Layer;
 use crate::registry::{Binding, Entry, Kind};
 use openosaka_rules::tables::{
-    ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, TableDefs, tables as rule_tables,
+    ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, TableDefs, WorldDef,
+    tables as rule_tables,
 };
 use std::sync::LazyLock;
 
@@ -60,6 +61,10 @@ pub(crate) struct Tables {
     pub(crate) sound_elements: Vec<&'static str>,
     /// The cues the simulation raises by itself.
     pub(crate) cues: Cues,
+    /// The lighting palettes, in blend order.
+    pub(crate) palettes: Vec<[[f32; 4]; 4]>,
+    /// The world clock at construction.
+    pub(crate) world: WorldDef,
     pub(crate) shop: &'static ShopTuning,
     pub(crate) ending: &'static EndingTuning,
 }
@@ -163,6 +168,8 @@ impl Tables {
             sound_cues: defs.sound_cues.iter().map(|(base, cue)| (base.as_str(), cue.as_str())).collect(),
             sound_elements: defs.sound_elements.iter().map(String::as_str).collect(),
             cues,
+            palettes: defs.palettes.iter().map(|palette| palette.vectors).collect(),
+            world: defs.world(),
             shop,
             ending,
         }
@@ -188,6 +195,7 @@ mod tests {
         assert_eq!(tables.sound_cues.len(), 18, "sound handles of `FUN_0042d8c0`");
         assert_eq!(tables.sound_elements.len(), 25, "children of `renderRootMain`");
         assert_eq!(tables.teleporting.len(), 5, "doors and teleporter clips");
+        assert_eq!(tables.palettes.len(), 5, "palettes of `00453e70`");
         // The receivers are in key-byte order, as the item map is.
         assert!(tables.receivers.windows(2).all(|pair| pair[0].0.as_bytes() < pair[1].0.as_bytes()));
     }

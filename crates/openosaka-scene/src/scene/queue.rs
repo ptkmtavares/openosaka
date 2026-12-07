@@ -1,8 +1,9 @@
 use super::{
     CameraMatrices, FAR_PLANE, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState,
-    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner,
-    TIME_OF_DAY_MATERIAL_OWNERS, contract, parse_value, strip_instance_suffix,
+    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner, contract,
+    parse_value, strip_instance_suffix,
 };
+use crate::catalog::time_of_day_material_owners;
 use crate::debug::ReferenceInputs;
 
 #[derive(Clone, Copy)]
@@ -59,7 +60,7 @@ pub(super) fn source_material_owner(
             u8::from(material.rgba[3] != 1.0),
             u8::from(source_name_matches(GEOMETRY_FLAG41_SET, &geometry.name)),
         ],
-        fade_slot: TIME_OF_DAY_MATERIAL_OWNERS.iter().position(|names| names.contains(&material.name.as_str())),
+        fade_slot: time_of_day_material_owners().iter().position(|names| names.contains(&material.name.as_str())),
     }
 }
 

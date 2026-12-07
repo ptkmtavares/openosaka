@@ -26,11 +26,11 @@ impl DataStage {
     ) -> Result<Self, ScriptError> {
         let setup = |e| ScriptError::lua("installing the data stage", e);
         let ended = Rc::new(Cell::new(false));
-        let open = Rc::clone(&ended);
+        let over = Rc::clone(&ended);
         let extend = vm
             .lua()
             .create_function_mut(move |_, (_data, list): (Value, Table)| {
-                if open.get() {
+                if over.get() {
                     return Err(mlua::Error::runtime("the data stage is over: nothing can be declared"));
                 }
                 let mut run = || {

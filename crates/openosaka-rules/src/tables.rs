@@ -1,5 +1,5 @@
-//! The data stage's plain tables: items, accessories, registered actions, garments, sound cues, and the shop's and the
-//! ending's timing.
+//! The data stage's plain tables: items, accessories, registered actions, garments, sound cues, the shop's and the
+//! ending's timing, the scene's asset catalogs and the world's lighting.
 //!
 //! These prototypes carry no function: the data stage reads them into owned values, and the domain modules of the
 //! simulation and the scene turn them into the rows they use. Order is meaning here (the registry's construction order,
@@ -9,6 +9,7 @@ mod catalog;
 mod items;
 mod shop;
 mod sound;
+mod world;
 
 pub use catalog::{CatalogDefs, ItemModelDef, ModelSetDef, PairedName};
 pub use items::{
@@ -16,6 +17,7 @@ pub use items::{
     PairDef,
 };
 pub use shop::{EndingTuning, ShopTuning};
+pub use world::{FADES, FadeDef, PALETTES, PaletteDef, WorldDef};
 
 use crate::stage::{DataStage, header};
 use crate::vm::{ScriptError, Vm};
@@ -48,6 +50,12 @@ pub struct TableDefs {
     pub cues: Vec<(String, String)>,
     /// The scene's asset catalogs.
     pub catalog: CatalogDefs,
+    /// The world clock's start.
+    pub world: Option<WorldDef>,
+    /// The lighting palettes, in blend order.
+    pub palettes: Vec<PaletteDef>,
+    /// The gate and material fades the hour drives, in world-pointer order.
+    pub fades: Vec<FadeDef>,
     /// The TV shop.
     pub shop: Option<ShopTuning>,
     /// The ending scene.
@@ -55,6 +63,12 @@ pub struct TableDefs {
 }
 
 impl TableDefs {
+    /// The world clock's start; `check` refused the tables without it.
+    #[expect(clippy::expect_used, reason = "`check` refused the tables without the world")]
+    pub fn world(&self) -> WorldDef {
+        self.world.expect("`check` found the world")
+    }
+
     /// The TV shop; `check` refused the tables without it.
     #[expect(clippy::expect_used, reason = "`check` refused the tables without the shop")]
     pub fn shop(&self) -> &ShopTuning {
@@ -79,7 +93,7 @@ impl TableDefs {
     /// Fails on what the simulation would otherwise meet as a panic or a silent change of order: receivers out of key-byte
     /// order (the item map's order, which the candidate scan follows), an accessory without a receiver or a receiver of the
     /// class without an accessory, a garment that selects a missing body variant and a wardrobe too large for its bit mask.
-    pub fn check(&self) -> Result<(), ScriptError> {
+    pub(crate) fn check(&self) -> Result<(), ScriptError> {
         let invalid = |message: String| Err(ScriptError::invalid(message));
         if let Some(pair) = self.items.windows(2).find(|pair| pair[0].name.as_bytes() >= pair[1].name.as_bytes()) {
             return invalid(format!("the items are not in key-byte order at `{}`, `{}`", pair[0].name, pair[1].name));
@@ -136,12 +150,13 @@ impl TableDefs {
                 ));
             }
         }
-        self.check_catalog()
+        self.check_catalog()?;
+        self.check_world()
     }
 }
 
 /// The files of the built-in tables, in the order the data stage runs them.
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 8] = [
     ("items.luau", include_str!("../rules/items.luau")),
     ("registry.luau", include_str!("../rules/registry.luau")),
     ("clothing.luau", include_str!("../rules/clothing.luau")),
@@ -149,6 +164,7 @@ const FILES: [(&str, &str); 7] = [
     ("shop.luau", include_str!("../rules/shop.luau")),
     ("ending.luau", include_str!("../rules/ending.luau")),
     ("catalog.luau", include_str!("../rules/catalog.luau")),
+    ("world.luau", include_str!("../rules/world.luau")),
 ];
 
 static TABLES: LazyLock<TableDefs> = LazyLock::new(builtin);
@@ -184,8 +200,11 @@ fn declare(defs: &mut TableDefs, prototype: &Table) -> Result<(), ScriptError> {
         "clothing_sprite" => catalog::declare_clothing_sprite(defs, prototype, &name, &what),
         "end_texture" => catalog::declare_end_texture(defs, prototype, &name, &what),
         "end_material" => catalog::declare_end_material(defs, prototype, &name, &what),
+        "world" => world::declare_world(defs, prototype, &what),
+        "palette" => world::declare_palette(defs, prototype, &name, &what),
+        "time_fade" => world::declare_time_fade(defs, prototype, &name, &what),
         _ => Err(ScriptError::invalid(format!(
-            "{what}: the type `{kind}` is not one of item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending, model_set, item_model, item_handle, shop_card, clothing_sprite, end_texture, end_material"
+            "{what}: the type `{kind}` is not one of item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending, model_set, item_model, item_handle, shop_card, clothing_sprite, end_texture, end_material, world, palette, time_fade"
         ))),
     }
 }
@@ -216,6 +235,26 @@ mod tests {
             ("data:extend { { type = \"action\", name = \"x\", kind = \"clip\", group = \"g\" } }", "zero_root"),
             ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", group = \"g\" } }", "group"),
             ("data:extend { { type = \"toy\", name = \"x\" } }", "toy"),
+            ("data:extend { { type = \"world\", name = \"w\", start_seconds = 0, start_ratio = 1 } }", "twice"),
+            (
+                "data:extend { { type = \"world\", name = \"w\", start_seconds = 90000, start_ratio = 1 } }",
+                "second of the day",
+            ),
+            ("data:extend { { type = \"world\", name = \"w\", start_seconds = 0, start_ratio = -1 } }", "not a rate"),
+            (
+                "data:extend { { type = \"palette\", name = \"p\", vectors = { { 2, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } } } }",
+                "0..=1",
+            ),
+            (
+                "data:extend { { type = \"palette\", name = \"p\", vectors = { { 0, 0, 0, 0 } } } }",
+                "needs 4 vectors, found 1",
+            ),
+            (
+                "data:extend { { type = \"palette\", name = \"p\", vectors = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } } } }",
+                "palettes, the lighting blends",
+            ),
+            ("data:extend { { type = \"time_fade\", name = \"g\", materials = { \"a\" } } }", "exactly two"),
+            ("data:extend { { type = \"time_fade\", name = \"g\", materials = { \"a\", \"b\" } } }", "time fades"),
             (
                 "data:extend { { type = \"action\", name = \"x\", kind = \"clip\", group = \"g\", zero_root = false, teleports = 1 } }",
                 "not a boolean",
@@ -335,6 +374,29 @@ mod tests {
     }
 
     #[test]
+    fn a_world_that_the_tick_cannot_light_is_refused() {
+        let world = FILES[7];
+        let dawn = "  { type = \"palette\", name = \"dawn\", vectors = { { 0.8, 0.8, 0.95, 1.0 }, { 0.5, 0.5, 0.8, 1.0 }, { 0.35, 0.35, 0.35, 1.0 }, { 0.65, 0.65, 0.7, 1.0 } } },\n";
+        let sky = "  { type = \"time_fade\", name = \"skyCilinderDay\", materials = { \"skyCilinderDay_m0\", \"skyCilinderDay_m1\" } },\n";
+        let start = "  { type = \"world\", name = \"world\", start_seconds = 64800, start_ratio = 120 },\n";
+        let shared =
+            sky.replace("skyCilinderDay_m1", "skyCilinderEvening_m0").replace("skyCilinderDay\"", "skyCilinderDay2\"");
+        for (from, to, named) in [
+            (start, "", "the world is missing"),
+            (dawn, "", "4 palettes"),
+            (sky, "", "5 time fades"),
+            (sky, shared.as_str(), "more than one slot"),
+        ] {
+            let edited = world.1.replace(from, to);
+            assert_ne!(edited, world.1, "{named}");
+            let mut files = FILES[..7].to_vec();
+            files.push(("world.luau", &edited));
+            let error = load(&files).expect_err("the world is refused").to_string();
+            assert!(error.contains(named), "{named}: {error}");
+        }
+    }
+
+    #[test]
     fn a_catalog_that_names_what_the_tables_lack_is_refused() {
         let catalog = FILES[6];
         let load_with = |edited: &str| {
@@ -344,6 +406,11 @@ mod tests {
         };
         let error = load_with(&catalog.1.replace("name = \"garments\"", "name = \"coats\""));
         assert!(error.contains("the sets are"), "{error}");
+        let error = load_with(&catalog.1.replace(
+            "{ type = \"model_set\", name = \"selected\", models = { \"ROOM\",",
+            "{ type = \"model_set\", name = \"selected\", models = { \"NOWHERE\", \"ROOM\",",
+        ));
+        assert!(error.contains("`NOWHERE` of the `selected` set is not in the autonomous set"), "{error}");
         let error = load_with(
             &catalog.1.replace("type = \"item_model\", name = \"door\"", "type = \"item_model\", name = \"greenCap\""),
         );
