@@ -1,15 +1,10 @@
--- The TV shop (`00425ad0`): its clips, its timing and the money dial. The geometry of the TV's click region and the
--- digit extraction of the dial stay in code: they are integer arithmetic tied to the original's layout.
+-- The TV shop (`00425ad0`): its timing and the money dial. The clip groups (names the content and the scene share), the
+-- geometry of the TV's click region, the TV chain and the digit extraction of the dial stay in code: they are names
+-- shared with other crates and arithmetic tied to the original's layout.
 data:extend {
   {
     type = "shop",
     name = "shop",
-
-    -- TV presentation clips (source members `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`); the third is the sale
-    -- board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
-    normal_clip = "tsu_hanTV",
-    ending_clip = "tsu_hanTVEnding",
-    animate_clip = "TVAnimateTexture",
 
     -- Rate at which the displayed balance approaches the wallet, in money units per millisecond. Source: `00425d4f`,
     -- `004e5640`.
@@ -31,10 +26,5 @@ data:extend {
     dial_ease_curve_rate = 0.05,
     -- Angular scale of the wheel's easing cosine. Source: `004244f0`, `004e5610`.
     dial_ease_angle = 3.1415925,
-
-    -- Local translation of the TV element chain stored at the TV clip object's construction (`00403040` copies `00402c10`
-    -- into object `+18`): `TVwaku`'s HGM local translation `(-16000, 11919.09375, 10000)` with identity rotation (live
-    -- words `c67a0000 463a3c60 461c4000` at `+0x48..+0x50`).
-    chain_translation = { -16000, 11919.094, 10000 },
   },
 }

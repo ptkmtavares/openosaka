@@ -1,5 +1,6 @@
-//! The plain tables of the built-in rules: the item receivers, the accessories, the registered actions and the wardrobe,
-//! declared in Luau (`rules/items.luau`, `rules/registry.luau`, `rules/clothing.luau`) and read once per process.
+//! The plain tables of the built-in rules: the item receivers, the accessories, the registered actions, the wardrobe, the
+//! sound cues and the shop's and the ending's timing, declared in Luau (`rules/items.luau`, `rules/registry.luau`,
+//! `rules/clothing.luau`, `rules/sound.luau`, `rules/shop.luau`, `rules/ending.luau`) and read once per process.
 //!
 //! The tables carry no function, so no VM is kept: the data stage runs once, and the rows are leaked into `'static`
 //! values the rest of the simulation reads like the constants they replace. There is no Rust copy of them.
@@ -110,9 +111,8 @@ fn load(files: &[(&str, &str)]) -> Result<Tables, ScriptError> {
     let TableDefs {
         items, accessories, actions, garments, alternatives, sound_cues, sound_elements, shop, ending, ..
     } = defs;
-    let (Some(shop), Some(ending)) = (shop, ending) else {
-        return Err(ScriptError::invalid("the shop or the ending is missing".to_owned()));
-    };
+    let shop = shop.ok_or_else(|| ScriptError::invalid("the shop is missing".to_owned()))?;
+    let ending = ending.ok_or_else(|| ScriptError::invalid("the ending is missing".to_owned()))?;
     let sound_cues = sound_cues.into_iter().map(|(base, cue)| (leak(base), leak(cue))).collect();
     let sound_elements = sound_elements.into_iter().map(leak).collect();
     let teleporting =
@@ -227,6 +227,14 @@ mod tests {
             ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", group = \"g\" } }", "group"),
             ("data:extend { { type = \"toy\", name = \"x\" } }", "toy"),
             (
+                "data:extend { { type = \"action\", name = \"x\", kind = \"clip\", group = \"g\", zero_root = false, teleports = 1 } }",
+                "not a boolean",
+            ),
+            ("data:extend { { type = \"sound_cue\", name = \"lightSaberSound\", cue = \"lightSaber\" } }", "twice"),
+            ("data:extend { { type = \"sound_element\", name = \"room_root\" } }", "twice"),
+            ("data:extend { { type = \"sound_element\", name = \"room\" } }", "<item>_root"),
+            ("data:extend { { type = \"cue\", name = \"weather\", key = \"chime\" } }", "raises no cue"),
+            (
                 "data:extend { { type = \"gate\", name = \"x\", chance = 0.5, layer = \"original\", source = \"x\" } }",
                 "belongs to the rules",
             ),
@@ -287,13 +295,49 @@ mod tests {
             let error = load(&files).expect_err("the set is incomplete").to_string();
             assert!(error.contains(named), "{error}");
         }
-        let without_pay = sound.1.replace("shop_pay", "shop_paid");
+        let without_pay = sound.1.replace("  { type = \"cue\", name = \"shop_pay\", key = \"tvRegi\" },\n", "");
+        assert_ne!(without_pay, sound.1);
         let error = load(&[("sound.luau", &without_pay), shop, ending]).expect_err("a cue is missing").to_string();
         assert!(error.contains("shop_pay"), "{error}");
         let backwards = ending.1.replace("fade_in_mask_end_ms = 4000", "fade_in_mask_end_ms = 1000");
         let error =
             load(&[sound, shop, ("ending.luau", &backwards)]).expect_err("a fade ends before it starts").to_string();
         assert!(error.contains("must end after it starts"), "{error}");
+        for (field, from, to, named) in [
+            ("countdown_rate", "countdown_rate = 14.2497", "countdown_rate = 0", "above zero"),
+            ("dial_ease_rate", "dial_ease_rate = 0.030002998", "dial_ease_rate = -1", "above zero"),
+            ("close_after_ms", "close_after_ms = 2000", "close_after_ms = -1", "negative"),
+            ("spin_step", "spin_step = 0.01", "spin_step = 1e39", "binary32"),
+            ("spin_step", "spin_step = 0.01", "spin_step = \"0.01\"", "not a number"),
+        ] {
+            let edited = shop.1.replace(from, to);
+            assert_ne!(edited, shop.1, "{field}");
+            let error = load(&[sound, ("shop.luau", &edited), ending]).expect_err("the value is refused").to_string();
+            assert!(error.contains(named), "{field}: {error}");
+        }
+        for (from, to, named) in [
+            ("fade_out_mask_end_ms = 10000", "fade_out_mask_end_ms = 3000", "fade-out mask"),
+            ("roll_speed = 1.116", "roll_speed = 0", "above zero"),
+            ("camera_eye = { 0, 100, -100 }", "camera_eye = { 0, 100 }", "exactly 3"),
+            ("camera_eye = { 0, 100, -100 }", "camera_eye = { 0, 100, \"x\" }", "not a number"),
+            ("freeze_from_roll_update = 4", "freeze_from_roll_update = 4.5", "whole number"),
+        ] {
+            let edited = ending.1.replace(from, to);
+            assert_ne!(edited, ending.1, "{from}");
+            let error = load(&[sound, shop, ("ending.luau", &edited)]).expect_err("the value is refused").to_string();
+            assert!(error.contains(named), "{from}: {error}");
+        }
+        for (from, to, named) in [
+            ("key = \"tvRegi\"", "key = \"tvNope\"", "tvNope"),
+            ("cue = \"otama\"", "cue = \"lightSaber\"", "repeats the cue key"),
+            ("  { type = \"sound_element\", name = \"osaka_mdl_root\" },\n", "", "osaka_mdl_root"),
+            ("cue = \"furo3\"", "cue = \"\"", "not one the content"),
+        ] {
+            let edited = sound.1.replace(from, to);
+            assert_ne!(edited, sound.1, "{from}");
+            let error = load(&[("sound.luau", &edited), shop, ending]).expect_err("the cue is refused").to_string();
+            assert!(error.contains(named), "{from}: {error}");
+        }
         let typo = shop.1.replace("spin_step", "spin_stp");
         let error = load(&[sound, ("shop.luau", &typo), ending]).expect_err("a field is misspelled").to_string();
         assert!(error.contains("spin_stp"), "{error}");

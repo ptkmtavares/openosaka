@@ -1,7 +1,7 @@
 //! The data stage: `data:extend{...}` declares the prototypes of the rules, and the engine validates and keeps them.
 //!
 //! A prototype is a table with a `type`: `gate`, `choice`, `replace` or `script` for the rules, `item`, `accessory`,
-//! `action`, `garment` or `alternative` for the plain tables. The functions they carry stay in the VM as handles;
+//! `action`, `garment`, `alternative`, `sound_cue`, `sound_element`, `cue`, `shop` or `ending` for the plain tables. The functions they carry stay in the VM as handles;
 //! everything else is read into plain Rust values here, once, so a bad declaration fails the load.
 
 use super::read::{self, only_fields, required_text};

@@ -14,8 +14,15 @@ use crate::registry::RegistryError;
 use crate::tables::tables;
 use openosaka_core::math::Vec3;
 
+/// The end-roll clip group (source `animation/ending/endRoll.hga`, member `ENDROLL`).
+pub(crate) const ENDROLL_GROUP: &str = "endRoll";
+
 /// Smoke particles (`+0x44`, 64 × `0x28` bytes).
 const PARTICLES: usize = 64;
+/// Age written to every particle by Init.enter; respawn happens above `LIFETIME` (10.0). The particle scales below are
+/// tied to it (`TENTH` is its reciprocal, `START_AGE_SCALE` is `-LIFETIME / 1024`), so it stays with them.
+const SPAWN_AGE: f32 = 11.0;
+const LIFETIME: f32 = 10.0;
 /// `[4e436c]`: centre of the offset and velocity draws.
 const HALF: f32 = 0.5;
 /// `[4e5be8]` = 2^-10 (segment fraction, offset and velocity scale).
@@ -286,7 +293,7 @@ impl EndingScene {
                 self.camera_override = Some((tables().ending.camera_eye, tables().ending.camera_distance));
                 audio.push(AudioEvent::LoadMusic);
                 for particle in &mut self.smoke {
-                    particle.age = tables().ending.spawn_age;
+                    particle.age = SPAWN_AGE;
                 }
                 self.timer_ms = 0.0;
             }
@@ -327,6 +334,7 @@ impl EndingScene {
 
     /// State update (`vt+0c`): `true` keeps this state; `false` requests the next one.
     fn update_phase(&mut self, phase: Phase, rng: &mut Rng) -> bool {
+        let ending = &tables().ending;
         match phase {
             Phase::Entrypoint => {
                 self.request_next();
@@ -335,7 +343,7 @@ impl EndingScene {
             Phase::Init => {
                 self.timer_ms += self.dt_ms;
                 self.update_smoke(rng);
-                if self.timer_ms >= tables().ending.init_duration_ms {
+                if self.timer_ms >= ending.init_duration_ms {
                     self.request_next();
                 }
                 true
@@ -343,15 +351,11 @@ impl EndingScene {
             Phase::FadeOut => {
                 self.timer_ms += self.dt_ms;
                 self.update_smoke(rng);
-                if self.timer_ms >= tables().ending.fade_out_mask_start_ms {
-                    self.mask_alpha = ramp(
-                        self.timer_ms,
-                        tables().ending.fade_out_mask_start_ms,
-                        tables().ending.fade_out_mask_end_ms,
-                    )
-                    .min(1.0);
+                if self.timer_ms >= ending.fade_out_mask_start_ms {
+                    self.mask_alpha =
+                        ramp(self.timer_ms, ending.fade_out_mask_start_ms, ending.fade_out_mask_end_ms).min(1.0);
                 }
-                if self.timer_ms >= tables().ending.fade_out_end_ms {
+                if self.timer_ms >= ending.fade_out_end_ms {
                     self.request_next();
                     false
                 } else {
@@ -360,11 +364,11 @@ impl EndingScene {
             }
             Phase::EndRoll => {
                 self.counter += 1;
-                if self.counter >= tables().ending.freeze_from_roll_update {
+                if self.counter >= ending.freeze_from_roll_update {
                     self.gates.mask = false;
                     self.frozen = true;
                 }
-                self.roll.update(self.dt_ms * tables().ending.roll_speed);
+                self.roll.update(self.dt_ms * ending.roll_speed);
                 if self.roll.clip.is_some() {
                     true
                 } else {
@@ -374,16 +378,11 @@ impl EndingScene {
             }
             Phase::FadeIn => {
                 self.timer_ms += self.dt_ms;
-                if self.timer_ms >= tables().ending.fade_in_mask_start_ms {
-                    self.mask_alpha = (1.0
-                        - ramp(
-                            self.timer_ms,
-                            tables().ending.fade_in_mask_start_ms,
-                            tables().ending.fade_in_mask_end_ms,
-                        ))
-                    .max(0.0);
+                if self.timer_ms >= ending.fade_in_mask_start_ms {
+                    self.mask_alpha =
+                        (1.0 - ramp(self.timer_ms, ending.fade_in_mask_start_ms, ending.fade_in_mask_end_ms)).max(0.0);
                 }
-                if self.timer_ms >= tables().ending.fade_in_mask_end_ms {
+                if self.timer_ms >= ending.fade_in_mask_end_ms {
                     self.request_next();
                     false
                 } else {
@@ -392,7 +391,7 @@ impl EndingScene {
             }
             Phase::Exit => {
                 self.counter += 1;
-                if self.counter >= tables().ending.exit_last_update {
+                if self.counter >= ending.exit_last_update {
                     self.request_next();
                 }
                 true
@@ -410,7 +409,7 @@ impl EndingScene {
 
 /// Period of the end-roll clip (`anims/endRoll.glb`) loaded from `store`.
 pub fn roll_period(store: &openosaka_content::ContentStore) -> Result<f32, RegistryError> {
-    content_clip_period(store, &tables().ending.roll_group)
+    content_clip_period(store, ENDROLL_GROUP)
 }
 
 /// `(time - start) / (end - start)`. The x87 control word of the original is `007f` (single precision),
@@ -423,7 +422,7 @@ fn ramp(time: f32, start: f32, end: f32) -> f32 {
 /// values, and the move for particles that have started.
 fn update_particle(particle: &mut Particle, rng: &mut Rng) {
     let ending = &tables().ending;
-    if particle.age > ending.lifetime {
+    if particle.age > LIFETIME {
         respawn(particle, rng);
     }
     particle.age += particle.age_rate;
@@ -438,7 +437,7 @@ fn update_particle(particle: &mut Particle, rng: &mut Rng) {
         particle.size = ending.hidden_size;
     }
     particle.angle = particle.rotation * DEG_TO_RAD;
-    particle.alpha = (ending.lifetime - particle.age) * TENTH;
+    particle.alpha = (LIFETIME - particle.age) * TENTH;
 }
 
 /// Respawn (`00457230`): eleven draws from the shared LCG, in this order. The first draw is

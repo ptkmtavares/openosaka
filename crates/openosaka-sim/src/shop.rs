@@ -10,6 +10,11 @@ use crate::{
     simulation::Items,
 };
 
+/// TV presentation clips (source members `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`).
+pub(crate) const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
+pub(crate) const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
+/// Sale-board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
+pub(crate) const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
 /// `0.2625f` (`4e5638`, bytes `66 66 86 3e`): the TV root skew factor of `004259c1`.
 const TV_SKEW: f32 = 0.2625;
 /// `00424590` extracts successive wheel quotients (`4e4368` = 0.1f).
@@ -38,6 +43,13 @@ const HALF_PIXEL_STEPS: i64 = EDGE_STEPS / 2;
 /// Each dial wheel shows one decimal digit, so its position wraps every ten units.
 const DIAL_WHEEL_PERIOD: f32 = 10.0;
 
+/// Local TRS of the TV element chain stored at the TV clip object's construction (`00403040` copies
+/// `00402c10` into object `+18`): identity rotation and `TVwaku`'s HGM local translation
+/// `(-16000, 11919.09375, 10000)` (live words `c67a0000 463a3c60 461c4000` at `+0x48..+0x50`).
+const TV_CHAIN_TRANSLATION: [f32; 3] = [-16000.0, 11919.094, 10000.0];
+const TV_CHAIN: [[f32; 9]; 1] =
+    [[TV_CHAIN_TRANSLATION[0], TV_CHAIN_TRANSLATION[1], TV_CHAIN_TRANSLATION[2], 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+
 /// TV root translation `[S+64]+0x5c` / `+0x74` written by the open routine `004259c1`, in HGM units, for a
 /// client viewport: the `0.2625f` skew, one 100-unit step per pixel. Evaluated in f32 per operation, as
 /// the original stores it: (1600, -1550) at 640x480 and (-4300, 2350) at 800x600. This is the root of the
@@ -62,13 +74,11 @@ pub fn open_root(viewport: (u32, u32)) -> [f32; 2] {
 /// original reads (live scans at 800x600 and 1280x1024).
 pub fn tv_root(viewport: (u32, u32)) -> [f32; 2] {
     let [mut x, y] = open_root(viewport);
-    let [tx, ty, tz] = tables().shop.chain_translation;
-    let chain = [[tx, ty, tz, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
-    let stored = chain_matrix(chain.iter());
+    let stored = chain_matrix(TV_CHAIN.iter());
     for _controller in 0..2 {
         let instance = [x, y, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         #[expect(clippy::expect_used, reason = "the TV chain matrix is a pure translation and always inverts")]
-        let (position, _) = capture_root(&instance, chain.iter(), &stored)
+        let (position, _) = capture_root(&instance, TV_CHAIN.iter(), &stored)
             .expect("the TV chain matrix is a pure translation and always inverts");
         x = position[0];
     }
@@ -165,7 +175,7 @@ pub struct ShopView<'a> {
     pub candidate: Option<ShopCandidate<'a>>,
     /// Active updates since the shop opened; `0` is the open frame (before the first update).
     pub updates: u32,
-    /// Current cap spin angle source (`0.01` per shop update).
+    /// Current cap spin angle source (`spin_step` per shop update).
     pub spin: f32,
     /// Current selected TV clip cursor.
     pub tv_clip_time: f32,
@@ -232,9 +242,9 @@ pub struct Shop<'a> {
 impl<'a> Shop<'a> {
     /// Loads the clip periods of `S+8c` and `S+90` from `store` (`anims/<group>.glb`).
     pub fn new(store: &openosaka_content::ContentStore) -> Result<Self, RegistryError> {
-        let normal_period = content_clip_period(store, &tables().shop.normal_clip)?;
-        let ending_period = content_clip_period(store, &tables().shop.ending_clip)?;
-        let animate_period = content_clip_period(store, &tables().shop.animate_clip)?;
+        let normal_period = content_clip_period(store, NORMAL_CLIP_GROUP)?;
+        let ending_period = content_clip_period(store, ENDING_CLIP_GROUP)?;
+        let animate_period = content_clip_period(store, ANIMATE_CLIP_GROUP)?;
         Ok(Self::with_periods(normal_period, ending_period, animate_period))
     }
 

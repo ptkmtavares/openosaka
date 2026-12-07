@@ -1,4 +1,5 @@
-//! The data stage's plain tables: items, accessories, registered actions and garments.
+//! The data stage's plain tables: items, accessories, registered actions, garments, sound cues, and the shop's and the
+//! ending's timing.
 //!
 //! These prototypes carry no function: the data stage reads them into owned values, and the domain modules (`items`,
 //! `registry`, `clothing`) turn them into the rows they use. Order is meaning here (the registry's construction order, the
@@ -106,9 +107,6 @@ pub(crate) struct Cues {
 /// The TV shop's clips, timing and money dial.
 #[derive(Debug, Clone)]
 pub(crate) struct ShopTuning {
-    pub(crate) normal_clip: String,
-    pub(crate) ending_clip: String,
-    pub(crate) animate_clip: String,
     pub(crate) countdown_rate: f32,
     pub(crate) close_after_ms: f32,
     pub(crate) spin_step: f32,
@@ -118,13 +116,11 @@ pub(crate) struct ShopTuning {
     pub(crate) dial_ease_base: f32,
     pub(crate) dial_ease_curve_rate: f32,
     pub(crate) dial_ease_angle: f32,
-    pub(crate) chain_translation: [f32; 3],
 }
 
 /// The ending scene's clip, timers, counters and smoke particles.
 #[derive(Debug, Clone)]
 pub(crate) struct EndingTuning {
-    pub(crate) roll_group: String,
     pub(crate) roll_speed: f32,
     pub(crate) camera_distance: f32,
     pub(crate) init_duration_ms: f32,
@@ -138,8 +134,6 @@ pub(crate) struct EndingTuning {
     pub(crate) exit_last_update: u32,
     pub(crate) emission_start: [f32; 3],
     pub(crate) emission_end: [f32; 3],
-    pub(crate) spawn_age: f32,
-    pub(crate) lifetime: f32,
     pub(crate) hidden_size: f32,
 }
 
@@ -347,6 +341,9 @@ pub(super) fn declare_sound_element(
     what: &str,
 ) -> Result<(), ScriptError> {
     only_fields(prototype, &["type", "name"], what)?;
+    if !name.ends_with("_root") {
+        return Err(ScriptError::invalid(format!("{what}: an element is named `<item>_root`")));
+    }
     if defs.sound_elements.iter().any(|element| element == name) {
         return Err(declared_twice(what));
     }
@@ -356,6 +353,9 @@ pub(super) fn declare_sound_element(
 
 pub(super) fn declare_cue(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
     only_fields(prototype, &["type", "name", "key"], what)?;
+    if !REQUIRED_CUES.contains(&name) {
+        return Err(ScriptError::invalid(format!("{what}: the simulation raises no cue for `{name}`")));
+    }
     let key = required_text(prototype, "key", what)?;
     if defs.cues.iter().any(|(event, _)| event == name) {
         return Err(declared_twice(what));
@@ -364,15 +364,38 @@ pub(super) fn declare_cue(defs: &mut TableDefs, prototype: &Table, name: &str, w
     Ok(())
 }
 
+/// A number field as binary32: finite in `f64` and still finite after the cast.
+fn single(prototype: &Table, field: &str, what: &str) -> Result<f32, ScriptError> {
+    let value = required_number(prototype, field, what)? as f32;
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(ScriptError::invalid(format!("{what}: `{field}` does not fit binary32")))
+    }
+}
+
+/// A `single` that must be above zero.
+fn positive(prototype: &Table, field: &str, what: &str) -> Result<f32, ScriptError> {
+    let value = single(prototype, field, what)?;
+    if value > 0.0 { Ok(value) } else { Err(ScriptError::invalid(format!("{what}: `{field}` must be above zero"))) }
+}
+
+/// A list of `N` numbers as binary32, each finite.
+fn singles<const N: usize>(prototype: &Table, field: &str, what: &str) -> Result<[f32; N], ScriptError> {
+    let list = required_floats::<N>(prototype, field, what)?;
+    if list.iter().all(|value| value.is_finite()) {
+        Ok(list)
+    } else {
+        Err(ScriptError::invalid(format!("{what}: `{field}` does not fit binary32")))
+    }
+}
+
 pub(super) fn declare_shop(defs: &mut TableDefs, prototype: &Table, what: &str) -> Result<(), ScriptError> {
     only_fields(
         prototype,
         &[
             "type",
             "name",
-            "normal_clip",
-            "ending_clip",
-            "animate_clip",
             "countdown_rate",
             "close_after_ms",
             "spin_step",
@@ -382,26 +405,24 @@ pub(super) fn declare_shop(defs: &mut TableDefs, prototype: &Table, what: &str) 
             "dial_ease_base",
             "dial_ease_curve_rate",
             "dial_ease_angle",
-            "chain_translation",
         ],
         what,
     )?;
-    let number = |field: &str| required_number(prototype, field, what).map(|value| value as f32);
     let shop = ShopTuning {
-        normal_clip: required_text(prototype, "normal_clip", what)?,
-        ending_clip: required_text(prototype, "ending_clip", what)?,
-        animate_clip: required_text(prototype, "animate_clip", what)?,
-        countdown_rate: number("countdown_rate")?,
-        close_after_ms: number("close_after_ms")?,
-        spin_step: number("spin_step")?,
-        dial_initial_rate: number("dial_initial_rate")?,
-        dial_ease_rate: number("dial_ease_rate")?,
-        dial_ease_limit: number("dial_ease_limit")?,
-        dial_ease_base: number("dial_ease_base")?,
-        dial_ease_curve_rate: number("dial_ease_curve_rate")?,
-        dial_ease_angle: number("dial_ease_angle")?,
-        chain_translation: required_floats(prototype, "chain_translation", what)?,
+        // A countdown that does not move the balance never ends the payment, and the offer never closes.
+        countdown_rate: positive(prototype, "countdown_rate", what)?,
+        close_after_ms: single(prototype, "close_after_ms", what)?,
+        spin_step: single(prototype, "spin_step", what)?,
+        dial_initial_rate: single(prototype, "dial_initial_rate", what)?,
+        dial_ease_rate: positive(prototype, "dial_ease_rate", what)?,
+        dial_ease_limit: single(prototype, "dial_ease_limit", what)?,
+        dial_ease_base: single(prototype, "dial_ease_base", what)?,
+        dial_ease_curve_rate: single(prototype, "dial_ease_curve_rate", what)?,
+        dial_ease_angle: single(prototype, "dial_ease_angle", what)?,
     };
+    if shop.close_after_ms < 0.0 {
+        return Err(ScriptError::invalid(format!("{what}: `close_after_ms` is negative")));
+    }
     if defs.shop.replace(shop).is_some() {
         return Err(declared_twice(what));
     }
@@ -414,7 +435,6 @@ pub(super) fn declare_ending(defs: &mut TableDefs, prototype: &Table, what: &str
         &[
             "type",
             "name",
-            "roll_group",
             "roll_speed",
             "camera_distance",
             "init_duration_ms",
@@ -428,38 +448,34 @@ pub(super) fn declare_ending(defs: &mut TableDefs, prototype: &Table, what: &str
             "exit_last_update",
             "emission_start",
             "emission_end",
-            "spawn_age",
-            "lifetime",
             "hidden_size",
         ],
         what,
     )?;
-    let number = |field: &str| required_number(prototype, field, what).map(|value| value as f32);
     let count = |field: &str| required_whole(prototype, field, u32::MAX, what);
     let ending = EndingTuning {
-        roll_group: required_text(prototype, "roll_group", what)?,
-        roll_speed: number("roll_speed")?,
-        camera_distance: number("camera_distance")?,
-        init_duration_ms: number("init_duration_ms")?,
-        camera_eye: required_floats(prototype, "camera_eye", what)?,
-        fade_out_mask_start_ms: number("fade_out_mask_start_ms")?,
-        fade_out_mask_end_ms: number("fade_out_mask_end_ms")?,
-        fade_out_end_ms: number("fade_out_end_ms")?,
-        fade_in_mask_start_ms: number("fade_in_mask_start_ms")?,
-        fade_in_mask_end_ms: number("fade_in_mask_end_ms")?,
+        // A roll that does not advance never ends the credits.
+        roll_speed: positive(prototype, "roll_speed", what)?,
+        camera_distance: single(prototype, "camera_distance", what)?,
+        init_duration_ms: single(prototype, "init_duration_ms", what)?,
+        camera_eye: singles(prototype, "camera_eye", what)?,
+        fade_out_mask_start_ms: single(prototype, "fade_out_mask_start_ms", what)?,
+        fade_out_mask_end_ms: single(prototype, "fade_out_mask_end_ms", what)?,
+        fade_out_end_ms: single(prototype, "fade_out_end_ms", what)?,
+        fade_in_mask_start_ms: single(prototype, "fade_in_mask_start_ms", what)?,
+        fade_in_mask_end_ms: single(prototype, "fade_in_mask_end_ms", what)?,
         freeze_from_roll_update: count("freeze_from_roll_update")?,
         exit_last_update: count("exit_last_update")?,
-        emission_start: required_floats(prototype, "emission_start", what)?,
-        emission_end: required_floats(prototype, "emission_end", what)?,
-        spawn_age: number("spawn_age")?,
-        lifetime: number("lifetime")?,
-        hidden_size: number("hidden_size")?,
+        emission_start: singles(prototype, "emission_start", what)?,
+        emission_end: singles(prototype, "emission_end", what)?,
+        hidden_size: single(prototype, "hidden_size", what)?,
     };
     // A fade ramps from its start to its end: equal bounds would divide by zero.
-    if ending.fade_out_mask_start_ms >= ending.fade_out_mask_end_ms
-        || ending.fade_in_mask_start_ms >= ending.fade_in_mask_end_ms
-    {
-        return Err(ScriptError::invalid(format!("{what}: a mask fade must end after it starts")));
+    if ending.fade_out_mask_start_ms >= ending.fade_out_mask_end_ms {
+        return Err(ScriptError::invalid(format!("{what}: the fade-out mask must end after it starts")));
+    }
+    if ending.fade_in_mask_start_ms >= ending.fade_in_mask_end_ms {
+        return Err(ScriptError::invalid(format!("{what}: the fade-in mask must end after it starts")));
     }
     if defs.ending.replace(ending).is_some() {
         return Err(declared_twice(what));
@@ -496,17 +512,27 @@ impl TableDefs {
                 return invalid(format!("the accessory item `{}` has no accessory prototype", item.name));
             }
         }
-        if self.shop.is_none() {
-            return invalid("the shop is missing".to_owned());
-        }
-        if self.ending.is_none() {
-            return invalid("the ending is missing".to_owned());
-        }
         if self.sound_cues.is_empty() || self.sound_elements.is_empty() {
             return invalid("the sound cues and the sound elements cannot be empty".to_owned());
         }
         for event in REQUIRED_CUES {
             self.cue(event)?;
+        }
+        // A cue key the content does not know is dropped by the audio without a word.
+        let keys =
+            self.sound_cues.iter().map(|(_, key)| key.as_str()).chain(self.cues.iter().map(|(_, key)| key.as_str()));
+        for key in keys {
+            if openosaka_content::cue_member(key).is_none() {
+                return invalid(format!("the cue key `{key}` is not one the content has a sound for"));
+            }
+        }
+        for (at, (base, key)) in self.sound_cues.iter().enumerate() {
+            if self.sound_cues[..at].iter().any(|(_, earlier)| earlier == key) {
+                return invalid(format!("the sound node `{base}` repeats the cue key `{key}`"));
+            }
+        }
+        if !self.sound_elements.iter().any(|element| element == "osaka_mdl_root") {
+            return invalid("the sound elements do not include `osaka_mdl_root`, the actor's".to_owned());
         }
         if self.garments.len() > MAX_GARMENTS {
             return invalid(format!("{} garments, at most {MAX_GARMENTS} fit the wardrobe", self.garments.len()));
