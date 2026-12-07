@@ -4,7 +4,6 @@ use openosaka_sim::Rng;
 use openosaka_sim::action::Actor;
 use openosaka_sim::choice::weighted_index;
 use openosaka_sim::layer::Layers;
-use openosaka_sim::rules::Rules;
 
 /// The original's fallback records (`0044b970`), written out: the five that always hold, `chair`, `hechyo` and `hiji`
 /// unless the latest history entry is that key, `roll` unless it is and while sleepiness is strictly above 10, and the
@@ -27,15 +26,26 @@ fn reference(layers: Layers, latest: Option<&str>, sleepiness: f32, draw: u16) -
     records[weighted_index(&weights, draw)].0
 }
 
-/// Every draw the generator can make, for every state the choice reads.
+/// Every state the choice reads, at every draw where the reference changes its answer and its neighbours, the first and the
+/// last draw: the scan is constant between them, so these are the draws where a weight or a bound that is off shows.
 #[test]
-fn the_fallback_choice_picks_what_the_original_picks_for_every_draw() {
+fn the_fallback_choice_picks_what_the_original_picks_at_every_edge_of_the_scan() {
     let origins = source_action_origins();
     for layers in [Layers::ORIGINAL, Layers::ALL] {
         for latest in [None, Some("chair"), Some("hechyo"), Some("hiji"), Some("roll"), Some("dance")] {
             for sleepiness in [0.0_f32, 10.0, 10.000_001, 40.0] {
                 let setup = Actor { layers, ..actor(origins) };
-                for draw in 0..=32_767 {
+                let edges = (0..=32_767_u16).filter(|&draw| {
+                    draw == 0
+                        || draw == 32_767
+                        || reference(layers, latest, sleepiness, draw)
+                            != reference(layers, latest, sleepiness, draw - 1)
+                });
+                let mut draws: Vec<u16> =
+                    edges.flat_map(|edge| [edge.saturating_sub(1), edge, (edge + 1).min(32_767)]).collect();
+                draws.dedup();
+                assert!(draws.len() > 10, "the scan has edges to check");
+                for draw in draws {
                     let mut rng = Rng::new(seed_for_draw_at(0, draw));
                     assert_eq!(
                         fallback(&setup, latest, sleepiness, &mut rng),
@@ -66,7 +76,7 @@ fn a_sleeping_actor_gets_its_key_without_a_draw_and_an_awake_one_makes_one() {
 /// The original's own bounds, as the table recorded them: binary32 literals, one of them a double.
 #[test]
 fn the_gates_of_the_original_layer_keep_the_bits_of_the_original_literals() {
-    let rules = Rules::builtin();
+    let rules = crate::support::rules();
     for (name, bound) in [
         ("dance_monkey", f64::from(0.2_f32)),
         ("body_blade_extra", f64::from(0.3_f32)),

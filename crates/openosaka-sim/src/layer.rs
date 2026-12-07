@@ -2,9 +2,28 @@
 //!
 //! The [`Layer::Original`] rules are the original game's: frozen, and the only ones the `original` preset plays. The
 //! [`Layer::OpenOsaka`] rules are what OpenOsaka adds on top, such as the content the original stores and never
-//! reaches. A rule that belongs to a layer other than the original's says so ([`crate::action::Step::IfLayer`],
-//! [`crate::registry::entries`]) instead of reading a flag.
-pub use openosaka_content::ruleset::Layer;
+//! reaches. A rule that belongs to a layer other than the original's says so (`layer = "openosaka"` in the rules,
+//! `a.layer("openosaka")` in a script) instead of reading a flag.
+
+/// A layer of rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// What the original game does. Always played.
+    Original,
+    /// What OpenOsaka adds on top of the original; `game.hidden_content` plays it.
+    OpenOsaka,
+}
+
+impl Layer {
+    /// The layer the rules call `name` (`original` or `openosaka`).
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "original" => Some(Self::Original),
+            "openosaka" => Some(Self::OpenOsaka),
+            _ => None,
+        }
+    }
+}
 
 /// The layers a world plays with: the original's, and optionally OpenOsaka's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

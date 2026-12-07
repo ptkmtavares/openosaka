@@ -3,6 +3,8 @@
 use crate::Rng;
 use crate::choice::{Facts, pick, replace};
 use crate::rules::Rules;
+use crate::script::ScriptError;
+use std::sync::Arc;
 
 /// `0045bbc0` first output: `trunc(seconds * f32(1/3600))`.
 pub fn hour_of_day(seconds: f32) -> i32 {
@@ -57,29 +59,35 @@ impl Needs {
 /// key; only the latest is ever read, so only the latest is kept.
 #[derive(Debug, Clone)]
 pub struct History {
-    latest: Option<&'static str>,
-    counts: Vec<(&'static str, i32)>,
+    latest: Option<Arc<str>>,
+    counts: Vec<(Arc<str>, i32)>,
 }
 
 impl Default for History {
-    /// Empty, with room for the count of every key a script can select: counting never allocates.
+    /// Empty, with room for no key: the first of each allocates.
     fn default() -> Self {
-        Self { latest: None, counts: Vec::with_capacity(crate::action::script_count()) }
+        Self { latest: None, counts: Vec::new() }
     }
 }
 
 impl History {
+    /// Empty, with room for the count of every key a script can select: counting a key a script owns never allocates.
+    pub fn with_capacity(keys: usize) -> Self {
+        Self { latest: None, counts: Vec::with_capacity(keys) }
+    }
+
     /// Most recent key, if any.
     pub fn latest(&self) -> Option<&str> {
-        self.latest
+        self.latest.as_deref()
     }
     /// Records one key and updates its count.
-    pub fn append(&mut self, key: &'static str) {
-        self.latest = Some(key);
-        match self.counts.iter_mut().find(|(name, _)| *name == key) {
+    pub fn append(&mut self, key: impl Into<Arc<str>>) {
+        let key = key.into();
+        match self.counts.iter_mut().find(|(name, _)| **name == *key) {
             Some((_, count)) => *count += 1,
-            None => self.counts.push((key, 1)),
+            None => self.counts.push((Arc::clone(&key), 1)),
         }
+        self.latest = Some(key);
     }
     /// `wakeup` reset (`00410b80`).
     pub fn clear(&mut self) {
@@ -88,7 +96,7 @@ impl History {
     }
     /// Repetition getter `G(k)` (`0044c1d0`).
     pub fn repetition(&self, key: &str) -> f32 {
-        let Some(&(_, count)) = self.counts.iter().find(|(name, _)| *name == key) else { return 1.0 };
+        let Some(&(_, count)) = self.counts.iter().find(|(name, _)| &**name == key) else { return 1.0 };
         if self.latest() == Some(key) {
             return 0.0;
         }
@@ -105,7 +113,7 @@ impl History {
         out: &mut crate::simulation::routine::Writer,
     ) -> Result<(), crate::simulation::RoutineError> {
         out.bool(self.latest.is_some());
-        if let Some(latest) = self.latest {
+        if let Some(latest) = &self.latest {
             out.text(latest)?;
         }
         out.len(self.counts.len())?;
@@ -118,25 +126,23 @@ impl History {
 
     pub(crate) fn read_routine(
         &mut self,
+        rules: &Rules,
         input: &mut crate::simulation::routine::Reader<'_>,
     ) -> Result<(), crate::simulation::RoutineError> {
         use crate::simulation::RoutineError;
-        let latest = if input.bool()? {
-            Some(crate::action::script_name(input.text(256)?).ok_or(RoutineError::Invalid)?)
-        } else {
-            None
-        };
-        let count = input.len(crate::action::script_count())?;
-        let mut counts = Vec::with_capacity(crate::action::script_count());
+        let latest =
+            if input.bool()? { Some(rules.script_key(input.text(256)?).ok_or(RoutineError::Invalid)?) } else { None };
+        let count = input.len(rules.script_count())?;
+        let mut counts = Vec::with_capacity(rules.script_count());
         for _ in 0..count {
-            let name = crate::action::script_name(input.text(256)?).ok_or(RoutineError::Invalid)?;
+            let name = rules.script_key(input.text(256)?).ok_or(RoutineError::Invalid)?;
             let value = input.u32()? as i32;
             if value <= 0 || counts.iter().any(|(key, _)| *key == name) {
                 return Err(RoutineError::Invalid);
             }
             counts.push((name, value));
         }
-        if latest.is_some_and(|key| !counts.iter().any(|(name, _)| *name == key)) {
+        if latest.as_ref().is_some_and(|key| !counts.iter().any(|(name, _)| name == key)) {
             return Err(RoutineError::Invalid);
         }
         self.latest = latest;
@@ -208,14 +214,19 @@ pub fn pick_candidate<'r, 'a>(
 /// First supplier `0044e4b0`: the selected script key, possibly empty. A busy queue answers nothing, or after a draw
 /// of the guard gate when one command is queued; otherwise the sleeping or the awake choice of the rules picks.
 #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
-pub fn first_supplier<'r>(rules: &'r Rules, facts: &Facts<'_>, queue_len: usize, rng: &mut Rng) -> &'r str {
+pub fn first_supplier<'r>(
+    rules: &'r Rules,
+    facts: &Facts<'_>,
+    queue_len: usize,
+    rng: &mut Rng,
+) -> Result<&'r str, ScriptError> {
     if queue_len > 1 {
-        return "";
+        return Ok("");
     }
     if queue_len == 1 {
         let guard = f64::from(crate::original::normalized(rng.next_u15()));
         if !(guard >= rules.supplier_guard()) {
-            return "";
+            return Ok("");
         }
     }
     let choice = if facts.sleeping { rules.supplier_asleep() } else { rules.supplier_awake() };
@@ -223,6 +234,11 @@ pub fn first_supplier<'r>(rules: &'r Rules, facts: &Facts<'_>, queue_len: usize,
 }
 
 /// Second supplier `0044fd80`: the replacements of the rules; one replaced key costs one draw.
-pub fn second_supplier<'r>(rules: &'r Rules, key: &'r str, facts: &Facts<'_>, rng: &mut Rng) -> &'r str {
+pub fn second_supplier<'r>(
+    rules: &'r Rules,
+    key: &'r str,
+    facts: &Facts<'_>,
+    rng: &mut Rng,
+) -> Result<&'r str, ScriptError> {
     replace(rules, rules.second_supplier(), key, facts, rng)
 }

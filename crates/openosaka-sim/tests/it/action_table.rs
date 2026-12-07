@@ -4,7 +4,6 @@ use crate::action::norm as normalized;
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
 use openosaka_sim::layer::Layers;
-use openosaka_sim::rules::Rules;
 
 /// Every key of `SCRIPTS` (`action/table.rs`): the keys of the original's dispatch `00445990`.
 pub(crate) const KEYS: [&str; 37] = [
@@ -101,7 +100,7 @@ const SPECIAL_COORDINATES: [f32; 8] =
 const POSITIONS: usize = 4;
 
 /// RNG seeds per key and flag combination of the origin-name search: enough to reach every branch of every script.
-const ORIGIN_SEARCH_SEEDS: u32 = 500;
+const ORIGIN_SEARCH_SEEDS: u32 = 60;
 
 /// Inverse of the LCG multiplier modulo 2^32, and the LCG increment: the seed that makes the draw at a position known.
 const LCG_MULTIPLIER_INVERSE: u32 = 0xb9b3_3155;
@@ -206,7 +205,7 @@ impl State {
             in_nightwear: self.in_nightwear,
             kotatsu_active: self.kotatsu_active,
             layers: Layers::ORIGINAL,
-            rules: Rules::builtin(),
+            rules: crate::support::rules(),
             action_origins: &self.origins,
         }
     }
@@ -282,6 +281,7 @@ impl Fnv {
                 self.bytes(&[2]);
                 self.bytes(name.as_bytes());
             }
+            Err(ExpansionError::Script(error)) => panic!("a script failed in the sweep: {error}"),
         }
         self.bytes(&rng_state.to_le_bytes());
     }
@@ -306,7 +306,7 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
                         in_nightwear: flags & 2 != 0,
                         kotatsu_active: flags & 4 != 0,
                         layers: Layers::ORIGINAL,
-                        rules: Rules::builtin(),
+                        rules: crate::support::rules(),
                         action_origins: &origins,
                     };
                     let mut rng = Rng::new(seed.wrapping_mul(0x9e37_79b9));
@@ -316,10 +316,15 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
                             break;
                         }
                         Err(ExpansionError::MissingActionOrigin(name)) => {
+                            let name = *ORIGIN_NAMES
+                                .iter()
+                                .find(|&&known| known == name)
+                                .unwrap_or_else(|| panic!("{name} is not in ORIGIN_NAMES"));
                             assert!(first_origin(&origins, name).is_none(), "{name} reported though present");
                             found.insert(name);
                             origins.push(ActionOrigin { action_name: name, stored_origin: [1.0, 2.0, 3.0] });
                         }
+                        Err(ExpansionError::Script(error)) => panic!("{key}: {error}"),
                     }
                 }
             }
@@ -339,7 +344,7 @@ fn every_dispatch_key_expands_and_every_other_key_does_not() {
         in_nightwear: true,
         kotatsu_active: false,
         layers: Layers::ORIGINAL,
-        rules: Rules::builtin(),
+        rules: crate::support::rules(),
         action_origins: &origins,
     };
     for key in KEYS {

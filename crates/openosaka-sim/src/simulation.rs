@@ -143,7 +143,8 @@ impl Brain {
         let hour = hour_of_day(world.seconds);
         let mut key = "";
         if controller.queue_is_empty() && controller.current().is_none() {
-            key = pick(rules, rules.fallback(), &self.facts(world, hour, offline), rng);
+            key = pick(rules, rules.fallback(), &self.facts(world, hour, offline), rng)
+                .map_err(ExpansionError::Script)?;
         }
         let saved = *self.saved_seconds.get_or_insert(world.seconds);
         if key.is_empty() {
@@ -151,7 +152,9 @@ impl Brain {
             if elapsed < 0.0 || !(elapsed < SUPPLIER_INTERVAL_SECONDS) {
                 self.needs.advance(hour);
                 let facts = self.facts(world, hour, offline);
-                key = second_supplier(rules, first_supplier(rules, &facts, controller.queue_len(), rng), &facts, rng);
+                let first =
+                    first_supplier(rules, &facts, controller.queue_len(), rng).map_err(ExpansionError::Script)?;
+                key = second_supplier(rules, first, &facts, rng).map_err(ExpansionError::Script)?;
                 self.saved_seconds = Some(world.seconds);
             }
         }
@@ -356,7 +359,7 @@ impl Items<'_> {
 }
 
 /// Why a simulation step cannot run: the imported content or a queued script is not executable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum SimulationError {
     /// A script key needs a source action object that the registry lacks.
     Expansion(ExpansionError),
@@ -419,7 +422,7 @@ pub struct Simulation<'a> {
     lighting: Lighting,
     context_flag: bool,
     layers: Layers,
-    rules: &'static Rules,
+    rules: Rules,
     brain: Brain,
     controller: Controller,
     objects: Objects<'a>,
@@ -468,13 +471,15 @@ impl<'a> Simulation<'a> {
         let registry = registry::build(store, model, props, start.layers)?;
         let shop = Shop::new(store)?;
         let ending_roll_period = ending::roll_period(store)?;
-        Ok(Self::from_parts(registry, shop, ending_roll_period, progress, start))
+        let rules = Rules::load_builtin().map_err(RegistryError::Rules)?;
+        Ok(Self::from_parts(registry, shop, ending_roll_period, rules, progress, start))
     }
 
     fn from_parts(
         mut registry: registry::Registry<'a>,
         shop: Shop<'a>,
         ending_roll_period: f32,
+        rules: Rules,
         progress: &ProgressView<'_>,
         start: Start,
     ) -> Self {
@@ -485,6 +490,7 @@ impl<'a> Simulation<'a> {
         let mut controller = Controller::with_queue_capacity(COMMANDS_HINT);
         controller.push(&Command { name: Name::fixed("stand"), params: Params::words(&["1t"]) }, &registry.objects);
         let mut brain = Brain::new();
+        brain.history = History::with_capacity(rules.script_count());
         brain.balance = crate::Money::new(progress.balance);
         let items = crate::items::from_save(progress.items);
         let save_spare = SavedProgress {
@@ -500,7 +506,7 @@ impl<'a> Simulation<'a> {
             lighting: start.clock.lighting(),
             context_flag: start.context_flag,
             layers: start.layers,
-            rules: Rules::builtin(),
+            rules,
             brain,
             controller,
             objects: registry.objects,
@@ -660,7 +666,7 @@ impl<'a> Simulation<'a> {
             chiyo_mimi: self.items.chiyo_mimi(),
             action_origins: &self.origins,
             layers: self.layers,
-            rules: self.rules,
+            rules: &self.rules,
         };
         if !self.scripted_only {
             self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;

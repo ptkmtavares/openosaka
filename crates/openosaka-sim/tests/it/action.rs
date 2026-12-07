@@ -11,7 +11,6 @@ use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
 use openosaka_sim::choice::{Facts, pick};
 use openosaka_sim::layer::Layers;
-use openosaka_sim::rules::Rules;
 use openosaka_sim::supplier::{History, Needs};
 use std::sync::LazyLock;
 
@@ -80,7 +79,7 @@ fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
         in_nightwear: false,
         kotatsu_active: true,
         layers: Layers::ORIGINAL,
-        rules: Rules::builtin(),
+        rules: crate::support::rules(),
         action_origins,
     }
 }
@@ -110,8 +109,8 @@ fn fallback(setup: &Actor<'_>, latest: Option<&'static str>, sleepiness: f32, rn
     if let Some(key) = latest {
         history.append(key);
     }
-    let rules = Rules::builtin();
-    pick(rules, rules.fallback(), &facts(setup, &history, sleepiness), rng)
+    let rules = crate::support::rules();
+    pick(rules, rules.fallback(), &facts(setup, &history, sleepiness), rng).expect("the fallback choice runs")
 }
 
 fn expected_walk_prefix(x: f32, z: f32) -> Vec<(String, Vec<String>)> {

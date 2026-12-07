@@ -4,24 +4,17 @@
 //! walk formatter `0044c630`, expansion `00445990`.
 //! Arithmetic follows the sampled live x87 control word `007f` (24-bit, nearest).
 use crate::Rng;
-use crate::layer::{Layer, Layers};
+use crate::layer::Layers;
 use crate::rules::Rules;
-use std::collections::HashMap;
-use std::num::NonZeroU16;
-use std::sync::LazyLock;
+use crate::script::{ActionCall, ScriptError};
+use std::sync::Arc;
 
 mod name;
 mod params;
-mod table;
 
 pub use name::Name;
 pub use params::{MAX_PARAMS, Params, ParamsError, Token};
 
-/// Timing token of the clip replay that holds the final pose of `punchingBag03` and `lightSaber02`: the literal at
-/// `0x505338` that the `punchingBag` builder (`push` at `0x447702`) and the `lightSaber` builder (`0x447d7f`,
-/// `0x447e54`) push before the action name. The clip setter (`004031f0`) compares it with `last` and starts on the
-/// final frame. It is not `continue` (`0x50532c`), which only the walk paths push.
-const LAST: &str = "last";
 /// X scale for a 15-bit draw when the kotatsu is inactive: binary32 0x3c7a01f4, about 0.0153.
 const COORDINATE_X_SCALE: f32 = 0.015259255;
 /// X scale for a 15-bit draw while the kotatsu is active: binary32 0x3bc80190, about 0.0061 (narrower span).
@@ -60,22 +53,32 @@ pub struct ActionOrigin<'a> {
     pub stored_origin: [f32; 3],
 }
 
-/// A source action object needed by a target arm (`0044c840`) is missing from the registry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why a script could not be expanded.
+#[derive(Debug, Clone)]
 pub enum ExpansionError {
-    /// The named source action object is absent from the registry.
-    MissingActionOrigin(&'static str),
+    /// The named source action object is absent from the registry: a target arm (`0044c840`) needs it.
+    MissingActionOrigin(String),
+    /// The script failed: an error, its budget or the memory limit of the VM.
+    Script(ScriptError),
 }
 
 impl std::fmt::Display for ExpansionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MissingActionOrigin(name) => write!(f, "missing stored action origin for `{name}`"),
+            Self::Script(error) => error.fmt(f),
         }
     }
 }
 
-impl std::error::Error for ExpansionError {}
+impl std::error::Error for ExpansionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::MissingActionOrigin(_) => None,
+            Self::Script(error) => Some(error),
+        }
+    }
+}
 
 /// Actor inputs read by the reached selection and expansion branches.
 #[derive(Debug, Clone, Copy)]
@@ -108,7 +111,7 @@ pub fn coordinate_target(kotatsu_active: bool, rng: &mut Rng) -> (f32, f32) {
 }
 
 /// Walk command group (`0044c630`).
-fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, blend: Blend) {
+pub(crate) fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, blend: Blend) {
     if blend.before() {
         out.push(Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 30.0]) });
     }
@@ -121,20 +124,10 @@ fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, blend: 
     }
 }
 
-/// Finds the stored origin in the bounded action-object table.
-fn action_origin(actor: &Actor<'_>, action_name: &'static str) -> Result<[f32; 3], ExpansionError> {
-    actor
-        .action_origins
-        .iter()
-        .find(|entry| entry.action_name == action_name)
-        .map(|entry| entry.stored_origin)
-        .ok_or(ExpansionError::MissingActionOrigin(action_name))
-}
-
 /// Blend commands around a walk group (`0044c630`): `before` is the `blend 0 30` ahead of the walk, `after` the
 /// `blend 0 15` behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Blend {
+pub(crate) enum Blend {
     /// Blend before and after the walk.
     Both,
     /// Blend before the walk only.
@@ -146,6 +139,17 @@ enum Blend {
 }
 
 impl Blend {
+    /// The blend the rules call `name` (`both`, `before`, `after` or `neither`).
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "both" => Some(Self::Both),
+            "before" => Some(Self::Before),
+            "after" => Some(Self::After),
+            "neither" => Some(Self::Neither),
+            _ => None,
+        }
+    }
+
     const fn before(self) -> bool {
         matches!(self, Self::Both | Self::Before)
     }
@@ -155,141 +159,8 @@ impl Blend {
     }
 }
 
-/// Where a walk step goes.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Target {
-    /// A literal room position (X, Z).
-    At(f32, f32),
-    /// A fresh destination: the X draw, then the Z draw (`coordinate_target`).
-    Drawn,
-    /// The stored origin of the named registered action object (`0044c840`); a missing one fails the script.
-    Origin(&'static str),
-}
-
-/// Condition of one [`Arm`] on the normalized draw (`normalized`) of its [`Step::Draw`].
-///
-/// The bound is stored widened to `f64`: the comparison `f64::from(draw) < f64::from(bound)` is the binary32
-/// comparison of the original's `FCOMPS` tests, and it also expresses the one test the original does in double
-/// precision (the conga branch, gate `conga_05`). A named gate takes its bound from the actor's rules.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Cond {
-    /// The draw is below the bound.
-    Below(f64),
-    /// The draw is at or above the bound.
-    AtLeast(f64),
-    /// The draw is below the bound of the named gate.
-    BelowGate(&'static str),
-    /// The draw is at or above the bound of the named gate.
-    AtLeastGate(&'static str),
-    /// Always (the last arm of a choice, or a draw that is consumed and ignored).
-    Always,
-}
-
-impl Cond {
-    fn holds(self, draw: f32, rules: &Rules) -> bool {
-        let draw = f64::from(draw);
-        match self {
-            Self::Below(bound) => draw < bound,
-            Self::AtLeast(bound) => draw >= bound,
-            // A gate the rules lack (the built-in ones are checked by a test) never holds.
-            Self::BelowGate(gate) => rules.gate(gate).is_some_and(|bound| draw < bound),
-            Self::AtLeastGate(gate) => rules.gate(gate).is_some_and(|bound| draw >= bound),
-            Self::Always => true,
-        }
-    }
-}
-
-/// One branch of a [`Step::Draw`]: the steps that run when `when` holds.
-#[derive(Debug, Clone, Copy)]
-struct Arm {
-    when: Cond,
-    then: &'static [Step],
-}
-
-/// One step of an action script (`table::SCRIPTS`). A script is plain data: [`run`] interprets the steps in order,
-/// and only [`Step::Draw`], [`Step::Rolled`] and a drawn [`Target`] consume RNG, so the draw order of a script is the
-/// order of its steps.
-#[derive(Debug, Clone, Copy)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a static table of plain data: the parameters are built at compile time, so that running a step copies them \
-              and allocates nothing"
-)]
-enum Step {
-    /// A command with literal parameters, tokens (`table::emit`) or floats (`table::floats`), typed when the table is
-    /// built.
-    Emit(&'static str, Params),
-    /// A command whose two float parameters are the X and Z of the stored origin of the named registered action
-    /// object: (command, action object).
-    AtOrigin(&'static str, &'static str),
-    /// A walk group (`walk_commands`) to a target.
-    Walk(Target, Blend),
-    /// One normalized draw; the first arm whose condition holds runs, none runs when no arm holds.
-    Draw(&'static [Arm]),
-    /// A command whose single float parameter is a raw 15-bit draw reduced modulo `modulus`, plus `offset`.
-    /// A named step because the raw draw is not a normalized one: (command, modulus, offset).
-    Rolled(&'static str, NonZeroU16, i32),
-    /// Actor byte `+5d` selects the steps (`change`): (set, clear). The only actor flag a script reads besides the
-    /// ones the walk groups read themselves (`sleeping`, `kotatsu_active`).
-    IfInNightwear(&'static [Step], &'static [Step]),
-    /// The steps of a layer when it is played, or the steps otherwise: (layer, played, not played).
-    IfLayer(Layer, &'static [Step], &'static [Step]),
-    /// A shared run of steps (a prefix or suffix two scripts have in common).
-    Seq(&'static [Step]),
-}
-
-/// Interprets `steps` in order, appending the commands to `out`. A missing action origin stops the script; the draws
-/// made before it stay consumed, as in the original.
-fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>) -> Result<(), ExpansionError> {
-    for step in steps {
-        match *step {
-            Step::Emit(name, params) => out.push(Command { name: Name::fixed(name), params }),
-            Step::AtOrigin(name, object) => {
-                let [x, _, z] = action_origin(actor, object)?;
-                out.push(Command { name: Name::fixed(name), params: Params::floats(&[x, z]) });
-            }
-            Step::Walk(target, blend) => {
-                let (x, z) = match target {
-                    Target::At(x, z) => (x, z),
-                    Target::Drawn => coordinate_target(actor.kotatsu_active, rng),
-                    Target::Origin(object) => {
-                        let [x, _, z] = action_origin(actor, object)?;
-                        (x, z)
-                    }
-                };
-                walk_commands(out, x, z, actor.sleeping, blend);
-            }
-            Step::Draw(arms) => {
-                let draw = crate::original::normalized(rng.next_u15());
-                if let Some(arm) = arms.iter().find(|arm| arm.when.holds(draw, actor.rules)) {
-                    run(arm.then, actor, rng, out)?;
-                }
-            }
-            Step::Rolled(name, modulus, offset) => {
-                let value = i32::from(rng.next_u15() % modulus) + offset;
-                out.push(Command { name: Name::fixed(name), params: Params::floats(&[value as f32]) });
-            }
-            Step::IfInNightwear(set, clear) => run(if actor.in_nightwear { set } else { clear }, actor, rng, out)?,
-            Step::IfLayer(layer, played, otherwise) => {
-                run(if actor.layers.includes(layer) { played } else { otherwise }, actor, rng, out)?
-            }
-            Step::Seq(steps) => run(steps, actor, rng, out)?,
-        }
-    }
-    Ok(())
-}
-
-/// How many keys have a script: the most distinct keys a history can count.
-pub(crate) fn script_count() -> usize {
-    table::SCRIPTS.len()
-}
-
-pub(crate) fn script_name(name: &str) -> Option<&'static str> {
-    SCRIPT_INDEX.get_key_value(name).map(|(&name, _)| name)
-}
-
 /// Actor-side effect of successfully selecting a script. Source: `0044bf80`.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Selection {
     Eat,
     Wakeup,
@@ -304,32 +175,22 @@ pub(crate) enum Selection {
 }
 
 impl Selection {
-    fn for_key(key: &str) -> Self {
-        match key {
-            "eat" => Self::Eat,
-            "wakeup" => Self::Wakeup,
-            "sleep" => Self::Sleep,
-            "roll" => Self::Roll,
-            "kotatsu" | "papaMakura" | "otama" => Self::Relax,
-            "change" => Self::Change,
-            "domohornWinkle" | "bodyVac" => Self::Grooming,
-            "teleporter" => Self::Teleporter,
-            "doorbell" => Self::Doorbell,
-            _ => Self::Other,
+    /// The effect the rules call `name`; `other` has none.
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "eat" => Some(Self::Eat),
+            "wakeup" => Some(Self::Wakeup),
+            "sleep" => Some(Self::Sleep),
+            "roll" => Some(Self::Roll),
+            "relax" => Some(Self::Relax),
+            "change" => Some(Self::Change),
+            "grooming" => Some(Self::Grooming),
+            "teleporter" => Some(Self::Teleporter),
+            "doorbell" => Some(Self::Doorbell),
+            "other" => Some(Self::Other),
+            _ => None,
         }
     }
-}
-
-static SCRIPT_INDEX: LazyLock<HashMap<&'static str, (&'static [Step], Selection)>> = LazyLock::new(|| {
-    let mut index = HashMap::with_capacity(table::SCRIPTS.len());
-    for &(key, steps) in table::SCRIPTS {
-        index.entry(key).or_insert_with(|| (steps, Selection::for_key(key)));
-    }
-    index
-});
-
-pub(crate) fn initialise_scripts() {
-    LazyLock::force(&SCRIPT_INDEX);
 }
 
 pub(crate) fn expand_selection(
@@ -337,15 +198,15 @@ pub(crate) fn expand_selection(
     actor: &Actor<'_>,
     rng: &mut Rng,
     out: &mut Vec<Command>,
-) -> Result<Option<(&'static str, Selection)>, ExpansionError> {
-    let Some((&name, &(steps, selection))) = SCRIPT_INDEX.get_key_value(key) else { return Ok(None) };
-    run(steps, actor, rng, out)?;
-    Ok(Some((name, selection)))
+) -> Result<Option<(Arc<str>, Selection)>, ExpansionError> {
+    let Some(script) = actor.rules.script(key) else { return Ok(None) };
+    ActionCall { rules: actor.rules, actor }.run(script, rng, out)?;
+    Ok(Some((Arc::clone(&script.name), script.effect)))
 }
 
-/// Script expansion (`00445990`) for one selected key: the steps of its entry in `table::SCRIPTS`, run by `run`, appended
-/// to `out`. Answers the key as the table spells it, or `None` for a key the original's dispatch does not know, which
-/// expands to the source's empty vector.
+/// Script expansion (`00445990`) for one selected key: the script of the actor's rules, run, its commands appended to
+/// `out`. Answers the key as the rules spell it, or `None` for a key the original's dispatch does not know, which expands
+/// to the source's empty vector.
 ///
 /// Every source-recognized supplier key is expanded.
 pub fn expand_script_into(
@@ -353,7 +214,7 @@ pub fn expand_script_into(
     actor: &Actor<'_>,
     rng: &mut Rng,
     out: &mut Vec<Command>,
-) -> Result<Option<&'static str>, ExpansionError> {
+) -> Result<Option<Arc<str>>, ExpansionError> {
     expand_selection(key, actor, rng, out).map(|expanded| expanded.map(|(name, _)| name))
 }
 
@@ -362,17 +223,4 @@ pub fn expand_script(key: &str, actor: &Actor<'_>, rng: &mut Rng) -> Result<Vec<
     let mut out = Vec::new();
     expand_script_into(key, actor, rng, &mut out)?;
     Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn script_names_do_not_shadow_another_script() {
-        let mut names = std::collections::HashSet::new();
-        for &(name, _) in table::SCRIPTS {
-            assert!(names.insert(name), "duplicate script name {name}");
-        }
-    }
 }

@@ -226,13 +226,14 @@ fn run_flow(flow: Flow) -> Trace {
             let mut sim = simulation(&reference_save(), start);
             sim.set_scripted_only(true);
             let mut rng = Rng::new(seed);
+            let rules = Rules::load_builtin().expect("the built-in rules load");
             for &(key, sleeping) in keys {
                 let actor = Actor {
                     sleeping,
                     in_nightwear: false,
                     kotatsu_active: false,
                     layers: Layers::ORIGINAL,
-                    rules: Rules::builtin(),
+                    rules: &rules,
                     action_origins: &ORIGINS,
                 };
                 for command in expand_script(key, &actor, &mut rng).expect("expand script") {

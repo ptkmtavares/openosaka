@@ -278,7 +278,7 @@ impl Simulation<'_> {
         {
             return Err(RoutineError::Invalid);
         }
-        self.brain.history.read_routine(&mut input)?;
+        self.brain.history.read_routine(&self.rules, &mut input)?;
         self.brain.sleeping = input.bool()?;
         self.brain.in_nightwear = input.bool()?;
         self.brain.offers_suppressed = input.bool()?;

@@ -57,6 +57,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
     let mut rng = Rng::new(1_791_478_514);
     rng.next_u15(); // startup clothing draw (openosaka-sim/tests/it/clothing.rs)
     let mut brain = Brain::new();
+    let rules = Rules::load_builtin().expect("the built-in rules load");
     let mut timing = StartupTiming::new();
     let mut seconds = f32::from_bits(0x477d_2000);
     let mut inserted = Vec::new();
@@ -73,7 +74,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
             seconds,
             context_flag: false,
             layers: Layers::ORIGINAL,
-            rules: Rules::builtin(),
+            rules: &rules,
             active: &active,
             candidate_registry: &[],
             chiyo_mimi: None,

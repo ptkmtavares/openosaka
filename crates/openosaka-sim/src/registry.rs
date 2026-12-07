@@ -113,6 +113,8 @@ pub enum RegistryError {
         /// The application error.
         source: crate::controller::ControllerError,
     },
+    /// The rules of the world could not be loaded.
+    Rules(crate::script::ScriptError),
 }
 
 impl fmt::Display for RegistryError {
@@ -124,6 +126,7 @@ impl fmt::Display for RegistryError {
             Self::NoWrapperBinding { action } => write!(f, "{action}: no wrapper binding"),
             Self::InconsistentPeriod { group } => write!(f, "group {group} has no consistent period"),
             Self::InvalidPose { action, source } => write!(f, "{action}: {source}"),
+            Self::Rules(error) => error.fmt(f),
         }
     }
 }
@@ -133,6 +136,7 @@ impl std::error::Error for RegistryError {
         match self {
             Self::Clip { source, .. } => Some(source),
             Self::InvalidPose { source, .. } => Some(source),
+            Self::Rules(error) => Some(error),
             _ => None,
         }
     }
@@ -163,7 +167,6 @@ pub fn build<'a>(
     props: &[&'a openosaka_content::ModelAsset],
     layers: Layers,
 ) -> Result<Registry<'a>, RegistryError> {
-    crate::action::initialise_scripts();
     let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props);
     let hidden_count = if layers.includes(Layer::OpenOsaka) { HIDDEN_ENTRIES.len() } else { 0 };
     let mut objects: Vec<(&'static str, Box<dyn Action + 'a>)> = Vec::with_capacity(ENTRIES.len() + hidden_count);

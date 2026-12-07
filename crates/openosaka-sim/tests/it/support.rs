@@ -2,6 +2,17 @@
 //! 2, the directory named by `OPENOSAKA_CONTENT`).
 pub(crate) mod tv_overlay;
 
+/// The built-in rules, loaded once per thread and kept: a world's VM is not `Sync`, and a test needs one that lives as long
+/// as the actor that reads it.
+pub(crate) fn rules() -> &'static openosaka_sim::rules::Rules {
+    thread_local! {
+        static RULES: &'static openosaka_sim::rules::Rules = Box::leak(Box::new(
+            openosaka_sim::rules::Rules::load_builtin().expect("the built-in rules load"),
+        ));
+    }
+    RULES.with(|rules| *rules)
+}
+
 /// The imported content. Only the tier-2 suites (`content/`, `fidelity/`) use it.
 pub(crate) mod imported {
     use std::sync::LazyLock;

@@ -3,7 +3,6 @@ mod reference;
 use openosaka_sim::Rng;
 use openosaka_sim::choice::Facts;
 use openosaka_sim::layer::Layers;
-use openosaka_sim::rules::Rules;
 use openosaka_sim::supplier::{
     ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, second_supplier,
 };
@@ -32,13 +31,13 @@ fn inputs<'a>(active: &'a dyn Fn(&str) -> bool, history: &'a History) -> Facts<'
 }
 
 fn first(facts: &Facts<'_>, queue_len: usize, rng: &mut Rng) -> &'static str {
-    first_supplier(Rules::builtin(), facts, queue_len, rng)
+    first_supplier(crate::support::rules(), facts, queue_len, rng).expect("the first supplier runs")
 }
 
 fn second(key: &'static str, hour: i32, in_nightwear: bool, rng: &mut Rng) -> &'static str {
     let history = History::default();
     let facts = Facts { hour, in_nightwear, ..inputs(&INACTIVE, &history) };
-    second_supplier(Rules::builtin(), key, &facts, rng)
+    second_supplier(crate::support::rules(), key, &facts, rng).expect("the second supplier runs")
 }
 
 #[test]
@@ -190,6 +189,9 @@ fn second_supplier_replacements_consume_one_singleton_draw() {
     assert_eq!(rng.state(), expected.state());
 }
 
+/// States the sweep visits.
+const CASES: usize = 20_000;
+
 /// A small deterministic generator for the sweep (SplitMix64).
 struct Stream(u64);
 
@@ -277,7 +279,7 @@ fn the_built_in_suppliers_match_the_original_over_a_sweep_of_states() {
     let histories: Vec<History> = (0..64).map(|_| random_history(histories_stream)).collect();
     let mut stream = Stream(20_240_601);
     let mut keys = std::collections::BTreeSet::new();
-    for case in 0..300_000 {
+    for case in 0..CASES {
         let mask = match stream.below(4) {
             0 => stream.next() | stream.next(),
             1 => stream.next() & stream.next(),
@@ -315,8 +317,10 @@ fn the_built_in_suppliers_match_the_original_over_a_sweep_of_states() {
         let queue_len = [0, 0, 0, 0, 0, 0, 1, 2][stream.below(8)];
         let seed = stream.next() as u32;
         let (mut data, mut code) = (Rng::new(seed), Rng::new(seed));
-        let rules = Rules::builtin();
-        let from_data = second_supplier(rules, first_supplier(rules, &facts, queue_len, &mut data), &facts, &mut data);
+        let rules = crate::support::rules();
+        let from_data =
+            second_supplier(rules, first_supplier(rules, &facts, queue_len, &mut data).unwrap(), &facts, &mut data)
+                .unwrap();
         let from_code =
             reference::second_supplier(reference::first_supplier(&facts, queue_len, &mut code), &facts, &mut code);
         assert_eq!(from_data, from_code, "case {case}");

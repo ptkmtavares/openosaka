@@ -1,16 +1,20 @@
-//! Weighted choices over the facts of the actor: the evaluator of [`openosaka_content::ruleset`] conditions and the
-//! original's weighted scan.
+//! Weighted choices over the facts of the actor: the original's weighted scan over the records a ruleset's functions let
+//! through.
 //!
-//! A pick evaluates the conditions in the order of the ruleset, so the draws they make (the shop picker, a named
-//! draw) happen where the original's code makes them, before the scan's own draw.
+//! A pick calls the functions of the rules in the order of the ruleset (the stage's `when`, then each record's `when` and
+//! weight), so the draws they make (`f.shop_offer()`, `f.draw(stream)`) happen where the original's code makes them,
+//! before the scan's own draw.
 
 use crate::layer::Layers;
 use crate::rules::Rules;
-use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate, pick_candidate};
+use crate::script::{
+    ChoiceDef, MAX_STAGE_RECORDS, PickCall, RecordDef, ReplaceDef, ScriptError, WeightDef, with_facts,
+};
+use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate};
 use crate::{Rng, original};
-use openosaka_content::ruleset::{Choice, Cond, MAX_CHOICE_RECORDS, MAX_DRAWS, Record, Replace, ShopOffer, Weight};
+use mlua::{Function, Value};
 
-/// What a pick knows of the actor and the world: the facts a condition reads.
+/// What a pick knows of the actor and the world: the facts a function of the rules reads.
 pub struct Facts<'a> {
     /// The layers played; a record of another layer is no candidate.
     pub layers: Layers,
@@ -40,140 +44,99 @@ pub struct Facts<'a> {
     pub history: &'a History,
 }
 
-/// The draws one pick has made so far: the shop picker's answer and the named draws, each taken once.
-struct Memo<'r> {
-    shop: Option<Option<bool>>,
-    draws: [Option<(&'r str, bool)>; MAX_DRAWS],
+/// Calls a function of the rules that must answer a boolean.
+fn holds(rules: &Rules, what: &str, function: &Function, call: &PickCall<'_, '_>) -> Result<bool, ScriptError> {
+    match rules.vm().call::<Value>(what, function, call.table().clone())? {
+        Value::Boolean(answer) => Ok(answer),
+        other => Err(ScriptError::invalid(format!("{what} returned a {}, not a boolean", other.type_name()))),
+    }
 }
 
-impl<'r> Memo<'r> {
-    fn new() -> Self {
-        Self { shop: None, draws: [None; MAX_DRAWS] }
-    }
-
-    /// The named draw's answer, taken from `rng` the first time it is asked for.
-    fn draw(&mut self, stream: &'r str, below: impl FnOnce() -> bool) -> bool {
-        if let Some((_, answer)) = self.draws.iter().flatten().find(|(name, _)| *name == stream) {
-            return *answer;
+fn weight_of(rules: &Rules, record: &RecordDef, call: &PickCall<'_, '_>) -> Result<i32, ScriptError> {
+    match &record.weight {
+        WeightDef::Fixed(weight) => Ok(*weight),
+        // `as` truncates toward zero and takes NaN to 0, as the original's integer conversion of the product does.
+        WeightDef::Computed(function) => {
+            Ok(rules.vm().call::<f64>("a record's weight", function, call.table().clone())? as i32)
         }
-        let answer = below();
-        // The schema bounds the draws of a file by `MAX_DRAWS`; a full memo only forgets.
-        if let Some(slot) = self.draws.iter_mut().find(|slot| slot.is_none()) {
-            *slot = Some((stream, answer));
-        }
-        answer
-    }
-}
-
-struct Evaluator<'a, 'f> {
-    rules: &'a Rules,
-    facts: &'a Facts<'f>,
-    rng: &'a mut Rng,
-}
-
-impl Evaluator<'_, '_> {
-    fn holds<'r>(&mut self, cond: &'r Cond, memo: &mut Memo<'r>) -> bool {
-        let facts = self.facts;
-        let needs = facts.needs;
-        match cond {
-            Cond::Sleeping => facts.sleeping,
-            Cond::InNightwear => facts.in_nightwear,
-            Cond::ContextFlag => facts.context_flag,
-            Cond::OffersSuppressed => facts.offers_suppressed,
-            Cond::Offline => facts.offline,
-            Cond::ChiyoMimiWorn => facts.chiyo_mimi.is_some_and(|receiver| receiver.is_accessory && receiver.v2c),
-            Cond::Hour([from, to]) => (*from..*to).contains(&facts.hour),
-            Cond::HourFrom(from) => facts.hour >= *from,
-            Cond::HourBefore(to) => facts.hour < *to,
-            Cond::HungerAbove(bound) => needs.hunger > *bound,
-            Cond::HungerBelow(bound) => needs.hunger < *bound,
-            Cond::SleepinessAbove(bound) => needs.sleepiness > *bound,
-            Cond::SleepinessBelow(bound) => needs.sleepiness < *bound,
-            Cond::RestlessnessAbove(bound) => needs.restlessness > *bound,
-            Cond::RestlessnessBelow(bound) => needs.restlessness < *bound,
-            Cond::Active(key) => (facts.active)(key),
-            Cond::Latest(key) => facts.history.latest() == Some(key.as_str()),
-            Cond::RepetitionIsOne(key) => {
-                let repetition = facts.history.repetition(key);
-                repetition == 1.0 || repetition.is_nan()
-            }
-            Cond::ShopOffer(kind) => {
-                let rng = &mut *self.rng;
-                let offer = *memo.shop.get_or_insert_with(|| {
-                    pick_candidate(facts.candidate_registry, facts.balance, rng).map(|entry| entry.is_ending)
-                });
-                offer == Some(*kind == ShopOffer::Ending)
-            }
-            Cond::DrawBelow(draw) => {
-                let rules = self.rules;
-                let rng = &mut *self.rng;
-                memo.draw(&draw.stream, || {
-                    let drawn = f64::from(original::normalized(rng.next_u15()));
-                    // A gate the rules lack never holds; parsing refuses a draw that names one.
-                    rules.gate(&draw.gate).is_some_and(|bound| drawn < bound)
-                })
-            }
-            Cond::All(conds) => conds.iter().all(|cond| self.holds(cond, memo)),
-            Cond::Any(conds) => conds.iter().any(|cond| self.holds(cond, memo)),
-            Cond::Not(cond) => !self.holds(cond, memo),
-        }
-    }
-
-    fn record_holds<'r>(&mut self, record: &'r Record, memo: &mut Memo<'r>) -> bool {
-        self.facts.layers.includes(record.layer) && record.when.as_ref().is_none_or(|when| self.holds(when, memo))
-    }
-}
-
-/// The weight of `record`: a whole number, or the factor times the key's repetition in the history (`004abc70`).
-fn weight_of(record: &Record, history: &History) -> i32 {
-    match record.weight {
-        Weight::Fixed(weight) => weight,
-        Weight::Repeated { repeated } => (history.repetition(&record.key) * repeated).trunc() as i32,
     }
 }
 
 /// One pick of `choice`: the first stage that holds, the records of it that hold in order, and one draw among them
-/// (none for a stage that does not draw). The schema guarantees a stage that holds and a record that always holds.
-pub fn pick<'r>(rules: &Rules, choice: &'r Choice, facts: &Facts<'_>, rng: &mut Rng) -> &'r str {
-    let mut evaluator = Evaluator { rules, facts, rng };
-    let mut memo = Memo::new();
-    let Some(stage) =
-        choice.stages.iter().find(|stage| stage.when.as_ref().is_none_or(|when| evaluator.holds(when, &mut memo)))
-    else {
-        return "";
-    };
-    let mut eligible = [0_usize; MAX_CHOICE_RECORDS];
-    let mut weights = [0_i32; MAX_CHOICE_RECORDS];
-    let mut len = 0;
-    for (index, record) in stage.records.iter().enumerate() {
-        if evaluator.record_holds(record, &mut memo) {
-            eligible[len] = index;
-            weights[len] = weight_of(record, facts.history);
-            len += 1;
-            if !stage.draw {
+/// (none for a stage that does not draw). The data stage guarantees a stage that holds and a record that always holds.
+///
+/// # Errors
+/// A function of the rules failed, spent its budget, or answered what it must not.
+pub fn pick<'r>(
+    rules: &Rules,
+    choice: &'r ChoiceDef,
+    facts: &Facts<'_>,
+    rng: &mut Rng,
+) -> Result<&'r str, ScriptError> {
+    with_facts(rules.vm(), facts, rng, |call| {
+        let mut chosen = None;
+        for stage in &choice.stages {
+            let holds = match &stage.when {
+                Some(when) => holds(rules, "a stage's `when`", when, call)?,
+                None => true,
+            };
+            if holds {
+                chosen = Some(stage);
                 break;
             }
         }
-    }
-    if len == 0 {
-        return "";
-    }
-    let picked = if stage.draw { weighted_index(&weights[..len], evaluator.rng.next_u15()) } else { 0 };
-    &stage.records[eligible[picked]].key
+        let Some(stage) = chosen else { return Ok("") };
+        let mut eligible = [0_usize; MAX_STAGE_RECORDS];
+        let mut weights = [0_i32; MAX_STAGE_RECORDS];
+        let mut len = 0;
+        for (index, record) in stage.records.iter().enumerate() {
+            let candidate = facts.layers.includes(record.layer)
+                && match &record.when {
+                    Some(when) => holds(rules, "a record's `when`", when, call)?,
+                    None => true,
+                };
+            if candidate {
+                eligible[len] = index;
+                weights[len] = weight_of(rules, record, call)?;
+                len += 1;
+                if !stage.draw {
+                    break;
+                }
+            }
+        }
+        if len == 0 {
+            return Ok("");
+        }
+        let picked = if stage.draw { weighted_index(&weights[..len], call.next_u15()) } else { 0 };
+        Ok(stage.records[eligible[picked]].key.as_str())
+    })
 }
 
 /// The key that takes the place of `key`, or `key`: the first replacement of `key` whose condition holds costs one
 /// draw, as a weighted pick among one record does.
-pub fn replace<'r>(rules: &Rules, list: &'r [Replace], key: &'r str, facts: &Facts<'_>, rng: &mut Rng) -> &'r str {
-    let mut evaluator = Evaluator { rules, facts, rng };
-    let mut memo = Memo::new();
-    let Some(replacement) = list.iter().find(|replace| {
-        replace.from == key && replace.when.as_ref().is_none_or(|when| evaluator.holds(when, &mut memo))
-    }) else {
-        return key;
-    };
-    evaluator.rng.next_u15();
-    &replacement.to
+///
+/// # Errors
+/// A function of the rules failed, spent its budget, or answered what it must not.
+pub fn replace<'r>(
+    rules: &Rules,
+    list: &'r [ReplaceDef],
+    key: &'r str,
+    facts: &Facts<'_>,
+    rng: &mut Rng,
+) -> Result<&'r str, ScriptError> {
+    with_facts(rules.vm(), facts, rng, |call| {
+        for replacement in list.iter().filter(|replace| replace.from == key) {
+            let holds = match &replacement.when {
+                Some(when) => holds(rules, "a replacement's `when`", when, call)?,
+                None => true,
+            };
+            if holds {
+                call.next_u15();
+                return Ok(replacement.to.as_str());
+            }
+        }
+        Ok(key)
+    })
 }
 
 /// Original weighted index for one RNG draw: `trunc(draw*total*scale)`, inclusive scan,

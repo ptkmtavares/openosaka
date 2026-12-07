@@ -90,6 +90,8 @@ pub(in crate::debug) fn scripts(
     origins: &[openosaka_sim::action::ActionOrigin<'_>],
     only: Option<&str>,
 ) -> Result<Vec<Script>, AuditError> {
+    let rules = Rules::load_builtin()
+        .map_err(|error| AuditError::World { context: "loading the rules".to_owned(), cause: error.to_string() })?;
     let mut out = vec![];
     for &key in SCRIPT_KEYS.iter().filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == **key))) {
         let sleeping = SLEEPING_KEYS.contains(&key);
@@ -101,7 +103,7 @@ pub(in crate::debug) fn scripts(
                     in_nightwear,
                     kotatsu_active: false,
                     layers: Layers::ORIGINAL,
-                    rules: Rules::builtin(),
+                    rules: &rules,
                     action_origins: origins,
                 };
                 let mut rng = openosaka_sim::Rng::new(natural_seed(draw));

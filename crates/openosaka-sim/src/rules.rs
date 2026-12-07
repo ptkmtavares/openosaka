@@ -1,10 +1,15 @@
-//! The rules a world plays with: named probabilities and weighted choices read from a ruleset, not from constants.
+//! The rules a world plays with: gates, choices, replacements and scripts, written in Luau.
 //!
-//! The built-in ruleset (`rules/base.toml`) holds the original's rules and OpenOsaka's; a rule says which layer it
-//! belongs to, and [`crate::layer::Layers`] says which are played.
-use openosaka_content::ruleset::{Choice, Gate, Replace, Ruleset};
-use openosaka_content::{ContentError, Result};
-use std::sync::LazyLock;
+//! The built-in rules are the Luau files of `rules/`, run in order by the data stage of one VM (see [`crate::script`]);
+//! a rule says which layer it belongs to, and [`crate::layer::Layers`] says which are played. There is no Rust table
+//! behind them: a file that fails to load is an error, not a fall back.
+
+use crate::action::Name;
+use crate::script::{ChoiceDef, Declared, ReplaceDef, ScriptDef, ScriptError, Vm};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// The name of the choice an actor with nothing queued picks its next script from.
 pub const FALLBACK: &str = "fallback";
@@ -19,74 +24,100 @@ pub const SUPPLIER_GUARD: &str = "supplier_guard";
 /// The choices the simulation always reads.
 const REQUIRED_CHOICES: [&str; 3] = [FALLBACK, SUPPLIER_ASLEEP, SUPPLIER_AWAKE];
 
-/// The rules of a world.
+/// The files of the built-in rules, in the order the data stage runs them.
+const BUILTIN: [(&str, &str); 4] = [
+    ("gates.luau", include_str!("../rules/gates.luau")),
+    ("choices.luau", include_str!("../rules/choices.luau")),
+    ("scripts_original.luau", include_str!("../rules/scripts_original.luau")),
+    ("scripts_openosaka.luau", include_str!("../rules/scripts_openosaka.luau")),
+];
+
+/// The rules of a world. Not `Sync`: the VM stays on the thread that built it.
 #[derive(Debug)]
 pub struct Rules {
-    base: Ruleset,
+    vm: Vm,
+    declared: Declared,
+    /// The command names scripts have queued, shared: queueing a name twice clones a reference count.
+    names: RefCell<HashMap<String, Arc<str>>>,
+    script_index: HashMap<Arc<str>, usize>,
     supplier_guard: f64,
 }
 
-static BUILTIN: LazyLock<Rules> = LazyLock::new(builtin_rules);
-
-#[expect(clippy::expect_used, reason = "the embedded file is checked by a test and by every run that reads it")]
-fn builtin_rules() -> Rules {
-    let ruleset = Ruleset::parse(include_str!("../rules/base.toml")).expect("the built-in ruleset parses");
-    Rules::new(ruleset).expect("the built-in ruleset holds what the simulation needs")
-}
-
 impl Rules {
-    /// The rules of `ruleset`, which must hold the choices and the gate the simulation always reads.
-    pub fn new(ruleset: Ruleset) -> Result<Self> {
-        for name in REQUIRED_CHOICES {
-            if !ruleset.choice.contains_key(name) {
-                return Err(ContentError::Contract(format!("ruleset: the choice `{name}` is missing")));
-            }
-        }
-        let guard = ruleset.gate.get(SUPPLIER_GUARD).map(Gate::bound);
-        let Some(supplier_guard) = guard else {
-            return Err(ContentError::Contract(format!("ruleset: the gate `{SUPPLIER_GUARD}` is missing")));
-        };
-        Ok(Self { base: ruleset, supplier_guard })
+    /// The built-in rules.
+    pub fn load_builtin() -> Result<Self, ScriptError> {
+        Self::load(&BUILTIN)
     }
 
-    /// The built-in rules.
-    pub fn builtin() -> &'static Self {
-        &BUILTIN
+    /// The rules the data stage declares by running `files` in order, which must hold the choices and the gate the
+    /// simulation always reads.
+    pub fn load(files: &[(&str, &str)]) -> Result<Self, ScriptError> {
+        let vm = Vm::new()?;
+        let declared = Rc::new(RefCell::new(Declared::default()));
+        crate::script::install_data_stage(&vm, &declared)?;
+        for (name, source) in files {
+            vm.run_file(name, source)?;
+        }
+        crate::script::finish_data_stage(&vm)?;
+        vm.freeze();
+        // The VM keeps the `extend` function, and with it a handle on the declarations: take them out.
+        let declared = std::mem::take(&mut *declared.borrow_mut());
+        for name in REQUIRED_CHOICES {
+            if !declared.choices.contains_key(name) {
+                return Err(ScriptError::invalid(format!("the choice `{name}` is missing")));
+            }
+        }
+        let Some(guard) = declared.gates.get(SUPPLIER_GUARD) else {
+            return Err(ScriptError::invalid(format!("the gate `{SUPPLIER_GUARD}` is missing")));
+        };
+        let supplier_guard = guard.bound;
+        let script_index =
+            declared.scripts.iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
+        Ok(Self { vm, declared, names: RefCell::new(HashMap::new()), script_index, supplier_guard })
+    }
+
+    pub(crate) fn vm(&self) -> &Vm {
+        &self.vm
     }
 
     /// The bound of the gate `name`, as a draw is compared with it.
     pub fn gate(&self, name: &str) -> Option<f64> {
-        self.base.gate.get(name).map(Gate::bound)
+        self.declared.gates.get(name).map(|gate| gate.bound)
+    }
+
+    /// The name of every gate.
+    pub fn gates(&self) -> impl Iterator<Item = &str> {
+        self.declared.gates.keys().map(String::as_str)
     }
 
     /// The choice `name`.
-    pub fn choice(&self, name: &str) -> Option<&Choice> {
-        self.base.choice.get(name)
+    pub fn choice(&self, name: &str) -> Option<&ChoiceDef> {
+        self.declared.choices.get(name)
     }
 
-    #[expect(clippy::expect_used, reason = "`Rules::new` refuses a ruleset without the choices it reads")]
-    fn required(&self, name: &str) -> &Choice {
-        self.choice(name).expect("`Rules::new` checked the required choices")
+    #[expect(clippy::expect_used, reason = "`Rules::load` refuses rules without the choices it reads")]
+    fn required(&self, name: &str) -> &ChoiceDef {
+        self.choice(name).expect("`Rules::load` checked the required choices")
     }
 
     /// The choice an actor with nothing queued picks its next script from.
-    pub fn fallback(&self) -> &Choice {
+    pub fn fallback(&self) -> &ChoiceDef {
         self.required(FALLBACK)
     }
 
     /// The choice of a sleeping actor's timed script.
-    pub fn supplier_asleep(&self) -> &Choice {
+    pub fn supplier_asleep(&self) -> &ChoiceDef {
         self.required(SUPPLIER_ASLEEP)
     }
 
     /// The choice of an awake actor's timed script.
-    pub fn supplier_awake(&self) -> &Choice {
+    pub fn supplier_awake(&self) -> &ChoiceDef {
         self.required(SUPPLIER_AWAKE)
     }
 
-    /// The replacements applied to the timed script chosen; none when the ruleset states none.
-    pub fn second_supplier(&self) -> &[Replace] {
-        self.base.replace.get(SECOND_SUPPLIER).map_or(&[], Vec::as_slice)
+    /// The replacements applied to the timed script chosen; none when the rules state none.
+    pub fn second_supplier(&self) -> &[ReplaceDef] {
+        self.declared.replaces.get(SECOND_SUPPLIER).map_or(&[], Vec::as_slice)
     }
 
     /// The bound the first supplier's first draw is compared with while a command is queued.
@@ -94,8 +125,28 @@ impl Rules {
         self.supplier_guard
     }
 
-    /// Every gate, by name.
-    pub fn gates(&self) -> impl Iterator<Item = (&str, &Gate)> {
-        self.base.gate.iter().map(|(name, gate)| (name.as_str(), gate))
+    pub(crate) fn script(&self, key: &str) -> Option<&ScriptDef> {
+        self.script_index.get(key).map(|&index| &self.declared.scripts[index])
+    }
+
+    /// The key of the script named `name`, as the rules spell it.
+    pub fn script_key(&self, name: &str) -> Option<Arc<str>> {
+        self.script(name).map(|script| Arc::clone(&script.name))
+    }
+
+    /// How many keys have a script: the most distinct keys a history can count.
+    pub fn script_count(&self) -> usize {
+        self.declared.scripts.len()
+    }
+
+    /// The command name `text`, shared with every earlier use of it.
+    pub(crate) fn name(&self, text: &str) -> Name {
+        let mut names = self.names.borrow_mut();
+        if let Some(shared) = names.get(text) {
+            return Name::shared(Arc::clone(shared));
+        }
+        let shared: Arc<str> = Arc::from(text);
+        names.insert(text.to_owned(), Arc::clone(&shared));
+        Name::shared(shared)
     }
 }

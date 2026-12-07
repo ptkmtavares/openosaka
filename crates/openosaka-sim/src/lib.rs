@@ -29,6 +29,7 @@ pub mod registry;
 pub mod root;
 pub mod rules;
 pub mod scheduler;
+pub mod script;
 pub mod shop;
 pub mod simulation;
 pub mod sound;
