@@ -172,7 +172,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
     let setup = Setup::new(&settings, settings_args.config.clone());
     let options = options_args(&args.world.options);
     // Checked before the timing starts: a misspelled option must not cost a measurement.
-    serde_json::from_value::<ConfigSet>(options.clone()).map_err(|error| format!("--option: {error}"))?;
+    let commands =
+        serde_json::from_value::<ConfigSet>(options).map_err(|error| format!("--option: {error}"))?.commands();
     if args.offer.is_some() && args.overlay != Some(Overlay::Shop) {
         return Err("--offer needs --overlay shop".into());
     }
@@ -192,7 +193,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         .stack_size(WORKER_STACK_BYTES)
         .spawn(move || -> Result<Measured, String> {
             // The heap is a net figure since counting began, so `--memory` counts from before the content opens.
-            let _counting = memory.then(allocation::enable);
+            let memory_guard = memory.then(allocation::enable);
             let mut phases = memory.then(memory::Phases::new);
             let content = setup.content.as_ref().map_err(Clone::clone)?;
             let store = ContentStore::open_with_mods(content, &setup.mods)
@@ -202,13 +203,14 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
             }
             let mut config = SessionConfig::new(seed);
             config.visual = setup.visual;
+            config.hidden_content = setup.resolved.game.hidden_content;
             config.canvas = canvas;
             let menu_assets = (overlay == Some(Overlay::Menu))
                 .then(|| SceneAssets::resolve(&store, MENU_MODELS))
                 .transpose()
                 .map_err(|error| format!("the menu assets: {error}"))?;
             // Counting starts once the content is open; only the snapshots around each update and frame read it.
-            let _counting = _counting.or_else(|| count.then(allocation::enable));
+            let _counting_guard = memory_guard.or_else(|| count.then(allocation::enable));
             let mut measured = Measured {
                 step: Meter::new(count),
                 frame: Meter::new(count),
@@ -229,10 +231,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                         phases.mark("world built", None);
                         measured.scene = memory::scene(session.assets());
                     }
-                    let commands = serde_json::from_value::<ConfigSet>(options.clone())
-                        .map_err(|error| SessionError::new(error.to_string()))?
-                        .commands();
-                    for command in commands {
+                    for command in commands.iter().cloned() {
                         session.command(command).map_err(|error| SessionError::new(error.to_string()))?;
                     }
                     if first_repeat && let Some(phases) = measured.memory.as_mut() {
@@ -342,7 +341,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "peak_rss_kib": peak_rss_kib(),
         "power": power.as_ref().map(Report::value),
         "memory": phases.as_ref().map(memory::Phases::value),
-        "scene_memory": phases.as_ref().map(|_| scene.clone()),
+        "scene_memory": phases.as_ref().map(|_| scene),
         "gpu_textures": phases.as_ref().map(memory::Phases::textures_value),
         "release_cycles": phases.as_ref().map(memory::Phases::cycles_value),
         "physics": physics,

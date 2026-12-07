@@ -1,9 +1,9 @@
 //! What the kernel counts for one process: CPU time, context switches and resident memory, from `/proc/<pid>`.
 //!
 //! `stat` carries the CPU time of the whole process (every thread, exited ones too). `status` carries the memory of the
-//! whole process but the context switches of one thread only, so those are summed over `task/*/status`. A thread that
-//! exits between two samples takes its count with it: the summed counter can then step back, and the rate is clamped at
-//! zero for that interval. There is no `/proc` on Windows and macOS: every read is then unavailable.
+//! whole process but the context switches of one thread only, so those are summed over `task/*/status`. The run uses
+//! per-thread histories for wakeup rates when available; the summed counter is its fallback. There is no `/proc` on
+//! Windows and macOS, so every read is then unavailable.
 
 use std::{fs, path::Path};
 
@@ -94,8 +94,13 @@ pub(super) fn parse_stat_nice(text: &str) -> Option<i32> {
     rest.split_whitespace().nth(19 - 3)?.parse().ok()
 }
 
-/// Reads a file of process `pid`. Where there is no `/proc` (Windows, macOS) the reason says so: the process figures
-/// are Linux's.
+/// The thread start time in clock ticks since boot (`stat` field 22).
+pub(super) fn parse_stat_start_time(text: &str) -> Option<u64> {
+    let (_, rest) = text.rsplit_once(')')?;
+    rest.split_whitespace().nth(22 - 3)?.parse().ok()
+}
+
+/// Reads `path`; on platforms without `/proc`, the error explains why process figures are unavailable.
 fn read(path: &Path) -> Result<String, Unavailable> {
     fs::read_to_string(path).map_err(|error| {
         let platform =

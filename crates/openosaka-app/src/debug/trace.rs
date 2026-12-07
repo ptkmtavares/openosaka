@@ -78,7 +78,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: TraceArgs) -> Result<(), B
         writeln!(file, "{}", line(run.updates(), &run.state, physics, events))
             .map_err(|error| format!("{}: {error}", out.display()))?;
         written += 1;
-        update += args.every;
+        let Some(next) = update.checked_add(args.every) else { break };
+        update = next;
     }
     file.flush().map_err(|error| format!("{}: {error}", out.display()))?;
     drop(client);

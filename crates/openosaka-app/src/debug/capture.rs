@@ -59,6 +59,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
     let mut rows: Vec<Vec<Rgba>> = Vec::new();
     for variant in &variants {
         let folder = args.out.join(&variant.name);
+        fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         let options: Vec<(String, String)> = args.world.options.iter().chain(&variant.options).cloned().collect();
         let mut run = Run::start(
             &client,
@@ -87,7 +88,6 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
                 None
             };
             let file = format!("{}/u{update}.png", variant.name);
-            fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
             let path = args.out.join(&file);
             // Without a crop the renderer's own bytes are kept.
             match (&cell, args.crop) {

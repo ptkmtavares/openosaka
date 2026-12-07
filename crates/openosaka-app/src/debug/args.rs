@@ -408,7 +408,7 @@ pub(crate) enum AuditCommand {
     Dress(Box<DressArgs>),
 }
 
-/// A `0`/`1` (or `on`/`off`, `true`/`false`) switch value, as the audit knobs always took them.
+/// A `0`/`1` (or `on`/`off`, `true`/`false`) switch value.
 fn parse_switch(text: &str) -> Result<bool, String> {
     match text {
         "1" | "on" | "true" => Ok(true),
@@ -484,10 +484,10 @@ pub(crate) struct TransitionsArgs {
     /// Worker threads (default: the cores, at most 8)
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
-    /// Judge every frame on the plain series (the pre-scope verdict)
+    /// Judge every frame against the plain series instead of the scoped series
     #[arg(long, help_heading = "Diagnosis")]
     pub plain: bool,
-    /// Use the earlier position rules, to compare numbers across the tightening
+    /// Judge positions using the loose thresholds
     #[arg(long, help_heading = "Diagnosis")]
     pub loose: bool,
     /// Print the per-frame metrics of pairs: `from,to[:bone][;from,to[:bone]...]`

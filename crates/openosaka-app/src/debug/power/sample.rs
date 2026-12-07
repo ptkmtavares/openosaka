@@ -38,6 +38,8 @@ struct Trail {
     first_at: Instant,
     last: Snapshot,
     last_at: Instant,
+    voluntary: u64,
+    nonvoluntary: u64,
     rss_sum: u64,
     rss_samples: u64,
     /// Whether a read failed after the first: the process exited, and `last` is its last good reading.
@@ -58,8 +60,9 @@ pub(super) struct Run {
     rapl: Result<Zones, Unavailable>,
     gpu: Result<Gpu, Unavailable>,
     process: Option<Tracked>,
-    /// The per-thread readings, when asked for and a process is followed.
+    /// Per-thread counters are also needed for process wakeups when a thread exits.
     threads: Option<Threads>,
+    report_threads: bool,
 }
 
 impl Run {
@@ -72,10 +75,17 @@ impl Run {
                 first_at: at,
                 last: first,
                 last_at: at,
+                voluntary: 0,
+                nonvoluntary: 0,
                 rss_sum: first.rss_kib,
                 rss_samples: 1,
                 ended: false,
             }),
+        });
+        let threads = target.map(|pid| {
+            let mut threads = Threads::default();
+            threads.sample(&roots.proc, pid);
+            threads
         });
         Self {
             proc: roots.proc.clone(),
@@ -84,17 +94,14 @@ impl Run {
             rapl: Zones::open(&roots.powercap),
             gpu: Gpu::open(&roots.drm, roots.nvidia_smi.as_deref(), interval),
             process,
-            threads: None,
+            threads,
+            report_threads: false,
         }
     }
 
-    /// Also reads every thread of the followed process, from now on.
+    /// Includes the per-thread figures in the report.
     pub(super) fn with_threads(mut self) -> Self {
-        if let Some(Tracked { pid, .. }) = &self.process {
-            let mut threads = Threads::default();
-            threads.sample(&self.proc, *pid);
-            self.threads = Some(threads);
-        }
+        self.report_threads = true;
         self
     }
 
@@ -113,6 +120,8 @@ impl Run {
             // Once a read fails the pid may be reused by another process: never read it again.
             match process::read_process(&self.proc, *pid) {
                 Ok(now) => {
+                    trail.voluntary += now.voluntary.saturating_sub(trail.last.voluntary);
+                    trail.nonvoluntary += now.nonvoluntary.saturating_sub(trail.last.nonvoluntary);
                     trail.last = now;
                     trail.last_at = at;
                     trail.rss_sum += now.rss_kib;
@@ -133,10 +142,20 @@ impl Run {
         self.sample(at);
         let seconds = at.saturating_duration_since(self.started).as_secs_f64();
         let pid = self.process.as_ref().map(|tracked| tracked.pid);
-        let process = self.process.map(|tracked| tracked.trail.map(|trail| ProcessFigures::new(&trail)));
-        let threads = match (self.threads, pid, &process) {
-            (Some(threads), Some(pid), Some(Ok(process))) => Some(threads.figures(pid, process.seconds)),
-            _ => None,
+        let mut process = self.process.map(|tracked| tracked.trail.map(|trail| ProcessFigures::new(&trail)));
+        if let (Some(threads), Some(Ok(figures))) = (&self.threads, &mut process)
+            && let Some((voluntary, nonvoluntary)) = threads.wakeup_rates(figures.seconds)
+        {
+            figures.voluntary_per_s = voluntary;
+            figures.nonvoluntary_per_s = nonvoluntary;
+        }
+        let threads = if self.report_threads {
+            match (self.threads, pid, &process) {
+                (Some(threads), Some(pid), Some(Ok(process))) => Some(threads.figures(pid, process.seconds)),
+                _ => None,
+            }
+        } else {
+            None
         };
         Report {
             seconds,
@@ -158,11 +177,8 @@ impl ProcessFigures {
             seconds,
             cpu_seconds,
             cpu_percent: per_second(cpu_seconds, seconds) * 100.0,
-            voluntary_per_s: per_second(trail.last.voluntary.saturating_sub(trail.first.voluntary) as f64, seconds),
-            nonvoluntary_per_s: per_second(
-                trail.last.nonvoluntary.saturating_sub(trail.first.nonvoluntary) as f64,
-                seconds,
-            ),
+            voluntary_per_s: per_second(trail.voluntary as f64, seconds),
+            nonvoluntary_per_s: per_second(trail.nonvoluntary as f64, seconds),
             rss_mean_kib: trail.rss_sum as f64 / trail.rss_samples as f64,
             rss_last_kib: trail.last.rss_kib,
             peak_kib: trail.last.peak_kib,

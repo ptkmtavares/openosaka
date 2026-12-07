@@ -170,10 +170,15 @@ fn write_file(out: &Path, relative: &str, bytes: &[u8]) -> Result<(), String> {
     fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+/// Reads and validates a scenario file.
+pub(super) fn load(path: &Path) -> Result<Vec<Step>, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    parse(&text).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 /// `debug run`: plays the scenario file in a world of its own and prints the output directory.
 pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box<dyn Error>> {
-    let text = fs::read_to_string(&args.scenario).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
-    let steps = parse(&text).map_err(|error| format!("{}: {error}", args.scenario.display()))?;
+    let steps = load(&args.scenario)?;
     check_results_collision(&steps)?;
     let settings = settings_args.load(Some(openosaka_config::Mode::Window))?;
     let out = match args.out {

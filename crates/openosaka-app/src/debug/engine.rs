@@ -290,10 +290,10 @@ fn start_replay(
             Stop::Refused(message) => message,
             Stop::Failed(error) => error.to_string(),
         })?;
-        let reply = cursor.answer(session, reached);
-        answer["replayed_to"] = reply["replayed_to"].clone();
-        answer["checkpoints"] = reply["checkpoints"].clone();
-        answer["state"] = reply["state"].clone();
+        let mut reply = cursor.answer(session, reached);
+        answer["replayed_to"] = reply["replayed_to"].take();
+        answer["checkpoints"] = reply["checkpoints"].take();
+        answer["state"] = reply["state"].take();
     } else {
         answer["state"] = view::state(&session.state());
     }
@@ -407,8 +407,8 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
         "mods": setup.mods.display().to_string(),
         "settings_file": setup.config_file.as_ref().map(|path| path.display().to_string()),
         "settings": setup.settings,
-        "build": serde_json::to_value(&setup.build).unwrap_or(Value::Null),
-        "options": session.map(|session| view::state(&session.state())["options"].clone()),
+        "build": setup.build,
+        "options": session.map(|session| view::options(&session.state().options)),
     })
 }
 

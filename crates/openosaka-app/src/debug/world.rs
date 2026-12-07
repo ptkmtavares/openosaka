@@ -51,8 +51,7 @@ pub(super) fn load_scenario(path: Option<&Path>, command: &str) -> Result<Vec<St
     let Some(path) = path else {
         return Ok(Vec::new());
     };
-    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let steps = scenario::parse(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let steps = scenario::load(path)?;
     if steps.iter().any(|step| WORLD_LIFECYCLE_TOOLS.contains(&step.tool.as_str())) {
         return Err(format!(
             "the scenario of {command} runs inside its world; remove world_start/world_stop ({})",
@@ -135,8 +134,8 @@ impl<'c> Run<'c> {
         while self.updates() < target {
             let before = self.updates();
             let passes = u32::try_from(target - before).map_or(MAX_PASSES, |passes| passes.min(MAX_PASSES));
-            let reply = json_of(self.client.call(Request::Step(passes))?)?;
-            self.state = reply["state"].clone();
+            let mut reply = json_of(self.client.call(Request::Step(passes))?)?;
+            self.state = reply["state"].take();
             if self.collect_events
                 && let Some(events) = reply["events"].as_array()
             {
@@ -152,7 +151,10 @@ impl<'c> Run<'c> {
     /// The physics summary of the world as it is now.
     pub(super) fn physics(&self) -> Result<Value, String> {
         let mut state = json_of(self.client.call(Request::State)?)?;
-        Ok(state["physics"].take())
+        state
+            .as_object_mut()
+            .and_then(|fields| fields.remove("physics"))
+            .ok_or_else(|| "the world state has no physics summary".to_owned())
     }
 
     /// The PNG of the world as it is now.

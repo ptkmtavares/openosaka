@@ -2,8 +2,9 @@
 //!
 //! The thread's `comm` names it: the threads of this project carry a name of their own (`osaka-pass` runs the
 //! simulation, the main thread is the event loop that presents), the rest belong to the graphics driver, wgpu or the
-//! audio stack. A thread that exits keeps its last reading, so what it did still counts; a thread born during the run is
-//! counted from its first reading.
+//! audio stack. A thread that exits keeps its last reading. A thread known to be born during the run is counted from
+//! zero; when its start tick equals the initial uptime tick, its first reading is the baseline because its birth order
+//! is unknowable at that resolution. Threads missed entirely between samples cannot be counted.
 
 use std::{collections::BTreeMap, fs, path::Path};
 
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{
     per_second,
-    process::{USER_HZ, parse_stat_nice, parse_stat_ticks, parse_status},
+    process::{USER_HZ, parse_stat_nice, parse_stat_start_time, parse_stat_ticks, parse_status},
 };
 
 /// What the kernel counted for one thread.
@@ -35,7 +36,10 @@ struct Thread {
 /// What every thread of a process did over a run.
 #[derive(Default)]
 pub(super) struct Threads {
-    threads: BTreeMap<u32, Thread>,
+    threads: BTreeMap<(u32, u64), Thread>,
+    /// Boot-time clock ticks at the initial sample, when `/proc/uptime` was readable.
+    started: Option<f64>,
+    sampled: bool,
 }
 
 /// What one thread did per second over the run.
@@ -75,6 +79,14 @@ impl Threads {
     /// Reads every live thread of process `pid` under `proc`. A thread that exits while the directory is walked, and a
     /// process that is gone, read as nothing.
     pub(super) fn sample(&mut self, proc: &Path, pid: u32) {
+        if !self.sampled {
+            self.started = fs::read_to_string(proc.join("uptime"))
+                .ok()
+                .and_then(|uptime| uptime.split_whitespace().next()?.parse::<f64>().ok())
+                .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+                .map(|seconds| (seconds * USER_HZ).round());
+            self.sampled = true;
+        }
         let Ok(tasks) = fs::read_dir(proc.join(pid.to_string()).join("task")) else { return };
         for task in tasks.filter_map(Result::ok) {
             let Ok(tid) = task.file_name().to_string_lossy().parse::<u32>() else { continue };
@@ -84,20 +96,44 @@ impl Threads {
             let stat = fs::read_to_string(directory.join("stat")).ok();
             let ticks = stat.as_deref().and_then(parse_stat_ticks);
             let nice = stat.as_deref().and_then(parse_stat_nice).unwrap_or(0);
+            let Some(start_time) = stat.as_deref().and_then(parse_stat_start_time) else { continue };
+            let name = fs::read_to_string(directory.join("comm"))
+                .map_or_else(|_| "?".to_owned(), |text| text.trim_end_matches('\n').to_owned());
             let now = Counters {
                 voluntary: status.voluntary.unwrap_or(0),
                 nonvoluntary: status.nonvoluntary.unwrap_or(0),
                 ticks: ticks.unwrap_or(0),
             };
-            match self.threads.get_mut(&tid) {
-                Some(thread) => (thread.last, thread.nice) = (now, nice),
+            match self.threads.get_mut(&(tid, start_time)) {
+                Some(thread) => {
+                    (thread.last, thread.nice) = (now, nice);
+                    if name != "?" {
+                        thread.name = name;
+                    }
+                }
                 None => {
-                    let name = fs::read_to_string(directory.join("comm"))
-                        .map_or_else(|_| "?".to_owned(), |text| text.trim_end_matches('\n').to_owned());
-                    self.threads.insert(tid, Thread { name, nice, first: now, last: now });
+                    // Both `/proc/uptime` and `starttime` have clock-tick resolution; equality is ambiguous.
+                    let born_during_run = self.started.is_some_and(|started| start_time as f64 > started);
+                    let first = if born_during_run { Counters::default() } else { now };
+                    self.threads.insert((tid, start_time), Thread { name, nice, first, last: now });
                 }
             }
         }
+    }
+
+    /// Total wakeup rates of observed thread lifetimes, including threads that have exited.
+    pub(super) fn wakeup_rates(&self, seconds: f64) -> Option<(f64, f64)> {
+        if self.threads.is_empty() {
+            return None;
+        }
+        let (voluntary, nonvoluntary) =
+            self.threads.values().fold((0_u64, 0_u64), |(voluntary, nonvoluntary), thread| {
+                (
+                    voluntary.saturating_add(thread.last.voluntary.saturating_sub(thread.first.voluntary)),
+                    nonvoluntary.saturating_add(thread.last.nonvoluntary.saturating_sub(thread.first.nonvoluntary)),
+                )
+            });
+        Some((per_second(voluntary as f64, seconds), per_second(nonvoluntary as f64, seconds)))
     }
 
     /// The threads' figures over `seconds`, busiest waker first.
@@ -105,7 +141,7 @@ impl Threads {
         let mut figures: Vec<ThreadFigure> = self
             .threads
             .iter()
-            .map(|(&tid, thread)| ThreadFigure {
+            .map(|(&(tid, _), thread)| ThreadFigure {
                 tid,
                 name: if tid == pid { format!("{} (main)", thread.name) } else { thread.name.clone() },
                 nice: thread.nice,
@@ -198,23 +234,76 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_that_exits_keeps_its_last_reading_and_a_late_one_counts_from_its_first() {
+    fn exited_threads_keep_their_last_reading_and_late_threads_count_from_birth() {
         let scratch = Scratch::new("power-threads-exit");
+        fs::write(scratch.join("uptime"), "0.01 0.00\n").unwrap();
         thread(&scratch, 7, "main", 0, 0, 0);
         thread(&scratch, 8, "short", 0, 0, 0);
         let mut threads = Threads::default();
         threads.sample(&scratch, 7);
         thread(&scratch, 8, "short", 40, 0, 0);
         thread(&scratch, 9, "late", 500, 0, 0);
+        fs::write(scratch.join("7/task/9/stat"), "9 (late) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 2 0 0\n").unwrap();
         threads.sample(&scratch, 7);
         fs::remove_dir_all(scratch.join("7/task/8")).unwrap();
         thread(&scratch, 9, "late", 520, 0, 0);
+        fs::write(scratch.join("7/task/9/stat"), "9 (late) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 2 0 0\n").unwrap();
         threads.sample(&scratch, 7);
 
         let figures = threads.figures(7, 1.0);
         let wakeups = |name: &str| figures.iter().find(|figure| figure.name == name).map(ThreadFigure::wakeups_per_s);
         assert_eq!(wakeups("short"), Some(40.0), "the exited thread's work stays");
-        assert_eq!(wakeups("late"), Some(20.0), "counted from its first reading, not from zero");
+        assert_eq!(wakeups("late"), Some(520.0), "include work before its first reading");
+        assert_eq!(threads.wakeup_rates(1.0), Some((560.0, 0.0)));
+    }
+
+    #[test]
+    fn unreadable_existing_thread_does_not_count_wakeups_before_measurement() {
+        let scratch = Scratch::new("power-unreadable-thread");
+        fs::write(scratch.join("uptime"), "10.00 0.00\n").unwrap();
+        thread(&scratch, 7, "main", 0, 0, 0);
+        thread(&scratch, 8, "existing", 400, 30, 0);
+        fs::remove_file(scratch.join("7/task/8/status")).unwrap();
+        let mut threads = Threads::default();
+        threads.sample(&scratch, 7);
+        thread(&scratch, 8, "existing", 500, 40, 0);
+        threads.sample(&scratch, 7);
+        thread(&scratch, 8, "existing", 520, 43, 0);
+        threads.sample(&scratch, 7);
+        assert_eq!(threads.wakeup_rates(1.0), Some((20.0, 3.0)));
+        let figure = threads.figures(7, 1.0).into_iter().find(|figure| figure.tid == 8).unwrap();
+        assert_eq!((figure.voluntary_per_s, figure.nonvoluntary_per_s), (20.0, 3.0));
+    }
+
+    #[test]
+    fn threads_starting_in_the_initial_tick_use_the_first_reading_as_baseline() {
+        let scratch = Scratch::new("power-same-tick");
+        fs::write(scratch.join("uptime"), "0.01 0.00\n").unwrap();
+        thread(&scratch, 7, "main", 0, 0, 0);
+        thread(&scratch, 8, "unreadable", 100, 10, 0);
+        fs::remove_file(scratch.join("7/task/8/status")).unwrap();
+        let mut threads = Threads::default();
+        threads.sample(&scratch, 7);
+        thread(&scratch, 8, "unreadable", 120, 12, 0);
+        thread(&scratch, 9, "new", 200, 20, 0);
+        threads.sample(&scratch, 7);
+        thread(&scratch, 8, "unreadable", 125, 13, 0);
+        thread(&scratch, 9, "new", 207, 22, 0);
+        threads.sample(&scratch, 7);
+        assert_eq!(threads.wakeup_rates(1.0), Some((12.0, 3.0)));
+    }
+
+    #[test]
+    fn missing_boot_clock_uses_first_reading_as_the_baseline() {
+        let scratch = Scratch::new("power-no-uptime");
+        thread(&scratch, 7, "main", 0, 0, 0);
+        let mut threads = Threads::default();
+        threads.sample(&scratch, 7);
+        thread(&scratch, 8, "unknown", 500, 10, 0);
+        threads.sample(&scratch, 7);
+        thread(&scratch, 8, "unknown", 520, 12, 0);
+        threads.sample(&scratch, 7);
+        assert_eq!(threads.wakeup_rates(1.0), Some((20.0, 2.0)));
     }
 
     #[test]

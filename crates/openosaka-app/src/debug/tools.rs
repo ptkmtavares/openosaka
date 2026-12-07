@@ -50,7 +50,8 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
 
 /// The refusal of a tool name that does not exist, with the names that do (sorted).
 fn unknown_tool(tool: &str) -> String {
-    let mut names: Vec<String> = mcp::tools().iter().map(|tool| tool.name.to_string()).collect();
+    let tools = mcp::tools();
+    let mut names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
     names.sort();
     format!("{UNKNOWN_TOOL} `{tool}`; tools: {}", names.join(", "))
 }

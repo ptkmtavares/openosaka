@@ -1,10 +1,13 @@
+//! Captures native reference phases and their draw metadata for comparison with recorded fixtures.
+//!
+//! Source fixtures come from `$OPENOSAKA_RUNTIME`; the output directory contains frame records and readbacks.
 mod output;
 mod sample;
 use output::{CaptureOutput, FrameRecord};
 
 use std::{
     error::Error,
-    io::{self},
+    io,
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -54,9 +57,9 @@ pub(crate) fn run(
     capture_directory: &Path,
     backend: Backend,
 ) -> Result<(), Box<dyn Error>> {
-    let fixture_directory = sample.fixture_path()?;
     let content = ContentStore::open(content_directory)
         .map_err(|error| format!("content at {}: {error}", content_directory.display()))?;
+    let fixture_directory = sample.fixture_path()?;
     let assets = SceneAssets::resolve(&content, SELECTED_MODELS)?;
     let inputs = ReferenceInputs::load(&fixture_directory)?;
     let source_observation_path = inputs.source_observation_path().to_owned();
@@ -69,6 +72,7 @@ pub(crate) fn run(
 
     let (width, height) = sample.extent();
     let event_loop = EventLoop::new()?;
+    let mut capture_directory_guard = CaptureDirectory::create(capture_directory)?;
     let display = event_loop.owned_display_handle();
     let mut app = NativeApp {
         renderer: None,
@@ -110,8 +114,31 @@ pub(crate) fn run(
         ))
         .into());
     }
+    capture_directory_guard.complete = true;
     println!("Captured {} at {}x{} to {}", sample.name(), width, height, capture_directory.display());
     Ok(())
+}
+
+struct CaptureDirectory<'a> {
+    path: &'a Path,
+    complete: bool,
+}
+
+impl<'a> CaptureDirectory<'a> {
+    fn create(path: &'a Path) -> io::Result<Self> {
+        std::fs::create_dir(path).map_err(|error| {
+            io::Error::new(error.kind(), format!("creating capture directory {}: {error}", path.display()))
+        })?;
+        Ok(Self { path, complete: false })
+    }
+}
+
+impl Drop for CaptureDirectory<'_> {
+    fn drop(&mut self) {
+        if !self.complete {
+            let _ = std::fs::remove_dir_all(self.path);
+        }
+    }
 }
 
 struct NativeApp<'source, 'app> {
@@ -371,7 +398,10 @@ impl NativeApp<'_, '_> {
                     self.fail(event_loop, format!("reading back presented {phase} source target: {error}"));
                     return;
                 }
-                None => return,
+                None => {
+                    self.fail(event_loop, "renderer unavailable during readback");
+                    return;
+                }
             };
             let expected_bytes = match (self.width as usize)
                 .checked_mul(self.height as usize)
@@ -498,11 +528,7 @@ impl ApplicationHandler for NativeApp<'_, '_> {
 /// only during window creation and a tiled surface ignores later size requests, so a still
 /// unmapped window with another extent is replaced once using its own scale, never a guessed
 /// monitor.
-pub(crate) fn create_fixed_window(
-    event_loop: &ActiveEventLoop,
-    title: &str,
-    size: PhysicalSize<u32>,
-) -> Result<Window, String> {
+fn create_fixed_window(event_loop: &ActiveEventLoop, title: &str, size: PhysicalSize<u32>) -> Result<Window, String> {
     let attributes = Window::default_attributes()
         .with_title(title)
         .with_inner_size(size)
@@ -545,6 +571,32 @@ fn backend_preference_name(backend: &Backend) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_capture_can_be_retried_without_overwriting_completed_captures() {
+        let scratch = openosaka_testkit::Scratch::new("reference-retry");
+        let path = scratch.join("capture");
+        {
+            let _capture = CaptureDirectory::create(&path).unwrap();
+            std::fs::write(path.join("partial"), b"partial").unwrap();
+        }
+        assert!(!path.exists());
+        {
+            let mut capture = CaptureDirectory::create(&path).unwrap();
+            std::fs::write(path.join("complete"), b"complete").unwrap();
+            capture.complete = true;
+        }
+        assert!(CaptureDirectory::create(&path).is_err());
+        assert_eq!(std::fs::read(path.join("complete")).unwrap(), b"complete");
+    }
+
+    #[test]
+    fn invalid_inputs_do_not_create_a_capture_directory() {
+        let scratch = openosaka_testkit::Scratch::new("reference-invalid");
+        let path = scratch.join("capture");
+        assert!(run(&scratch.join("missing"), Sample::QueueV34, &path, Backend::Auto).is_err());
+        assert!(!path.exists());
+    }
 
     #[test]
     fn skipped_frames_time_out_but_presented_frames_reset_the_deadline() {

@@ -1,5 +1,6 @@
 use std::{
-    fs::{self, File, OpenOptions},
+    borrow::Cow,
+    fs::{File, OpenOptions},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
 };
@@ -11,9 +12,9 @@ use winit::dpi::PhysicalSize;
 use super::{RERENDERS_PER_PHASE, Sample};
 
 pub(super) struct CaptureOutput {
-    pub(super) directory: PathBuf,
-    pub(super) frames: Option<BufWriter<File>>,
-    pub(super) pending_frames: Vec<FrameRecord>,
+    directory: PathBuf,
+    frames: Option<BufWriter<File>>,
+    pending_frames: Vec<FrameRecord>,
 }
 
 impl CaptureOutput {
@@ -50,12 +51,6 @@ impl CaptureOutput {
         backend_preference: &str,
     ) -> io::Result<()> {
         if self.frames.is_none() {
-            fs::create_dir(&self.directory).map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!("creating capture directory {}: {error}", self.directory.display()),
-                )
-            })?;
             let (source_width, source_height) = sample.source_extent();
             let (width, height) = sample.extent();
             let capture_info = format!(
@@ -72,7 +67,7 @@ impl CaptureOutput {
                  renderer_device={}\n\
                  rerenders_per_phase={}\n\
                  readbacks_per_phase=2\n\
-                 frozen_snapshot_repeats=1,3\n\
+                 frozen_snapshot_repeats=1,{}\n\
                  marker_phase_role={}\n\
                  reference_phase_role={}\n\
                  readback_source=owned offscreen source target shared with the UNORM present-copy path; not a compositor screenshot or released swapchain image\n\
@@ -90,6 +85,7 @@ impl CaptureOutput {
                 backend_preference,
                 tsv_value(actual_backend),
                 tsv_value(device_name),
+                RERENDERS_PER_PHASE,
                 RERENDERS_PER_PHASE,
                 sample.marker_phase_role(),
                 sample.reference_phase_role(),
@@ -282,14 +278,20 @@ pub(super) fn draw_metadata(scene: &PreparedScene<'_, '_>) -> (Vec<u8>, Vec<u8>)
     (draws, lights)
 }
 
-pub(super) fn tsv_value(value: &str) -> String {
-    value
-        .chars()
-        .map(|character| match character {
-            '\t' | '\r' | '\n' => ' ',
-            other => other,
-        })
-        .collect()
+pub(super) fn tsv_value(value: &str) -> Cow<'_, str> {
+    if value.contains(['\t', '\r', '\n']) {
+        Cow::Owned(
+            value
+                .chars()
+                .map(|character| match character {
+                    '\t' | '\r' | '\n' => ' ',
+                    other => other,
+                })
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(value)
+    }
 }
 
 pub(super) fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {

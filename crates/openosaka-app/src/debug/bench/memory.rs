@@ -27,6 +27,11 @@ const RGBA8_BYTES: u64 = 4;
 /// What the GPU allocator held at a phase: `(allocated, reserved)` bytes.
 pub(super) type GpuBytes = (u64, u64);
 
+/// Formats allocated and reserved GPU memory in MiB.
+fn gpu_text(gpu: Option<GpuBytes>) -> String {
+    gpu.map_or_else(|| "n/a".to_owned(), |(used, held)| format!("{:.1} ({:.1})", used as f64 / MIB, held as f64 / MIB))
+}
+
 /// One reading.
 #[derive(Debug, Clone, Copy)]
 struct Phase {
@@ -100,26 +105,23 @@ impl Phases {
 
     /// The readings as the table `debug bench --memory` prints.
     pub(super) fn lines(&self) -> Vec<String> {
-        let kib =
+        let mib_text =
             |value: Option<u64>| value.map_or_else(|| "n/a".to_owned(), |kib| format!("{:.1}", kib as f64 / 1024.0));
         let mut lines = vec![format!(
             "{:<26} {:>9} {:>10} {:>8} {:>8} {:>8} {:>8} {:>17}",
             "phase", "time (ms)", "heap MiB", "RSS MiB", "anon", "file", "shmem", "GPU MiB (of held)"
         )];
         for row in &self.rows {
-            let gpu = row.gpu.map_or_else(
-                || "n/a".to_owned(),
-                |(used, held)| format!("{:.1} ({:.1})", used as f64 / MIB, held as f64 / MIB),
-            );
+            let gpu = gpu_text(row.gpu);
             lines.push(format!(
                 "{:<26} {:>9.1} {:>10.1} {:>8} {:>8} {:>8} {:>8} {:>17}",
                 row.name,
                 row.seconds * 1000.0,
                 row.heap_bytes as f64 / MIB,
-                kib(row.resident.map(|resident| resident.total_kib)),
-                kib(row.resident.map(|resident| resident.anon_kib)),
-                kib(row.resident.map(|resident| resident.file_kib)),
-                kib(row.resident.map(|resident| resident.shmem_kib)),
+                mib_text(row.resident.map(|resident| resident.total_kib)),
+                mib_text(row.resident.map(|resident| resident.anon_kib)),
+                mib_text(row.resident.map(|resident| resident.file_kib)),
+                mib_text(row.resident.map(|resident| resident.shmem_kib)),
                 gpu,
             ));
         }
@@ -139,16 +141,13 @@ impl Phases {
                 "cycle", "dropped", "rebuilt", "anon", "rebuild ms", "heap MiB", "GPU MiB (of held)"
             ));
             for (index, (dropped, rebuilt)) in self.cycles.iter().enumerate() {
-                let gpu = rebuilt.gpu.map_or_else(
-                    || "n/a".to_owned(),
-                    |(used, held)| format!("{:.1} ({:.1})", used as f64 / MIB, held as f64 / MIB),
-                );
+                let gpu = gpu_text(rebuilt.gpu);
                 lines.push(format!(
                     "{:>6} {:>9} {:>9} {:>9} {:>10.1} {:>10.1} {:>17}",
                     index + 1,
-                    kib(dropped.resident.map(|resident| resident.total_kib)),
-                    kib(rebuilt.resident.map(|resident| resident.total_kib)),
-                    kib(rebuilt.resident.map(|resident| resident.anon_kib)),
+                    mib_text(dropped.resident.map(|resident| resident.total_kib)),
+                    mib_text(rebuilt.resident.map(|resident| resident.total_kib)),
+                    mib_text(rebuilt.resident.map(|resident| resident.anon_kib)),
                     rebuilt.seconds * 1000.0,
                     rebuilt.heap_bytes as f64 / MIB,
                     gpu,
@@ -156,13 +155,15 @@ impl Phases {
             }
             if let Some(slope) = self.rss_growth_kib_per_cycle() {
                 lines.push(format!("RSS after the rebuild grows {slope:.1} KiB per cycle (least squares, cycle 2 on)"));
+            } else if self.cycles.len() < 4 {
+                lines.push("RSS growth slope needs at least 4 cycles".to_owned());
             }
         }
         lines
     }
 
     /// The slope of the resident set after each rebuild, in KiB per cycle, from the second cycle on (the first one
-    /// still warms the allocator's pools); `None` with fewer than three cycles or no `/proc`.
+    /// still warms the allocator's pools); `None` with fewer than four cycles or no `/proc`.
     fn rss_growth_kib_per_cycle(&self) -> Option<f64> {
         let points: Vec<(f64, f64)> = self
             .cycles

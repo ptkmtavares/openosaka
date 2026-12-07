@@ -119,7 +119,10 @@ impl Server {
         description = "Rebuilds the world a user recorded (a session directory or an openosaka report zip) and replays its inputs up to an update (default: the end), checking the recorded digests; the world then stays for inspection."
     )]
     async fn world_replay(&self, Parameters(p): Parameters<params::WorldReplay>) -> Result<CallToolResult, ErrorData> {
-        match p.into_request() {
+        let request = tokio::task::spawn_blocking(move || p.into_request())
+            .await
+            .map_err(|error| ErrorData::internal_error(format!("replay preparation failed: {error}"), None))?;
+        match request {
             Ok(request) => self.call(request).await,
             Err(message) => Ok(CallToolResult::error(vec![ContentBlock::text(message)])),
         }

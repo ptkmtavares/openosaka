@@ -506,7 +506,7 @@ fn stop_child(
 /// Whether the program is the wallpaper plugin, which asks for the low-power adapter where the window asks for the
 /// high-performance one (`GpuProfile`): it decides which adapter the probe opens.
 fn is_wallpaper(program: &OsStr) -> bool {
-    Path::new(program).file_name().is_some_and(|name| name.to_string_lossy().contains("wallpaper"))
+    Path::new(program).file_stem().is_some_and(|name| name == "openosaka-wallpaper")
 }
 
 /// The side length of the probe's offscreen target: the smallest the renderer accepts is enough to learn the adapter.
@@ -518,19 +518,32 @@ const PROBE_SIZE: u32 = 64;
 #[cfg(feature = "window")]
 fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
     use openosaka_render::{GpuContext, GpuProfile, SceneQuality};
-    let settings = settings
-        .load_existing(Some(if wallpaper { openosaka_config::Mode::Wallpaper } else { openosaka_config::Mode::Window }))
-        .ok()?;
+    let settings = match settings.load_existing(Some(if wallpaper {
+        openosaka_config::Mode::Wallpaper
+    } else {
+        openosaka_config::Mode::Window
+    })) {
+        Ok(settings) => settings,
+        Err(error) => {
+            eprintln!("warning: cannot load adapter probe settings: {error}");
+            return None;
+        }
+    };
     let profile = if wallpaper { GpuProfile::Wallpaper } else { GpuProfile::Interactive };
     // The presenter is bound last so it drops before its context.
-    let (context, _presenter) = GpuContext::headless(
+    let (context, _presenter) = match GpuContext::headless(
         (PROBE_SIZE, PROBE_SIZE),
         settings.graphics.backend,
         profile,
         &settings.graphics.gpu,
         SceneQuality::from_settings(&settings),
-    )
-    .ok()?;
+    ) {
+        Ok(renderer) => renderer,
+        Err(error) => {
+            eprintln!("warning: cannot probe adapter: {error}");
+            return None;
+        }
+    };
     for warning in context.warnings() {
         eprintln!("warning: {warning}");
     }
@@ -672,6 +685,7 @@ mod tests {
             fs::create_dir_all(&sensor).unwrap();
             fs::write(sensor.join("name"), "amdgpu\n").unwrap();
             fs::create_dir_all(roots.proc.join("7/task/7")).unwrap();
+            fs::write(roots.proc.join("uptime"), "0.01 0.00\n").unwrap();
             Self { roots }
         }
 
@@ -695,6 +709,29 @@ mod tests {
                 .unwrap();
             }
         }
+    }
+
+    #[test]
+    fn process_wakeups_include_a_thread_born_during_measurement() {
+        let scratch = Scratch::new("power-late-thread");
+        let machine = Machine::new(&scratch);
+        let t0 = Instant::now();
+        machine.set([0, 0], [0, 10, 0, 1000, 1000]);
+        let main = machine.roots.proc.join("7/task/7");
+        fs::write(main.join("stat"), "7 (main) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 1 0 0\n").unwrap();
+        let mut run = Run::start(&machine.roots, Some(7), SECOND, t0).with_threads();
+        let late = machine.roots.proc.join("7/task/8");
+        fs::create_dir(&late).unwrap();
+        fs::write(late.join("status"), status(30, 4, 0, 0)).unwrap();
+        fs::write(late.join("stat"), "8 (late) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 2 0 0\n").unwrap();
+        fs::write(late.join("comm"), "late\n").unwrap();
+        machine.set([0, 0], [0, 20, 2, 1000, 1000]);
+        run.sample(t0 + SECOND);
+        let report = run.finish(t0 + 2 * SECOND);
+        let process = report.process.unwrap().unwrap();
+        assert_eq!((process.voluntary_per_s, process.nonvoluntary_per_s), (20.0, 3.0));
+        let late = report.threads.unwrap().into_iter().find(|thread| thread.tid == 8).unwrap();
+        assert_eq!((late.voluntary_per_s, late.nonvoluntary_per_s), (15.0, 2.0));
     }
 
     #[test]

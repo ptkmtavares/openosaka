@@ -8,9 +8,9 @@ use std::{error::Error, fs, path::Path};
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_content::ContentStore;
-use openosaka_runtime::debug::{AuditOutput, TransitionAuditOptions, transition_audit};
+use openosaka_runtime::debug::{AuditOutput, DressAuditOptions, TransitionAuditOptions, dress_audit, transition_audit};
 
-use crate::debug_args::{AuditGroupArgs, TransitionsArgs};
+use crate::debug_args::{AuditGroupArgs, DressArgs, TransitionsArgs};
 
 /// Sets each named field of `$options` to the flag's value when the flag was given.
 macro_rules! given {
@@ -105,9 +105,7 @@ pub(crate) fn transitions(settings_args: &SettingsArgs, args: TransitionsArgs) -
 }
 
 /// `debug audit dress`.
-pub(crate) fn dress(settings_args: &SettingsArgs, args: crate::debug_args::DressArgs) -> Result<(), Box<dyn Error>> {
-    use openosaka_runtime::debug::{DressAuditOptions, dress_audit};
-
+pub(crate) fn dress(settings_args: &SettingsArgs, args: DressArgs) -> Result<(), Box<dyn Error>> {
     let mut options = DressAuditOptions::default();
     given!(options, args, seeds, updates, every, sequence, forced, forced_stride, modes, list);
     if let Some(canvas) = args.canvas {

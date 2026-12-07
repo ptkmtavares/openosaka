@@ -23,8 +23,7 @@ fn offer(offer: &Offer) -> Value {
 }
 
 /// The physics and transition summary: per-garment reach, the presented body's distance from the authoritative one,
-/// the hair (the free guides in the head's frame) and, with `secondary_physics` on, how far the
-/// hair and each garment are inside the room and the body shapes, and the collider world's counters and cost.
+/// the hair (the free guides in the head's frame), penetration, and the collider world's counters and cost.
 pub(super) fn physics(physics: &Physics) -> Value {
     let mut value = json!({
         "cloth": physics.cloth.iter().map(|piece| json!({ "reach": piece.reach, "pinned": piece.pinned, "loose": piece.loose })).collect::<Vec<_>>(),
