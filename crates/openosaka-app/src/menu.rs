@@ -12,9 +12,13 @@ const SLIDE_DURATION: Duration = Duration::from_millis(100);
 /// Starting X at the reference size (root translation of -64000 at 0.01 pixels/unit). Source: `0042aa35..0042aa57`.
 const SLIDE_START_X: f32 = -640.0;
 
+/// Entrance phase controlling when panel input is accepted.
 enum Slide {
+    /// The first presented panel frame has not started the entrance.
     Waiting,
+    /// The panel is sliding in from its starting position.
     Entering(Instant),
+    /// The panel is in place.
     Settled,
 }
 
@@ -25,10 +29,15 @@ pub(crate) struct Controls {
     pub resolution: u8,
     /// `WindowMode` 0..=2.
     pub shape: u8,
+    /// Whether the window position is fixed.
     pub fix: bool,
+    /// Whether the window stays above other windows.
     pub topmost: bool,
+    /// Whether the camera moves automatically.
     pub camera: bool,
+    /// Whether cloth simulation is enabled.
     pub hirahira: bool,
+    /// Whether sound is enabled.
     pub sound: bool,
 }
 
@@ -58,12 +67,13 @@ impl Controls {
     }
 }
 
-/// What the caller must do after an input. Cues are the original menu sounds (`PlayCue`, `00457fa0`): `open` when the
-/// panel opens (`0042a9fc`), `kettei` on every control press and confirm (12 sites `0042ab94..0042b3bc`), `cancel`
-/// when a dialog is declined (`0042ac1e`, `0042ad62`).
+/// What the caller must do after an input, including the original menu sound cue.
+/// Source: 00457fa0, 0042a9fc, 0042ab94..0042b3bc, 0042ac1e, 0042ad62.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Outcome {
+    /// Sound cue to play, if any.
     pub cue: Option<&'static str>,
+    /// Action to apply, if any.
     pub action: Option<Action>,
     /// The panel needs a redraw.
     pub redraw: bool,
@@ -84,13 +94,19 @@ pub(crate) enum Action {
 /// Keyboard commands the panel understands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Key {
+    /// Move focus forwards.
     Next,
+    /// Move focus backwards.
     Previous,
+    /// Activate the focused control.
     Activate,
 }
 
+/// Panel visibility, focus, controls and entrance state.
 pub(crate) struct Menu {
+    /// Whether the panel is open.
     pub visible: bool,
+    /// Current control values.
     pub controls: Controls,
     /// Balance and completion read at the last pause boundary; the panel is not drawn before they are known.
     pub values: Option<MenuValues>,
@@ -169,9 +185,13 @@ impl Menu {
                 Outcome { action: (!self.controls.is(setting)).then_some(Action::Apply(setting)), ..press }
             }
             (None, MenuTarget::Initialize) => {
-                Outcome { cue: Some("kettei"), ..self.show_dialog(MenuDialog::Initialize) }
+                self.show_dialog(MenuDialog::Initialize);
+                press
             }
-            (None, MenuTarget::Quit) => Outcome { cue: Some("kettei"), ..self.show_dialog(MenuDialog::Quit) },
+            (None, MenuTarget::Quit) => {
+                self.show_dialog(MenuDialog::Quit);
+                press
+            }
             (None, MenuTarget::Decide) => Outcome { action: Some(Action::Resume), ..press },
             (Some(_), MenuTarget::DialogCancel) => self.close_dialog(),
             (Some(dialog), MenuTarget::DialogConfirm) => {
@@ -309,10 +329,13 @@ mod tests {
     }
 
     fn focus(menu: &mut Menu, target: MenuTarget) -> Outcome {
-        while menu.focus != Some(target) {
+        for _ in 0..=menu_targets(menu.dialog).len() {
+            if menu.focus == Some(target) {
+                return menu.key(Key::Activate);
+            }
             menu.key(Key::Next);
         }
-        menu.key(Key::Activate)
+        panic!("menu target {target:?} is not reachable");
     }
 
     /// Quit and Initialize act only after their confirm dialog; the safe choice backs out without acting.

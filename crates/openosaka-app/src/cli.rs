@@ -3,12 +3,12 @@
 //! the developer commands live under `openosaka debug`.
 #![expect(
     dead_code,
-    reason = "the tree is complete in every build: the arguments of a command whose feature is compiled out, or whose handler is not written yet, are never read"
+    reason = "the tree is complete in every build, including arguments of commands whose feature is compiled out"
 )]
 
 use std::{ffi::OsString, path::PathBuf, sync::LazyLock};
 
-use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use openosaka_config::{
     Mode, SaveName,
     cli::{PersistenceArgs, SettingsArgs},
@@ -355,9 +355,8 @@ Your own presets are the files `presets/NAME.toml` next to the settings file, wi
 settings file listing only what the preset sets. `apply` writes a preset into the settings file; `--preset NAME` \
 applies one for a single run without writing it.\n\n\
 create: with no settings named, a preset holds what `config show` lists as changed (the file, `--set` and `--preset` \
-of this command), without the settings that belong to this computer or to one run (`paths.*`, `game.seed`, \
-`game.initialize`, `game.save`, `app.mode`, `wallpaper.output`); naming settings puts exactly those in, and `--from` \
-copies another preset.")]
+of this command), without settings that belong to this computer or to one run; naming settings puts exactly those in, \
+and `--from` copies another preset.")]
 pub(crate) enum PresetCommand {
     /// List the presets
     List,
@@ -422,6 +421,17 @@ pub(crate) struct ResetArgs {
     pub yes: bool,
 }
 
+/// The type of project created by `mod init`.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub(crate) enum ModTemplate {
+    /// Replace a model material.
+    Material,
+    /// Add a decoration.
+    Decor,
+    /// Replace a sound event.
+    SoundEvent,
+}
+
 /// `openosaka mod`.
 #[derive(Subcommand, Debug)]
 #[command(long_about = "Install, rebuild and manage mods.\n\n\
@@ -462,8 +472,8 @@ pub(crate) enum ModCommand {
         /// Directory to create
         directory: PathBuf,
         /// Starter template
-        #[arg(long, default_value = "material", value_parser = ["material", "decor", "sound-event"])]
-        template: String,
+        #[arg(long, default_value = "material", value_enum)]
+        template: ModTemplate,
     },
     /// Enable an installed mod at the end of the load order
     Enable {

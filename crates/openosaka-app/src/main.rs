@@ -6,10 +6,10 @@
 //! content/settings/save import), `mods` (`mod add|build|list`), `debug` (the developer suite: the MCP server,
 //! scenarios, the world thread they share, the reference-profile capture), `simulate`
 //! (windowed/headless/capture run, HUD, splash, input, the F12 bug mark),
-//! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers), `wizard` (the guided setup), `png` (PNG encoding and the `debug` tools'
-//! pixel buffer). `main` parses the command line,
-//! installs the crash hook and dispatches.
-//! Must not depend on `openosaka-wallpaper` (it launches that executable as an optional plugin) or `openosaka-audio` directly.
+//! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers), `wizard` (the guided setup),
+//! `open` (path opening), `png` (PNG encoding and the debug tools' pixel buffer), and `ppm` (capture output).
+//! `main` parses the command line, installs the crash hook and dispatches. The launcher and wallpaper launcher are
+//! separate binaries. Production dependencies do not include `openosaka-wallpaper` or `openosaka-audio` directly.
 //!
 //! Cargo features (all on by default): `window` (winit/wgpu window, menu, cursor, shape; off = `play --headless` runs
 //! only), `import` (the `import` subcommand), `mods` (the `mod` subcommand; needs `import`), `wallpaper` (the
@@ -29,6 +29,7 @@ mod config_cmd;
 mod cursor;
 #[cfg(feature = "debug")]
 mod debug;
+// The command tree remains available when the debug implementation is compiled out.
 #[path = "debug/args.rs"]
 mod debug_args;
 mod doctor;
@@ -54,6 +55,7 @@ mod wizard;
 #[cfg(all(windows, any(feature = "window", feature = "wizard")))]
 use openosaka_desktop::windows_error;
 #[cfg(all(windows, not(any(feature = "window", feature = "wizard"))))]
+// A feature-free Windows build still needs to report failures without a console.
 #[path = "../../openosaka-desktop/src/windows_error.rs"]
 pub mod windows_error;
 
@@ -339,7 +341,6 @@ fn audit_command(settings: &SettingsArgs, command: AuditCommand) -> Result<(), A
 }
 
 /// Whether the user can answer a question: both the input and the prompt reach a terminal.
-#[cfg(feature = "import")]
 fn interactive() -> bool {
     use io::IsTerminal;
     io::stdin().is_terminal() && io::stderr().is_terminal()
@@ -407,7 +408,7 @@ fn mod_command(settings: &SettingsArgs, command: ModCommand) -> Result<(), AppEr
 fn reference_command(settings: &SettingsArgs, args: debug_args::ReferenceArgs) -> Result<(), AppError> {
     #[cfg(feature = "window")]
     {
-        let settings = settings.load_existing(Some(openosaka_config::Mode::Window))?;
+        let settings = settings.load_existing(Some(Mode::Window))?;
         let (content, backend) = (settings.content_path(), settings.graphics.backend);
         let sample = debug::reference::Sample::parse(&args.sample)?;
         match std::fs::symlink_metadata(&args.capture_dir) {
@@ -448,7 +449,7 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> 
     {
         match outcome {
             wizard::Outcome::Imported => {
-                *settings = args.load(Some(openosaka_config::Mode::Window))?;
+                *settings = args.load(Some(Mode::Window))?;
                 return settings.content_dir().map_err(|error| AppError::NotSetUp(error.to_string()));
             }
             wizard::Outcome::Failed(message) => return Err(AppError::Shown(message)),
@@ -466,7 +467,7 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> 
         let preamble = format!("Imported content not found at {}.\n", settings.content_path().display());
         let Some(game) = prompt_game_dir(&preamble)? else { return Err(AppError::NotSetUp(hint)) };
         import::run(&ImportArgs { game: Some(game), ..ImportArgs::default() }, args)?;
-        *settings = args.load(Some(openosaka_config::Mode::Window))?;
+        *settings = args.load(Some(Mode::Window))?;
         return settings.content_dir().map_err(|error| AppError::NotSetUp(error.to_string()));
     }
     let _ = args;
@@ -516,7 +517,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     };
     // Read before `load`, which creates the new file and silences it.
     let old_format = old_format_warning(settings_args);
-    let mut settings = settings_args.load(Some(openosaka_config::Mode::Window))?;
+    let mut settings = settings_args.load(Some(Mode::Window))?;
     // The profile is resolved first: a bad persistence request ends the run before any content or profile is touched.
     let headless_passes = developer.headless;
     let persistence = settings.persistence(
@@ -619,7 +620,7 @@ fn old_format_warning(args: &SettingsArgs) -> Option<String> {
 #[cfg(feature = "debug")]
 #[expect(clippy::panic, reason = "the command exists to panic: it tests the crash hook")]
 fn crash_test(settings_args: &SettingsArgs) -> Result<(), AppError> {
-    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
+    let settings = settings_args.load_existing(Some(Mode::Window))?;
     let spec = JournalSpec::for_play("crash-test", build_info(), &settings, &settings_args.overrides(), Vec::new())
         .ok_or("the session journal is off (debug.journal = false, or there is no state directory)")?;
     drop(SESSION_DIR.set(spec.dir.clone()));

@@ -101,7 +101,7 @@ fn cfg_changes(
     (all, warnings)
 }
 
-/// The most bytes `tsu_han.cfg` may hold (our choice; the original's is 441 bytes).
+/// The most bytes `tsu_han.cfg` may hold, an importer limit.
 const CFG_MAX_BYTES: u64 = 64 << 10;
 
 /// A file of the original game that may be absent: a warning says it was skipped.
@@ -152,7 +152,6 @@ fn import_game(
     warnings: &mut Vec<String>,
 ) -> Result<(), Box<dyn Error>> {
     let Layout { settings_path, content } = layout;
-    // 1. Content.
     let outcome = openosaka_import::import_game(source, content)?;
     let manifest = outcome.manifest;
     let mut kinds: Vec<(&str, usize)> = Vec::new();
@@ -168,7 +167,7 @@ fn import_game(
         println!("  {kind}: {n}");
     }
 
-    // 2./4. Settings: tsu_han.cfg values for keys not yet defined, plus `paths.content`.
+    // Preserve keys already present when importing settings.
     warnings.extend(outcome.warnings);
     let existing = match std::fs::read_to_string(settings_path) {
         Ok(text) => defined_keys(&text).map_err(|message| format!("{}: {message}", settings_path.display()))?,
@@ -321,7 +320,7 @@ pub(crate) fn run_carrying(
         import_game(source, layout, settings, carry, &mut warnings)?;
     }
 
-    // 3. Legacy save: installed (already converted above) as the profile's native save.
+    // Install the converted legacy save as the profile's native save.
     let result = match (legacy, persistence) {
         (None, _) => {
             println!("save: not imported");

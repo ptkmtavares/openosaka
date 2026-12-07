@@ -17,9 +17,10 @@ use winit::{
     window::{Cursor, CursorIcon, CustomCursor},
 };
 
-/// Radius of the camera-orbit circle as a fraction of the smaller client side.
+/// Radius of the camera-orbit circle as a fraction of the smaller client side. Source: 00459bf0.
 const CAMERA_RADIUS: f64 = 0.35;
 
+/// Interaction class under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Region {
     /// Class 0.
@@ -32,9 +33,10 @@ pub(crate) enum Region {
     Shop,
 }
 
-/// `00459bf0`, with the two halves of the window switchable (`[drag]`). `client` is the window's client size and
-/// `position` the cursor in the same pixels. The original's circle turns the camera and the rest moves the window; when
-/// only one of the two is on, it takes the whole window, and when neither is, nothing but the shop reacts.
+/// Determines the interaction region with the two halves of the window switchable (`[drag]`). `client` is the window's
+/// client size and `position` the cursor in the same pixels. `inert` means the ending or open panel takes precedence.
+/// When only one drag operation is enabled it takes the whole window; when neither is, only the shop reacts.
+/// Source: 00459bf0.
 pub(crate) fn region(
     inert: bool,
     shop_hit: bool,
@@ -73,11 +75,16 @@ pub(crate) fn shape(region: Region, fixed: bool, rotating: bool) -> Shape {
     }
 }
 
+/// Cursor image selected for an interaction class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
+    /// Default arrow.
     Arrow,
+    /// Window movement cursor.
     Move,
+    /// Camera orbit cursor.
     Rotate,
+    /// Shop purchase cursor.
     Pay,
 }
 
@@ -101,6 +108,7 @@ impl Cursors {
         Ok(Self { custom: [make("cursor_move")?, make("cursor_rotate")?, make("cursor_pay")?] })
     }
 
+    /// Returns the platform cursor for the selected image.
     pub(crate) fn get(&self, shape: Shape) -> Cursor {
         let index = match shape {
             Shape::Arrow => return CursorIcon::Default.into(),

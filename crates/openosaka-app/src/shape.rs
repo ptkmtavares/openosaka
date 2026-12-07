@@ -1,7 +1,6 @@
 //! `Window&Clip`: the window's bounding shape from the original clipper mask (`SetWindowRgn` in the original).
 //! X11 uses the SHAPE extension; Windows uses `SetWindowRgn` (user32/gdi32 FFI). Wayland and macOS have no
 //! client-set window shape and report an explicit error instead of silently ignoring the mode.
-//! The Windows backend is compiled for `*-windows-*` targets but has not been verified natively yet.
 
 use winit::window::Window;
 
@@ -35,7 +34,7 @@ mod imp {
         }
     }
 
-    /// Kept across calls: the shape is re-applied on every resize and a connect per call is a full X handshake.
+    /// Kept across calls to avoid a full X handshake on resize; assumes the window belongs to `$DISPLAY`.
     static CONNECTION: std::sync::Mutex<Option<x11rb::rust_connection::RustConnection>> = std::sync::Mutex::new(None);
 
     /// `Err((true, _))` means the connection itself failed (worth one reconnect); `false` is a definitive failure.
@@ -116,7 +115,7 @@ mod imp {
 
     type Handle = *mut c_void;
     #[repr(C)]
-    #[derive(Default)]
+    #[derive(Clone, Copy, Default)]
     struct Rect {
         left: i32,
         top: i32,
@@ -130,8 +129,10 @@ mod imp {
         y: i32,
     }
 
+    /// Region data type for rectangles (Win32 RGNDATAHEADER).
     const RDH_RECTANGLES: i32 = 1;
-    const HEADER_SIZE: usize = 32; // sizeof(RGNDATAHEADER)
+    /// Size of the Win32 RGNDATAHEADER in bytes.
+    const HEADER_SIZE: usize = 32;
 
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -156,15 +157,12 @@ mod imp {
         /// One `ExtCreateRegion` call over `RGNDATAHEADER` + `RECT[]`; no rectangles gives an empty region.
         fn from_rects(rects: &[Rect]) -> Result<Self, String> {
             let Some(first) = rects.first() else { return Self::new(0, 0, 0, 0) };
-            let bound = rects.iter().fold(
-                Rect { left: first.left, top: first.top, right: first.right, bottom: first.bottom },
-                |b, r| Rect {
-                    left: b.left.min(r.left),
-                    top: b.top.min(r.top),
-                    right: b.right.max(r.right),
-                    bottom: b.bottom.max(r.bottom),
-                },
-            );
+            let bound = rects.iter().fold(*first, |b, r| Rect {
+                left: b.left.min(r.left),
+                top: b.top.min(r.top),
+                right: b.right.max(r.right),
+                bottom: b.bottom.max(r.bottom),
+            });
             let rects_bytes = std::mem::size_of_val(rects);
             let total = HEADER_SIZE + rects_bytes;
             // i32 words keep the 4-byte alignment RGNDATA needs; header is 8 words, then 4 per rectangle.
@@ -187,8 +185,8 @@ mod imp {
     }
     impl Drop for Region {
         fn drop(&mut self) {
-            // SAFETY: the handle is a live region we own.
-            unsafe { DeleteObject(self.0) };
+            // SAFETY: the handle is a live region we own. Drop cannot report a failed deletion.
+            let _ = unsafe { DeleteObject(self.0) };
         }
     }
 

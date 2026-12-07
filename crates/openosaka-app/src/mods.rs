@@ -1,19 +1,14 @@
 //! Installed-mod management through `openosaka-import::modpack`.
 //! Reports are printed in English; an error exits with status 1 (see `main`).
 
-use std::error::Error;
+use std::{error::Error, path::Path};
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_import::modpack::{self, BuildReport, ListReport, ModState, RelativeOrder};
 
-use crate::cli::{ModCommand, ModProfileCommand};
+use crate::cli::{ModCommand, ModProfileCommand, ModTemplate};
 
-fn print_targets(
-    content: &std::path::Path,
-    mods: &std::path::Path,
-    prefix: Option<&str>,
-    model: Option<&str>,
-) -> Result<(), Box<dyn Error>> {
+fn print_targets(content: &Path, mods: &Path, prefix: Option<&str>, model: Option<&str>) -> Result<(), Box<dyn Error>> {
     let store = openosaka_content::ContentStore::open_with_mods(content, mods)?;
     for warning in store.warnings() {
         eprintln!("warning: {warning}");
@@ -176,13 +171,22 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
             print_targets(&content, &mods, prefix.as_deref(), model.as_deref())?;
         }
         ModCommand::Init { id, directory, template } => {
-            match template.as_str() {
-                "decor" => modpack::init_decor(&id, &directory)?,
-                "sound-event" => modpack::init_sound_event(&id, &directory)?,
-                _ => modpack::init(&id, &directory)?,
-            }
-            println!("Created {template} project in {}", directory.display());
-            if template == "material" {
+            let name = match template {
+                ModTemplate::Material => {
+                    modpack::init(&id, &directory)?;
+                    "material"
+                }
+                ModTemplate::Decor => {
+                    modpack::init_decor(&id, &directory)?;
+                    "decor"
+                }
+                ModTemplate::SoundEvent => {
+                    modpack::init_sound_event(&id, &directory)?;
+                    "sound-event"
+                }
+            };
+            println!("Created {name} project in {}", directory.display());
+            if matches!(template, ModTemplate::Material) {
                 println!("Next: openosaka mod targets --model OSAKA");
             }
             println!("Next: run openosaka mod build --check with the project directory as its last argument");

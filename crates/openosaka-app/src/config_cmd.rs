@@ -3,8 +3,8 @@
 //! drives the writer (`Settings::update`, `Settings::reset_all`, `Preset::write`).
 use std::{
     collections::BTreeSet,
-    ffi::OsString,
-    io::{self, IsTerminal, Write},
+    ffi::{OsStr, OsString},
+    io::{self, Write},
     path::{Path, PathBuf},
     process,
 };
@@ -56,14 +56,14 @@ enum Source {
     Default,
 }
 
-impl Source {
-    fn name(self) -> String {
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Set => "set".to_owned(),
-            Self::Preset => "preset".to_owned(),
-            Self::Table(mode) => format!("{} table", mode.as_str()),
-            Self::File => "file".to_owned(),
-            Self::Default => "default".to_owned(),
+            Self::Set => f.write_str("set"),
+            Self::Preset => f.write_str("preset"),
+            Self::Table(mode) => write!(f, "{} table", mode.as_str()),
+            Self::File => f.write_str("file"),
+            Self::Default => f.write_str("default"),
         }
     }
 }
@@ -78,6 +78,11 @@ fn address_of(name: &str, surface: Option<Mode>) -> Result<Address, AppError> {
 /// The text of a value as the settings file would hold it, or `unset`.
 fn literal(value: Option<impl std::fmt::Display>) -> String {
     value.map_or_else(|| UNSET.to_owned(), |value| value.to_string())
+}
+
+/// The registry's default as text, including the absence of a default.
+fn default_text(key: &Key) -> &str {
+    if key.default.is_empty() { UNSET } else { key.default }
 }
 
 /// The first sentence of a key's documentation.
@@ -177,17 +182,17 @@ fn show(args: &SettingsArgs, all: bool, json: bool, surface: Option<Mode>) -> Re
     if json {
         let entries: Vec<Json> = keys::keys()
             .map(|key| {
-                json!({
+                Ok(json!({
                     "key": key.name,
-                    "value": key.get(&settings).and_then(|value| serde_json::to_value(&value).ok()),
-                    "default": key.default_value().and_then(|value| serde_json::to_value(&value).ok()),
-                    "source": source_of(key, args, &origins, surface).name(),
+                    "value": key.get(&settings).map(|value| serde_json::to_value(&value)).transpose()?,
+                    "default": key.default_value().map(|value| serde_json::to_value(&value)).transpose()?,
+                    "source": source_of(key, args, &origins, surface).to_string(),
                     "scope": key.scope.as_str(),
                     "doc": key.doc,
                     "values": key.values,
-                })
+                }))
             })
-            .collect();
+            .collect::<Result<_, serde_json::Error>>()?;
         println!("{}", serde_json::to_string_pretty(&json!({ "file": file, "keys": entries }))?);
         return Ok(());
     }
@@ -207,7 +212,7 @@ fn show(args: &SettingsArgs, all: bool, json: bool, surface: Option<Mode>) -> Re
             "  {} = {}   ({})   {}",
             key.short_name(),
             literal(key.get(&settings)),
-            source.name(),
+            source,
             first_sentence(key.doc)
         );
         shown += 1;
@@ -263,7 +268,7 @@ fn reset(args: &SettingsArgs, reset: &ResetArgs) -> Result<(), AppError> {
     if address.mode.is_some() {
         println!("{name} is removed from {}: the frontend reads the shared value again", path.display());
     } else {
-        let default = if address.key.default.is_empty() { UNSET } else { address.key.default };
+        let default = default_text(address.key);
         println!("{name} is back to its default ({default}) in {}", path.display());
     }
     Ok(())
@@ -275,7 +280,7 @@ pub(crate) fn confirmed(yes: bool, question: &str, refusal: impl FnOnce() -> Str
     if yes {
         return Ok(true);
     }
-    if !(io::stdin().is_terminal() && io::stderr().is_terminal()) {
+    if !crate::interactive() {
         return Err(refusal().into());
     }
     eprint!("{question} [y/N] ");
@@ -451,7 +456,7 @@ fn explain(name: Option<&str>) -> Result<(), AppError> {
             let key = address_of(name, None)?.key;
             println!("{}", key.name);
             println!("  values:  {}", key.values);
-            println!("  default: {}", if key.default.is_empty() { UNSET } else { key.default });
+            println!("  default: {}", default_text(key));
             println!("  scope:   {}", key.scope.describe());
             if key.scope.overridable() {
                 for mode in Mode::ALL {
@@ -475,7 +480,7 @@ fn explain(name: Option<&str>) -> Result<(), AppError> {
                     section = key.section();
                     println!("[{section}]");
                 }
-                let default = if key.default.is_empty() { UNSET } else { key.default };
+                let default = default_text(key);
                 println!("  {}   {}   (default {default}; {})", key.name, key.values, key.scope.as_str());
                 println!("      {}", first_sentence(key.doc));
             }
@@ -502,7 +507,7 @@ fn editor_for(path: &Path) -> Result<OsString, AppError> {
 }
 
 /// Runs `editor` on `path` and waits.
-fn run_editor(editor: &std::ffi::OsStr, path: &Path) -> Result<(), AppError> {
+fn run_editor(editor: &OsStr, path: &Path) -> Result<(), AppError> {
     // A whole existing path takes precedence over a command with whitespace-separated arguments.
     let mut command = if Path::new(editor).is_file() {
         let path = Path::new(editor);

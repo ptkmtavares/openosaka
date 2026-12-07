@@ -96,7 +96,7 @@ impl Report {
     /// Runs every check. `gpu` = false skips the graphics check (`doctor --no-gpu`, the bug report). A settings file
     /// that does not load fails the `settings` check and leaves out the checks that need the settings.
     pub(crate) fn collect(args: &SettingsArgs, gpu: bool) -> Self {
-        let loaded = args.load_existing(Some(openosaka_config::Mode::Window));
+        let loaded = args.load_existing(Some(Mode::Window));
         let settings = loaded.as_ref().ok();
         let mut checks = vec![build_check(), settings_check(args, &loaded)];
         if let Some(settings) = settings {
@@ -195,9 +195,7 @@ fn settings_check(args: &SettingsArgs, loaded: &io::Result<Settings>) -> Check {
             );
         }
     };
-    if args.config.is_none()
-        && let Some(warning) = default().and_then(|path| openosaka_config::old_format_warning(&path))
-    {
+    if let Some(warning) = crate::old_format_warning(args) {
         let detail = warning.strip_prefix("warning: ").unwrap_or(&warning).to_owned();
         return Check::new("settings", Status::Warn, detail).with_fix(
             "set what you need again with `openosaka config set KEY VALUE` (`openosaka config explain` lists the keys)",

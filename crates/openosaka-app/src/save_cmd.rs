@@ -2,7 +2,10 @@
 //! work is `openosaka_runtime::saves`; this module formats what it finds, asks before a deletion and keeps `game.save` (the
 //! save that plays) pointing at a save that exists.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use openosaka_config::{Change, SaveName, cli::SettingsArgs};
 use openosaka_runtime::saves::{Condition, SaveInfo, Saves};
@@ -12,10 +15,12 @@ use crate::{AppError, cli::SaveCommand, config_cmd};
 
 /// The key that names the save that plays.
 const SAVE_KEY: &str = "game.save";
-/// Seconds in a minute, an hour and a day: the units `saved` is told in.
-const MINUTE: u64 = 60;
-const HOUR: u64 = 60 * MINUTE;
-const DAY: u64 = 24 * HOUR;
+/// Seconds in a minute, for save age display.
+const SECONDS_PER_MINUTE: u64 = 60;
+/// Seconds in an hour, for save age display.
+const SECONDS_PER_HOUR: u64 = 60 * SECONDS_PER_MINUTE;
+/// Seconds in a day, for save age display.
+const SECONDS_PER_DAY: u64 = 24 * SECONDS_PER_HOUR;
 
 /// Runs one `save` subcommand.
 pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppError> {
@@ -43,10 +48,10 @@ pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppEr
 fn ago(elapsed: Duration) -> String {
     let seconds = elapsed.as_secs();
     let (count, unit) = match seconds {
-        0..MINUTE => return "just now".to_owned(),
-        MINUTE..HOUR => (seconds / MINUTE, "minute"),
-        HOUR..DAY => (seconds / HOUR, "hour"),
-        _ => (seconds / DAY, "day"),
+        0..SECONDS_PER_MINUTE => return "just now".to_owned(),
+        SECONDS_PER_MINUTE..SECONDS_PER_HOUR => (seconds / SECONDS_PER_MINUTE, "minute"),
+        SECONDS_PER_HOUR..SECONDS_PER_DAY => (seconds / SECONDS_PER_HOUR, "hour"),
+        _ => (seconds / SECONDS_PER_DAY, "day"),
     };
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
@@ -62,11 +67,11 @@ fn saved(info: &SaveInfo, now: SystemTime) -> String {
 /// What is wrong with a save, or what to know about it, in one line; empty for a save that is simply ready.
 fn note(info: &SaveInfo) -> String {
     // `play --recover-backup` restores the save that plays, so it names this one.
-    let restore = format!("`openosaka --set game.save={} play --recover-backup` restores the backup", info.name);
+    let restore = || format!("`openosaka --set game.save={} play --recover-backup` restores the backup", info.name);
     let state = match &info.condition {
         Condition::Ready(_) => String::new(),
-        Condition::NeedsRecovery => format!("no primary save; {restore}"),
-        Condition::Damaged(reason) => format!("damaged ({reason}); {restore}"),
+        Condition::NeedsRecovery => format!("no primary save; {}", restore()),
+        Condition::Damaged(reason) => format!("damaged ({reason}); {}", restore()),
         Condition::NewerVersion(version) => format!("written by a newer version of the game (save format {version})"),
         Condition::Unreadable(reason) => format!("unreadable ({reason})"),
     };
@@ -92,21 +97,34 @@ fn list(saves: &Saves, playing: &SaveName, json: bool) -> Result<(), AppError> {
             "no saves yet: the game makes `default` when its first run ends; `openosaka save create NAME` makes another"
         );
     } else {
-        let mut rows = vec![["NAME", "BALANCE", "OWNED", "SAVED", "NOTE"].map(str::to_owned)];
-        for info in &infos {
-            let (balance, owned) = match &info.condition {
-                Condition::Ready(progress) => (progress.balance.to_string(), progress.owned.to_string()),
-                _ => ("-".to_owned(), "-".to_owned()),
-            };
-            rows.push([info.name.to_string(), balance, owned, saved(info, now), note(info)]);
-        }
-        let widths: Vec<usize> =
-            (0..4).map(|column| rows.iter().map(|row| row[column].len()).max().unwrap_or(0)).collect();
-        for (index, row) in rows.iter().enumerate() {
-            let marker = if index > 0 && infos[index - 1].name == *playing { '*' } else { ' ' };
+        let header = ["NAME", "BALANCE", "OWNED", "SAVED", "NOTE"].map(str::to_owned);
+        let rows: Vec<[String; 5]> = infos
+            .iter()
+            .map(|info| {
+                let (balance, owned) = match &info.condition {
+                    Condition::Ready(progress) => (progress.balance.to_string(), progress.owned.to_string()),
+                    _ => ("-".to_owned(), "-".to_owned()),
+                };
+                [info.name.to_string(), balance, owned, saved(info, now), note(info)]
+            })
+            .collect();
+        let widths: Vec<usize> = (0..4)
+            .map(|column| {
+                rows.iter()
+                    .map(|row| row[column].chars().count())
+                    .chain(std::iter::once(header[column].chars().count()))
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let print_row = |marker, row: &[String; 5]| {
             let cells: Vec<String> =
                 (0..4).map(|column| format!("{:<width$}", row[column], width = widths[column])).collect();
             println!("{marker} {} {}", cells.join("  "), row[4].trim_end());
+        };
+        print_row(' ', &header);
+        for (row, info) in rows.iter().zip(&infos) {
+            print_row(if info.name == *playing { '*' } else { ' ' }, row);
         }
     }
     if plays_exists {
@@ -169,14 +187,17 @@ fn show(saves: &Saves, name: &SaveName, playing: &SaveName, json: bool) -> Resul
     Ok(())
 }
 
+/// Selects the default save by resetting the key, or names another save explicitly.
+fn playing_change(name: &SaveName) -> Change<'_> {
+    if name.as_str() == SaveName::DEFAULT { Change::Reset(SAVE_KEY) } else { Change::Set(SAVE_KEY, name.as_str()) }
+}
+
 /// `save use NAME`: the save that plays from the next start. `default` is the unset state of `game.save`.
 fn use_save(args: &SettingsArgs, saves: &Saves, name: &SaveName) -> Result<(), AppError> {
     if name.as_str() != SaveName::DEFAULT {
         saves.info(name)?;
     }
-    let change =
-        if name.as_str() == SaveName::DEFAULT { Change::Reset(SAVE_KEY) } else { Change::Set(SAVE_KEY, name.as_str()) };
-    let path = config_cmd::change_setting(args, change)?;
+    let path = config_cmd::change_setting(args, playing_change(name))?;
     println!("`{name}` plays from the next start ({SAVE_KEY} in {})", path.display());
     Ok(())
 }
@@ -205,9 +226,7 @@ fn rename(args: &SettingsArgs, saves: &Saves, from: &SaveName, to: &SaveName) ->
     let file_plays = file_save(args)?;
     saves.rename(from, to)?;
     if file_plays == *from {
-        let change =
-            if to.as_str() == SaveName::DEFAULT { Change::Reset(SAVE_KEY) } else { Change::Set(SAVE_KEY, to.as_str()) };
-        let path = config_cmd::change_setting(args, change).map_err(|error| {
+        let path = config_cmd::change_setting(args, playing_change(to)).map_err(|error| {
             let reason = match error {
                 AppError::Other(source) => source.to_string(),
                 _ => "settings update failed".to_owned(),
@@ -252,14 +271,14 @@ fn delete(
 }
 
 /// `save export NAME FILE`.
-fn export(saves: &Saves, name: &SaveName, file: &std::path::Path) -> Result<(), AppError> {
+fn export(saves: &Saves, name: &SaveName, file: &Path) -> Result<(), AppError> {
     saves.export(name, file)?;
     println!("save `{name}` written to {}", file.display());
     Ok(())
 }
 
 /// `save import FILE NAME`.
-fn import(saves: &Saves, file: &std::path::Path, name: &SaveName) -> Result<(), AppError> {
+fn import(saves: &Saves, file: &Path, name: &SaveName) -> Result<(), AppError> {
     saves.import(file, name)?;
     println!("save `{name}` made from {}; `openosaka save use {name}` makes it play", file.display());
     Ok(())

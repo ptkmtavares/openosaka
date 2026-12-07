@@ -96,6 +96,11 @@ impl Ended {
     }
 }
 
+/// Whether a path can contribute to a desktop summary.
+fn dialog_candidate(path: &Path) -> bool {
+    cfg!(windows) || path.exists()
+}
+
 /// Opens every path, then says what happened; false when any could not be opened. A failure does not stop the others.
 /// Results go to the standard streams and, for a desktop start without a terminal, one summary dialog.
 /// On non-Windows platforms only existing paths are candidates for this dialog.
@@ -108,7 +113,7 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
         failures += 1;
         let line = format!("{}: {reason}", path.display());
         crate::write_fatal(format_args!("openosaka: {line}"));
-        if cfg!(windows) || path.exists() {
+        if dialog_candidate(path) {
             lines.push(line);
         }
     }
@@ -133,7 +138,7 @@ pub(crate) fn run(settings: &SettingsArgs, paths: &[PathBuf]) -> bool {
     {
         use openosaka_desktop::dialogs::Level;
         let shown = !lines.is_empty()
-            && (cfg!(windows) || paths.iter().any(|path| path.exists()))
+            && paths.iter().any(|path| dialog_candidate(path))
             && crate::wizard::tell(if failures > 0 { Level::Error } else { Level::Info }, &lines.join("\n"));
         if failures > 0 && (shown || lines.is_empty()) {
             crate::desktop_error_shown();
