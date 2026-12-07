@@ -52,7 +52,11 @@ pub(crate) mod synthetic {
     use serde_json::json;
 
     /// Clip groups the TV shop and the ending roll load besides the registry's own.
-    const EXTRA_GROUPS: [&str; 4] = ["tsu_hanTV", "tsu_hanTVEnding", "TVAnimateTexture", "endRoll"];
+    fn extra_groups() -> [&'static str; 4] {
+        let tables = openosaka_rules::tables::tables();
+        let (shop, ending) = (tables.shop(), tables.ending());
+        [&shop.normal_clip, &shop.ending_clip, &shop.animate_clip, &ending.roll_group].map(String::as_str)
+    }
     /// Period, in animation frames, of every synthetic clip.
     const PERIOD: f32 = 60.0;
     /// glTF component type of 32-bit floats.
@@ -167,7 +171,7 @@ pub(crate) mod synthetic {
 
     /// Every clip group a world loads (the pose-free `wait`, `fade` and callback entries have none).
     pub(crate) fn all_groups() -> BTreeSet<&'static str> {
-        base_entries().iter().map(|entry| entry.group).filter(|group| !group.is_empty()).chain(EXTRA_GROUPS).collect()
+        base_entries().iter().map(|entry| entry.group).filter(|group| !group.is_empty()).chain(extra_groups()).collect()
     }
 
     /// The store of [`all_groups`].

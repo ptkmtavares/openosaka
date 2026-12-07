@@ -7,7 +7,7 @@ use openosaka_scene::{
     camera::CameraInput,
     overlay::ending::{ENDING_MODELS, EndingOverlay, SmokePuff},
     overlay::shop::SHOP_MODELS,
-    scene::{AUTONOMOUS_MODELS, AutonomousScene, QueuePass, SceneAssets, SceneSetup, ShaderFamily},
+    scene::{AutonomousScene, QueuePass, SceneAssets, SceneSetup, ShaderFamily, autonomous_models},
 };
 use openosaka_sim::{
     Rng,
@@ -50,7 +50,7 @@ fn captured_smoke_and_mask_draw_structure_matches_the_live_receipt() {
 
     let source = ending_source();
     let clips = ending_clips(source);
-    let names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let setup = SceneSetup::source();
     let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
@@ -223,7 +223,7 @@ fn credit_draws_match_the_live_receipt_at_the_sampled_cursors() {
 
     let source = ending_source();
     let clips = ending_clips(source);
-    let names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let setup = SceneSetup::source();
     let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
@@ -389,7 +389,7 @@ fn endroll_start_draw_presence_matches_the_live_receipt() {
 
     let source = ending_source();
     let clips = ending_clips(source);
-    let names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let setup = SceneSetup::source();
     let mut rendered = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();

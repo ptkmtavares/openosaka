@@ -1,0 +1,371 @@
+//! The data stage's plain tables: items, accessories, registered actions, garments, sound cues, and the shop's and the
+//! ending's timing.
+//!
+//! These prototypes carry no function: the data stage reads them into owned values, and the domain modules of the
+//! simulation and the scene turn them into the rows they use. Order is meaning here (the registry's construction order,
+//! the wardrobe's order), so every list keeps the order of its declarations.
+
+mod catalog;
+mod items;
+mod shop;
+mod sound;
+
+pub use catalog::{CatalogDefs, ItemModelDef, ModelSetDef, PairedName};
+pub use items::{
+    AccessoryDef, ActionDef, ActionKindDef, AlternativeDef, CallbackName, GarmentDef, ItemClass, ItemDef, MAX_GARMENTS,
+    PairDef,
+};
+pub use shop::{EndingTuning, ShopTuning};
+
+use crate::stage::{DataStage, header};
+use crate::vm::{ScriptError, Vm};
+use mlua::Table;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::LazyLock;
+
+/// The events the simulation raises a cue for.
+const REQUIRED_CUES: [&str; 3] = ["shop_open", "shop_pay", "doorbell"];
+
+/// Everything the plain prototypes declared.
+#[derive(Debug, Default, Clone)]
+pub struct TableDefs {
+    /// The item receivers in key-byte order.
+    pub items: Vec<ItemDef>,
+    /// The accessories in constructor order.
+    pub accessories: Vec<AccessoryDef>,
+    /// The registered actions in construction order.
+    pub actions: Vec<ActionDef>,
+    /// The wardrobe in the original's registry order.
+    pub garments: Vec<GarmentDef>,
+    /// The body node variants.
+    pub alternatives: Vec<AlternativeDef>,
+    /// `(property base, cue key)` of the sound nodes, in handle-slot order.
+    pub sound_cues: Vec<(String, String)>,
+    /// The scene elements the sound walker visits, in walker order.
+    pub sound_elements: Vec<String>,
+    /// The cues the simulation raises, by event name.
+    pub cues: Vec<(String, String)>,
+    /// The scene's asset catalogs.
+    pub catalog: CatalogDefs,
+    /// The TV shop.
+    pub shop: Option<ShopTuning>,
+    /// The ending scene.
+    pub ending: Option<EndingTuning>,
+}
+
+impl TableDefs {
+    /// The TV shop; `check` refused the tables without it.
+    #[expect(clippy::expect_used, reason = "`check` refused the tables without the shop")]
+    pub fn shop(&self) -> &ShopTuning {
+        self.shop.as_ref().expect("`check` found the shop")
+    }
+
+    /// The ending scene; `check` refused the tables without it.
+    #[expect(clippy::expect_used, reason = "`check` refused the tables without the ending")]
+    pub fn ending(&self) -> &EndingTuning {
+        self.ending.as_ref().expect("`check` found the ending")
+    }
+
+    /// The cue of the event `event`, or an error naming it when the tables declare none.
+    pub fn cue(&self, event: &str) -> Result<&str, ScriptError> {
+        self.cues
+            .iter()
+            .find(|(name, _)| name == event)
+            .map(|(_, key)| key.as_str())
+            .ok_or_else(|| ScriptError::invalid(format!("the cue `{event}` is missing")))
+    }
+
+    /// Fails on what the simulation would otherwise meet as a panic or a silent change of order: receivers out of key-byte
+    /// order (the item map's order, which the candidate scan follows), an accessory without a receiver or a receiver of the
+    /// class without an accessory, a garment that selects a missing body variant and a wardrobe too large for its bit mask.
+    pub fn check(&self) -> Result<(), ScriptError> {
+        let invalid = |message: String| Err(ScriptError::invalid(message));
+        if let Some(pair) = self.items.windows(2).find(|pair| pair[0].name.as_bytes() >= pair[1].name.as_bytes()) {
+            return invalid(format!("the items are not in key-byte order at `{}`, `{}`", pair[0].name, pair[1].name));
+        }
+        for accessory in &self.accessories {
+            let class = self.items.iter().find(|item| item.name == accessory.name).map(|item| item.class);
+            if class != Some(ItemClass::Accessory) {
+                return invalid(format!("the accessory `{}` is not an item of the class accessory", accessory.name));
+            }
+        }
+        for item in self.items.iter().filter(|item| item.class == ItemClass::Accessory) {
+            if !self.accessories.iter().any(|accessory| accessory.name == item.name) {
+                return invalid(format!("the accessory item `{}` has no accessory prototype", item.name));
+            }
+        }
+        if self.shop.is_none() {
+            return invalid("the shop is missing".to_owned());
+        }
+        if self.ending.is_none() {
+            return invalid("the ending is missing".to_owned());
+        }
+        if self.sound_cues.is_empty() || self.sound_elements.is_empty() {
+            return invalid("the sound cues and the sound elements cannot be empty".to_owned());
+        }
+        for event in REQUIRED_CUES {
+            self.cue(event)?;
+        }
+        // A cue key the content does not know is dropped by the audio without a word.
+        let keys =
+            self.sound_cues.iter().map(|(_, key)| key.as_str()).chain(self.cues.iter().map(|(_, key)| key.as_str()));
+        for key in keys {
+            if openosaka_content::cue_member(key).is_none() {
+                return invalid(format!("the cue key `{key}` is not one the content has a sound for"));
+            }
+        }
+        for (at, (base, key)) in self.sound_cues.iter().enumerate() {
+            if self.sound_cues[..at].iter().any(|(_, earlier)| earlier == key) {
+                return invalid(format!("the sound node `{base}` repeats the cue key `{key}`"));
+            }
+        }
+        if !self.sound_elements.iter().any(|element| element == "osaka_mdl_root") {
+            return invalid("the sound elements do not include `osaka_mdl_root`, the actor's".to_owned());
+        }
+        if self.garments.len() > MAX_GARMENTS {
+            return invalid(format!("{} garments, at most {MAX_GARMENTS} fit the wardrobe", self.garments.len()));
+        }
+        for garment in &self.garments {
+            if garment.alternative >= self.alternatives.len() {
+                return invalid(format!(
+                    "the garment `{}` selects the body variant {} of {}",
+                    garment.name,
+                    garment.alternative,
+                    self.alternatives.len()
+                ));
+            }
+        }
+        self.check_catalog()
+    }
+}
+
+/// The files of the built-in tables, in the order the data stage runs them.
+const FILES: [(&str, &str); 7] = [
+    ("items.luau", include_str!("../rules/items.luau")),
+    ("registry.luau", include_str!("../rules/registry.luau")),
+    ("clothing.luau", include_str!("../rules/clothing.luau")),
+    ("sound.luau", include_str!("../rules/sound.luau")),
+    ("shop.luau", include_str!("../rules/shop.luau")),
+    ("ending.luau", include_str!("../rules/ending.luau")),
+    ("catalog.luau", include_str!("../rules/catalog.luau")),
+];
+
+static TABLES: LazyLock<TableDefs> = LazyLock::new(builtin);
+
+/// The built-in tables, declared once per process.
+pub fn tables() -> &'static TableDefs {
+    &TABLES
+}
+
+#[expect(clippy::expect_used, reason = "the embedded files are checked by every run that reads them")]
+fn builtin() -> TableDefs {
+    load(&FILES).expect("the built-in tables load")
+}
+
+/// Declares one prototype of the tables.
+fn declare(defs: &mut TableDefs, prototype: &Table) -> Result<(), ScriptError> {
+    let (kind, name, what) = header(prototype)?;
+    match kind.as_str() {
+        "item" => items::declare_item(defs, prototype, &name, &what),
+        "accessory" => items::declare_accessory(defs, prototype, &name, &what),
+        "action" => items::declare_action(defs, prototype, &name, &what),
+        "garment" => items::declare_garment(defs, prototype, &name, &what),
+        "alternative" => items::declare_alternative(defs, prototype, &name, &what),
+        "sound_cue" => sound::declare_sound_cue(defs, prototype, &name, &what),
+        "sound_element" => sound::declare_sound_element(defs, prototype, &name, &what),
+        "cue" => sound::declare_cue(defs, prototype, &name, &what),
+        "shop" => shop::declare_shop(defs, prototype, &what),
+        "ending" => shop::declare_ending(defs, prototype, &what),
+        "model_set" => catalog::declare_model_set(defs, prototype, &name, &what),
+        "item_model" => catalog::declare_item_model(defs, prototype, &name, &what),
+        "item_handle" => catalog::declare_item_handle(defs, prototype, &name, &what),
+        "shop_card" => catalog::declare_shop_card(defs, prototype, &name, &what),
+        "clothing_sprite" => catalog::declare_clothing_sprite(defs, prototype, &name, &what),
+        "end_texture" => catalog::declare_end_texture(defs, prototype, &name, &what),
+        "end_material" => catalog::declare_end_material(defs, prototype, &name, &what),
+        _ => Err(ScriptError::invalid(format!(
+            "{what}: the type `{kind}` is not one of item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending, model_set, item_model, item_handle, shop_card, clothing_sprite, end_texture, end_material"
+        ))),
+    }
+}
+
+/// Runs `files` in order in a fresh VM and answers what they declared, checked.
+pub(crate) fn load(files: &[(&str, &str)]) -> Result<TableDefs, ScriptError> {
+    let vm = Vm::new()?;
+    let defs = Rc::new(RefCell::new(TableDefs::default()));
+    let declaring = Rc::clone(&defs);
+    let stage = DataStage::install(&vm, move |prototype| declare(&mut declaring.borrow_mut(), prototype))?;
+    for (name, source) in files {
+        vm.run_file(name, source)?;
+    }
+    stage.finish(&vm)?;
+    let declared = std::mem::take(&mut *defs.borrow_mut());
+    declared.check()?;
+    Ok(declared)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prototype_the_data_stage_cannot_read_is_an_error_that_names_it() {
+        for (source, named) in [
+            ("data:extend { { type = \"item\", name = \"x\", class = \"toy\", price = 1 } }", "toy"),
+            ("data:extend { { type = \"action\", name = \"x\", kind = \"clip\", group = \"g\" } }", "zero_root"),
+            ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", group = \"g\" } }", "group"),
+            ("data:extend { { type = \"toy\", name = \"x\" } }", "toy"),
+            (
+                "data:extend { { type = \"action\", name = \"x\", kind = \"clip\", group = \"g\", zero_root = false, teleports = 1 } }",
+                "not a boolean",
+            ),
+            ("data:extend { { type = \"sound_cue\", name = \"lightSaberSound\", cue = \"lightSaber\" } }", "twice"),
+            ("data:extend { { type = \"sound_element\", name = \"room_root\" } }", "twice"),
+            ("data:extend { { type = \"sound_element\", name = \"room\" } }", "<item>_root"),
+            ("data:extend { { type = \"cue\", name = \"weather\", key = \"chime\" } }", "raises no cue"),
+            (
+                "data:extend { { type = \"gate\", name = \"x\", chance = 0.5, layer = \"original\", source = \"x\" } }",
+                "is not one of item",
+            ),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1, prise = 2 } }", "`prise`"),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = -1 } }", "whole number"),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1.5 } }", "whole number"),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = \"1\" } }", "not a number"),
+            (
+                "data:extend { { type = \"item\", name = \"b\", class = \"room\", price = 1 }, { type = \"item\", name = \"a\", class = \"room\", price = 1 } }",
+                "key-byte order",
+            ),
+            ("data:extend { { type = \"accessory\", name = \"x\", node = \"n\", bucket = 5 } }", "bucket"),
+            (
+                "data:extend { { type = \"accessory\", name = \"x\", node = \"n\", bucket = 1 } }",
+                "not an item of the class accessory",
+            ),
+            (
+                "data:extend { { type = \"item\", name = \"x\", class = \"accessory\", price = 1 } }",
+                "no accessory prototype",
+            ),
+            (
+                "data:extend { { type = \"garment\", name = \"x\", ordinary_excluded = false, alternative = 5 } }",
+                "body variant",
+            ),
+            (
+                "data:extend { { type = \"garment\", name = \"x\", ordinary_excluded = 0, alternative = 0 } }",
+                "not a boolean",
+            ),
+            ("data:extend { { type = \"alternative\", name = \"n\", pairs = { { \"m\" } } } }", "two strings"),
+            (
+                "data:extend { { type = \"action\", name = \"x\", kind = \"wrapper\", group = \"g\", child = \"c\", at_set = true } }",
+                "parent",
+            ),
+            ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", rate = 1 } }", "`rate`"),
+            ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", layr = \"openosaka\" } }", "`layr`"),
+            (
+                "data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1 }, { type = \"item\", name = \"x\", class = \"room\", price = 1 } }",
+                "twice",
+            ),
+        ] {
+            // The built-in files stand in for the tables a complete set always has.
+            let mut files = FILES.to_vec();
+            files.push(("bad.luau", source));
+            let error = load(&files).expect_err("the file is refused").to_string();
+            assert!(error.contains(named), "{error}");
+        }
+    }
+
+    #[test]
+    fn tables_the_simulation_reads_cannot_be_left_out() {
+        let sound = FILES[3];
+        let shop = FILES[4];
+        let ending = FILES[5];
+        for (files, named) in [
+            (vec![shop, ending], "sound cues"),
+            (vec![sound, ending], "the shop is missing"),
+            (vec![sound, shop], "the ending is missing"),
+        ] {
+            let error = load(&files).expect_err("the set is incomplete").to_string();
+            assert!(error.contains(named), "{error}");
+        }
+        let without_pay = sound.1.replace("  { type = \"cue\", name = \"shop_pay\", key = \"tvRegi\" },\n", "");
+        assert_ne!(without_pay, sound.1);
+        let error = load(&[("sound.luau", &without_pay), shop, ending]).expect_err("a cue is missing").to_string();
+        assert!(error.contains("shop_pay"), "{error}");
+        let backwards = ending.1.replace("fade_in_mask_end_ms = 4000", "fade_in_mask_end_ms = 1000");
+        let error =
+            load(&[sound, shop, ("ending.luau", &backwards)]).expect_err("a fade ends before it starts").to_string();
+        assert!(error.contains("must end after it starts"), "{error}");
+        for (field, from, to, named) in [
+            ("countdown_rate", "countdown_rate = 14.2497", "countdown_rate = 0", "above zero"),
+            ("dial_ease_rate", "dial_ease_rate = 0.030002998", "dial_ease_rate = -1", "above zero"),
+            ("close_after_ms", "close_after_ms = 2000", "close_after_ms = -1", "negative"),
+            ("spin_step", "spin_step = 0.01", "spin_step = 1e39", "binary32"),
+            ("spin_step", "spin_step = 0.01", "spin_step = \"0.01\"", "not a number"),
+        ] {
+            let edited = shop.1.replace(from, to);
+            assert_ne!(edited, shop.1, "{field}");
+            let error = load(&[sound, ("shop.luau", &edited), ending]).expect_err("the value is refused").to_string();
+            assert!(error.contains(named), "{field}: {error}");
+        }
+        for (from, to, named) in [
+            ("fade_out_mask_end_ms = 10000", "fade_out_mask_end_ms = 3000", "fade-out mask"),
+            ("roll_speed = 1.116", "roll_speed = 0", "above zero"),
+            ("camera_eye = { 0, 100, -100 }", "camera_eye = { 0, 100 }", "exactly 3"),
+            ("camera_eye = { 0, 100, -100 }", "camera_eye = { 0, 100, \"x\" }", "not a number"),
+            ("freeze_from_roll_update = 4", "freeze_from_roll_update = 4.5", "whole number"),
+        ] {
+            let edited = ending.1.replace(from, to);
+            assert_ne!(edited, ending.1, "{from}");
+            let error = load(&[sound, shop, ("ending.luau", &edited)]).expect_err("the value is refused").to_string();
+            assert!(error.contains(named), "{from}: {error}");
+        }
+        for (from, to, named) in [
+            ("key = \"tvRegi\"", "key = \"tvNope\"", "tvNope"),
+            ("cue = \"otama\"", "cue = \"lightSaber\"", "repeats the cue key"),
+            ("  { type = \"sound_element\", name = \"osaka_mdl_root\" },\n", "", "osaka_mdl_root"),
+            ("cue = \"furo3\"", "cue = \"\"", "not one the content"),
+        ] {
+            let edited = sound.1.replace(from, to);
+            assert_ne!(edited, sound.1, "{from}");
+            let error = load(&[("sound.luau", &edited), shop, ending]).expect_err("the cue is refused").to_string();
+            assert!(error.contains(named), "{from}: {error}");
+        }
+        let typo = shop.1.replace("spin_step", "spin_stp");
+        let error = load(&[sound, ("shop.luau", &typo), ending]).expect_err("a field is misspelled").to_string();
+        assert!(error.contains("spin_stp"), "{error}");
+    }
+
+    #[test]
+    fn a_catalog_that_names_what_the_tables_lack_is_refused() {
+        let catalog = FILES[6];
+        let load_with = |edited: &str| {
+            let mut files = FILES[..6].to_vec();
+            files.push(("catalog.luau", edited));
+            load(&files).expect_err("the catalog is refused").to_string()
+        };
+        let error = load_with(&catalog.1.replace("name = \"garments\"", "name = \"coats\""));
+        assert!(error.contains("the sets are"), "{error}");
+        let error = load_with(
+            &catalog.1.replace("type = \"item_model\", name = \"door\"", "type = \"item_model\", name = \"greenCap\""),
+        );
+        assert!(error.contains("not for a room item"), "{error}");
+        let error = load_with(
+            &catalog.1.replace("type = \"shop_card\", name = \"greenCap\"", "type = \"shop_card\", name = \"nothing\""),
+        );
+        assert!(error.contains("not for a receiver"), "{error}");
+        let error =
+            load_with(&catalog.1.replace(
+                "type = \"clothing_sprite\", name = \"jazi\"",
+                "type = \"clothing_sprite\", name = \"greenCap\"",
+            ));
+        assert!(error.contains("not for a clothing receiver"), "{error}");
+        let error = load_with(&catalog.1.replace("name = \"LIGHTSABER\", group", "name = \"NOTHING\", group"));
+        assert!(error.contains("not the model of an item"), "{error}");
+        let error = load_with(&catalog.1.replace("texture = \"END_GRADATION\"", "texture = \"END_NOTHING\""));
+        assert!(error.contains("not an end image"), "{error}");
+        let error = load_with(&catalog.1.replace(
+            "{ type = \"end_texture\", name = \"END_STAFF2\" },",
+            "{ type = \"end_texture\", name = \"END_STAFF1\" },",
+        ));
+        assert!(error.contains("twice"), "{error}");
+    }
+}

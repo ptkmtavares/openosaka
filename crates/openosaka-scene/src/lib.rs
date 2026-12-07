@@ -8,12 +8,13 @@
 //! - [`physics`]: secondary motion and colliders.
 //! - [`scene`]: asset ownership, scene assembly, and prepared draws.
 //!
-//! Depends only on `openosaka-content` and `openosaka-core`. Must not depend on `openosaka-import`, `openosaka-sim`,
+//! Depends only on `openosaka-content`, `openosaka-core` and `openosaka-rules` (the asset catalogs). Must not depend on `openosaka-import`, `openosaka-sim`,
 //! `openosaka-render`, `openosaka-runtime`, `openosaka-audio`, `openosaka-config` or any windowing/GPU crate.
 /// Pose, cached clips and frame interpolation.
 pub mod animation;
 /// The source camera controller and its provider queue.
 pub mod camera;
+mod catalog;
 /// Reference replay and fixture readers.
 pub mod debug;
 mod error;

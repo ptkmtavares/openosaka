@@ -1,5 +1,5 @@
 use crate::support::imported::{model, osaka, store};
-use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, SELECTED_MODELS};
+use openosaka_scene::scene::{autonomous_garment_models, selected_models};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::registry;
 use openosaka_testkit::runtime;
@@ -9,9 +9,9 @@ use openosaka_testkit::runtime;
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn construction_pose_props_equal_every_captured_environment_row() {
-    let prop_models: Vec<_> = SELECTED_MODELS
+    let prop_models: Vec<_> = selected_models()
         .iter()
-        .filter(|name| **name != "OSAKA" && !AUTONOMOUS_GARMENT_MODELS.contains(name))
+        .filter(|name| **name != "OSAKA" && !autonomous_garment_models().contains(name))
         .map(|name| model(name))
         .collect();
     let props: Vec<_> = prop_models.iter().collect();

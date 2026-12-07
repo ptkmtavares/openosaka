@@ -9,92 +9,9 @@ pub(crate) struct DecorationAsset {
     pub(crate) clips: Vec<ClipGroup>,
 }
 
-/// Models the reference (fixture replay) scene loads.
-pub const SELECTED_MODELS: &[&str] =
-    &["ROOM", "OSAKA", "CHAIR", "CONGA", "DOMOHORNWINKLE", "DOOR", "DYNAMICSCLOTHPINK", "KOTATSU", "TV"];
-
-/// HGM garment models installed for autonomous simulation appearance.
-pub const AUTONOMOUS_GARMENT_MODELS: &[&str] = &[
-    "CLOTH",
-    "OSAKANAGASODE",
-    "DYNAMICSCLOTHPINK",
-    "DYNAMICSCLOTHBLUE",
-    "CHUCHU",
-    "KATAHIMO",
-    "MINISKIRT",
-    "NAGASODE",
-    "TIGHTSKIRT",
-    "ETONADRESS",
-];
-/// Source models used by the autonomous scene; fixture replay continues using `SELECTED_MODELS`.
-/// Includes every `004e550c` item model (`ITEM_MODELS`), all loaded at startup by the original (`0042cd60`).
-pub const AUTONOMOUS_MODELS: &[&str] = &[
-    "ROOM",
-    "OSAKA",
-    "CHAIR",
-    "CONGA",
-    "DOMOHORNWINKLE",
-    "DOOR",
-    "DYNAMICSCLOTHPINK",
-    "KOTATSU",
-    "TV",
-    "CLOTH",
-    "OSAKANAGASODE",
-    "DYNAMICSCLOTHBLUE",
-    "CHUCHU",
-    "KATAHIMO",
-    "MINISKIRT",
-    "NAGASODE",
-    "TIGHTSKIRT",
-    "ETONADRESS",
-    "BODYBLADE",
-    "BODYVAC",
-    "BELTVIBRATOR",
-    "DIABOLOS",
-    "FLYPANB",
-    "FURIN",
-    "HOUCHOU",
-    "ICECREAM",
-    "LIGHTSABER",
-    "MILK",
-    "OTAMA",
-    "PAPAMAKURA",
-    "PUNCHINGBAG",
-    "REIZOUKO",
-    "SEGWAY",
-    "SENPUKI",
-    "TELEPORTER",
-];
+pub use crate::catalog::{autonomous_garment_models, autonomous_models, item_models, selected_models};
 /// Frames of the numbered face texture (`osaka_face_1` .. `osaka_face_12`) the original loads for the face selector.
 const FACE_FRAMES: usize = 12;
-/// Item receivers (`004e550c`) as `(receiver key, model, element instance root)`.
-/// The element is the instance root; the model's HGM root `<key>Root` attaches under it and carries the
-/// model's own `*Init` placement and HGM attribute gates.
-pub const ITEM_MODELS: &[(&str, &str, &str)] = &[
-    ("door", "DOOR", "door_root"),
-    ("chair", "CHAIR", "chair_root"),
-    ("tv", "TV", "tv_root"),
-    ("kotatsu", "KOTATSU", "kotatsu_root"),
-    ("bodyBlade", "BODYBLADE", "bodyBlade_root"),
-    ("domohornWinkle", "DOMOHORNWINKLE", "domohornWinkle_root"),
-    ("punchingBag", "PUNCHINGBAG", "punchingBag_root"),
-    ("bodyVac", "BODYVAC", "bodyVac_root"),
-    ("lightSaber", "LIGHTSABER", "lightSaber_root"),
-    ("papaMakura", "PAPAMAKURA", "papaMakura_root"),
-    ("segway", "SEGWAY", "segway_root"),
-    ("bodyVibrator", "BELTVIBRATOR", "bodyVibrator_root"),
-    ("teleporter", "TELEPORTER", "teleporter_root"),
-    ("conga", "CONGA", "conga_root"),
-    ("houchou", "HOUCHOU", "houchou_root"),
-    ("otama", "OTAMA", "otama_root"),
-    ("flypanB", "FLYPANB", "flypanB_root"),
-    ("reizouko", "REIZOUKO", "reizouko_root"),
-    ("senpuki", "SENPUKI", "senpuki_root"),
-    ("milk", "MILK", "milk_root"),
-    ("iceCream", "ICECREAM", "iceCream_root"),
-    ("furin", "FURIN", "furin_root"),
-    ("diabolos", "DIABOLOS", "diabolos_root"),
-];
 /// Room element (`0045af90` -> `0042c780(.., "room", "roomRoot", ..)`): created before the actor and the receivers.
 pub(crate) const ROOM_INSTANCE: (&str, &str) = ("ROOM", "room_root");
 

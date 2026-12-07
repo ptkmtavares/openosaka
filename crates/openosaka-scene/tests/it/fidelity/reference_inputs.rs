@@ -9,7 +9,7 @@ use openosaka_scene::{
     animation::PoseState,
     debug::{ReferenceInputs, SceneState, load_reference_clips, prepare_reference},
     physics::{ClothFrame, ColliderParents, DynamicCloth, Hair},
-    scene::{PreparedScene, QueuePass, SELECTED_MODELS, SceneAssets, ShaderFamily, VertexSource},
+    scene::{PreparedScene, QueuePass, SceneAssets, ShaderFamily, VertexSource, selected_models},
 };
 use openosaka_testkit::Layout;
 use std::collections::HashMap;
@@ -76,7 +76,7 @@ fn run_profile(profile: &str) {
             ((fields[0], fields[1].parse().unwrap()), fields)
         })
         .collect();
-    let scene = SceneAssets::resolve(store(), SELECTED_MODELS).unwrap();
+    let scene = SceneAssets::resolve(store(), selected_models()).unwrap();
     let osaka = scene.assets.iter().position(|asset| asset.name == "OSAKA").unwrap();
     let garment = &scene.assets.iter().find(|asset| asset.name == "DYNAMICSCLOTHPINK").unwrap().model;
     let material_index = garment.materials.iter().position(|material| material.source_type == 7).unwrap();
@@ -823,7 +823,7 @@ fn run_queue_scene_profile(profile: &str) {
     assert_eq!(byte_span_rows.len(), 122, "{profile} byte-span coverage");
     assert!(byte_span_rows.iter().all(|row| row.len() == 8), "{profile} byte-span schema");
 
-    let assets = SceneAssets::resolve(store(), SELECTED_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
     let inputs = ReferenceInputs::load(&fixtures).unwrap();
     let clips = load_reference_clips(store()).unwrap();
     let mut state = SceneState::new(&clips, &assets, &inputs).unwrap();

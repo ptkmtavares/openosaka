@@ -5,7 +5,7 @@ use openosaka_scene::{
     camera::CameraInput,
     overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopClips, ShopOverlay, tv_item_texture},
     scene::{
-        AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily,
+        AutonomousScene, CameraProjection, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily, autonomous_models,
     },
 };
 use openosaka_sim::shop::ShopRoots;
@@ -54,7 +54,7 @@ pub(crate) fn is_overlay(draw: &PreparedDraw<'_, '_>) -> bool {
 }
 pub(crate) fn scene_overlay_draws(overlay: ShopOverlay) -> Vec<(String, String, [f32; 16])> {
     let source = load_source();
-    let names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let clips = shop_clips(source);
     let setup = SceneSetup::source();

@@ -6,8 +6,8 @@ use openosaka_scene::{
     animation::{CachedClip, PoseState},
     camera::CameraInput,
     scene::{
-        AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AuthoritativePose, AutonomousScene, CameraProjection,
-        SceneAssets, SceneSetup,
+        AuthoritativePose, AutonomousScene, CameraProjection, SceneAssets, SceneSetup, autonomous_garment_models,
+        autonomous_models,
     },
 };
 
@@ -19,7 +19,7 @@ const IDENTITY: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn content_scene_loads_every_outfit_and_simulates_its_cloth() {
-    let assets = SceneAssets::resolve(store(), AUTONOMOUS_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), autonomous_models()).unwrap();
     for texture in &assets.textures {
         let chain = texture.image.decode(openosaka_content::TextureLevels::Chain).unwrap();
         assert!(!chain.mips.is_empty(), "{}: content keeps its mip chain", texture.name);
@@ -37,7 +37,7 @@ fn content_scene_loads_every_outfit_and_simulates_its_cloth() {
     let outfits: Vec<_> = assets
         .assets
         .iter()
-        .filter(|asset| AUTONOMOUS_GARMENT_MODELS.contains(&asset.name.as_str()))
+        .filter(|asset| autonomous_garment_models().contains(&asset.name.as_str()))
         .flat_map(|asset| dynamic_types(&asset.model))
         .collect();
     assert!(outfits.contains(&6) && outfits.contains(&7), "type6 and type7 outfits: {outfits:?}");

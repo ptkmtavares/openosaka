@@ -6,7 +6,7 @@ use openosaka_scene::animation::{CachedClip, PoseState};
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::debug::load_reference_clips;
 use openosaka_scene::scene::{
-    AUTONOMOUS_MODELS, AuthoritativePose, AutonomousScene, CameraProjection, PreparedScene, SceneAssets, SceneSetup,
+    AuthoritativePose, AutonomousScene, CameraProjection, PreparedScene, SceneAssets, SceneSetup, autonomous_models,
 };
 use serde_json::{Value, json};
 
@@ -195,7 +195,7 @@ fn skinned_positions(prepared: &PreparedScene<'_, '_>, context: &str, mut visit:
 /// `store`: the hair guides and every skinned vertex stay finite; the guides' motion and the hair mesh's spread are
 /// recorded.
 fn scene_run(store: &ContentStore, passes: usize) -> SceneStats {
-    let assets = SceneAssets::resolve(store, AUTONOMOUS_MODELS).expect("scene assets");
+    let assets = SceneAssets::resolve(store, autonomous_models()).expect("scene assets");
     let clips = load_reference_clips(store).expect("reference clips");
     let walk_period = clips[2].period;
     let setup = SceneSetup::source();

@@ -1,0 +1,123 @@
+//! The scene's asset catalogs as the scene reads them, declared in Luau in `openosaka-rules` and read once per process:
+//! the model sets, the model and scene element of each item, the shop's card and sprite textures, the item handle clips,
+//! the ending's images and the clip groups the shop and the ending share with the simulation.
+
+use openosaka_rules::tables::tables;
+use std::sync::LazyLock;
+
+/// The catalogs, with every name borrowed from the rules for the life of the process.
+struct Catalog {
+    selected: Vec<&'static str>,
+    garments: Vec<&'static str>,
+    autonomous: Vec<&'static str>,
+    item_models: Vec<(&'static str, &'static str, &'static str)>,
+    item_handles: Vec<(&'static str, &'static str)>,
+    shop_cards: Vec<(&'static str, &'static str)>,
+    clothing_sprites: Vec<(&'static str, &'static str)>,
+    end_textures: Vec<&'static str>,
+    end_materials: Vec<(&'static str, &'static str)>,
+}
+
+static CATALOG: LazyLock<Catalog> = LazyLock::new(Catalog::of_rules);
+
+fn pairs(list: &'static [openosaka_rules::tables::PairedName]) -> Vec<(&'static str, &'static str)> {
+    list.iter().map(|pair| (pair.name.as_str(), pair.value.as_str())).collect()
+}
+
+impl Catalog {
+    #[expect(clippy::expect_used, reason = "`TableDefs::check` refused the tables without the three model sets")]
+    fn of_rules() -> Self {
+        let defs = &tables().catalog;
+        let set = |name: &str| -> Vec<&'static str> {
+            defs.model_sets
+                .iter()
+                .find(|set| set.name == name)
+                .expect("`TableDefs::check` found the model set")
+                .models
+                .iter()
+                .map(String::as_str)
+                .collect()
+        };
+        Self {
+            selected: set("selected"),
+            garments: set("garments"),
+            autonomous: set("autonomous"),
+            item_models: defs
+                .item_models
+                .iter()
+                .map(|item| (item.name.as_str(), item.model.as_str(), item.element.as_str()))
+                .collect(),
+            item_handles: pairs(&defs.item_handles),
+            shop_cards: pairs(&defs.shop_cards),
+            clothing_sprites: pairs(&defs.clothing_sprites),
+            end_textures: defs.end_textures.iter().map(String::as_str).collect(),
+            end_materials: pairs(&defs.end_materials),
+        }
+    }
+}
+
+/// Models the reference (fixture replay) scene loads.
+pub fn selected_models() -> &'static [&'static str] {
+    &CATALOG.selected
+}
+
+/// HGM garment models installed for autonomous simulation appearance.
+pub fn autonomous_garment_models() -> &'static [&'static str] {
+    &CATALOG.garments
+}
+
+/// Source models used by the autonomous scene: every `004e550c` item model is among them, all loaded at startup by the
+/// original (`0042cd60`).
+pub fn autonomous_models() -> &'static [&'static str] {
+    &CATALOG.autonomous
+}
+
+/// Item receivers (`004e550c`) as `(receiver key, model, element instance root)`.
+pub fn item_models() -> &'static [(&'static str, &'static str, &'static str)] {
+    &CATALOG.item_models
+}
+
+/// `(model, clip group)` of the items whose handle pose is held at its first frame.
+pub fn item_handle_groups() -> &'static [(&'static str, &'static str)] {
+    &CATALOG.item_handles
+}
+
+/// Registry key to the `TV_ITEM` card texture the constructor pairs with it.
+pub(crate) fn shop_cards() -> &'static [(&'static str, &'static str)] {
+    &CATALOG.shop_cards
+}
+
+/// Clothing receivers and the `clothR_*` sprite their constructor passes.
+pub fn clothing_sprites() -> &'static [(&'static str, &'static str)] {
+    &CATALOG.clothing_sprites
+}
+
+/// The ending's images, in load order.
+pub(crate) fn end_textures() -> &'static [&'static str] {
+    &CATALOG.end_textures
+}
+
+/// The end image bound to a credits material by name; materials not listed keep their HGM resource.
+pub(crate) fn end_texture(material: &str) -> Option<&'static str> {
+    CATALOG.end_materials.iter().find(|(name, _)| *name == material).map(|&(_, texture)| texture)
+}
+
+/// The clip group of the shop's normal offer pose.
+pub(crate) fn tv_group() -> &'static str {
+    &tables().shop().normal_clip
+}
+
+/// The clip group of the shop's open frame.
+pub(crate) fn ending_group() -> &'static str {
+    &tables().shop().ending_clip
+}
+
+/// The clip group of the sale board.
+pub(crate) fn animate_group() -> &'static str {
+    &tables().shop().animate_clip
+}
+
+/// The clip group of the end-roll credits.
+pub(crate) fn roll_group() -> &'static str {
+    &tables().ending().roll_group
+}

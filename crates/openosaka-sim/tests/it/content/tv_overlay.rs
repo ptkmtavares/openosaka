@@ -5,8 +5,8 @@ use crate::support::imported::store;
 use crate::support::tv_overlay::{PROJECTION, is_overlay, load_source, overlay, scene_overlay_draws, shop_clips};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::shop::{CLOTHING_SPRITES, CandidateDisplay, SHOP_MODELS, ShopOverlay, candidate_display, tv_item_texture},
-    scene::{AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout},
+    overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopOverlay, candidate_display, clothing_sprites, tv_item_texture},
+    scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout, autonomous_models},
 };
 use openosaka_sim::{items::accessory_nodes, shop::ShopRoots};
 
@@ -17,7 +17,7 @@ use openosaka_sim::{items::accessory_nodes, shop::ShopRoots};
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn retained_shop_frame_follows_a_new_canvas_like_a_fresh_one() {
     let source = load_source();
-    let names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let clips = shop_clips(source);
     let setup = SceneSetup::source();
@@ -103,7 +103,7 @@ fn retained_shop_frame_follows_a_new_canvas_like_a_fresh_one() {
 fn cap_orbit_reproduces_the_captured_world_rows() {
     // The frame label u5 ends a four-callback batch; its matrix uses first-callback spin 0.05 (shop update 5), not the later global 0.08.
     let source = load_source();
-    let names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let clips = shop_clips(source);
     let setup = SceneSetup::source();
@@ -172,7 +172,7 @@ fn cap_orbit_reproduces_the_captured_world_rows() {
 fn overlay_draws_are_sorted_by_depth_as_captured() {
     // ZWrite-on draws by descending z, then the ZWrite-off planes by ascending z (live draw order).
     let source = load_source();
-    let names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
+    let names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
     let assets = SceneAssets::resolve(source, &names).unwrap();
     let clips = shop_clips(source);
     let setup = SceneSetup::source();
@@ -213,7 +213,7 @@ fn clothing_sprites_follow_the_constructor_literals() {
     assert_eq!(candidate_display("jazi", true, None), CandidateDisplay::Clothing("CLOTHR_JAZIRED"));
     assert_eq!(candidate_display("jazi", false, None), CandidateDisplay::Card);
     let sprites = store().list_prefix("textures/CLOTHR_");
-    for &(key, sprite) in CLOTHING_SPRITES {
+    for &(key, sprite) in clothing_sprites() {
         assert!(sprites.contains(&format!("textures/{sprite}").as_str()), "{key}: {sprite} missing from the content");
     }
 }
@@ -283,7 +283,7 @@ fn advertised_items_fit_inside_the_tv() {
 fn every_item_model_places_its_receiver_groups() {
     // BODYBLADE's receiver also submits its constructor-backed `bodyBlade` group: its Handling group is a
     // skeleton, while the visible mesh is a sibling. No blade visibility gate is forced.
-    for &(key, model, _) in openosaka_scene::scene::ITEM_MODELS {
+    for &(key, model, _) in openosaka_scene::scene::item_models() {
         let draws = candidate_draws(CandidateDisplay::Item(model));
         assert!(!draws.is_empty(), "{key}: model {model} draws no item meshes");
     }

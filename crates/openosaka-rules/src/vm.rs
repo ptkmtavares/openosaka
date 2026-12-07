@@ -1,0 +1,182 @@
+//! The sandboxed Luau VM of a world: its environment, its budgets and the error type of everything written in it.
+//!
+//! The only library a file sees is a frozen copy of `math` (without `random`) and the few base functions that neither
+//! reach the host nor expose an address or an iteration order: no `string`, `table`, `utf8`, `pairs`, `tostring` or
+//! `pcall`, so no single call can build a large value or swallow a failure. The only source of chance is the engine's
+//! draw, so the draw order is the order of the calls. Every call has a budget of interrupts, a count of calls and loop
+//! iterations and not a duration, and the VM a memory limit; both end in a [`ScriptError`]. A file is Luau text, never
+//! precompiled bytecode. A rule function must not keep state in a variable of its file: the facts it reads are
+//! the state, and anything else is lost with the world and breaks "same seed, same result".
+
+use mlua::chunk::ChunkMode;
+use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
+use std::cell::Cell;
+use std::fmt;
+use std::rc::Rc;
+
+/// Interrupt checks (function calls and loop iterations) one call of the run stage may take: a choice or a script is a
+/// few hundred; a loop that never ends is stopped after this.
+const CALL_BUDGET: u32 = 2_000_000;
+/// Interrupt checks the data stage may take: it declares a few thousand prototypes, once.
+const DATA_BUDGET: u32 = 200_000_000;
+/// Bytes the VM may hold: the declared prototypes are well under a megabyte.
+const MEMORY_LIMIT: usize = 64 << 20;
+/// The base functions a file may use; none of them reaches the host, keeps state, exposes an address or iterates in an
+/// order that is not the list's.
+const BASE_FUNCTIONS: [&str; 6] = ["assert", "error", "type", "tonumber", "ipairs", "select"];
+/// The libraries a file may use, copied and frozen without `random`.
+const LIBRARIES: [&str; 1] = ["math"];
+/// Functions of the libraries that are left out: chance comes from the engine's draw only.
+const WITHHELD: [(&str, &str); 2] = [("math", "random"), ("math", "randomseed")];
+
+/// Why the rules cannot be loaded or a function of them cannot be run.
+#[derive(Debug, Clone)]
+pub enum ScriptError {
+    /// The Luau VM refused a chunk or a call failed (an error, the budget, the memory limit).
+    Lua {
+        /// What was running: a file of the rules or the function called.
+        context: String,
+        /// The VM's error, with its traceback (the error type of the VM is not `Send`, so only its text is kept).
+        message: String,
+    },
+    /// A declaration or a value the engine refuses, in words.
+    Invalid(String),
+}
+
+impl ScriptError {
+    /// A VM error in `context`.
+    pub fn lua(context: impl Into<String>, source: mlua::Error) -> Self {
+        Self::Lua { context: context.into(), message: source.to_string() }
+    }
+
+    /// A declaration or value refused, in words.
+    pub fn invalid(what: impl Into<String>) -> Self {
+        Self::Invalid(what.into())
+    }
+}
+
+impl fmt::Display for ScriptError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lua { context, message } => write!(f, "rules: {context}: {message}"),
+            Self::Invalid(what) => write!(f, "rules: {what}"),
+        }
+    }
+}
+
+impl std::error::Error for ScriptError {}
+
+/// The interrupts a call has left; the interrupt callback of the VM spends them.
+#[derive(Default)]
+struct Budget {
+    left: Cell<u32>,
+}
+
+/// One sandboxed Luau VM and the environment every file of the rules runs in.
+pub struct Vm {
+    lua: Lua,
+    env: Table,
+    budget: Rc<Budget>,
+}
+
+impl fmt::Debug for Vm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Vm").field("used_memory", &self.lua.used_memory()).finish_non_exhaustive()
+    }
+}
+
+impl Vm {
+    /// A VM with the sandboxed environment and its budgets.
+    pub fn new() -> Result<Self, ScriptError> {
+        let lua =
+            Lua::new_with(StdLib::MATH, LuaOptions::default()).map_err(|e| ScriptError::lua("creating the VM", e))?;
+        let setup = |e| ScriptError::lua("setting up the sandbox", e);
+        lua.set_memory_limit(MEMORY_LIMIT).map_err(setup)?;
+        let budget = Rc::new(Budget::default());
+        let spend = Rc::clone(&budget);
+        lua.set_interrupt(move |_| {
+            let left = spend.left.get();
+            if left == 0 {
+                return Err(mlua::Error::runtime("the call spent its budget of instructions"));
+            }
+            spend.left.set(left - 1);
+            Ok(VmState::Continue)
+        });
+        let env = Self::environment(&lua).map_err(setup)?;
+        Ok(Self { lua, env, budget })
+    }
+
+    /// The environment of the rules: the allowed base functions, the frozen libraries and `f32`.
+    fn environment(lua: &Lua) -> mlua::Result<Table> {
+        let globals = lua.globals();
+        let env = lua.create_table()?;
+        for name in BASE_FUNCTIONS {
+            env.set(name, globals.get::<Value>(name)?)?;
+        }
+        for library in LIBRARIES {
+            let source: Table = globals.get(library)?;
+            let copy = lua.create_table()?;
+            for pair in source.pairs::<Value, Value>() {
+                let (key, value) = pair?;
+                let withheld = matches!(&key, Value::String(name)
+                    if WITHHELD.iter().any(|&(lib, function)| lib == library && name.to_str().is_ok_and(|n| n == function)));
+                if !withheld {
+                    copy.set(key, value)?;
+                }
+            }
+            copy.set_readonly(true);
+            env.set(library, copy)?;
+        }
+        // `f32(x)`: x rounded to binary32, as a double: the value a normalized draw is compared with.
+        env.set("f32", lua.create_function(|_, x: f64| Ok(f64::from(x as f32)))?)?;
+        Ok(env)
+    }
+
+    /// The VM, to create the functions and tables a stage installs.
+    pub fn lua(&self) -> &Lua {
+        &self.lua
+    }
+
+    /// The environment the files run in.
+    pub fn env(&self) -> &Table {
+        &self.env
+    }
+
+    /// Runs one file of the data stage in the environment.
+    pub fn run_file(&self, name: &str, source: &str) -> Result<(), ScriptError> {
+        self.start(DATA_BUDGET);
+        self.lua
+            .load(source)
+            .set_name(name)
+            .set_mode(ChunkMode::Text)
+            .set_environment(self.env.clone())
+            .exec()
+            .map_err(|e| ScriptError::lua(name, e))
+    }
+
+    /// Gives the next call, or the data stage, its budget of interrupts.
+    fn start(&self, budget: u32) {
+        self.budget.left.set(budget);
+    }
+
+    /// Gives the call about to be made the budget of one call of the run stage.
+    pub fn begin_call(&self) {
+        self.start(CALL_BUDGET);
+    }
+
+    /// Calls `function` with the budget of one call of the run stage.
+    pub fn call<R: mlua::FromLuaMulti>(
+        &self,
+        what: &str,
+        function: &Function,
+        args: impl mlua::IntoLuaMulti,
+    ) -> Result<R, ScriptError> {
+        self.begin_call();
+        function.call(args).map_err(|e| ScriptError::lua(what, e))
+    }
+
+    /// The environment the files ran in, frozen: no function can add a global afterwards.
+    pub fn freeze(&self) {
+        self.env.set_readonly(true);
+    }
+}

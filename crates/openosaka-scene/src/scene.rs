@@ -34,8 +34,8 @@ pub(crate) mod queue;
 pub(crate) mod setup;
 use crate::debug::parse_value;
 pub use assets::{
-    AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, Asset, BoneBinding, ITEM_MODELS, NamedTexture, SELECTED_MODELS,
-    SceneAssets, TextureResource,
+    Asset, BoneBinding, NamedTexture, SceneAssets, TextureResource, autonomous_garment_models, autonomous_models,
+    item_models, selected_models,
 };
 pub(crate) use assets::{ROOM_INSTANCE, TextureLoader, primitive};
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
@@ -96,7 +96,7 @@ mod tests {
     }
 
     fn check_secondary_force_pass(hide_cloth: bool, hide_actor: bool) {
-        let assets = SceneAssets::resolve(&test_store(), SELECTED_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), selected_models()).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new(&assets, &setup).unwrap();
         let rest = scene.hair_state.hair_nodes.map(|node| {
@@ -221,7 +221,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn original_hair_continues_swing_across_animation_boundary_with_fresh_anchors() {
         let store = test_store();
-        let assets = SceneAssets::resolve(&store, SELECTED_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&store, selected_models()).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new(&assets, &setup).unwrap();
         let asset = assets.assets.iter().position(|asset| asset.name == "OSAKA").unwrap();
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn the_imported_front_locks_are_thinner_toward_the_head() {
-        let assets = SceneAssets::resolve(&test_store(), SELECTED_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), selected_models()).unwrap();
         let setup = SceneSetup::source();
         let scene = AutonomousScene::new(&assets, &setup).unwrap();
         let head = scene.hair_state.head;
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_capsule_radii_match_the_base_descriptor() {
-        let assets = SceneAssets::resolve(&test_store(), SELECTED_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), selected_models()).unwrap();
         let setup = SceneSetup::source();
         let scene = AutonomousScene::new(&assets, &setup).unwrap();
         let node = |name: &str| scene.pose.find_node(scene.osaka_asset, name).unwrap();
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_links_drive_a_dress_like_the_source_links() {
-        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), autonomous_models()).unwrap();
         let modes: &[(&str, bool)] = &[("original", false), ("modern", true)];
         for &(mode, modern) in modes {
             let source = garment_runs(&assets, false, modern);
@@ -623,7 +623,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn derived_pin_exclusion_matches_the_base_meets() {
-        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), autonomous_models()).unwrap();
         let runs = garment_runs(&assets, false, true);
         let setup = SceneSetup::source();
         let osaka_asset = AutonomousScene::new(&assets, &setup).unwrap().osaka_asset;
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn the_dress_ignores_the_skin_of_the_arms_down_to_the_fingers_and_nothing_else() {
-        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), autonomous_models()).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new(&assets, &setup).unwrap();
         scene.set_secondary_physics(true).unwrap();
@@ -692,7 +692,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn the_references_of_the_base_content_are_the_constants() {
         use crate::physics::colliders::{BASE_ACTOR_REFERENCE, BASE_GARMENT_REFERENCE, BASE_HAIR_REFERENCE};
-        let assets = SceneAssets::resolve(&test_store(), AUTONOMOUS_MODELS).unwrap();
+        let assets = SceneAssets::resolve(&test_store(), autonomous_models()).unwrap();
         let runs = garment_runs(&assets, false, true);
         let [_, actor, hair] = runs[0].references;
         for run in &runs {

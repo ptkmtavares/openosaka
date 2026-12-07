@@ -1,11 +1,11 @@
 //! Construction of the autonomous scene: the constructors, and the resolution of the pose nodes, the queue, the hair,
 //! the garment cloths and the overlays they need.
 use super::{
-    APPEARANCE_TEXTURES_HINT, AUTONOMOUS_GARMENT_MODELS, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6,
-    CLOTH_TYPE7, CameraController, DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, ITEM_MODELS,
-    LIGHT_ROOT_SCALARS, LIGHT_TRANSFORM, NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering, PoseNodeId, PoseState,
-    PrepareCache, ROOM_INSTANCE, SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, TIME_OF_DAY_GATE_OWNERS,
-    append_actor_scene_queues, append_asset_scene_queues, camera_chain, contract, math, resolve_pose_node,
+    APPEARANCE_TEXTURES_HINT, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6, CLOTH_TYPE7, CameraController,
+    DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, LIGHT_ROOT_SCALARS, LIGHT_TRANSFORM,
+    NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering, PoseNodeId, PoseState, PrepareCache, ROOM_INSTANCE,
+    SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, TIME_OF_DAY_GATE_OWNERS, append_actor_scene_queues,
+    append_asset_scene_queues, autonomous_garment_models, camera_chain, contract, item_models, math, resolve_pose_node,
     resolve_time_of_day_gate,
 };
 
@@ -17,7 +17,7 @@ impl<'source> AutonomousScene<'source> {
 
     /// Creates the autonomous scene with every appearance model attached to the actor.
     pub fn new_with_wardrobe(assets: &'source SceneAssets, setup: &'source SceneSetup) -> Result<Self, SceneError> {
-        Self::new_with_garments(assets, setup, AUTONOMOUS_GARMENT_MODELS, None)
+        Self::new_with_garments(assets, setup, autonomous_garment_models(), None)
     }
 
     /// [`new_with_wardrobe`](Self::new_with_wardrobe) with the TV shop overlay driven by its clips.
@@ -26,7 +26,7 @@ impl<'source> AutonomousScene<'source> {
         setup: &'source SceneSetup,
         shop: &'source ShopClips,
     ) -> Result<Self, SceneError> {
-        Self::new_with_garments(assets, setup, AUTONOMOUS_GARMENT_MODELS, Some(shop))
+        Self::new_with_garments(assets, setup, autonomous_garment_models(), Some(shop))
     }
 
     fn new_with_garments(
@@ -73,9 +73,9 @@ impl<'source> AutonomousScene<'source> {
             .iter()
             .take(assets.source_asset_count())
             .position(|candidate| candidate.name == ROOM_INSTANCE.0);
-        let mut receivers = Vec::with_capacity(ITEM_MODELS.len() + 1);
+        let mut receivers = Vec::with_capacity(item_models().len() + 1);
         let mut roots = vec![ROOM_INSTANCE];
-        roots.extend(ITEM_MODELS.iter().map(|&(_, model, instance)| (model, instance)));
+        roots.extend(item_models().iter().map(|&(_, model, instance)| (model, instance)));
         for (model, instance) in roots {
             let Some(asset) =
                 assets.assets.iter().take(assets.source_asset_count()).position(|candidate| candidate.name == model)
@@ -135,12 +135,14 @@ impl<'source> AutonomousScene<'source> {
                 )?);
             }
         }
-        let item_gate_nodes = std::array::from_fn(|i| {
-            let (_, _, instance) = ITEM_MODELS[i];
-            (0..assets.source_asset_count())
-                .filter(|&asset| asset != osaka_asset)
-                .find_map(|asset| pose.find_node(asset, instance))
-        });
+        let item_gate_nodes = item_models()
+            .iter()
+            .map(|&(_, _, instance)| {
+                (0..assets.source_asset_count())
+                    .filter(|&asset| asset != osaka_asset)
+                    .find_map(|asset| pose.find_node(asset, instance))
+            })
+            .collect();
         let queue_capacity = queue.len();
         let fade_gate_nodes = std::array::from_fn(|index| {
             resolve_time_of_day_gate(assets, &pose, &queue, TIME_OF_DAY_GATE_OWNERS[index])

@@ -31,8 +31,9 @@ graph TD
     render --> config & content & scene
     audio --> content
     import --> content & core & sim
-    scene --> content & core
-    sim --> content & core
+    scene --> content & core & rules
+    sim --> content & core & rules
+    rules --> content
     content --> core
 ```
 
@@ -40,6 +41,7 @@ graph TD
 |---|---|---|
 | `core` | Checked bytes, scalar source math, curves, file I/O and stack formatting | Other workspace crates |
 | `content` | Asset types, native saves, resource layering and shared GLB, texture and sound readers | Importer, platform, GPU or audio I/O |
+| `rules` | The sandboxed Luau VM, the data stage that declares prototypes in it, the layers of gameplay and the plain tables the built-in rules declare (items, registry, wardrobe, sound cues, the shop's and the ending's timing, the scene's asset catalogs, the world's lighting) | Workspace crates other than `content`, simulation, scene or platform code |
 | `config` | Settings, shared CLI arguments and user paths | Workspace crates other than `core` |
 | `desktop` | Branded icon decoding, native tray menus, native file and message dialogs and Windows executable handoff | Simulation, runtime or renderer |
 | `sim` | Gameplay state, action dispatch, RNG, economy and the game clock | Scene, runtime, importer, or platform and presentation code |
@@ -62,9 +64,10 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 |---|---|
 | `core` | `bytes`, `curve`, `fs`, `math`, `text` |
 | `content` | `store`, `layers` (resource resolution); `model`, `anim`, `texture`, `sound`, `ui`, `vertex`, `cue` (assets); `contract`, `physics`, `patch` (validation and overlays); `save`, `native_save`, `error` |
+| `rules` | `vm` (the sandbox, the budgets and the error type), `stage` (`data:extend`), `read` (strict readers of a prototype's fields), `layer`, `tables` (the prototypes the files of `rules/` declare) |
 | `config` | `keys` (the registry: `keys/` has one module per settings section), `scope` (which frontend reads a key, and where its value is stated), `defaults`, `options`, `settings` (the resolved settings of one frontend and the parser), `sections` (the grouped `window`, `game`, `audio`, `wallpaper`, `debug`, `graphics`, `color`, `frame`, `drag` and `controls` structs of `Settings`), `binding` (keys, buttons, the wheel and modifiers a control names), `paths`, `write`, `cli`, `error` |
 | `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area), `dialogs` (native file and message boxes), `handoff` (companion executable), `windows_error` (Windows error dialogs) |
-| `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `layer`, `rules`, `script`, `choice`, `tables` (which rules are played, the Luau rules of `rules/` and the VM that runs them, the weighted picks over them, and the plain tables the data stage declares: items, registry, wardrobe, sound cues, and the shop's and the ending's timing); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
+| `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `rules`, `script`, `choice` (the Luau rules of `rules/`: gates, choices, replacements and action scripts, and the weighted picks over them), `tables` (the plain tables of `openosaka-rules` as the simulation uses them); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
 | `scene` | `scene` (assembly and preparation), `animation`, `camera`, `overlay`, `physics`, `debug` (reference replay), `error` |
 | `audio` | `content` (cue/music loading), `output` (device), `pulse`, `voice` |
 | `render` | `context`, `pool`, `presenter`; `frame`, `stage`, `group`, `readback`; `draws`, `layout`, `constants`, `pipelines`, `splash`; `resources`, `transcode`, `uploads`, `validate` |

@@ -8,7 +8,7 @@ use openosaka_content::{ContentStore, ModelAsset};
 use openosaka_scene::overlay::ending::ENDING_MODELS;
 use openosaka_scene::overlay::menu::MENU_MODELS;
 use openosaka_scene::overlay::shop::{SHOP_MODELS, ShopClips};
-use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AutonomousScene, SceneAssets, SceneSetup};
+use openosaka_scene::scene::{AutonomousScene, SceneAssets, SceneSetup, autonomous_garment_models, autonomous_models};
 use openosaka_sim::{
     layer::Layers,
     shop::ShopRoots,
@@ -324,7 +324,7 @@ struct Loaded {
 fn load(content: &ContentStore, menu: bool) -> Result<Loaded, WorldError> {
     let shop = ShopClips::load(content)?;
     let wardrobe_texture_files = openosaka_sim::AppearanceState::texture_files().collect::<Vec<_>>();
-    let model_names: Vec<&str> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
+    let model_names: Vec<&str> = autonomous_models().iter().chain(SHOP_MODELS).chain(ENDING_MODELS).copied().collect();
     let assets = SceneAssets::resolve_with_texture04_files(
         content,
         &model_names,
@@ -350,7 +350,7 @@ fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset
         .filter(|asset| {
             let name = asset.name.as_str();
             name != "OSAKA"
-                && !AUTONOMOUS_GARMENT_MODELS.contains(&name)
+                && !autonomous_garment_models().contains(&name)
                 && !SHOP_MODELS.contains(&name)
                 && !ENDING_MODELS.contains(&name)
         })

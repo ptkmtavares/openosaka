@@ -1,0 +1,301 @@
+//! Items, accessories, registered actions, garments and body variants.
+
+use super::TableDefs;
+use crate::layer::Layer;
+use crate::read::{
+    self, flag, only_fields, required_flag, required_number, required_text, required_whole, table, text, text_pair,
+};
+use crate::vm::ScriptError;
+use mlua::Table;
+
+/// The role of an item as the actor sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemClass {
+    /// A `004e5440` receiver: worn on a scene node.
+    Accessory,
+    /// A `004e54c8` receiver: a garment.
+    Clothing,
+    /// A `004e550c` receiver: a room item with its own model.
+    RoomItem,
+    /// The `004e5550` receiver that starts the ending.
+    Ending,
+}
+
+/// One receiver of the actor's item registry.
+#[derive(Debug, Clone)]
+pub struct ItemDef {
+    /// The registry key.
+    pub name: String,
+    /// The receiver class.
+    pub class: ItemClass,
+    /// The price: the minimum balance for an offer and the amount charged.
+    pub price: u32,
+}
+
+/// An accessory's scene node and `changeAcce` bucket.
+#[derive(Debug, Clone)]
+pub struct AccessoryDef {
+    /// The registry key of the accessory item.
+    pub name: String,
+    /// The scene node worn in the OSAKA HGM.
+    pub node: String,
+    /// The `changeAcce` bucket: 0 caps, 1 ears, 2 glasses, 3 tails and belt, 4 sets.
+    pub bucket: usize,
+}
+
+/// A callback object of the registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallbackName {
+    /// `changeAcce`.
+    ChangeAcce,
+    /// `changeCloth`.
+    ChangeCloth,
+    /// `roomOut`.
+    RoomOut,
+    /// `eaten`.
+    Eaten,
+    /// `japanet`.
+    Japanet,
+    /// `ending`.
+    Ending,
+}
+
+/// The constructor family of a registered action.
+#[derive(Debug, Clone)]
+pub enum ActionKindDef {
+    /// A clip.
+    Clip {
+        /// Byte `+10`, constructor argument 3.
+        zero_root: bool,
+    },
+    /// A walk.
+    Walk {
+        /// The `+8c` word, constructor argument 5.
+        rate: f32,
+    },
+    /// A wrapper: the clip path with `+10 = 1`, re-parenting a prop.
+    Wrapper {
+        /// The `+7c` node the setter or the retire hook re-parents.
+        parent: String,
+        /// The `+80` node it re-parents under it.
+        child: String,
+        /// Constructor argument 7 (`+78 == 0`: setter, else retire hook).
+        at_set: bool,
+    },
+    /// The `wait` timer.
+    Wait,
+    /// The `fadeColor` timer.
+    Fade,
+    /// A callback object.
+    Callback(CallbackName),
+}
+
+/// One registered action object, in construction order.
+#[derive(Debug, Clone)]
+pub struct ActionDef {
+    /// The action object name.
+    pub name: String,
+    /// The owning animation group; empty for the kinds that have none.
+    pub group: String,
+    /// The constructor family.
+    pub kind: ActionKindDef,
+    /// The layer that registers it.
+    pub layer: Layer,
+    /// Whether the action takes Osaka out of the scene or brings her back.
+    pub teleports: bool,
+}
+
+/// A material and the texture it shows.
+#[derive(Debug, Clone)]
+pub struct PairDef {
+    /// The material name.
+    pub material: String,
+    /// The texture file it shows.
+    pub texture: String,
+}
+
+/// One garment of the wardrobe, in the original's registry order.
+#[derive(Debug, Clone)]
+pub struct GarmentDef {
+    /// The registry key of the garment.
+    pub name: String,
+    /// Whether ordinary mode (no `HirahiraMode`) leaves it out.
+    pub ordinary_excluded: bool,
+    /// The scene node it shows, if it has one.
+    pub node: Option<String>,
+    /// The body variant it selects, an index into the alternatives.
+    pub alternative: usize,
+    /// The material textures it sets.
+    pub pairs: Vec<PairDef>,
+}
+
+/// A body node variant a garment can select, and its textures.
+#[derive(Debug, Clone)]
+pub struct AlternativeDef {
+    /// The scene node of the variant.
+    pub node: String,
+    /// The material textures it sets.
+    pub pairs: Vec<PairDef>,
+}
+
+/// Most `changeAcce` buckets an accessory can name: caps, ears, glasses, tails and belt, sets.
+const MAX_BUCKET: u32 = 4;
+/// Most garments the wardrobe holds: the selection keeps one bit per garment in a `u32`.
+pub const MAX_GARMENTS: usize = 32;
+
+fn declared_twice(what: &str) -> ScriptError {
+    ScriptError::invalid(format!("{what} is declared twice"))
+}
+
+fn pairs_of(prototype: &Table, what: &str) -> Result<Vec<PairDef>, ScriptError> {
+    let Some(list) = table(prototype, "pairs", what)? else { return Ok(Vec::new()) };
+    read::tables(&list, what)?
+        .iter()
+        .map(|pair| text_pair(pair, what).map(|(material, texture)| PairDef { material, texture }))
+        .collect()
+}
+
+pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "class", "price"], what)?;
+    let class = required_text(prototype, "class", what)?;
+    let class = match class.as_str() {
+        "accessory" => ItemClass::Accessory,
+        "clothing" => ItemClass::Clothing,
+        "room" => ItemClass::RoomItem,
+        "ending" => ItemClass::Ending,
+        _ => {
+            return Err(ScriptError::invalid(format!(
+                "{what}: the class `{class}` is not accessory, clothing, room or ending"
+            )));
+        }
+    };
+    let price = required_whole(prototype, "price", u32::MAX, what)?;
+    if defs.items.iter().any(|item| item.name == name) {
+        return Err(declared_twice(what));
+    }
+    defs.items.push(ItemDef { name: name.to_owned(), class, price });
+    Ok(())
+}
+
+pub(super) fn declare_accessory(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "node", "bucket"], what)?;
+    let node = required_text(prototype, "node", what)?;
+    let bucket = required_whole(prototype, "bucket", MAX_BUCKET, what)? as usize;
+    if defs.accessories.iter().any(|accessory| accessory.name == name) {
+        return Err(declared_twice(what));
+    }
+    defs.accessories.push(AccessoryDef { name: name.to_owned(), node, bucket });
+    Ok(())
+}
+
+pub(super) fn declare_action(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    let kind = required_text(prototype, "kind", what)?;
+    let (kind, fields): (_, &[&str]) = match kind.as_str() {
+        "clip" => (
+            ActionKindDef::Clip { zero_root: required_flag(prototype, "zero_root", what)? },
+            &["group", "zero_root", "teleports"],
+        ),
+        "walk" => {
+            let rate = required_number(prototype, "rate", what)?;
+            (ActionKindDef::Walk { rate: rate as f32 }, &["group", "rate", "teleports"])
+        }
+        "wrapper" => (
+            ActionKindDef::Wrapper {
+                parent: required_text(prototype, "parent", what)?,
+                child: required_text(prototype, "child", what)?,
+                at_set: required_flag(prototype, "at_set", what)?,
+            },
+            &["group", "parent", "child", "at_set", "teleports"],
+        ),
+        "wait" => (ActionKindDef::Wait, &[]),
+        "fade" => (ActionKindDef::Fade, &[]),
+        "callback" => {
+            let callback = required_text(prototype, "callback", what)?;
+            let callback = match callback.as_str() {
+                "change_acce" => CallbackName::ChangeAcce,
+                "change_cloth" => CallbackName::ChangeCloth,
+                "room_out" => CallbackName::RoomOut,
+                "eaten" => CallbackName::Eaten,
+                "japanet" => CallbackName::Japanet,
+                "ending" => CallbackName::Ending,
+                _ => {
+                    return Err(ScriptError::invalid(format!(
+                        "{what}: the callback `{callback}` is not one the actor has"
+                    )));
+                }
+            };
+            (ActionKindDef::Callback(callback), &["callback"])
+        }
+        _ => {
+            return Err(ScriptError::invalid(format!(
+                "{what}: the kind `{kind}` is not clip, walk, wrapper, wait, fade or callback"
+            )));
+        }
+    };
+    let mut allowed = vec!["type", "name", "kind", "layer"];
+    allowed.extend_from_slice(fields);
+    only_fields(prototype, &allowed, what)?;
+    let group = if fields.contains(&"group") {
+        let group = required_text(prototype, "group", what)?;
+        if group.is_empty() {
+            return Err(ScriptError::invalid(format!("{what}: `group` is empty")));
+        }
+        group
+    } else {
+        String::new()
+    };
+    let layer = match text(prototype, "layer", what)? {
+        None => Layer::Original,
+        Some(layer) => Layer::from_name(&layer)
+            .ok_or_else(|| ScriptError::invalid(format!("{what}: the layer `{layer}` is not original or openosaka")))?,
+    };
+    if defs.actions.iter().any(|action| action.name == name) {
+        return Err(declared_twice(what));
+    }
+    let teleports = flag(prototype, "teleports", what)?.unwrap_or(false);
+    defs.actions.push(ActionDef { name: name.to_owned(), group, kind, layer, teleports });
+    Ok(())
+}
+
+pub(super) fn declare_garment(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "ordinary_excluded", "node", "alternative", "pairs"], what)?;
+    let ordinary_excluded = required_flag(prototype, "ordinary_excluded", what)?;
+    let node = text(prototype, "node", what)?;
+    let alternative = required_whole(prototype, "alternative", u32::MAX, what)? as usize;
+    let pairs = pairs_of(prototype, what)?;
+    if defs.garments.iter().any(|garment| garment.name == name) {
+        return Err(declared_twice(what));
+    }
+    defs.garments.push(GarmentDef { name: name.to_owned(), ordinary_excluded, node, alternative, pairs });
+    Ok(())
+}
+
+pub(super) fn declare_alternative(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "pairs"], what)?;
+    let pairs = pairs_of(prototype, what)?;
+    if defs.alternatives.iter().any(|alternative| alternative.node == name) {
+        return Err(declared_twice(what));
+    }
+    defs.alternatives.push(AlternativeDef { node: name.to_owned(), pairs });
+    Ok(())
+}

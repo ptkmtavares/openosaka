@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use openosaka_content::ContentStore;
-use openosaka_scene::scene::ITEM_MODELS;
+use openosaka_scene::scene::item_models;
 
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
 pub(crate) fn store() -> &'static ContentStore {
@@ -14,5 +14,5 @@ pub(crate) fn store() -> &'static ContentStore {
 }
 
 pub(crate) fn item_assets() -> (&'static ContentStore, Vec<&'static str>) {
-    (store(), ITEM_MODELS.iter().map(|&(_, model, _)| model).collect())
+    (store(), item_models().iter().map(|&(_, model, _)| model).collect())
 }

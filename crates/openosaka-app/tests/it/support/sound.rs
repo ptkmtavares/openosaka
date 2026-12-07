@@ -4,7 +4,7 @@ use openosaka_sim::layer::Layers;
 use std::sync::LazyLock;
 
 use openosaka_content::ModelAsset;
-use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};
+use openosaka_scene::scene::{autonomous_garment_models, autonomous_models};
 use openosaka_sim::{
     AudioEvent,
     actor::ActorState,
@@ -24,9 +24,9 @@ const HIT: ShopInput = ShopInput { click: Some((68, 172)), viewport: (640, 480) 
 /// The scene models whose transforms actor groups animate: the app's `props` selection.
 pub(crate) fn props() -> Vec<&'static ModelAsset> {
     static PROPS: LazyLock<Vec<ModelAsset>> = LazyLock::new(|| {
-        AUTONOMOUS_MODELS
+        autonomous_models()
             .iter()
-            .filter(|name| **name != "OSAKA" && !AUTONOMOUS_GARMENT_MODELS.contains(name))
+            .filter(|name| **name != "OSAKA" && !autonomous_garment_models().contains(name))
             .map(|name| model(name))
             .collect()
     });

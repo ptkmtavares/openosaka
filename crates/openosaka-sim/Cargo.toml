@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 openosaka-content.workspace = true
 openosaka-core.workspace = true
+openosaka-rules.workspace = true
 mlua.workspace = true
 
 [dev-dependencies]

@@ -1,11 +1,14 @@
 -- The ending scene (`engine+0x230`), the G5 credits: factory `0041b4f0`, FSM `004e53d4` (`0041d150`, `0041dd80`,
--- `0040e320`). The end-roll clip group, the particle lifetime and the scales that shape the smoke particles' random draws
--- stay in code: they are the original's arithmetic, tied to each other, or names shared with other crates.
+-- `0040e320`). The particle lifetime and the scales that shape the smoke particles' random draws stay in code: they are
+-- the original's arithmetic, tied to each other.
 data:extend {
   {
     type = "ending",
     name = "ending",
 
+    -- The end-roll clip group (source `animation/ending/endRoll.hga`, member `ENDROLL`), shared by the simulation and the
+    -- scene.
+    roll_group = "endRoll",
     -- EndRoll `animParam` constructor literal (`0x3f8ed917`).
     roll_speed = 1.116,
 

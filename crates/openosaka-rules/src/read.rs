@@ -4,7 +4,7 @@
 //! read as a boolean, a list that stops at its first hole) would let a typo change the rules without a word, and a field
 //! the schema does not know is a typo.
 
-use super::ScriptError;
+use crate::vm::ScriptError;
 use mlua::{Function, Table, Value};
 
 fn invalid(what: &str, message: impl std::fmt::Display) -> ScriptError {
@@ -20,7 +20,7 @@ fn wrong(what: &str, field: &str, expected: &str, found: &Value) -> ScriptError 
 }
 
 /// Fails on a field of `table` that is not in `allowed`.
-pub(super) fn only_fields(table: &Table, allowed: &[&str], what: &str) -> Result<(), ScriptError> {
+pub fn only_fields(table: &Table, allowed: &[&str], what: &str) -> Result<(), ScriptError> {
     for pair in table.pairs::<Value, Value>() {
         let (key, _) = pair.map_err(|e| ScriptError::lua(what, e))?;
         let known =
@@ -40,7 +40,7 @@ pub(super) fn only_fields(table: &Table, allowed: &[&str], what: &str) -> Result
 }
 
 /// A text field, or `None` when it is absent.
-pub(super) fn text(table: &Table, field: &str, what: &str) -> Result<Option<String>, ScriptError> {
+pub fn text(table: &Table, field: &str, what: &str) -> Result<Option<String>, ScriptError> {
     match raw(table, field, what)? {
         Value::Nil => Ok(None),
         Value::String(text) => text
@@ -51,12 +51,13 @@ pub(super) fn text(table: &Table, field: &str, what: &str) -> Result<Option<Stri
     }
 }
 
-pub(super) fn required_text(table: &Table, field: &str, what: &str) -> Result<String, ScriptError> {
+/// A text field that must be present.
+pub fn required_text(table: &Table, field: &str, what: &str) -> Result<String, ScriptError> {
     text(table, field, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
 /// A boolean field (only `true` and `false`), or `None` when it is absent.
-pub(super) fn flag(table: &Table, field: &str, what: &str) -> Result<Option<bool>, ScriptError> {
+pub fn flag(table: &Table, field: &str, what: &str) -> Result<Option<bool>, ScriptError> {
     match raw(table, field, what)? {
         Value::Nil => Ok(None),
         Value::Boolean(flag) => Ok(Some(flag)),
@@ -64,7 +65,8 @@ pub(super) fn flag(table: &Table, field: &str, what: &str) -> Result<Option<bool
     }
 }
 
-pub(super) fn required_flag(table: &Table, field: &str, what: &str) -> Result<bool, ScriptError> {
+/// A boolean field that must be present.
+pub fn required_flag(table: &Table, field: &str, what: &str) -> Result<bool, ScriptError> {
     flag(table, field, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
@@ -78,19 +80,20 @@ fn finite(value: &Value, field: &str, what: &str) -> Result<f64, ScriptError> {
 }
 
 /// A number field (a string is not one), or `None` when it is absent.
-pub(super) fn number(table: &Table, field: &str, what: &str) -> Result<Option<f64>, ScriptError> {
+pub fn number(table: &Table, field: &str, what: &str) -> Result<Option<f64>, ScriptError> {
     match raw(table, field, what)? {
         Value::Nil => Ok(None),
         value => finite(&value, field, what).map(Some),
     }
 }
 
-pub(super) fn required_number(table: &Table, field: &str, what: &str) -> Result<f64, ScriptError> {
+/// A number field that must be present.
+pub fn required_number(table: &Table, field: &str, what: &str) -> Result<f64, ScriptError> {
     number(table, field, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
 /// A whole number from 0 to `max`.
-pub(super) fn required_whole(table: &Table, field: &str, max: u32, what: &str) -> Result<u32, ScriptError> {
+pub fn required_whole(table: &Table, field: &str, max: u32, what: &str) -> Result<u32, ScriptError> {
     let number = required_number(table, field, what)?;
     if number.fract() != 0.0 || number < 0.0 || number > f64::from(max) {
         return Err(invalid(what, format_args!("`{field}` is {number}, a whole number from 0 to {max} is expected")));
@@ -99,7 +102,7 @@ pub(super) fn required_whole(table: &Table, field: &str, max: u32, what: &str) -
 }
 
 /// A function field, or `None` when it is absent.
-pub(super) fn function(table: &Table, field: &str, what: &str) -> Result<Option<Function>, ScriptError> {
+pub fn function(table: &Table, field: &str, what: &str) -> Result<Option<Function>, ScriptError> {
     match raw(table, field, what)? {
         Value::Nil => Ok(None),
         Value::Function(function) => Ok(Some(function)),
@@ -108,7 +111,7 @@ pub(super) fn function(table: &Table, field: &str, what: &str) -> Result<Option<
 }
 
 /// A table field, or `None` when it is absent.
-pub(super) fn table(table: &Table, field: &str, what: &str) -> Result<Option<Table>, ScriptError> {
+pub fn table(table: &Table, field: &str, what: &str) -> Result<Option<Table>, ScriptError> {
     match raw(table, field, what)? {
         Value::Nil => Ok(None),
         Value::Table(found) => Ok(Some(found)),
@@ -116,12 +119,13 @@ pub(super) fn table(table: &Table, field: &str, what: &str) -> Result<Option<Tab
     }
 }
 
-pub(super) fn required_table(table_: &Table, field: &str, what: &str) -> Result<Table, ScriptError> {
+/// A table field that must be present.
+pub fn required_table(table_: &Table, field: &str, what: &str) -> Result<Table, ScriptError> {
     table(table_, field, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
 /// The tables of a list, in order. The list has no hole, no field and no entry that is not a table.
-pub(super) fn tables(list: &Table, what: &str) -> Result<Vec<Table>, ScriptError> {
+pub fn tables(list: &Table, what: &str) -> Result<Vec<Table>, ScriptError> {
     let mut found = Vec::new();
     for value in list.sequence_values::<Value>() {
         match value.map_err(|e| ScriptError::lua(what, e))? {
@@ -141,7 +145,7 @@ pub(super) fn tables(list: &Table, what: &str) -> Result<Vec<Table>, ScriptError
 }
 
 /// The two texts of a `{ first, second }` pair.
-pub(super) fn text_pair(pair: &Table, what: &str) -> Result<(String, String), ScriptError> {
+pub fn text_pair(pair: &Table, what: &str) -> Result<(String, String), ScriptError> {
     let mut texts = Vec::with_capacity(2);
     for value in pair.sequence_values::<Value>() {
         match value.map_err(|e| ScriptError::lua(what, e))? {
@@ -160,7 +164,7 @@ pub(super) fn text_pair(pair: &Table, what: &str) -> Result<(String, String), Sc
 }
 
 /// A list of exactly `N` numbers, as binary32.
-pub(super) fn required_floats<const N: usize>(table: &Table, field: &str, what: &str) -> Result<[f32; N], ScriptError> {
+pub fn required_floats<const N: usize>(table: &Table, field: &str, what: &str) -> Result<[f32; N], ScriptError> {
     let list = required_table(table, field, what)?;
     let mut numbers = Vec::with_capacity(N);
     for value in list.sequence_values::<Value>() {
@@ -173,4 +177,26 @@ pub(super) fn required_floats<const N: usize>(table: &Table, field: &str, what: 
     let mut out = [0.0; N];
     out.copy_from_slice(&numbers);
     Ok(out)
+}
+
+/// A list of texts that must be present: no hole, no field that is not a position, only strings.
+pub fn required_strings(table: &Table, field: &str, what: &str) -> Result<Vec<String>, ScriptError> {
+    let list = required_table(table, field, what)?;
+    let mut found = Vec::new();
+    for value in list.sequence_values::<Value>() {
+        match value.map_err(|e| ScriptError::lua(what, e))? {
+            Value::String(text) => found.push(
+                text.to_str()
+                    .map_err(|_| invalid(what, format_args!("`{field}` holds text that is not valid UTF-8")))?
+                    .to_owned(),
+            ),
+            other => {
+                return Err(invalid(what, format_args!("`{field}` holds a {}, not a string", other.type_name())));
+            }
+        }
+    }
+    if list.pairs::<Value, Value>().count() != found.len() {
+        return Err(invalid(what, format_args!("`{field}` has a hole or a field that is not a position")));
+    }
+    Ok(found)
 }

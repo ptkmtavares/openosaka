@@ -674,7 +674,7 @@ impl<'a> Simulation<'a> {
             self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;
         }
         if std::mem::take(&mut self.brain.doorbell_rung) && !offline {
-            self.audio.push(AudioEvent::Cue(crate::tables::tables().cues.doorbell.as_str()));
+            self.audio.push(AudioEvent::Cue(crate::tables::tables().cues.doorbell));
         }
         if let Some(flag) = self.brain.world_flag_write.take() {
             self.clock.flag = flag;

@@ -165,7 +165,7 @@ mod tests {
     use openosaka_scene::{
         camera::CameraInput,
         overlay::shop::{CandidateDisplay, SHOP_MODELS, ShopClips, ShopOverlay},
-        scene::{AUTONOMOUS_MODELS, AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily},
+        scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, autonomous_models},
     };
 
     use crate::{
@@ -662,7 +662,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn ui_and_mask_textures_are_flagged_level_zero_and_scene_textures_are_not() {
-        let names: Vec<_> = AUTONOMOUS_MODELS
+        let names: Vec<_> = autonomous_models()
             .iter()
             .chain(SHOP_MODELS)
             .chain(openosaka_scene::overlay::ending::ENDING_MODELS)
@@ -699,7 +699,7 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn only_the_menu_textures_are_flagged_edge_clamped() {
-        let names: Vec<_> = AUTONOMOUS_MODELS
+        let names: Vec<_> = autonomous_models()
             .iter()
             .chain(SHOP_MODELS)
             .chain(openosaka_scene::overlay::ending::ENDING_MODELS)
@@ -726,7 +726,7 @@ mod tests {
         shop: bool,
         run: impl FnOnce(&SceneAssets, &mut openosaka_scene::scene::PreparedScene<'_, '_>) -> R,
     ) -> R {
-        let names: Vec<_> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
+        let names: Vec<_> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
         let assets = SceneAssets::resolve(content(), &names).unwrap();
         let clips = ShopClips::load(content()).unwrap();
         let setup = SceneSetup::source();

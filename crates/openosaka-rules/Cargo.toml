@@ -1,0 +1,14 @@
+[package]
+name = "openosaka-rules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+openosaka-content.workspace = true
+mlua.workspace = true
+
+[lints]
+workspace = true

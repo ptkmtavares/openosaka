@@ -1,14 +1,14 @@
 //! The data stage: `data:extend{...}` declares the prototypes of the rules, and the engine validates and keeps them.
 //!
-//! A prototype is a table with a `type`: `gate`, `choice`, `replace` or `script` for the rules, `item`, `accessory`,
-//! `action`, `garment`, `alternative`, `sound_cue`, `sound_element`, `cue`, `shop` or `ending` for the plain tables. The functions they carry stay in the VM as handles;
-//! everything else is read into plain Rust values here, once, so a bad declaration fails the load.
+//! A prototype is a table with a `type`: `gate`, `choice`, `replace` or `script`. The functions they carry stay in the VM
+//! as handles; everything else is read into plain Rust values here, once, so a bad declaration fails the load.
 
-use super::read::{self, only_fields, required_text};
-use super::{ScriptError, tables};
+use super::{ScriptError, Vm};
 use crate::action::Selection;
-use crate::layer::Layer;
-use mlua::{Function, Lua, Table, Value};
+use mlua::{Function, Table, Value};
+use openosaka_rules::layer::Layer;
+use openosaka_rules::read::{self, only_fields, required_text};
+use openosaka_rules::stage::{DataStage, header};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
@@ -82,20 +82,9 @@ pub(crate) struct ScriptDef {
     pub(crate) effect: Selection,
 }
 
-/// What a data stage declares: the rules of a world, or the plain tables of the process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Scope {
-    Rules,
-    Tables,
-}
-
 /// What the data stage declared.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Declared {
-    scope: Scope,
-    /// Set when the stage is over: a function kept from it can no longer declare.
-    ended: bool,
-    pub(crate) tables: super::tables::TableDefs,
     pub(crate) gates: BTreeMap<String, GateDef>,
     pub(crate) choices: BTreeMap<String, ChoiceDef>,
     pub(crate) replaces: BTreeMap<String, Vec<ReplaceDef>>,
@@ -103,18 +92,6 @@ pub(crate) struct Declared {
 }
 
 impl Declared {
-    pub(crate) fn new(scope: Scope) -> Self {
-        Self {
-            scope,
-            ended: false,
-            tables: super::tables::TableDefs::default(),
-            gates: BTreeMap::new(),
-            choices: BTreeMap::new(),
-            replaces: BTreeMap::new(),
-            scripts: Vec::new(),
-        }
-    }
-
     /// Fails on a choice record key or a replacement key that `has_script` does not know: a typo would load and play as
     /// nothing, because the original's dispatch expands an unknown key to no command.
     pub(crate) fn check_keys(&self, has_script: impl Fn(&str) -> bool) -> Result<(), ScriptError> {
@@ -139,18 +116,11 @@ impl Declared {
         }
         Ok(())
     }
-
-    /// Takes the declarations out of the cell the VM's `extend` still holds; what stays declares nothing more if the stage
-    /// is over.
-    pub(crate) fn take(&mut self) -> Self {
-        let mut left = Self::new(self.scope);
-        left.ended = self.ended;
-        std::mem::replace(self, left)
-    }
 }
 
-/// Installs `data` (with `extend`) and `gates` in the environment of the rules.
-pub(crate) fn install(lua: &Lua, env: &Table, declared: &Rc<RefCell<Declared>>) -> Result<(), ScriptError> {
+/// Installs `data:extend` and `gates` in the environment of the rules.
+pub(crate) fn install(vm: &Vm, declared: &Rc<RefCell<Declared>>) -> Result<DataStage, ScriptError> {
+    let lua = vm.lua();
     let setup = |e| ScriptError::lua("installing the data stage", e);
     let gates = lua.create_table().map_err(setup)?;
     // A script that reads a gate nobody declared fails with its name, not with a comparison against nil.
@@ -162,83 +132,28 @@ pub(crate) fn install(lua: &Lua, env: &Table, declared: &Rc<RefCell<Declared>>) 
     let metatable = lua.create_table().map_err(setup)?;
     metatable.set("__index", unknown).map_err(setup)?;
     gates.set_metatable(Some(metatable)).map_err(setup)?;
-    env.set("gates", gates.clone()).map_err(setup)?;
-    let data = lua.create_table().map_err(setup)?;
+    vm.env().set("gates", gates.clone()).map_err(setup)?;
     let declared = Rc::clone(declared);
-    let extend = lua
-        .create_function(move |_, (_data, list): (Value, Table)| {
-            let mut declared = declared.borrow_mut();
-            if declared.ended {
-                return Err(mlua::Error::runtime("the data stage is over: nothing can be declared"));
-            }
-            let mut run = || {
-                for prototype in read::tables(&list, "data:extend")? {
-                    declare(&mut declared, &gates, &prototype)?;
-                }
-                Ok::<(), ScriptError>(())
-            };
-            run().map_err(|e| mlua::Error::runtime(e.to_string()))
-        })
-        .map_err(setup)?;
-    data.set("extend", extend).map_err(setup)?;
-    env.set("data", data).map_err(setup)?;
+    DataStage::install(vm, move |prototype| declare(&mut declared.borrow_mut(), &gates, prototype))
+}
+
+/// Makes `gates` read-only: a gate is declared by the data stage and read by the run stage.
+pub(crate) fn freeze_gates(vm: &Vm) -> Result<(), ScriptError> {
+    let gates: Table = vm.env().get("gates").map_err(|e| ScriptError::lua("ending the data stage", e))?;
+    gates.set_readonly(true);
     Ok(())
 }
 
-/// Ends the data stage: `data` is taken out of the environment, a handle kept on `extend` declares nothing more, and
-/// `gates` cannot change.
-pub(crate) fn finish(env: &Table, declared: &Rc<RefCell<Declared>>) -> Result<(), ScriptError> {
-    let end = |e| ScriptError::lua("ending the data stage", e);
-    declared.borrow_mut().ended = true;
-    let gates: Table = env.get("gates").map_err(end)?;
-    gates.set_readonly(true);
-    env.set("data", Value::Nil).map_err(end)
-}
-
 fn declare(declared: &mut Declared, gates: &Table, prototype: &Table) -> Result<(), ScriptError> {
-    let kind = required_text(prototype, "type", "a prototype")?;
-    let name = required_text(prototype, "name", &format!("a {kind}"))?;
-    if name.is_empty() {
-        return Err(ScriptError::invalid(format!("a {kind} has an empty name")));
-    }
-    let what = format!("{kind} `{name}`");
-    let Some(scope) = scope_of(&kind) else {
-        return Err(ScriptError::invalid(format!(
-            "{what}: the type `{kind}` is not one of gate, choice, replace, script, item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending"
-        )));
-    };
-    if scope != declared.scope {
-        return Err(ScriptError::invalid(match declared.scope {
-            Scope::Rules => format!("{what}: this file declares rules, and a {kind} belongs to the tables"),
-            Scope::Tables => format!("{what}: this file declares tables, and a {kind} belongs to the rules"),
-        }));
-    }
+    let (kind, name, what) = header(prototype)?;
     match kind.as_str() {
         "gate" => declare_gate(declared, gates, prototype, &name, &what),
         "choice" => declare_choice(declared, prototype, &name, &what),
         "replace" => declare_replace(declared, prototype, &name, &what),
         "script" => declare_script(declared, prototype, &name, &what),
-        "item" => tables::declare_item(&mut declared.tables, prototype, &name, &what),
-        "accessory" => tables::declare_accessory(&mut declared.tables, prototype, &name, &what),
-        "action" => tables::declare_action(&mut declared.tables, prototype, &name, &what),
-        "garment" => tables::declare_garment(&mut declared.tables, prototype, &name, &what),
-        "alternative" => tables::declare_alternative(&mut declared.tables, prototype, &name, &what),
-        "sound_cue" => tables::declare_sound_cue(&mut declared.tables, prototype, &name, &what),
-        "sound_element" => tables::declare_sound_element(&mut declared.tables, prototype, &name, &what),
-        "cue" => tables::declare_cue(&mut declared.tables, prototype, &name, &what),
-        "shop" => tables::declare_shop(&mut declared.tables, prototype, &what),
-        "ending" => tables::declare_ending(&mut declared.tables, prototype, &what),
-        _ => Err(ScriptError::invalid(format!("{what}: the type `{kind}` has no reader"))),
-    }
-}
-
-/// Which data stage declares the prototypes of `kind`.
-fn scope_of(kind: &str) -> Option<Scope> {
-    match kind {
-        "gate" | "choice" | "replace" | "script" => Some(Scope::Rules),
-        "item" | "accessory" | "action" | "garment" | "alternative" | "sound_cue" | "sound_element" | "cue"
-        | "shop" | "ending" => Some(Scope::Tables),
-        _ => None,
+        _ => Err(ScriptError::invalid(format!(
+            "{what}: the type `{kind}` is not one of gate, choice, replace or script"
+        ))),
     }
 }
 

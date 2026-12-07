@@ -387,7 +387,7 @@ mod tests {
     use crate::camera::CameraInput;
     use crate::physics::BodyEvent;
     use crate::scene::SceneAssets;
-    use crate::scene::assets::AUTONOMOUS_MODELS;
+    use crate::scene::assets::autonomous_models;
     use crate::scene::autonomous::templates::PrepareCache;
     use crate::scene::setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup};
 
@@ -478,7 +478,7 @@ mod tests {
     fn kept_templates_draw_what_fresh_templates_draw() {
         let files = ["clothPink.tga", "clothOrange.tga", "osaka_skinBodyLeotard.tga", "osaka_legLeotard.tga"];
         let assets =
-            SceneAssets::resolve_with_texture04_files(&crate::scene::test_store(), AUTONOMOUS_MODELS, &files, &[])
+            SceneAssets::resolve_with_texture04_files(&crate::scene::test_store(), autonomous_models(), &files, &[])
                 .unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();

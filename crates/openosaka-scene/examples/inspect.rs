@@ -1,7 +1,7 @@
 //! Dumps the geometry of the selected models into a new directory (`inspect CONTENT_DIRECTORY NEW_OUTPUT_DIRECTORY`).
 #![expect(clippy::print_stdout, reason = "an example binary: stdout is its report")]
 use openosaka_content::ContentStore;
-use openosaka_scene::scene::{SELECTED_MODELS, SceneAssets};
+use openosaka_scene::scene::{SceneAssets, selected_models};
 use std::{io::Write, path::PathBuf};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -13,7 +13,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     std::fs::create_dir(&output)?;
     let store = ContentStore::open(&content)?;
-    let scene = SceneAssets::resolve(&store, SELECTED_MODELS)?;
+    let scene = SceneAssets::resolve(&store, selected_models())?;
     let smoke = SceneAssets::resolve(&store, &["SMOKE"])?;
     if smoke.assets[0].model.geometries.len() != 1 {
         return Err("SMOKE must have one geometry".into());

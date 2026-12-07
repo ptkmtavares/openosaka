@@ -1,12 +1,12 @@
 //! TV shop overlay. The overlay draws the `TSU_HANTV`,
 //! `TVANIMATETEXTURE` and `MONEYDIAL` pose under the TV root, plus the candidate display of
 //! `00426090`, with its own orthographic camera (100 HGM units per client pixel) after the room.
-use super::ending as ending_overlay;
+use crate::catalog::{animate_group, ending_group, roll_group, tv_group};
 use crate::scene::{
-    Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, ITEM_MODELS,
-    Mat4, ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
-    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, Vec3, VertexSource, math,
-    primitive, shader_rows,
+    Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, Mat4,
+    ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
+    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, Vec3, VertexSource, item_models,
+    math, primitive, shader_rows,
 };
 
 mod catalog;
@@ -14,16 +14,14 @@ mod draw;
 mod present;
 mod stage;
 
+pub use crate::catalog::{clothing_sprites, item_handle_groups};
 pub(crate) use catalog::load_shop_textures;
-pub use catalog::{CLOTHING_SPRITES, ITEM_HANDLE_GROUPS, candidate_display, tv_item_texture};
+pub use catalog::{candidate_display, tv_item_texture};
 pub(crate) use draw::{push_mesh_draws, texture_index};
 pub(crate) use stage::{mesh_nodes, object_light, overlay_light, overlay_projection, overlay_view};
 
 /// Shop models attached to the autonomous scene (catalog `model/model01.bin`).
 pub const SHOP_MODELS: &[&str] = &["TSU_HANTV", "TVANIMATETEXTURE", "MONEYDIAL"];
-pub(super) const TV_GROUP: &str = "tsu_hanTV";
-pub(super) const ENDING_GROUP: &str = "tsu_hanTVEnding";
-pub(super) const ANIMATE_GROUP: &str = "TVAnimateTexture";
 
 /// Clip groups of the TV shop (`anims/<group>.glb`).
 pub struct ShopClips {
@@ -36,7 +34,7 @@ pub struct ShopClips {
     /// Group `endRoll` (member `ENDROLL` of `animation/animation03.bin`): the ending credits clip
     /// (`ending_overlay`). Used only when the `ENDROLL` model is attached.
     pub roll: ClipGroup,
-    /// Item handle clips (`ITEM_HANDLE_GROUPS`): the model name and its handle group.
+    /// Item handle clips (`item_handle_groups()`): the model name and its handle group.
     pub items: Vec<(&'static str, ClipGroup)>,
 }
 
@@ -45,11 +43,11 @@ impl ShopClips {
     pub fn load(store: &ContentStore) -> Result<Self, SceneError> {
         let load = |group: &str| store.load_anim(group).map_err(|source| SceneError::content("clip", group, source));
         Ok(Self {
-            tv: load(TV_GROUP)?,
-            ending: load(ENDING_GROUP)?,
-            animate: load(ANIMATE_GROUP)?,
-            roll: load(ending_overlay::ROLL_GROUP)?,
-            items: ITEM_HANDLE_GROUPS
+            tv: load(tv_group())?,
+            ending: load(ending_group())?,
+            animate: load(animate_group())?,
+            roll: load(roll_group())?,
+            items: item_handle_groups()
                 .iter()
                 .map(|&(model, group)| Ok((model, load(group)?)))
                 .collect::<Result<Vec<_>, SceneError>>()?,
@@ -66,7 +64,7 @@ pub enum CandidateDisplay {
     Accessory(&'static str),
     /// Clothing: the `clothSpriteImage` plane shows this `CLOTHR_*` texture (no 3D item).
     Clothing(&'static str),
-    /// A `004e550c` item receiver (`ITEM_MODELS`): its model (name) under the `*Handling` group, placed by the
+    /// A `004e550c` item receiver (`item_models()`): its model (name) under the `*Handling` group, placed by the
     /// derived item law (`00426090`); the handle clip, when the model has one, is held at its first frame.
     Item(&'static str),
 }
@@ -257,7 +255,7 @@ impl<'source> ShopScene<'source> {
             let asset = assets.require(model, "item clip")?;
             items.push((*model, clip.name.as_str(), CachedClip::new_supported(clip, pose, asset)?));
         }
-        let receivers = ITEM_MODELS
+        let receivers = item_models()
             .iter()
             .filter_map(|&(_, model, _)| assets.assets.iter().position(|asset| asset.name == model))
             .collect::<Vec<_>>();
@@ -288,13 +286,13 @@ impl<'source> ShopScene<'source> {
 mod tests {
     use super::*;
     use crate::camera::CameraInput;
-    use crate::scene::{AUTONOMOUS_MODELS, CameraProjection, PoseWrite, SceneSetup, UiLayout};
+    use crate::scene::{CameraProjection, PoseWrite, SceneSetup, UiLayout, autonomous_models};
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn balloon_refresh_keeps_callback_one_draw_camera_but_uses_callback_last_projection() {
         let store = crate::scene::test_store();
-        let names: Vec<_> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
+        let names: Vec<_> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
         let assets = SceneAssets::resolve(&store, &names).unwrap();
         let clips = ShopClips::load(&store).unwrap();
         let setup = SceneSetup::source();
@@ -386,7 +384,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn reprojection_keeps_the_captured_fov_while_the_live_zoom_moves() {
         let store = crate::scene::test_store();
-        let names: Vec<_> = AUTONOMOUS_MODELS.iter().chain(SHOP_MODELS).copied().collect();
+        let names: Vec<_> = autonomous_models().iter().chain(SHOP_MODELS).copied().collect();
         let assets = SceneAssets::resolve(&store, &names).unwrap();
         let clips = ShopClips::load(&store).unwrap();
         let setup = SceneSetup::source();

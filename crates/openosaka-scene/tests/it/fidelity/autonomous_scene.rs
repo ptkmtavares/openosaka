@@ -10,7 +10,7 @@ use openosaka_scene::{
 };
 use openosaka_scene::{
     camera::CameraInput,
-    scene::{AutonomousScene, CameraProjection, PoseWrite, SELECTED_MODELS, SceneAssets, SceneSetup},
+    scene::{AutonomousScene, CameraProjection, PoseWrite, SceneAssets, SceneSetup, selected_models},
 };
 use std::collections::HashMap;
 
@@ -216,7 +216,7 @@ fn apply_fixture_props(scene: &mut AutonomousScene<'_>, fixture: &Path) {
 
 fn run_autonomous_equivalence(profile: &str) {
     let fixture = source_fixtures().join(profile);
-    let assets = SceneAssets::resolve(store(), SELECTED_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
     let inputs = ReferenceInputs::load(&fixture).unwrap();
     let setup = SceneSetup::source();
     let reference_clips = load_reference_clips(store()).unwrap();
@@ -422,7 +422,7 @@ fn autonomous_scene_matches_reference_phase_outputs_without_replaying_callbacks(
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn autonomous_scene_traverses_current_time_of_day_gates() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), SELECTED_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
     let setup = SceneSetup::source();
     let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
     let (vectors, fixture_fades) = fixture_time_of_day(&fixture);
@@ -512,7 +512,7 @@ fn autonomous_scene_traverses_current_time_of_day_gates() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn actor_gate_hides_and_restores_the_actor_subtree() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), SELECTED_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
     let setup = SceneSetup::source();
     let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);
@@ -557,7 +557,7 @@ fn actor_gate_hides_and_restores_the_actor_subtree() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn item_element_gate_draws_only_owned_furniture() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), SELECTED_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
     let setup = SceneSetup::source();
     let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);
@@ -599,7 +599,7 @@ fn item_element_gate_draws_only_owned_furniture() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn worn_accessory_subtree_is_drawn_in_the_wardrobe_scene() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), openosaka_scene::scene::AUTONOMOUS_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), openosaka_scene::scene::autonomous_models()).unwrap();
     let setup = SceneSetup::source();
     let mut autonomous = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);
@@ -637,7 +637,7 @@ fn worn_accessory_subtree_is_drawn_in_the_wardrobe_scene() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn owned_item_models_draw_through_their_element_gate() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), openosaka_scene::scene::AUTONOMOUS_MODELS).unwrap();
+    let assets = SceneAssets::resolve(store(), openosaka_scene::scene::autonomous_models()).unwrap();
     let setup = SceneSetup::source();
     let mut autonomous = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);

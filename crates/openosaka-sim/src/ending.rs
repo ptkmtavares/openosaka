@@ -14,9 +14,6 @@ use crate::registry::RegistryError;
 use crate::tables::tables;
 use openosaka_core::math::Vec3;
 
-/// The end-roll clip group (source `animation/ending/endRoll.hga`, member `ENDROLL`).
-pub(crate) const ENDROLL_GROUP: &str = "endRoll";
-
 /// Smoke particles (`+0x44`, 64 × `0x28` bytes).
 const PARTICLES: usize = 64;
 /// Age written to every particle by Init.enter; respawn happens above `LIFETIME` (10.0). The particle scales below are
@@ -409,7 +406,7 @@ impl EndingScene {
 
 /// Period of the end-roll clip (`anims/endRoll.glb`) loaded from `store`.
 pub fn roll_period(store: &openosaka_content::ContentStore) -> Result<f32, RegistryError> {
-    content_clip_period(store, ENDROLL_GROUP)
+    content_clip_period(store, &tables().ending.roll_group)
 }
 
 /// `(time - start) / (end - start)`. The x87 control word of the original is `007f` (single precision),

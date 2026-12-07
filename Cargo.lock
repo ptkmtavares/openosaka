@@ -2380,6 +2380,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "openosaka-rules"
+version = "0.1.0"
+dependencies = [
+ "mlua",
+ "openosaka-content",
+]
+
+[[package]]
 name = "openosaka-runtime"
 version = "0.1.0"
 dependencies = [
@@ -2402,6 +2410,7 @@ version = "0.1.0"
 dependencies = [
  "openosaka-content",
  "openosaka-core",
+ "openosaka-rules",
  "openosaka-testkit",
  "serde_json",
 ]
@@ -2413,6 +2422,7 @@ dependencies = [
  "mlua",
  "openosaka-content",
  "openosaka-core",
+ "openosaka-rules",
  "openosaka-scene",
  "openosaka-testkit",
  "serde_json",

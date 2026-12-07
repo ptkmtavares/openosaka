@@ -1,10 +1,16 @@
--- The TV shop (`00425ad0`): its timing and the money dial. The clip groups (names the content and the scene share), the
--- geometry of the TV's click region, the TV chain and the digit extraction of the dial stay in code: they are names
--- shared with other crates and arithmetic tied to the original's layout.
+-- The TV shop (`00425ad0`): its clips, its timing and the money dial. The geometry of the TV's click region, the TV chain
+-- and the digit extraction of the dial stay in code: they are arithmetic tied to the original's layout.
 data:extend {
   {
     type = "shop",
     name = "shop",
+
+    -- TV presentation clips (source members `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`); the third is the sale
+    -- board clip `S+90` (`004257a0` queues `TVAnimateTexture`). The simulation takes the clip periods from these groups
+    -- and the scene presents them, so the names are declared once.
+    normal_clip = "tsu_hanTV",
+    ending_clip = "tsu_hanTVEnding",
+    animate_clip = "TVAnimateTexture",
 
     -- Rate at which the displayed balance approaches the wallet, in money units per millisecond. Source: `00425d4f`,
     -- `004e5640`.

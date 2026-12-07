@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_content::{ContentStore, ModelAsset};
 use openosaka_import::original::save::SaveFile;
-use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS};
+use openosaka_scene::scene::{autonomous_garment_models, autonomous_models};
 use openosaka_sim::action::{ActionOrigin, Actor, Command, Params, expand_script};
 use openosaka_sim::registry::{self, Kind, base_entries};
 use openosaka_sim::scheduler::INTERVAL_MS;
@@ -56,10 +56,10 @@ static SAVE_BYTES: LazyLock<Vec<u8>> = LazyLock::new(crate::support::reference_i
 /// Scene props whose transforms actor groups animate, chosen as `openosaka-runtime`'s `with_world` does: the
 /// autonomous models other than OSAKA and the garments.
 fn prop_names() -> Vec<&'static str> {
-    AUTONOMOUS_MODELS
+    autonomous_models()
         .iter()
         .copied()
-        .filter(|name| *name != "OSAKA" && !AUTONOMOUS_GARMENT_MODELS.contains(name))
+        .filter(|name| *name != "OSAKA" && !autonomous_garment_models().contains(name))
         .collect()
 }
 

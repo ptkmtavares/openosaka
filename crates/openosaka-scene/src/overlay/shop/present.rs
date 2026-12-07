@@ -6,10 +6,10 @@ use super::stage::{
     wheel_transform,
 };
 use super::{
-    ALWAYS_HIDDEN_NODES, ANIMATE_GROUP, AutonomousScene, CLOTH_SHADOW_NODE, CLOTH_SPRITE_NODE, CandidateDisplay,
-    DIAL_WHEELS, ENDING_GROUP, ITEM_NUMERATOR, ITEM_PLATE_NODE, MONEY_BOX_NODE, Mat4, NodeReference, OverlayCamera,
-    PreparedDraw, PreparedLight, SceneError, ShaderFamily, ShopFrame, ShopOverlay, ShopWorkspace, TV_GROUP, UiKind,
-    math, shader_rows,
+    ALWAYS_HIDDEN_NODES, AutonomousScene, CLOTH_SHADOW_NODE, CLOTH_SPRITE_NODE, CandidateDisplay, DIAL_WHEELS,
+    ITEM_NUMERATOR, ITEM_PLATE_NODE, MONEY_BOX_NODE, Mat4, NodeReference, OverlayCamera, PreparedDraw, PreparedLight,
+    SceneError, ShaderFamily, ShopFrame, ShopOverlay, ShopWorkspace, UiKind, animate_group, ending_group, math,
+    shader_rows, tv_group,
 };
 use crate::error::contract;
 use crate::scene::BlendQueueId;
@@ -62,11 +62,11 @@ impl<'source> AutonomousScene<'source> {
         let Some(shop) = self.overlays.shop.as_ref() else { return Ok(()) };
         let Some(overlay) = shop.overlay.as_ref() else { return Ok(()) };
         if overlay.ending_offer {
-            shop.ending.apply_group(&mut self.pose, ENDING_GROUP, overlay.tv_query)?;
+            shop.ending.apply_group(&mut self.pose, ending_group(), overlay.tv_query)?;
         } else if overlay.updates == 0 {
-            shop.ending.apply_group(&mut self.pose, ENDING_GROUP, 0.0)?;
+            shop.ending.apply_group(&mut self.pose, ending_group(), 0.0)?;
         } else {
-            shop.tv.apply_group(&mut self.pose, TV_GROUP, overlay.tv_query)?;
+            shop.tv.apply_group(&mut self.pose, tv_group(), overlay.tv_query)?;
         }
         if let CandidateDisplay::Item(model) = overlay.display {
             // The item's `*HANDLE` clip at its first hold (cursor 0): the captured shop frame is inside the hold
@@ -75,7 +75,7 @@ impl<'source> AutonomousScene<'source> {
                 clip.apply_supported_group(&mut self.pose, group_name, 0.0)?;
             }
         }
-        shop.animate.apply_supported_group(&mut self.pose, ANIMATE_GROUP, overlay.animate_query)
+        shop.animate.apply_supported_group(&mut self.pose, animate_group(), overlay.animate_query)
     }
 
     /// World matrix of a scene node under `root`, or `None` when the node is gated off.
@@ -112,7 +112,7 @@ impl<'source> AutonomousScene<'source> {
             dial: shop.dial_asset,
             osaka: shop.osaka_asset,
         };
-        let sampled = shop.animate.texture_channels_into(ANIMATE_GROUP, overlay.animate_query, &mut work.samples);
+        let sampled = shop.animate.texture_channels_into(animate_group(), overlay.animate_query, &mut work.samples);
         let frame = sampled.and_then(|()| self.shop_frame_in(main_light, &overlay, assets, &mut work));
         if let Some(shop) = self.overlays.shop.as_mut() {
             shop.work = work;

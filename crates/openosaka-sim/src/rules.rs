@@ -5,7 +5,7 @@
 //! behind them: a file that fails to load is an error, not a fall back.
 
 use crate::action::Name;
-use crate::script::{ChoiceDef, Declared, ReplaceDef, Scope, ScriptDef, ScriptError, Vm};
+use crate::script::{ChoiceDef, Declared, ReplaceDef, ScriptDef, ScriptError, Vm};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -53,14 +53,14 @@ impl Rules {
     /// simulation always reads.
     pub fn load(files: &[(&str, &str)]) -> Result<Self, ScriptError> {
         let vm = Vm::new()?;
-        let declared = Rc::new(RefCell::new(Declared::new(Scope::Rules)));
-        crate::script::install_data_stage(&vm, &declared)?;
+        let declared = Rc::new(RefCell::new(Declared::default()));
+        let stage = crate::script::install_data_stage(&vm, &declared)?;
         for (name, source) in files {
             vm.run_file(name, source)?;
         }
-        crate::script::finish_data_stage(&vm, &declared)?;
+        crate::script::finish_data_stage(&vm, &stage)?;
         // The VM keeps the `extend` function, and with it a handle on the declarations: take them out.
-        let declared = declared.borrow_mut().take();
+        let declared = std::mem::take(&mut *declared.borrow_mut());
         for name in REQUIRED_CHOICES {
             if !declared.choices.contains_key(name) {
                 return Err(ScriptError::invalid(format!("the choice `{name}` is missing")));

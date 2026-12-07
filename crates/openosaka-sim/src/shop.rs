@@ -10,11 +10,6 @@ use crate::{
     simulation::Items,
 };
 
-/// TV presentation clips (source members `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`).
-pub(crate) const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
-pub(crate) const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
-/// Sale-board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
-pub(crate) const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
 /// `0.2625f` (`4e5638`, bytes `66 66 86 3e`): the TV root skew factor of `004259c1`.
 const TV_SKEW: f32 = 0.2625;
 /// `00424590` extracts successive wheel quotients (`4e4368` = 0.1f).
@@ -242,9 +237,9 @@ pub struct Shop<'a> {
 impl<'a> Shop<'a> {
     /// Loads the clip periods of `S+8c` and `S+90` from `store` (`anims/<group>.glb`).
     pub fn new(store: &openosaka_content::ContentStore) -> Result<Self, RegistryError> {
-        let normal_period = content_clip_period(store, NORMAL_CLIP_GROUP)?;
-        let ending_period = content_clip_period(store, ENDING_CLIP_GROUP)?;
-        let animate_period = content_clip_period(store, ANIMATE_CLIP_GROUP)?;
+        let normal_period = content_clip_period(store, &tables().shop.normal_clip)?;
+        let ending_period = content_clip_period(store, &tables().shop.ending_clip)?;
+        let animate_period = content_clip_period(store, &tables().shop.animate_clip)?;
         Ok(Self::with_periods(normal_period, ending_period, animate_period))
     }
 
@@ -320,7 +315,7 @@ impl<'a> Shop<'a> {
         self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].update(values[index], dt));
         if !self.initialized {
             self.initialized = true;
-            self.audio.push(AudioEvent::Cue(tables().cues.shop_open.as_str()));
+            self.audio.push(AudioEvent::Cue(tables().cues.shop_open));
         }
         let clip_finished = !self.clip.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
         self.animate.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
@@ -338,7 +333,7 @@ impl<'a> Shop<'a> {
             items.activate(candidate.key);
             self.charged = Some(candidate.key);
             self.state = ShopStage::Paying;
-            self.audio.push(AudioEvent::Cue(tables().cues.shop_pay.as_str()));
+            self.audio.push(AudioEvent::Cue(tables().cues.shop_pay));
         }
 
         match self.state {

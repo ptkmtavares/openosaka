@@ -1,16 +1,16 @@
 use super::{
-    AUTONOMOUS_GARMENT_MODELS, AuthoritativePose, BodyEvent, BodyMesh, BodyWitness, CLEAR_ARGB, CLEAR_DEPTH,
-    CLOTH_TYPE6, CLOTH_TYPE7, CameraController, CameraInput, CameraMatrices, CameraMode, CameraProjection, ClothFrame,
-    ColliderParents, ColliderWorld, DynamicCloth, EndingScene, FNV_OFFSET_BASIS, FNV_PRIME, FramePool, GarmentCost,
-    GeometryDef, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, HAIR_SUBSTEPS, Hair, HashMap, IN_FLIGHT,
-    ITEM_MODELS, LIGHT_ROOT_SCALARS, LIGHT_TRANSFORM, Mat4, MaterialDef, MeshDef, ModernHair, NEXT_SCENE_PRODUCER_ID,
-    NodeReference, OSAKA_ROOT_SCALE, Ordering, Penetration, PoseNodeId, PoseState, PoseWrite, PreparedCloth,
-    PreparedDraw, PreparedLight, PreparedScene, QueuePass, QueuedSceneEntry, ROOM_INSTANCE, Reprojection,
-    ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError, SceneSetup, SecondaryStats, ShaderFamily, ShopClips,
-    ShopScene, StrandClearance, SubmeshDef, TIME_OF_DAY_GATE_OWNERS, UiKind, UiLayout, Vec3, VertexSource,
-    append_actor_scene_queues, append_asset_scene_queues, argb_rgba, camera_chain, contract, depth_bucket,
-    derive_strand_clearance, math, primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family, shader_rows,
-    shop, strip_instance_suffix,
+    AuthoritativePose, BodyEvent, BodyMesh, BodyWitness, CLEAR_ARGB, CLEAR_DEPTH, CLOTH_TYPE6, CLOTH_TYPE7,
+    CameraController, CameraInput, CameraMatrices, CameraMode, CameraProjection, ClothFrame, ColliderParents,
+    ColliderWorld, DynamicCloth, EndingScene, FNV_OFFSET_BASIS, FNV_PRIME, FramePool, GarmentCost, GeometryDef,
+    HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, HAIR_SUBSTEPS, Hair, HashMap, IN_FLIGHT, LIGHT_ROOT_SCALARS,
+    LIGHT_TRANSFORM, Mat4, MaterialDef, MeshDef, ModernHair, NEXT_SCENE_PRODUCER_ID, NodeReference, OSAKA_ROOT_SCALE,
+    Ordering, Penetration, PoseNodeId, PoseState, PoseWrite, PreparedCloth, PreparedDraw, PreparedLight, PreparedScene,
+    QueuePass, QueuedSceneEntry, ROOM_INSTANCE, Reprojection, ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError,
+    SceneSetup, SecondaryStats, ShaderFamily, ShopClips, ShopScene, StrandClearance, SubmeshDef,
+    TIME_OF_DAY_GATE_OWNERS, UiKind, UiLayout, Vec3, VertexSource, append_actor_scene_queues,
+    append_asset_scene_queues, argb_rgba, autonomous_garment_models, camera_chain, contract, depth_bucket,
+    derive_strand_clearance, item_models, math, primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family,
+    shader_rows, shop, strip_instance_suffix,
 };
 
 mod build;
@@ -261,7 +261,7 @@ pub(crate) struct Overlays<'source> {
 pub(crate) struct Gates {
     pub(crate) time_of_day_vectors: [[f32; 4]; 4],
     pub(crate) fade_gate_nodes: [Option<PoseNodeId>; 6],
-    pub(crate) item_gate_nodes: [Option<PoseNodeId>; ITEM_MODELS.len()],
+    pub(crate) item_gate_nodes: Vec<Option<PoseNodeId>>,
 }
 
 impl<'source> AutonomousScene<'source> {
@@ -502,7 +502,7 @@ impl<'source> AutonomousScene<'source> {
     /// subtree at 0.0. A receiver whose model is not loaded has no element and changes nothing.
     pub fn set_item_gates<'k>(&mut self, gates: impl IntoIterator<Item = (&'k str, bool)>) -> Result<(), SceneError> {
         for (key, owned) in gates {
-            let Some(index) = ITEM_MODELS.iter().position(|(name, _, _)| *name == key) else {
+            let Some(index) = item_models().iter().position(|(name, _, _)| *name == key) else {
                 continue;
             };
             if let Some(node) = self.gates.item_gate_nodes[index] {

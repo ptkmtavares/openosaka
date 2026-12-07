@@ -282,7 +282,7 @@ fn a_declaration_outside_its_bounds_is_refused_with_its_name() {
             r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { records = { { key = "a", weight = 1 }, extra = 1 } } } } }"#,
             "hole or a field",
         ),
-        (r#"data:extend { { type = "item", name = "x", class = "room", price = 1 } }"#, "belongs to the tables"),
+        (r#"data:extend { { type = "item", name = "x", class = "room", price = 1 } }"#, "is not one of gate"),
     ] {
         let error = load(extra).expect_err("the declaration is refused").to_string();
         assert!(error.contains(named), "{named}: {error}");

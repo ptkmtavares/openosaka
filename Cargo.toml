@@ -25,6 +25,7 @@ openosaka-desktop = { path = "crates/openosaka-desktop" }
 openosaka-import = { path = "crates/openosaka-import", default-features = false }
 openosaka-input = { path = "crates/openosaka-input" }
 openosaka-render = { path = "crates/openosaka-render" }
+openosaka-rules = { path = "crates/openosaka-rules" }
 openosaka-runtime = { path = "crates/openosaka-runtime", default-features = false }
 openosaka-scene = { path = "crates/openosaka-scene", default-features = false }
 openosaka-sim = { path = "crates/openosaka-sim" }
@@ -52,8 +53,8 @@ smithay-client-toolkit = { version = "=0.19.2", default-features = false }
 # Real libwayland proxies: wgpu/Vulkan needs the wl_display and wl_surface C pointers.
 wayland-backend = { version = "=0.3.17", features = ["client_system"] }
 toml = "1"
-# The rules of a world are written in Luau (openosaka-sim: the data stage and the functions it declares, in a sandboxed
-# VM). `luau` builds the VM from source with the C++ compiler the bundled opus already needs a toolchain for; no `send`:
+# The rules of a world are written in Luau (openosaka-rules: the sandboxed VM and the data stage; openosaka-sim: the
+# functions the rules declare). `luau` builds the VM from source with the C++ compiler the bundled opus already needs a toolchain for; no `send`:
 # a world's VM stays on the thread that built it.
 mlua = { version = "0.12", features = ["luau"] }
 # Vulkan and OpenGL everywhere; `dx12` is the Windows backend for machines without a Vulkan driver (WARP is its software

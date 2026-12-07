@@ -4,6 +4,7 @@
 //! [`EndingOverlay`](crate::overlay::ending::EndingOverlay).
 
 use super::shop as tv_overlay;
+use crate::catalog::roll_group;
 use crate::scene::BlendQueueId;
 use crate::scene::{
     AutonomousScene, CachedClip, CameraMatrices, ClipGroup, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
@@ -24,10 +25,6 @@ const SMOKE_PUFFS: usize = 64;
 const ROLL_MODEL: &str = "ENDROLL";
 /// Model of one smoke puff.
 const SMOKE_MODEL: &str = "SMOKE";
-/// Clip group of the end-roll credits in the `ENDROLL` model's clip set.
-pub(crate) const ROLL_GROUP: &str = "endRoll";
-/// End images that replace the HGM's `dummy_end_*` resources at scene creation (`00469cb0`).
-const END_TEXTURES: [&str; 4] = ["END_CONGRATULATIONS", "END_GRADATION", "END_STAFF1", "END_STAFF2"];
 /// Credits root scale: `window height * 0.2083333` in x and y, `500` in z (EndRoll.update).
 const CREDITS_SCALE_PER_PIXEL: f32 = 0.2083333;
 /// Credits root depth scale (EndRoll.update).
@@ -50,22 +47,9 @@ const MASK_NODE: &str = "endingMask";
 /// `gradUpperShape`/`gradBottomShape` nodes; LIKELY written by `0041b4f0` through `00469cb0`).
 const STATIC_TRANSPARENT_MATERIAL: &str = "gradation";
 
-/// End image bound to a credits material by name (the 13-material table of `00469cb0`).
-/// Materials not listed keep their HGM resource (`black` stays untextured).
-pub(crate) fn end_texture(material: &str) -> Option<&'static str> {
-    Some(match material {
-        "gradation" => "END_GRADATION",
-        "congraturations" | "congraturationsB1" | "congraturationsB2" | "TITLE" | "TITLE_Blur" | "LOGO_MOTO"
-        | "LOGO_Blur1" => "END_CONGRATULATIONS",
-        "project1" | "STAFFA" => "END_STAFF1",
-        "STAFFB" | "aeeYouNextTime" | "URL1" => "END_STAFF2",
-        _ => return None,
-    })
-}
-
 /// Loads the four end images (`model/texture03.bin`, the textures the credits materials rebind to).
 pub(crate) fn load_end_textures(textures: &mut TextureLoader<'_, '_>) -> Result<(), SceneError> {
-    for name in END_TEXTURES {
+    for &name in crate::catalog::end_textures() {
         textures.load(name)?;
     }
     Ok(())
@@ -217,7 +201,7 @@ impl<'source> EndingScene<'source> {
         cursor: Option<f32>,
     ) -> Result<(), SceneError> {
         let Some(cursor) = cursor else { return Ok(()) };
-        self.roll.material_transparency_into(ROLL_GROUP, cursor.trunc(), &mut self.transparency_scratch)?;
+        self.roll.material_transparency_into(roll_group(), cursor.trunc(), &mut self.transparency_scratch)?;
         for draw in draws.iter_mut().filter(|draw| draw.asset_index == self.roll_asset) {
             if let Some(&(_, transparency)) =
                 self.transparency_scratch.iter().find(|(material, _)| *material == draw.material.name)
@@ -359,7 +343,7 @@ impl<'source> AutonomousScene<'source> {
         let Some(overlay) = ending.overlay.as_ref() else { return Ok(()) };
         let Some(cursor) = overlay.roll_pose_cursor else { return Ok(()) };
         // The queue record carries callback-one transforms; component-20 alpha reads the live pass-end material.
-        ending.roll.apply_supported_group(&mut self.pose, ROLL_GROUP, cursor.trunc())
+        ending.roll.apply_supported_group(&mut self.pose, roll_group(), cursor.trunc())
     }
 
     /// World matrix of an ENDROLL node under the credits root, or `None` when the node is gated off. Computed
@@ -385,7 +369,7 @@ impl<'source> AutonomousScene<'source> {
             EndingAssets { roll: ending.roll_asset, smoke: ending.smoke_asset, credits_opaque: ending.credits_opaque };
         let sampled = match overlay.roll_cursor {
             Some(cursor) => {
-                ending.roll.material_transparency_into(ROLL_GROUP, cursor.trunc(), &mut ending.transparency_scratch)
+                ending.roll.material_transparency_into(roll_group(), cursor.trunc(), &mut ending.transparency_scratch)
             }
             None => {
                 ending.transparency_scratch.clear();
@@ -510,7 +494,7 @@ impl<'source> AutonomousScene<'source> {
                     world,
                     &view,
                     &projection,
-                    end_texture(material),
+                    crate::catalog::end_texture(material),
                     &[],
                     false,
                     &mut work.indicator,
