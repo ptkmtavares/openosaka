@@ -90,8 +90,8 @@ const ORIGIN_NAMES: [&str; 33] = [
 /// Origin names a state can carry besides the ones a script looks up: they must never be used.
 const UNUSED_ORIGIN_NAMES: [&str; 2] = ["unused00", "doorOut01"];
 
-/// Histories of the actor's selected-key list: `expand_script` does not read it, a state still varies it.
-const HISTORIES: [&str; 3] = ["chair", "roll", "stand"];
+/// Values of the history draw of the sweep: no history, or one of three keys.
+const HISTORIES_DRAWN: usize = 4;
 
 /// Origin coordinates that formatting and comparing treat specially.
 const SPECIAL_COORDINATES: [f32; 8] =
@@ -136,16 +136,13 @@ impl Stream {
     }
 }
 
-/// Every input `expand_script` reads (the key, the actor's flags and origin table, the RNG state) and the ones it
-/// does not (`sleepiness`, the history), which the sweep varies as well.
+/// Every input `expand_script` reads: the key, the actor's flags and origin table, the RNG state.
 #[derive(Debug)]
 struct State {
     key_index: usize,
     key: &'static str,
     sleeping: bool,
-    sleepiness: f32,
     in_nightwear: bool,
-    latest_history: Option<&'static str>,
     kotatsu_active: bool,
     origins: Vec<ActionOrigin<'static>>,
     seed: u32,
@@ -172,14 +169,16 @@ impl State {
         for index in (1..origins.len()).rev() {
             origins.swap(index, stream.below(index + 1));
         }
-        let history = stream.below(HISTORIES.len() + 1);
+        // Two draws of the recorded stream that the scripts no longer read (the history and the sleepiness of the
+        // actor, which only the fallback choice used): taken, so the recorded digests stay the ones of this sweep.
+        stream.below(HISTORIES_DRAWN);
+        let sleeping = stream.below(2) == 0;
+        stream.coordinate();
         Self {
             key_index,
             key,
-            sleeping: stream.below(2) == 0,
-            sleepiness: stream.coordinate(),
+            sleeping,
             in_nightwear: stream.below(2) == 0,
-            latest_history: HISTORIES.get(history).copied(),
             kotatsu_active: stream.below(2) == 0,
             origins,
             seed: stream.next() as u32,
@@ -204,9 +203,7 @@ impl State {
     fn actor(&self) -> Actor<'_> {
         Actor {
             sleeping: self.sleeping,
-            sleepiness: self.sleepiness,
             in_nightwear: self.in_nightwear,
-            latest_history: self.latest_history,
             kotatsu_active: self.kotatsu_active,
             layers: Layers::ORIGINAL,
             rules: Rules::builtin(),
@@ -306,9 +303,7 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
                 loop {
                     let actor = Actor {
                         sleeping: flags & 1 != 0,
-                        sleepiness: 0.0,
                         in_nightwear: flags & 2 != 0,
-                        latest_history: None,
                         kotatsu_active: flags & 4 != 0,
                         layers: Layers::ORIGINAL,
                         rules: Rules::builtin(),
@@ -341,9 +336,7 @@ fn every_dispatch_key_expands_and_every_other_key_does_not() {
         ORIGIN_NAMES.iter().map(|&action_name| ActionOrigin { action_name, stored_origin: [1.0, 2.0, 3.0] }).collect();
     let actor = Actor {
         sleeping: false,
-        sleepiness: 0.0,
         in_nightwear: true,
-        latest_history: None,
         kotatsu_active: false,
         layers: Layers::ORIGINAL,
         rules: Rules::builtin(),

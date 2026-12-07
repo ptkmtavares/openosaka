@@ -1,10 +1,10 @@
 //! Sleeping: lying down, waking up, sleeping in place, the sleeping moves and the half-asleep walk.
 use super::{
-    Case, action_group, actor, append, first_draw_at_or_above, float_token, numeric_pair, seed_for_first_draw,
-    seed_where, sleep_out_prefix, target_walk_prefix, walk_group,
+    Case, action_group, actor, append, fallback, first_draw_at_or_above, float_token, numeric_pair,
+    seed_for_first_draw, seed_where, sleep_out_prefix, target_walk_prefix, walk_group,
 };
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target, fallback_script};
+use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::rules::Rules;
 
@@ -101,15 +101,13 @@ fn sleeping_fallback_consumes_no_rng() {
     let mut rng = Rng::new(42);
     let asleep = Actor {
         sleeping: true,
-        sleepiness: 0.0,
         in_nightwear: false,
-        latest_history: None,
         kotatsu_active: false,
         layers: Layers::ORIGINAL,
         rules: Rules::builtin(),
         action_origins: &[],
     };
-    assert_eq!(fallback_script(&asleep, &mut rng), "sleeping");
+    assert_eq!(fallback(&asleep, None, 0.0, &mut rng), "sleeping");
     assert_eq!(rng.state(), 42);
 }
 

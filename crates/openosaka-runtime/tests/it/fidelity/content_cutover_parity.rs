@@ -229,9 +229,7 @@ fn run_flow(flow: Flow) -> Trace {
             for &(key, sleeping) in keys {
                 let actor = Actor {
                     sleeping,
-                    sleepiness: 0.0,
                     in_nightwear: false,
-                    latest_history: None,
                     kotatsu_active: false,
                     layers: Layers::ORIGINAL,
                     rules: Rules::builtin(),

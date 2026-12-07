@@ -882,13 +882,18 @@ mod tests {
         }
     }
 
-    /// A script that names a gate the ruleset lacks would never take that branch; a gate no script names is dead data.
+    /// The gates the engine reads outside the scripts: the supplier's guard and the draw that splits milk from ice cream.
+    const ENGINE_GATES: [&str; 2] = [crate::rules::SUPPLIER_GUARD, "milk_split"];
+
+    /// A script that names a gate the ruleset lacks would never take that branch; a gate no script and no choice names
+    /// is dead data.
     #[test]
-    fn the_scripts_name_exactly_the_gates_of_the_built_in_ruleset() {
+    fn the_scripts_and_the_engine_name_exactly_the_gates_of_the_built_in_ruleset() {
         let mut named = BTreeSet::new();
         for &(_, steps) in SCRIPTS {
             gates_of(steps, &mut named);
         }
+        named.extend(ENGINE_GATES);
         let ruleset: BTreeSet<&str> = Rules::builtin().gates().map(|(name, _)| name).collect();
         assert_eq!(named, ruleset);
     }

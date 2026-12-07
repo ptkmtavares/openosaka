@@ -98,9 +98,7 @@ pub(in crate::debug) fn scripts(
             for draw in 0..SEQUENCE_DRAWS {
                 let actor = openosaka_sim::action::Actor {
                     sleeping,
-                    sleepiness: 0.0,
                     in_nightwear,
-                    latest_history: None,
                     kotatsu_active: false,
                     layers: Layers::ORIGINAL,
                     rules: Rules::builtin(),

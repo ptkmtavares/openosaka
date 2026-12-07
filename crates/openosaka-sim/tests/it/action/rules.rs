@@ -1,25 +1,26 @@
 //! The built-in ruleset against what the original does: the fallback choice and the gates of the original layer.
-use super::{actor, source_action_origins};
+use super::{actor, fallback, seed_for_draw_at, source_action_origins};
 use openosaka_sim::Rng;
-use openosaka_sim::action::{Actor, choose, pick, weighted_index};
+use openosaka_sim::action::Actor;
+use openosaka_sim::choice::weighted_index;
 use openosaka_sim::layer::Layers;
-use openosaka_sim::rules::{FALLBACK, Rules};
+use openosaka_sim::rules::Rules;
 
 /// The original's fallback records (`0044b970`), written out: the five that always hold, `chair`, `hechyo` and `hiji`
 /// unless the latest history entry is that key, `roll` unless it is and while sleepiness is strictly above 10, and the
 /// OpenOsaka layer's `doorbell` at the end.
-fn reference(setup: &Actor<'_>, draw: u16) -> &'static str {
+fn reference(layers: Layers, latest: Option<&str>, sleepiness: f32, draw: u16) -> &'static str {
     let mut records: Vec<(&'static str, i32)> =
         vec![("stand", 10), ("dance", 50), ("wash", 30), ("box", 30), ("senti", 20)];
     for (key, weight) in [("chair", 30), ("hechyo", 20), ("hiji", 30)] {
-        if setup.latest_history != Some(key) {
+        if latest != Some(key) {
             records.push((key, weight));
         }
     }
-    if setup.latest_history != Some("roll") && setup.sleepiness > 10.0 {
+    if latest != Some("roll") && sleepiness > 10.0 {
         records.push(("roll", 20));
     }
-    if setup.layers == Layers::ALL {
+    if layers == Layers::ALL {
         records.push(("doorbell", 3));
     }
     let weights: Vec<i32> = records.iter().map(|record| record.1).collect();
@@ -29,17 +30,17 @@ fn reference(setup: &Actor<'_>, draw: u16) -> &'static str {
 /// Every draw the generator can make, for every state the choice reads.
 #[test]
 fn the_fallback_choice_picks_what_the_original_picks_for_every_draw() {
-    let choice = Rules::builtin().choice(FALLBACK).expect("the fallback choice");
     let origins = source_action_origins();
     for layers in [Layers::ORIGINAL, Layers::ALL] {
-        for history in [None, Some("chair"), Some("hechyo"), Some("hiji"), Some("roll"), Some("dance")] {
+        for latest in [None, Some("chair"), Some("hechyo"), Some("hiji"), Some("roll"), Some("dance")] {
             for sleepiness in [0.0_f32, 10.0, 10.000_001, 40.0] {
-                let setup = Actor { layers, latest_history: history, sleepiness, ..actor(origins) };
+                let setup = Actor { layers, ..actor(origins) };
                 for draw in 0..=32_767 {
+                    let mut rng = Rng::new(seed_for_draw_at(0, draw));
                     assert_eq!(
-                        pick(choice, &setup, draw),
-                        reference(&setup, draw),
-                        "draw {draw} {layers:?} {history:?} {sleepiness}"
+                        fallback(&setup, latest, sleepiness, &mut rng),
+                        reference(layers, latest, sleepiness, draw),
+                        "draw {draw} {layers:?} {latest:?} {sleepiness}"
                     );
                 }
             }
@@ -49,15 +50,14 @@ fn the_fallback_choice_picks_what_the_original_picks_for_every_draw() {
 
 #[test]
 fn a_sleeping_actor_gets_its_key_without_a_draw_and_an_awake_one_makes_one() {
-    let choice = Rules::builtin().choice(FALLBACK).expect("the fallback choice");
     let origins = source_action_origins();
     let asleep = Actor { sleeping: true, ..actor(origins) };
     let mut rng = Rng::new(42);
-    assert_eq!(choose(choice, &asleep, &mut rng), "sleeping");
+    assert_eq!(fallback(&asleep, None, 0.0, &mut rng), "sleeping");
     assert_eq!(rng.state(), 42);
     let awake = actor(origins);
     let mut one = Rng::new(42);
-    choose(choice, &awake, &mut one);
+    fallback(&awake, None, 0.0, &mut one);
     let mut expected = Rng::new(42);
     expected.next_u15();
     assert_eq!(one.state(), expected.state());

@@ -17,6 +17,7 @@ pub mod audio_event;
 pub use audio_event::AudioEvent;
 pub mod actor;
 pub mod callbacks;
+pub mod choice;
 mod clothing;
 pub mod controller;
 pub mod ending;

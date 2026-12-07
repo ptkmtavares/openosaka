@@ -1,9 +1,10 @@
 //! Actor root preparation `00411210`: fallback/supplier selection, hourly needs, selection
 //! callback `0044bf80`, command insertion and history append, before the controller update.
-use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Name, Params, Selection, choose, expand_selection};
+use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Name, Params, Selection, expand_selection};
 use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
+use crate::choice::{Facts, pick};
 use crate::clothing::AppearanceState;
 use crate::controller::{ActionWitness, Controller, ControllerError, Objects};
 use crate::ending::{self, EndingScene, SceneStep};
@@ -14,8 +15,7 @@ use crate::rules::Rules;
 use crate::shop::{Shop, ShopInput, ShopView};
 use crate::sound::SoundGraph;
 use crate::supplier::{
-    ChiyoMimiPredicates, History, Needs, RegistryCandidate, SupplierInputs, first_supplier_with_policy, hour_of_day,
-    second_supplier,
+    ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, hour_of_day, second_supplier,
 };
 use crate::world::{Lighting, WorldClock};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
@@ -139,30 +139,19 @@ impl Brain {
         rng: &mut Rng,
         offline: bool,
     ) -> Result<(), ExpansionError> {
+        let rules = world.rules;
+        let hour = hour_of_day(world.seconds);
         let mut key = "";
         if controller.queue_is_empty() && controller.current().is_none() {
-            key = choose(world.rules.fallback(), &decision(self, world), rng);
+            key = pick(rules, rules.fallback(), &self.facts(world, hour, offline), rng);
         }
         let saved = *self.saved_seconds.get_or_insert(world.seconds);
         if key.is_empty() {
             let elapsed = world.seconds - saved;
             if elapsed < 0.0 || !(elapsed < SUPPLIER_INTERVAL_SECONDS) {
-                let hour = hour_of_day(world.seconds);
                 self.needs.advance(hour);
-                let inputs = SupplierInputs {
-                    needs: self.needs,
-                    hour,
-                    sleeping: self.sleeping,
-                    queue_len: controller.queue_len(),
-                    context_flag: world.context_flag,
-                    offers_suppressed: self.offers_suppressed,
-                    active: world.active,
-                    history: &self.history,
-                    balance: self.balance.get(),
-                    candidate_registry: world.candidate_registry,
-                    chiyo_mimi: world.chiyo_mimi,
-                };
-                key = second_supplier(first_supplier_with_policy(&inputs, rng, offline), hour, self.in_nightwear, rng);
+                let facts = self.facts(world, hour, offline);
+                key = second_supplier(rules, first_supplier(rules, &facts, controller.queue_len(), rng), &facts, rng);
                 self.saved_seconds = Some(world.seconds);
             }
         }
@@ -189,12 +178,31 @@ impl Brain {
     }
 }
 
-/// Actor inputs for the fallback and script expansion at this moment.
+impl Brain {
+    /// What the rules read of the actor and the world at this moment.
+    fn facts<'a>(&'a self, world: &'a World<'a>, hour: i32, offline: bool) -> Facts<'a> {
+        Facts {
+            layers: world.layers,
+            offline,
+            sleeping: self.sleeping,
+            in_nightwear: self.in_nightwear,
+            hour,
+            needs: self.needs,
+            context_flag: world.context_flag,
+            offers_suppressed: self.offers_suppressed,
+            balance: self.balance.get(),
+            candidate_registry: world.candidate_registry,
+            chiyo_mimi: world.chiyo_mimi,
+            active: world.active,
+            history: &self.history,
+        }
+    }
+}
+
+/// Actor inputs for script expansion at this moment.
 fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
     Actor {
         sleeping: brain.sleeping,
-        sleepiness: brain.needs.sleepiness,
-        latest_history: brain.history.latest(),
         kotatsu_active: (world.active)("kotatsu"),
         action_origins: world.action_origins,
         in_nightwear: brain.in_nightwear,

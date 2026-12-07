@@ -57,9 +57,7 @@ fn every_selectable_key_expands_to_registered_commands() {
         for (sleeping, in_nightwear) in [(false, false), (true, true)] {
             let actor = openosaka_sim::action::Actor {
                 sleeping,
-                sleepiness: 0.0,
                 in_nightwear,
-                latest_history: None,
                 kotatsu_active: true,
                 layers: Layers::ORIGINAL,
                 rules: Rules::builtin(),

@@ -130,22 +130,143 @@ chance = 0.25
 layer = "openosaka"
 source = "Draw below which a gesture of dance pleases her. Chosen; the original has no such draw."
 
-# Choices: the records that hold for the actor, in order, and one draw among them (the original's inclusive weighted scan).
+
+[gate.supplier_guard]
+chance = 0.8
+layer = "original"
+source = "Draw at or above which the first supplier answers while one command is still queued (0044e4b0)."
+
+[gate.milk_split]
+chance = 0.5
+layer = "original"
+source = "Draw below which the first supplier offers the milk, at or above which the ice cream (0044e4b0)."
+
+# Choices: the stages a pick may go through (the first whose condition holds is used) and, in a stage, the records that
+# hold in order and one draw among them (the original's inclusive weighted scan). A condition that draws (`shop_offer`,
+# `draw_below`) draws where the original's code does, so the order of the records is the order of the draws.
 
 # The script an actor with nothing queued starts. The doorbell is the OpenOsaka layer's: with a weight of 3 it follows
 # the original's records, and the inclusive scan gives a final record one fewer residual than its weight.
 [choice.fallback]
-when_sleeping = "sleeping"
 source = "0044b970"
+
+[[choice.fallback.stage]]
+when = "sleeping"
+draw = false
+records = [{ key = "sleeping", weight = 1 }]
+
+[[choice.fallback.stage]]
 records = [
   { key = "stand", weight = 10 },
   { key = "dance", weight = 50 },
   { key = "wash", weight = 30 },
   { key = "box", weight = 30 },
   { key = "senti", weight = 20 },
-  { key = "chair", weight = 30, unless_history = "chair" },
-  { key = "hechyo", weight = 20, unless_history = "hechyo" },
-  { key = "hiji", weight = 30, unless_history = "hiji" },
-  { key = "roll", weight = 20, unless_history = "roll", sleepiness_above = 10.0 },
+  { key = "chair", weight = 30, when = { not = { latest = "chair" } } },
+  { key = "hechyo", weight = 20, when = { not = { latest = "hechyo" } } },
+  { key = "hiji", weight = 30, when = { not = { latest = "hiji" } } },
+  { key = "roll", weight = 20, when = { all = [{ not = { latest = "roll" } }, { sleepiness_above = 10.0 }] } },
   { key = "doorbell", weight = 3, layer = "openosaka" },
 ]
+
+# The timed script of a sleeping actor. Awake early it may wake up; otherwise it keeps sleeping, and from the second
+# sleep on it may also move, half wake, or (at night) reach for a receiver it owns.
+[choice.supplier_asleep]
+source = "0044e4b0, the sleeping branch"
+
+[[choice.supplier_asleep.stage]]
+when = { all = [{ hour = [6, 12] }, { sleepiness_below = 50.0 }] }
+records = [
+  { key = "resleep", weight = 10, when = { hour_before = 11 } },
+  { key = "wakeup", weight = 50 },
+]
+
+[[choice.supplier_asleep.stage]]
+records = [
+  { key = "sleeping", weight = 100 },
+  { key = "sleepingmove", weight = 80, when = { latest = "sleeping" } },
+  { key = "halfsleeping", weight = 40, when = { all = [{ latest = "sleeping" }, { any = [{ hour_from = 24 }, { hour_before = 3 }] }] } },
+  { key = "osageChiyo", weight = 1000, when = { all = [
+    { latest = "sleeping" },
+    "chiyo_mimi_worn",
+    { repetition_is_one = "osageChiyo" },
+    { any = [{ hour_from = 24 }, { hour_before = 3 }] },
+  ] } },
+  { key = "houchou", weight = { repeated = 40.0 }, when = { all = [
+    { latest = "sleeping" },
+    { active = "houchou" },
+    { any = [{ hour_from = 24 }, { hour_before = 3 }] },
+  ] } },
+]
+
+# The timed script of an awake actor, from its needs, the hour and the receivers it has.
+[choice.supplier_awake]
+source = "0044e4b0, the awake branch"
+
+[[choice.supplier_awake.stage]]
+records = [
+  { key = "sleep", weight = 50, when = { all = [{ sleepiness_above = 60.0 }, { hour_from = 21 }] } },
+  { key = "sleep", weight = 200, when = { all = [{ sleepiness_above = 60.0 }, { hour = [0, 6] }] } },
+  { key = "eat", weight = 200, when = { all = [{ hunger_above = 60.0 }, { hour = [9, 11] }] } },
+  { key = "eat", weight = 50, when = { all = [{ hunger_above = 60.0 }, { hour = [12, 15] }] } },
+  { key = "eat", weight = 140, when = { all = [{ hunger_above = 60.0 }, { hour = [18, 21] }] } },
+  { key = "furo", weight = 10, when = { all = [{ hunger_below = 30.0 }, { hour = [19, 21] }] } },
+  { key = "japanet_ed", weight = 1000, when = { all = [
+    { not = "offline" },
+    { not = "context_flag" },
+    { hour_from = 21 },
+    { not = "offers_suppressed" },
+    { shop_offer = "ending" },
+  ] } },
+  { key = "japanet", weight = 1000, when = { all = [
+    { not = "offline" },
+    { not = "context_flag" },
+    { hour_from = 21 },
+    { not = "offers_suppressed" },
+    { shop_offer = "regular" },
+  ] } },
+  { key = "", weight = 15 },
+  { key = "kotatsu", weight = 40, when = { all = [{ active = "kotatsu" }, { sleepiness_above = 20.0 }, { hour = [10, 20] }] } },
+  { key = "papaMakura", weight = 20, when = { all = [{ active = "papaMakura" }, { active = "kotatsu" }, { sleepiness_above = 20.0 }, { hour = [10, 20] }] } },
+  { key = "punchingBag", weight = { repeated = 30.0 }, when = { all = [{ active = "punchingBag" }, { hunger_below = 50.0 }, { restlessness_below = 20.0 }] } },
+  { key = "bodyBlade", weight = { repeated = 20.0 }, when = { all = [{ active = "bodyBlade" }, { hunger_below = 30.0 }] } },
+  { key = "lightSaber", weight = { repeated = 40.0 }, when = { all = [{ active = "lightSaber" }, { hunger_below = 60.0 }, { restlessness_above = 10.0 }] } },
+  { key = "segway", weight = { repeated = 30.0 }, when = { all = [{ active = "segway" }, { sleepiness_above = 30.0 }] } },
+  { key = "domohornWinkle", weight = { repeated = 10.0 }, when = { all = [{ active = "domohornWinkle" }, { restlessness_above = 20.0 }] } },
+  { key = "bodyVac", weight = { repeated = 30.0 }, when = { all = [{ active = "bodyVac" }, { hour_from = 20 }, { restlessness_above = 10.0 }] } },
+  { key = "bodyVibrator", weight = { repeated = 20.0 }, when = { all = [{ active = "bodyVibrator" }, { hunger_above = 50.0 }] } },
+  { key = "teleporter", weight = { repeated = 30.0 }, when = { all = [{ active = "teleporter" }, { restlessness_above = 20.0 }] } },
+  { key = "otama", weight = { repeated = 30.0 }, when = { all = [{ active = "otama" }, { active = "flypanB" }, { hour = [6, 11] }] } },
+  { key = "conga", weight = { repeated = 20.0 }, when = { all = [{ active = "conga" }, { hunger_below = 50.0 }, { hour_from = 15 }] } },
+  { key = "senpuki", weight = { repeated = 20.0 }, when = { all = [{ active = "senpuki" }, { sleepiness_above = 30.0 }, { hour_from = 17 }] } },
+  { key = "milk", weight = { repeated = 20.0 }, when = { all = [
+    { not = "offline" },
+    { active = "kotatsu" },
+    { active = "reizouko" },
+    { draw_below = { stream = "split", gate = "milk_split" } },
+    { active = "milk" },
+    { hunger_below = 50.0 },
+    { hour_before = 15 },
+  ] } },
+  { key = "iceCream", weight = { repeated = 20.0 }, when = { all = [
+    { not = "offline" },
+    { active = "kotatsu" },
+    { active = "reizouko" },
+    { not = { draw_below = { stream = "split", gate = "milk_split" } } },
+    { active = "iceCream" },
+    { hunger_below = 50.0 },
+    { hour_from = 12 },
+  ] } },
+]
+
+# Replacements: a key the first supplier chose that another takes the place of, costing one draw.
+
+[[replace.second_supplier]]
+from = "eat"
+when = { all = ["in_nightwear", { hour = [9, 15] }] }
+to = "change"
+
+[[replace.second_supplier]]
+from = "sleep"
+when = { not = "in_nightwear" }
+to = "change"

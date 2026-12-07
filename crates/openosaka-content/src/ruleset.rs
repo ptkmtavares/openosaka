@@ -1,18 +1,19 @@
-//! The rules of a world as data: named probabilities ([`Gate`]) and weighted choices ([`Choice`]), read from TOML.
+//! The rules of a world as data: named probabilities ([`Gate`]), weighted choices ([`Choice`]) and replacements
+//! ([`Replace`]), read from TOML.
 //!
-//! The engine defines the vocabulary (which conditions a record may carry); a ruleset only fills it in. Parsing is
-//! strict: an unknown key or a value outside its bounds is an error that names it, never a silent default.
+//! The engine defines the vocabulary (which conditions a record may carry, [`Cond`]); a ruleset only fills it in.
+//! Parsing is strict: an unknown key or a value outside its bounds is an error that names it, never a silent default.
 //! The simulation owns what the rules mean; this module owns what a file may say.
+
+mod choice;
+mod cond;
+
+pub use choice::{Choice, MAX_CHOICE_RECORDS, MAX_CHOICE_STAGES, MAX_CHOICE_WEIGHT, Record, Replace, Stage, Weight};
+pub use cond::{Cond, Draw, MAX_COND_DEPTH, MAX_COND_WIDTH, MAX_DRAWS, ShopOffer};
 
 use crate::{ContentError, Result};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashSet};
-
-/// Most records one choice may hold. The simulation picks among them without allocating, in a fixed array this size.
-pub const MAX_CHOICE_RECORDS: usize = 32;
-/// Largest total weight of a choice. A weight is compared with a 15-bit draw scaled to the total
-/// (`(draw * total) >> 15` for the integer tickets mods use), so a total past the draw's range has no meaning.
-pub const MAX_CHOICE_WEIGHT: i32 = 32_767;
+use std::collections::BTreeMap;
 
 /// A layer of rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -25,7 +26,7 @@ pub enum Layer {
     OpenOsaka,
 }
 
-/// A ruleset file: the gates and choices of one layer.
+/// A ruleset file: the gates, choices and replacements of one layer.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ruleset {
@@ -35,6 +36,9 @@ pub struct Ruleset {
     /// Named weighted choices.
     #[serde(default)]
     pub choice: BTreeMap<String, Choice>,
+    /// Named lists of replacements: the first whose `from` is the key and whose condition holds takes its place.
+    #[serde(default)]
+    pub replace: BTreeMap<String, Vec<Replace>>,
 }
 
 /// A named probability.
@@ -65,39 +69,6 @@ impl Gate {
     }
 }
 
-/// A named weighted choice: the records that hold for the actor, in order, and one draw among them.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Choice {
-    /// The key answered, without a draw, while the actor sleeps.
-    pub when_sleeping: Option<String>,
-    /// The candidates in order; the order is the order of the weighted scan.
-    pub records: Vec<Record>,
-    /// Where the choice comes from.
-    pub source: String,
-}
-
-/// One candidate of a [`Choice`].
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Record {
-    /// The key the choice answers when this record is picked.
-    pub key: String,
-    /// The weight in the scan.
-    pub weight: i32,
-    /// The record is left out while the actor's latest history entry is this key.
-    pub unless_history: Option<String>,
-    /// The record is left out unless the actor's sleepiness is strictly above this.
-    pub sleepiness_above: Option<f32>,
-    /// The layer the record belongs to; the original's when absent.
-    #[serde(default = "original")]
-    pub layer: Layer,
-}
-
-fn original() -> Layer {
-    Layer::Original
-}
-
 impl Ruleset {
     /// Parses and validates a ruleset file.
     pub fn parse(text: &str) -> Result<Self> {
@@ -105,8 +76,15 @@ impl Ruleset {
         for (name, gate) in &ruleset.gate {
             gate.validate(name)?;
         }
+        // Which gate each named draw is compared with: one name, one gate, across the whole file.
+        let mut draws = BTreeMap::new();
         for (name, choice) in &ruleset.choice {
-            choice.validate(name)?;
+            choice.validate(name, &ruleset.gate, &mut draws)?;
+        }
+        for (name, list) in &ruleset.replace {
+            for replace in list {
+                replace.validate(name, &ruleset.gate, &mut draws)?;
+            }
         }
         Ok(ruleset)
     }
@@ -142,55 +120,6 @@ impl Gate {
     }
 }
 
-impl Choice {
-    fn validate(&self, name: &str) -> Result<()> {
-        check_name("choice", name)?;
-        let here = format!("ruleset: choice `{name}`");
-        if self.records.is_empty() || self.records.len() > MAX_CHOICE_RECORDS {
-            return Err(ContentError::Contract(format!(
-                "{here}: {} records, from 1 to {MAX_CHOICE_RECORDS} are allowed",
-                self.records.len()
-            )));
-        }
-        if self.source.trim().is_empty() {
-            return Err(ContentError::Contract(format!("{here}: `source` says nothing")));
-        }
-        let mut keys = HashSet::new();
-        let mut total = 0_i32;
-        for record in &self.records {
-            if record.key.is_empty() || !keys.insert(record.key.as_str()) {
-                return Err(ContentError::Contract(format!("{here}: the key `{}` is empty or repeated", record.key)));
-            }
-            if !(1..=MAX_CHOICE_WEIGHT).contains(&record.weight) {
-                return Err(ContentError::Contract(format!(
-                    "{here}: `{}` weighs {}, from 1 to {MAX_CHOICE_WEIGHT} is allowed",
-                    record.key, record.weight
-                )));
-            }
-            if record.sleepiness_above.is_some_and(|bound| !bound.is_finite()) {
-                return Err(ContentError::Contract(format!(
-                    "{here}: `{}` has a sleepiness bound that is not finite",
-                    record.key
-                )));
-            }
-            total += record.weight;
-            if total > MAX_CHOICE_WEIGHT {
-                return Err(ContentError::Contract(format!("{here}: the weights add up past {MAX_CHOICE_WEIGHT}")));
-            }
-        }
-        if self.when_sleeping.as_deref().is_some_and(str::is_empty) {
-            return Err(ContentError::Contract(format!("{here}: `when_sleeping` is empty")));
-        }
-        // A pick among no record has no answer: one record always holds, whatever the actor and the layers played.
-        let always =
-            |r: &Record| r.layer == Layer::Original && r.unless_history.is_none() && r.sleepiness_above.is_none();
-        if !self.records.iter().any(always) {
-            return Err(ContentError::Contract(format!("{here}: no record of the original layer always holds")));
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,13 +136,25 @@ layer = "original"
 source = "The conga branch."
 
 [choice.fallback]
-when_sleeping = "sleeping"
 source = "0044b970"
+
+[[choice.fallback.stage]]
+when = "sleeping"
+draw = false
+records = [{ key = "sleeping", weight = 1 }]
+
+[[choice.fallback.stage]]
 records = [
   { key = "stand", weight = 10 },
-  { key = "roll", weight = 20, unless_history = "roll", sleepiness_above = 10.0 },
+  { key = "roll", weight = 20, when = { all = [{ not = { latest = "roll" } }, { sleepiness_above = 10.0 }] } },
+  { key = "milk", weight = { repeated = 20.0 }, when = { draw_below = { stream = "split", gate = "conga_05" } } },
   { key = "doorbell", weight = 3, layer = "openosaka" },
 ]
+
+[[replace.second]]
+from = "eat"
+when = { all = ["in_nightwear", { hour = [9, 15] }] }
+to = "change"
 "#;
 
     fn refusal(text: &str) -> String {
@@ -225,9 +166,10 @@ records = [
         let ruleset = Ruleset::parse(FILE).unwrap();
         assert_eq!(ruleset.gate["kotatsu_purr"].bound().to_bits(), f64::from(0.35_f32).to_bits());
         assert_eq!(ruleset.gate["conga_05"].bound().to_bits(), 0.6_f64.to_bits());
-        let fallback = &ruleset.choice["fallback"];
-        assert_eq!(fallback.records[2].layer, Layer::OpenOsaka);
-        assert_eq!(fallback.records[0].layer, Layer::Original);
+        let records = &ruleset.choice["fallback"].stages[1].records;
+        assert_eq!(records[3].layer, Layer::OpenOsaka);
+        assert_eq!(records[0].layer, Layer::Original);
+        assert_eq!(records[2].weight, Weight::Repeated { repeated: 20.0 });
     }
 
     #[test]
@@ -239,8 +181,17 @@ records = [
             ("an unknown layer", "layer = \"openosaka\"", "layer = \"modern\"", "modern"),
             ("an empty source", "source = \"Chosen.\"", "source = \" \"", "`source`"),
             ("a weight of zero", "weight = 10", "weight = 0", "weighs 0"),
-            ("a repeated key", "key = \"roll\"", "key = \"stand\"", "repeated"),
             ("a name with capitals", "gate.kotatsu_purr", "gate.Kotatsu", "Kotatsu"),
+            ("an unknown condition", "{ sleepiness_above = 10.0 }", "{ sleepy = 10.0 }", "sleepy"),
+            ("an unknown gate", "gate = \"conga_05\"", "gate = \"conga_9\"", "conga_9"),
+            ("an empty range of hours", "hour = [9, 15]", "hour = [15, 9]", "empty range"),
+            ("a repeated factor of zero", "repeated = 20.0", "repeated = 0.0", "not positive"),
+            (
+                "an empty all",
+                "all = [{ not = { latest = \"roll\" } }, { sleepiness_above = 10.0 }]",
+                "all = []",
+                "from 1 to",
+            ),
         ] {
             let message = refusal(&FILE.replacen(from, to, 1));
             assert!(message.contains(named), "{what}: {message}");
@@ -248,11 +199,45 @@ records = [
     }
 
     #[test]
-    fn a_choice_stays_inside_its_limits() {
+    fn a_stage_that_has_no_always_candidate_is_refused() {
+        let message = refusal(&FILE.replacen("{ key = \"stand\", weight = 10 },", "", 1));
+        assert!(message.contains("always holds"), "{message}");
+    }
+
+    #[test]
+    fn the_last_stage_has_no_condition_and_the_others_have_one() {
+        let message = refusal(&FILE.replacen("when = \"sleeping\"\n", "", 1));
+        assert!(message.contains("not the last stage"), "{message}");
+        let message = refusal(&FILE.replacen(
+            "[[choice.fallback.stage]]\nrecords",
+            "[[choice.fallback.stage]]\nwhen = \"offline\"\nrecords",
+            1,
+        ));
+        assert!(message.contains("last stage has a condition"), "{message}");
+    }
+
+    #[test]
+    fn a_stage_stays_inside_its_limits() {
         let many = (0..=MAX_CHOICE_RECORDS).map(|i| format!("{{ key = \"k{i}\", weight = 1 }}")).collect::<Vec<_>>();
-        let text = format!("[choice.big]\nsource = \"x\"\nrecords = [{}]\n", many.join(", "));
+        let text = format!("[choice.big]\nsource = \"x\"\n[[choice.big.stage]]\nrecords = [{}]\n", many.join(", "));
         assert!(refusal(&text).contains("records"));
-        let heavy = "[choice.heavy]\nsource = \"x\"\nrecords = [{ key = \"a\", weight = 32767 }, { key = \"b\", weight = 1 }]\n";
+        let heavy = "[choice.heavy]\nsource = \"x\"\n[[choice.heavy.stage]]\nrecords = [{ key = \"a\", weight = 32767 }, { key = \"b\", weight = 1 }]\n";
         assert!(refusal(heavy).contains("add up past"));
+    }
+
+    #[test]
+    fn a_draw_name_keeps_one_gate_and_conditions_do_not_nest_without_end() {
+        let other = FILE.replacen(
+            "[[replace.second]]",
+            "[gate.other]\nchance = 0.1\nlayer = \"original\"\nsource = \"x\"\n\n[[replace.second]]\nfrom = \"a\"\nto = \"b\"\nwhen = { draw_below = { stream = \"split\", gate = \"other\" } }\n\n[[replace.second]]",
+            1,
+        );
+        assert!(refusal(&other).contains("is compared with"));
+        let deep = FILE.replacen(
+            "{ sleepiness_above = 10.0 }",
+            "{ not = { not = { not = { not = { not = \"offline\" } } } } }",
+            1,
+        );
+        assert!(refusal(&deep).contains("nest past"));
     }
 }

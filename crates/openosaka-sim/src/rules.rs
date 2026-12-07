@@ -2,17 +2,28 @@
 //!
 //! The built-in ruleset (`rules/base.toml`) holds the original's rules and OpenOsaka's; a rule says which layer it
 //! belongs to, and [`crate::layer::Layers`] says which are played.
-use openosaka_content::ruleset::{Choice, Gate, Ruleset};
+use openosaka_content::ruleset::{Choice, Gate, Replace, Ruleset};
 use openosaka_content::{ContentError, Result};
 use std::sync::LazyLock;
 
 /// The name of the choice an actor with nothing queued picks its next script from.
 pub const FALLBACK: &str = "fallback";
+/// The name of the choice a sleeping actor's timed script comes from.
+pub const SUPPLIER_ASLEEP: &str = "supplier_asleep";
+/// The name of the choice an awake actor's timed script comes from.
+pub const SUPPLIER_AWAKE: &str = "supplier_awake";
+/// The name of the replacements applied to the timed script chosen.
+pub const SECOND_SUPPLIER: &str = "second_supplier";
+/// The name of the gate the first supplier compares its first draw with while a command is queued.
+pub const SUPPLIER_GUARD: &str = "supplier_guard";
+/// The choices the simulation always reads.
+const REQUIRED_CHOICES: [&str; 3] = [FALLBACK, SUPPLIER_ASLEEP, SUPPLIER_AWAKE];
 
 /// The rules of a world.
 #[derive(Debug)]
 pub struct Rules {
     base: Ruleset,
+    supplier_guard: f64,
 }
 
 static BUILTIN: LazyLock<Rules> = LazyLock::new(builtin_rules);
@@ -24,12 +35,18 @@ fn builtin_rules() -> Rules {
 }
 
 impl Rules {
-    /// The rules of `ruleset`, which must hold the choices the simulation always reads.
+    /// The rules of `ruleset`, which must hold the choices and the gate the simulation always reads.
     pub fn new(ruleset: Ruleset) -> Result<Self> {
-        if !ruleset.choice.contains_key(FALLBACK) {
-            return Err(ContentError::Contract(format!("ruleset: the choice `{FALLBACK}` is missing")));
+        for name in REQUIRED_CHOICES {
+            if !ruleset.choice.contains_key(name) {
+                return Err(ContentError::Contract(format!("ruleset: the choice `{name}` is missing")));
+            }
         }
-        Ok(Self { base: ruleset })
+        let guard = ruleset.gate.get(SUPPLIER_GUARD).map(Gate::bound);
+        let Some(supplier_guard) = guard else {
+            return Err(ContentError::Contract(format!("ruleset: the gate `{SUPPLIER_GUARD}` is missing")));
+        };
+        Ok(Self { base: ruleset, supplier_guard })
     }
 
     /// The built-in rules.
@@ -47,10 +64,34 @@ impl Rules {
         self.base.choice.get(name)
     }
 
+    #[expect(clippy::expect_used, reason = "`Rules::new` refuses a ruleset without the choices it reads")]
+    fn required(&self, name: &str) -> &Choice {
+        self.choice(name).expect("`Rules::new` checked the required choices")
+    }
+
     /// The choice an actor with nothing queued picks its next script from.
-    #[expect(clippy::expect_used, reason = "`Rules::new` refuses a ruleset without it")]
     pub fn fallback(&self) -> &Choice {
-        self.choice(FALLBACK).expect("`Rules::new` checked the fallback choice")
+        self.required(FALLBACK)
+    }
+
+    /// The choice of a sleeping actor's timed script.
+    pub fn supplier_asleep(&self) -> &Choice {
+        self.required(SUPPLIER_ASLEEP)
+    }
+
+    /// The choice of an awake actor's timed script.
+    pub fn supplier_awake(&self) -> &Choice {
+        self.required(SUPPLIER_AWAKE)
+    }
+
+    /// The replacements applied to the timed script chosen; none when the ruleset states none.
+    pub fn second_supplier(&self) -> &[Replace] {
+        self.base.replace.get(SECOND_SUPPLIER).map_or(&[], Vec::as_slice)
+    }
+
+    /// The bound the first supplier's first draw is compared with while a command is queued.
+    pub fn supplier_guard(&self) -> f64 {
+        self.supplier_guard
     }
 
     /// Every gate, by name.

@@ -9,8 +9,10 @@ mod sleep;
 
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
+use openosaka_sim::choice::{Facts, pick};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::rules::Rules;
+use openosaka_sim::supplier::{History, Needs};
 use std::sync::LazyLock;
 
 // The script tests need action names and distinct origins, not imported animation data.
@@ -75,14 +77,41 @@ fn target_walk_prefix(action_name: &str, origins: &[ActionOrigin<'_>]) -> Vec<(S
 fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
     Actor {
         sleeping: false,
-        sleepiness: 0.0,
         in_nightwear: false,
-        latest_history: None,
         kotatsu_active: true,
         layers: Layers::ORIGINAL,
         rules: Rules::builtin(),
         action_origins,
     }
+}
+
+/// The facts the fallback choice reads for `setup`: its latest history entry and its sleepiness; the rest is at rest.
+fn facts<'a>(setup: &Actor<'_>, history: &'a History, sleepiness: f32) -> Facts<'a> {
+    Facts {
+        layers: setup.layers,
+        offline: false,
+        sleeping: setup.sleeping,
+        in_nightwear: setup.in_nightwear,
+        hour: 0,
+        needs: Needs { sleepiness, ..Needs::default() },
+        context_flag: false,
+        offers_suppressed: false,
+        balance: 0,
+        candidate_registry: &[],
+        chiyo_mimi: None,
+        active: &|_| false,
+        history,
+    }
+}
+
+/// One pick of the built-in fallback choice (`0044b970`) for `setup` whose latest history entry is `latest`.
+fn fallback(setup: &Actor<'_>, latest: Option<&'static str>, sleepiness: f32, rng: &mut Rng) -> &'static str {
+    let mut history = History::default();
+    if let Some(key) = latest {
+        history.append(key);
+    }
+    let rules = Rules::builtin();
+    pick(rules, rules.fallback(), &facts(setup, &history, sleepiness), rng)
 }
 
 fn expected_walk_prefix(x: f32, z: f32) -> Vec<(String, Vec<String>)> {

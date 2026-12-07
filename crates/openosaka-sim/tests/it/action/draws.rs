@@ -1,8 +1,9 @@
 //! The draw rules of the script expansion: the weighted scan, the target coordinates, the first fallback after a
 //! natural startup and the keys that expand to nothing.
-use super::{Case, actor, seed_for_draw_at};
+use super::{Case, actor, fallback, seed_for_draw_at};
 use openosaka_sim::Rng;
-use openosaka_sim::action::{Actor, ExpansionError, coordinate_target, expand_script, fallback_script, weighted_index};
+use openosaka_sim::action::{Actor, ExpansionError, coordinate_target, expand_script};
+use openosaka_sim::choice::weighted_index;
 use openosaka_sim::layer::Layers;
 
 fn expected(walk: [&str; 2], teijin: &str) -> Vec<(String, Vec<String>)> {
@@ -29,7 +30,7 @@ pub(super) fn cases<'a>(origins: &'a [openosaka_sim::action::ActionOrigin<'a>]) 
         let mut rng = Rng::new(seed);
         rng.next_u15(); // initial clothing draw, see clothing.rs
         let setup = actor(origins);
-        let key = fallback_script(&setup, &mut rng);
+        let key = fallback(&setup, None, 0.0, &mut rng);
         assert_eq!(key, "dance", "startup seed {seed}");
         let expansion_seed = rng.state();
         for _ in 0..4 {
@@ -65,13 +66,13 @@ fn the_doorbell_is_a_rare_fallback_of_hidden_content() {
     // With the inclusive scan the first doorbell residual is 221, reached at draw 32474.
     for (draw, expected) in [(32473, "hiji"), (32474, "doorbell"), (32767, "doorbell")] {
         let mut rng = Rng::new(seed_for_draw_at(0, draw));
-        assert_eq!(fallback_script(&hidden, &mut rng), expected, "draw {draw}");
+        assert_eq!(fallback(&hidden, None, 0.0, &mut rng), expected, "draw {draw}");
     }
     let mut rng = Rng::new(seed_for_draw_at(0, 32767));
-    assert_eq!(fallback_script(&ordinary, &mut rng), "hiji", "hidden content disabled");
+    assert_eq!(fallback(&ordinary, None, 0.0, &mut rng), "hiji", "hidden content disabled");
     let rings = |setup: &Actor<'_>| {
         (0..2000_u32)
-            .filter(|&seed| fallback_script(setup, &mut Rng::new(seed.wrapping_mul(2_654_435_761))) == "doorbell")
+            .filter(|&seed| fallback(setup, None, 0.0, &mut Rng::new(seed.wrapping_mul(2_654_435_761))) == "doorbell")
             .count()
     };
     assert_eq!(rings(&ordinary), 0, "hidden content disabled across the seed sweep");

@@ -6,7 +6,6 @@
 use crate::Rng;
 use crate::layer::{Layer, Layers};
 use crate::rules::Rules;
-use openosaka_content::ruleset::{Choice, MAX_CHOICE_RECORDS};
 use std::collections::HashMap;
 use std::num::NonZeroU16;
 use std::sync::LazyLock;
@@ -83,77 +82,17 @@ impl std::error::Error for ExpansionError {}
 pub struct Actor<'a> {
     /// Actor byte `+5c`.
     pub sleeping: bool,
-    /// Actor float `+50`.
-    pub sleepiness: f32,
     /// Actor byte `+5d`, selecting the change script variant.
     pub in_nightwear: bool,
     /// The layers played: the OpenOsaka layer also uses content the original stores and never reaches (the clips of
     /// `registry::HIDDEN_ENTRIES`, the rarer variants).
     pub layers: Layers,
-    /// Latest selected-key history entry, if any.
-    pub latest_history: Option<&'a str>,
     /// Registry `kotatsu` receiver activation (virtual `+18`).
     pub kotatsu_active: bool,
     /// Exact action-name to stored `+18` construction-matrix origin table used by `0044c840`.
     pub action_origins: &'a [ActionOrigin<'a>],
     /// The rules the scripts and choices read: their gates and weighted records.
     pub rules: &'a Rules,
-}
-
-/// Original weighted index for one RNG draw: `trunc(draw*total*scale)`, inclusive scan,
-/// exhaustion clamps to the last record. `weights` must be nonempty.
-pub fn weighted_index(weights: &[i32], draw: u16) -> usize {
-    weighted_index_by(weights.len(), draw, |index| weights[index])
-}
-
-fn weighted_index_by(len: usize, draw: u16, weight_at: impl Fn(usize) -> i32) -> usize {
-    assert!(len != 0, "original callers always supply at least one record");
-    let total = (0..len).fold(0i32, |sum, index| sum.wrapping_add(weight_at(index)));
-    // FILD/FIMUL rounds the exact product once to 24 bits; FMULS rounds again.
-    let product = (f64::from(draw) * f64::from(total)) as f32;
-    let mut residual = (product * crate::original::RNG_SCALE).trunc() as i32;
-    for index in 0..len {
-        let weight = weight_at(index);
-        if residual <= weight {
-            return index;
-        }
-        residual -= weight;
-    }
-    len - 1
-}
-
-/// Fallback script choice (`0044b970`): the `fallback` choice of the actor's rules; asleep returns `sleeping` without RNG.
-pub fn fallback_script<'a>(actor: &Actor<'a>, rng: &mut Rng) -> &'a str {
-    let rules: &'a Rules = actor.rules;
-    choose(rules.fallback(), actor, rng)
-}
-
-/// One pick of `choice`: the records that hold for `actor` in order (its layers, its latest history entry, its
-/// sleepiness), and the weighted scan of one draw among them. The schema guarantees a record that always holds.
-pub fn pick<'r>(choice: &'r Choice, actor: &Actor<'_>, draw: u16) -> &'r str {
-    let mut eligible = [0_usize; MAX_CHOICE_RECORDS];
-    let mut len = 0;
-    for (index, record) in choice.records.iter().enumerate() {
-        if actor.layers.includes(record.layer)
-            && record.unless_history.as_deref().is_none_or(|key| actor.latest_history != Some(key))
-            // FCOMPS with TEST AH,41: the record is appended only when strictly greater and ordered.
-            && record.sleepiness_above.is_none_or(|bound| actor.sleepiness > bound)
-        {
-            eligible[len] = index;
-            len += 1;
-        }
-    }
-    let records = &choice.records;
-    let picked = weighted_index_by(len, draw, |index| records[eligible[index]].weight);
-    &records[eligible[picked]].key
-}
-
-/// [`pick`] with the draw taken from `rng`; a choice that names a key for a sleeping actor answers it without a draw.
-pub fn choose<'r>(choice: &'r Choice, actor: &Actor<'_>, rng: &mut Rng) -> &'r str {
-    match &choice.when_sleeping {
-        Some(key) if actor.sleeping => key,
-        _ => pick(choice, actor, rng.next_u15()),
-    }
 }
 
 /// Destination X/Z (`0044c96b..0044c9ef`): X draw then Z draw.

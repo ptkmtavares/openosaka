@@ -1,7 +1,8 @@
 //! Chooses timed actions and shop offers from the actor's needs, action history and item registry.
 //! Source: `00411210`, `0044e4b0`, `0044fd80`.
 use crate::Rng;
-use crate::action::weighted_index;
+use crate::choice::{Facts, pick, replace};
+use crate::rules::Rules;
 
 /// `0045bbc0` first output: `trunc(seconds * f32(1/3600))`.
 pub fn hour_of_day(seconds: f32) -> i32 {
@@ -172,67 +173,6 @@ pub struct RegistryCandidate<'a> {
     pub present: bool,
 }
 
-/// Inputs read by the first supplier.
-pub struct SupplierInputs<'a> {
-    /// Actor needs.
-    pub needs: Needs,
-    /// Current hour of day.
-    pub hour: i32,
-    /// Actor byte `+5c`.
-    pub sleeping: bool,
-    /// Command queue length (actor `+24`).
-    pub queue_len: usize,
-    /// Provider context byte `+14` (virtual `+80`).
-    pub context_flag: bool,
-    /// Actor byte `+14c`.
-    pub offers_suppressed: bool,
-    /// Actor dword `+60`.
-    pub balance: u32,
-    /// Ordered actor `+9c` registry; duplicate entries remain significant.
-    pub candidate_registry: &'a [RegistryCandidate<'a>],
-    /// Supplier registry receiver `chiyoMimi`, if lookup succeeds.
-    pub chiyo_mimi: Option<ChiyoMimiPredicates>,
-    /// Supplier registry activation `P(k)` through `[supplier + 4]`.
-    pub active: &'a dyn Fn(&str) -> bool,
-    /// Supplier history of past keys.
-    pub history: &'a History,
-}
-
-const MAX_RECORDS: usize = 19;
-
-struct Records {
-    entries: [(&'static str, i32); MAX_RECORDS],
-    len: usize,
-}
-
-impl Records {
-    fn new() -> Self {
-        Self { entries: [("", 0); MAX_RECORDS], len: 0 }
-    }
-
-    fn push(&mut self, key: &'static str, weight: i32) {
-        self.entries[self.len] = (key, weight);
-        self.len += 1;
-    }
-
-    fn as_slice(&self) -> &[(&'static str, i32)] {
-        &self.entries[..self.len]
-    }
-}
-
-fn weighted(records: &[(&'static str, i32)], rng: &mut Rng) -> &'static str {
-    let mut weights = [0; MAX_RECORDS];
-    for (weight, record) in weights.iter_mut().zip(records) {
-        *weight = record.1;
-    }
-    records[weighted_index(&weights[..records.len()], rng.next_u15())].0
-}
-
-/// `trunc(G(k) * w)` with the f32 product (`004abc70`).
-fn repeated(history: &History, key: &str, weight: f32) -> i32 {
-    (history.repetition(key) * weight).trunc() as i32
-}
-
 /// Registry candidate picker `004452f0` (`00445620` thunk): the resolved receiver, if any.
 /// Primary entries need `+18`/`+0c` false and `balance >= +04`, with four copies when both
 /// `+04/+08` are false; a sole secondary entry (`+20` false) with `+0c` true resolves without RNG.
@@ -265,130 +205,24 @@ pub fn pick_candidate<'r, 'a>(
     None
 }
 
-fn candidate_picker(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> Option<bool> {
-    pick_candidate(inputs.candidate_registry, inputs.balance, rng).map(|entry| entry.is_ending)
-}
-
-/// First supplier `0044e4b0`: returns the selected script key (possibly empty).
-pub fn first_supplier(inputs: &SupplierInputs<'_>, rng: &mut Rng) -> &'static str {
-    first_supplier_with_policy(inputs, rng, false)
-}
-
+/// First supplier `0044e4b0`: the selected script key, possibly empty. A busy queue answers nothing, or after a draw
+/// of the guard gate when one command is queued; otherwise the sleeping or the awake choice of the rules picks.
 #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
-pub(crate) fn first_supplier_with_policy(inputs: &SupplierInputs<'_>, rng: &mut Rng, offline: bool) -> &'static str {
-    if inputs.queue_len > 1 {
+pub fn first_supplier<'r>(rules: &'r Rules, facts: &Facts<'_>, queue_len: usize, rng: &mut Rng) -> &'r str {
+    if queue_len > 1 {
         return "";
     }
-    if inputs.queue_len == 1 {
-        let guard = crate::original::normalized(rng.next_u15());
-        if !(guard >= 0.8) {
+    if queue_len == 1 {
+        let guard = f64::from(crate::original::normalized(rng.next_u15()));
+        if !(guard >= rules.supplier_guard()) {
             return "";
         }
     }
-
-    let mut records = Records::new();
-    if inputs.sleeping {
-        if (6..12).contains(&inputs.hour) && inputs.needs.sleepiness < 50.0 {
-            if inputs.hour <= 10 {
-                records.push("resleep", 10);
-            }
-            records.push("wakeup", 50);
-            return weighted(records.as_slice(), rng);
-        }
-
-        records.push("sleeping", 100);
-        if inputs.history.latest() != Some("sleeping") {
-            return weighted(records.as_slice(), rng);
-        }
-        records.push("sleepingmove", 80);
-        let nighttime = inputs.hour >= 24 || inputs.hour < 3;
-        if nighttime {
-            records.push("halfsleeping", 40);
-        }
-        if let Some(chiyo_mimi) = inputs.chiyo_mimi
-            && chiyo_mimi.is_accessory
-            && chiyo_mimi.v2c
-        {
-            let repetition = inputs.history.repetition("osageChiyo");
-            if (repetition == 1.0 || repetition.is_nan()) && nighttime {
-                records.push("osageChiyo", 1000);
-            }
-        }
-        if (inputs.active)("houchou") && nighttime {
-            records.push("houchou", repeated(inputs.history, "houchou", 40.0));
-        }
-        return weighted(records.as_slice(), rng);
-    }
-
-    let (needs, hour, active, history) = (inputs.needs, inputs.hour, inputs.active, inputs.history);
-    if needs.sleepiness > 60.0 {
-        if hour >= 21 {
-            records.push("sleep", 50);
-        } else if (0..6).contains(&hour) {
-            records.push("sleep", 200);
-        }
-    }
-    if needs.hunger > 60.0 {
-        if (9..11).contains(&hour) {
-            records.push("eat", 200);
-        }
-        if (12..15).contains(&hour) {
-            records.push("eat", 50);
-        }
-        if (18..21).contains(&hour) {
-            records.push("eat", 140);
-        }
-    }
-    if needs.hunger < 30.0 && (19..21).contains(&hour) {
-        records.push("furo", 10);
-    }
-    if !offline
-        && !inputs.context_flag
-        && hour >= 21
-        && !inputs.offers_suppressed
-        && let Some(is_extended) = candidate_picker(inputs, rng)
-    {
-        records.push(if is_extended { "japanet_ed" } else { "japanet" }, 1000);
-    }
-    records.push("", 15);
-    if active("kotatsu") && needs.sleepiness > 20.0 && (10..20).contains(&hour) {
-        records.push("kotatsu", 40);
-    }
-    if active("papaMakura") && active("kotatsu") && needs.sleepiness > 20.0 && (10..20).contains(&hour) {
-        records.push("papaMakura", 20);
-    }
-    let mut add = |key: &'static str, condition: bool, weight: f32| {
-        if active(key) && condition {
-            records.push(key, repeated(history, key, weight));
-        }
-    };
-    add("punchingBag", needs.hunger < 50.0 && needs.restlessness < 20.0, 30.0);
-    add("bodyBlade", needs.hunger < 30.0, 20.0);
-    add("lightSaber", needs.hunger < 60.0 && needs.restlessness > 10.0, 40.0);
-    add("segway", needs.sleepiness > 30.0, 30.0);
-    add("domohornWinkle", needs.restlessness > 20.0, 10.0);
-    add("bodyVac", hour >= 20 && needs.restlessness > 10.0, 30.0);
-    add("bodyVibrator", needs.hunger > 50.0, 20.0);
-    add("teleporter", needs.restlessness > 20.0, 30.0);
-    add("otama", active("flypanB") && (6..11).contains(&hour), 30.0);
-    add("conga", needs.hunger < 50.0 && hour >= 15, 20.0);
-    add("senpuki", needs.sleepiness > 30.0 && hour >= 17, 20.0);
-    if !offline && active("kotatsu") && active("reizouko") {
-        let split = crate::original::normalized(rng.next_u15());
-        let (key, hour_ok) = if split < 0.5 { ("milk", hour < 15) } else { ("iceCream", hour >= 12) };
-        if active(key) && needs.hunger < 50.0 && hour_ok {
-            records.push(key, repeated(history, key, 20.0));
-        }
-    }
-    weighted(records.as_slice(), rng)
+    let choice = if facts.sleeping { rules.supplier_asleep() } else { rules.supplier_awake() };
+    pick(rules, choice, facts, rng)
 }
 
-/// Second supplier `0044fd80`: replacements consume one singleton weighted draw.
-pub fn second_supplier(key: &'static str, hour: i32, in_nightwear: bool, rng: &mut Rng) -> &'static str {
-    let replace = match key {
-        "eat" => (9..15).contains(&hour) && in_nightwear,
-        "sleep" => !in_nightwear,
-        _ => false,
-    };
-    if replace { weighted(&[("change", 200)], rng) } else { key }
+/// Second supplier `0044fd80`: the replacements of the rules; one replaced key costs one draw.
+pub fn second_supplier<'r>(rules: &'r Rules, key: &'r str, facts: &Facts<'_>, rng: &mut Rng) -> &'r str {
+    replace(rules, rules.second_supplier(), key, facts, rng)
 }
