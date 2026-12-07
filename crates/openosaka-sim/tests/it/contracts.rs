@@ -1,8 +1,8 @@
 use openosaka_sim::{Rng, StartupTiming};
 
 #[test]
-fn rng_preserves_wrapping_and_startup_consumer_order() {
-    // Qualified original instruction executions and natural startup chronology.
+fn rng_wraps_modulo_2_32_and_masks_to_15_bits() {
+    // The seed table includes overflow, zero state and the largest 15-bit output.
     for (seed, expected) in [
         (u32::MAX, &[(2_316_998, 35), (1_948_984_945, 29_739)][..]),
         (1_791_258_568, &[(1_021_472_619, 15_586), (3_176_709_250, 15_704)][..]),

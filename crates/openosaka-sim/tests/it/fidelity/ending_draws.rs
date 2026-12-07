@@ -1,4 +1,4 @@
-//! Native ending draws against captured Runtime frames of the G5 scene.
+//! Native ending draws against captured ending-scene frames.
 //! Checked here: the smoke draw count, family and texture at Init; the smoke world matrices, bit for bit; the mask
 //! quad's vertex and primitive counts at FadeOut.
 use super::support::reverse_json;
@@ -16,8 +16,10 @@ use openosaka_sim::{
 };
 use serde_json::Value;
 
+/// Particle age at which the smoke has faded. Source: `00457540`.
 const LIFETIME: f32 = 10.0;
-const HIDDEN_SIZE: f32 = f32::from_bits(0x38d1_b717);
+/// Size of a particle that has not started. Source: `00457540`.
+const HIDDEN_SIZE: f32 = 0.0001;
 
 fn f32_word(word: u64) -> f32 {
     f32::from_bits(word as u32)
@@ -239,13 +241,13 @@ fn credit_draws_match_the_live_receipt_at_the_sampled_cursors() {
             static_source!(osaka),
         )
         .unwrap();
-    // The natural-04 scroll matrix at 5714 matches cursor 4297, while its sampled controller cursor is 4301.0229;
+    // The captured scroll matrix at 5714 matches cursor 4297, while its sampled controller cursor is 4301.0229;
     // the queue record is callback one. The captured c78 alpha at 2062 instead matches the pass-end cursor 225.4316.
     let mut endroll = EndingScene::new(roll_period(source).unwrap());
     let mut rng = Rng::new(1_791_478_514);
     let mut simulated_update = 0;
 
-    // Frame 1866 is the first pass that queues the credits: its draw only marks their materials (§12.5), so its two
+    // Frame 1866 is the first pass that queues the credits: its draw only marks their materials, so its two
     // gradation draws are compared too and the later frames draw all 49.
     for update in [1866u64, 1870, 2062, 5714, 9566] {
         let first_callback_update = update - 3;
@@ -362,7 +364,7 @@ fn credit_draws_match_the_live_receipt_at_the_sampled_cursors() {
     }
 }
 
-/// The three natural-04 passes around EndRoll's start (frame label, first callback, `(masks, credits)`), §12.5. The
+/// Three captured passes around EndRoll's start (frame label, first callback, `(masks, credits)`). The
 /// scene runs the original's engine pass: callback one of every pass (update `3 mod 4`) queues the ending
 /// (`advance_pass`, and `prepare` for the sampled passes); the pass end (the frame label) refreshes the material state.
 /// * 1862: the pass queued the mask with alpha < 1 (transparent bucket); `FadeOut.exit` set alpha 1 before the draw,

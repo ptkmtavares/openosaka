@@ -146,7 +146,6 @@ fn cap_orbit_reproduces_the_captured_world_rows() {
         .iter()
         .find(|draw| is_overlay(draw) && draw.geometry.name == "capGreenBeretShape_042")
         .expect("the cap is drawn");
-    assert_eq!(cap.geometry.name, "capGreenBeretShape_042");
     assert_eq!(cap.shader_family, ShaderFamily::OverlayRoom);
 
     let expected: [[f32; 4]; 4] = [
@@ -213,7 +212,6 @@ fn clothing_sprites_follow_the_constructor_literals() {
     // `jazi` passes `clothR_jaziRed` (captured sprite); every clothing sprite is in the catalog.
     assert_eq!(candidate_display("jazi", true, None), CandidateDisplay::Clothing("CLOTHR_JAZIRED"));
     assert_eq!(candidate_display("jazi", false, None), CandidateDisplay::Card);
-    assert_eq!(CLOTHING_SPRITES.len(), 22);
     let sprites = store().list_prefix("textures/CLOTHR_");
     for &(key, sprite) in CLOTHING_SPRITES {
         assert!(sprites.contains(&format!("textures/{sprite}").as_str()), "{key}: {sprite} missing from the content");

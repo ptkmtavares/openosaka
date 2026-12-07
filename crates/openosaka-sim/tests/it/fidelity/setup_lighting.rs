@@ -6,8 +6,7 @@ fn words(raw: &str) -> [u32; 4] {
     words.try_into().unwrap()
 }
 
-/// `SceneSetup` no longer carries the captured ambient/point owners: the constructor clock (18:00,
-/// wakeup flag) must reproduce every `00474890`/`00474b30` callback value of both captures.
+/// The constructor clock reproduces every captured ambient and point light callback value.
 #[test]
 #[ignore = "needs local fixtures (OPENOSAKA_RUNTIME)"]
 fn constructor_clock_lighting_equals_every_captured_light_callback() {

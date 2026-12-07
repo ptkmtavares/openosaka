@@ -3,9 +3,8 @@ use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, SELECTED_MODELS};
 use openosaka_sim::registry;
 use openosaka_testkit::runtime;
 
-/// `SceneSetup` no longer carries the measured environment scalars: the 176 clip constructions' t=0 TRS (the
-/// registry's construction pose) must reproduce every non-actor, non-root row of both captures, and its prop
-/// TRS stays published while the gate component stays unwritten (`ChainPose::clear_prop_gate_written`).
+/// The registry's construction pose reproduces captured non-actor, non-root environment rows;
+/// prop TRS stays published while the gate component stays unwritten.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn construction_pose_props_equal_every_captured_environment_row() {

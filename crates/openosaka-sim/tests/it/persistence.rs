@@ -22,7 +22,7 @@ fn canonical_states_keep_the_source_distinction_between_owned_and_second_flag() 
         saved(b"door", 0),
     ]);
     let items = state.saved_items();
-    assert_eq!(items.len(), 85);
+    assert_eq!(items.len(), RECEIVERS.len());
     assert_eq!(status_of(&items, "chair"), 2);
     assert_eq!(status_of(&items, "houchou"), 1);
     assert_eq!(status_of(&items, "haibane"), 0);
@@ -30,7 +30,6 @@ fn canonical_states_keep_the_source_distinction_between_owned_and_second_flag() 
     assert_eq!(status_of(&items, "door"), 0);
     // Constructor-owned receivers start with `vt+14(1)`, which on `004e550c` also sets +29: status 1 without a record.
     assert_eq!(status_of(&items, "tv"), 1);
-    assert_eq!(status_of(&items, "chair"), 2);
     assert_eq!(status_of(&items, "clothDefault"), 1);
     validate_native(&items).unwrap();
     // Reloading the canonical states reproduces them exactly.
@@ -52,10 +51,7 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
     validate_native(&with_mod).unwrap();
     let mut bad_mod = empty.saved_items();
     bad_mod.push(saved(b"notAReceiver", 3));
-    assert!(matches!(
-        validate_native(&bad_mod).unwrap_err(),
-        openosaka_sim::items::ItemsError::UnsupportedStatus { .. }
-    ));
+    assert_eq!(validate_native(&bad_mod), Err(ItemsError::UnsupportedStatus { key: "notAReceiver".into(), status: 3 }));
     let mut cstring = empty.saved_items();
     let index = RECEIVERS.iter().position(|receiver| receiver.0 == "akazukinCap").unwrap();
     cstring[index] = saved(b"akazukinCap\0junk", 0);
@@ -67,10 +63,7 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
     let mut accessory = empty.saved_items();
     let index = RECEIVERS.iter().position(|receiver| receiver.0 == "haibane").unwrap();
     accessory[index].status = 2;
-    assert!(matches!(
-        validate_native(&accessory).unwrap_err(),
-        openosaka_sim::items::ItemsError::UnsupportedStatus { .. }
-    ));
+    assert_eq!(validate_native(&accessory), Err(ItemsError::UnsupportedStatus { key: "haibane".into(), status: 2 }));
     let index = RECEIVERS.iter().position(|receiver| receiver.0 == "chair").unwrap();
     let mut furniture = empty.saved_items();
     furniture[index].status = 2;

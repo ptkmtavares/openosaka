@@ -1,7 +1,7 @@
 //! The everyday routines of the room: eating and the bath, the kotatsu, the TV, changing clothes, washing, sitting,
 //! rolling and the conga line.
 use super::{
-    Case, actor, append, expected_walk_prefix, first_draw_at_or_above, float_token, seed_for_draw_at,
+    Case, actor, append, expected_walk_prefix, first_draw_at_or_above, float_token, norm, seed_for_draw_at,
     seed_for_first_draw, seed_where, target_walk_prefix,
 };
 use openosaka_sim::Rng;
@@ -15,19 +15,19 @@ fn furo_expected(origins: &[ActionOrigin<'_>], draws: [u16; 4]) -> Vec<(String, 
     append(&mut expected, "wait", &["4000t"]);
     append(&mut expected, "furo00", &[]);
     append(&mut expected, "wait", &["3000t"]);
-    if f32::from(draws[0]) * f32::from_bits(0x3800_0100) < 0.5 {
+    if norm(draws[0]) < 0.5 {
         append(&mut expected, "furo01", &[]);
     }
     append(&mut expected, "wait", &["5000t"]);
-    if f32::from(draws[1]) * f32::from_bits(0x3800_0100) < 0.8 {
+    if norm(draws[1]) < 0.8 {
         append(&mut expected, "furo02", &[]);
     }
     append(&mut expected, "wait", &["1000t"]);
-    if f32::from(draws[2]) * f32::from_bits(0x3800_0100) < 0.1 {
+    if norm(draws[2]) < 0.1 {
         append(&mut expected, "furo03", &[]);
     }
     append(&mut expected, "wait", &["5000t"]);
-    if f32::from(draws[3]) * f32::from_bits(0x3800_0100) < 0.5 {
+    if norm(draws[3]) < 0.5 {
         append(&mut expected, "furo00", &[]);
     }
     append(&mut expected, "wait", &["3000t"]);
@@ -77,7 +77,7 @@ fn kotatsu_expected(origins: &[ActionOrigin<'_>], papa_makura: bool, draw: u16) 
     append(&mut expected, "blend", &["0.000000", "15.000000"]);
     append(&mut expected, "kotatsuIn00", &[]);
 
-    let value = f32::from(draw) * f32::from_bits(0x3800_0100);
+    let value = norm(draw);
     if papa_makura {
         append(&mut expected, "papaMakura00", &[]);
         append(&mut expected, if value < 0.5 { "papaMakura01" } else { "papaMakura03" }, &[]);
@@ -273,7 +273,7 @@ fn box_action<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let mut expected_rng = Rng::new(seed);
     let (x, z) = coordinate_target(actor.kotatsu_active, &mut expected_rng);
     let variant_draw = expected_rng.next_u15();
-    assert!(f32::from(variant_draw) * f32::from_bits(0x3800_0100) >= f32::from_bits(0x3dcc_cccd));
+    assert!(norm(variant_draw) >= 0.1);
 
     let mut expected = expected_walk_prefix(x, z);
     append(&mut expected, "box00", &[]);
@@ -284,7 +284,7 @@ fn box_action<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let mut low_draws = Rng::new(low_seed);
     let (x, z) = coordinate_target(actor.kotatsu_active, &mut low_draws);
     let variant_draw = low_draws.next_u15();
-    assert!(f32::from(variant_draw) * f32::from_bits(0x3800_0100) < f32::from_bits(0x3dcc_cccd));
+    assert!(norm(variant_draw) < 0.1);
     let mut expected_low = expected_walk_prefix(x, z);
     append(&mut expected_low, "box00", &[]);
     append(&mut expected_low, "box02", &["10"]);
@@ -347,12 +347,12 @@ pub(super) fn cases<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 /// `second`.
 fn ride_seed(second: u16) -> u32 {
     let ride = first_draw_at_or_above(0.5);
-    (0..)
+    (0..1 << 24)
         .find(|&seed| {
             let mut rng = Rng::new(seed);
             rng.next_u15() >= ride && rng.next_u15() == second
         })
-        .unwrap()
+        .expect("a seed selects the ride and requested second draw")
 }
 
 fn chair_roll_conga<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {

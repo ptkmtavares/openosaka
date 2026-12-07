@@ -13,12 +13,12 @@ fn circle_route_keeps_original_crossing_boundaries() {
         ([-80.0, 0.0, 0.0], [200.0, 0.0, 0.0]),
         ([100.0, 0.0, 0.0], [100.5, 0.0, 0.0]),
     ] {
-        assert_eq!(circle_waypoint_pc24(start, end, [0.0; 3], 80.0), None);
+        assert_eq!(circle_waypoint_pc24(start, end, [0.0; 3], 80.0), None, "start={start:?} end={end:?}");
     }
 }
 
 #[test]
-fn exact_diameters_use_the_approved_perpendicular_side() {
+fn exact_diameters_use_the_perpendicular_side() {
     for (start, target, center, radius, expected) in [
         ([0.0, 0.0, -200.0], [0.0, 0.0, 200.0], [0.0; 3], 80.0, [-96.0, 0.0, 0.0]),
         ([-360.0, 0.0, -45.0], [-160.0, 0.0, -45.0], [-260.0, 0.0, -45.0], 40.0, [-260.0, 0.0, 3.0]),
@@ -31,8 +31,8 @@ fn exact_diameters_use_the_approved_perpendicular_side() {
         ),
     ] {
         let point = circle_waypoint_pc24(start, target, center, radius).unwrap();
-        assert!(point.into_iter().all(f32::is_finite));
-        assert_eq!(point, expected);
+        assert!(point.into_iter().all(f32::is_finite), "start={start:?} target={target:?}");
+        assert_eq!(point, expected, "start={start:?} target={target:?}");
     }
 }
 

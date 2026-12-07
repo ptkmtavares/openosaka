@@ -1,4 +1,4 @@
-//! Integration tests of the simulation: actions, controller, shop, ending, sound and persistence.
+//! Integration tests of the simulation: actions, controller, shop, ending and persistence.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,

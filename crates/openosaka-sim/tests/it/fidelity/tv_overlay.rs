@@ -267,7 +267,7 @@ fn eased_wheel_three_matrix_matches_the_batched_capture() {
         } else {
             ShopInput::default()
         };
-        assert!(shop.update(16.666666, input, &mut balance, &mut items) == openosaka_sim::shop::ShopTick::Active);
+        assert_eq!(shop.update(16.666666, input, &mut balance, &mut items), openosaka_sim::shop::ShopTick::Active);
     }
     let view = shop.view();
     let overlay = ShopOverlay {

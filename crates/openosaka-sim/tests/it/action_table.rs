@@ -1,9 +1,6 @@
-//! The action scripts of `expand_script` are data (`action/table.rs`) run by one small interpreter. This module is the
-//! regression gate of that table: a fixed sweep of every script key over seeded pseudo-random states (flags, origin
-//! tables with missing, duplicate, shuffled and non-finite entries, RNG seeds) plus the draws on both sides of every
-//! threshold at each draw position, digested to one FNV-1a value per key. The recorded digests come from the
-//! hand-expanded `match` the table replaced (it was compared with the table interpreter on 6.6 million states and
-//! every draw at every position before it was deleted).
+//! Script expansion regression checks over seeded actor states and threshold-adjacent draws.
+//! The digest gate covers every key, varying flags, origin tables and RNG seeds.
+use crate::action::norm as normalized;
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
 
@@ -107,9 +104,6 @@ const ORIGIN_SEARCH_SEEDS: u32 = 500;
 /// Inverse of the LCG multiplier modulo 2^32, and the LCG increment: the seed that makes the draw at a position known.
 const LCG_MULTIPLIER_INVERSE: u32 = 0xb9b3_3155;
 const LCG_INCREMENT: u32 = 0x0026_9ec3;
-
-/// The binary32 reciprocal that normalizes a 15-bit draw (`RNG_SCALE`).
-const NORMALIZE: f32 = f32::from_bits(0x3800_0100);
 
 /// Largest 15-bit draw.
 const MAX_DRAW: u16 = 0x7fff;
@@ -233,10 +227,6 @@ fn sweep(stream_seed: u64, random: usize, draws: &[u16], mut visit: impl FnMut(&
             }
         }
     }
-}
-
-fn normalized(draw: u16) -> f32 {
-    f32::from(draw) * NORMALIZE
 }
 
 /// The draws on both sides of every threshold a script tests, and the ends of the range: where a wrong bound shows.

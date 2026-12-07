@@ -135,7 +135,7 @@ fn walk_chain_regenerates_captured_prepare_inputs_from_source_assets() {
     for (query, (root_z, koshi)) in expected.iter().enumerate() {
         let chain = sample_chain(&clip, rest("osakaRoot"), rest("koshi"), wrap_query(query as f32, 60.0)).unwrap();
         assert_eq!(chain[0][2].to_bits(), *root_z, "query {query}");
-        assert_eq!(chain[0][6].to_bits(), 0x418547ae);
+        assert_eq!(chain[0][6].to_bits(), 0x418547ae, "query {query}");
         assert_eq!(chain[1][..6].iter().map(|v| v.to_bits()).collect::<Vec<_>>(), koshi, "query {query}");
     }
 }

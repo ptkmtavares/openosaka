@@ -158,7 +158,7 @@ fn purchase_applies_receiver_class_side_effects() {
     let mut item = items::from_save(&[]);
     let mut balance = openosaka_sim::Money::new(0);
     item_shop.open("chair", 0, false, balance.get());
-    assert!(item_shop.update(16.666666, click, &mut balance, &mut item) == openosaka_sim::shop::ShopTick::Active);
+    assert_eq!(item_shop.update(16.666666, click, &mut balance, &mut item), openosaka_sim::shop::ShopTick::Active);
     assert!(item.active("chair"));
     assert!(item.candidates.iter().find(|candidate| candidate.key == "chair").unwrap().present);
     assert!(item.scene_gate("chair"));
@@ -174,7 +174,7 @@ fn buying_reduces_the_balance_and_the_display_settles_on_it() {
     shop.open("greenCap", price, false, balance.get());
     let viewport = (640, 480);
     let input = ShopInput { click: Some(Shop::centre_click(viewport)), viewport };
-    assert!(shop.update(16.666_666, input, &mut balance, &mut items) == openosaka_sim::shop::ShopTick::Active);
+    assert_eq!(shop.update(16.666_666, input, &mut balance, &mut items), openosaka_sim::shop::ShopTick::Active);
     assert_eq!(balance.get(), 7940 - price);
     for _ in 0..200 {
         shop.update(16.666_666, ShopInput::default(), &mut balance, &mut items);

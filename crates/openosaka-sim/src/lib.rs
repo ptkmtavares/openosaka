@@ -1,4 +1,4 @@
-//! Verified simulation contracts, independent of rendering and platform APIs; bit-exact with the original.
+//! Simulation contracts mirroring the original's logic, independent of rendering and platform APIs.
 //!
 //! Modules: `action`, `controller`, `scheduler` (selection and lifecycle), `actor`, `walk`, `root` (actors),
 //! `callbacks`, `registry` (callback and entry tables), `world`, `simulation` (state), `shop`, `items`, `ending`,
@@ -25,7 +25,6 @@ pub mod predicate;
 pub mod registry;
 pub mod root;
 pub mod scheduler;
-/// Shop: TV shop state machine and dial.
 pub mod shop;
 pub mod simulation;
 pub mod sound;

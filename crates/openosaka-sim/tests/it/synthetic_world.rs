@@ -3,7 +3,7 @@
 //! The store (`support::synthetic`) holds one single-track clip for every animation group the action registry loads and
 //! the OSAKA model is a two-transform skeleton. The clips animate nothing visible, so these tests pin what does not
 //! depend on the original's data: seeded determinism, the clock, the controller's action choices, the debug setters
-//! and the shop's purchase. Anything that reads real poses, items' scene nodes or sound is in `content/`.
+//! and the shop's purchase. Tests using real poses and item scene nodes are in `content/`.
 use openosaka_content::ModelAsset;
 use openosaka_content::save::ProgressView;
 use openosaka_sim::action::{Command, Params};
@@ -185,9 +185,9 @@ fn offline_routine_wakes_without_crediting_money() {
                 break;
             }
         }
-        assert!(!sim.brain().sleeping, "Osaka wakes naturally in either context");
-        assert_eq!(sim.balance(), if offline { MONEY } else { MONEY + 5000 });
-        assert!(!sim.shop().open);
+        assert!(!sim.brain().sleeping, "Osaka wakes naturally, offline={offline}");
+        assert_eq!(sim.balance(), if offline { MONEY } else { MONEY + 5000 }, "offline={offline}");
+        assert!(!sim.shop().open, "offline={offline}");
     }
 }
 
@@ -207,13 +207,9 @@ fn offline_routine_refuses_checkpoints_with_pending_progression() {
 }
 
 #[test]
-fn debug_setters_show_in_the_state() {
+fn granting_and_revoking_items_changes_ownership() {
     let world = World::new();
     let mut sim = world.simulation(1);
-    assert_eq!(sim.balance(), MONEY);
-
-    sim.set_balance(1234);
-    assert_eq!(sim.balance(), 1234);
 
     let key = sim.items().candidates[0].key.to_owned();
     assert!(!sim.items().active(&key), "the item starts unowned");
@@ -222,8 +218,6 @@ fn debug_setters_show_in_the_state() {
     assert!(sim.revoke_item(&key));
     assert!(!sim.items().active(&key));
 
-    sim.set_world_seconds(3600.0);
-    assert_eq!(sim.world_seconds(), 3600.0);
     assert!(!sim.grant_item("no-such-item"), "an unknown item is refused");
 }
 

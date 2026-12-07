@@ -15,6 +15,7 @@ pub(crate) mod imported {
         &STORE
     }
 
+    /// Loads the named imported model, reporting its name if loading fails.
     pub(crate) fn model(name: &str) -> ModelAsset {
         store().load_model(name).unwrap_or_else(|error| panic!("model {name}: {error}"))
     }
@@ -136,6 +137,7 @@ pub(crate) mod synthetic {
     }
 
     /// The base layer of a content directory holding the clip groups in `groups`, opened.
+    /// The placeholder digests satisfy manifest syntax; this store does not verify file hashes on load.
     pub(crate) fn store(groups: &BTreeSet<&str>) -> Store {
         let dir = Scratch::new("sim-synthetic");
         std::fs::create_dir_all(dir.join("base/anims")).unwrap();

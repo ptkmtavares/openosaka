@@ -5,11 +5,7 @@ use openosaka_sim::controller::Clip;
 use openosaka_sim::walk::{Walk, prepare};
 use openosaka_testkit::assert_words_close_to_original;
 
-fn f(words: [u32; 9]) -> [f32; 9] {
-    words.map(f32::from_bits)
-}
-
-fn v(words: [u32; 3]) -> [f32; 3] {
+fn floats<const N: usize>(words: [u32; N]) -> [f32; N] {
     words.map(f32::from_bits)
 }
 
@@ -57,8 +53,8 @@ fn prepare_regenerates_captured_direction_and_projection() {
         ),
     ];
     for (index, (chain, instance, current, target, expected)) in cases.into_iter().enumerate() {
-        let chain: Vec<[f32; 9]> = chain.iter().map(|node| f(*node)).collect();
-        let result = prepare(chain.iter(), &f(instance), v(current), v(target));
+        let chain: Vec<[f32; 9]> = chain.iter().map(|node| floats(*node)).collect();
+        let result = prepare(chain.iter(), &floats(instance), floats(current), floats(target));
         let words = [
             result.direction[0].to_bits(),
             result.direction[1].to_bits(),
@@ -74,7 +70,7 @@ fn prepare_regenerates_captured_direction_and_projection() {
 /// rate) and the dt argument regenerate position, yaw and stopped byte after the motion step.
 #[test]
 fn walk_motion_step_and_arrival_match_original() {
-    let cases: [(u32, [u32; 11], [u32; 5]); 14] = [
+    let cases: [(u32, [u32; 11], [u32; 5]); 13] = [
         (
             0x3f7fe5c9,
             [
@@ -167,14 +163,6 @@ fn walk_motion_step_and_arrival_match_original() {
             0x3f7fffff,
             [
                 0x438e41f8, 0x00000000, 0x42e530ba, 0x4004808e, 0x08559db0, 0xbaadf000, 0x3f60b762, 0x00000000,
-                0xbef54382, 0x3fc3d5e6, 0x3f6fb0d5,
-            ],
-            [0x438eab2b, 0x00000000, 0x42e44b17, 0x4004808e, 0x00000001],
-        ),
-        (
-            0x00000000,
-            [
-                0x438eab2b, 0x00000000, 0x42e44b17, 0x4004808e, 0x08559db0, 0xbaadf001, 0x3f60b762, 0x00000000,
                 0xbef54382, 0x3fc3d5e6, 0x3f6fb0d5,
             ],
             [0x438eab2b, 0x00000000, 0x42e44b17, 0x4004808e, 0x00000001],

@@ -18,7 +18,7 @@ fn day_clock_matches_original_pc24_wrap_and_zero_boundaries() {
         (12345.0, 2.0, 0.0, 0x4640_e400),
         (3600.0, 60.0, 1000.0, 0x4564_c000),
     ] {
-        assert_eq!(advance_day_seconds_pc24(seconds, ratio, dt_ms).to_bits(), expected);
+        assert_eq!(advance_day_seconds_pc24(seconds, ratio, dt_ms).to_bits(), expected, "{seconds} {ratio} {dt_ms}");
     }
     assert_eq!(advance_day_seconds_pc24(-0.0, -1.0, 0.0).to_bits(), (-0.0f32).to_bits());
 }
@@ -66,7 +66,7 @@ fn limiter_wrap_sleep_matches_the_original_low_word_conversion() {
     }
     // Preserve the source's huge sleep immediately below the f32 midpoint;
     // fixing its non-modular clock policy would change gameplay.
-    assert_eq!(Limiter::new(4_294_967_167).sleep_ms(0, INTERVAL_MS, true), Some(4_294_967_040),);
+    assert_eq!(Limiter::new(4_294_967_167).sleep_ms(0, INTERVAL_MS, true), Some(4_294_967_040));
 }
 
 /// Modern-only pacing: integer marks must not invent elapsed time at f32 ties.
@@ -94,10 +94,10 @@ fn modern_limiter_preserves_normal_whole_ms_sleep_and_elapsed_sequences() {
         (1214, 1214, None, 67.0),
         (61214, 61214, None, 60000.0),
     ] {
-        assert_eq!(modern.sleep_ms(before, INTERVAL_MS), sleep);
-        assert_eq!(original.sleep_ms(before as u32, INTERVAL_MS, true), sleep);
-        assert_eq!(modern.finish(after).to_bits(), elapsed.to_bits());
-        assert_eq!(original.finish(after as u32).to_bits(), elapsed.to_bits());
+        assert_eq!(modern.sleep_ms(before, INTERVAL_MS), sleep, "before={before} after={after}");
+        assert_eq!(original.sleep_ms(before as u32, INTERVAL_MS, true), sleep, "before={before} after={after}");
+        assert_eq!(modern.finish(after).to_bits(), elapsed.to_bits(), "before={before} after={after}");
+        assert_eq!(original.finish(after as u32).to_bits(), elapsed.to_bits(), "before={before} after={after}");
     }
 }
 
@@ -131,9 +131,31 @@ fn modern_limiter_crosses_precision_and_wrap_boundaries_without_huge_sleep() {
 fn modern_elapsed_calendars_preserve_callback_day_and_cursor_states_across_presentations() {
     use openosaka_sim::controller::Clip;
 
+    struct Expected {
+        callbacks: u32,
+        accumulator: u32,
+        day: u32,
+        cursor: u32,
+        first_day: u32,
+        first_cursor: u32,
+    }
     let expected = [
-        (3, 0x4180_0003, 0x477d_2600, 0x403f_ffff, 0x477d_2200, 0x3f7f_ffff),
-        (4, 0, 0x477d_2e00, 0x40df_ffff, 0x477d_2800, 0x407f_ffff),
+        Expected {
+            callbacks: 3,
+            accumulator: 0x4180_0003,
+            day: 0x477d_2600,
+            cursor: 0x403f_ffff,
+            first_day: 0x477d_2200,
+            first_cursor: 0x3f7f_ffff,
+        },
+        Expected {
+            callbacks: 4,
+            accumulator: 0,
+            day: 0x477d_2e00,
+            cursor: 0x40df_ffff,
+            first_day: 0x477d_2800,
+            first_cursor: 0x407f_ffff,
+        },
     ];
     for epoch in [1000, (1u128 << 24) + 3, (1u128 << 32) - 1, (1u128 << 64) + 1] {
         for presentation_queries in [0, 1, 60] {
@@ -141,7 +163,7 @@ fn modern_elapsed_calendars_preserve_callback_day_and_cursor_states_across_prese
             let mut pass = EnginePass::default();
             let mut day = 64800.0;
             let mut clip = Clip::with_state(1000, 0.0, 1.0);
-            for (offset, want) in [66, 133].into_iter().zip(expected) {
+            for (offset, want) in [66, 133].into_iter().zip(&expected) {
                 let callbacks = pass.run(limiter.finish(epoch + offset), INTERVAL_MS);
                 let mut first = (0, 0);
                 for callback in 0..callbacks {
@@ -156,10 +178,13 @@ fn modern_elapsed_calendars_preserve_callback_day_and_cursor_states_across_prese
                     }
                     assert_eq!(clip.cursor().to_bits(), cursor, "epoch {epoch}, queries {presentation_queries}");
                 }
-                assert_eq!(
-                    (callbacks, pass.accumulator().to_bits(), day.to_bits(), clip.cursor().to_bits(), first.0, first.1),
-                    want,
-                );
+                let context = format!("epoch {epoch}, queries {presentation_queries}, offset {offset}");
+                assert_eq!(callbacks, want.callbacks, "callbacks: {context}");
+                assert_eq!(pass.accumulator().to_bits(), want.accumulator, "accumulator: {context}");
+                assert_eq!(day.to_bits(), want.day, "day: {context}");
+                assert_eq!(clip.cursor().to_bits(), want.cursor, "cursor: {context}");
+                assert_eq!(first.0, want.first_day, "first day: {context}");
+                assert_eq!(first.1, want.first_cursor, "first cursor: {context}");
             }
         }
     }

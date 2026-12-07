@@ -18,43 +18,43 @@ fn source_action_origins() -> &'static [ActionOrigin<'static>] {
 
 fn load_action_origins() -> Vec<ActionOrigin<'static>> {
     [
-        ("sleepIn", "OSAKASLEEPIN00", "osakaSleepIn00"),
-        ("chairDown00", "OSAKACHAIRDOWN00", "osakaChairDown00"),
-        ("chairRideOn00", "OSAKACHAIRRIDEON00", "osakaChairRideOn00"),
-        ("roll00", "OSAKAROLL00", "osakaRoll00"),
-        ("congaOn00", "OSAKACONGAON00", "osakaCongaOn00"),
-        ("tvDown00", "OSAKATVDOWN00", "osakaTVDown00"),
-        ("doorOut00", "OSAKADOOROUT00", "osakaDoorOut00"),
-        ("kotatsuIn00", "OSAKAKOTATSUIN00", "osakaKotatsuIn00"),
-        ("punchingBagP03", "OSAKAPUNCHINGBAGP03", "osakaPunchingBagP03"),
-        ("punchingBag04", "OSAKAPUNCHINGBAG04", "osakaPunchingBag04"),
-        ("bodyBladeHandleP01", "OSAKABODYBLADEHANDLEP01", "osakaBodyBladeHandleP01"),
-        ("bodyBladeReleaseP00", "OSAKABODYBLADERELEASEP00", "osakaBodyBladeReleaseP00"),
-        ("lightSaberHandle00", "OSAKALIGHTSABERHANDLE00", "osakaLightSaberHandle00"),
-        ("lightSaberReleaseP00", "OSAKALIGHTSABERRELEASEP00", "osakaLightSaberReleaseP00"),
-        ("bodyVibratorOn00", "OSAKABELTVIBRATORON00", "osakaBeltVibratorOn00"),
-        ("bodyVacHandle00", "OSAKABODYVACHANDLE00", "osakaBodyVacHandle00"),
-        ("bodyVac00", "OSAKABODYVAC00", "osakaBodyVac00"),
-        ("bodyVacReleaseP00", "OSAKABODYVACRELEASEP00", "osakaBodyVacReleaseP00"),
-        ("domohornHandle00", "OSAKADOMOHORNWINKLEHANDLE00", "osakaDomohornWinkleHandle00"),
-        ("domohornReleaseP00", "OSAKADOMOHORNWINKLERELEASEP00", "osakaDomohornWinkleReleaseP00"),
-        ("teleporterHandle00", "OSAKATELEPORTERHANDLE00", "osakaTeleporterHandle00"),
-        ("teleporter00", "OSAKATELEPORTER00", "osakaTeleporter00"),
-        ("teleporter01", "OSAKATELEPORTER01", "osakaTeleporter01"),
-        ("teleporter02", "OSAKATELEPORTER02", "osakaTeleporter02"),
-        ("teleporterReleaseP00", "OSAKATELEPORTERRELEASEP00", "osakaTeleporterReleaseP00"),
-        ("senpukiOn00", "OSAKASENPUKION00", "osakaSenpukiOn00"),
-        ("sleepInSleep00", "OSAKASLEEPIN01", "osakaSleepIn01"),
-        ("osageChiyoOff00", "OSAKAOSAGECHIYOOFF00", "osakaOsageChiyoOff00"),
-        ("reizoukoOn00", "OSAKAREIZOUKOON00", "osakaReizoukoOn00"),
-        ("eatDown00", "OSAKAEATDOWN00", "osakaEatDown00"),
-        ("segwayOn01", "OSAKASEGWAYON01", "osakaSegwayOn01"),
-        ("segwayOn00", "OSAKASEGWAYON00", "osakaSegwayOn00"),
-        ("segwayOffPP02", "OSAKASEGWAYOFFPP02", "osakaSegwayOffPP02"),
+        "sleepIn",
+        "chairDown00",
+        "chairRideOn00",
+        "roll00",
+        "congaOn00",
+        "tvDown00",
+        "doorOut00",
+        "kotatsuIn00",
+        "punchingBagP03",
+        "punchingBag04",
+        "bodyBladeHandleP01",
+        "bodyBladeReleaseP00",
+        "lightSaberHandle00",
+        "lightSaberReleaseP00",
+        "bodyVibratorOn00",
+        "bodyVacHandle00",
+        "bodyVac00",
+        "bodyVacReleaseP00",
+        "domohornHandle00",
+        "domohornReleaseP00",
+        "teleporterHandle00",
+        "teleporter00",
+        "teleporter01",
+        "teleporter02",
+        "teleporterReleaseP00",
+        "senpukiOn00",
+        "sleepInSleep00",
+        "osageChiyoOff00",
+        "reizoukoOn00",
+        "eatDown00",
+        "segwayOn01",
+        "segwayOn00",
+        "segwayOffPP02",
     ]
     .into_iter()
     .enumerate()
-    .map(|(index, (action_name, _, _))| ActionOrigin {
+    .map(|(index, action_name)| ActionOrigin {
         action_name,
         stored_origin: [index as f32 * 10.0, 0.0, index as f32 * -5.0],
     })
@@ -66,15 +66,7 @@ fn float_token(value: f32) -> String {
 }
 
 fn target_walk_prefix(action_name: &str, origins: &[ActionOrigin<'_>]) -> Vec<(String, Vec<String>)> {
-    let origin = origins.iter().find(|entry| entry.action_name == action_name).unwrap().stored_origin;
-    [
-        ("blend", vec!["0.000000".to_string(), "30.000000".to_string()]),
-        ("walk", vec![float_token(origin[0]), float_token(origin[2])]),
-        ("blend", vec!["0.000000".to_string(), "15.000000".to_string()]),
-    ]
-    .into_iter()
-    .map(|(name, params)| (name.to_string(), params))
-    .collect()
+    action_group(origins, action_name, true, true)
 }
 
 fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
@@ -90,14 +82,7 @@ fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
 }
 
 fn expected_walk_prefix(x: f32, z: f32) -> Vec<(String, Vec<String>)> {
-    [
-        ("blend", vec!["0.000000".to_string(), "30.000000".to_string()]),
-        ("walk", vec![float_token(x), float_token(z)]),
-        ("blend", vec!["0.000000".to_string(), "15.000000".to_string()]),
-    ]
-    .into_iter()
-    .map(|(name, params)| (name.to_string(), params))
-    .collect()
+    walk_group(x, z, true, true)
 }
 
 fn append(commands: &mut Vec<(String, Vec<String>)>, name: &str, params: &[&str]) {
@@ -121,7 +106,7 @@ fn seed_for_draw_at(position: usize, draw: u16) -> u32 {
 }
 
 fn first_draw_at_or_above(threshold: f32) -> u16 {
-    (0..=32767).find(|draw| f32::from(*draw) * f32::from_bits(0x3800_0100) >= threshold).unwrap()
+    (0..=32767).find(|draw| norm(*draw) >= threshold).unwrap()
 }
 
 fn tokens(commands: &[Command]) -> Vec<(String, Vec<String>)> {
@@ -181,18 +166,18 @@ fn action_group(origins: &[ActionOrigin<'_>], name: &str, pre: bool, post: bool)
     walk_group(origin[0], origin[2], pre, post)
 }
 
-fn norm(draw: u16) -> f32 {
-    f32::from(draw) * f32::from_bits(0x3800_0100)
+pub(crate) fn norm(draw: u16) -> f32 {
+    f32::from(draw) * 0.00003051851
 }
 
 /// The first seed whose first `N` draws, as fractions of one, satisfy `holds`.
 fn seed_where<const N: usize>(holds: impl Fn([f32; N]) -> bool) -> u32 {
-    (0..)
+    (0..1 << 24)
         .find(|&seed| {
             let mut rng = Rng::new(seed);
             holds(std::array::from_fn(|_| norm(rng.next_u15())))
         })
-        .unwrap()
+        .expect("a seed satisfies the predicate")
 }
 
 fn numeric_pair(expected: &mut Vec<(String, Vec<String>)>, name: &str, x: f32, z: f32) {

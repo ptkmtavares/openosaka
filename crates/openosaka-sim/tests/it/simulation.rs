@@ -7,9 +7,7 @@ use openosaka_sim::supplier::Needs;
 
 use crate::support::synthetic;
 
-/// Every key the suppliers (`0044e4b0`/`0044fd80`) and fallback (`0044b970`) can return expands to
-/// a non-empty command list whose names are `blend` or registered objects; a key typo makes the
-/// expansion silently empty (as `resleep10`/`wakeup50` once did).
+/// Every key the suppliers and fallback can return expands to registered commands.
 #[test]
 fn every_selectable_key_expands_to_registered_commands() {
     let (store, model) = (synthetic::world_store(), synthetic::osaka_model());
@@ -73,8 +71,7 @@ fn every_selectable_key_expands_to_registered_commands() {
     }
 }
 
-/// Live wake receipt: the
-/// first supplier selects `wakeup` at 11:06 with F50 < 50 once the clock is before the saved supplier time
+/// Live wake receipt: the first supplier selects `wakeup` at 11:06 with F50 < 50 once the clock is before the saved supplier time
 /// (`elapsed < 0`), and the selection callback `0044bf80` adds 5000 to `+60` (live 7940 → 12940), zeroes F50 and F58,
 /// clears `+5c`, `+14c` and the history, and leaves F54 alone (`+14c` 1 → 0 live).
 #[test]

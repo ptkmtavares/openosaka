@@ -161,7 +161,7 @@ fn dial_positions_match_pre_countdown_input_and_captured_matrix() {
         } else {
             ShopInput::default()
         };
-        assert!(shop.update(16.666666, input, &mut balance, &mut items) == openosaka_sim::shop::ShopTick::Active);
+        assert_eq!(shop.update(16.666666, input, &mut balance, &mut items), openosaka_sim::shop::ShopTick::Active);
         let view = shop.view();
         if update == 17 {
             assert_eq!(balance.get(), 140);

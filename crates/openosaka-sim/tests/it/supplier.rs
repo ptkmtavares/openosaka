@@ -42,7 +42,7 @@ fn sleeping_supplier_wakeup_boundary_and_weighted_choice() {
     let mut high = Rng::new(0x701b_f641); // first draw 32767
     assert_eq!(first_supplier(&input, &mut high), "wakeup");
 
-    // H=11 is still in the wake branch but no longer adds resleep.
+    // H=11 is in the wake branch and adds only wakeup.
     input.hour = 11;
     let mut low = Rng::new(0);
     assert_eq!(first_supplier(&input, &mut low), "wakeup");
@@ -62,7 +62,7 @@ fn midnight_sleep_history_and_chiyo_mimi_predicates_gate_osage_chiyo() {
         input.hour = 0;
         input.chiyo_mimi = Some(ChiyoMimiPredicates { is_accessory: true, v2c: true });
         let mut rng = Rng::new(0xb210_f641); // first draw 20000
-        assert_eq!(first_supplier(&input, &mut rng), expected);
+        assert_eq!(first_supplier(&input, &mut rng), expected, "prior osage={has_prior_osage}");
     }
 }
 
@@ -75,7 +75,7 @@ fn midnight_houchou_weight_is_g_times_40() {
     input.sleeping = true;
     input.hour = 0;
 
-    // With G(houchou)=1, weight 40 selects houchou; the old 1.5 multiplier would not.
+    // With G(houchou)=1, weight 40 selects houchou.
     let mut rng = Rng::new(0xba60_f641); // first draw 30000
     assert_eq!(first_supplier(&input, &mut rng), "houchou");
 }
