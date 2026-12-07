@@ -1,4 +1,4 @@
-//! Mod animations (spec §6.2): a GLB animation with the standard `translation`/`rotation`/`scale` channels becomes the
+//! Mod animations: a GLB animation with the standard `translation`/`rotation`/`scale` channels becomes the
 //! format the runtime reads, `OPENOSAKA_scalar_tracks`: one `(duration, delta, base)` curve per TRS component (0-8) of each
 //! channel of each animated node, by node name (the runtime binds it to whatever model resolves that name).
 //!
@@ -10,8 +10,8 @@
 //! Translation and scale are linear in both worlds, so their keys are copied; `STEP` becomes a hold plus a ramp of 1/1000
 //! of the step that ends on the next key.
 //!
-//! The input is a mod's file: nothing in here may panic (the release profile aborts), so every index is a `get`,
-//! every offset a checked sum, and every number is checked finite before it reaches a curve.
+//! The input is a mod's file: indices and offsets are validated before use, and every number is checked finite before
+//! it reaches a curve.
 
 use openosaka_content::model::glb::{
     AccessorRequest, AccessorType, ChunkPolicy, ComponentType, parse_glb_chunks_with, read_accessor_elements,
@@ -62,7 +62,7 @@ const DURATION_NUDGE_STEPS: u32 = 4;
 /// joint) and refuses a mismatch, so a clip that drives joints needs the tags of the models it is played on: `mod
 /// build` uses the internal variant that takes them from the base models.
 pub fn convert_animation(group: &str, glb: &[u8], _rest: &dyn Fn(&str) -> Option<[f32; 9]>) -> Result<Vec<u8>> {
-    convert_nodes(group, glb, &|_| None)
+    convert_nodes(group, glb, &|_| Ok(None))
 }
 
 /// Whether the GLB already carries `OPENOSAKA_scalar_tracks` (then it is kept as is and validated, not converted).
@@ -71,7 +71,11 @@ pub(super) fn has_exact_tracks(bytes: &[u8]) -> Result<bool> {
     Ok(gltf.json.get("extensions").and_then(|e| e.get(EXTENSION)).is_some())
 }
 
-pub(super) fn convert_nodes(group: &str, bytes: &[u8], target_type: &dyn Fn(&str) -> Option<u32>) -> Result<Vec<u8>> {
+pub(super) fn convert_nodes(
+    group: &str,
+    bytes: &[u8],
+    target_type: &dyn Fn(&str) -> Result<Option<u32>>,
+) -> Result<Vec<u8>> {
     if group.is_empty() {
         return Err(reject("animation group name (the file name) is empty"));
     }
@@ -81,7 +85,7 @@ pub(super) fn convert_nodes(group: &str, bytes: &[u8], target_type: &dyn Fn(&str
     let mut bin = Bin::default();
     let mut tracks = Vec::with_capacity(clips.len() * TRS_COMPONENTS as usize);
     for clip in &clips {
-        let tag = target_type(&clip.name).unwrap_or(PLAIN_NODE_TARGET);
+        let tag = target_type(&clip.name)?.unwrap_or(PLAIN_NODE_TARGET);
         for (component, segments) in node_components(clip, period)? {
             let data: Vec<u8> = segments.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
             let view = bin.view(&data, None, None);

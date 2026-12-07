@@ -2,8 +2,8 @@
 //! resources, a verbatim `mod.toml` and a `build.toml` with the hash of every source file), then checks the result
 //! against what the earlier layers already provide.
 //!
-//! The layer is written to `mods/.built/.tmp-<id>` and renamed into place only when everything passed, so a failing
-//! rebuild keeps the previous layer.
+//! The layer is staged in `mods/.transactions/<id>-<n>/built` and renamed into place only when everything passed,
+//! so a failing rebuild keeps the previous layer.
 
 use super::anim_in::{convert_nodes, has_exact_tracks};
 use super::install::{LIMITS, ModSource};
@@ -59,10 +59,18 @@ pub struct BuildOutcome {
     pub warnings: Vec<String>,
 }
 
+/// Record tags of one catalog model, or why it could not be loaded.
+#[derive(Debug)]
+struct CatalogTags {
+    model: &'static str,
+    tags: std::result::Result<HashMap<String, u32>, String>,
+}
+
 /// What a converter may need besides its own file: the content the mod is built on top of.
 pub(super) struct Context<'a> {
     store: &'a ContentStore,
-    nodes: OnceCell<HashMap<String, u32>>,
+    nodes: OnceCell<Vec<CatalogTags>>,
+    groups: OnceCell<Vec<&'a str>>,
     /// The transform names of OSAKA as the mod will see it: the mod's own `models/OSAKA` when it brings one
     /// ([`Context::set_osaka`]), else the base's, loaded on first use.
     osaka: OnceCell<HashSet<String>>,
@@ -70,7 +78,7 @@ pub(super) struct Context<'a> {
 
 impl<'a> Context<'a> {
     fn new(store: &'a ContentStore) -> Self {
-        Self { store, nodes: OnceCell::new(), osaka: OnceCell::new() }
+        Self { store, nodes: OnceCell::new(), groups: OnceCell::new(), osaka: OnceCell::new() }
     }
 
     /// Whether `names` are all transforms of OSAKA (see `model_in::OsakaJoints`).
@@ -90,33 +98,70 @@ impl<'a> Context<'a> {
         let _ = self.osaka.set(model.transforms.iter().map(|t| t.name.clone()).collect());
     }
 
-    /// Record tag (11 for a skin joint, else 4) of the first catalog model with a transform of that name, the one the
-    /// runtime checks a track's `target_type` against. The models are loaded on first use.
-    fn record_tag(&self, name: &str) -> Option<u32> {
-        let nodes = self.nodes.get_or_init(|| {
-            let mut table = HashMap::new();
-            for model in crate::model_names() {
-                let Ok(asset) = self.store.load_model(model) else { continue };
-                for transform in &asset.transforms {
-                    table.entry(transform.name.clone()).or_insert(if transform.bind_tail.is_some() {
-                        SKIN_JOINT_TARGET
-                    } else {
-                        PLAIN_NODE_TARGET
-                    });
-                }
+    /// Loads the record tags of the present catalog models, in the runtime's lookup order. Only a broken OSAKA fails
+    /// here; any other broken model fails just the animation target it could have owned ([`Context::record_tag`]).
+    fn prepare_node_tags(&self) -> Result<&[CatalogTags]> {
+        if let Some(catalog) = self.nodes.get() {
+            return Ok(catalog);
+        }
+        let available: HashSet<String> =
+            self.store.list_prefix("models/").into_iter().map(str::to_ascii_lowercase).collect();
+        let mut catalog = Vec::new();
+        for model in crate::model_names() {
+            if !available.contains(&format!("models/{model}").to_ascii_lowercase()) {
+                continue;
             }
-            table
-        });
-        nodes.get(name).copied()
+            let tags = match self.store.load_model(model) {
+                Ok(asset) => {
+                    let mut table = HashMap::new();
+                    for transform in &asset.transforms {
+                        table.entry(transform.name.clone()).or_insert(if transform.bind_tail.is_some() {
+                            SKIN_JOINT_TARGET
+                        } else {
+                            PLAIN_NODE_TARGET
+                        });
+                    }
+                    Ok(table)
+                }
+                Err(error) if model == "OSAKA" => {
+                    return Err(reject(format!("could not load model `{model}` for animation targets: {error}")));
+                }
+                Err(error) => Err(error.to_string()),
+            };
+            catalog.push(CatalogTags { model, tags });
+        }
+        Ok(self.nodes.get_or_init(|| catalog))
+    }
+
+    /// Record tag (11 for a skin joint, else 4) of the first catalog model with this transform, `None` when no model has
+    /// it. A broken model is skipped, unless the name is found nowhere else: then it might have been the owner.
+    fn record_tag(&self, name: &str) -> Result<Option<u32>> {
+        let mut broken = None;
+        for entry in self.prepare_node_tags()? {
+            match &entry.tags {
+                Ok(table) => {
+                    if let Some(tag) = table.get(name) {
+                        return Ok(Some(*tag));
+                    }
+                }
+                Err(error) => broken = broken.or(Some((entry.model, error))),
+            }
+        }
+        match broken {
+            Some((model, error)) => Err(reject(format!(
+                "animation target `{name}` is in no loadable model, and model `{model}` could not be loaded: {error}"
+            ))),
+            None => Ok(None),
+        }
     }
 
     /// The spelling the content already uses for the clip `anims/<stem>` (the base's wins, as everywhere), else the
     /// modder's. The runtime asks for a clip by that spelling and `OPENOSAKA_scalar_tracks.group` must equal it.
     fn group(&self, stem: &str) -> String {
         let wanted = format!("anims/{stem}");
-        self.store
-            .list_prefix("anims/")
-            .into_iter()
+        self.groups
+            .get_or_init(|| self.store.list_prefix("anims/"))
+            .iter()
             .find(|name| name.eq_ignore_ascii_case(&wanted))
             .and_then(|name| name.get("anims/".len()..))
             .map_or_else(|| stem.to_owned(), str::to_owned)
@@ -299,6 +344,7 @@ fn anim_glb(input: Input<'_>) -> Result<Vec<Output>> {
     let converted = if has_exact_tracks(&input.bytes)? {
         None
     } else {
+        input.ctx.prepare_node_tags()?;
         Some(convert_nodes(&group, &input.bytes, &|name| input.ctx.record_tag(name))?)
     };
     let bytes = converted.unwrap_or(input.bytes);
@@ -641,6 +687,7 @@ fn write_layer(
             }
         }
     }
+    // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
     // The other files of the mod a converter may read (a model's `.bin`, images): only what the mod lists.
@@ -679,11 +726,11 @@ fn write_layer(
                 bytes
             } else {
                 convert_nodes(&group, &bytes, &|name| {
-                    model
+                    Ok(model
                         .transforms
                         .iter()
                         .find(|t| t.name == name)
-                        .map(|t| if t.bind_tail.is_some() { SKIN_JOINT_TARGET } else { PLAIN_NODE_TARGET })
+                        .map(|t| if t.bind_tail.is_some() { SKIN_JOINT_TARGET } else { PLAIN_NODE_TARGET }))
                 })?
             };
             let clip = decode_glb_anim(&group, &converted).map_err(content_error)?;
@@ -912,4 +959,20 @@ fn assemble(
         validate_osaka_model(&model).map_err(|e| e.to_string())?;
     }
     Ok(model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broken_catalog_model_is_not_silently_skipped_for_animation_targets() {
+        let scratch = openosaka_testkit::Scratch::new("mod-animation-model-error");
+        let mut writer = ContentWriter::new(&scratch.as_ref().join("base")).unwrap();
+        writer.put("models/OSAKA", "glb", b"invalid model").unwrap();
+        writer.finish(Vec::new(), Vec::new()).unwrap();
+        let store = ContentStore::open(scratch.as_ref()).unwrap();
+        let error = Context::new(&store).prepare_node_tags().unwrap_err();
+        assert!(error.to_string().contains("OSAKA"));
+    }
 }
