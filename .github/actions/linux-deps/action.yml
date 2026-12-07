@@ -1,6 +1,7 @@
 # Native build dependencies of the Linux jobs, in one place.
 # ALSA: cpal.
 # cmake: the `opus` crate (opusic-sys) builds and statically links the bundled libopus.
+# g++: the `mlua` crate builds the Luau VM that runs the rules from C++ source.
 # mesa-vulkan-drivers: lavapipe, a software Vulkan driver. A hosted runner has no GPU, and a tier-1 test of
 # openosaka-render needs a Vulkan adapter; wgpu finds lavapipe through the Vulkan loader as its software fallback.
 name: Linux build dependencies
@@ -8,8 +9,8 @@ description: Install the development packages the OpenOsaka workspace needs on U
 runs:
   using: composite
   steps:
-    - name: Install ALSA, cmake and a software Vulkan driver
+    - name: Install ALSA, cmake, a C++ compiler and a software Vulkan driver
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config cmake libvulkan1 mesa-vulkan-drivers
+        sudo apt-get install -y --no-install-recommends g++ libasound2-dev pkg-config cmake libvulkan1 mesa-vulkan-drivers

@@ -39,10 +39,10 @@ interactive input, and receives its exit status and redirected streams. Keep the
 
 ### Build from source
 
-You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. You also need `cmake`, which builds the bundled Opus library. On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). On Linux, install the development packages first:
+You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. You also need `cmake`, which builds the bundled Opus library, and a C++ compiler, which builds the Luau VM that runs the rules. On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). On Linux, install the development packages first:
 
 ```sh
-sudo apt-get install libasound2-dev pkg-config cmake
+sudo apt-get install g++ libasound2-dev pkg-config cmake
 ```
 
 Then:
