@@ -10,7 +10,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-
 const CLOTH_MODELS: &[&str] =
     &["DYNAMICSCLOTHPINK", "DYNAMICSCLOTHBLUE", "CHUCHU", "MINISKIRT", "TIGHTSKIRT", "ETONADRESS"];
 
