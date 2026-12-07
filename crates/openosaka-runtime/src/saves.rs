@@ -11,13 +11,14 @@ use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use openosaka_config::{SaveName, SavesDir};
 use openosaka_content::native_save::{MAX_FILE_SIZE, parse_native_save};
 use openosaka_scene::scene::SceneSetup;
 
-use crate::persistence::{BACKUP, Inspection, PRIMARY, Slot, StoreError, ValidationError, inspect, lease};
+use crate::persistence::{BACKUP, Inspection, PRIMARY, Slot, StoreError, ValidationError, inspect, lease, rename_new};
 use crate::world::{ProfileError, fresh_image, install_profile_image, validate_image};
 
 /// The status word of an item the player owns. Source: `openosaka_sim::items::from_save` (`status == 1`).
@@ -259,24 +260,40 @@ impl Saves {
     }
 
     /// Writes the primary of the save `name` to `file`, which must not exist: the native save file as the game wrote it.
+    /// The file appears whole or not at all: a unique file beside the target is atomically renamed without replacement.
     pub fn export(&self, name: &SaveName, file: &Path) -> Result<(), SavesError> {
         let image = self.image(name)?;
         let io_error = |operation, source| SavesError::Io { path: file.to_owned(), operation, source };
-        let mut out = match OpenOptions::new().write(true).create_new(true).open(file) {
-            Ok(out) => out,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(SavesError::FileExists { path: file.to_owned() });
+        static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
+        let (part, mut out) = loop {
+            let sequence = NEXT_STAGE.fetch_add(1, Ordering::Relaxed);
+            let part = file.with_file_name(format!(".openosaka-export-{}-{sequence}.part", std::process::id()));
+            if part == file {
+                continue;
             }
-            Err(error) => return Err(io_error("create", error)),
+            match OpenOptions::new().write(true).create_new(true).open(&part) {
+                Ok(out) => break (part, out),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(io_error("write", error)),
+            }
         };
         let written = out.write_all(&image).and_then(|()| out.sync_all());
+        drop(out);
         if let Err(error) = written {
-            drop(out);
-            // The file is ours: `create_new` made it a moment ago.
-            let _ = fs::remove_file(file);
+            let _ = fs::remove_file(&part);
             return Err(io_error("write", error));
         }
-        Ok(())
+        let result = rename_new(&part, file);
+        if result.is_err() {
+            let _ = fs::remove_file(&part);
+        }
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(SavesError::FileExists { path: file.to_owned() })
+            }
+            Err(error) => Err(io_error("create", error)),
+        }
     }
 
     /// Makes the save `name` from the native save file `file`, after the same validation a session applies.
@@ -591,6 +608,24 @@ mod tests {
         assert!(matches!(saves.import(&not_a_save, &name("junk")), Err(SavesError::Image { .. })));
         assert!(matches!(saves.import(&scratch.join("missing"), &name("junk")), Err(SavesError::Io { .. })));
         assert!(!saves.exists(&name("junk")), "a refused import makes no save");
+    }
+
+    #[test]
+    fn exports_ignore_abandoned_stages_and_competing_exports_never_replace() {
+        let (scratch, saves) = saves("saves-export-race");
+        seed(&saves, "a", 321);
+        let file = scratch.join("a.openosaka");
+        let old_part = scratch.join(".a.openosaka.part");
+        fs::write(&old_part, b"abandoned").unwrap();
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| saves.export(&name("a"), &file));
+            let second = scope.spawn(|| saves.export(&name("a"), &file));
+            let results = [first.join().unwrap(), second.join().unwrap()];
+            assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+            assert_eq!(results.iter().filter(|result| matches!(result, Err(SavesError::FileExists { .. }))).count(), 1);
+        });
+        assert_eq!(fs::read(file).unwrap(), image(321));
+        assert_eq!(fs::read(old_part).unwrap(), b"abandoned");
     }
 
     /// One profile directly in the state directory, the single profile a player of an older build has.

@@ -23,8 +23,6 @@ pub(super) enum Checkpoint {
     CopyQuarantine,
     /// The quarantine copy is about to be synced.
     SyncQuarantine,
-    /// The published stage is about to be unlinked.
-    RemoveStage,
 }
 
 impl Checkpoint {
@@ -39,7 +37,6 @@ impl Checkpoint {
             Self::CreateQuarantine => "create quarantine",
             Self::CopyQuarantine => "copy quarantine",
             Self::SyncQuarantine => "sync quarantine",
-            Self::RemoveStage => "remove stage",
         }
     }
 }

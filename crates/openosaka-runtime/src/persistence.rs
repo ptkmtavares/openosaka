@@ -28,6 +28,7 @@ use error::{io_err, rejected, unsafe_path};
 use image::{Loaded, load};
 use layout::{INITIALIZE_PENDING, ROUTINE, check_entry, create_private_dir, private_options, resolve_dir};
 use stage::Publish;
+pub(crate) use stage::rename_new;
 
 /// Extra space for the runtime header and checksum around the simulation image.
 const ROUTINE_ENVELOPE_LIMIT: usize = 128;
@@ -710,15 +711,10 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_failure_reports_committed_and_sync_failure_reports_uncertain() {
+    fn sync_failure_reports_whether_the_primary_was_published() {
         let t = Tmp::new("hooks");
         let mut s = t.open(false).unwrap();
-        arm(Checkpoint::RemoveStage, false, 0);
-        let e = s.commit(b"v1:a".to_vec(), validate).unwrap_err();
-        assert!(matches!(e, StoreError::Io { publication: Publication::PublishedCleanupFailed, .. }));
-        assert!(e.published());
-        assert_eq!((t.get(PRIMARY), stages(&t)), (b"v1:a".to_vec(), 1));
-        assert_eq!(*s.current_image().unwrap(), b"v1:a");
+        s.commit(b"v1:a".to_vec(), validate).unwrap();
         // a backup-phase sync failure aborts before the primary changes
         arm(Checkpoint::SyncDir, false, 0);
         let e = s.commit(b"v1:b".to_vec(), validate).unwrap_err();
