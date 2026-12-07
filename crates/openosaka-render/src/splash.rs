@@ -9,26 +9,6 @@ use crate::{
 };
 use openosaka_config::{Backend, Fit, Gpu};
 
-/// `{OUTPUT}` is the premultiplied sample, or its straight-alpha form on a surface composited as post-multiplied.
-const SHADER: &str = "
-@group(0) @binding(0) var image: texture_2d<f32>;
-@group(0) @binding(1) var pixels: sampler;
-struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> };
-@vertex fn vs(@builtin(vertex_index) index: u32) -> Out {
-    let corner = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
-    return Out(vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0), vec2<f32>(corner.x, 1.0 - corner.y));
-}
-@fragment fn fs(in: Out) -> @location(0) vec4<f32> {
-    let color = textureSample(image, pixels, in.uv);
-    return {OUTPUT};
-}
-";
-/// The sample as it is: the texture is premultiplied, which is what a `PreMultiplied` surface composites.
-const PREMULTIPLIED_OUTPUT: &str = "color";
-/// The straight-alpha form for a `PostMultiplied` surface; the epsilon only guards the division where alpha is 0 and
-/// the premultiplied colour is already 0.
-const POSTMULTIPLIED_OUTPUT: &str = "vec4<f32>(color.rgb / max(color.a, 0.0001), color.a)";
-
 /// A still RGBA image stretched over its own window: the startup window. Pixels with zero alpha are transparent where
 /// the platform composites alpha and black otherwise. The window is the image's size on the desktop, so a 1:1 draw is
 /// exact and any other size is filtered.
@@ -41,7 +21,8 @@ pub struct Splash {
 }
 
 impl Splash {
-    /// `rgba` is `image.0` × `image.1` pixels; `surface` the window's physical size.
+    /// Builds a splash for `window` and `display`, using `backend` and `gpu` to select its adapter. `rgba` contains
+    /// `image.0` × `image.1` RGBA8 pixels; `surface` is the window's physical size.
     pub fn new<W, D>(
         window: Arc<W>,
         display: D,
@@ -56,10 +37,10 @@ impl Splash {
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
         let (width, height) = image;
-        if rgba.len() as u64 != u64::from(width) * u64::from(height) * crate::RGBA_BYTES as u64
-            || width == 0
-            || height == 0
-        {
+        let expected = u64::from(width)
+            .checked_mul(u64::from(height))
+            .and_then(|pixels| pixels.checked_mul(crate::RGBA_BYTES as u64));
+        if expected != u64::try_from(rgba.len()).ok() || width == 0 || height == 0 {
             return Err(RenderError("splash image is not width*height RGBA8".into()));
         }
         // Canvas (0, 0): the splash has no scene target, only the swapchain.
@@ -117,27 +98,7 @@ impl Splash {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("splash"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+        let layout = splash_layout(device);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("splash"),
             layout: &layout,
@@ -146,45 +107,9 @@ impl Splash {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
             ],
         });
-        let output = if presenter.alpha_mode() == wgpu::CompositeAlphaMode::PostMultiplied {
-            POSTMULTIPLIED_OUTPUT
-        } else {
-            PREMULTIPLIED_OUTPUT
-        };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("splash"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.replace("{OUTPUT}", output).into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("splash"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("splash"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: presenter.surface_format(),
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = crate::context::with_error_scopes(device, "creating splash pipeline", || {
+            Ok(splash_pipeline(device, &layout, presenter.surface_format(), presenter.alpha_mode()))
+        })?;
         Ok(Self { presenter, context, pipeline, group })
     }
 
@@ -206,7 +131,7 @@ impl Splash {
             wgpu::CurrentSurfaceTexture::Validation => {
                 return Err(RenderError::context(
                     "acquiring splash surface",
-                    self.presenter.take_uncaptured_error().unwrap_or_default(),
+                    self.presenter.take_uncaptured_error().unwrap_or_else(|| "no detail reported".into()),
                 ));
             }
         };
@@ -241,5 +166,85 @@ impl Splash {
         }
         self.context.queue.present(texture);
         Ok(())
+    }
+}
+
+fn splash_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("splash"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
+/// Builds the pipeline for the surface's alpha convention.
+fn splash_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    alpha_mode: wgpu::CompositeAlphaMode,
+) -> wgpu::RenderPipeline {
+    let entry_point =
+        if alpha_mode == wgpu::CompositeAlphaMode::PostMultiplied { "fs_straight" } else { "fs_premultiplied" };
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("splash"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/splash.wgsl").into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("splash"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("splash"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some(entry_point),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splash_pipelines_compile_for_both_alpha_conventions() {
+        let (context, _) = crate::tests::headless((4, 4));
+        let layout = splash_layout(&context.device);
+        for alpha in [wgpu::CompositeAlphaMode::PreMultiplied, wgpu::CompositeAlphaMode::PostMultiplied] {
+            let _pipeline = splash_pipeline(&context.device, &layout, wgpu::TextureFormat::Rgba8Unorm, alpha);
+            assert_eq!(context.take_uncaptured_error(), None, "splash pipeline for {alpha:?}");
+        }
     }
 }
