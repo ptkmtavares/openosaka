@@ -1125,20 +1125,26 @@ mod tests {
     }
 
     /// A body that pops is re-seeded under, and a body that the presentation glides is carried through, the 3-unit
-    /// baseline step. Smooth off: loose cloth is re-seeded at the snap ticks (max loose step >= 3, Original). Smooth on:
-    /// the dress is carried (no cloth-only pop): at each authoritative snap tick the loose cloth moves no more than the
-    /// presented pins glide plus 1 unit (tick 5410 is a body relocation too, but not a real teleport: it blends as
-    /// before).
+    /// baseline step. The snap ticks are found in the run, not named: with smoothing off, every update where the pinned
+    /// body moves 3 units or more re-seeds the loose cloth (its max step is at least 3, Original); with smoothing on, at
+    /// every update where the body relocates by 10 units or more the loose cloth moves no more than the presented pins
+    /// glide plus 1 unit (no cloth-only pop). The simulation is the same in both runs, so the ticks are too.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn smoothed_cloth_is_carried_through_a_baseline_step_not_reseeded() {
-        const SNAPS: [u64; 7] = [749, 1048, 2248, 3176, 3757, 5410, 5968];
+        /// Updates run: several natural relocations of the body (doors, the chair, the bath) fall in them.
+        const UPDATES: u64 = 6000;
+        /// Largest step of the pinned body, in world units, the loose cloth is carried through without a re-seed.
+        const BASELINE_STEP: f32 = 3.0;
+        /// Step of the pinned body from which the body is relocated rather than moved.
+        const RELOCATION: f32 = 10.0;
         let scratch = Scratch::new("smoothed-cloth");
-        for smooth in [false, true] {
+        // Per update: the largest step of a loose point and of a pinned point.
+        let run = |smooth: bool| {
             let pointer = CameraPointer::default();
             let mut spec = real_spec(&scratch, &pointer, smooth);
             spec.world_seconds = Some(43200.0);
-            let steps = with_world::<_, WorldError>(spec, |input| {
+            with_world::<_, WorldError>(spec, |input| {
                 let mut world = input.build()?;
                 let states = |world: &crate::world::Autonomous<'_>| -> Vec<([f32; 3], bool)> {
                     world
@@ -1149,38 +1155,46 @@ mod tests {
                 };
                 let mut before = states(&world);
                 let mut steps = Vec::new();
-                for update in 1..=5968_u64 {
+                for _ in 1..=UPDATES {
                     world.pass(1, false)?;
                     let after = states(&world);
-                    if SNAPS.contains(&update) {
-                        let max_step = |loose: bool| {
-                            before
-                                .iter()
-                                .zip(&after)
-                                .filter(|(a, _)| a.1 == loose)
-                                .map(|(a, b)| {
-                                    ((a.0[0] - b.0[0]).powi(2) + (a.0[1] - b.0[1]).powi(2) + (a.0[2] - b.0[2]).powi(2))
-                                        .sqrt()
-                                })
-                                .fold(0.0_f32, f32::max)
-                        };
-                        steps.push((update, max_step(true), max_step(false)));
-                    }
+                    let max_step = |loose: bool| {
+                        before
+                            .iter()
+                            .zip(&after)
+                            .filter(|(a, _)| a.1 == loose)
+                            .map(|(a, b)| {
+                                ((a.0[0] - b.0[0]).powi(2) + (a.0[1] - b.0[1]).powi(2) + (a.0[2] - b.0[2]).powi(2))
+                                    .sqrt()
+                            })
+                            .fold(0.0_f32, f32::max)
+                    };
+                    steps.push((max_step(true), max_step(false)));
                     before = after;
                 }
                 Ok(steps)
             })
-            .unwrap();
-            for (update, loose, pins) in steps {
-                if !smooth {
-                    if [749, 3757, 5968].contains(&update) {
-                        assert!(loose >= 3.0, "off: loose step at {update} is {loose}");
-                    }
-                } else if [1048, 2248, 3176, 5410].contains(&update) {
-                    assert!(loose <= pins + 1.0, "on: loose step {loose} at {update} exceeds pin glide {pins} + 1");
-                }
+            .unwrap()
+        };
+        let off = run(false);
+        let on = run(true);
+        // The first update places the dress; it is not a relocation.
+        let (mut reseeded, mut relocations) = (0, 0);
+        for (index, (&(loose, pins), &(carried, glide))) in off.iter().zip(&on).enumerate().skip(1) {
+            let update = index + 1;
+            if pins >= BASELINE_STEP {
+                reseeded += 1;
+                assert!(loose >= BASELINE_STEP, "off: loose step at {update} is {loose}");
+            }
+            if pins >= RELOCATION {
+                relocations += 1;
+                assert!(carried <= glide + 1.0, "on: loose step {carried} at {update} exceeds pin glide {glide} + 1");
             }
         }
+        assert!(
+            reseeded > 0 && relocations > 0,
+            "the window holds {reseeded} baseline steps, {relocations} relocations"
+        );
     }
 
     /// The frames of a run that skips presentations, batches passes or smooths transitions: none of it may change what
