@@ -166,7 +166,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Adds the icon when enabled. If the shell has no tray, logs a warning without changing how the frontend runs.
+    /// Adds the icon when enabled. Logs a warning if the icon cannot be created, without changing how the frontend runs.
     /// `dispatch` may run on a platform worker, so it must hand actions off to the frontend rather than handle them there.
     pub fn start(options: Options, dispatch: impl Fn(Action) + Send + Sync + 'static) -> Option<Self> {
         let Options { enabled, frontend, settings, saves_dir, reports_dir, mods_dir, switch_available, speed } =
@@ -174,7 +174,15 @@ impl Tray {
         if !enabled {
             return None;
         }
-        let absolute = |path: Option<PathBuf>| path.and_then(|path| std::path::absolute(path).ok());
+        let absolute = |path: Option<PathBuf>| {
+            path.and_then(|path| match std::path::absolute(&path) {
+                Ok(absolute) => Some(absolute),
+                Err(error) => {
+                    eprintln!("warning: cannot resolve {}: {error}", path.display());
+                    None
+                }
+            })
+        };
         let (settings, saves_dir, reports_dir, mods_dir) =
             (absolute(settings), absolute(saves_dir), absolute(reports_dir), absolute(mods_dir));
         let available = Available {
@@ -245,6 +253,53 @@ fn open(path: PathBuf, folder: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_frontend_offers_the_expected_menu_entries() {
+        for (frontend, expected) in [
+            (
+                Frontend::Game,
+                &[
+                    "Show Window",
+                    "Speed",
+                    "Switch to Wallpaper",
+                    "Open Saves Folder",
+                    "Open Reports Folder",
+                    "Open Mods Folder",
+                    "Open Settings",
+                    "Quit OpenOsaka",
+                ][..],
+            ),
+            (
+                Frontend::Wallpaper,
+                &[
+                    "Speed",
+                    "Switch to Window",
+                    "Open Saves Folder",
+                    "Open Reports Folder",
+                    "Open Mods Folder",
+                    "Open Settings",
+                    "Stop Wallpaper",
+                ][..],
+            ),
+        ] {
+            let labels: Vec<_> = frontend
+                .slots()
+                .iter()
+                .map(|slot| match slot {
+                    Slot::Entry(label, _) => *label,
+                    Slot::Speed => "Speed",
+                })
+                .collect();
+            assert_eq!(labels, expected);
+        }
+        let unavailable = Available { settings: false, saves: false, reports: false, mods: false, switch: false };
+        for entry in [Entry::Settings, Entry::OpenSaves, Entry::OpenReports, Entry::OpenMods, Entry::Switch] {
+            assert!(!unavailable.allows(entry));
+        }
+        assert!(unavailable.allows(Entry::Show));
+        assert!(unavailable.allows(Entry::Quit));
+    }
 
     #[test]
     fn the_speed_menu_offers_the_presets_and_a_custom_current_speed_in_order() {
