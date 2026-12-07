@@ -129,7 +129,7 @@ pub(crate) fn parse_camera_rows(
                     far: values[8],
                     wheel_timeout: values[9],
                     normalization_epsilon: values[10],
-                    // The reference controller rows require `enabled == 1` (checked at each row), so p is set.
+                    // Every reference controller row requires automatic camera operation to be enabled.
                     auto_enabled: true,
                 });
             }
@@ -236,6 +236,11 @@ impl<'source> SceneState<'source> {
         assets: &'source SceneAssets,
         inputs: &'source ReferenceInputs,
     ) -> Result<Self, SceneError> {
+        if clips.len() != REFERENCE_CLIP_GROUPS.len()
+            || clips.iter().zip(REFERENCE_CLIP_GROUPS).any(|(clip, name)| clip.name != name)
+        {
+            return Err(contract(format!("reference replay requires the clips {REFERENCE_CLIP_GROUPS:?} in order")));
+        }
         let osaka_asset = assets
             .assets
             .iter()
@@ -257,20 +262,15 @@ impl<'source> SceneState<'source> {
         let (camera, camera_config, camera_updates, camera_bootstraps) = reference_camera(inputs)?;
         let (cloth, cloth_palette_scratch, palette_scratch) = reference_cloth(assets)?;
 
-        let producer_id = NEXT_SCENE_PRODUCER_ID
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
-            .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
         let mut animations = Vec::with_capacity(REFERENCE_CLIP_GROUPS.len());
-        if clips.len() != REFERENCE_CLIP_GROUPS.len()
-            || clips.iter().zip(REFERENCE_CLIP_GROUPS).any(|(clip, name)| clip.name != name)
-        {
-            return Err(contract(format!("reference replay requires the clips {REFERENCE_CLIP_GROUPS:?} in order")));
-        }
         for clip in clips {
             let clip = CachedClip::new(clip, &pose, osaka_asset)
                 .map_err(|error| contract(format!("clip {}: {error}", clip.name)))?;
             animations.push(CachedAnimation { clip });
         }
+        let producer_id = NEXT_SCENE_PRODUCER_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+            .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
         let phase_capacity = inputs.queue.len();
         Ok(Self {
             assets,

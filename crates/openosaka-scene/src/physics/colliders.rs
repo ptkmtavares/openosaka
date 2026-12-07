@@ -34,17 +34,12 @@ mod world;
 pub(crate) use garment::Garment;
 pub use witness::{BodyWitness, CapsuleView};
 
-/// The reference length of the base actor (world units): the sum of the segment lengths of its body capsules in the bind pose,
-/// measured on the imported `OSAKA` by the tier 2 test `the_references_of_the_base_content_are_the_constants`
-/// (lengths are world units, post root scale, documented in `docs/modding/Secondary-Physics.md`; the reference is measured in them, so a mod model's own file
-/// units never enter). The lengths of the collider world that belong to no asset are their old literal over this number and
-/// scale with the reference of the actor in the world ([`Lengths`]), so the base actor gets today's literals (to rounding) and
-/// an actor of another size a proportional set.
+/// The sum of the base actor's body capsule segment lengths in its bind pose, in world units.
+/// Source: imported `OSAKA`, tier 2 test `the_references_of_the_base_content_are_the_constants`.
 pub(crate) const BASE_ACTOR_REFERENCE: f32 = 259.87415;
-/// `old / reference` computed in double precision and rounded once, so that `fraction * reference` gives back `old` to the last
-/// digit of an `f32` on the base content (the fractions are then not a second source of rounding).
-const fn fraction(old: f64, reference: f32) -> f32 {
-    (old / reference as f64) as f32
+/// A length as a fraction of its reference, rounded once to `f32`.
+const fn fraction(literal: f64, reference: f32) -> f32 {
+    (literal / reference as f64) as f32
 }
 /// Thickness of the skin a contacted point is left outside of a surface: resting points sit this far off it, so they
 /// neither fight the drawn surface nor re-enter it with the next step's gravity. 0.1 units on the base actor.
@@ -127,9 +122,7 @@ impl Lengths {
     }
 }
 
-/// The share of the tangential speed a sliding contact of the hair removes: none (a garment's is its profile's `friction`). A strand pulled to its rest by a spring slides along a shoulder on that pull alone, and any
-/// friction turns the swing back into a creep of a hundred updates (measured: 0.5 leaves a strand 15 units off its rest 60
-/// updates after a stop, 0 settles in 12).
+/// Hair contacts remove none of the tangential speed: spring-driven strands can then slide back to rest.
 const HAIR_FRICTION: f32 = 0.0;
 /// Most capsules (fitted body shapes plus a garment's own) one projection tests.
 pub(crate) const MAX_SHAPES: usize = 32;
@@ -388,8 +381,7 @@ mod tests {
     use crate::scene::{Asset, SceneAssets};
 
     impl ColliderWorld {
-        /// A world of the given capsules and boxes, the shapes standing still, of an actor of the reference length `reference` (the
-        /// scale tests of `secondary/cloth/modern/tests.rs` build theirs here).
+        /// A world of the given capsules and boxes, with the actor's reference length `reference`.
         pub(crate) fn synthetic(shapes: &[Shape], boxes: &[Bounds], reference: f32) -> Self {
             let mut previous = [NO_SHAPE; MAX_SHAPES];
             previous[..shapes.len()].copy_from_slice(shapes);
@@ -455,6 +447,24 @@ mod tests {
     }
 
     const FLOOR: Bounds = [[-100.0, -10.0, -100.0], [100.0, 0.0, 100.0]];
+
+    #[test]
+    fn contacts_keep_point_indices_above_u16_range() {
+        let shape = Shape { a: [0.0; 3], b: [0.0; 3], radius: 2.0 };
+        for (shapes, boxes) in [(&[shape][..], &[][..]), (&[][..], &[FLOOR][..])] {
+            let mut world = world(shapes, boxes);
+            let mut points = vec![[0.0, -0.5, 0.0]; 65_537];
+            let mut previous = points.clone();
+            let mut loose = vec![false; points.len()];
+            loose[65_536] = true;
+            let radius = vec![0.0; points.len()];
+            let mut garment = Garment::new();
+            garment.begin(&world, Contact::hair(BASE_HAIR_REFERENCE), None, &points, &radius, &loose, &[]);
+            garment.project(&mut world, Points { points: &mut points, previous: &mut previous, radius: &radius }, 1.0);
+            assert_eq!(points[0], [0.0, -0.5, 0.0]);
+            assert_ne!(points[65_536], [0.0, -0.5, 0.0]);
+        }
+    }
 
     #[test]
     fn a_surface_correction_cannot_jump_through_a_room_volume() {
@@ -928,8 +938,7 @@ mod tests {
         assert_eq!(world.feasible([0.0, -5.0, 0.0], [0.0, 3.0, 0.0], 0.05), [0.0, 0.05 + SKIN, 0.0]);
     }
 
-    /// Two capsules side by side, `waist` around x = 0 and `leg` around x = 20, and four points: two pins in the waist, a loose
-    /// point just inside the surface of each (a skirt's push is capped, so a deeper point is left, see `SKIRT_MAX_PUSH`).
+    /// Two capsules side by side, with two pins in the waist and a loose point just inside each capsule.
     fn pins_in_the_waist() -> (ColliderWorld, [Vec3; 4], [bool; 4]) {
         let waist = Shape { a: [0.0, 0.0, 0.0], b: [0.0, 10.0, 0.0], radius: 5.0 };
         let leg = Shape { a: [20.0, 0.0, 0.0], b: [20.0, 10.0, 0.0], radius: 5.0 };

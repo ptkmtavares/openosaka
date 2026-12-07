@@ -444,7 +444,7 @@ fn index_skin_consumers(
 }
 
 impl ReferenceInputs {
-    /// Parses the fixture tables (`*.tsv` and the capture metadata) in `directory`; any missing or malformed row is an error.
+    /// Parses fixture tables in a `queue-v34` or `queue-v35` directory; missing or malformed rows are errors.
     pub fn load(directory: &Path) -> Result<Self, SceneError> {
         let callback_order = load_callback_order(directory)?;
 
@@ -460,13 +460,6 @@ impl ReferenceInputs {
             }
         }
         let calls = load_calls(directory, &input_phases)?;
-        if !input_phases.is_empty() && input_phases.len() != calls.len() {
-            return Err(contract(format!(
-                "callback-order inputs.tsv links {} rows, expected {}",
-                input_phases.len(),
-                calls.len()
-            )));
-        }
 
         let instances = load_instances(directory)?;
         let render_gates = load_render_gates(directory)?;
@@ -666,13 +659,12 @@ fn link_draw_callbacks(
             _ => {}
         }
     }
-    if seen_queues.iter().any(|seen| !seen)
-        || seen_materials.iter().any(|seen| !seen)
-        || uv_phases.iter().any(Option::is_none)
-    {
+    if seen_queues.iter().any(|seen| !seen) || seen_materials.iter().any(|seen| !seen) {
         return Err(contract("callback-order.tsv: queue, material, or UV rows are not linked exactly once".into()));
     }
-    let uv_phases = uv_phases.into_iter().map(Option::unwrap).collect();
+    let uv_phases = uv_phases.into_iter().collect::<Option<Vec<_>>>().ok_or_else(|| {
+        contract("callback-order.tsv: queue, material, or UV rows are not linked exactly once".into())
+    })?;
     Ok((queue_materials, uv_phases))
 }
 

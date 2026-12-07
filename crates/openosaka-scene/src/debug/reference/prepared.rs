@@ -393,7 +393,7 @@ impl<'source> SceneState<'source> {
                     "queue-inputs sequence {queue_sequence}: OSAKA_FACE requires a preceding generated face selector"
                 ))
             })?;
-            if !selector.is_finite() || selector.trunc() < i32::MIN as f32 || selector.trunc() > i32::MAX as f32 {
+            if !selector.is_finite() || selector.trunc() < i32::MIN as f32 || selector.trunc() >= 2147483648.0 {
                 return Err(contract(format!(
                     "queue-inputs sequence {queue_sequence}: source face selector is outside signed-int range"
                 )));

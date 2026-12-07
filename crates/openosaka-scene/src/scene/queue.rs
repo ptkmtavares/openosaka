@@ -32,20 +32,20 @@ pub(crate) struct ResolvedSceneQueue<'source> {
     pub(crate) materials: Vec<SceneMaterialOwner>,
 }
 
-// Material owner values derive from the HGM material, its bound texture and the loader contract
-// (`0045f080`/`0046a900`); the only captured exception is one geometry `+0x41` bit.
 /// The only geometry whose `+0x41` is 1 in the captures (60/61 snapshots are 0); its
 /// rule is UNKNOWN beyond the name.
 const GEOMETRY_FLAG41_SET: &str = "room_windowGlassShape_025";
 
+/// Material owner values derive from the HGM material, its bound texture and the loader contract
+/// (`0045f080`/`0046a900`); the only captured exception is one geometry `+0x41` bit.
 pub(super) fn source_material_owner(
     material: &MaterialDef,
     geometry: &GeometryDef,
     texture_alpha: bool,
 ) -> SceneMaterialOwner {
     SceneMaterialOwner {
-        source_material: material.name.to_owned(),
-        source_geometry: geometry.name.to_owned(),
+        source_material: material.name.clone(),
+        source_geometry: geometry.name.clone(),
         rgb: [material.rgba[0], material.rgba[1], material.rgba[2]],
         // `+0x40` of the skinned clones (types 3/4/7) is never initialised (Wine debug-heap fill in the
         // captures); the derivable value is `1 - alpha` (a deliberate modern-presentation choice).
@@ -179,21 +179,25 @@ pub(crate) fn source_name_matches(source: &str, hgm_name: &str) -> bool {
     source == hgm_name || strip_instance_suffix(source) == hgm_name || source == strip_instance_suffix(hgm_name)
 }
 
+/// The node `name` of `asset`, or else the node of its name without the `::the` instance suffix.
+fn find_node_either(pose: &PoseState<'_>, asset: usize, name: &str) -> Option<PoseNodeId> {
+    pose.find_node(asset, name).or_else(|| pose.find_node(asset, strip_instance_suffix(name)))
+}
+
 pub(crate) fn resolve_pose_node(
     assets: &SceneAssets,
     pose: &PoseState<'_>,
     name: &str,
     preferred_asset: Option<usize>,
 ) -> Result<PoseNodeId, SceneError> {
-    let normalized = strip_instance_suffix(name);
     if let Some(asset) = preferred_asset
-        && let Some(node) = pose.find_node(asset, name).or_else(|| pose.find_node(asset, normalized))
+        && let Some(node) = find_node_either(pose, asset, name)
     {
         return Ok(node);
     }
     let mut found = None;
     for asset in 0..assets.source_asset_count() {
-        if let Some(node) = pose.find_node(asset, name).or_else(|| pose.find_node(asset, normalized)) {
+        if let Some(node) = find_node_either(pose, asset, name) {
             if found.is_some() {
                 return Err(contract(format!(
                     "source transform {name:?} resolves in multiple HGM assets; an exact owner is required"
@@ -211,11 +215,10 @@ pub(crate) fn resolve_mesh_asset(
     source_mesh: &str,
     source_transform: &str,
 ) -> Result<(usize, usize), SceneError> {
-    let transform = strip_instance_suffix(source_transform);
     let mut matching = None;
     let mut matching_count = 0;
     for (asset_index, asset) in assets.assets.iter().take(assets.source_asset_count()).enumerate() {
-        if pose.find_node(asset_index, source_transform).or_else(|| pose.find_node(asset_index, transform)).is_none() {
+        if find_node_either(pose, asset_index, source_transform).is_none() {
             continue;
         }
         for (mesh_index, mesh) in asset.model.meshes.iter().enumerate() {
@@ -312,23 +315,15 @@ pub(crate) fn resolve_skin_consumer_nodes(
                 .map_err(|error| SceneError::within(format!("skin palette queue sequence {queue_sequence}"), error))?;
         let asset = &assets.assets[asset_index];
         let mesh = &asset.model.meshes[mesh_index];
-        let material_callback_index = inputs.queue_materials[queue_index]
+        let material_ordinal = inputs.queue_materials[queue_index]
             .iter()
-            .copied()
-            .find(|&index| inputs.materials[index].sequence == material_sequence)
+            .position(|&index| inputs.materials[index].sequence == material_sequence)
             .ok_or_else(|| {
                 contract(format!(
                     "skin palette queue {queue_sequence} material {material_sequence}: exact callback span is missing"
                 ))
             })?;
-        let material_ordinal = inputs.queue_materials[queue_index]
-            .iter()
-            .position(|&index| index == material_callback_index)
-            .ok_or_else(|| {
-                contract(format!(
-                    "skin palette queue {queue_sequence} material {material_sequence}: callback ordinal is missing"
-                ))
-            })?;
+        let material_callback_index = inputs.queue_materials[queue_index][material_ordinal];
         let submesh_index = *queue_submeshes[queue_index].get(material_ordinal).ok_or_else(|| {
             contract(format!(
                 "skin palette queue {queue_sequence} material {material_sequence}: exact HGM submesh join is missing"
@@ -406,8 +401,11 @@ pub(crate) fn resolve_skin_consumer_nodes(
         .collect()
 }
 
+/// Largest bucket count whose indices an `f32` represents exactly.
+const MAX_BUCKETS: usize = 1 << 24;
+
 pub(crate) fn depth_bucket(signed_depth: f32, far: f32, buckets: usize, pass: QueuePass) -> Result<u32, SceneError> {
-    if !signed_depth.is_finite() || !far.is_finite() || far <= 0.0 || buckets == 0 || buckets > u32::MAX as usize {
+    if !signed_depth.is_finite() || !far.is_finite() || far <= 0.0 || buckets == 0 || buckets > MAX_BUCKETS {
         return Err(contract("source queue has invalid signed depth, far plane, or bucket count".into()));
     }
     let width = far / buckets as f32;

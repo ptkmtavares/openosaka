@@ -7,10 +7,7 @@ use super::{Bounds, Lengths, Volume};
 use crate::SceneError;
 use crate::scene::{POSITION_BYTES, ResolvedSceneQueue, SceneAssets};
 
-/// The share of a body push that a point resting in a surface (inside it by a skin at most) moves along it. None at all
-/// leaves a point on a mattress creeping into a thigh until it is thrown out (a sawtooth every 30 updates), all of it
-/// shakes a dress sitting on a floor between the surface and the body. Measured on the bed, kotatsu and TV runs: 0.8
-/// keeps all three quiet, 0.7 and 0.85 shake the TV one (the gates are narrow there).
+/// Share of a body push allowed along a room surface; it balances sliding against contact jitter.
 pub(super) const SLIDE: f32 = 0.8;
 
 /// The corners of the smallest box that holds every one of `positions`.
@@ -166,12 +163,24 @@ pub(super) fn volume(
     asset_index: usize,
     source: &VolumeDef,
 ) -> Result<Option<Volume>, SceneError> {
+    let asset =
+        assets.assets.get(asset_index).ok_or(SceneError::OutOfRange { what: "scene asset", index: asset_index })?;
     for entry in queue.iter().filter(|entry| entry.asset_index == asset_index) {
-        let asset = &assets.assets[asset_index];
-        let mesh = &asset.model.meshes[entry.mesh_index];
+        let mesh = asset
+            .model
+            .meshes
+            .get(entry.mesh_index)
+            .ok_or(SceneError::OutOfRange { what: "model mesh", index: entry.mesh_index })?;
         for &submesh_index in &entry.submeshes {
-            let submesh = &mesh.submeshes[submesh_index];
-            let geometry = &asset.model.geometries[submesh.geometry_index];
+            let submesh = mesh
+                .submeshes
+                .get(submesh_index)
+                .ok_or(SceneError::OutOfRange { what: "mesh submesh", index: submesh_index })?;
+            let geometry = asset
+                .model
+                .geometries
+                .get(submesh.geometry_index)
+                .ok_or(SceneError::OutOfRange { what: "model geometry", index: submesh.geometry_index })?;
             if geometry.name != source.geometry {
                 continue;
             }

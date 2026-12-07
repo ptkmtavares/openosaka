@@ -191,10 +191,8 @@ pub(crate) fn primitive(geometry: &GeometryDef) -> Result<(u32, u32), SceneError
 /// HGM geometry prefix of a vertex stream: `[max half-extent, centre]` of the position AABB.
 fn geometry_bounds(geometry: &GeometryDef) -> Result<[f32; 4], SceneError> {
     let stride = geometry.stride as usize;
-    if stride < POSITION_BYTES
-        || geometry.vertex_bytes.len() != stride * geometry.vertex_count as usize
-        || geometry.vertex_count == 0
-    {
+    let expected = usize::try_from(geometry.vertex_count).ok().and_then(|count| stride.checked_mul(count));
+    if stride < POSITION_BYTES || expected != Some(geometry.vertex_bytes.len()) || geometry.vertex_count == 0 {
         return Err(contract(format!(
             "{}: vertex span does not match {} vertices of {stride} bytes",
             geometry.name, geometry.vertex_count
@@ -224,11 +222,13 @@ fn texture_name_indices(textures: &[NamedTexture]) -> HashMap<String, usize> {
 
 /// Catalog texture name of a source texture filename (`foo.bar.tga` -> `FOO_BAR`).
 pub(super) fn resource_key(filename: &str) -> Result<String, SceneError> {
-    let lower = filename.to_ascii_lowercase();
-    let stem = lower
-        .strip_suffix(".tga")
+    let stem = filename
+        .len()
+        .checked_sub(".tga".len())
+        .filter(|&at| filename.is_char_boundary(at) && filename[at..].eq_ignore_ascii_case(".tga"))
+        .map(|at| &filename[..at])
         .ok_or_else(|| contract(format!("unsupported source texture filename {filename}")))?;
-    Ok(stem.replace('.', "_").to_ascii_uppercase())
+    Ok(stem.chars().map(|c| if c == '.' { '_' } else { c.to_ascii_uppercase() }).collect())
 }
 
 /// Fetches a decoded texture by logical (catalog) name; `None` when the content has no such texture.
@@ -270,7 +270,22 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
     }
 }
 
+/// Index of the transform of `model` named `name` that carries a bind pose (a skin bone).
+fn find_bound_transform(model: &ModelAsset, name: &str) -> Option<usize> {
+    model.transforms.iter().position(|transform| transform.name == name && transform.bind_tail.is_some())
+}
+
 impl SceneAssets {
+    /// Index of the loaded model named `name`.
+    pub(crate) fn index_of(&self, name: &str) -> Option<usize> {
+        self.assets.iter().position(|asset| asset.name == name)
+    }
+
+    /// [`index_of`](Self::index_of), or a contract error saying that `what` requires the model.
+    pub(crate) fn require(&self, name: &str, what: &str) -> Result<usize, SceneError> {
+        self.index_of(name).ok_or_else(|| contract(format!("{what} requires model {name}")))
+    }
+
     /// Loads `names` (`models/<name>.glb`) and their textures from `store`.
     pub fn resolve(store: &ContentStore, names: &[&str]) -> Result<Self, SceneError> {
         Self::resolve_with_texture04_files(store, names, &[], &[])
@@ -319,7 +334,6 @@ impl SceneAssets {
             Err(source) => Err(SceneError::content("texture", name, source)),
         };
         let mut result = Self::build(models, &mut fetch, texture_files, names.len())?;
-        result.source_asset_count = names.len();
         result.decorations = decorations;
         Ok(result)
     }
@@ -430,24 +444,14 @@ impl SceneAssets {
             for material in &assets[asset_index].model.materials {
                 let mut bindings = Vec::with_capacity(material.bone_names.len());
                 for name in &material.bone_names {
-                    let local = assets[asset_index]
-                        .model
-                        .transforms
-                        .iter()
-                        .enumerate()
-                        .find(|(_, transform)| transform.name == *name && transform.bind_tail.is_some())
-                        .map(|(transform, _)| BoneBinding { asset: asset_index, transform });
+                    let local = find_bound_transform(&assets[asset_index].model, name)
+                        .map(|transform| BoneBinding { asset: asset_index, transform });
                     // Garment `external_bone`s are absent from the model: they bind OSAKA's transform.
                     let binding = local
                         .or_else(|| {
                             osaka_asset.and_then(|asset| {
-                                assets[asset]
-                                    .model
-                                    .transforms
-                                    .iter()
-                                    .enumerate()
-                                    .find(|(_, transform)| transform.name == *name && transform.bind_tail.is_some())
-                                    .map(|(transform, _)| BoneBinding { asset, transform })
+                                find_bound_transform(&assets[asset].model, name)
+                                    .map(|transform| BoneBinding { asset, transform })
                             })
                         })
                         .ok_or_else(|| {

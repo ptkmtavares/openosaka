@@ -28,11 +28,11 @@ pub(crate) struct Garment {
     /// Per shape: where a point can touch it during the update.
     window: [Bounds; MAX_SHAPES],
     /// `(shape, point)`, in point order.
-    shapes: Vec<(u8, u16)>,
+    shapes: Vec<(u8, usize)>,
     live: [usize; MAX_VOLUMES],
     lives: usize,
     /// `(slot in live, point)`.
-    volumes: Vec<(u8, u16)>,
+    volumes: Vec<(u8, usize)>,
     /// Per point: the bits of the `live` slots whose volume is near it (a push is cut only by those).
     near: Vec<u64>,
     /// Cloth compresses soft room surfaces; hair uses their full bounds.
@@ -92,13 +92,13 @@ impl Garment {
         }
     }
 
-    /// The capacity of a dress (a dress touches a few hundred pairs per update), reserved by the first `begin`.
-    fn reserve(&mut self) {
+    /// Reserves candidate pairs and per-point scratch for the first update.
+    fn reserve(&mut self, points: usize) {
         self.shapes.reserve(PAIRS_HINT);
         self.volumes.reserve(PAIRS_HINT);
-        self.near.reserve(PAIRS_HINT);
-        self.share.reserve(PAIRS_HINT);
-        self.entered.reserve(PAIRS_HINT);
+        self.near.reserve(points);
+        self.share.reserve(points);
+        self.entered.reserve(points);
     }
 
     /// The body capsules that hold a pinned point of this garment, `None` before its first update (see the field `pinned`).
@@ -134,11 +134,11 @@ impl Garment {
         released.clear();
         released.resize(near.len(), 0);
         self.volumes.retain(|&(slot, point)| {
-            let (at, clearance) = root(usize::from(point));
+            let (at, clearance) = root(point);
             let rooted = contains(&volumes[live[usize::from(slot)]].world, clearance, at);
             if rooted {
-                near[usize::from(point)] &= !(1 << slot);
-                released[usize::from(point)] |= 1 << slot;
+                near[point] &= !(1 << slot);
+                released[point] |= 1 << slot;
             }
             !rooted
         });
@@ -174,7 +174,7 @@ impl Garment {
         share: &[f32],
     ) {
         if self.shapes.capacity() == 0 {
-            self.reserve();
+            self.reserve(points.len());
         }
         let (push_reach, lengths) = (world.push_reach(), world.lengths);
         self.shapes.clear();
@@ -248,7 +248,7 @@ impl Garment {
                         math::dot(away, away) <= limit * limit
                     });
                     if near {
-                        self.shapes.push((slot as u8, i as u16));
+                        self.shapes.push((slot as u8, i));
                     }
                 }
             }
@@ -267,7 +267,7 @@ impl Garment {
                 continue;
             }
             for i in (0..points.len()).filter(|&i| loose[i] && within(&window, points[i])) {
-                self.volumes.push((slot as u8, i as u16));
+                self.volumes.push((slot as u8, i));
                 self.near[i] |= 1 << slot;
             }
         }
@@ -302,7 +302,7 @@ impl Garment {
     ) -> bool {
         let Points { points, previous, radius, .. } = set;
         let lengths = world.lengths;
-        let shapes = &self.shapes[..self.shapes.partition_point(|&(_, point)| usize::from(point) < points.len())];
+        let shapes = &self.shapes[..self.shapes.partition_point(|&(_, point)| point < points.len())];
         if shapes.is_empty() && self.volumes.is_empty() && self.skin.is_none() && surface.is_none() {
             return false;
         }
@@ -326,8 +326,8 @@ impl Garment {
         entered.extend_from_slice(previous);
         let mut cursor = 0;
         while cursor < shapes.len() {
-            let i = usize::from(shapes[cursor].1);
-            let end = cursor + shapes[cursor..].iter().take_while(|pair| usize::from(pair.1) == i).count();
+            let i = shapes[cursor].1;
+            let end = cursor + shapes[cursor..].iter().take_while(|pair| pair.1 == i).count();
             let r = radius[i];
             let tightness =
                 self.skin.map_or(0.0, |hold| hold.tightness) * (1.0 - self.share.get(i).copied().unwrap_or(1.0));
@@ -475,8 +475,7 @@ impl Garment {
             }
         }
         let count = points.len();
-        for &(slot, i) in self.volumes.iter().filter(|&&(_, i)| usize::from(i) < count) {
-            let i = usize::from(i);
+        for &(slot, i) in self.volumes.iter().filter(|&&(_, i)| i < count) {
             let volume = &volumes[self.live[usize::from(slot)]];
             let Some((axis, direction, distance)) =
                 exit(volume.bounds(cloth), radius[i] + lengths.skin, points[i], entered[i], &lengths)

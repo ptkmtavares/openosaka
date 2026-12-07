@@ -5,10 +5,8 @@
 //! therefore also held outside the actual skinned vertices of the body mesh near it: each loose point keeps its [`NEAR`]
 //! nearest body vertices (chosen once, when the dress first needs them), and an update skins only those, in the pose the
 //! drawn body is in. A point is pushed out along the normal of the distance-weighted plane of those vertices (found once per
-//! update, where the point stands when it begins) until it is
-//! [`super::colliders`]'s skin offset outside it. Shortcut: the lists belong to the garment ([`super::colliders::Garment`]) and
-//! are chosen once, in the pose of its first update; a first update in a very different pose keeps stale lists (a garment with
-//! another number of points refits, allocating once, in that update): upgrade if a garment must refit in another pose.
+//! update, where the point stands when it begins) until it is [`super::colliders`]'s skin offset outside it.
+//! The garment's lists are chosen in its first update's pose and are refitted only if its point count changes.
 //!
 //! No allocation after the fit of a garment: the vertices, their skinned positions and the per-point lists are sized once.
 use crate::error::contract;
@@ -33,7 +31,7 @@ pub(super) const NEAR: usize = 12;
 /// Of them at most this many on one bone.
 const PER_BONE: u8 = 2;
 /// Marks an unused entry of a point's list.
-const NO_VERTEX: u16 = u16::MAX;
+const NO_VERTEX: usize = usize::MAX;
 
 #[derive(Clone, Copy)]
 struct SkinVertex {
@@ -85,7 +83,7 @@ pub(super) struct GarmentSkin {
     chosen: Vec<SkinVertex>,
     skinned: Vec<(Vec3, Vec3)>,
     /// Per point: indices into `chosen` ([`NO_VERTEX`] where it keeps fewer than [`NEAR`]).
-    near: Vec<[u16; NEAR]>,
+    near: Vec<[usize; NEAR]>,
     /// Only the loose points that can reach skin this update, in point order.
     planes: Vec<(usize, Vec3, Vec3, f32)>,
 }
@@ -116,14 +114,21 @@ impl BodySkin {
         ignored: &[PoseNodeId],
         lengths: &Lengths,
     ) -> Result<Option<Self>, SceneError> {
-        let asset = &assets.assets[osaka];
+        let asset = assets.assets.get(osaka).ok_or(SceneError::OutOfRange { what: "scene asset", index: osaka })?;
         let mut nodes: Vec<PoseNodeId> = Vec::new();
         let mut all = Vec::new();
         let mut triangles = Vec::new();
         for mesh in asset.model.meshes.iter().filter(|mesh| mesh.name == body_mesh) {
             for submesh in &mesh.submeshes {
-                let material = &asset.model.materials[submesh.material_index];
-                let Some(bindings) = asset.material_bones.get(submesh.material_index) else { continue };
+                let material = asset
+                    .model
+                    .materials
+                    .get(submesh.material_index)
+                    .ok_or(SceneError::OutOfRange { what: "model material", index: submesh.material_index })?;
+                let Some(bindings) = asset.material_bones.get(submesh.material_index).filter(|bones| !bones.is_empty())
+                else {
+                    continue;
+                };
                 if material.source_type != BODY_MATERIAL_TYPE {
                     continue;
                 }
@@ -138,7 +143,11 @@ impl BodySkin {
                         u8::try_from(slot).map_err(|_| contract("body skin: more than 256 bones".into()))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let geometry = &asset.model.geometries[submesh.geometry_index];
+                let geometry = asset
+                    .model
+                    .geometries
+                    .get(submesh.geometry_index)
+                    .ok_or(SceneError::OutOfRange { what: "model geometry", index: submesh.geometry_index })?;
                 let stride = geometry.stride as usize;
                 let lanes = openosaka_content::vertex_layout(geometry.mask, stride)
                     .and_then(|layout| layout.weights)
@@ -149,7 +158,7 @@ impl BodySkin {
                 let first = u32::try_from(all.len()).map_err(|_| contract("body skin: too many vertices".into()))?;
                 let rows = geometry.vertex_bytes.chunks_exact(stride);
                 let count = rows.len().min(geometry.vertex_count as usize);
-                all.extend(rows.map(|row| parse(row, &slots, lanes)));
+                all.extend(rows.take(count).map(|row| parse(row, &slots, lanes)));
                 triangles.extend(
                     geometry
                         .triangles_iter()
@@ -254,37 +263,45 @@ impl BodySkin {
     }
 
     fn fit(&self, points: &[Vec3], loose: &[bool]) -> GarmentSkin {
-        let everywhere: Vec<(Vec3, Vec3)> = self.all.iter().map(|vertex| skin(&self.palettes, vertex)).collect();
+        let eligible: Vec<_> = self
+            .all
+            .iter()
+            .enumerate()
+            .filter_map(|(index, vertex)| {
+                let bone = vertex.dominant();
+                (vertex.weighs() && !self.ignored[usize::from(bone)])
+                    .then(|| (index, skin(&self.palettes, vertex).0, bone))
+            })
+            .collect();
         let mut slot_of = vec![NO_VERTEX; self.all.len()];
         let mut garment = GarmentSkin::default();
-        let mut candidates: Vec<(f32, usize)> = Vec::new();
+        let mut candidates: Vec<(f32, usize, u8)> = Vec::new();
+        let mut per_bone = vec![0_u8; self.nodes.len()];
         for (index, point) in points.iter().enumerate() {
             candidates.clear();
             if loose[index] {
-                for (vertex, (position, _)) in everywhere.iter().enumerate().filter(|&(vertex, _)| {
-                    self.all[vertex].weighs() && !self.ignored[usize::from(self.all[vertex].dominant())]
-                }) {
-                    let away = math::sub(*point, *position);
+                for &(vertex, position, bone) in &eligible {
+                    let away = math::sub(*point, position);
                     let squared = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
                     if squared < self.lengths.fit_reach * self.lengths.fit_reach {
-                        candidates.push((squared, vertex));
+                        candidates.push((squared, vertex, bone));
                     }
                 }
                 candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
             }
             // The nearest vertices, at most `PER_BONE` of each bone: the dress rides the bones, so whichever part of the
             // body a point ends up against, the vertex it meets is one of those it was nearest to on that bone.
-            let mut per_bone = vec![0_u8; self.nodes.len()];
+            per_bone.fill(0);
             let mut list = [NO_VERTEX; NEAR];
             let mut filled = 0;
-            for &(_, vertex) in &candidates {
-                let bone = usize::from(self.all[vertex].dominant());
+            for &(_, vertex, bone) in &candidates {
+                let bone = usize::from(bone);
                 if filled == NEAR || per_bone[bone] == PER_BONE {
                     continue;
                 }
                 per_bone[bone] += 1;
                 if slot_of[vertex] == NO_VERTEX {
-                    slot_of[vertex] = u16::try_from(garment.chosen.len()).unwrap_or(NO_VERTEX - 1);
+                    slot_of[vertex] = garment.chosen.len();
                     garment.chosen.push(self.all[vertex]);
                 }
                 list[filled] = slot_of[vertex];
@@ -340,7 +357,7 @@ impl GarmentSkin {
 fn plane_at(garment: &GarmentSkin, reach: f32, index: usize, p: Vec3) -> Option<(Vec3, Vec3)> {
     let (mut total, mut centre, mut normal) = (0.0_f32, [0.0; 3], [0.0; 3]);
     for &entry in garment.near.get(index)?.iter().filter(|&&entry| entry != NO_VERTEX) {
-        let (position, vertex_normal) = garment.skinned[usize::from(entry)];
+        let (position, vertex_normal) = garment.skinned[entry];
         let away = math::sub(p, position);
         let squared = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
         if squared < reach * reach {
@@ -367,16 +384,27 @@ pub(super) fn for_each_weighted(
     mesh: Option<&str>,
     mut visit: impl FnMut(Vec3, [(PoseNodeId, f32); LANES]),
 ) -> Result<(), SceneError> {
-    let asset = &assets.assets[osaka];
+    let asset = assets.assets.get(osaka).ok_or(SceneError::OutOfRange { what: "scene asset", index: osaka })?;
     let wanted = asset.model.meshes.iter().filter(|candidate| mesh.is_none_or(|name| candidate.name == name));
     for submesh in wanted.flat_map(|mesh| &mesh.submeshes) {
-        let Some(bindings) = asset.material_bones.get(submesh.material_index) else { continue };
-        let geometry = &asset.model.geometries[submesh.geometry_index];
+        let material = asset
+            .model
+            .materials
+            .get(submesh.material_index)
+            .ok_or(SceneError::OutOfRange { what: "model material", index: submesh.material_index })?;
+        let Some(bindings) = asset.material_bones.get(submesh.material_index).filter(|bones| !bones.is_empty()) else {
+            continue;
+        };
+        let geometry = asset
+            .model
+            .geometries
+            .get(submesh.geometry_index)
+            .ok_or(SceneError::OutOfRange { what: "model geometry", index: submesh.geometry_index })?;
         let layout = openosaka_content::vertex_layout(geometry.mask, geometry.stride as usize);
         let Some(lanes) = layout.and_then(|layout| layout.weights).map(|(_, lanes)| usize::from(lanes)) else {
             continue;
         };
-        if asset.model.materials[submesh.material_index].source_type != BODY_MATERIAL_TYPE {
+        if material.source_type != BODY_MATERIAL_TYPE {
             continue;
         }
         let nodes = bindings
@@ -386,7 +414,7 @@ pub(super) fn for_each_weighted(
         let slots = (0..nodes.len())
             .map(|slot| u8::try_from(slot).map_err(|_| contract("skinned mesh: more than 256 bones".into())))
             .collect::<Result<Vec<_>, _>>()?;
-        for row in geometry.vertex_bytes.chunks_exact(geometry.stride as usize) {
+        for row in geometry.vertex_bytes.chunks_exact(geometry.stride as usize).take(geometry.vertex_count as usize) {
             let vertex = parse(row, &slots, lanes);
             if vertex.weighs() {
                 visit(
@@ -642,6 +670,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn malformed_body_references_are_reported_and_empty_bones_are_skipped() {
+        for case in 0..3 {
+            let mut assets = assets(vec![geometry(0x0fc3, 4, &[1.0], &[])]);
+            match case {
+                0 => assets.assets[0].model.meshes[0].submeshes[0].material_index = 1,
+                1 => assets.assets[0].model.meshes[0].submeshes[0].geometry_index = 1,
+                _ => assets.assets[0].material_bones[0].clear(),
+            }
+            let pose =
+                PoseState::from_scene_assets(&assets, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0; 3]).unwrap();
+            let skin = BodySkin::new(&assets, &pose, 0, "body", &[], &Lengths::of(BASE_ACTOR_REFERENCE));
+            let weighted = for_each_weighted(&assets, &pose, 0, Some("body"), |_, _| {});
+            if case < 2 {
+                assert!(matches!(skin, Err(SceneError::OutOfRange { .. })), "case {case}");
+                assert!(matches!(weighted, Err(SceneError::OutOfRange { .. })), "case {case}");
+            } else {
+                assert!(matches!(skin, Ok(None)));
+                assert!(weighted.is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn body_skin_ignores_vertex_records_beyond_the_declared_count() {
+        let mut geometry = geometry(0x0fc3, 4, &[1.0, 2.0], &[]);
+        geometry.vertex_count = 1;
+        let assets = assets(vec![geometry]);
+        let pose =
+            PoseState::from_scene_assets(&assets, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0; 3]).unwrap();
+        let skin = BodySkin::new(&assets, &pose, 0, "body", &[], &Lengths::of(BASE_ACTOR_REFERENCE)).unwrap().unwrap();
+        assert_eq!(skin.mesh().vertices.len(), 1);
+        let mut positions = Vec::new();
+        for_each_weighted(&assets, &pose, 0, Some("body"), |position, _| positions.push(position)).unwrap();
+        assert_eq!(positions, [[1.0, 0.0, 0.0]]);
+    }
+
     /// A skin of two clusters of vertices, 100 units apart, on one bone that does not move.
     fn two_clusters() -> BodySkin {
         let vertex = |x: f32, y: f32| SkinVertex {
@@ -697,7 +762,7 @@ mod tests {
             .iter()
             .flatten()
             .filter(|&&entry| entry != NO_VERTEX)
-            .map(|&entry| garment.chosen[usize::from(entry)].position[0])
+            .map(|&entry| garment.chosen[entry].position[0])
             .collect()
     }
 
@@ -727,7 +792,6 @@ mod tests {
         let (near, far) = ([1.0, 2.0, 1.0], [50.0, 2.0, 1.0]);
         let mut garment = GarmentSkin::default();
         skin.prepare(&mut garment, &[near, far], &[true; 2]);
-        // The normal is normalised with the CPU's reciprocal square root, which differs in the last digits between vendors.
         let stands = |p: Vec3, expected: f32, what: &str| {
             let (normal, gap) = garment.contact(0, p).expect(what);
             assert!(
