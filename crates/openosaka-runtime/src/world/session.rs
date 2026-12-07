@@ -63,7 +63,7 @@ pub use error::{CommandError, Limit, SessionError};
 use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
 use openosaka_sim::{
-    action::Params,
+    action::{Name, Params},
     ending::Phase,
     items::RECEIVERS,
     shop::{Shop, ShopStage, ShopView},
@@ -374,7 +374,7 @@ impl<'s> Session<'s> {
             // of sliding the body across the room (and dragging the garments behind it).
             self.world.transition.request_cut(FORCED_CUT_UPDATES);
         }
-        let queued = self.world.sim.push_command(&openosaka_sim::action::Command { name, params });
+        let queued = self.world.sim.push_command(&openosaka_sim::action::Command { name: Name::fixed(name), params });
         debug_assert!(queued, "{name} was validated against the registry");
     }
 

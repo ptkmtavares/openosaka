@@ -30,7 +30,7 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
     assert_eq!(texture(&sim, "osaka2003E_m5"), "osaka_neckTrainingA.tga");
 
     assert!(sim.grant_item("jazi"));
-    assert!(sim.push_command(&Command { name: "changeCloth", params: Params::words(&["jazi"]) }));
+    assert!(sim.push_command(&Command { name: "changeCloth".into(), params: Params::words(&["jazi"]) }));
     for _ in 0..60 {
         sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
         if sim.clothing() == "jazi" {

@@ -1,7 +1,7 @@
 //! The worlds of a run and the natural and forced drivers that play them.
 
 use openosaka_config::{Pacing, VisualOptions};
-use openosaka_sim::action::{Command, Params};
+use openosaka_sim::action::{Command, Name, Params};
 use openosaka_sim::registry::{ENTRIES, Kind};
 
 use super::analysis::analyze;
@@ -124,7 +124,7 @@ pub(in crate::debug) fn drive(
         if visit.blend {
             let blend =
                 Params::copy_of(&["0".to_owned(), format!("{}", cfg.blend)]).map_err(|_| AuditError::BlendRejected)?;
-            if !world.sim.push_command(&Command { name: "blend", params: blend }) {
+            if !world.sim.push_command(&Command { name: Name::fixed("blend"), params: blend }) {
                 return Err(AuditError::BlendRejected);
             }
         }
@@ -135,9 +135,9 @@ pub(in crate::debug) fn drive(
             None if cfg.play_ms <= 0.0 => Ok(Params::NONE),
             None => Params::copy_of(&[format!("{}t", cfg.play_ms as i32)]),
         };
-        let rejected = || AuditError::Rejected { script: None, command: name };
+        let rejected = || AuditError::Rejected { script: None, command: Name::fixed(name) };
         let params = params.map_err(|_| rejected())?;
-        if !world.sim.push_command(&Command { name, params }) {
+        if !world.sim.push_command(&Command { name: Name::fixed(name), params }) {
             return Err(rejected());
         }
         // A clip leaves the root where the previous action ended; only walks move the estimate.

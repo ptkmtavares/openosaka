@@ -31,7 +31,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         } else {
             Params::copy_of(&[position[0].to_string(), position[2].to_string()]).unwrap()
         };
-        assert!(controller.push(&Command { name: previous, params }, &built.objects));
+        assert!(controller.push(&Command { name: previous.into(), params }, &built.objects));
         let mut normal = |state: &ActorState<'_>, context: &str, input: &Command| {
             predicate::command_predicate(state, context, input, false)
         };
@@ -44,7 +44,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         assert_eq!(controller.deferred().map(|i| built.objects.name(i)), Some(previous), "case {case}");
         assert_eq!(controller.state(), openosaka_sim::controller::ControllerMode::Idle, "case {case}");
         assert!(controller.queue_is_empty(), "case {case}");
-        let input = Command { name, params: continuation_params };
+        let input = Command { name: name.into(), params: continuation_params };
         assert!(controller.push(&input, &built.objects));
         let mut calls = 0;
         let mut once = |state: &ActorState<'_>, context: &str, command: &Command| {
@@ -132,7 +132,7 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     let position = predicate::actor_position(&actor);
     let mut controller = Controller::default();
     let at = Params::copy_of(&[position[0].to_string(), position[2].to_string()]).unwrap();
-    assert!(controller.push(&Command { name: "walk", params: at }, &objects));
+    assert!(controller.push(&Command { name: "walk".into(), params: at }, &objects));
     let mut normal = |state: &ActorState<'_>, context: &str, input: &Command| {
         predicate::command_predicate(state, context, input, false)
     };
@@ -148,7 +148,7 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     let instance = actor.instance;
     let params = Params::words(&["200", "200", "continue"]);
     sets.borrow_mut().clear();
-    assert!(controller.push(&Command { name: "walk", params }, &objects));
+    assert!(controller.push(&Command { name: "walk".into(), params }, &objects));
     let mut dispatch = |state: &ActorState<'_>, context: &str, input: &Command| {
         let output = predicate::command_predicate(state, context, input, false);
         assert!(matches!(output, Predicate::Dispatch));
@@ -200,7 +200,7 @@ fn finite_diameter_insertions_keep_requested_destination_through_real_controller
         actor.instance[2] = start[2];
         assert_eq!(predicate::actor_position(&actor), start);
         let params = Params::copy_of(&[target[0].to_string(), target[2].to_string()]).unwrap();
-        let input = Command { name: "walk", params };
+        let input = Command { name: "walk".into(), params };
         let Predicate::Insert(inserted) = predicate::command_predicate(&actor, "", &input, kotatsu) else {
             panic!("diameter must insert the approved detour");
         };

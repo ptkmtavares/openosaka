@@ -774,7 +774,7 @@ mod tests {
 
     #[test]
     fn script_pairs_join_the_pose_bearing_commands_only() {
-        let command = |name: &'static str| Command { name, params: Params::NONE };
+        let command = |name: &'static str| Command { name: name.into(), params: Params::NONE };
         let script = Script {
             key: "test",
             commands: ["blend", "walk", "blend", "washHands00", "changeAcce", "washHands01", "wait"]

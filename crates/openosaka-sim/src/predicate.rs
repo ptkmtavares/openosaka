@@ -66,10 +66,10 @@ pub fn waypoint(start: Vec3, target: Vec3, kotatsu_active: bool) -> Option<Vec3>
 /// the original command. Deliberate modern-only deviation: an already-marked matching deferred walk is dispatched
 /// without the original mode1 clone/append/retry defect; positional parsing is unchanged.
 pub fn command_predicate(actor: &ActorState<'_>, context: &str, input: &Command, kotatsu_active: bool) -> Predicate {
-    if !matches!(input.name, "walk" | "walkSleep00") {
+    if !matches!(input.name.as_str(), "walk" | "walkSleep00") {
         return Predicate::Dispatch;
     }
-    if context == input.name && input.params.iter().any(|token| token.as_text() == Some("continue")) {
+    if input.name == context && input.params.iter().any(|token| token.as_text() == Some("continue")) {
         return Predicate::Dispatch;
     }
     if input.params.len() < 2 {
@@ -77,7 +77,9 @@ pub fn command_predicate(actor: &ActorState<'_>, context: &str, input: &Command,
     }
     let target = [input.params[0].number(), 0.0, input.params[1].number()];
     match waypoint(actor_position(actor), target, kotatsu_active) {
-        Some(point) => Predicate::Insert(Command { name: input.name, params: Params::floats(&[point[0], point[2]]) }),
+        Some(point) => {
+            Predicate::Insert(Command { name: input.name.clone(), params: Params::floats(&[point[0], point[2]]) })
+        }
         None => Predicate::Dispatch,
     }
 }

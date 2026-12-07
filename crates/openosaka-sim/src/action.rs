@@ -9,9 +9,11 @@ use std::collections::HashMap;
 use std::num::NonZeroU16;
 use std::sync::LazyLock;
 
+mod name;
 mod params;
 mod table;
 
+pub use name::Name;
 pub use params::{MAX_PARAMS, Params, ParamsError, Token};
 
 /// Timing token of the clip replay that holds the final pose of `punchingBag03` and `lightSaber02`: the literal at
@@ -36,11 +38,11 @@ const COORDINATE_Z_OFFSET: f32 = 100.0;
 /// it together with the next action. Not in the original.
 pub(crate) const FACE_COMMAND: &str = "face";
 
-/// One queued command: original name literal plus its parameters, a plain value (see [`Params`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// One queued command: a name plus its parameters (see [`Params`]).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Command {
-    /// Original command name literal.
-    pub name: &'static str,
+    /// Command name: a literal of the original, or a name a ruleset owns.
+    pub name: Name,
     /// Parameter tokens.
     pub params: Params,
 }
@@ -162,11 +164,14 @@ pub fn coordinate_target(kotatsu_active: bool, rng: &mut Rng) -> (f32, f32) {
 /// Walk command group (`0044c630`).
 fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, blend: Blend) {
     if blend.before() {
-        out.push(Command { name: "blend", params: Params::floats(&[0.0, 30.0]) });
+        out.push(Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 30.0]) });
     }
-    out.push(Command { name: if sleeping { "walkSleep00" } else { "walk" }, params: Params::floats(&[x, z]) });
+    out.push(Command {
+        name: Name::fixed(if sleeping { "walkSleep00" } else { "walk" }),
+        params: Params::floats(&[x, z]),
+    });
     if blend.after() {
-        out.push(Command { name: "blend", params: Params::floats(&[0.0, 15.0]) });
+        out.push(Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 15.0]) });
     }
 }
 
@@ -284,10 +289,10 @@ enum Step {
 fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>) -> Result<(), ExpansionError> {
     for step in steps {
         match *step {
-            Step::Emit(name, params) => out.push(Command { name, params }),
+            Step::Emit(name, params) => out.push(Command { name: Name::fixed(name), params }),
             Step::AtOrigin(name, object) => {
                 let [x, _, z] = action_origin(actor, object)?;
-                out.push(Command { name, params: Params::floats(&[x, z]) });
+                out.push(Command { name: Name::fixed(name), params: Params::floats(&[x, z]) });
             }
             Step::Walk(target, blend) => {
                 let (x, z) = match target {
@@ -308,7 +313,7 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
             }
             Step::Rolled(name, modulus, offset) => {
                 let value = i32::from(rng.next_u15() % modulus) + offset;
-                out.push(Command { name, params: Params::floats(&[value as f32]) });
+                out.push(Command { name: Name::fixed(name), params: Params::floats(&[value as f32]) });
             }
             Step::IfInNightwear(set, clear) => run(if actor.in_nightwear { set } else { clear }, actor, rng, out)?,
             Step::IfLayer(layer, played, otherwise) => {

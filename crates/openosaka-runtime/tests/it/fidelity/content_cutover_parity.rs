@@ -337,7 +337,7 @@ fn clip_trace(action: &'static str) -> Trace {
     };
     let mut sim = simulation(&reference_save(), start);
     sim.set_scripted_only(true);
-    assert!(sim.push_command(&Command { name: action, params: Params::NONE }), "{action} rejected");
+    assert!(sim.push_command(&Command { name: action.into(), params: Params::NONE }), "{action} rejected");
     let mut trace = Trace::default();
     // The constructor's `stand(1t)` runs first; the clip is done once nothing is current or queued.
     while !(trace.steps > 0 && sim.controller().current().is_none() && sim.controller().queue_is_empty()) {

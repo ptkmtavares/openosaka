@@ -36,7 +36,7 @@ fn play(w: &mut World<'_>, name: &'static str, mut watch: impl FnMut(&Objects<'_
     let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
     for action in [name, "stand", "stand"] {
         let params = if action == "stand" { Params::words(&["1t"]) } else { Params::NONE };
-        assert!(w.controller.push(&Command { name: action, params }, &w.objects), "{action}");
+        assert!(w.controller.push(&Command { name: action.into(), params }, &w.objects), "{action}");
     }
     for _ in 0..20_000 {
         w.controller.update(INTERVAL_MS, &mut w.objects, &mut w.actor, &mut predicate).unwrap();

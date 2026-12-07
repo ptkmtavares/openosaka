@@ -20,7 +20,7 @@ fn simulation(hidden_content: bool, progression: &Progression) -> Simulation<'st
 fn the_hidden_clip_exists_only_with_hidden_content() {
     for hidden_content in [false, true] {
         let mut sim = simulation(hidden_content, &Progression::controlled(&[]));
-        let accepted = sim.push_command(&Command { name: "kotatsu10", params: Params::NONE });
+        let accepted = sim.push_command(&Command { name: "kotatsu10".into(), params: Params::NONE });
         assert_eq!(accepted, hidden_content, "kotatsu10 with hidden_content {hidden_content}");
     }
 }

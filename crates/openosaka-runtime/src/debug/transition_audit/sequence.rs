@@ -3,7 +3,7 @@
 use openosaka_sim::layer::Layers;
 use std::collections::HashMap;
 
-use openosaka_sim::action::{Command, Params};
+use openosaka_sim::action::{Command, Name, Params};
 use openosaka_sim::registry::{ENTRIES, Kind};
 
 use super::analysis::analyze;
@@ -92,7 +92,7 @@ pub(in crate::debug) fn scripts(
     let mut out = vec![];
     for &key in SCRIPT_KEYS.iter().filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == **key))) {
         let sleeping = SLEEPING_KEYS.contains(&key);
-        let mut seen: HashMap<Vec<(&'static str, Vec<String>)>, usize> = HashMap::new();
+        let mut seen: HashMap<Vec<(Name, Vec<String>)>, usize> = HashMap::new();
         for in_nightwear in [false, true] {
             for draw in 0..SEQUENCE_DRAWS {
                 let actor = openosaka_sim::action::Actor {
@@ -108,13 +108,13 @@ pub(in crate::debug) fn scripts(
                 let mut commands = openosaka_sim::action::expand_script(key, &actor, &mut rng).map_err(|error| {
                     AuditError::World { context: format!("expanding script {key}"), cause: error.to_string() }
                 })?;
-                commands.retain(|command| !FROZEN_BY.contains(&command.name));
+                commands.retain(|command| !FROZEN_BY.contains(&command.name.as_str()));
                 let structure = commands
                     .iter()
                     .map(|c| {
-                        let walk = entry_of(c.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }));
+                        let walk = entry_of(&c.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }));
                         let params = if walk { Vec::new() } else { c.params.iter().map(ToString::to_string).collect() };
-                        (c.name, params)
+                        (c.name.clone(), params)
                     })
                     .collect();
                 let count = seen.entry(structure).or_insert(0);
@@ -122,17 +122,17 @@ pub(in crate::debug) fn scripts(
                 if *count > SEQUENCE_SAMPLES {
                     continue;
                 }
-                let first = commands.iter().find(|c| entry_of(c.name).is_some_and(pose_bearing));
+                let first = commands.iter().find(|c| entry_of(&c.name).is_some_and(pose_bearing));
                 if let Some(first) = first
                     && !sleeping
-                    && !entry_of(first.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }))
-                    && let Some(origin) = origins.iter().find(|o| o.action_name == first.name)
+                    && !entry_of(&first.name).is_some_and(|i| matches!(ENTRIES[i].kind, Kind::Walk { .. }))
+                    && let Some(origin) = origins.iter().find(|o| first.name == o.action_name)
                 {
                     let [x, _, z] = origin.stored_origin;
                     let lead = [
-                        Command { name: "blend", params: Params::floats(&[0.0, 30.0]) },
-                        Command { name: "walk", params: Params::floats(&[x, z]) },
-                        Command { name: "blend", params: Params::floats(&[0.0, 15.0]) },
+                        Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 30.0]) },
+                        Command { name: Name::fixed("walk"), params: Params::floats(&[x, z]) },
+                        Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 15.0]) },
                     ];
                     commands.splice(0..0, lead);
                 }
@@ -146,7 +146,7 @@ pub(in crate::debug) fn scripts(
 /// The transitions a script holds: its pose-bearing commands in queue order, each with the next.
 pub(super) fn script_pairs(script: &Script) -> Vec<(usize, usize)> {
     let entries: Vec<usize> =
-        script.commands.iter().filter_map(|c| entry_of(c.name)).filter(|&entry| pose_bearing(entry)).collect();
+        script.commands.iter().filter_map(|c| entry_of(&c.name)).filter(|&entry| pose_bearing(entry)).collect();
     entries.windows(2).map(|w| (w[0], w[1])).collect()
 }
 
@@ -163,7 +163,7 @@ pub(in crate::debug) fn drive_script(
     }
     for command in &script.commands {
         if !world.sim.push_command(command) {
-            return Err(AuditError::Rejected { script: Some(script.key), command: command.name });
+            return Err(AuditError::Rejected { script: Some(script.key), command: command.name.clone() });
         }
     }
     let (mut busy, mut tail) = (false, 0);

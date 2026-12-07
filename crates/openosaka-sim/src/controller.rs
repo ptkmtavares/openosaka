@@ -1,7 +1,7 @@
 //! Original action controller (`00402170`), queue selector (`00401eb0`) and clip object
 //! (`00403040`/`004031f0`/`00403460`).
 //! Arithmetic follows the sampled live x87 control word `007f`.
-use crate::action::{Command, FACE_COMMAND, Params, Token};
+use crate::action::{Command, FACE_COMMAND, Name, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
 use openosaka_content::{ClipGroup, ContentStore, ScalarTrack};
@@ -436,10 +436,10 @@ impl Controller {
     /// Queue insertion `00401b60`: `blend` is enqueued without a lookup, and so is the hidden-content `face`; any other
     /// name absent from the registry is rejected (`AL=0`, `00401bb7`) and nothing is queued.
     pub fn push(&mut self, command: &Command, objects: &Objects<'_>) -> bool {
-        if command.name != "blend" && command.name != FACE_COMMAND && !objects.contains(command.name) {
+        if command.name != "blend" && command.name != FACE_COMMAND && !objects.contains(&command.name) {
             return false;
         }
-        self.queue.push_back(*command);
+        self.queue.push_back(command.clone());
         true
     }
     /// Debug: abandons the running action and the queue, taking the transition an action that completes takes
@@ -465,7 +465,7 @@ impl Controller {
     }
     /// Names of queued commands, in order.
     pub fn queue_names(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.queue.iter().map(|node| node.name)
+        self.queue.iter().map(|node| node.name.as_str())
     }
     /// Index of the running action.
     pub fn current(&self) -> Option<usize> {
@@ -524,7 +524,7 @@ impl Controller {
             if node.name == "blend" {
                 found = true;
             } else if node.name != FACE_COMMAND {
-                return Ok((found, Some(objects.index(node.name)?)));
+                return Ok((found, Some(objects.index(&node.name)?)));
             }
         }
         Ok((found, None))
@@ -555,9 +555,9 @@ impl Controller {
                 index += 1;
                 continue;
             }
-            let object = objects.index(self.queue[index].name)?;
+            let object = objects.index(&self.queue[index].name)?;
             let context = self.deferred.map_or("", |deferred| objects.name(deferred));
-            let command = Command { name: objects.name(object), params: self.queue[index].params };
+            let command = Command { name: Name::fixed(objects.name(object)), params: self.queue[index].params };
             match predicate(actor, context, &command) {
                 Predicate::Replace(output) => {
                     self.queue[index] = output;
@@ -733,10 +733,10 @@ impl Controller {
         out.f32(self.progress);
         out.len(self.queue.len())?;
         for command in &self.queue {
-            if matches!(command.name, "japanet" | "ending" | "eaten") {
+            if matches!(command.name.as_str(), "japanet" | "ending" | "eaten") {
                 return Err(RoutineError::UnsafeChain);
             }
-            out.text(command.name)?;
+            out.text(&command.name)?;
             out.params(&command.params)?;
         }
         Ok(())
@@ -804,7 +804,7 @@ impl Controller {
                 _ => objects.name(objects.index(name).map_err(|_| RoutineError::Invalid)?),
             };
             let params = input.params()?;
-            queue.push_back(Command { name, params });
+            queue.push_back(Command { name: Name::fixed(name), params });
         }
         let restored = Self {
             queue,
@@ -838,8 +838,8 @@ mod tests {
         assert!(controller.valid_routine_blend());
         controller.pending_valid = false;
         controller.bound = 0.0;
-        controller.queue.push_back(Command { name: "blend", params: Params::words(&["0", "2"]) });
-        controller.queue.push_back(Command { name: "wait", params: Params::words(&["1"]) });
+        controller.queue.push_back(Command { name: "blend".into(), params: Params::words(&["0", "2"]) });
+        controller.queue.push_back(Command { name: "wait".into(), params: Params::words(&["1"]) });
         assert!(controller.valid_routine_blend());
         controller.queue[0].params = Params::words(&["0", "0"]);
         assert!(!controller.valid_routine_blend());

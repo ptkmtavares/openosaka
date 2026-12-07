@@ -66,7 +66,7 @@ fn every_selectable_key_expands_to_registered_commands() {
             let commands = openosaka_sim::action::expand_script(key, &actor, &mut openosaka_sim::Rng::new(7)).unwrap();
             assert!(!commands.is_empty(), "{key}");
             for command in &commands {
-                assert!(command.name == "blend" || built.objects.contains(command.name), "{key}: {}", command.name);
+                assert!(command.name == "blend" || built.objects.contains(&command.name), "{key}: {}", command.name);
             }
         }
     }
@@ -81,7 +81,7 @@ fn wakeup_selection_matches_the_live_wake_receipt() {
     let built = openosaka_sim::registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
     let objects = built.objects;
     let mut controller = Controller::default();
-    assert!(controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &objects));
+    assert!(controller.push(&Command { name: "stand".into(), params: Params::words(&["1t"]) }, &objects));
     let active = |_: &str| false;
     let world = |seconds: f32| World {
         seconds,

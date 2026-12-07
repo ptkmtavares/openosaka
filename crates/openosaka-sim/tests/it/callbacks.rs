@@ -107,7 +107,7 @@ fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
     let mut built = registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut controller = Controller::default();
-    assert!(controller.push(&Command { name: "japanet", params: Params::NONE }, &built.objects));
+    assert!(controller.push(&Command { name: "japanet".into(), params: Params::NONE }, &built.objects));
     let mut predicate =
         |state: &ActorState<'_>, context: &str, command: &Command| command_predicate(state, context, command, false);
     controller.update(0.0, &mut built.objects, &mut actor, &mut predicate).unwrap();

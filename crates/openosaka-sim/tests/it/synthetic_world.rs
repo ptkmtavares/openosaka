@@ -133,7 +133,7 @@ fn routine_snapshot_resumes_the_same_runnable_state_without_changing_progress() 
 fn routine_queue_limit_is_symmetric_between_capture_and_restore() {
     let world = World::new();
     let mut sim = world.simulation(7);
-    let command = Command { name: "wait", params: Params::NONE };
+    let command = Command { name: "wait".into(), params: Params::NONE };
     for _ in sim.controller().queue_len()..4096 {
         assert!(sim.push_command(&command));
     }
@@ -152,8 +152,8 @@ fn legacy_routine_clears_running_face_cues_and_rejects_broken_extensions() {
     sim.set_scripted_only(true);
     let empty = sim.routine_image().unwrap();
     let legacy = &empty[..empty.len() - 12];
-    assert!(sim.push_command(&Command { name: "face", params: Params::floats(&[0.0, 4.0, 1000.0]) }));
-    assert!(sim.push_command(&Command { name: "wait", params: Params::floats(&[1000.0]) }));
+    assert!(sim.push_command(&Command { name: "face".into(), params: Params::floats(&[0.0, 4.0, 1000.0]) }));
+    assert!(sim.push_command(&Command { name: "wait".into(), params: Params::floats(&[1000.0]) }));
     sim.step_routine(INTERVAL_MS).unwrap();
     let active = sim.routine_image().unwrap();
     assert!(active.len() > empty.len());

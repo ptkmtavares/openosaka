@@ -35,12 +35,12 @@ fn an_empty_selection_preserves_deferred_action_until_a_successor_runs() {
     let mut actor = ActorState::cold_start(rest);
     let mut controller = Controller::default();
     let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
-    assert!(controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &objects));
+    assert!(controller.push(&Command { name: "stand".into(), params: Params::words(&["1t"]) }, &objects));
     controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
     assert_eq!((controller.current(), controller.deferred()), (None, Some(0)));
     controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
     assert_eq!((controller.current(), controller.deferred()), (None, Some(0)));
-    assert!(controller.push(&Command { name: "stand", params: Params::words(&["10000t"]) }, &objects));
+    assert!(controller.push(&Command { name: "stand".into(), params: Params::words(&["10000t"]) }, &objects));
     controller.update(16.66, &mut objects, &mut actor, &mut predicate).unwrap();
     assert_eq!((controller.current(), controller.deferred()), (Some(0), None));
 }
@@ -50,9 +50,9 @@ fn an_empty_selection_preserves_deferred_action_until_a_successor_runs() {
 fn insertion_rejects_unregistered_names_but_queues_blend() {
     let objects = Objects::new(Vec::new());
     let mut controller = Controller::default();
-    assert!(!controller.push(&Command { name: "monkey", params: Params::words(&["10000t"]) }, &objects));
+    assert!(!controller.push(&Command { name: "monkey".into(), params: Params::words(&["10000t"]) }, &objects));
     assert!(controller.queue_is_empty());
-    assert!(controller.push(&Command { name: "blend", params: Params::words(&["0", "30"]) }, &objects));
+    assert!(controller.push(&Command { name: "blend".into(), params: Params::words(&["0", "30"]) }, &objects));
     assert_eq!(controller.queue_names().collect::<Vec<_>>(), ["blend"]);
 }
 
@@ -74,9 +74,9 @@ fn a_face_cue_starts_with_the_action_it_precedes() {
     let mut controller = Controller::default();
     let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
     for command in [
-        Command { name: "stand", params: Params::words(&["1t"]) },
-        Command { name: "face", params: Params::floats(&[0.0, 4.0, 1000.0]) },
-        Command { name: "stand", params: Params::words(&["10000t"]) },
+        Command { name: "stand".into(), params: Params::words(&["1t"]) },
+        Command { name: "face".into(), params: Params::floats(&[0.0, 4.0, 1000.0]) },
+        Command { name: "stand".into(), params: Params::words(&["10000t"]) },
     ] {
         assert!(controller.push(&command, &objects));
     }
@@ -100,7 +100,7 @@ fn witnesses_report_repeated_dispatches_and_completion_crossings() {
     let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
     let mut events = Vec::new();
     for _ in 0..2 {
-        assert!(controller.push(&Command { name: "stand", params: Params::words(&["1"]) }, &objects));
+        assert!(controller.push(&Command { name: "stand".into(), params: Params::words(&["1"]) }, &objects));
         controller
             .update_with_witness(
                 100_000.0,
@@ -135,7 +135,7 @@ fn witnesses_report_zero_and_backward_cursor_advances() {
     let mut actor = ActorState::cold_start(rest);
     let mut controller = Controller::default();
     let mut predicate = |_: &ActorState<'_>, _: &str, _: &Command| Predicate::Dispatch;
-    assert!(controller.push(&Command { name: "stand", params: Params::words(&["infinit"]) }, &objects));
+    assert!(controller.push(&Command { name: "stand".into(), params: Params::words(&["infinit"]) }, &objects));
     let mut events = Vec::new();
     for dt in [100.0, 0.0, -10.0] {
         controller

@@ -1,7 +1,7 @@
 //! Actor root preparation `00411210`: fallback/supplier selection, hourly needs, selection
 //! callback `0044bf80`, command insertion and history append, before the controller update.
 use crate::action::{
-    ActionOrigin, Actor, Command, ExpansionError, Params, Selection, expand_selection, fallback_script,
+    ActionOrigin, Actor, Command, ExpansionError, Name, Params, Selection, expand_selection, fallback_script,
 };
 use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
@@ -472,7 +472,7 @@ impl<'a> Simulation<'a> {
         let clothing = choose_startup_clothing(progress.items, start.hirahira, &mut rng);
         let appearance = AppearanceState::new(clothing);
         let mut controller = Controller::with_queue_capacity(COMMANDS_HINT);
-        controller.push(&Command { name: "stand", params: Params::words(&["1t"]) }, &registry.objects);
+        controller.push(&Command { name: Name::fixed("stand"), params: Params::words(&["1t"]) }, &registry.objects);
         let mut brain = Brain::new();
         brain.balance = crate::Money::new(progress.balance);
         let items = crate::items::from_save(progress.items);

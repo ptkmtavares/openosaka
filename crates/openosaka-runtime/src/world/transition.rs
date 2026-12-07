@@ -829,11 +829,13 @@ mod tests {
                 world.sim.set_scripted_only(true);
                 let name = ENTRIES[entry].action;
                 let play = Params::words(&["300t"]);
-                assert!(world.sim.push_command(&Command { name, params: play }));
+                assert!(world.sim.push_command(&Command { name: name.into(), params: play }));
                 if blend {
-                    assert!(world.sim.push_command(&Command { name: "blend", params: Params::words(&["0", "30"]) }));
+                    assert!(
+                        world.sim.push_command(&Command { name: "blend".into(), params: Params::words(&["0", "30"]) })
+                    );
                 }
-                assert!(world.sim.push_command(&Command { name, params: play }));
+                assert!(world.sim.push_command(&Command { name: name.into(), params: play }));
                 let (mut starts, mut restart_boundary, mut gap) = (0, false, false);
                 for _ in 0..600 {
                     let before = PoseBoundary::read(&world.sim);

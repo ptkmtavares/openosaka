@@ -6,6 +6,7 @@
 //! knob is a field.
 use super::transition_audit as transitions;
 use openosaka_content::ContentStore;
+use openosaka_sim::action::Name;
 
 /// `with_world` for the audits, whose closures fail with boxed errors of their own: it only pins the closure's error type, so
 /// that the audits' closures infer it.
@@ -107,7 +108,7 @@ pub enum AuditError {
         /// The script the command belongs to, when it has one.
         script: Option<&'static str>,
         /// The command's name.
-        command: &'static str,
+        command: Name,
     },
     /// The controller refused the blend marker of a forced drive.
     BlendRejected,
