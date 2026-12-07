@@ -306,15 +306,23 @@ fn resized_frames_keep_the_new_aspect_without_an_update() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_forced_relocation_leaves_garments_and_hair_on_the_body() {
-    // Natural play and these forced actions stay under 55 (cloth) and 4 (hair).
+    // Reach is in world units, so the hair bound is relative to its reach at the first update: the scale of the head
+    // is not the test's business. A streak across the room is many times that.
     const CLOTH: f32 = 100.0;
-    const HAIR: f32 = 10.0;
+    const HAIR_FACTOR: f32 = 3.0;
     for smooth in [true, false] {
         session_run(|session| {
             session.command(Command::SetOption(Setting::SmoothTransitions(smooth))).expect("smoothing");
-            session.step(600)?;
+            session.step(1)?;
+            let initial_hair = session.state().reach.hair;
+            assert!(initial_hair > 0.0, "the hair has a reach at the first update");
+            let hair = initial_hair * HAIR_FACTOR;
+            session.step(599)?;
             let before = session.state().reach;
-            assert!(before.cloth < CLOTH && before.hair < HAIR, "natural play, smooth {smooth}: {before:?}");
+            assert!(
+                before.cloth < CLOTH && before.hair < hair,
+                "natural play, smooth {smooth}: {before:?} (hair bound {hair})"
+            );
             session.command(Command::SetAutonomy(false)).expect("autonomy off");
             for clip in ["sleep", "doorOut00", "chairRideOn00", "tvDown00", "furo00", "stand"] {
                 session
@@ -324,7 +332,7 @@ fn a_forced_relocation_leaves_garments_and_hair_on_the_body() {
                     session.step(1)?;
                     let state = session.state();
                     assert!(
-                        state.reach.cloth < CLOTH && state.reach.hair < HAIR,
+                        state.reach.cloth < CLOTH && state.reach.hair < hair,
                         "smooth {smooth}: {clip} tick {tick} (action {:?} at {:?}): {:?}",
                         state.action,
                         state.position,
