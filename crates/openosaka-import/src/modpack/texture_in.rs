@@ -6,9 +6,10 @@
 //! the world was assembled cannot fall back); they are checked from the header, before any pixel is decoded. Every result is proven with the runtime's own KTX2 loader.
 //!
 //! Pixels are the decoded 8-bit RGBA of the file (colour profiles, gamma chunks and 16-bit depth are dropped; only the
-//! first frame of an animation is read). Under `textures/` the importer's rule applies: any texel with alpha below 255
-//! (the runtime's own test) gives lossless `R8G8B8A8` with a full mip chain, otherwise UASTC LDR with mips (lossless
-//! when UASTC would be below 40 dB). Under `ui/` the pixels are used exactly: lossless, one level; `ui/clip_<size>`
+//! first frame of an animation is read). Under `textures/`, any texel with alpha below 255 gives lossless
+//! `R8G8B8A8` with a full mip chain, otherwise UASTC LDR with mips (lossless when UASTC would be below 40 dB).
+//! Unlike this pixel-based rule, original TGA textures use their source bit depth to select alpha encoding.
+//! Under `ui/` the pixels are used exactly: lossless, one level; `ui/clip_<size>`
 //! is the single-channel mask, taken from the luminance of the image.
 
 use super::reject;

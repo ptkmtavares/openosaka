@@ -10,8 +10,7 @@ use zip::ZipArchive;
 
 use crate::{ImportError, Result};
 
-/// The file that tells the game's folder from any other: the original's executable, which the importer also reads for
-/// the cursors and the startup bitmap. Source: `import_game` reads `tsu_han.exe` from the game root.
+/// The executable identifies the game root and supplies the imported cursors and startup bitmap.
 const MARKER: &str = "tsu_han.exe";
 /// Largest member read from the game, in bytes (our choice: 256 MiB; the largest original file is a 22 MiB sound pack).
 const MAX_MEMBER_BYTES: u64 = 256 << 20;
@@ -63,8 +62,7 @@ impl GameSource {
                 children.push(entry.path());
             }
         }
-        children.sort();
-        match children.into_iter().next() {
+        match children.into_iter().min() {
             Some(root) => Ok(Kind::Folder(root)),
             None => Err(ImportError::NotTheGame(path.to_path_buf())),
         }
@@ -80,12 +78,15 @@ impl GameSource {
             )));
         }
         // (lower-cased path, entry name) of every file, `/`-separated.
-        let files: Vec<(String, String)> = archive
-            .file_names()
-            .filter_map(|name| name.ok())
-            .filter(|name| !name.ends_with('/'))
-            .map(|name| (name.replace('\\', "/").to_ascii_lowercase(), name.into_owned()))
-            .collect();
+        let mut files = Vec::new();
+        for name in archive.file_names() {
+            let name = name.map_err(|error| {
+                ImportError::Format(format!("{}: invalid zip member name: {error}", path.display()))
+            })?;
+            if !name.ends_with('/') {
+                files.push((name.replace('\\', "/").to_ascii_lowercase(), name.into_owned()));
+            }
+        }
         // The shallowest folder wins; of equals, the first by name.
         let root = files
             .iter()
@@ -125,7 +126,7 @@ impl GameSource {
                 Ok(bytes) => Ok(Some(bytes)),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(error) if error.kind() == io::ErrorKind::FileTooLarge => Err(oversize(rel, max)),
-                Err(error) => Err(io_at(Path::new(rel), &error)),
+                Err(error) => Err(io_at(&root.join(rel), &error)),
             },
             Kind::Zip { members } => {
                 let path = &self.path;

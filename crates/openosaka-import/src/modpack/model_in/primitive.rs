@@ -221,7 +221,7 @@ fn default_material(materials: &mut Vec<MatOut>) -> usize {
     materials.len() - 1
 }
 
-/// §6.1: `skinned` with `JOINTS_0`, `room` with `COLOR_0` and no texture, else `static`; `extras.openosaka.shader` wins.
+/// `skinned` with `JOINTS_0`, `room` with `COLOR_0` and no texture, else `static`; `extras.openosaka.shader` wins.
 pub(super) fn infer_shader(material: &mut MatOut, usage: Usage) -> Result<()> {
     if material.osaka.contains_key("shader") {
         return Ok(());

@@ -225,7 +225,7 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
     let known: BTreeSet<&'static str> = textures.iter().map(|(_, n)| *n).collect();
     let encoded = par_map(&textures, |(file, name)| -> Result<Vec<u8>> {
         let tga = packs.member(file, name).map_err(core_err)?;
-        let pixels = decode_tga(tga).map_err(|e| ImportError::Format(format!("{file}/{name}: {e:?}")))?;
+        let pixels = decode_tga(tga).map_err(|e| ImportError::Format(format!("{file}/{name}: {e}")))?;
         let has_alpha = tga.get(TGA_PIXEL_DEPTH_AT) == Some(&TGA_ALPHA_DEPTH);
         let bytes = encode_texture(&pixels, has_alpha)?;
         // The renderer decodes the pixels at the first draw, so a texture that does not decode is refused here (the
@@ -242,14 +242,18 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
     let logical = texture_logical(&known);
     let osaka_bytes = packs.model("OSAKA").map_err(core_err)?.2;
     let osaka =
-        parse_hgm_with_texture_imports(osaka_bytes, &[]).map_err(|e| ImportError::Format(format!("OSAKA: {e:?}")))?;
+        parse_hgm_with_texture_imports(osaka_bytes, &[]).map_err(|e| ImportError::Format(format!("OSAKA: {e}")))?;
     let imports: Vec<&str> = osaka.textures.iter().map(|t| t.name).collect();
+    let mut osaka = Some(osaka);
     let mut owners: HashMap<String, [f32; TRANSFORM_SCALARS]> = HashMap::new();
     let mut models: Vec<(&str, Hgm<'_>)> = Vec::new();
     for name in model_names() {
-        let bytes = packs.model(name).map_err(core_err)?.2;
-        let hgm = parse_hgm_with_texture_imports(bytes, &imports)
-            .map_err(|e| ImportError::Format(format!("{name}: {e:?}")))?;
+        let hgm = if name == "OSAKA" {
+            osaka.take().ok_or_else(|| ImportError::Contract("duplicate OSAKA model".into()))?
+        } else {
+            let bytes = packs.model(name).map_err(core_err)?.2;
+            parse_hgm_with_texture_imports(bytes, &imports).map_err(|e| ImportError::Format(format!("{name}: {e}")))?
+        };
         for t in &hgm.transforms {
             owners.entry(t.name.to_string()).or_insert(t.scalars); // first catalog model wins
         }
@@ -267,7 +271,7 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
         for entry in pack.entries {
             let bytes = packs.member(pack.file, entry.name).map_err(core_err)?;
             let hga =
-                parse_hga(bytes).map_err(|e| ImportError::Format(format!("{}/{}: {e:?}", pack.file, entry.name)))?;
+                parse_hga(bytes).map_err(|e| ImportError::Format(format!("{}/{}: {e}", pack.file, entry.name)))?;
             for g in &hga.groups {
                 seen.entry(g.name.to_ascii_lowercase()).or_default().push(format!("{}/{}", pack.file, entry.name));
             }

@@ -1,4 +1,4 @@
-//! HGM model -> GLB (spec §6.1): same node names/hierarchy, vertex order and strips preserved byte for byte, one
+//! HGM model -> GLB: same node names/hierarchy, vertex order and strips preserved byte for byte, one
 //! skin per model, explicit 4-lane skin weights, `extras.openosaka` carrying the engine-only facts.
 use std::collections::{BTreeMap, btree_map::Entry};
 
@@ -14,7 +14,7 @@ use serde_json::{Map, Number, Value, json};
 use crate::vertex::{SkinLanes, field, skin_lanes};
 use crate::{ImportError, Result};
 
-pub(crate) const FLOAT: u32 = 5126;
+pub(crate) use openosaka_content::model::glb::FLOAT;
 /// Buffer views start on 4-byte boundaries, so every component type this writer emits (at most 4 bytes) is aligned.
 const BUFFER_VIEW_ALIGN: usize = 4;
 /// GLB chunks are padded to a 4-byte multiple (BIN with zeros, JSON with spaces); GLB 2.0 requires it.
@@ -27,7 +27,7 @@ pub(crate) const F32_BYTES: usize = 4;
 pub(crate) const U32_BYTES: usize = 4;
 /// glTF `TRIANGLE_STRIP`: source index streams are strips with their degenerates kept.
 const TRIANGLE_STRIP: u32 = 5;
-/// Source material type rendered with the room shader; `hgm.rs` marks it as the ROOM type.
+/// Source material type observed in ROOM; see the material record parser in `original::hgm`.
 const ROOM_MATERIAL_TYPE: u32 = 5;
 /// Source material types that carry a bone list and render skinned (`hgm.rs` reads bone names for these).
 const SKINNED_MATERIAL_TYPES: std::ops::RangeInclusive<u32> = 2..=4;
@@ -461,7 +461,7 @@ pub fn model_to_glb(name: &str, hgm: &Hgm<'_>, textures: &dyn Fn(&str) -> Option
                 gl["scale"] = nums(&here, &[sx, sy, sz])?;
                 gl["extras"] = json!({ "openosaka": {
                     "attribute": transform.attribute,
-                    "visible": transform.attribute as i32 != 0,
+                    "visible": transform.attribute != 0,
                     "rest": nums(&here, &transform.scalars)?,
                 } });
             }
@@ -537,7 +537,11 @@ pub(crate) fn glb(root: &Value, bin: &[u8]) -> Result<Vec<u8>> {
     while !json.len().is_multiple_of(GLB_CHUNK_ALIGN) {
         json.push(b' ');
     }
-    let bin_chunk = if bin.is_empty() { 0 } else { GLB_CHUNK_HEADER_LEN + bin.len() };
+    let padded_bin = bin
+        .len()
+        .checked_add((GLB_CHUNK_ALIGN - bin.len() % GLB_CHUNK_ALIGN) % GLB_CHUNK_ALIGN)
+        .ok_or_else(|| ImportError::Encode("GLB exceeds 4 GiB".into()))?;
+    let bin_chunk = if bin.is_empty() { 0 } else { GLB_CHUNK_HEADER_LEN + padded_bin };
     let total = GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN + json.len() + bin_chunk;
     let total32 = u32::try_from(total).map_err(|_| ImportError::Encode("GLB exceeds 4 GiB".into()))?;
     let mut out = Vec::with_capacity(total);
@@ -548,9 +552,25 @@ pub(crate) fn glb(root: &Value, bin: &[u8]) -> Result<Vec<u8>> {
     out.extend_from_slice(b"JSON");
     out.extend_from_slice(&json);
     if !bin.is_empty() {
-        out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(padded_bin as u32).to_le_bytes());
         out.extend_from_slice(b"BIN\0");
         out.extend_from_slice(bin);
+        out.resize(total, 0);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glb_pads_unaligned_binary_chunk() {
+        let glb = glb(&serde_json::json!({}), &[1, 2, 3]).unwrap();
+        let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let bin_header = GLB_HEADER_LEN + GLB_CHUNK_HEADER_LEN + json_len;
+        assert_eq!(u32::from_le_bytes(glb[bin_header..bin_header + 4].try_into().unwrap()), 4);
+        assert_eq!(&glb[bin_header + 8..], &[1, 2, 3, 0]);
+        assert_eq!(u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize, glb.len());
+    }
 }

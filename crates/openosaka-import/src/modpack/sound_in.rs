@@ -8,13 +8,13 @@
 
 use super::reject;
 use super::wav_in::parse_wav;
-use crate::sound::encode_opus_pcm;
+use crate::sound::{OPUS_RATE, encode_opus_pcm};
 use crate::{ImportError, Result};
 use openosaka_content::sound::{MAX_DECODED_FRAMES, decode_opus_sound};
 use std::path::Path;
 
 /// The runtime's sample rate; the duration cap is measured in frames at this rate.
-const RUNTIME_RATE: u64 = 48_000;
+const RUNTIME_RATE: u64 = OPUS_RATE as u64;
 /// Seconds in a minute, to report the duration cap in minutes.
 const SECONDS_PER_MINUTE: u64 = 60;
 

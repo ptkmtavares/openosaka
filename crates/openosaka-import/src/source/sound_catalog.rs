@@ -1,5 +1,5 @@
 //! Source pack span tables (CONFIRMED): name, offset, size, sha256 of extracted member bytes.
-//! Offsets/sizes read from the PE span tables at VA 0x4e50b0 / 0x4e51e0 by the static probe; the EXE is never read at runtime.
+//! Offsets and sizes come from the PE span tables at VA `0x4e50b0` and `0x4e51e0`.
 
 /// Span of one member inside a decoded sound pack.
 pub struct Span {

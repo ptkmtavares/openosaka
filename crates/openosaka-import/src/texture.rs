@@ -299,15 +299,16 @@ pub fn encode_texture(pixels: &TexturePixels, has_alpha: bool) -> Result<Vec<u8>
         return encode_lossless_rgba(w, h, &pixels.rgba);
     }
     check_size(w, h, pixels.rgba.len(), RGBA_BYTES)?;
-    let mut levels = Vec::new();
-    for (lw, lh, data) in mip_chain(w, h, &pixels.rgba, RGBA_BYTES, true) {
-        levels.push(Level { data: Cow::Owned(uastc_blocks(&data, lw, lh)?) });
-    }
-    let ktx = write_ktx2(VK_FORMAT_UNDEFINED, 1, w, h, &dfd_uastc(), &levels)?;
-    if uastc_psnr_db(&ktx, &pixels.rgba)? < UASTC_MIN_PSNR_DB {
+    let mut levels = vec![Level { data: Cow::Owned(uastc_blocks(&pixels.rgba, w, h)?) }];
+    let dfd = dfd_uastc();
+    let first_level = write_ktx2(VK_FORMAT_UNDEFINED, 1, w, h, &dfd, &levels)?;
+    if uastc_psnr_db(&first_level, &pixels.rgba)? < UASTC_MIN_PSNR_DB {
         return encode_lossless_rgba(w, h, &pixels.rgba);
     }
-    Ok(ktx)
+    for (lw, lh, data) in mip_chain(w, h, &pixels.rgba, RGBA_BYTES, true).into_iter().skip(1) {
+        levels.push(Level { data: Cow::Owned(uastc_blocks(&data, lw, lh)?) });
+    }
+    if levels.len() == 1 { Ok(first_level) } else { write_ktx2(VK_FORMAT_UNDEFINED, 1, w, h, &dfd, &levels) }
 }
 
 /// RGB PSNR of the transcoded level 0 against the source.

@@ -33,14 +33,12 @@ pub(crate) fn skin_lanes(
     layout: &VertexLayout,
     slot_joints: &[u16],
 ) -> Result<SkinLanes> {
-    let ((weights_at, lanes), Some(selectors_at)) = (
-        layout
-            .weights
-            .ok_or_else(|| ImportError::Contract(format!("{context}: geometry layout has no skin weights")))?,
-        layout.selectors,
-    ) else {
-        return Err(ImportError::Contract(format!("{context}: geometry layout has no skin selectors")));
-    };
+    let (weights_at, lanes) = layout
+        .weights
+        .ok_or_else(|| ImportError::Contract(format!("{context}: geometry layout has no skin weights")))?;
+    let selectors_at = layout
+        .selectors
+        .ok_or_else(|| ImportError::Contract(format!("{context}: geometry layout has no skin selectors")))?;
     let zero_joint = slot_joints.first().copied().unwrap_or(0);
     let count = vertex_bytes.len() / layout.stride;
     let mut joints = Vec::with_capacity(count);

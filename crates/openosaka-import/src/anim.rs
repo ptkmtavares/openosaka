@@ -1,4 +1,4 @@
-//! HGA group -> GLB animation (spec §6.2, amended): every control becomes an exact `OPENOSAKA_scalar_tracks` entry
+//! HGA group -> GLB animation: every control becomes an exact `OPENOSAKA_scalar_tracks` entry
 //! (source `(duration, delta, base)` triples, by target name, independent of any model); the standard glTF
 //! `translation`/`rotation`/`scale` channels are an error-bounded *preview* for Blender and other tools.
 use std::collections::{BTreeMap, HashMap};
@@ -183,10 +183,10 @@ fn refine(
     refine(drive, (tm, exact_mid), (tb, qb), depth + 1, out)
 }
 
-/// Keys of one glTF path: `None` when nothing in the path is driven, or when an undriven component has no rest.
 /// Strictly increasing key times and their values.
 type Keys = (Vec<f32>, Vec<[f32; 4]>);
 
+/// Returns `None` when no component is driven or an undriven component has no rest value.
 fn path_keys(drive: &Drive<'_, '_>, first: usize, width: usize) -> Result<Option<Keys>> {
     let comps = PATH_COMPONENTS;
     let driven: Vec<&CachedCurve<'_>> = (first..first + comps).filter_map(|i| drive.curves[i]).collect();

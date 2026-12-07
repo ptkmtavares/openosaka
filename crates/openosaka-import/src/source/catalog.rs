@@ -1,5 +1,4 @@
-//! Verified catalog metadata; no community parser implementation.
-//! Offsets verified against the original's asset layout.
+//! Original archive paths, decode keys, sizes and decoded member spans.
 #[derive(Debug, Clone, Copy)]
 /// Size and location of one member inside a pack.
 pub struct Entry {

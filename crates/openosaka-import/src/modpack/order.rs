@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 /// Where to place an enabled mod relative to another enabled mod.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelativeOrder<'a> {
     /// Place immediately before this mod.
     Before(&'a str),
@@ -119,7 +120,7 @@ pub(super) fn prune(mods: &Path, id: &str) -> Result<bool> {
     save(mods, &before, &after)
 }
 
-/// Enables or disables an installed mod without rebuilding it.
+/// Enables or disables an installed mod without rebuilding it. Returns whether `order.txt` changed.
 pub fn set_enabled(mods: &Path, id: &str, enabled: bool) -> Result<bool> {
     transaction::validate_id(id)?;
     let _lock = transaction::lock(mods)?;
@@ -135,7 +136,7 @@ pub fn set_enabled(mods: &Path, id: &str, enabled: bool) -> Result<bool> {
     }
 }
 
-/// Moves a listed installed mod relative to another listed installed mod.
+/// Moves a listed installed mod relative to another. Returns whether `order.txt` changed.
 pub fn move_mod(mods: &Path, id: &str, relative: RelativeOrder<'_>) -> Result<bool> {
     transaction::validate_id(id)?;
     let (target, before_target) = match relative {

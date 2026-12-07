@@ -7,9 +7,10 @@
 //! `sounds/*.opus`, and the two model patches `models/<M>.materials.toml` and `models/<M>.meshes.glb`) or an input
 //! format converted here: images (PNG; [`convert_texture`]), sounds (WAV; [`convert_sound`]), glTF animations with
 //! standard TRS channels ([`convert_animation`]) and models (glTF/GLB, whole or as a mesh patch; [`convert_model`]; the
-//! `.bin` and images beside them are read by the model, not converted on their own). [`build`]'s dispatch table is where input formats register. Documentation
-//! at the mod root (`README*`, `LICENSE*`, `CREDITS*`, `*.md`, `*.txt`) is ignored: part of the source hash, never
-//! converted or listed.
+//! `.bin` and images beside them are read by the model, not converted on their own). API 2 also accepts room
+//! decoration declarations `decor/<slug>.toml` and sound-event declarations `sound-events/<slug>.toml`.
+//! [`build`]'s dispatch table registers input formats. Documentation at the mod root (`README*`, `LICENSE*`,
+//! `CREDITS*`, `*.md`, `*.txt`) is ignored: part of the source hash, never converted or listed.
 
 mod anim_in;
 mod author;

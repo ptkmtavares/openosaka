@@ -179,7 +179,8 @@ impl Doc<'_> {
         let kind = match N {
             2 => "VEC2",
             3 => "VEC3",
-            _ => "VEC4",
+            4 => "VEC4",
+            _ => return Err(reject(format!("{here}: unsupported attribute width {N}"))),
         };
         let raw = self.accessor(idx, &[kind], MAX_VERTICES, &format!("{here}, {what}"))?;
         let integer = raw.component != COMPONENT_FLOAT;
@@ -199,6 +200,6 @@ impl Doc<'_> {
             )));
         }
         let flat = self.floats(&raw, &format!("{here}, {what}"))?;
-        Ok(flat.as_chunks::<N>().0.iter().map(|c| std::array::from_fn(|k| c[k])).collect())
+        Ok(flat.as_chunks::<N>().0.to_vec())
     }
 }

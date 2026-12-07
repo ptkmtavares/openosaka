@@ -1,4 +1,4 @@
-//! Mod models (spec §6.1): a glTF/GLB becomes the GLB the runtime reads, and is proven with the
+//! Mod models: a glTF/GLB becomes the GLB the runtime reads, and is proven with the
 //! runtime's own `decode_glb_model` + `validate_model`.
 //!
 //! The runtime's GLB is narrower than glTF: one skin, `u16` indices, `f32` attributes, one vertex layout per shader, a
@@ -12,15 +12,14 @@
 //!   `NORMAL` is generated (smooth), a missing `TEXCOORD_0` is zero, a missing index list is the identity;
 //! - `extras.openosaka` on the input (what `openosaka-import` writes: `shader`, `source_type`, `cloth`, `extra`, `resource`,
 //!   `rest`, `attribute`, `external_bone`, `influences`, `palette`, `geometry`, `asset.extras.openosaka.textures`) is kept;
-//!   whatever it leaves out takes the §6.1 default: `shader` is `skinned` with `JOINTS_0`, `room` with `COLOR_0` and
+//!   whatever it leaves out takes a default: `shader` is `skinned` with `JOINTS_0`, `room` with `COLOR_0` and
 //!   no texture, else `static`; `influences` is the number of lanes that carry weight (2 to 4);
 //! - images (embedded, data URIs or files next to the model) become `textures/<name>` resources of the mod, converted
 //!   by [`super::texture_in`]; the model names them;
 //! - a file already written by `openosaka-import` (`asset.generator` starting `openosaka-import`) is only validated.
 //!
-//! The input is a mod's file: nothing in here may panic (the release profile aborts), so every index is a `get`, every
-//! offset a checked sum and every count is bounded before anything is allocated from it. Neighbour files (`.bin`,
-//! images) are read through a callback that is only handed paths inside the model's own folder.
+//! The input is a mod's file: indices and offsets are validated before use, and counts are bounded before allocation.
+//! Neighbour files (`.bin`, images) are read through a callback that is only handed paths inside the model's own folder.
 
 mod accessor;
 mod emit;
@@ -141,16 +140,18 @@ fn already_runtime_format(bytes: &[u8]) -> bool {
         let is_string = |element: &Value| element.pointer("/extras/openosaka").is_some_and(Value::is_string);
         let any_string =
             |key: &str| g.json.get(key).and_then(Value::as_array).is_some_and(|list| list.iter().any(is_string));
-        let primitives_have_one = g.json.get("meshes").and_then(Value::as_array).is_some_and(|meshes| {
-            meshes
-                .iter()
-                .filter_map(|mesh| mesh.get("primitives").and_then(Value::as_array))
-                .any(|prims| prims.iter().any(is_string))
-        });
+        let primitives_have_one = || {
+            g.json.get("meshes").and_then(Value::as_array).is_some_and(|meshes| {
+                meshes
+                    .iter()
+                    .filter_map(|mesh| mesh.get("primitives").and_then(Value::as_array))
+                    .any(|prims| prims.iter().any(is_string))
+            })
+        };
         says_so
             && !is_string(&g.json["asset"])
             && !any_string("materials")
             && !any_string("nodes")
-            && !primitives_have_one
+            && !primitives_have_one()
     })
 }

@@ -1,4 +1,5 @@
-//! CONFIRMED byte layouts; scalar meanings remain unclassified.
+//! HGM model records: geometry, materials, meshes, transforms and their scene hierarchy.
+//! Byte layouts are confirmed; unclassified scalar meanings remain unknown.
 use openosaka_content::model::NO_TEXTURE;
 use std::collections::HashMap;
 
@@ -345,6 +346,7 @@ fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
     let unknown = r.u32("geometry unknown")?;
     let mask = r.u32("geometry mask")?;
     let skip = r.u32("geometry skip")?;
+    /// Bytes contributed by each geometry mask bit. Source: HGM geometry record layout.
     const SIZES: [usize; 15] = [12, 12, 12, 12, 16, 16, 4, 4, 4, 4, 16, 8, 8, 8, 8];
     /// Bits covered by the geometry field-size table above. Source: HGM geometry layout.
     const SUPPORTED_GEOMETRY_MASK: u32 = 0x7fff;
@@ -398,7 +400,7 @@ fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
     let resource_offset = r.base + r.position();
     let resource = r.string("material resource")?;
     let rgba = r.floats("material RGBA")?;
-    // CONFIRMED: type 5 occurs in ROOM and six selected props, each with this extra tuple and no bone list.
+    // Type 5 is observed in ROOM and six props with this tuple; the record layout carries it for all nonzero types.
     let extra = if material_type == 0 { None } else { Some(r.floats("material extra scalars")?) };
     let mut bone_names = Vec::new();
     let mut bone_offsets = Vec::new();

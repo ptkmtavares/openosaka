@@ -62,6 +62,10 @@ pub(super) fn emit(name: &str, model: &Model) -> Result<Vec<u8>> {
     glb(&Value::Object(root), &bin.data)
 }
 
+fn float_bytes<const N: usize>(data: &[[f32; N]]) -> Vec<u8> {
+    data.iter().flatten().flat_map(|value| value.to_le_bytes()).collect()
+}
+
 fn emit_meshes(name: &str, model: &Model, bin: &mut Bin) -> Result<(Vec<Value>, Vec<bool>)> {
     let mut gl_meshes = Vec::with_capacity(model.meshes.len());
     let mut skinned_mesh = vec![false; model.meshes.len()];
@@ -83,7 +87,6 @@ fn emit_meshes(name: &str, model: &Model, bin: &mut Bin) -> Result<(Vec<Value>, 
                     max[k] = max[k].max(position[k]);
                 }
             }
-            let bytes = |data: &[f32]| -> Vec<u8> { data.iter().flat_map(|v| v.to_le_bytes()).collect() };
             let attribute = |bin: &mut Bin, data: Vec<u8>, kind: &str, extra: Option<(Value, Value)>| {
                 let view = bin.view(&data, Some(ARRAY_BUFFER), None);
                 let mut accessor = json!({ "bufferView": view, "componentType": FLOAT, "count": count, "type": kind });
@@ -97,19 +100,18 @@ fn emit_meshes(name: &str, model: &Model, bin: &mut Bin) -> Result<(Vec<Value>, 
                 v.iter().map(|c| num(&here, *c)).collect::<Result<Vec<_>>>().map(Value::Array)
             };
             let mut attributes = Map::new();
-            let flat3: Vec<f32> = prim.positions.iter().flatten().copied().collect();
             attributes.insert(
                 "POSITION".into(),
-                json!(attribute(bin, bytes(&flat3), "VEC3", Some((bounds(min)?, bounds(max)?)))),
+                json!(attribute(bin, float_bytes(&prim.positions), "VEC3", Some((bounds(min)?, bounds(max)?)))),
             );
-            let flat3: Vec<f32> = prim.normals.iter().flatten().copied().collect();
-            attributes.insert("NORMAL".into(), json!(attribute(bin, bytes(&flat3), "VEC3", None)));
-            let flat2: Vec<f32> = prim.uvs.iter().flatten().copied().collect();
-            attributes.insert("TEXCOORD_0".into(), json!(attribute(bin, bytes(&flat2), "VEC2", None)));
+            attributes.insert("NORMAL".into(), json!(attribute(bin, float_bytes(&prim.normals), "VEC3", None)));
+            attributes.insert("TEXCOORD_0".into(), json!(attribute(bin, float_bytes(&prim.uvs), "VEC2", None)));
             if room && prim.skin.is_none() {
-                let colors = prim.colors.clone().unwrap_or_else(|| vec![[1.0; 4]; count]);
-                let flat4: Vec<f32> = colors.iter().flatten().copied().collect();
-                attributes.insert("COLOR_0".into(), json!(attribute(bin, bytes(&flat4), "VEC4", None)));
+                let colors = match &prim.colors {
+                    Some(colors) => float_bytes(colors),
+                    None => std::iter::repeat_n(1.0f32.to_le_bytes(), count * 4).flatten().collect(),
+                };
+                attributes.insert("COLOR_0".into(), json!(attribute(bin, colors, "VEC4", None)));
             }
             let index_bytes: Vec<u8> = prim.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
             let index_view = bin.view(&index_bytes, Some(ELEMENT_ARRAY_BUFFER), None);
@@ -124,8 +126,7 @@ fn emit_meshes(name: &str, model: &Model, bin: &mut Bin) -> Result<(Vec<Value>, 
                 let joint_accessor = bin.accessor(
                     json!({ "bufferView": view, "componentType": UNSIGNED_SHORT, "count": count, "type": "VEC4" }),
                 );
-                let flat4: Vec<f32> = weights.iter().flatten().copied().collect();
-                let weight_accessor = attribute(bin, bytes(&flat4), "VEC4", None);
+                let weight_accessor = attribute(bin, float_bytes(weights), "VEC4", None);
                 attributes.insert("JOINTS_0".into(), json!(joint_accessor));
                 attributes.insert("WEIGHTS_0".into(), json!(weight_accessor));
                 // The lanes the runtime reads: up to the last one that carries weight, 2 at least; the body mesh has all 4.
@@ -220,7 +221,8 @@ fn emit_nodes(name: &str, model: &Model, skinned_mesh: &[bool]) -> Result<Vec<Va
                 gl["translation"] = json!(nums(&[tx, ty, tz])?);
                 gl["rotation"] = json!(nums(&rotation(rx, ry, rz))?);
                 gl["scale"] = json!(nums(&[sx, sy, sz])?);
-                gl["extras"] = json!({ "openosaka": { "attribute": attribute, "visible": *attribute as i64 != 0, "rest": nums(rest)? } });
+                gl["extras"] =
+                    json!({ "openosaka": { "attribute": attribute, "visible": *attribute != 0, "rest": nums(rest)? } });
                 if let Some(physics) = &node.physics {
                     gl["extras"]["openosaka"]["physics"] = physics.clone();
                 }

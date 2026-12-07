@@ -12,7 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use zip::{CompressionMethod, ZipArchive};
 
-/// Mod trust limits (Plan 3 constraints).
+/// Bounds on untrusted mod sources.
 #[derive(Clone, Copy)]
 pub(super) struct Limits {
     /// Largest file, extracted, in bytes.

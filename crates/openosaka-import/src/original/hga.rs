@@ -5,10 +5,11 @@ use std::collections::HashSet;
 
 use super::{ErrorKind, FormatError, Reader};
 
-#[derive(Debug)]
 /// Parsed HGA animation member: curves, controls and groups borrowed from the source bytes.
+/// Each table retains source order; offsets retain the cross-table ordering.
+#[derive(Debug)]
 pub struct Hga<'a> {
-    /// Each table retains source order; offsets retain the cross-table ordering.
+    /// Curve records.
     pub curves: Vec<HgaCurve<'a>>,
     /// Control records that bind curves to scene targets.
     pub controls: Vec<HgaControl<'a>>,
@@ -79,7 +80,7 @@ pub struct HgaGroup<'a> {
 }
 
 /// Parse complete mode-zero curves, controls and groups, borrowing all names.
-/// Named HGA references must resolve; target nodes are resolved by SceneAssets.
+/// Named HGA references must resolve; target nodes are resolved when the scene binds a clip.
 pub fn parse_hga(bytes: &[u8]) -> Result<Hga<'_>, FormatError> {
     let mut source = Reader::new(bytes, 0, None);
     let mut parsed = Hga { curves: Vec::new(), controls: Vec::new(), groups: Vec::new(), consumed: bytes.len() };

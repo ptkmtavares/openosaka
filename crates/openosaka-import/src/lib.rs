@@ -4,18 +4,9 @@
 //! registry); never on render, runtime, scene or any GPU/window code. The parsers of the original formats are its own
 //! (`original`).
 //!
-//!
-//! Media dependency decisions (validated by `tests/it/spike.rs`):
-//! - KTX2 is written by this crate's own container code (Task 3). `basis-universal` 0.3 only emits `.basis` files
-//!   (its C++ wrapper does not expose the KTX2 writer), so the raw 16-byte UASTC LDR 4x4 blocks are read from the
-//!   `.basis` slices and wrapped in a KTX2 container (VK_FORMAT_UNDEFINED, UASTC DFD, linear, Zstd levels).
-//!   UASTC is feasible: PSNR 47.9 dB on a corpus texture.
-//! - `ktx2` 0.5 reads the container; `basisu` 0.1 (pure Rust) transcodes it to RGBA8 correctly, so the tests use
-//!   `basisu` and the `basis-universal` transcoder is not needed.
-//! - Opus: `opus` 0.4 (`opusic-sys` builds and statically links the bundled libopus with cmake). Ogg pages via `ogg`;
-//!   48 kHz resampling via `rubato` 5 (`Fft`).
-//! - Mod inputs (`modpack`, feature `mods`, decoders only): `png` 0.18 (the PNG decoder; no default features). `.wav` has an own strict
-//!   parser. There is no Opus input decoder: a `.opus` mod sound is validated by `openosaka-content` and copied.
+//! KTX2 containers are written here around the UASTC blocks emitted by `basis-universal`; `ktx2` reads the
+//! containers and `basisu` transcodes them. Opus uses the bundled libopus, `ogg` pages and `rubato` resampling.
+//! Mod inputs use the PNG decoder and a strict WAV parser. Opus input is validated by `openosaka-content` and copied.
 mod anim;
 mod error;
 mod game;

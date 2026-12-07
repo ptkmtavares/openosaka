@@ -61,11 +61,6 @@ pub fn export_profile(content: &Path, mods: &Path, file: &Path) -> Result<()> {
     let ids = order::read(mods)?;
     validate_order(content, mods, &ids)?;
     let installed = build::installed(mods)?;
-    let mut entries = Vec::with_capacity(ids.len());
-    for id in &ids {
-        let path = source_path(&installed.mods, id).ok_or_else(|| reject(format!("{id}: source missing")))?;
-        entries.push(source_entry(id, path)?);
-    }
     let parent = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let parent = fs::canonicalize(parent)?;
     for (_, path) in &installed.mods {
@@ -79,6 +74,11 @@ pub fn export_profile(content: &Path, mods: &Path, file: &Path) -> Result<()> {
             return Err(reject(format!("profile destination is inside {name}")));
         }
     }
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in &ids {
+        let path = source_path(&installed.mods, id).ok_or_else(|| reject(format!("{id}: source missing")))?;
+        entries.push(source_entry(id, path)?);
+    }
     let text = toml::to_string(&Profile { format: 1, mods: entries }).map_err(|e| reject(e.to_string()))?;
     let mut output = OpenOptions::new().write(true).create_new(true).open(file)?;
     if let Err(error) = output.write_all(text.as_bytes()) {
@@ -89,13 +89,13 @@ pub fn export_profile(content: &Path, mods: &Path, file: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Applies a profile only if every source and compiled layer matches.
+/// Applies a profile only if every source and compiled layer matches. Returns whether `order.txt` changed.
 pub fn apply_profile(content: &Path, mods: &Path, file: &Path) -> Result<bool> {
     let _lock = transaction::lock(mods)?;
     let mut bytes = Vec::new();
     fs::File::open(file)?.take(MAX_PROFILE_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_PROFILE_BYTES {
-        return Err(reject("profile exceeds 1 MiB"));
+        return Err(reject(format!("profile exceeds {MAX_PROFILE_BYTES} bytes")));
     }
     let text = std::str::from_utf8(&bytes).map_err(|e| reject(e.to_string()))?;
     let profile: Profile = toml::from_str(text).map_err(|e| reject(format!("invalid profile: {e}")))?;
