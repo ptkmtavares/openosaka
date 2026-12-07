@@ -5,6 +5,7 @@ use crate::action::ActionOrigin;
 use crate::actor::{ChainPose, ClipAction, GroupTracks, WaitAction, WalkAction, WrapperAction};
 use crate::callbacks::{CallbackAction, CallbackKind, FadeAction};
 use crate::controller::{Action, Objects};
+use crate::layer::{Layer, Layers};
 use openosaka_content::ContentError;
 use openosaka_core::math::transform_position;
 use std::fmt;
@@ -147,6 +148,12 @@ fn pose_free_object<'a>(kind: Kind) -> Option<Box<dyn Action + 'a>> {
     }
 }
 
+/// The registry entries of the layers played: the original's, then the OpenOsaka layer's hidden clips.
+pub fn entries(layers: Layers) -> impl Iterator<Item = &'static Entry> {
+    let hidden: &'static [Entry] = if layers.includes(Layer::OpenOsaka) { &HIDDEN_ENTRIES } else { &[] };
+    ENTRIES.iter().chain(hidden)
+}
+
 /// Builds every object in source order from `store` (`anims/<group>.glb`) on one running pose
 /// (`ChainPose::construct`) of `model` (OSAKA) plus `props`, the scene models whose transforms actor groups
 /// animate (see [`ChainPose::with_props`]).
@@ -154,14 +161,14 @@ pub fn build<'a>(
     store: &openosaka_content::ContentStore,
     model: &'a openosaka_content::ModelAsset,
     props: &[&'a openosaka_content::ModelAsset],
-    hidden_content: bool,
+    layers: Layers,
 ) -> Result<Registry<'a>, RegistryError> {
     crate::action::initialise_scripts();
     let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props);
-    let hidden: &[Entry] = if hidden_content { &HIDDEN_ENTRIES } else { &[] };
-    let mut objects: Vec<(&'static str, Box<dyn Action + 'a>)> = Vec::with_capacity(ENTRIES.len() + hidden.len());
-    let mut origins = Vec::with_capacity(ENTRIES.len() + hidden.len());
-    for entry in ENTRIES.iter().chain(hidden) {
+    let hidden_count = if layers.includes(Layer::OpenOsaka) { HIDDEN_ENTRIES.len() } else { 0 };
+    let mut objects: Vec<(&'static str, Box<dyn Action + 'a>)> = Vec::with_capacity(ENTRIES.len() + hidden_count);
+    let mut origins = Vec::with_capacity(ENTRIES.len() + hidden_count);
+    for entry in entries(layers) {
         if let Some(object) = pose_free_object(entry.kind) {
             objects.push((entry.action, object));
             continue;
@@ -389,7 +396,7 @@ pub const ENTRIES: [Entry; 184] = [
     Entry { action: "iceCreamRelease00", group: "osakaIceCreamRelease00", kind: Kind::Wrapper },
 ];
 
-/// Clips the pack stores and the original never registers, appended after [`ENTRIES`] when `game.hidden_content` is on:
+/// Clips the pack stores and the original never registers, appended after [`ENTRIES`] when the OpenOsaka layer is played:
 /// the crawl at the kotatsu. Source: `OSAKAKOTATSU10` in the asset catalogue.
 pub const HIDDEN_ENTRIES: [Entry; 1] =
     [Entry { action: "kotatsu10", group: "osakaKotatsu10", kind: Kind::Clip { zero_root: true } }];

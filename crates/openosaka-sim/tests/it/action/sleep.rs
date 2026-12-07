@@ -5,6 +5,7 @@ use super::{
 };
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target, fallback_script};
+use openosaka_sim::layer::Layers;
 
 fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let mut expected = target_walk_prefix("sleepIn", origins);
@@ -58,7 +59,7 @@ fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 /// and stands there before going to bed (with `FACE_GLOOM` while she stands when one more draw is below 0.7), else the
 /// original's bed-in on the stream after that draw.
 fn hidden_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
-    let setup = Actor { hidden_content: true, ..actor(origins) };
+    let setup = Actor { layers: Layers::ALL, ..actor(origins) };
     let boundary = first_draw_at_or_above(0.2);
     let bed_in = |tail: &[(&str, &[&str])]| {
         let mut expected = target_walk_prefix("sleepIn", origins);
@@ -103,7 +104,7 @@ fn sleeping_fallback_consumes_no_rng() {
         in_nightwear: false,
         latest_history: None,
         kotatsu_active: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
         action_origins: &[],
     };
     assert_eq!(fallback_script(&asleep, &mut rng), "sleeping");

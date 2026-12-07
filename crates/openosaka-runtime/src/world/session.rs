@@ -247,7 +247,7 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::ForceAction { action, params, timing } => {
-                let name = known_action(&action, self.world.sim.hidden_content())?;
+                let name = known_action(&action, self.world.sim.layers())?;
                 let params = Params::copy_of(&params).map_err(CommandError::Params)?;
                 self.force(name, params, timing);
                 Ok(())
@@ -316,10 +316,10 @@ impl<'s> Session<'s> {
     }
 
     fn play_clip(&mut self, clip: String, duration_ms: u32, timing: Timing) -> Result<(), CommandError> {
-        let hidden_content = self.world.sim.hidden_content();
-        let name = known_action(&clip, hidden_content)?;
-        if !is_clip(name, hidden_content) {
-            return Err(CommandError::NotAClip { name: clip, valid: clip_names(hidden_content) });
+        let layers = self.world.sim.layers();
+        let name = known_action(&clip, layers)?;
+        if !is_clip(name, layers) {
+            return Err(CommandError::NotAClip { name: clip, valid: clip_names(layers) });
         }
         let params = Params::copy_of(&[format!("{duration_ms}t")]).map_err(CommandError::Params)?;
         self.force(name, params, timing);

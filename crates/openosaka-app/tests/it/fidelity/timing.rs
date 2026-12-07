@@ -1,5 +1,6 @@
 //! The supplier's initial timing compared with the original's dense callback trace.
 use crate::support::sim::{Progression, osaka, store};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;
 use openosaka_sim::simulation::{Simulation, Start};
@@ -16,7 +17,7 @@ fn first_decisions_follow_the_dense05_timing() {
         clock: WorldClock::default(),
         hirahira: true,
         context_flag: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
     };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut picks = Vec::new();

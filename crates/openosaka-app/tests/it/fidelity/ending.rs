@@ -3,6 +3,7 @@
 //! seed 1791478514; the click owns it at zero cost, and the ending scene runs to handback.
 
 use crate::support::sim::{Progression, osaka, store};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::{
     ending::{EndingScene, Phase},
     scheduler::INTERVAL_MS,
@@ -72,7 +73,7 @@ fn drive(progression: &Progression) -> Drive {
         clock: WorldClock { seconds: 75_540.0, ..WorldClock::default() },
         hirahira: true,
         context_flag: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
     };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut drive = Drive::default();

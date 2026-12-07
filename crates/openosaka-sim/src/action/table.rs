@@ -1,6 +1,6 @@
 //! The action scripts of expansion `00445990` as data: key -> [`Step`]s. [`run`] interprets them; a script lists its
 //! commands, walks and RNG draws in the order the original performs them.
-use super::{Arm, Blend, Cond, FACE_COMMAND, LAST, NonZeroU16, Params, Step, Target};
+use super::{Arm, Blend, Cond, FACE_COMMAND, LAST, Layer, NonZeroU16, Params, Step, Target};
 
 /// `FCOMPS 0.1` literal (binary32 `0x3dcccccd`): the `box03` branch, the third `furo` test, the first `kotatsu` arm.
 const P10: f32 = 0.1;
@@ -120,9 +120,9 @@ const fn emit(name: &'static str, params: &[&'static str]) -> Step {
     Step::Emit(name, Params::words(params))
 }
 
-/// The steps only when `game.hidden_content` is on; the original has none there.
+/// The steps only when the OpenOsaka layer is played; the original has none there.
 const fn hidden(steps: &'static [Step]) -> Step {
-    Step::IfHiddenContent(steps, &[])
+    Step::IfLayer(Layer::OpenOsaka, steps, &[])
 }
 
 /// A command with literal float parameters.
@@ -653,14 +653,18 @@ const KOTATSU: &[Step] = &[
     Step::Draw(&[
         arm(
             below(P10),
-            &[Step::IfHiddenContent(&[cue("kotatsu00"), emit("wait", &["8000t"])], &[emit("wait", &["15000t"])])],
+            &[Step::IfLayer(
+                Layer::OpenOsaka,
+                &[cue("kotatsu00"), emit("wait", &["8000t"])],
+                &[emit("wait", &["15000t"])],
+            )],
         ),
         arm(below(P50), &[cue("kotatsu03"), emit("kotatsu04", &["10000t"]), cue("kotatsu05")]),
         arm(
             below(P80),
             &[
                 cue("kotatsu06"),
-                Step::IfHiddenContent(SNAIL, &[emit("wait", &["15000t"])]),
+                Step::IfLayer(Layer::OpenOsaka, SNAIL, &[emit("wait", &["15000t"])]),
                 face_chance!(KOTATSU_PURR_CHANCE, [10000.0, FACE_CAT_SMILE, 5000.0]),
                 cue("kotatsu07"),
             ],
@@ -724,7 +728,8 @@ const BED_IN: &[Step] = &[walk_to("sleepIn", Blend::Both), BLEND_40, cue("sleepI
 /// Going to bed: with hidden content she sometimes cannot settle. She sits on the edge of the bed (`sleepIn` cut at
 /// 2250 ms), stands up again (`sleepOut`), wanders to a spot of the room, stands there a moment and goes to bed as
 /// usual. Source: frame 135 of `osakaSleepIn00` and frame 0 of `osakaSleepOut00` are the same pose.
-const SLEEP: &[Step] = &[Step::IfHiddenContent(
+const SLEEP: &[Step] = &[Step::IfLayer(
+    Layer::OpenOsaka,
     &[Step::Draw(&[
         arm(
             below(BED_HESITATE_CHANCE),

@@ -3,7 +3,8 @@
 
 use openosaka_sim::{
     items::{ItemKind, RECEIVERS},
-    registry::{ENTRIES, Entry, HIDDEN_ENTRIES, Kind},
+    layer::Layers,
+    registry::{ENTRIES, Kind, entries},
 };
 
 use super::Needs;
@@ -195,31 +196,25 @@ pub fn items() -> Vec<ItemInfo> {
         .collect()
 }
 
-/// The registry entries of a session: the original's, and the hidden clips of a world that has `game.hidden_content`.
-fn entries(hidden_content: bool) -> impl Iterator<Item = &'static Entry> {
-    let hidden: &'static [Entry] = if hidden_content { &HIDDEN_ENTRIES } else { &[] };
-    ENTRIES.iter().chain(hidden)
-}
-
 /// Whether the registry action `name` is an animation clip (a clip, or a wrapper that plays one).
-pub(super) fn is_clip(name: &str, hidden_content: bool) -> bool {
-    entries(hidden_content).any(|entry| entry.action == name && matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
+pub(super) fn is_clip(name: &str, layers: Layers) -> bool {
+    entries(layers).any(|entry| entry.action == name && matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
 }
 
 /// Every clip action name, for the error that lists the valid ones.
-pub(super) fn clip_names(hidden_content: bool) -> Vec<&'static str> {
-    entries(hidden_content)
+pub(super) fn clip_names(layers: Layers) -> Vec<&'static str> {
+    entries(layers)
         .filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
         .map(|entry| entry.action)
         .collect()
 }
 
 /// The registry's own spelling of the action `name`, or the error that lists every valid action.
-pub(super) fn known_action(name: &str, hidden_content: bool) -> Result<&'static str, CommandError> {
-    entries(hidden_content).find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
+pub(super) fn known_action(name: &str, layers: Layers) -> Result<&'static str, CommandError> {
+    entries(layers).find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
         CommandError::UnknownAction {
             name: name.to_owned(),
-            valid: entries(hidden_content).map(|entry| entry.action).collect(),
+            valid: entries(layers).map(|entry| entry.action).collect(),
         }
     })
 }

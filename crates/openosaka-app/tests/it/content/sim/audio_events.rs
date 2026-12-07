@@ -2,6 +2,7 @@
 //! must be ordered, drain-frequency independent, and invisible to the simulation state.
 
 use crate::support::sim::{Progression, osaka, store};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::{
     AudioEvent,
     scheduler::INTERVAL_MS,
@@ -112,7 +113,7 @@ fn drive(
 fn shop_run(drain_every: usize, miss_first: bool) -> Run {
     let progression = Progression::reference();
     let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
+        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, layers: Layers::ORIGINAL };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     drive(&mut sim, "houchou", drain_every, miss_first, |run, index| {
         run.click.is_some_and(|click| index >= click + 600)
@@ -127,7 +128,7 @@ fn ending_run(drain_every: usize) -> Run {
         clock: WorldClock { seconds: 75_540.0, ..WorldClock::default() },
         hirahira: true,
         context_flag: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
     };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     drive(&mut sim, "ending", drain_every, false, |run, index| {

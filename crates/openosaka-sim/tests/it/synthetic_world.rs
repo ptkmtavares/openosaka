@@ -7,6 +7,7 @@
 use openosaka_content::ModelAsset;
 use openosaka_content::save::ProgressView;
 use openosaka_sim::action::{Command, Params};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::{Shop, ShopInput};
 use openosaka_sim::simulation::{Simulation, Start};
@@ -32,8 +33,13 @@ impl World {
 
     fn simulation(&self, seed: u32) -> Simulation<'_> {
         let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
-        let start =
-            Start { seed, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
+        let start = Start {
+            seed,
+            clock: WorldClock::default(),
+            hirahira: false,
+            context_flag: false,
+            layers: Layers::ORIGINAL,
+        };
         Simulation::new(&self.store, &self.model, &[], &progress, start).expect("synthetic world builds")
     }
 }
@@ -277,7 +283,7 @@ fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
     let model = synthetic::osaka_model();
     let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
     let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
+        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, layers: Layers::ORIGINAL };
 
     let error = Simulation::new(&store, &model, &[], &progress, start).err().expect("the build is refused");
     assert!(error.to_string().contains(missing), "{error}");
@@ -289,7 +295,7 @@ fn invalid_clip_periods_are_rejected_before_the_world_runs() {
     let model = synthetic::osaka_model();
     let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
     let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
+        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, layers: Layers::ORIGINAL };
 
     for (case, period, durations) in [
         ("fractional frame count", 0.5, vec![0.5]),
@@ -312,7 +318,7 @@ fn clip_periods_of_at_least_one_frame_remain_valid() {
     let model = synthetic::osaka_model();
     let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
     let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, hidden_content: false };
+        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, layers: Layers::ORIGINAL };
 
     for period in [1.0, 1.5, 60.0] {
         store.replace_clip("osakaStand01", period, &[period]);

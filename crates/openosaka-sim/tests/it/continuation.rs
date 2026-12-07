@@ -1,6 +1,7 @@
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::{ActorState, ChainPose, GroupTracks, WalkAction};
 use openosaka_sim::controller::{Action, Controller, Objects, Predicate};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::{predicate, registry};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -21,7 +22,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         ("third continuation parameter", "walk", "walk", Params::words(&["200", "200", "continue"])),
     ];
     for (case, previous, name, continuation_params) in cases {
-        let mut built = registry::build(&store, hgm, &[], false).unwrap();
+        let mut built = registry::build(&store, hgm, &[], Layers::ORIGINAL).unwrap();
         let mut actor = ActorState::cold_start(ChainPose::rest(hgm).unwrap());
         let mut controller = Controller::default();
         let position = predicate::actor_position(&actor);

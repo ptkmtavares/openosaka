@@ -1,5 +1,6 @@
 //! What the sound-cue tests share: the scene models, the registry's objects on one pose, and a run of the simulation that
 //! collects the HGA `Sound` cues.
+use openosaka_sim::layer::Layers;
 use std::sync::LazyLock;
 
 use openosaka_content::ModelAsset;
@@ -40,7 +41,7 @@ pub(crate) struct World<'a> {
 }
 
 pub(crate) fn world<'a>(hgm: &'a ModelAsset, props: &[&'a ModelAsset]) -> World<'a> {
-    let built = registry::build(store(), hgm, props, false).unwrap();
+    let built = registry::build(store(), hgm, props, Layers::ORIGINAL).unwrap();
     World {
         objects: built.objects,
         actor: ActorState::cold_start(built.construction_pose),
@@ -83,7 +84,7 @@ pub(crate) fn run(
         clock: WorldClock { seconds: clock.unwrap_or(WorldClock::default().seconds), ..WorldClock::default() },
         hirahira: true,
         context_flag: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
     };
     let mut sim = Simulation::new(store(), osaka(), &prop_refs, &progression.view(), start).unwrap();
     let mut cues = Vec::new();

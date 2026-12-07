@@ -3,6 +3,7 @@
 use crate::action::norm as normalized;
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
+use openosaka_sim::layer::Layers;
 
 /// Every key of `SCRIPTS` (`action/table.rs`): the keys of the original's dispatch `00445990`.
 pub(crate) const KEYS: [&str; 37] = [
@@ -206,7 +207,7 @@ impl State {
             in_nightwear: self.in_nightwear,
             latest_history: self.latest_history,
             kotatsu_active: self.kotatsu_active,
-            hidden_content: false,
+            layers: Layers::ORIGINAL,
             action_origins: &self.origins,
         }
     }
@@ -307,7 +308,7 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
                         in_nightwear: flags & 2 != 0,
                         latest_history: None,
                         kotatsu_active: flags & 4 != 0,
-                        hidden_content: false,
+                        layers: Layers::ORIGINAL,
                         action_origins: &origins,
                     };
                     let mut rng = Rng::new(seed.wrapping_mul(0x9e37_79b9));
@@ -341,7 +342,7 @@ fn every_dispatch_key_expands_and_every_other_key_does_not() {
         in_nightwear: true,
         latest_history: None,
         kotatsu_active: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
         action_origins: &origins,
     };
     for key in KEYS {

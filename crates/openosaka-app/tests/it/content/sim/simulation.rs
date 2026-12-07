@@ -1,5 +1,6 @@
 //! Determinism and visible state across simulation updates.
 use crate::support::sim::{Progression, osaka, store};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::{ShopInput, ShopStage};
 use openosaka_sim::simulation::{Simulation, Start};
@@ -23,7 +24,7 @@ struct Snapshot {
 fn run(seed: u32, updates: usize) -> (Vec<Snapshot>, bool) {
     let progression = Progression::reference();
     let start =
-        Start { seed, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
+        Start { seed, clock: WorldClock::default(), hirahira: true, context_flag: false, layers: Layers::ORIGINAL };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut states = Vec::with_capacity(updates);
     let mut ending_seen = false;
@@ -79,7 +80,7 @@ fn different_seeds_diverge() {
 fn long_sleeve_install_hides_the_base_body_through_updates() {
     let progression = Progression::reference();
     let start =
-        Start { seed: 5, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
+        Start { seed: 5, clock: WorldClock::default(), hirahira: true, context_flag: false, layers: Layers::ORIGINAL };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     assert_eq!(sim.clothing(), "pajamaOrange");
     for _ in 0..60 {

@@ -4,6 +4,7 @@
 //! walk formatter `0044c630`, expansion `00445990`.
 //! Arithmetic follows the sampled live x87 control word `007f` (24-bit, nearest).
 use crate::Rng;
+use crate::layer::{Layer, Layers};
 use std::collections::HashMap;
 use std::num::NonZeroU16;
 use std::sync::LazyLock;
@@ -82,9 +83,9 @@ pub struct Actor<'a> {
     pub sleepiness: f32,
     /// Actor byte `+5d`, selecting the change script variant.
     pub in_nightwear: bool,
-    /// `game.hidden_content`: the scripts also use content the original stores and never reaches (the clips of
-    /// `registry::HIDDEN_ENTRIES`, the rarer variants). Not in the original.
-    pub hidden_content: bool,
+    /// The layers played: the OpenOsaka layer also uses content the original stores and never reaches (the clips of
+    /// `registry::HIDDEN_ENTRIES`, the rarer variants).
+    pub layers: Layers,
     /// Latest selected-key history entry, if any.
     pub latest_history: Option<&'a str>,
     /// Registry `kotatsu` receiver activation (virtual `+18`).
@@ -138,7 +139,7 @@ pub fn fallback_script(actor: &Actor<'_>, rng: &mut Rng) -> &'static str {
         records[len] = ("roll", 20);
         len += 1;
     }
-    if actor.hidden_content {
+    if actor.layers.includes(Layer::OpenOsaka) {
         records[len] = ("doorbell", DOORBELL_WEIGHT);
         len += 1;
     }
@@ -272,8 +273,8 @@ enum Step {
     /// Actor byte `+5d` selects the steps (`change`): (set, clear). The only actor flag a script reads besides the
     /// ones the walk groups read themselves (`sleeping`, `kotatsu_active`).
     IfInNightwear(&'static [Step], &'static [Step]),
-    /// The steps of `game.hidden_content` on, or the original's steps when it is off: (on, off).
-    IfHiddenContent(&'static [Step], &'static [Step]),
+    /// The steps of a layer when it is played, or the steps otherwise: (layer, played, not played).
+    IfLayer(Layer, &'static [Step], &'static [Step]),
     /// A shared run of steps (a prefix or suffix two scripts have in common).
     Seq(&'static [Step]),
 }
@@ -310,7 +311,9 @@ fn run(steps: &[Step], actor: &Actor<'_>, rng: &mut Rng, out: &mut Vec<Command>)
                 out.push(Command { name, params: Params::floats(&[value as f32]) });
             }
             Step::IfInNightwear(set, clear) => run(if actor.in_nightwear { set } else { clear }, actor, rng, out)?,
-            Step::IfHiddenContent(on, off) => run(if actor.hidden_content { on } else { off }, actor, rng, out)?,
+            Step::IfLayer(layer, played, otherwise) => {
+                run(if actor.layers.includes(layer) { played } else { otherwise }, actor, rng, out)?
+            }
             Step::Seq(steps) => run(steps, actor, rng, out)?,
         }
     }

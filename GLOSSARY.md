@@ -23,10 +23,10 @@
 - **GpuContext** — `openosaka_render::GpuContext`, the wgpu device and shared resources used by presentation targets.
 - **Hair physics** — Source or modern motion of the hair guides; the modern solver and contacts live in [`physics/modern_hair`](crates/openosaka-scene/src/physics/modern_hair.rs).
 - **Hair view** — `HairView`, the guide and root positions in head space plus their penetration measurements, exposed by `Session::physics`.
-- **Hidden content** — Content the original stores and never reaches (an unscripted clip, a sound the original never rings, a face no clip selects); `game.hidden_content` lets the action scripts play it (`Step::IfHiddenContent`, `registry::HIDDEN_ENTRIES`, the hidden `face` command), and the `original` preset turns it off.
+- **Hidden content** — Content the original stores and never reaches (an unscripted clip, a sound the original never rings, a face no clip selects); `game.hidden_content` plays the OpenOsaka layer, so the action scripts use it (`Step::IfLayer`, `registry::HIDDEN_ENTRIES`, the hidden `face` command), and the `original` preset turns it off.
 - **Importer** — `openosaka_import::import_game`, the only conversion path from original game assets to base content.
 - **Item** — A receiver registered in `openosaka_sim::items::RECEIVERS`; saved records use `openosaka_content::save::SavedItem`.
-- **Layers (original / OpenOsaka)** — The *original layer* is what the `original` preset plays with no mods and is frozen to the original game; the *OpenOsaka layer* is everything added on top (hidden content, modern pacing, mod behavior) and evolves by review. See [AGENTS.md](AGENTS.md).
+- **Layers (original / OpenOsaka)** — The *original layer* is what the `original` preset plays with no mods and is frozen to the original game; the *OpenOsaka layer* is everything added on top (hidden content, modern pacing, mod behavior) and evolves by review. `openosaka_sim::layer::{Layer, Layers}` name them: `Start::layers` says which a world plays, and a rule outside the original layer is guarded by it (`Step::IfLayer`, `registry::entries`). See [AGENTS.md](AGENTS.md).
 - **MCP server** — `openosaka debug mcp`, a stdio adapter over one owner thread and one `Session`; stdout is JSON-RPC only.
 - **Mod** — A source package described by `ModManifest` and converted by `openosaka mod add|build` into a built layer.
 - **Pass** — One runtime iteration that advances zero or more due callbacks and may prepare a frame; see [`world/passes`](crates/openosaka-runtime/src/world/passes.rs).

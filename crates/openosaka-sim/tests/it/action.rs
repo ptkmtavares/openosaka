@@ -8,6 +8,7 @@ mod sleep;
 
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
+use openosaka_sim::layer::Layers;
 use std::sync::LazyLock;
 
 // The script tests need action names and distinct origins, not imported animation data.
@@ -76,7 +77,7 @@ fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
         in_nightwear: false,
         latest_history: None,
         kotatsu_active: true,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
         action_origins,
     }
 }

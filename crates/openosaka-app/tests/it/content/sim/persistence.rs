@@ -3,6 +3,7 @@
 use crate::support::sim::{Progression, osaka, store};
 use openosaka_content::native_save::{encode_native_save, parse_native_save};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::{
     items::{from_save, validate_native},
     scheduler::INTERVAL_MS,
@@ -27,7 +28,7 @@ struct Close {
 /// buys it and the later close is the request boundary. Steps without a close must carry no request.
 fn buy_and_close(progression: &Progression) -> Close {
     let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content: false };
+        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, layers: Layers::ORIGINAL };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut wallet_before = None;
     for _ in 0..9000 {

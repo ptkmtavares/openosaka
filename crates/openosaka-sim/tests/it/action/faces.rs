@@ -2,10 +2,11 @@
 use super::{actor, seed_where, source_action_origins, tokens};
 use openosaka_sim::Rng;
 use openosaka_sim::action::{Actor, expand_script};
+use openosaka_sim::layer::Layers;
 
 /// The commands of `key` named in `names`, in queue order, with their parameters.
 fn queued(key: &str, hidden_content: bool, seed: u32, names: &[&str]) -> Vec<(String, Vec<String>)> {
-    let setup = Actor { hidden_content, ..actor(source_action_origins()) };
+    let setup = Actor { layers: Layers::with_openosaka(hidden_content), ..actor(source_action_origins()) };
     let commands = expand_script(key, &setup, &mut Rng::new(seed)).unwrap();
     tokens(&commands).into_iter().filter(|(name, _)| names.contains(&name.as_str())).collect()
 }

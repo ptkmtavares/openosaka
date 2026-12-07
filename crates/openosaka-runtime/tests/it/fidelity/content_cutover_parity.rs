@@ -9,6 +9,7 @@
 //! The other contracts (animation periods, sound fires, cloth and hair bounds, shop and ending progression) are covered by
 //! `openosaka-import` `content_anim`, `openosaka-app` `sim_original`, `openosaka-scene` `content_assets` and the session
 //! tests in this crate, which read the original data directly.
+use openosaka_sim::layer::Layers;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -80,7 +81,7 @@ fn simulation(save: &SaveFile<'_>, start: Start) -> Simulation<'static> {
 /// Stored action origins (`0044c840`) of the registry, for the scripted expansions.
 static ORIGINS: LazyLock<Vec<ActionOrigin<'static>>> = LazyLock::new(|| {
     let props: Vec<&'static ModelAsset> = CONTENT.props.iter().collect();
-    registry::build(&STORE, &CONTENT.osaka, &props, false).expect("content registry").origins
+    registry::build(&STORE, &CONTENT.osaka, &props, Layers::ORIGINAL).expect("content registry").origins
 });
 
 fn reference_save() -> SaveFile<'static> {
@@ -219,7 +220,7 @@ fn run_flow(flow: Flow) -> Trace {
                 clock: WorldClock::default(),
                 hirahira: true,
                 context_flag: false,
-                hidden_content: false,
+                layers: Layers::ORIGINAL,
             };
             let mut sim = simulation(&reference_save(), start);
             sim.set_scripted_only(true);
@@ -231,7 +232,7 @@ fn run_flow(flow: Flow) -> Trace {
                     in_nightwear: false,
                     latest_history: None,
                     kotatsu_active: false,
-                    hidden_content: false,
+                    layers: Layers::ORIGINAL,
                     action_origins: &ORIGINS,
                 };
                 for command in expand_script(key, &actor, &mut rng).expect("expand script") {
@@ -260,7 +261,7 @@ fn run_flow(flow: Flow) -> Trace {
                         clock: WorldClock::default(),
                         hirahira: true,
                         context_flag: false,
-                        hidden_content: false,
+                        layers: Layers::ORIGINAL,
                     },
                     None,
                 )
@@ -272,7 +273,7 @@ fn run_flow(flow: Flow) -> Trace {
                         clock: WorldClock { seconds: ENDING_CLOCK, ..WorldClock::default() },
                         hirahira: true,
                         context_flag: false,
-                        hidden_content: false,
+                        layers: Layers::ORIGINAL,
                     },
                     Some("ending"),
                 )
@@ -332,7 +333,7 @@ fn clip_trace(action: &'static str) -> Trace {
         clock: WorldClock::default(),
         hirahira: true,
         context_flag: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
     };
     let mut sim = simulation(&reference_save(), start);
     sim.set_scripted_only(true);

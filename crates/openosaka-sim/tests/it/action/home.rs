@@ -6,6 +6,7 @@ use super::{
 };
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target};
+use openosaka_sim::layer::Layers;
 
 fn furo_expected(origins: &[ActionOrigin<'_>], draws: [u16; 4]) -> Vec<(String, Vec<String>)> {
     let mut expected = target_walk_prefix("doorOut00", origins);
@@ -137,7 +138,7 @@ fn kotatsu_and_papa_makura<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>>
 /// The draws before the arm (settling in) and after the crawl (rising) are at or above 0.35, so no face is queued.
 #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
 fn hidden_kotatsu<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
-    let setup = Actor { hidden_content: true, ..actor(origins) };
+    let setup = Actor { layers: Layers::ALL, ..actor(origins) };
     let step = |name: &str, params: &[&str]| (name.to_string(), params.iter().map(|p| p.to_string()).collect());
     // The draw, the draws the script makes, the arm of the draw, and the steps that stand in for the original's first `wait`.
     let arms: [(u16, usize, fn(f32) -> bool, Vec<_>); 2] = [
@@ -319,7 +320,7 @@ fn doorbell<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
             append(&mut expected, "doorOut00", &[]);
             append(&mut expected, "roomOut", &["in"]);
             append(&mut expected, "doorIn00", &[]);
-            let setup = Actor { hidden_content: true, ..actor(origins) };
+            let setup = Actor { layers: Layers::ALL, ..actor(origins) };
             Case { key: "doorbell", setup, seed, expected, expected_rng: rng.state() }
         })
         .collect()

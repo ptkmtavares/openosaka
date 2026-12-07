@@ -2,7 +2,8 @@
 //!
 //! Modules: `action`, `controller`, `scheduler` (selection and lifecycle), `actor`, `walk`, `root` (actors),
 //! `callbacks`, `registry` (callback and entry tables), `world`, `simulation` (state), `shop`, `items`, `ending`,
-//! `predicate`, `supplier`, `sound`, `audio_event`, plus the clothing helpers and `Rng`.
+//! `predicate`, `supplier`, `sound`, `audio_event`, `layer` (the original and OpenOsaka layers), plus the clothing
+//! helpers and `Rng`.
 //! Depends only on `openosaka-content` and `openosaka-core` (`openosaka-scene` is a dev-dependency for tests); must not
 //! depend on `openosaka-render`, `openosaka-runtime`, `openosaka-audio`, `openosaka-config` or any platform crate.
 //!
@@ -20,6 +21,7 @@ mod clothing;
 pub mod controller;
 pub mod ending;
 pub mod items;
+pub mod layer;
 pub mod original;
 pub mod predicate;
 pub mod registry;

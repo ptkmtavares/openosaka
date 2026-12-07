@@ -10,6 +10,7 @@ use openosaka_scene::overlay::menu::MENU_MODELS;
 use openosaka_scene::overlay::shop::{SHOP_MODELS, ShopClips};
 use openosaka_scene::scene::{AUTONOMOUS_GARMENT_MODELS, AUTONOMOUS_MODELS, AutonomousScene, SceneAssets, SceneSetup};
 use openosaka_sim::{
+    layer::Layers,
     shop::ShopRoots,
     simulation::{Simulation, Start},
     world::WorldClock,
@@ -537,7 +538,7 @@ where
             // The provider byte `+14` (`0045a0c0`) is constructed false and nothing native sets it; it is
             // never inferred from the WindowMode/CameraMode settings pair.
             context_flag: false,
-            hidden_content: spec.hidden_content,
+            layers: Layers::with_openosaka(spec.hidden_content),
         },
     };
     // Trial assembly keeps content failures retryable before handing the world to a frontend.

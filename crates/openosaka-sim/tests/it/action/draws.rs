@@ -3,6 +3,7 @@
 use super::{Case, actor, seed_for_draw_at};
 use openosaka_sim::Rng;
 use openosaka_sim::action::{Actor, ExpansionError, coordinate_target, expand_script, fallback_script, weighted_index};
+use openosaka_sim::layer::Layers;
 
 fn expected(walk: [&str; 2], teijin: &str) -> Vec<(String, Vec<String>)> {
     [
@@ -58,7 +59,7 @@ fn weighted_threshold_uses_pc24_product_and_inclusive_scan() {
 /// The final hidden record receives the last two residuals of the inclusive weighted scan.
 #[test]
 fn the_doorbell_is_a_rare_fallback_of_hidden_content() {
-    let hidden = Actor { hidden_content: true, ..actor(&[]) };
+    let hidden = Actor { layers: Layers::ALL, ..actor(&[]) };
     let ordinary = actor(&[]);
     // The eight ordinary weights total 220; adding doorbell gives 223.
     // With the inclusive scan the first doorbell residual is 221, reached at draw 32474.

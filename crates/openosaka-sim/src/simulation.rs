@@ -9,6 +9,7 @@ use crate::callbacks::{self, CallbackEvent, CallbackKind};
 use crate::clothing::AppearanceState;
 use crate::controller::{ActionWitness, Controller, ControllerError, Objects};
 use crate::ending::{self, EndingScene, SceneStep};
+use crate::layer::Layers;
 use crate::predicate::command_predicate;
 use crate::registry::{self, RegistryError};
 use crate::shop::{Shop, ShopInput, ShopView};
@@ -75,8 +76,8 @@ pub struct World<'a> {
     pub chiyo_mimi: Option<ChiyoMimiPredicates>,
     /// Stored action origins.
     pub action_origins: &'a [ActionOrigin<'a>],
-    /// `game.hidden_content`.
-    pub hidden_content: bool,
+    /// The layers played.
+    pub layers: Layers,
 }
 
 impl Brain {
@@ -196,7 +197,7 @@ fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
         kotatsu_active: (world.active)("kotatsu"),
         action_origins: world.action_origins,
         in_nightwear: brain.in_nightwear,
-        hidden_content: world.hidden_content,
+        layers: world.layers,
     }
 }
 
@@ -396,8 +397,8 @@ pub struct Start {
     pub hirahira: bool,
     /// Provider byte `+14` (context virtual `+80`, `0045a0c0`); constructor value 0 (`0045a029`).
     pub context_flag: bool,
-    /// `game.hidden_content`: use content the original stores and never reaches. Not in the original.
-    pub hidden_content: bool,
+    /// The layers played: the OpenOsaka layer uses content the original stores and never reaches (`game.hidden_content`).
+    pub layers: Layers,
 }
 
 /// Autonomous actor simulation: one [`step`](Self::step) per engine update callback.
@@ -407,7 +408,7 @@ pub struct Simulation<'a> {
     clock: WorldClock,
     lighting: Lighting,
     context_flag: bool,
-    hidden_content: bool,
+    layers: Layers,
     brain: Brain,
     controller: Controller,
     objects: Objects<'a>,
@@ -453,7 +454,7 @@ impl<'a> Simulation<'a> {
         progress: &ProgressView<'_>,
         start: Start,
     ) -> Result<Self, RegistryError> {
-        let registry = registry::build(store, model, props, start.hidden_content)?;
+        let registry = registry::build(store, model, props, start.layers)?;
         let shop = Shop::new(store)?;
         let ending_roll_period = ending::roll_period(store)?;
         Ok(Self::from_parts(registry, shop, ending_roll_period, progress, start))
@@ -487,7 +488,7 @@ impl<'a> Simulation<'a> {
             clock: start.clock,
             lighting: start.clock.lighting(),
             context_flag: start.context_flag,
-            hidden_content: start.hidden_content,
+            layers: start.layers,
             brain,
             controller,
             objects: registry.objects,
@@ -646,7 +647,7 @@ impl<'a> Simulation<'a> {
             candidate_registry: &self.items.candidates,
             chiyo_mimi: self.items.chiyo_mimi(),
             action_origins: &self.origins,
-            hidden_content: self.hidden_content,
+            layers: self.layers,
         };
         if !self.scripted_only {
             self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;
@@ -767,9 +768,9 @@ impl<'a> Simulation<'a> {
     pub fn hirahira(&self) -> bool {
         self.hirahira
     }
-    /// `game.hidden_content` as this world started with it.
-    pub fn hidden_content(&self) -> bool {
-        self.hidden_content
+    /// The layers this world started with.
+    pub fn layers(&self) -> Layers {
+        self.layers
     }
 
     // Debug mutators. Each goes through a mechanism the simulation already has (the controller queue, the item

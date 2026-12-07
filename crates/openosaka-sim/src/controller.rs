@@ -15,9 +15,7 @@ pub(crate) const INFINITE_MULTIPLIER: f32 = 1000.0;
 /// Action, shop and ending controllers require matching periods; other clips have their own playback rules.
 pub fn has_inconsistent_game_clip_periods(clip: &ClipGroup) -> bool {
     let group = &clip.name;
-    let required = crate::registry::ENTRIES
-        .iter()
-        .chain(&crate::registry::HIDDEN_ENTRIES)
+    let required = crate::registry::entries(crate::layer::Layers::ALL)
         .any(|entry| !entry.group.is_empty() && entry.group.eq_ignore_ascii_case(group))
         || [
             crate::shop::NORMAL_CLIP_GROUP,

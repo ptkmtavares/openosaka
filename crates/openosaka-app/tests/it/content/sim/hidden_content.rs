@@ -2,11 +2,13 @@
 
 use crate::support::sim::{Progression, osaka, store};
 use openosaka_sim::action::{Command, Params};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::simulation::{Simulation, Start};
 use openosaka_sim::world::WorldClock;
 
 fn simulation(hidden_content: bool, progression: &Progression) -> Simulation<'static> {
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, hidden_content };
+    let layers = Layers::with_openosaka(hidden_content);
+    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, layers };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     sim.set_scripted_only(true);
     sim

@@ -2,6 +2,7 @@
 //! save's progression.
 use crate::support::sim::{Progression, osaka, store};
 use openosaka_sim::action::{Command, Params};
+use openosaka_sim::layer::Layers;
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;
 use openosaka_sim::simulation::{Simulation, Start};
@@ -16,7 +17,7 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
         clock: WorldClock::default(),
         hirahira: true,
         context_flag: false,
-        hidden_content: false,
+        layers: Layers::ORIGINAL,
     };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
 
@@ -51,7 +52,7 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
 /// The close counts as a source writer call in both cases.
 fn close_the_houchou_offer(context_flag: bool) -> (bool, bool) {
     let progression = Progression::reference();
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag, hidden_content: false };
+    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag, layers: Layers::ORIGINAL };
     let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
     assert!(sim.force_offer("houchou"));
     let mut clicked = false;
