@@ -11,7 +11,7 @@ use openosaka_sim::{
     items::from_save,
     registry,
     scheduler::INTERVAL_MS,
-    sound::{SOUND_CUES, SoundGraph},
+    sound::{SoundGraph, cue_nodes},
 };
 
 /// Presentation cadence never changes events or state: draining every callback, every 7 or once yields the same
@@ -165,7 +165,7 @@ fn walker_gates_own_ancestor_and_item_element() {
         // At rest every target's own gate decides, except `otama`: `otamaInit` has HGM attribute 0, so the
         // unattached (placed) path is silent even though the Sound and Handling gates are open.
         assert_eq!(w.actor.pose.transforms().iter().find(|t| t.name() == "otamaInit").unwrap().render_gate(), 0.0);
-        for (name, cue) in SOUND_CUES {
+        for &(name, cue) in cue_nodes() {
             assert!(w.actor.pose.set_gate(name, 1.0), "{name} resolves");
             let want: Vec<&str> = if cue == "otama" { Vec::new() } else { vec![cue] };
             assert_eq!(cues(&graph, &w, &items, None), want, "{name} at rest");

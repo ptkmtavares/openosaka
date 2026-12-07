@@ -6,7 +6,8 @@
 
 use super::ScriptError;
 use super::read::{
-    only_fields, required_flag, required_number, required_text, required_whole, table, tables, text, text_pair,
+    flag, only_fields, required_flag, required_floats, required_number, required_text, required_whole, table, tables,
+    text, text_pair,
 };
 use crate::layer::Layer;
 use mlua::Table;
@@ -65,6 +66,8 @@ pub(crate) struct ActionDef {
     pub(crate) group: String,
     pub(crate) kind: ActionKindDef,
     pub(crate) layer: Layer,
+    /// Whether the action takes Osaka out of the scene or brings her back.
+    pub(crate) teleports: bool,
 }
 
 /// A material and the texture it shows.
@@ -92,6 +95,54 @@ pub(crate) struct AlternativeDef {
     pub(crate) pairs: Vec<PairDef>,
 }
 
+/// The cues the simulation raises by itself, by the event that raises them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Cues {
+    pub(crate) shop_open: String,
+    pub(crate) shop_pay: String,
+    pub(crate) doorbell: String,
+}
+
+/// The TV shop's clips, timing and money dial.
+#[derive(Debug, Clone)]
+pub(crate) struct ShopTuning {
+    pub(crate) normal_clip: String,
+    pub(crate) ending_clip: String,
+    pub(crate) animate_clip: String,
+    pub(crate) countdown_rate: f32,
+    pub(crate) close_after_ms: f32,
+    pub(crate) spin_step: f32,
+    pub(crate) dial_initial_rate: f32,
+    pub(crate) dial_ease_rate: f32,
+    pub(crate) dial_ease_limit: f32,
+    pub(crate) dial_ease_base: f32,
+    pub(crate) dial_ease_curve_rate: f32,
+    pub(crate) dial_ease_angle: f32,
+    pub(crate) chain_translation: [f32; 3],
+}
+
+/// The ending scene's clip, timers, counters and smoke particles.
+#[derive(Debug, Clone)]
+pub(crate) struct EndingTuning {
+    pub(crate) roll_group: String,
+    pub(crate) roll_speed: f32,
+    pub(crate) camera_distance: f32,
+    pub(crate) init_duration_ms: f32,
+    pub(crate) camera_eye: [f32; 3],
+    pub(crate) fade_out_mask_start_ms: f32,
+    pub(crate) fade_out_mask_end_ms: f32,
+    pub(crate) fade_out_end_ms: f32,
+    pub(crate) fade_in_mask_start_ms: f32,
+    pub(crate) fade_in_mask_end_ms: f32,
+    pub(crate) freeze_from_roll_update: u32,
+    pub(crate) exit_last_update: u32,
+    pub(crate) emission_start: [f32; 3],
+    pub(crate) emission_end: [f32; 3],
+    pub(crate) spawn_age: f32,
+    pub(crate) lifetime: f32,
+    pub(crate) hidden_size: f32,
+}
+
 /// Everything the plain prototypes declared.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TableDefs {
@@ -100,10 +151,20 @@ pub(crate) struct TableDefs {
     pub(crate) actions: Vec<ActionDef>,
     pub(crate) garments: Vec<GarmentDef>,
     pub(crate) alternatives: Vec<AlternativeDef>,
+    /// `(property base, cue key)` of the sound nodes, in handle-slot order.
+    pub(crate) sound_cues: Vec<(String, String)>,
+    /// The scene elements the sound walker visits, in walker order.
+    pub(crate) sound_elements: Vec<String>,
+    /// The cues the simulation raises, by event name.
+    pub(crate) cues: Vec<(String, String)>,
+    pub(crate) shop: Option<ShopTuning>,
+    pub(crate) ending: Option<EndingTuning>,
 }
 
 /// Most `changeAcce` buckets an accessory can name: caps, ears, glasses, tails and belt, sets.
 const MAX_BUCKET: u32 = 4;
+/// The events the simulation raises a cue for.
+const REQUIRED_CUES: [&str; 3] = ["shop_open", "shop_pay", "doorbell"];
 /// Most garments the wardrobe holds: the selection keeps one bit per garment in a `u32`.
 pub(crate) const MAX_GARMENTS: usize = 32;
 
@@ -165,12 +226,13 @@ pub(super) fn declare_action(
 ) -> Result<(), ScriptError> {
     let kind = required_text(prototype, "kind", what)?;
     let (kind, fields): (_, &[&str]) = match kind.as_str() {
-        "clip" => {
-            (ActionKindDef::Clip { zero_root: required_flag(prototype, "zero_root", what)? }, &["group", "zero_root"])
-        }
+        "clip" => (
+            ActionKindDef::Clip { zero_root: required_flag(prototype, "zero_root", what)? },
+            &["group", "zero_root", "teleports"],
+        ),
         "walk" => {
             let rate = required_number(prototype, "rate", what)?;
-            (ActionKindDef::Walk { rate: rate as f32 }, &["group", "rate"])
+            (ActionKindDef::Walk { rate: rate as f32 }, &["group", "rate", "teleports"])
         }
         "wrapper" => (
             ActionKindDef::Wrapper {
@@ -178,7 +240,7 @@ pub(super) fn declare_action(
                 child: required_text(prototype, "child", what)?,
                 at_set: required_flag(prototype, "at_set", what)?,
             },
-            &["group", "parent", "child", "at_set"],
+            &["group", "parent", "child", "at_set", "teleports"],
         ),
         "wait" => (ActionKindDef::Wait, &[]),
         "fade" => (ActionKindDef::Fade, &[]),
@@ -225,7 +287,8 @@ pub(super) fn declare_action(
     if defs.actions.iter().any(|action| action.name == name) {
         return Err(declared_twice(what));
     }
-    defs.actions.push(ActionDef { name: name.to_owned(), group, kind, layer });
+    let teleports = flag(prototype, "teleports", what)?.unwrap_or(false);
+    defs.actions.push(ActionDef { name: name.to_owned(), group, kind, layer, teleports });
     Ok(())
 }
 
@@ -262,7 +325,158 @@ pub(super) fn declare_alternative(
     Ok(())
 }
 
+pub(super) fn declare_sound_cue(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "cue"], what)?;
+    let cue = required_text(prototype, "cue", what)?;
+    if defs.sound_cues.iter().any(|(base, _)| base == name) {
+        return Err(declared_twice(what));
+    }
+    defs.sound_cues.push((name.to_owned(), cue));
+    Ok(())
+}
+
+pub(super) fn declare_sound_element(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name"], what)?;
+    if defs.sound_elements.iter().any(|element| element == name) {
+        return Err(declared_twice(what));
+    }
+    defs.sound_elements.push(name.to_owned());
+    Ok(())
+}
+
+pub(super) fn declare_cue(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "key"], what)?;
+    let key = required_text(prototype, "key", what)?;
+    if defs.cues.iter().any(|(event, _)| event == name) {
+        return Err(declared_twice(what));
+    }
+    defs.cues.push((name.to_owned(), key));
+    Ok(())
+}
+
+pub(super) fn declare_shop(defs: &mut TableDefs, prototype: &Table, what: &str) -> Result<(), ScriptError> {
+    only_fields(
+        prototype,
+        &[
+            "type",
+            "name",
+            "normal_clip",
+            "ending_clip",
+            "animate_clip",
+            "countdown_rate",
+            "close_after_ms",
+            "spin_step",
+            "dial_initial_rate",
+            "dial_ease_rate",
+            "dial_ease_limit",
+            "dial_ease_base",
+            "dial_ease_curve_rate",
+            "dial_ease_angle",
+            "chain_translation",
+        ],
+        what,
+    )?;
+    let number = |field: &str| required_number(prototype, field, what).map(|value| value as f32);
+    let shop = ShopTuning {
+        normal_clip: required_text(prototype, "normal_clip", what)?,
+        ending_clip: required_text(prototype, "ending_clip", what)?,
+        animate_clip: required_text(prototype, "animate_clip", what)?,
+        countdown_rate: number("countdown_rate")?,
+        close_after_ms: number("close_after_ms")?,
+        spin_step: number("spin_step")?,
+        dial_initial_rate: number("dial_initial_rate")?,
+        dial_ease_rate: number("dial_ease_rate")?,
+        dial_ease_limit: number("dial_ease_limit")?,
+        dial_ease_base: number("dial_ease_base")?,
+        dial_ease_curve_rate: number("dial_ease_curve_rate")?,
+        dial_ease_angle: number("dial_ease_angle")?,
+        chain_translation: required_floats(prototype, "chain_translation", what)?,
+    };
+    if defs.shop.replace(shop).is_some() {
+        return Err(declared_twice(what));
+    }
+    Ok(())
+}
+
+pub(super) fn declare_ending(defs: &mut TableDefs, prototype: &Table, what: &str) -> Result<(), ScriptError> {
+    only_fields(
+        prototype,
+        &[
+            "type",
+            "name",
+            "roll_group",
+            "roll_speed",
+            "camera_distance",
+            "init_duration_ms",
+            "camera_eye",
+            "fade_out_mask_start_ms",
+            "fade_out_mask_end_ms",
+            "fade_out_end_ms",
+            "fade_in_mask_start_ms",
+            "fade_in_mask_end_ms",
+            "freeze_from_roll_update",
+            "exit_last_update",
+            "emission_start",
+            "emission_end",
+            "spawn_age",
+            "lifetime",
+            "hidden_size",
+        ],
+        what,
+    )?;
+    let number = |field: &str| required_number(prototype, field, what).map(|value| value as f32);
+    let count = |field: &str| required_whole(prototype, field, u32::MAX, what);
+    let ending = EndingTuning {
+        roll_group: required_text(prototype, "roll_group", what)?,
+        roll_speed: number("roll_speed")?,
+        camera_distance: number("camera_distance")?,
+        init_duration_ms: number("init_duration_ms")?,
+        camera_eye: required_floats(prototype, "camera_eye", what)?,
+        fade_out_mask_start_ms: number("fade_out_mask_start_ms")?,
+        fade_out_mask_end_ms: number("fade_out_mask_end_ms")?,
+        fade_out_end_ms: number("fade_out_end_ms")?,
+        fade_in_mask_start_ms: number("fade_in_mask_start_ms")?,
+        fade_in_mask_end_ms: number("fade_in_mask_end_ms")?,
+        freeze_from_roll_update: count("freeze_from_roll_update")?,
+        exit_last_update: count("exit_last_update")?,
+        emission_start: required_floats(prototype, "emission_start", what)?,
+        emission_end: required_floats(prototype, "emission_end", what)?,
+        spawn_age: number("spawn_age")?,
+        lifetime: number("lifetime")?,
+        hidden_size: number("hidden_size")?,
+    };
+    // A fade ramps from its start to its end: equal bounds would divide by zero.
+    if ending.fade_out_mask_start_ms >= ending.fade_out_mask_end_ms
+        || ending.fade_in_mask_start_ms >= ending.fade_in_mask_end_ms
+    {
+        return Err(ScriptError::invalid(format!("{what}: a mask fade must end after it starts")));
+    }
+    if defs.ending.replace(ending).is_some() {
+        return Err(declared_twice(what));
+    }
+    Ok(())
+}
+
 impl TableDefs {
+    /// The cue of the event `event`, or an error naming it when the tables declare none.
+    pub(crate) fn cue(&self, event: &str) -> Result<&str, ScriptError> {
+        self.cues
+            .iter()
+            .find(|(name, _)| name == event)
+            .map(|(_, key)| key.as_str())
+            .ok_or_else(|| ScriptError::invalid(format!("the cue `{event}` is missing")))
+    }
+
     /// Fails on what the simulation would otherwise meet as a panic or a silent change of order: receivers out of key-byte
     /// order (the item map's order, which the candidate scan follows), an accessory without a receiver or a receiver of the
     /// class without an accessory, a garment that selects a missing body variant and a wardrobe too large for its bit mask.
@@ -281,6 +495,18 @@ impl TableDefs {
             if !self.accessories.iter().any(|accessory| accessory.name == item.name) {
                 return invalid(format!("the accessory item `{}` has no accessory prototype", item.name));
             }
+        }
+        if self.shop.is_none() {
+            return invalid("the shop is missing".to_owned());
+        }
+        if self.ending.is_none() {
+            return invalid("the ending is missing".to_owned());
+        }
+        if self.sound_cues.is_empty() || self.sound_elements.is_empty() {
+            return invalid("the sound cues and the sound elements cannot be empty".to_owned());
+        }
+        for event in REQUIRED_CUES {
+            self.cue(event)?;
         }
         if self.garments.len() > MAX_GARMENTS {
             return invalid(format!("{} garments, at most {MAX_GARMENTS} fit the wardrobe", self.garments.len()));

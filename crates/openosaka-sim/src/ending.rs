@@ -11,38 +11,11 @@ use crate::Rng;
 use crate::audio_event::AudioEvent;
 use crate::controller::{Clip, content_clip_period};
 use crate::registry::RegistryError;
+use crate::tables::tables;
 use openosaka_core::math::Vec3;
-
-/// The end-roll clip group (source `animation/ending/endRoll.hga`, member `ENDROLL`).
-pub(crate) const ENDROLL_GROUP: &str = "endRoll";
-
-/// EndRoll `animParam` constructor literal (`0x3f8ed917`, 1.116).
-const ROLL_SPEED: f32 = 1.116;
-/// Init constructor defaults `cameraDist` (1000) and `counterConst` (21000).
-const CAMERA_DISTANCE: f32 = 1000.0;
-const INIT_DURATION_MS: f32 = 21_000.0;
-/// Eye override `(0, 100, -100)` written by Init.enter (`0040d260`).
-const CAMERA_OVERRIDE: Vec3 = [0.0, 100.0, -100.0];
-/// FadeOut defaults: `maskStartTime` 3000, `maskEndTime` 10000, `endTime` 10000.
-const FADE_OUT_MASK_START_MS: f32 = 3_000.0;
-const FADE_OUT_MASK_END_MS: f32 = 10_000.0;
-const FADE_OUT_END_MS: f32 = 10_000.0;
-/// FadeIn defaults: `maskStartTime` 1000, `maskEndTime` 4000.
-const FADE_IN_MASK_START_MS: f32 = 1_000.0;
-const FADE_IN_MASK_END_MS: f32 = 4_000.0;
-/// EndRoll freezes from its fourth update on (`counter > 3`).
-const FREEZE_FROM_ROLL_UPDATE: u32 = 4;
-/// Exit finishes on its sixth update (`counter > 5`).
-const EXIT_LAST_UPDATE: u32 = 6;
 
 /// Smoke particles (`+0x44`, 64 × `0x28` bytes).
 const PARTICLES: usize = 64;
-/// Emission segment `(-35, 93, -150) → (35, 93, -150)` (`0041d1b0`).
-const EMISSION_START: Vec3 = [-35.0, 93.0, -150.0];
-const EMISSION_END: Vec3 = [35.0, 93.0, -150.0];
-/// Age written to every particle by Init.enter; respawn happens above `LIFETIME` (10.0).
-const SPAWN_AGE: f32 = 11.0;
-const LIFETIME: f32 = 10.0;
 /// `[4e436c]`: centre of the offset and velocity draws.
 const HALF: f32 = 0.5;
 /// `[4e5be8]` = 2^-10 (segment fraction, offset and velocity scale).
@@ -61,9 +34,6 @@ const START_AGE_SCALE: f32 = -0.009765625;
 const ROTATION_RATE_SCALE: f32 = 0.001953125;
 /// `[4e5bec]` = pi/180.
 const DEG_TO_RAD: f32 = 0.017453289;
-/// `0x38d1b717`: puff size while a particle has not started.
-const HIDDEN_SIZE: f32 = 0.0001;
-
 /// Phases in FSM index order (state vtables `004e5324`..`004e53b8`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -313,10 +283,10 @@ impl EndingScene {
         match phase {
             Phase::Entrypoint => {}
             Phase::Init => {
-                self.camera_override = Some((CAMERA_OVERRIDE, CAMERA_DISTANCE));
+                self.camera_override = Some((tables().ending.camera_eye, tables().ending.camera_distance));
                 audio.push(AudioEvent::LoadMusic);
                 for particle in &mut self.smoke {
-                    particle.age = SPAWN_AGE;
+                    particle.age = tables().ending.spawn_age;
                 }
                 self.timer_ms = 0.0;
             }
@@ -365,7 +335,7 @@ impl EndingScene {
             Phase::Init => {
                 self.timer_ms += self.dt_ms;
                 self.update_smoke(rng);
-                if self.timer_ms >= INIT_DURATION_MS {
+                if self.timer_ms >= tables().ending.init_duration_ms {
                     self.request_next();
                 }
                 true
@@ -373,10 +343,15 @@ impl EndingScene {
             Phase::FadeOut => {
                 self.timer_ms += self.dt_ms;
                 self.update_smoke(rng);
-                if self.timer_ms >= FADE_OUT_MASK_START_MS {
-                    self.mask_alpha = ramp(self.timer_ms, FADE_OUT_MASK_START_MS, FADE_OUT_MASK_END_MS).min(1.0);
+                if self.timer_ms >= tables().ending.fade_out_mask_start_ms {
+                    self.mask_alpha = ramp(
+                        self.timer_ms,
+                        tables().ending.fade_out_mask_start_ms,
+                        tables().ending.fade_out_mask_end_ms,
+                    )
+                    .min(1.0);
                 }
-                if self.timer_ms >= FADE_OUT_END_MS {
+                if self.timer_ms >= tables().ending.fade_out_end_ms {
                     self.request_next();
                     false
                 } else {
@@ -385,11 +360,11 @@ impl EndingScene {
             }
             Phase::EndRoll => {
                 self.counter += 1;
-                if self.counter >= FREEZE_FROM_ROLL_UPDATE {
+                if self.counter >= tables().ending.freeze_from_roll_update {
                     self.gates.mask = false;
                     self.frozen = true;
                 }
-                self.roll.update(self.dt_ms * ROLL_SPEED);
+                self.roll.update(self.dt_ms * tables().ending.roll_speed);
                 if self.roll.clip.is_some() {
                     true
                 } else {
@@ -399,10 +374,16 @@ impl EndingScene {
             }
             Phase::FadeIn => {
                 self.timer_ms += self.dt_ms;
-                if self.timer_ms >= FADE_IN_MASK_START_MS {
-                    self.mask_alpha = (1.0 - ramp(self.timer_ms, FADE_IN_MASK_START_MS, FADE_IN_MASK_END_MS)).max(0.0);
+                if self.timer_ms >= tables().ending.fade_in_mask_start_ms {
+                    self.mask_alpha = (1.0
+                        - ramp(
+                            self.timer_ms,
+                            tables().ending.fade_in_mask_start_ms,
+                            tables().ending.fade_in_mask_end_ms,
+                        ))
+                    .max(0.0);
                 }
-                if self.timer_ms >= FADE_IN_MASK_END_MS {
+                if self.timer_ms >= tables().ending.fade_in_mask_end_ms {
                     self.request_next();
                     false
                 } else {
@@ -411,7 +392,7 @@ impl EndingScene {
             }
             Phase::Exit => {
                 self.counter += 1;
-                if self.counter >= EXIT_LAST_UPDATE {
+                if self.counter >= tables().ending.exit_last_update {
                     self.request_next();
                 }
                 true
@@ -429,7 +410,7 @@ impl EndingScene {
 
 /// Period of the end-roll clip (`anims/endRoll.glb`) loaded from `store`.
 pub fn roll_period(store: &openosaka_content::ContentStore) -> Result<f32, RegistryError> {
-    content_clip_period(store, ENDROLL_GROUP)
+    content_clip_period(store, &tables().ending.roll_group)
 }
 
 /// `(time - start) / (end - start)`. The x87 control word of the original is `007f` (single precision),
@@ -441,7 +422,8 @@ fn ramp(time: f32, start: f32, end: f32) -> f32 {
 /// Particle update (`00457540`): respawn above `LIFETIME`, then age and rotation steps, the mesh
 /// values, and the move for particles that have started.
 fn update_particle(particle: &mut Particle, rng: &mut Rng) {
-    if particle.age > LIFETIME {
+    let ending = &tables().ending;
+    if particle.age > ending.lifetime {
         respawn(particle, rng);
     }
     particle.age += particle.age_rate;
@@ -453,10 +435,10 @@ fn update_particle(particle: &mut Particle, rng: &mut Rng) {
         }
         particle.size = particle.age;
     } else {
-        particle.size = HIDDEN_SIZE;
+        particle.size = ending.hidden_size;
     }
     particle.angle = particle.rotation * DEG_TO_RAD;
-    particle.alpha = (LIFETIME - particle.age) * TENTH;
+    particle.alpha = (ending.lifetime - particle.age) * TENTH;
 }
 
 /// Respawn (`00457230`): eleven draws from the shared LCG, in this order. The first draw is
@@ -464,9 +446,10 @@ fn update_particle(particle: &mut Particle, rng: &mut Rng) {
 fn respawn(particle: &mut Particle, rng: &mut Rng) {
     rng.next_u15();
     let fraction = unsigned_10(rng) * UNIT_1024;
+    let (start, end) = (tables().ending.emission_start, tables().ending.emission_end);
     for axis in 0..3 {
-        let span = EMISSION_END[axis] - EMISSION_START[axis];
-        particle.position[axis] = EMISSION_START[axis] + span * fraction;
+        let span = end[axis] - start[axis];
+        particle.position[axis] = start[axis] + span * fraction;
     }
     let offset = [offset_draw(rng, UNIT_1024), offset_draw(rng, UNIT_2048), offset_draw(rng, UNIT_1024)];
     let unit = normalize(offset);

@@ -10,18 +10,21 @@ use crate::items::ItemKind;
 use crate::layer::Layer;
 use crate::registry::{Binding, Entry, Kind};
 use crate::script::{
-    ActionKindDef, AlternativeDef, CallbackName, Declared, ItemClass, PairDef, Scope, ScriptError, TableDefs, Vm,
-    finish_data_stage, install_data_stage,
+    ActionKindDef, AlternativeDef, CallbackName, Cues, Declared, EndingTuning, ItemClass, PairDef, Scope, ScriptError,
+    ShopTuning, TableDefs, Vm, finish_data_stage, install_data_stage,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
 /// The files of the built-in tables, in the order the data stage runs them.
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 6] = [
     ("items.luau", include_str!("../rules/items.luau")),
     ("registry.luau", include_str!("../rules/registry.luau")),
     ("clothing.luau", include_str!("../rules/clothing.luau")),
+    ("sound.luau", include_str!("../rules/sound.luau")),
+    ("shop.luau", include_str!("../rules/shop.luau")),
+    ("ending.luau", include_str!("../rules/ending.luau")),
 ];
 
 /// One accessory: its key, its scene node and its `changeAcce` bucket.
@@ -53,6 +56,16 @@ pub(crate) struct Tables {
     pub(crate) alternatives: Vec<Alternative>,
     /// The install inputs of every garment.
     pub(crate) installs: Vec<Install>,
+    /// The actions that take Osaka out of the scene or bring her back.
+    pub(crate) teleporting: Vec<&'static str>,
+    /// `(property base, cue key)` of the sound nodes, in handle-slot order.
+    pub(crate) sound_cues: Vec<(&'static str, &'static str)>,
+    /// The scene elements the sound walker visits, in walker order.
+    pub(crate) sound_elements: Vec<&'static str>,
+    /// The cues the simulation raises by itself.
+    pub(crate) cues: Cues,
+    pub(crate) shop: ShopTuning,
+    pub(crate) ending: EndingTuning,
 }
 
 static TABLES: LazyLock<Tables> = LazyLock::new(builtin_tables);
@@ -89,7 +102,21 @@ fn load(files: &[(&str, &str)]) -> Result<Tables, ScriptError> {
     finish_data_stage(&vm, &declared)?;
     let defs = declared.borrow_mut().take().tables;
     defs.check()?;
-    let TableDefs { items, accessories, actions, garments, alternatives } = defs;
+    let cues = Cues {
+        shop_open: defs.cue("shop_open")?.to_owned(),
+        shop_pay: defs.cue("shop_pay")?.to_owned(),
+        doorbell: defs.cue("doorbell")?.to_owned(),
+    };
+    let TableDefs {
+        items, accessories, actions, garments, alternatives, sound_cues, sound_elements, shop, ending, ..
+    } = defs;
+    let (Some(shop), Some(ending)) = (shop, ending) else {
+        return Err(ScriptError::invalid("the shop or the ending is missing".to_owned()));
+    };
+    let sound_cues = sound_cues.into_iter().map(|(base, cue)| (leak(base), leak(cue))).collect();
+    let sound_elements = sound_elements.into_iter().map(leak).collect();
+    let teleporting =
+        actions.iter().filter(|action| action.teleports).map(|action| leak(action.name.clone())).collect();
     let receivers = items
         .into_iter()
         .map(|item| {
@@ -150,7 +177,23 @@ fn load(files: &[(&str, &str)]) -> Result<Tables, ScriptError> {
         .into_iter()
         .map(|AlternativeDef { node, pairs: list }| Alternative { node: leak(node), pairs: pairs(list) })
         .collect();
-    Ok(Tables { receivers, accessories, nodes, entries, hidden_entries, wrappers, wardrobe, alternatives, installs })
+    Ok(Tables {
+        receivers,
+        accessories,
+        nodes,
+        entries,
+        hidden_entries,
+        wrappers,
+        wardrobe,
+        alternatives,
+        installs,
+        teleporting,
+        sound_cues,
+        sound_elements,
+        cues,
+        shop,
+        ending,
+    })
 }
 
 #[cfg(test)]
@@ -169,6 +212,9 @@ mod tests {
         assert_eq!(tables.wardrobe.len(), 22);
         assert_eq!(tables.installs.len(), 22);
         assert_eq!(tables.alternatives.len(), 2);
+        assert_eq!(tables.sound_cues.len(), 18, "sound handles of `FUN_0042d8c0`");
+        assert_eq!(tables.sound_elements.len(), 25, "children of `renderRootMain`");
+        assert_eq!(tables.teleporting.len(), 5, "doors and teleporter clips");
         // The receivers are in key-byte order, as the item map is.
         assert!(tables.receivers.windows(2).all(|pair| pair[0].0.as_bytes() < pair[1].0.as_bytes()));
     }
@@ -221,8 +267,35 @@ mod tests {
                 "twice",
             ),
         ] {
-            let error = load(&[("bad.luau", source)]).expect_err("the file is refused").to_string();
+            // The sound, shop and ending files stand in for the tables a complete set always has.
+            let files = [FILES[3], FILES[4], FILES[5], ("bad.luau", source)];
+            let error = load(&files).expect_err("the file is refused").to_string();
             assert!(error.contains(named), "{error}");
         }
+    }
+
+    #[test]
+    fn tables_the_simulation_reads_cannot_be_left_out() {
+        let sound = FILES[3];
+        let shop = FILES[4];
+        let ending = FILES[5];
+        for (files, named) in [
+            (vec![shop, ending], "sound cues"),
+            (vec![sound, ending], "the shop is missing"),
+            (vec![sound, shop], "the ending is missing"),
+        ] {
+            let error = load(&files).expect_err("the set is incomplete").to_string();
+            assert!(error.contains(named), "{error}");
+        }
+        let without_pay = sound.1.replace("shop_pay", "shop_paid");
+        let error = load(&[("sound.luau", &without_pay), shop, ending]).expect_err("a cue is missing").to_string();
+        assert!(error.contains("shop_pay"), "{error}");
+        let backwards = ending.1.replace("fade_in_mask_end_ms = 4000", "fade_in_mask_end_ms = 1000");
+        let error =
+            load(&[sound, shop, ("ending.luau", &backwards)]).expect_err("a fade ends before it starts").to_string();
+        assert!(error.contains("must end after it starts"), "{error}");
+        let typo = shop.1.replace("spin_step", "spin_stp");
+        let error = load(&[sound, ("shop.luau", &typo), ending]).expect_err("a field is misspelled").to_string();
+        assert!(error.contains("spin_stp"), "{error}");
     }
 }

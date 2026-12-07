@@ -22,7 +22,9 @@ pub(crate) use actions::ActionCall;
 pub use data::{ChoiceDef, ReplaceDef};
 pub(crate) use data::{Declared, MAX_STAGE_RECORDS, RecordDef, Scope, ScriptDef, WeightDef};
 pub(crate) use facts::{PickCall, with_facts};
-pub(crate) use tables::{ActionKindDef, AlternativeDef, CallbackName, ItemClass, PairDef, TableDefs};
+pub(crate) use tables::{
+    ActionKindDef, AlternativeDef, CallbackName, Cues, EndingTuning, ItemClass, PairDef, ShopTuning, TableDefs,
+};
 
 use mlua::chunk::ChunkMode;
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};

@@ -46,22 +46,14 @@ pub struct Entry {
     pub kind: Kind,
 }
 
-/// The actions that take Osaka out of the scene or bring her back, or use the teleporter item: the door actions
-/// (`doorOut00` leaves, `doorIn00` comes in; the `eat`, `furo` and `otama` builders queue them around `roomOut`) and the
-/// clips of the teleporter item (the `teleporter` builder queues `teleporter01`, or `teleporter00`, `teleporter00`,
-/// `teleporter02`, `wait` and `doorIn00`). The original's action table carries no such field; this is derived once from those
-/// builders (`action::expand_script`) and from the table's own names, and is the only place that names them. The item handling
-/// clips (`teleporterHandle*`, `teleporterRelease*`) carry the item, they do not relocate her. Presentation reads it to cut
-/// instead of blending across the relocation; the simulation does not use it.
-const TELEPORTING: [&str; 5] = ["doorOut00", "doorIn00", "teleporter00", "teleporter01", "teleporter02"];
-
-/// Whether the action named `action` really teleports Osaka (see `TELEPORTING`); a name outside the registry does not.
+/// Whether the action named `action` really teleports Osaka (the `teleports` flag of its prototype in
+/// `rules/registry.luau`); a name outside the registry does not.
 pub fn teleports(action: &str) -> bool {
-    TELEPORTING.contains(&action)
+    tables().teleporting.contains(&action)
 }
 
 impl Entry {
-    /// Whether this action really teleports Osaka (see `TELEPORTING`).
+    /// Whether this action really teleports Osaka (see [`teleports`]).
     pub fn teleports(&self) -> bool {
         teleports(self.action)
     }
@@ -244,7 +236,7 @@ pub fn wrappers() -> &'static [Binding] {
 
 #[cfg(test)]
 mod tests {
-    use super::{TELEPORTING, base_entries, hidden_entries};
+    use super::{base_entries, hidden_entries};
 
     #[test]
     fn action_names_do_not_shadow_another_registered_object() {
@@ -254,13 +246,10 @@ mod tests {
         }
     }
 
-    /// The category is exactly the table's door and teleporter-clip actions: a name in the category that is not an action, or a
-    /// door or `teleporter0N` action outside it, is a mistake in [`TELEPORTING`].
+    /// The category is exactly the table's door and teleporter-clip actions: a door or `teleporter0N` action outside it, or
+    /// another action in it, is a mistake in the `teleports` flags of `rules/registry.luau`.
     #[test]
     fn the_teleport_category_is_the_door_and_teleporter_clip_actions_of_the_table() {
-        for name in TELEPORTING {
-            assert!(base_entries().iter().any(|entry| entry.action == name), "{name} is not an action of the table");
-        }
         for entry in base_entries() {
             let named = entry.action.starts_with("doorOut")
                 || entry.action.starts_with("doorIn")

@@ -14,60 +14,19 @@
 use crate::actor::ChainPose;
 use crate::audio_event::AudioEvent;
 use crate::simulation::Items;
+use crate::tables::tables;
 
-/// `(property base, cue key)` in handle-slot order (`439e6d..43adf2`, slots `+0x164..+0x1a8`).
-pub const SOUND_CUES: [(&str, &str); 18] = [
-    ("lightSaberSound", "lightSaber"),
-    ("teleporterSound0", "teleporterIn"),
-    ("teleporterSound1", "teleporterOut"),
-    ("congaSound0", "conga0"),
-    ("congaSound1", "conga1"),
-    ("congaSound2", "conga2"),
-    ("congaSound3", "conga3"),
-    ("otamaSound", "otama"),
-    ("bodyBladeSound", "bodyBlade"),
-    ("doorOutSound", "doorOut"),
-    ("doorInSound", "doorIn"),
-    ("chairSound0", "chair0"),
-    ("chairSound1", "chair1"),
-    ("furoSound0", "furo0"),
-    ("furoSound1", "furo1"),
-    ("furoSound2", "furo2"),
-    ("furoSound3", "furo3"),
-    ("tvBrokenSound", "tvBroken"),
-];
+/// `(property base, cue key)` in handle-slot order (`439e6d..43adf2`, slots `+0x164..+0x1a8`), declared in
+/// `rules/sound.luau`.
+pub fn cue_nodes() -> &'static [(&'static str, &'static str)] {
+    &tables().sound_cues
+}
 
-/// Children of `renderRootMain` (the instance elements, one per model) in list order, read from the live original's
-/// rest tree. The walker visits them in this order, so
-/// it is the cross-model order of simultaneous cues. Each element parents its model root (`<item>Root`, the OSAKA
-/// model's `osaka2002`).
-const ELEMENT_ORDER: [&str; 25] = [
-    "room_root",
-    "osaka_mdl_root",
-    "door_root",
-    "chair_root",
-    "tv_root",
-    "kotatsu_root",
-    "bodyBlade_root",
-    "domohornWinkle_root",
-    "punchingBag_root",
-    "bodyVac_root",
-    "lightSaber_root",
-    "papaMakura_root",
-    "segway_root",
-    "bodyVibrator_root",
-    "teleporter_root",
-    "conga_root",
-    "houchou_root",
-    "otama_root",
-    "flypanB_root",
-    "reizouko_root",
-    "senpuki_root",
-    "milk_root",
-    "iceCream_root",
-    "furin_root",
-    "diabolos_root",
-];
+/// Children of `renderRootMain` (the instance elements, one per model) in list order, read from the live original's rest
+/// tree; the walker visits them in this order (`rules/sound.luau`).
+fn element_order() -> &'static [&'static str] {
+    &tables().sound_elements
+}
 
 /// One model root the walker enters, and the gate of the instance element above it.
 #[derive(Debug)]
@@ -104,7 +63,7 @@ impl SoundGraph {
         let cues = pose
             .transforms()
             .iter()
-            .map(|transform| SOUND_CUES.iter().find(|(base, _)| *base == transform.name()).map(|&(_, cue)| cue))
+            .map(|transform| cue_nodes().iter().find(|(base, _)| *base == transform.name()).map(|&(_, cue)| cue))
             .collect();
         let (roots, osaka_roots) = pose.roots();
         let mut visits: Vec<(usize, Visit)> = roots
@@ -112,7 +71,8 @@ impl SoundGraph {
             .enumerate()
             .map(|(position, &root)| {
                 if position < osaka_roots {
-                    let rank = ELEMENT_ORDER.iter().position(|&known| known == "osaka_mdl_root").unwrap_or(usize::MAX);
+                    let rank =
+                        element_order().iter().position(|&known| known == "osaka_mdl_root").unwrap_or(usize::MAX);
                     (rank, Visit { root, owner: VisitOwner::Actor })
                 } else {
                     let name = pose.transforms()[root].name();
@@ -120,7 +80,7 @@ impl SoundGraph {
                     let receiver = crate::items::receivers()
                         .iter()
                         .position(|&(r_key, class, _)| r_key == key && class == crate::items::ItemKind::RoomItem);
-                    let rank = ELEMENT_ORDER
+                    let rank = element_order()
                         .iter()
                         .position(|known| known.strip_suffix("_root") == Some(key))
                         .unwrap_or(usize::MAX);

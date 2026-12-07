@@ -4,6 +4,7 @@
 use crate::action::{Command, FACE_COMMAND, Name, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
+use crate::tables::tables;
 use openosaka_content::{ClipGroup, ContentStore, ScalarTrack};
 use std::collections::{HashMap, VecDeque};
 
@@ -17,14 +18,12 @@ pub fn has_inconsistent_game_clip_periods(clip: &ClipGroup) -> bool {
     let group = &clip.name;
     let required = crate::registry::entries(crate::layer::Layers::ALL)
         .any(|entry| !entry.group.is_empty() && entry.group.eq_ignore_ascii_case(group))
-        || [
-            crate::shop::NORMAL_CLIP_GROUP,
-            crate::shop::ENDING_CLIP_GROUP,
-            crate::shop::ANIMATE_CLIP_GROUP,
-            crate::ending::ENDROLL_GROUP,
-        ]
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(group));
+        || {
+            let (shop, ending) = (&tables().shop, &tables().ending);
+            [&shop.normal_clip, &shop.ending_clip, &shop.animate_clip, &ending.roll_group]
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(group))
+        };
     if !required {
         return false;
     }

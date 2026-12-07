@@ -204,7 +204,7 @@ fn declare(declared: &mut Declared, gates: &Table, prototype: &Table) -> Result<
     let what = format!("{kind} `{name}`");
     let Some(scope) = scope_of(&kind) else {
         return Err(ScriptError::invalid(format!(
-            "{what}: the type `{kind}` is not one of gate, choice, replace, script, item, accessory, action, garment, alternative"
+            "{what}: the type `{kind}` is not one of gate, choice, replace, script, item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending"
         )));
     };
     if scope != declared.scope {
@@ -223,6 +223,11 @@ fn declare(declared: &mut Declared, gates: &Table, prototype: &Table) -> Result<
         "action" => tables::declare_action(&mut declared.tables, prototype, &name, &what),
         "garment" => tables::declare_garment(&mut declared.tables, prototype, &name, &what),
         "alternative" => tables::declare_alternative(&mut declared.tables, prototype, &name, &what),
+        "sound_cue" => tables::declare_sound_cue(&mut declared.tables, prototype, &name, &what),
+        "sound_element" => tables::declare_sound_element(&mut declared.tables, prototype, &name, &what),
+        "cue" => tables::declare_cue(&mut declared.tables, prototype, &name, &what),
+        "shop" => tables::declare_shop(&mut declared.tables, prototype, &what),
+        "ending" => tables::declare_ending(&mut declared.tables, prototype, &what),
         _ => Err(ScriptError::invalid(format!("{what}: the type `{kind}` has no reader"))),
     }
 }
@@ -231,7 +236,8 @@ fn declare(declared: &mut Declared, gates: &Table, prototype: &Table) -> Result<
 fn scope_of(kind: &str) -> Option<Scope> {
     match kind {
         "gate" | "choice" | "replace" | "script" => Some(Scope::Rules),
-        "item" | "accessory" | "action" | "garment" | "alternative" => Some(Scope::Tables),
+        "item" | "accessory" | "action" | "garment" | "alternative" | "sound_cue" | "sound_element" | "cue"
+        | "shop" | "ending" => Some(Scope::Tables),
         _ => None,
     }
 }

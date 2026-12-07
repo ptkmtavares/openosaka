@@ -10,6 +10,13 @@
 -- for Osaka's pose, whose `parent` and `child` are the `+7c` and `+80` nodes the setter or retire hook re-parents (`AddChild`,
 -- `00462fe0`) and whose `at_set` is argument 7 (`+78 == 0`: setter, else retire hook); `wait` is `00404130`; `fade` is
 -- `004042c0`, the `fadeColor` timer (pose-free); `callback` is `00444b60`, whose body runs after the controller update.
+-- `teleports` marks the actions that take Osaka out of the scene or bring her back, or use the teleporter item: the door
+-- actions (`doorOut00` leaves, `doorIn00` comes in; the `eat`, `furo` and `otama` builders queue them around `roomOut`) and
+-- the clips of the teleporter item (the `teleporter` builder queues `teleporter01`, or `teleporter00`, `teleporter00`,
+-- `teleporter02`, `wait` and `doorIn00`). The original's action table carries no such field; it is derived from those
+-- builders and from the table's own names. The item handling clips (`teleporterHandle*`, `teleporterRelease*`) carry the
+-- item, they do not relocate her. Presentation reads it to cut instead of blending across the relocation; the simulation
+-- does not use it.
 -- The wrapper bindings are CONFIRMED live: a startup run of the original hooks the constructor entry (action, arg7) and
 -- `00403f10`/`00403f58` (resolved nodes; names there carry the `::the` suffix object, arg 4, stripped here). Hand sides are
 -- source data (`osakaHandling{L,R,C}`), not item-name guesses.
@@ -45,8 +52,8 @@ data:extend {
   { type = "action", name = "sleep04", group = "osakaSleep04", kind = "clip", zero_root = true },
   { type = "action", name = "sleepUp00", group = "osakaSleepUp00", kind = "clip", zero_root = true },
   { type = "action", name = "sleepUp01", group = "osakaSleepUp01", kind = "clip", zero_root = true },
-  { type = "action", name = "doorIn00", group = "osakaDoorIn00", kind = "clip", zero_root = true },
-  { type = "action", name = "doorOut00", group = "osakaDoorOut00", kind = "clip", zero_root = true },
+  { type = "action", name = "doorIn00", group = "osakaDoorIn00", kind = "clip", zero_root = true, teleports = true },
+  { type = "action", name = "doorOut00", group = "osakaDoorOut00", kind = "clip", zero_root = true, teleports = true },
   { type = "action", name = "tvDown00", group = "osakaTVDown00", kind = "clip", zero_root = true },
   { type = "action", name = "tvUp00", group = "osakaTVUp00", kind = "clip", zero_root = true },
   { type = "action", name = "tvBroken00", group = "osakaTVBroken00", kind = "clip", zero_root = true },
@@ -154,9 +161,9 @@ data:extend {
   { type = "action", name = "bodyVibrator01", group = "osakaBeltVibrator01", kind = "clip", zero_root = true },
   { type = "action", name = "bodyVibratorOff00", group = "osakaBeltVibratorOff00", kind = "clip", zero_root = true },
   { type = "action", name = "bodyVibratorOn00", group = "osakaBeltVibratorOn00", kind = "clip", zero_root = true },
-  { type = "action", name = "teleporter00", group = "osakaTeleporter00", kind = "clip", zero_root = true },
-  { type = "action", name = "teleporter01", group = "osakaTeleporter01", kind = "clip", zero_root = true },
-  { type = "action", name = "teleporter02", group = "osakaTeleporter02", kind = "clip", zero_root = true },
+  { type = "action", name = "teleporter00", group = "osakaTeleporter00", kind = "clip", zero_root = true, teleports = true },
+  { type = "action", name = "teleporter01", group = "osakaTeleporter01", kind = "clip", zero_root = true, teleports = true },
+  { type = "action", name = "teleporter02", group = "osakaTeleporter02", kind = "clip", zero_root = true, teleports = true },
   { type = "action", name = "teleporterReleaseP00", group = "osakaTeleporterReleaseP00", kind = "clip", zero_root = true },
   { type = "action", name = "teleporterRelease00", group = "osakaTeleporterRelease00", kind = "wrapper", parent = "teleporterInit", child = "teleporterHandling", at_set = true },
   { type = "action", name = "teleporterHandleL00", group = "osakaTeleporterHandleL00", kind = "clip", zero_root = true },

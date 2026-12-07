@@ -1,5 +1,6 @@
 //! TV shop offer, presentation timing and dial state.
 
+use crate::tables::tables;
 use crate::walk::{capture_root, chain_matrix};
 use crate::{
     Money,
@@ -9,31 +10,10 @@ use crate::{
     simulation::Items,
 };
 
-/// TV presentation clips (source members `TSU_HANTV`, `TSU_HANTVENDING`, `TVANIMATETEXTURE`).
-pub(crate) const NORMAL_CLIP_GROUP: &str = "tsu_hanTV";
-pub(crate) const ENDING_CLIP_GROUP: &str = "tsu_hanTVEnding";
-/// Sale-board clip `S+90` (`004257a0` queues `TVAnimateTexture`).
-pub(crate) const ANIMATE_CLIP_GROUP: &str = "TVAnimateTexture";
-/// Rate at which the displayed balance approaches the wallet, in money units per millisecond. Source: `00425d4f`, `004e5640`.
-const COUNTDOWN_RATE: f32 = 14.2497;
-/// Delay in milliseconds before closing the completed or expired offer. Source: `00425df1`, `004e563c`.
-const CLOSE_AFTER_MS: f32 = 2000.0;
 /// `0.2625f` (`4e5638`, bytes `66 66 86 3e`): the TV root skew factor of `004259c1`.
 const TV_SKEW: f32 = 0.2625;
-/// Spin global `0x51d554` gains `0.01` per shop update (`4e4374`).
-const SPIN_STEP: f32 = 0.01;
 /// `00424590` extracts successive wheel quotients (`4e4368` = 0.1f).
 const DIAL_TENTH: f32 = 0.1;
-/// Scale of the wheel's elapsed time into the easing phase. Source: `004244f0`, `004e5608`.
-const DIAL_EASE_RATE: f32 = 0.030002998;
-/// Phase at which a wheel reaches its target without easing. Source: `004244f0`, `004e560c`.
-const DIAL_EASE_LIMIT: f32 = 3.5;
-/// Initial amplitude of the wheel's eased offset. Source: `004244f0`, `004e5618`.
-const DIAL_EASE_BASE: f32 = 0.3;
-/// Decrease in the wheel's eased offset amplitude per phase unit. Source: `004244f0`, `004e5614`.
-const DIAL_EASE_CURVE_RATE: f32 = 0.05;
-/// Angular scale of the wheel's easing cosine. Source: `004244f0`, `004e5610`.
-const DIAL_PI: f32 = 3.1415925;
 /// Root units per client pixel: the original stores one 100-unit step per pixel.
 const PIXEL_TO_UNIT: f32 = 100.0;
 /// Half of the 640x480 reference client viewport (320x240); the TV open root is placed around it.
@@ -55,17 +35,8 @@ const SKEW_STEPS_PER_PIXEL: i64 = 21;
 /// `OPEN_ROOT_INSET` and `OPEN_ROOT_Y_OFFSET` (50 root units, half a pixel) in steps.
 const INSET_STEPS: i64 = 68 * EDGE_STEPS;
 const HALF_PIXEL_STEPS: i64 = EDGE_STEPS / 2;
-/// Rate assigned to each dial wheel when it is loaded.
-const DIAL_INITIAL_RATE: f32 = 1000.0;
 /// Each dial wheel shows one decimal digit, so its position wraps every ten units.
 const DIAL_WHEEL_PERIOD: f32 = 10.0;
-
-/// Local TRS of the TV element chain stored at the TV clip object's construction (`00403040` copies
-/// `00402c10` into object `+18`): identity rotation and `TVwaku`'s HGM local translation
-/// `(-16000, 11919.09375, 10000)` (live words `c67a0000 463a3c60 461c4000` at `+0x48..+0x50`).
-const TV_CHAIN_TRANSLATION: [f32; 3] = [-16000.0, 11919.094, 10000.0];
-const TV_CHAIN: [[f32; 9]; 1] =
-    [[TV_CHAIN_TRANSLATION[0], TV_CHAIN_TRANSLATION[1], TV_CHAIN_TRANSLATION[2], 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
 
 /// TV root translation `[S+64]+0x5c` / `+0x74` written by the open routine `004259c1`, in HGM units, for a
 /// client viewport: the `0.2625f` skew, one 100-unit step per pixel. Evaluated in f32 per operation, as
@@ -91,11 +62,13 @@ pub fn open_root(viewport: (u32, u32)) -> [f32; 2] {
 /// original reads (live scans at 800x600 and 1280x1024).
 pub fn tv_root(viewport: (u32, u32)) -> [f32; 2] {
     let [mut x, y] = open_root(viewport);
-    let stored = chain_matrix(TV_CHAIN.iter());
+    let [tx, ty, tz] = tables().shop.chain_translation;
+    let chain = [[tx, ty, tz, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+    let stored = chain_matrix(chain.iter());
     for _controller in 0..2 {
         let instance = [x, y, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         #[expect(clippy::expect_used, reason = "the TV chain matrix is a pure translation and always inverts")]
-        let (position, _) = capture_root(&instance, TV_CHAIN.iter(), &stored)
+        let (position, _) = capture_root(&instance, chain.iter(), &stored)
             .expect("the TV chain matrix is a pure translation and always inverts");
         x = position[0];
     }
@@ -214,10 +187,11 @@ impl DialWheel {
         if target < self.value {
             self.rate = 0.0;
         } else {
-            let phase = self.rate * DIAL_EASE_RATE;
-            if (0.0..DIAL_EASE_LIMIT).contains(&phase) {
-                let cosine = (phase * DIAL_PI).cos();
-                let mut offset = DIAL_EASE_BASE - phase * DIAL_EASE_CURVE_RATE;
+            let shop = &tables().shop;
+            let phase = self.rate * shop.dial_ease_rate;
+            if (0.0..shop.dial_ease_limit).contains(&phase) {
+                let cosine = (phase * shop.dial_ease_angle).cos();
+                let mut offset = shop.dial_ease_base - phase * shop.dial_ease_curve_rate;
                 offset *= cosine;
                 offset *= cosine;
                 offset *= cosine;
@@ -258,9 +232,9 @@ pub struct Shop<'a> {
 impl<'a> Shop<'a> {
     /// Loads the clip periods of `S+8c` and `S+90` from `store` (`anims/<group>.glb`).
     pub fn new(store: &openosaka_content::ContentStore) -> Result<Self, RegistryError> {
-        let normal_period = content_clip_period(store, NORMAL_CLIP_GROUP)?;
-        let ending_period = content_clip_period(store, ENDING_CLIP_GROUP)?;
-        let animate_period = content_clip_period(store, ANIMATE_CLIP_GROUP)?;
+        let normal_period = content_clip_period(store, &tables().shop.normal_clip)?;
+        let ending_period = content_clip_period(store, &tables().shop.ending_clip)?;
+        let animate_period = content_clip_period(store, &tables().shop.animate_clip)?;
         Ok(Self::with_periods(normal_period, ending_period, animate_period))
     }
 
@@ -278,7 +252,7 @@ impl<'a> Shop<'a> {
             timer_ms: 0.0,
             displayed_money: 0.0,
             dial_targets: [0; 8],
-            dial_wheels: [DialWheel { value: 0.0, rate: DIAL_INITIAL_RATE }; 8],
+            dial_wheels: [DialWheel { value: 0.0, rate: tables().shop.dial_initial_rate }; 8],
             dial_positions: [0.0; 8],
             updates: 0,
             spin: 0.0,
@@ -297,7 +271,7 @@ impl<'a> Shop<'a> {
         self.displayed_money = balance as f32;
         self.dial_targets = dial_targets(self.displayed_money);
         let values = dial_values(self.displayed_money);
-        self.dial_wheels = values.map(|value| DialWheel { value, rate: DIAL_INITIAL_RATE });
+        self.dial_wheels = values.map(|value| DialWheel { value, rate: tables().shop.dial_initial_rate });
         self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].value % DIAL_WHEEL_PERIOD);
         self.updates = 0;
         self.spin = 0.0;
@@ -320,7 +294,7 @@ impl<'a> Shop<'a> {
         let waiting = self.open && self.state == ShopStage::Offering;
         if waiting {
             self.state = ShopStage::Expired;
-            self.timer_ms = CLOSE_AFTER_MS;
+            self.timer_ms = tables().shop.close_after_ms;
         }
         waiting
     }
@@ -336,7 +310,7 @@ impl<'a> Shop<'a> {
         self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].update(values[index], dt));
         if !self.initialized {
             self.initialized = true;
-            self.audio.push(AudioEvent::Cue("tvJingle"));
+            self.audio.push(AudioEvent::Cue(tables().cues.shop_open.as_str()));
         }
         let clip_finished = !self.clip.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
         self.animate.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
@@ -354,12 +328,12 @@ impl<'a> Shop<'a> {
             items.activate(candidate.key);
             self.charged = Some(candidate.key);
             self.state = ShopStage::Paying;
-            self.audio.push(AudioEvent::Cue("tvRegi"));
+            self.audio.push(AudioEvent::Cue(tables().cues.shop_pay.as_str()));
         }
 
         match self.state {
             ShopStage::Paying => {
-                self.displayed_money -= dt * COUNTDOWN_RATE;
+                self.displayed_money -= dt * tables().shop.countdown_rate;
                 if self.displayed_money < balance.get() as f32 {
                     self.displayed_money = balance.get() as f32;
                     self.state = ShopStage::Paid;
@@ -367,7 +341,7 @@ impl<'a> Shop<'a> {
             }
             ShopStage::Expired | ShopStage::Paid => {
                 self.timer_ms += dt;
-                if self.timer_ms > CLOSE_AFTER_MS {
+                if self.timer_ms > tables().shop.close_after_ms {
                     self.open = false;
                     self.candidate = None;
                     return ShopTick::Closing;
@@ -376,7 +350,7 @@ impl<'a> Shop<'a> {
             ShopStage::Offering => {}
         }
         self.updates += 1;
-        self.spin += SPIN_STEP;
+        self.spin += tables().shop.spin_step;
         ShopTick::Active
     }
 

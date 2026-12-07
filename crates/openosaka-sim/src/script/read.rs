@@ -158,3 +158,19 @@ pub(super) fn text_pair(pair: &Table, what: &str) -> Result<(String, String), Sc
     let first = texts.pop().unwrap_or_default();
     Ok((first, second))
 }
+
+/// A list of exactly `N` numbers, as binary32.
+pub(super) fn required_floats<const N: usize>(table: &Table, field: &str, what: &str) -> Result<[f32; N], ScriptError> {
+    let list = required_table(table, field, what)?;
+    let mut numbers = Vec::with_capacity(N);
+    for value in list.sequence_values::<Value>() {
+        let value = value.map_err(|e| ScriptError::lua(what, e))?;
+        numbers.push(finite(&value, field, what)? as f32);
+    }
+    if numbers.len() != N || list.pairs::<Value, Value>().count() != N {
+        return Err(invalid(what, format_args!("`{field}` is a list of exactly {N} numbers")));
+    }
+    let mut out = [0.0; N];
+    out.copy_from_slice(&numbers);
+    Ok(out)
+}
