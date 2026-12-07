@@ -255,14 +255,19 @@ fn puff_world(puff: &SmokePuff, node: &Mat4, eye: Vec3) -> Mat4 {
 }
 
 /// `00462200`: rotation matrix of the quaternion that takes unit vector `a` to unit vector `d` (operation order of
-/// the x87 body; `D3DXMatrixRotationQuaternion` layout).
+/// the x87 body; `D3DXMatrixRotationQuaternion` layout). When `d` is exactly opposite `a` the quaternion is
+/// undefined (the x87 body divides by zero); the half turn about the x axis is taken then, which is a valid
+/// rotation for the only caller (`a = (0, 0, 1)`) instead of a NaN matrix.
 fn shortest_arc_rotation(a: Vec3, d: Vec3) -> Mat4 {
     let cross = [d[2] * a[1] - a[2] * d[1], a[2] * d[0] - d[2] * a[0], a[0] * d[1] - d[0] * a[1]];
     let dot = ((a[2] * d[2]) + (a[1] * d[1])) + (a[0] * d[0]);
     let sum = dot + 1.0;
-    let root = (sum + sum).sqrt();
-    let (x, y, z) = (cross[0] / root, cross[1] / root, cross[2] / root);
-    let w = root * 0.5;
+    let (x, y, z, w) = if sum > 0.0 {
+        let root = (sum + sum).sqrt();
+        (cross[0] / root, cross[1] / root, cross[2] / root, root * 0.5)
+    } else {
+        (1.0, 0.0, 0.0, 0.0)
+    };
     let (xx, yy, zz) = (x * x, y * y, z * z);
     let (yx, zx, zy) = (y * x, z * x, z * y);
     let (wx, wy, wz) = (w * x, w * y, w * z);
@@ -645,5 +650,13 @@ mod tests {
                 assert!((actual - expected).abs() < 1.0e-5, "{name} matrix element {index}: {actual} != {expected}");
             }
         }
+    }
+
+    #[test]
+    fn smoke_opposite_to_the_eye_is_a_finite_half_turn() {
+        let puff = SmokePuff { translation: [1.0, 2.0, 3.0], size: 1.0, angle: 0.0, alpha: 1.0 };
+        let world = puff_world(&puff, &math::IDENTITY, [1.0, 2.0, -5.0]);
+        assert!(world.iter().all(|value| value.is_finite()), "{world:?}");
+        assert!((world[10] + 1.0).abs() < 1.0e-6 && (world[5] + 1.0).abs() < 1.0e-6, "{world:?}");
     }
 }
