@@ -5,7 +5,7 @@ use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
 use openosaka_sim::layer::Layers;
 
-/// Every key of `SCRIPTS` (`action/table.rs`): the keys of the original's dispatch `00445990`.
+/// Every key of the built-in scripts (`rules/scripts_original.luau`): the keys of the original's dispatch `00445990`.
 pub(crate) const KEYS: [&str; 37] = [
     "stand",
     "wash",
@@ -49,7 +49,7 @@ pub(crate) const KEYS: [&str; 37] = [
 /// Keys outside the dispatch: they expand to nothing and consume no draw.
 const OTHER_KEYS: [&str; 4] = ["", "not-a-source-script", "Stand", "stand "];
 
-/// Every action object a script looks up (`Target::Origin` and `Step::AtOrigin` in `action/table.rs`).
+/// Every action object a script looks up (`a.at_origin` and `a.walk_to` in `rules/scripts_*.luau`).
 const ORIGIN_NAMES: [&str; 33] = [
     "roll00",
     "chairDown00",

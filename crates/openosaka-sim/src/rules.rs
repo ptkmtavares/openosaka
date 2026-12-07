@@ -5,7 +5,7 @@
 //! behind them: a file that fails to load is an error, not a fall back.
 
 use crate::action::Name;
-use crate::script::{ChoiceDef, Declared, ReplaceDef, ScriptDef, ScriptError, Vm};
+use crate::script::{ChoiceDef, Declared, ReplaceDef, Scope, ScriptDef, ScriptError, Vm};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -53,15 +53,14 @@ impl Rules {
     /// simulation always reads.
     pub fn load(files: &[(&str, &str)]) -> Result<Self, ScriptError> {
         let vm = Vm::new()?;
-        let declared = Rc::new(RefCell::new(Declared::default()));
+        let declared = Rc::new(RefCell::new(Declared::new(Scope::Rules)));
         crate::script::install_data_stage(&vm, &declared)?;
         for (name, source) in files {
             vm.run_file(name, source)?;
         }
-        crate::script::finish_data_stage(&vm)?;
-        vm.freeze();
+        crate::script::finish_data_stage(&vm, &declared)?;
         // The VM keeps the `extend` function, and with it a handle on the declarations: take them out.
-        let declared = std::mem::take(&mut *declared.borrow_mut());
+        let declared = declared.borrow_mut().take();
         for name in REQUIRED_CHOICES {
             if !declared.choices.contains_key(name) {
                 return Err(ScriptError::invalid(format!("the choice `{name}` is missing")));
@@ -71,8 +70,9 @@ impl Rules {
             return Err(ScriptError::invalid(format!("the gate `{SUPPLIER_GUARD}` is missing")));
         };
         let supplier_guard = guard.bound;
-        let script_index =
+        let script_index: HashMap<Arc<str>, usize> =
             declared.scripts.iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
+        declared.check_keys(|key| key.is_empty() || script_index.contains_key(key))?;
         Ok(Self { vm, declared, names: RefCell::new(HashMap::new()), script_index, supplier_guard })
     }
 
@@ -148,5 +148,30 @@ impl Rules {
         let shared: Arc<str> = Arc::from(text);
         names.insert(text.to_owned(), Arc::clone(&shared));
         Name::shared(shared)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// A gate nobody reads is dead data, and a gate nobody declared fails on its first read: the rules and the Luau they
+    /// carry must agree on both.
+    #[test]
+    fn the_built_in_rules_declare_exactly_the_gates_they_read() {
+        let rules = Rules::load_builtin().expect("the built-in rules load");
+        let declared: BTreeSet<&str> = rules.gates().collect();
+        let mut read: BTreeSet<&str> = BTreeSet::from([SUPPLIER_GUARD]);
+        for (_, source) in &BUILTIN[1..] {
+            for (at, _) in source.match_indices("gates.") {
+                let name = &source[at + "gates.".len()..];
+                let end = name
+                    .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+                    .unwrap_or(name.len());
+                read.insert(&name[..end]);
+            }
+        }
+        assert_eq!(declared, read);
     }
 }

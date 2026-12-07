@@ -5,6 +5,9 @@
 //! wardrobe's order), so every list keeps the order of its declarations.
 
 use super::ScriptError;
+use super::read::{
+    only_fields, required_flag, required_number, required_text, required_whole, table, tables, text, text_pair,
+};
 use crate::layer::Layer;
 use mlua::Table;
 
@@ -99,31 +102,26 @@ pub(crate) struct TableDefs {
     pub(crate) alternatives: Vec<AlternativeDef>,
 }
 
-fn get<T: mlua::FromLua>(prototype: &Table, field: &str, what: &str) -> Result<T, ScriptError> {
-    prototype.get(field).map_err(|e| ScriptError::invalid(format!("{what}: `{field}`: {e}")))
-}
+/// Most `changeAcce` buckets an accessory can name: caps, ears, glasses, tails and belt, sets.
+const MAX_BUCKET: u32 = 4;
+/// Most garments the wardrobe holds: the selection keeps one bit per garment in a `u32`.
+pub(crate) const MAX_GARMENTS: usize = 32;
 
-fn required<T: mlua::FromLua>(prototype: &Table, field: &str, what: &str) -> Result<T, ScriptError> {
-    let value: Option<T> = get(prototype, field, what)?;
-    value.ok_or_else(|| ScriptError::invalid(format!("{what}: `{field}` is missing")))
+fn declared_twice(what: &str) -> ScriptError {
+    ScriptError::invalid(format!("{what} is declared twice"))
 }
 
 fn pairs_of(prototype: &Table, what: &str) -> Result<Vec<PairDef>, ScriptError> {
-    let list: Option<Table> = get(prototype, "pairs", what)?;
-    let Some(list) = list else { return Ok(Vec::new()) };
-    let mut pairs = Vec::new();
-    for pair in list.sequence_values::<Table>() {
-        let pair = pair.map_err(|e| ScriptError::lua(what, e))?;
-        pairs.push(PairDef {
-            material: pair.get(1).map_err(|e| ScriptError::lua(what, e))?,
-            texture: pair.get(2).map_err(|e| ScriptError::lua(what, e))?,
-        });
-    }
-    Ok(pairs)
+    let Some(list) = table(prototype, "pairs", what)? else { return Ok(Vec::new()) };
+    tables(&list, what)?
+        .iter()
+        .map(|pair| text_pair(pair, what).map(|(material, texture)| PairDef { material, texture }))
+        .collect()
 }
 
 pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-    let class: String = required(prototype, "class", what)?;
+    only_fields(prototype, &["type", "name", "class", "price"], what)?;
+    let class = required_text(prototype, "class", what)?;
     let class = match class.as_str() {
         "accessory" => ItemClass::Accessory,
         "clothing" => ItemClass::Clothing,
@@ -135,9 +133,9 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
             )));
         }
     };
-    let price: u32 = required(prototype, "price", what)?;
+    let price = required_whole(prototype, "price", u32::MAX, what)?;
     if defs.items.iter().any(|item| item.name == name) {
-        return Err(ScriptError::invalid(format!("{what} is declared twice")));
+        return Err(declared_twice(what));
     }
     defs.items.push(ItemDef { name: name.to_owned(), class, price });
     Ok(())
@@ -149,10 +147,11 @@ pub(super) fn declare_accessory(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    let node: String = required(prototype, "node", what)?;
-    let bucket: usize = required(prototype, "bucket", what)?;
+    only_fields(prototype, &["type", "name", "node", "bucket"], what)?;
+    let node = required_text(prototype, "node", what)?;
+    let bucket = required_whole(prototype, "bucket", MAX_BUCKET, what)? as usize;
     if defs.accessories.iter().any(|accessory| accessory.name == name) {
-        return Err(ScriptError::invalid(format!("{what} is declared twice")));
+        return Err(declared_twice(what));
     }
     defs.accessories.push(AccessoryDef { name: name.to_owned(), node, bucket });
     Ok(())
@@ -164,21 +163,28 @@ pub(super) fn declare_action(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    let kind: String = required(prototype, "kind", what)?;
-    let group: Option<String> = get(prototype, "group", what)?;
-    let kind = match kind.as_str() {
-        "clip" => ActionKindDef::Clip { zero_root: required(prototype, "zero_root", what)? },
-        "walk" => ActionKindDef::Walk { rate: required::<f64>(prototype, "rate", what)? as f32 },
-        "wrapper" => ActionKindDef::Wrapper {
-            parent: required(prototype, "parent", what)?,
-            child: required(prototype, "child", what)?,
-            at_set: required(prototype, "at_set", what)?,
-        },
-        "wait" => ActionKindDef::Wait,
-        "fade" => ActionKindDef::Fade,
+    let kind = required_text(prototype, "kind", what)?;
+    let (kind, fields): (_, &[&str]) = match kind.as_str() {
+        "clip" => {
+            (ActionKindDef::Clip { zero_root: required_flag(prototype, "zero_root", what)? }, &["group", "zero_root"])
+        }
+        "walk" => {
+            let rate = required_number(prototype, "rate", what)?;
+            (ActionKindDef::Walk { rate: rate as f32 }, &["group", "rate"])
+        }
+        "wrapper" => (
+            ActionKindDef::Wrapper {
+                parent: required_text(prototype, "parent", what)?,
+                child: required_text(prototype, "child", what)?,
+                at_set: required_flag(prototype, "at_set", what)?,
+            },
+            &["group", "parent", "child", "at_set"],
+        ),
+        "wait" => (ActionKindDef::Wait, &[]),
+        "fade" => (ActionKindDef::Fade, &[]),
         "callback" => {
-            let callback: String = required(prototype, "callback", what)?;
-            ActionKindDef::Callback(match callback.as_str() {
+            let callback = required_text(prototype, "callback", what)?;
+            let callback = match callback.as_str() {
                 "change_acce" => CallbackName::ChangeAcce,
                 "change_cloth" => CallbackName::ChangeCloth,
                 "room_out" => CallbackName::RoomOut,
@@ -190,7 +196,8 @@ pub(super) fn declare_action(
                         "{what}: the callback `{callback}` is not one the actor has"
                     )));
                 }
-            })
+            };
+            (ActionKindDef::Callback(callback), &["callback"])
         }
         _ => {
             return Err(ScriptError::invalid(format!(
@@ -198,24 +205,25 @@ pub(super) fn declare_action(
             )));
         }
     };
-    let needs_group =
-        matches!(kind, ActionKindDef::Clip { .. } | ActionKindDef::Walk { .. } | ActionKindDef::Wrapper { .. });
-    let group = match (group, needs_group) {
-        (Some(group), true) if !group.is_empty() => group,
-        (None, false) => String::new(),
-        (None, true) => return Err(ScriptError::invalid(format!("{what}: `group` is missing"))),
-        (Some(_), _) => {
-            return Err(ScriptError::invalid(format!("{what}: `group` belongs to clips, walks and wrappers")));
+    let mut allowed = vec!["type", "name", "kind", "layer"];
+    allowed.extend_from_slice(fields);
+    only_fields(prototype, &allowed, what)?;
+    let group = if fields.contains(&"group") {
+        let group = required_text(prototype, "group", what)?;
+        if group.is_empty() {
+            return Err(ScriptError::invalid(format!("{what}: `group` is empty")));
         }
+        group
+    } else {
+        String::new()
     };
-    let layer: Option<String> = get(prototype, "layer", what)?;
-    let layer = match layer {
+    let layer = match text(prototype, "layer", what)? {
         None => Layer::Original,
         Some(layer) => Layer::from_name(&layer)
             .ok_or_else(|| ScriptError::invalid(format!("{what}: the layer `{layer}` is not original or openosaka")))?,
     };
     if defs.actions.iter().any(|action| action.name == name) {
-        return Err(ScriptError::invalid(format!("{what} is declared twice")));
+        return Err(declared_twice(what));
     }
     defs.actions.push(ActionDef { name: name.to_owned(), group, kind, layer });
     Ok(())
@@ -227,12 +235,13 @@ pub(super) fn declare_garment(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    let ordinary_excluded: bool = required(prototype, "ordinary_excluded", what)?;
-    let node: Option<String> = get(prototype, "node", what)?;
-    let alternative: usize = required(prototype, "alternative", what)?;
+    only_fields(prototype, &["type", "name", "ordinary_excluded", "node", "alternative", "pairs"], what)?;
+    let ordinary_excluded = required_flag(prototype, "ordinary_excluded", what)?;
+    let node = text(prototype, "node", what)?;
+    let alternative = required_whole(prototype, "alternative", u32::MAX, what)? as usize;
     let pairs = pairs_of(prototype, what)?;
     if defs.garments.iter().any(|garment| garment.name == name) {
-        return Err(ScriptError::invalid(format!("{what} is declared twice")));
+        return Err(declared_twice(what));
     }
     defs.garments.push(GarmentDef { name: name.to_owned(), ordinary_excluded, node, alternative, pairs });
     Ok(())
@@ -244,10 +253,48 @@ pub(super) fn declare_alternative(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "pairs"], what)?;
     let pairs = pairs_of(prototype, what)?;
     if defs.alternatives.iter().any(|alternative| alternative.node == name) {
-        return Err(ScriptError::invalid(format!("{what} is declared twice")));
+        return Err(declared_twice(what));
     }
     defs.alternatives.push(AlternativeDef { node: name.to_owned(), pairs });
     Ok(())
+}
+
+impl TableDefs {
+    /// Fails on what the simulation would otherwise meet as a panic or a silent change of order: receivers out of key-byte
+    /// order (the item map's order, which the candidate scan follows), an accessory without a receiver or a receiver of the
+    /// class without an accessory, a garment that selects a missing body variant and a wardrobe too large for its bit mask.
+    pub(crate) fn check(&self) -> Result<(), ScriptError> {
+        let invalid = |message: String| Err(ScriptError::invalid(message));
+        if let Some(pair) = self.items.windows(2).find(|pair| pair[0].name.as_bytes() >= pair[1].name.as_bytes()) {
+            return invalid(format!("the items are not in key-byte order at `{}`, `{}`", pair[0].name, pair[1].name));
+        }
+        for accessory in &self.accessories {
+            let class = self.items.iter().find(|item| item.name == accessory.name).map(|item| item.class);
+            if class != Some(ItemClass::Accessory) {
+                return invalid(format!("the accessory `{}` is not an item of the class accessory", accessory.name));
+            }
+        }
+        for item in self.items.iter().filter(|item| item.class == ItemClass::Accessory) {
+            if !self.accessories.iter().any(|accessory| accessory.name == item.name) {
+                return invalid(format!("the accessory item `{}` has no accessory prototype", item.name));
+            }
+        }
+        if self.garments.len() > MAX_GARMENTS {
+            return invalid(format!("{} garments, at most {MAX_GARMENTS} fit the wardrobe", self.garments.len()));
+        }
+        for garment in &self.garments {
+            if garment.alternative >= self.alternatives.len() {
+                return invalid(format!(
+                    "the garment `{}` selects the body variant {} of {}",
+                    garment.name,
+                    garment.alternative,
+                    self.alternatives.len()
+                ));
+            }
+        }
+        Ok(())
+    }
 }

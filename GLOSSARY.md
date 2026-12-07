@@ -1,7 +1,7 @@
 # Glossary
 
 - **Action** — An executable actor behavior implementing `openosaka_sim::controller::Action`; `registry::build` assembles the registered actions.
-- **Action script** — The commands an action key queues. `action::expand_script` interprets the `SCRIPTS` table, including the RNG draws whose order is gameplay.
+- **Action script** — The commands an action key queues. `action::expand_script` runs the script functions of the rules (`rules/scripts_*.luau`), including the RNG draws whose order is gameplay.
 - **Actor** — `openosaka_sim::actor::ActorState`, the simulation character's state, pose and needs.
 - **Animation transition** — A presentation-only change across pose boundaries, enabled by `VisualOptions::smooth_transitions`; see [`Transition`](crates/openosaka-runtime/src/world/transition.rs).
 - **Autonomous world** — `openosaka_runtime::Autonomous`, the simulation and scene advanced together by a pass.

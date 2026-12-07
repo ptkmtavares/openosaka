@@ -1,8 +1,10 @@
 //! The data stage: `data:extend{...}` declares the prototypes of the rules, and the engine validates and keeps them.
 //!
-//! A prototype is a table with a `type`: `gate`, `choice`, `replace` or `script`. The functions they carry stay in the
-//! VM as handles; everything else is read into plain Rust values here, once, so a bad declaration fails the load.
+//! A prototype is a table with a `type`: `gate`, `choice`, `replace` or `script` for the rules, `item`, `accessory`,
+//! `action`, `garment` or `alternative` for the plain tables. The functions they carry stay in the VM as handles;
+//! everything else is read into plain Rust values here, once, so a bad declaration fails the load.
 
+use super::read::{self, only_fields, required_text};
 use super::{ScriptError, tables};
 use crate::action::Selection;
 use crate::layer::Layer;
@@ -19,7 +21,7 @@ const MAX_STAGES: usize = 8;
 /// Largest total of the fixed weights of a stage. A weight is compared with a 15-bit draw scaled to the total, so a total
 /// past the draw's range has no meaning.
 const MAX_FIXED_WEIGHT: i32 = 32_767;
-/// Longest name of a script, in bytes.
+/// Longest name of a gate, choice, replacement or script, in bytes: an identifier, not a sentence.
 const MAX_SCRIPT_NAME: usize = 48;
 
 /// A named probability: the bound a normalized draw is compared with.
@@ -80,14 +82,71 @@ pub(crate) struct ScriptDef {
     pub(crate) effect: Selection,
 }
 
+/// What a data stage declares: the rules of a world, or the plain tables of the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Rules,
+    Tables,
+}
+
 /// What the data stage declared.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Declared {
+    scope: Scope,
+    /// Set when the stage is over: a function kept from it can no longer declare.
+    ended: bool,
     pub(crate) tables: super::tables::TableDefs,
     pub(crate) gates: BTreeMap<String, GateDef>,
     pub(crate) choices: BTreeMap<String, ChoiceDef>,
     pub(crate) replaces: BTreeMap<String, Vec<ReplaceDef>>,
     pub(crate) scripts: Vec<ScriptDef>,
+}
+
+impl Declared {
+    pub(crate) fn new(scope: Scope) -> Self {
+        Self {
+            scope,
+            ended: false,
+            tables: super::tables::TableDefs::default(),
+            gates: BTreeMap::new(),
+            choices: BTreeMap::new(),
+            replaces: BTreeMap::new(),
+            scripts: Vec::new(),
+        }
+    }
+
+    /// Fails on a choice record key or a replacement key that `has_script` does not know: a typo would load and play as
+    /// nothing, because the original's dispatch expands an unknown key to no command.
+    pub(crate) fn check_keys(&self, has_script: impl Fn(&str) -> bool) -> Result<(), ScriptError> {
+        let unknown = |key: &str, whose: &str| {
+            Err(ScriptError::invalid(format!("{whose} names the key `{key}`, which no script has")))
+        };
+        for (name, choice) in &self.choices {
+            for record in choice.stages.iter().flat_map(|stage| &stage.records) {
+                if !has_script(&record.key) {
+                    return unknown(&record.key, &format!("the choice `{name}`"));
+                }
+            }
+        }
+        for (name, replaces) in &self.replaces {
+            for replace in replaces {
+                for key in [&replace.from, &replace.to] {
+                    if !has_script(key) {
+                        return unknown(key, &format!("the replacement `{name}`"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes the declarations out of the cell the VM's `extend` still holds; what stays declares nothing more if the stage
+    /// is over.
+    pub(crate) fn take(&mut self) -> Self {
+        let mut left = Self::new(self.scope);
+        left.ended = self.ended;
+        std::mem::replace(self, left)
+    }
 }
 
 /// Installs `data` (with `extend`) and `gates` in the environment of the rules.
@@ -108,11 +167,17 @@ pub(crate) fn install(lua: &Lua, env: &Table, declared: &Rc<RefCell<Declared>>) 
     let declared = Rc::clone(declared);
     let extend = lua
         .create_function(move |_, (_data, list): (Value, Table)| {
-            for prototype in list.sequence_values::<Table>() {
-                declare(&mut declared.borrow_mut(), &gates, &prototype?)
-                    .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+            let mut declared = declared.borrow_mut();
+            if declared.ended {
+                return Err(mlua::Error::runtime("the data stage is over: nothing can be declared"));
             }
-            Ok(())
+            let mut run = || {
+                for prototype in read::tables(&list, "data:extend")? {
+                    declare(&mut declared, &gates, &prototype)?;
+                }
+                Ok::<(), ScriptError>(())
+            };
+            run().map_err(|e| mlua::Error::runtime(e.to_string()))
         })
         .map_err(setup)?;
     data.set("extend", extend).map_err(setup)?;
@@ -120,22 +185,34 @@ pub(crate) fn install(lua: &Lua, env: &Table, declared: &Rc<RefCell<Declared>>) 
     Ok(())
 }
 
-/// Takes `data` out of the environment: the data stage is over.
-pub(crate) fn finish(env: &Table) -> Result<(), ScriptError> {
-    env.set("data", Value::Nil).map_err(|e| ScriptError::lua("ending the data stage", e))
-}
-
-fn get<T: mlua::FromLua>(prototype: &Table, field: &str, what: &str) -> Result<T, ScriptError> {
-    prototype.get(field).map_err(|e| ScriptError::invalid(format!("{what}: `{field}`: {e}")))
+/// Ends the data stage: `data` is taken out of the environment, a handle kept on `extend` declares nothing more, and
+/// `gates` cannot change.
+pub(crate) fn finish(env: &Table, declared: &Rc<RefCell<Declared>>) -> Result<(), ScriptError> {
+    let end = |e| ScriptError::lua("ending the data stage", e);
+    declared.borrow_mut().ended = true;
+    let gates: Table = env.get("gates").map_err(end)?;
+    gates.set_readonly(true);
+    env.set("data", Value::Nil).map_err(end)
 }
 
 fn declare(declared: &mut Declared, gates: &Table, prototype: &Table) -> Result<(), ScriptError> {
-    let kind: String = get(prototype, "type", "a prototype")?;
-    let name: String = get(prototype, "name", &format!("a {kind}"))?;
+    let kind = required_text(prototype, "type", "a prototype")?;
+    let name = required_text(prototype, "name", &format!("a {kind}"))?;
     if name.is_empty() {
         return Err(ScriptError::invalid(format!("a {kind} has an empty name")));
     }
     let what = format!("{kind} `{name}`");
+    let Some(scope) = scope_of(&kind) else {
+        return Err(ScriptError::invalid(format!(
+            "{what}: the type `{kind}` is not one of gate, choice, replace, script, item, accessory, action, garment, alternative"
+        )));
+    };
+    if scope != declared.scope {
+        return Err(ScriptError::invalid(match declared.scope {
+            Scope::Rules => format!("{what}: this file declares rules, and a {kind} belongs to the tables"),
+            Scope::Tables => format!("{what}: this file declares tables, and a {kind} belongs to the rules"),
+        }));
+    }
     match kind.as_str() {
         "gate" => declare_gate(declared, gates, prototype, &name, &what),
         "choice" => declare_choice(declared, prototype, &name, &what),
@@ -146,9 +223,16 @@ fn declare(declared: &mut Declared, gates: &Table, prototype: &Table) -> Result<
         "action" => tables::declare_action(&mut declared.tables, prototype, &name, &what),
         "garment" => tables::declare_garment(&mut declared.tables, prototype, &name, &what),
         "alternative" => tables::declare_alternative(&mut declared.tables, prototype, &name, &what),
-        _ => Err(ScriptError::invalid(format!(
-            "{what}: the type `{kind}` is not one of gate, choice, replace, script, item, accessory, action, garment, alternative"
-        ))),
+        _ => Err(ScriptError::invalid(format!("{what}: the type `{kind}` has no reader"))),
+    }
+}
+
+/// Which data stage declares the prototypes of `kind`.
+fn scope_of(kind: &str) -> Option<Scope> {
+    match kind {
+        "gate" | "choice" | "replace" | "script" => Some(Scope::Rules),
+        "item" | "accessory" | "action" | "garment" | "alternative" => Some(Scope::Tables),
+        _ => None,
     }
 }
 
@@ -166,7 +250,7 @@ fn check_name(what: &str, name: &str, allow_capitals: bool) -> Result<(), Script
 }
 
 fn require_source(prototype: &Table, what: &str) -> Result<(), ScriptError> {
-    let source: Option<String> = get(prototype, "source", what)?;
+    let source = read::text(prototype, "source", what)?;
     if source.is_none_or(|text| text.trim().is_empty()) {
         return Err(ScriptError::invalid(format!("{what}: `source` says nothing")));
     }
@@ -174,8 +258,7 @@ fn require_source(prototype: &Table, what: &str) -> Result<(), ScriptError> {
 }
 
 fn layer_of(prototype: &Table, what: &str) -> Result<Layer, ScriptError> {
-    let name: Option<String> = get(prototype, "layer", what)?;
-    match name {
+    match read::text(prototype, "layer", what)? {
         None => Ok(Layer::Original),
         Some(name) => Layer::from_name(&name)
             .ok_or_else(|| ScriptError::invalid(format!("{what}: the layer `{name}` is not original or openosaka"))),
@@ -189,16 +272,14 @@ fn declare_gate(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "source", "layer", "chance", "chance_f64"], what)?;
     check_name(what, name, false)?;
     require_source(prototype, what)?;
     // The layer is required: a gate says whose draw it is.
-    let layer: Option<String> = get(prototype, "layer", what)?;
-    if layer.is_none() {
-        return Err(ScriptError::invalid(format!("{what}: `layer` is missing")));
-    }
+    required_text(prototype, "layer", what)?;
     layer_of(prototype, what)?;
-    let single: Option<f64> = get(prototype, "chance", what)?;
-    let double: Option<f64> = get(prototype, "chance_f64", what)?;
+    let single = read::number(prototype, "chance", what)?;
+    let double = read::number(prototype, "chance_f64", what)?;
     // A single is read as binary32 and widened, as the original's `FCOMPS` tests compare; `chance_f64` is the one bound
     // the original compares in double precision.
     let bound = match (single, double) {
@@ -215,21 +296,13 @@ fn declare_gate(
     gates.set(name, bound).map_err(|e| ScriptError::lua(what, e))
 }
 
-fn function_field(prototype: &Table, field: &str, what: &str) -> Result<Option<Function>, ScriptError> {
-    match prototype.get::<Value>(field).map_err(|e| ScriptError::lua(what, e))? {
-        Value::Nil => Ok(None),
-        Value::Function(function) => Ok(Some(function)),
-        other => Err(ScriptError::invalid(format!("{what}: `{field}` is a {}, not a function", other.type_name()))),
-    }
-}
-
 fn declare_choice(declared: &mut Declared, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "source", "stages"], what)?;
     check_name(what, name, false)?;
     require_source(prototype, what)?;
-    let stage_tables: Table = get(prototype, "stages", what)?;
+    let stage_tables = read::required_table(prototype, "stages", what)?;
     let mut stages = Vec::new();
-    for stage in stage_tables.sequence_values::<Table>() {
-        let stage = stage.map_err(|e| ScriptError::lua(what, e))?;
+    for stage in read::tables(&stage_tables, what)? {
         stages.push(read_stage(&stage, &format!("{what}, stage {}", stages.len() + 1))?);
     }
     if stages.is_empty() || stages.len() > MAX_STAGES {
@@ -259,14 +332,15 @@ fn declare_choice(declared: &mut Declared, prototype: &Table, name: &str, what: 
 }
 
 fn read_stage(stage: &Table, what: &str) -> Result<StageDef, ScriptError> {
-    let when = function_field(stage, "when", what)?;
-    let draw: Option<bool> = get(stage, "draw", what)?;
-    let record_tables: Table = get(stage, "records", what)?;
+    only_fields(stage, &["when", "draw", "records"], what)?;
+    let when = read::function(stage, "when", what)?;
+    let draw = read::flag(stage, "draw", what)?;
+    let record_tables = read::required_table(stage, "records", what)?;
     let mut records = Vec::new();
     let mut total = 0_i32;
-    for record in record_tables.sequence_values::<Table>() {
-        let record = record.map_err(|e| ScriptError::lua(what, e))?;
-        let key: String = get(&record, "key", what)?;
+    for record in read::tables(&record_tables, what)? {
+        only_fields(&record, &["key", "weight", "when", "layer"], what)?;
+        let key = required_text(&record, "key", what)?;
         let here = format!("{what}, record `{key}`");
         let weight = match record.get::<Value>("weight").map_err(|e| ScriptError::lua(&here, e))? {
             Value::Function(function) => WeightDef::Computed(function),
@@ -282,7 +356,7 @@ fn read_stage(stage: &Table, what: &str) -> Result<StageDef, ScriptError> {
         records.push(RecordDef {
             key,
             weight,
-            when: function_field(&record, "when", &here)?,
+            when: read::function(&record, "when", &here)?,
             layer: layer_of(&record, &here)?,
         });
     }
@@ -313,24 +387,25 @@ fn fixed_weight(weight: i64, what: &str, total: &mut i32) -> Result<WeightDef, S
 }
 
 fn declare_replace(declared: &mut Declared, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "from", "to", "when"], what)?;
     check_name(what, name, false)?;
-    let from: String = get(prototype, "from", what)?;
-    let to: String = get(prototype, "to", what)?;
+    let from = required_text(prototype, "from", what)?;
+    let to = required_text(prototype, "to", what)?;
     if from.is_empty() || to.is_empty() {
         return Err(ScriptError::invalid(format!("{what}: names an empty key")));
     }
-    let when = function_field(prototype, "when", what)?;
+    let when = read::function(prototype, "when", what)?;
     declared.replaces.entry(name.to_owned()).or_default().push(ReplaceDef { from, when, to });
     Ok(())
 }
 
 fn declare_script(declared: &mut Declared, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    only_fields(prototype, &["type", "name", "run", "effect"], what)?;
     check_name(what, name, true)?;
-    let Some(run) = function_field(prototype, "run", what)? else {
+    let Some(run) = read::function(prototype, "run", what)? else {
         return Err(ScriptError::invalid(format!("{what}: `run` is missing")));
     };
-    let effect: Option<String> = get(prototype, "effect", what)?;
-    let effect = match effect {
+    let effect = match read::text(prototype, "effect", what)? {
         None => Selection::Other,
         Some(effect) => Selection::from_name(&effect)
             .ok_or_else(|| ScriptError::invalid(format!("{what}: the effect `{effect}` is not one the actor has")))?,

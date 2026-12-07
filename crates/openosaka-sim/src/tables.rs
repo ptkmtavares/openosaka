@@ -10,7 +10,7 @@ use crate::items::ItemKind;
 use crate::layer::Layer;
 use crate::registry::{Binding, Entry, Kind};
 use crate::script::{
-    ActionKindDef, AlternativeDef, CallbackName, Declared, ItemClass, PairDef, ScriptError, TableDefs, Vm,
+    ActionKindDef, AlternativeDef, CallbackName, Declared, ItemClass, PairDef, Scope, ScriptError, TableDefs, Vm,
     finish_data_stage, install_data_stage,
 };
 use std::cell::RefCell;
@@ -81,14 +81,15 @@ fn pairs(pairs: Vec<PairDef>) -> &'static [TexturePair] {
 
 fn load(files: &[(&str, &str)]) -> Result<Tables, ScriptError> {
     let vm = Vm::new()?;
-    let declared = Rc::new(RefCell::new(Declared::default()));
+    let declared = Rc::new(RefCell::new(Declared::new(Scope::Tables)));
     install_data_stage(&vm, &declared)?;
     for (name, source) in files {
         vm.run_file(name, source)?;
     }
-    finish_data_stage(&vm)?;
-    let TableDefs { items, accessories, actions, garments, alternatives } =
-        std::mem::take(&mut declared.borrow_mut().tables);
+    finish_data_stage(&vm, &declared)?;
+    let defs = declared.borrow_mut().take().tables;
+    defs.check()?;
+    let TableDefs { items, accessories, actions, garments, alternatives } = defs;
     let receivers = items
         .into_iter()
         .map(|item| {
@@ -179,6 +180,42 @@ mod tests {
             ("data:extend { { type = \"action\", name = \"x\", kind = \"clip\", group = \"g\" } }", "zero_root"),
             ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", group = \"g\" } }", "group"),
             ("data:extend { { type = \"toy\", name = \"x\" } }", "toy"),
+            (
+                "data:extend { { type = \"gate\", name = \"x\", chance = 0.5, layer = \"original\", source = \"x\" } }",
+                "belongs to the rules",
+            ),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1, prise = 2 } }", "`prise`"),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = -1 } }", "whole number"),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1.5 } }", "whole number"),
+            ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = \"1\" } }", "not a number"),
+            (
+                "data:extend { { type = \"item\", name = \"b\", class = \"room\", price = 1 }, { type = \"item\", name = \"a\", class = \"room\", price = 1 } }",
+                "key-byte order",
+            ),
+            ("data:extend { { type = \"accessory\", name = \"x\", node = \"n\", bucket = 5 } }", "bucket"),
+            (
+                "data:extend { { type = \"accessory\", name = \"x\", node = \"n\", bucket = 1 } }",
+                "not an item of the class accessory",
+            ),
+            (
+                "data:extend { { type = \"item\", name = \"x\", class = \"accessory\", price = 1 } }",
+                "no accessory prototype",
+            ),
+            (
+                "data:extend { { type = \"garment\", name = \"x\", ordinary_excluded = false, alternative = 0 } }",
+                "body variant",
+            ),
+            (
+                "data:extend { { type = \"garment\", name = \"x\", ordinary_excluded = 0, alternative = 0 } }",
+                "not a boolean",
+            ),
+            ("data:extend { { type = \"alternative\", name = \"n\", pairs = { { \"m\" } } } }", "two strings"),
+            (
+                "data:extend { { type = \"action\", name = \"x\", kind = \"wrapper\", group = \"g\", child = \"c\", at_set = true } }",
+                "parent",
+            ),
+            ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", rate = 1 } }", "`rate`"),
+            ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", layr = \"openosaka\" } }", "`layr`"),
             (
                 "data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1 }, { type = \"item\", name = \"x\", class = \"room\", price = 1 } }",
                 "twice",

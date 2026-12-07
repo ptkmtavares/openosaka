@@ -156,6 +156,7 @@ impl ActionCall<'_> {
                     Ok(())
                 })?,
             )?;
+            a.set_readonly(true);
             vm.begin_call();
             script.run.call::<()>(a)
         });

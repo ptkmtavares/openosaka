@@ -130,6 +130,8 @@ impl Brain {
         self.prepare_with_policy(world, controller, objects, rng, false)
     }
 
+    /// An error of the rules is a defect of the rules, not a state to recover from: the needs advanced and the draws
+    /// taken before it stay applied, and a retry would advance them again.
     #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
     fn prepare_with_policy(
         &mut self,

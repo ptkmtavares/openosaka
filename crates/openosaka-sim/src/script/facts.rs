@@ -99,6 +99,7 @@ pub(crate) fn with_facts<R>(
                 Ok(drawn)
             })?,
         )?;
+        table.set_readonly(true);
         outcome = Some(body(&PickCall { pick, table }));
         Ok(())
     });

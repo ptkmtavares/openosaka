@@ -4,21 +4,27 @@
 //! replacements, scripts and the plain tables of items, actions and clothing with `data:extend`; the run stage calls the
 //! functions the prototypes carry with the facts of the moment ([`facts`] for choices, [`actions`] for scripts).
 //!
-//! The only library a file sees is a frozen copy of `math` (without `random`), `string`, `table` and `utf8`, and the
-//! few base functions that cannot reach the host. The only source of chance is the engine's draw, so the draw order is
-//! the order of the calls. Every call has a budget of interrupts and the VM a memory limit; both end in a [`ScriptError`].
+//! The only library a file sees is a frozen copy of `math` (without `random`) and the few base functions that neither
+//! reach the host nor expose an address or an iteration order: no `string`, `table`, `utf8`, `pairs`, `tostring` or
+//! `pcall`, so no single call can build a large value or swallow a failure. The only source of chance is the engine's
+//! draw, so the draw order is the order of the calls. Every call has a budget of interrupts, a count of calls and loop
+//! iterations and not a duration, and the VM a memory limit; both end in a [`ScriptError`]. A file is Luau text, never
+//! precompiled bytecode. A rule function must not keep state in a variable of its file: the facts it reads are
+//! the state, and anything else is lost with the world and breaks "same seed, same result".
 
 mod actions;
 mod data;
 mod facts;
+mod read;
 mod tables;
 
 pub(crate) use actions::ActionCall;
 pub use data::{ChoiceDef, ReplaceDef};
-pub(crate) use data::{Declared, MAX_STAGE_RECORDS, RecordDef, ScriptDef, WeightDef};
+pub(crate) use data::{Declared, MAX_STAGE_RECORDS, RecordDef, Scope, ScriptDef, WeightDef};
 pub(crate) use facts::{PickCall, with_facts};
 pub(crate) use tables::{ActionKindDef, AlternativeDef, CallbackName, ItemClass, PairDef, TableDefs};
 
+use mlua::chunk::ChunkMode;
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use std::cell::Cell;
 use std::fmt;
@@ -31,12 +37,11 @@ const CALL_BUDGET: u32 = 2_000_000;
 const DATA_BUDGET: u32 = 200_000_000;
 /// Bytes the VM may hold: the declared prototypes are well under a megabyte.
 const MEMORY_LIMIT: usize = 64 << 20;
-/// The base functions a file may use; none of them reaches the host or keeps state.
-const BASE_FUNCTIONS: [&str; 12] = [
-    "assert", "error", "pcall", "type", "typeof", "tostring", "tonumber", "ipairs", "pairs", "next", "select", "unpack",
-];
+/// The base functions a file may use; none of them reaches the host, keeps state, exposes an address or iterates in an
+/// order that is not the list's.
+const BASE_FUNCTIONS: [&str; 6] = ["assert", "error", "type", "tonumber", "ipairs", "select"];
 /// The libraries a file may use, copied and frozen without `random`.
-const LIBRARIES: [&str; 4] = ["math", "string", "table", "utf8"];
+const LIBRARIES: [&str; 1] = ["math"];
 /// Functions of the libraries that are left out: chance comes from the engine's draw only.
 const WITHHELD: [(&str, &str); 2] = [("math", "random"), ("math", "randomseed")];
 
@@ -96,8 +101,8 @@ impl fmt::Debug for Vm {
 
 impl Vm {
     pub(crate) fn new() -> Result<Self, ScriptError> {
-        let lua = Lua::new_with(StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8, LuaOptions::default())
-            .map_err(|e| ScriptError::lua("creating the VM", e))?;
+        let lua =
+            Lua::new_with(StdLib::MATH, LuaOptions::default()).map_err(|e| ScriptError::lua("creating the VM", e))?;
         let setup = |e| ScriptError::lua("setting up the sandbox", e);
         lua.set_memory_limit(MEMORY_LIMIT).map_err(setup)?;
         let budget = Rc::new(Budget::default());
@@ -119,11 +124,7 @@ impl Vm {
         let globals = lua.globals();
         let env = lua.create_table()?;
         for name in BASE_FUNCTIONS {
-            let value = match name {
-                "unpack" => globals.get::<Table>("table")?.get::<Value>("unpack")?,
-                _ => globals.get::<Value>(name)?,
-            };
-            env.set(name, value)?;
+            env.set(name, globals.get::<Value>(name)?)?;
         }
         for library in LIBRARIES {
             let source: Table = globals.get(library)?;
@@ -159,6 +160,7 @@ impl Vm {
         self.lua
             .load(source)
             .set_name(name)
+            .set_mode(ChunkMode::Text)
             .set_environment(self.env.clone())
             .exec()
             .map_err(|e| ScriptError::lua(name, e))
@@ -196,7 +198,9 @@ pub(crate) fn install_data_stage(vm: &Vm, declared: &Rc<std::cell::RefCell<Decla
     data::install(vm.lua(), vm.env(), declared)
 }
 
-/// Ends the data stage: `data` is gone, `gates` cannot change.
-pub(crate) fn finish_data_stage(vm: &Vm) -> Result<(), ScriptError> {
-    data::finish(vm.env())
+/// Ends the data stage: `data` is gone and cannot declare any more, `gates` cannot change, and no function can add a global.
+pub(crate) fn finish_data_stage(vm: &Vm, declared: &Rc<std::cell::RefCell<Declared>>) -> Result<(), ScriptError> {
+    data::finish(vm.env(), declared)?;
+    vm.freeze();
+    Ok(())
 }
