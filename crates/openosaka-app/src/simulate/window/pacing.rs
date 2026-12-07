@@ -3,7 +3,7 @@ use super::{
     Shared, follows, interval, report, snapshot,
 };
 
-pub(super) fn configure(options: &Options, shared: &Shared<'_>) -> (Option<BatteryCap>, Pacer) {
+pub(super) fn configure(options: &Options, shared: &Shared<'_>, interpolate: bool) -> (Option<BatteryCap>, Pacer) {
     let battery = follows(options.pacing, options.capture.is_some(), options.settings.frame.battery_fps).then(|| {
         let power = options.sysfs_root.clone().map_or_else(Power::system, Power::at);
         BatteryCap::new(power, options.max_fps, options.settings.frame.battery_fps, Instant::now())
@@ -12,7 +12,7 @@ pub(super) fn configure(options: &Options, shared: &Shared<'_>) -> (Option<Batte
     if options.pacing == Pacing::Modern {
         shared.set_present_interval(pacer.interval());
     }
-    if options.settings.interpolation && options.pacing == Pacing::Modern && options.capture.is_none() {
+    if interpolate {
         shared.set_publish_span(MAX_BLEND_TICKS as u32);
     }
     (battery, pacer)
@@ -26,8 +26,8 @@ impl App<'_, '_> {
         self.pacing.pacer.set_interval(interval(cap.unwrap_or(0)));
         self.shared.set_present_interval(self.pacing.pacer.interval());
         match cap {
-            Some(fps) => println!("frame cap: {fps} fps"),
-            None => println!("frame cap: none"),
+            Some(fps) => eprintln!("frame cap: {fps} fps"),
+            None => eprintln!("frame cap: none"),
         }
     }
 
@@ -41,10 +41,10 @@ impl App<'_, '_> {
         }
     }
 
-    /// Original pacing: one engine pass per presented frame on the event loop, then the frame is requested (capped
-    /// by `max_fps`). Modern pacing passes run on their own thread; this loop only presents.
+    /// Handles splash and quit deadlines, schedules redraws, and drives the coupled original-pacing pass.
+    /// Modern pacing runs passes on its own thread.
     pub(super) fn pace(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(until) = self.splash.active.as_ref().and_then(|splash| splash.until) {
+        if let Some(until) = self.splash.active.as_ref().map(|splash| splash.until) {
             if Instant::now() < until {
                 return event_loop.set_control_flow(ControlFlow::WaitUntil(until));
             }

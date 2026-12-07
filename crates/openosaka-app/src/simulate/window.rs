@@ -100,7 +100,8 @@ pub(in crate::simulate) fn windowed<'s>(
     let startup = splash.is_some();
     let shared = Shared::new(startup);
     shared.set_speed_milli(options.settings.game.speed_milli);
-    let (battery, pacer) = pacing::configure(options, &shared);
+    let interpolate = options.settings.interpolation && options.pacing == Pacing::Modern && options.capture.is_none();
+    let (battery, pacer) = pacing::configure(options, &shared, interpolate);
     let start = Instant::now();
     let capture_after = options.capture.as_ref().map(|(after, _)| *after);
     // Presentation only borrows these; the input itself (with the profile store) moves once to whichever
@@ -140,9 +141,7 @@ pub(in crate::simulate) fn windowed<'s>(
             shared,
             presentation: Presentation {
                 frame: None,
-                interpolate: options.settings.interpolation
-                    && options.pacing == Pacing::Modern
-                    && options.capture.is_none(),
+                interpolate,
                 from: None,
                 span_us: 0,
                 plan: BlendPlan::for_assets(assets),

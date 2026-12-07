@@ -1,5 +1,5 @@
-//! Autonomous mode: `openosaka-sim` drives the scene through `AutonomousScene`. Modern pacing runs a fixed game
-//! clock (times `game.speed`) on its own thread; original pacing runs one update per presented frame
+//! Autonomous mode: `openosaka-scene` drives the simulation through `AutonomousScene`. Modern pacing runs a fixed game
+//! clock (times `game.speed`) on its own thread; original pacing runs one update per presented frame.
 //! Presentation reads the latest prepared state.
 //!
 //! Window mode also owns the original CONFIGMENU panel (`crate::menu`): it pauses the game at a pass boundary
@@ -178,8 +178,9 @@ fn can_place_window(window: &Window) -> bool {
 }
 
 #[cfg(test)]
-#[cfg(feature = "window")]
 mod tests {
+    use super::*;
+
     /// The menu's settings writes may not land in the content directory or in the mods directory.
     #[test]
     fn the_settings_writer_protects_the_content_and_the_mods_directories() {
@@ -192,7 +193,7 @@ mod tests {
             source: Some(mods.join("settings.toml")),
             ..openosaka_config::Settings::default()
         };
-        let protected = super::settings_protected(&content, &settings);
+        let protected = settings_protected(&content, &settings);
         assert_eq!(protected, [content.clone(), mods.clone()]);
         // `persist` passes exactly this list: a settings file inside `mods/` is refused and nothing is written.
         assert!(settings.update(&[openosaka_config::Change::Set("audio.volume", "5")], &protected).is_err());

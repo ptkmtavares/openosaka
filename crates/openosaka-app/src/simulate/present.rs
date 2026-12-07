@@ -19,15 +19,12 @@ use crate::ppm::write_ppm;
 
 use super::{hud::Persist, window::App};
 
-/// How long a requested redraw may stay unanswered before presentation pauses. A Wayland compositor answers the
-/// frame callbacks of a hidden window (another workspace, minimized) at most about once a second, or never, so
-/// `RedrawRequested` stops (about 1 present/s measured on such a compositor).
-/// A visible window is answered within a refresh (42 ms at 24 Hz), so a quarter second tells the two apart.
+/// How long a requested redraw may stay unanswered before presentation pauses. A hidden Wayland surface receives
+/// frame callbacks at most about once a second, or never; a visible one is answered within a refresh.
 const REDRAW_UNANSWERED: Duration = Duration::from_millis(250);
 
-/// Longest time between two frame-callback requests. Every present waiting for its own callback paces the window on
-/// the compositor round trip (12% fewer presents/s measured at 360 Hz); a request every tenth of a second costs
-/// about one refresh in that time and still shows within it, plus [`REDRAW_UNANSWERED`], that a window is hidden.
+/// Longest time between frame-callback requests. Periodic probes detect hidden surfaces without pacing every present
+/// on a compositor round trip.
 const FRAME_CALLBACK_EVERY: Duration = Duration::from_millis(100);
 
 /// Longest time between two queries of the minimized state on X11. The X server sends no event when the window
@@ -99,7 +96,7 @@ impl App<'_, '_> {
             })
     }
 
-    /// Requests a redraw and starts timing its answer (see [`presentation_paused`]).
+    /// Requests a redraw and starts timing its answer (see [`Visibility`]).
     pub(super) fn request_redraw(&mut self) {
         if let Some(window) = &self.window {
             self.pacing.visibility.requested(Instant::now());
@@ -259,7 +256,7 @@ impl App<'_, '_> {
             let requested = PresentModeRequest::from(self.present_mode);
             let effective =
                 presenter.set_present_mode(requested).map_err(|error| format!("setting present mode: {error}"))?;
-            println!(
+            eprintln!(
                 "renderer {:?} on {}: present requested {requested:?} effective {effective:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",
                 context.backend(),
                 context.device_name(),
@@ -276,7 +273,7 @@ impl App<'_, '_> {
                 && let Some((rect, _)) = scene_layout(self.viewport, surface, self.fit)
             {
                 let (width, height) = scene_extent((rect.2, rect.3), scale_milli);
-                println!(
+                eprintln!(
                     "render scale {:.3}: scene target {width}x{height}, the 2D interface at the full size",
                     f64::from(scale_milli) / f64::from(RENDER_SCALE_UNIT)
                 );
@@ -363,11 +360,11 @@ impl App<'_, '_> {
             write_ppm(path, drawn.width, drawn.height, &rgba)
                 .map_err(|error| format!("writing {}: {error}", path.display()))?;
             let seconds = self.start.elapsed().as_secs_f64();
+            let rate = if seconds > 0.0 { format!("{:.2}", frame.updates as f64 / seconds) } else { "-".into() };
             println!(
-                "captured {} after {} presents in {seconds:.3}s ({:.2} updates/s): {}",
+                "captured {} after {} presents in {seconds:.3}s ({rate} updates/s): {}",
                 path.display(),
                 presented,
-                frame.updates as f64 / seconds,
                 frame.state
             );
             event_loop.exit();
@@ -403,8 +400,7 @@ impl App<'_, '_> {
         }
 
         // A move to the newest state is still in progress: keep presenting at the display rate (a present mode that
-        // waits for the display, or `frame.max_fps`). A
-        // held state changes only when the move would have ended: one redraw then.
+        // waits for the display, or `frame.max_fps`). A held state changes only when the move would have ended.
         match (self.presentation.from.is_some(), self.presentation.blendable) {
             (true, true) => self.request_present(),
             _ if sliding => self.request_present(),

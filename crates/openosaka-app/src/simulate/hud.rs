@@ -339,7 +339,11 @@ impl App<'_, '_> {
         let on = |value: bool| if value { "on" } else { "off" };
         let pairs: Vec<(&str, &str)> = match setting {
             MenuSetting::Resolution(value) => {
-                vec![("display.resolution", ["small", "medium", "big"][usize::from(value.min(2))])]
+                let Some(name) = ["small", "medium", "big"].get(usize::from(value)) else {
+                    self.report(&format!("unknown resolution {value}"));
+                    return;
+                };
+                vec![("display.resolution", name)]
             }
             MenuSetting::Shape(mode) => match openosaka_config::WindowMode::try_from(mode) {
                 Ok(mode) => mode.pairs().to_vec(),

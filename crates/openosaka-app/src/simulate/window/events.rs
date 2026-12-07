@@ -32,7 +32,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             return;
         }
         // Loading already spent the whole startup time: the window would only flash.
-        if self.splash.active.as_ref().is_some_and(|splash| splash.until.is_some_and(|until| Instant::now() < until)) {
+        if self.splash.active.as_ref().is_some_and(|splash| Instant::now() < splash.until) {
             match self.open_splash(event_loop) {
                 Ok(()) => return,
                 Err(error) => {
@@ -100,8 +100,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 let pending = self.hud.as_mut().and_then(|hud| hud.pending.take_if(|(pending, _)| *pending == id));
                 match (pending, error) {
                     (Some((_, setting)), None) => self.commit(setting),
-                    (Some(_), Some(error)) => self.report(&error),
-                    (None, Some(error)) => self.report(&error),
+                    (_, Some(error)) => self.report(&error),
                     (None, None) => {}
                 }
                 if let Some(hud) = self.hud.as_mut()
@@ -329,7 +328,7 @@ impl App<'_, '_> {
     /// Runs the game at `milli` thousandths of the original's speed and marks it in the tray menu.
     pub(in crate::simulate) fn set_speed(&mut self, milli: u32) {
         self.shared.set_speed_milli(milli);
-        println!("speed {}", openosaka_desktop::speed_label(milli));
+        eprintln!("speed {}", openosaka_desktop::speed_label(milli));
         #[cfg(any(target_os = "linux", windows))]
         if let Some(icon) = &self.tray.icon {
             icon.set_speed(milli);
@@ -356,7 +355,7 @@ impl App<'_, '_> {
         };
         if let Err(error) = result {
             eprintln!("warning: window.splash: {error}; starting without it");
-            splash.until = Some(Instant::now());
+            splash.until = Instant::now();
         }
         true
     }
@@ -506,9 +505,7 @@ impl App<'_, '_> {
             event_loop.set_control_flow(ControlFlow::Wait);
         } else {
             self.resize_pending = true;
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+            self.redraw_now();
         }
     }
 }

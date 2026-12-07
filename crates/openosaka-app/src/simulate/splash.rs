@@ -35,7 +35,7 @@ pub(super) struct StartupSplash {
     pub(super) window: Option<Arc<Window>>,
     pub(super) renderer: Option<Splash>,
     /// When it may close.
-    pub(super) until: Option<Instant>,
+    pub(super) until: Instant,
 }
 
 /// A decoded startup image (RGBA8, top row first).
@@ -49,7 +49,7 @@ pub(super) struct Image {
 
 impl StartupSplash {
     pub(super) fn new(image: Image, until: Instant) -> Self {
-        Self { image, window: None, renderer: None, until: Some(until) }
+        Self { image, window: None, renderer: None, until }
     }
 }
 
@@ -143,7 +143,9 @@ fn expand<const N: usize>(pixels: &[u8], to_rgba: impl Fn([u8; N]) -> [u8; 4]) -
 /// [`SCREEN_SHARE`] of the `screen` logical size when it is larger.
 fn window_size(pixels: (u32, u32), density: u32, screen: Option<(f64, f64)>) -> (f64, f64) {
     let (width, height) = (f64::from(pixels.0) / f64::from(density), f64::from(pixels.1) / f64::from(density));
-    let shrink = screen.map_or(1.0, |(w, h)| (w * SCREEN_SHARE / width).min(h * SCREEN_SHARE / height).min(1.0));
+    let shrink = screen
+        .filter(|(width, height)| *width > 0.0 && *height > 0.0)
+        .map_or(1.0, |(w, h)| (w * SCREEN_SHARE / width).min(h * SCREEN_SHARE / height).min(1.0));
     (width * shrink, height * shrink)
 }
 
@@ -210,7 +212,7 @@ impl App<'_, '_> {
         self.apply_startup_window_settings();
         match Cursors::load(event_loop, self.content) {
             Ok(cursors) => self.cursor.cursors = Some(cursors),
-            Err(error) => eprintln!("openosaka: the original cursors are not loaded, the system cursor stays: {error}"),
+            Err(error) => eprintln!("warning: the original cursors are not loaded, the system cursor stays: {error}"),
         }
         if std::mem::take(&mut self.splash.startup_pause) {
             self.set_paused(false);
@@ -279,8 +281,7 @@ mod tests {
         let scratch = Scratch::new("splash-custom");
         let dir: &Path = &scratch;
         let png = encode((3, 2), png::ColorType::Rgb, png::BitDepth::Eight, &[0; 18], None);
-        let oversize =
-            encode((5000, 4000), png::ColorType::Grayscale, png::BitDepth::Eight, &vec![0; 20_000_000], None);
+        let oversize = encode((4097, 4097), png::ColorType::Grayscale, png::BitDepth::One, &vec![0; 513 * 4097], None);
         let write = |name: &str, bytes: &[u8]| {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
@@ -308,6 +309,8 @@ mod tests {
             ((4000, 3000), 1, screen, (1152.0, 864.0)),
             ((4000, 3000), 1, None, (4000.0, 3000.0)),
             ((100, 100), 1, Some((50.0, 50.0)), (40.0, 40.0)),
+            ((100, 100), 1, Some((0.0, 0.0)), (100.0, 100.0)),
+            ((1, 1), 1, screen, (1.0, 1.0)),
         ] {
             let (width, height) = window_size(pixels, density, screen);
             assert!(
