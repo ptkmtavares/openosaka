@@ -1,8 +1,9 @@
 # Contributing to OpenOsaka
 
-OpenOsaka is maintained by one person. Bug reports, fixes and mods are welcome. Before you change gameplay (the economy,
-actions, the shop, items, endings), open an issue first: gameplay follows the original game, and a change to it needs
-the maintainer's approval before any code is written.
+OpenOsaka is maintained by one person. Bug reports, fixes and mods are welcome. Before you change how the original game
+plays (the economy, actions, the shop, items, endings as the `original` preset runs them), open an issue first: that
+layer follows the original game, and a change to it needs evidence and the maintainer's approval before any code is
+written. Changes to what OpenOsaka adds on top are reviewed as pull requests.
 
 - [AGENTS.md](AGENTS.md): the rules the code follows, for people and coding agents alike.
 - [ARCHITECTURE.md](ARCHITECTURE.md): crate layout and data flow.

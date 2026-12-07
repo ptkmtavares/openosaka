@@ -39,7 +39,7 @@ Each phase has its own plan; this is how to execute one.
    - a crate gaining or losing an internal edge: update `INTERNAL` (`tests/it/graph.rs`) and ARCHITECTURE.md's crate
      map in the same commit;
    - a crate's ownership changing: update the crate and code maps in ARCHITECTURE.md.
-5. Gameplay is preserved. A step that would change gameplay stops the phase: ask the maintainer for approval first. A
+5. The original layer is preserved. A step that would change it stops the phase: ask the maintainer for approval first. A
    structural phase proves it with the equivalence guard of `skill://openosaka-game-logic` (traces and captures
    identical, allocation counts unchanged) before the first commit and after every commit.
 6. Finish with a summary to the maintainer: the commits (`git log --oneline main..HEAD`), the verification you ran,

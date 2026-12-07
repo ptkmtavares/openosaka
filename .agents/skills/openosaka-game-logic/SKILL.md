@@ -5,14 +5,17 @@ description: Use when porting or changing simulation, scene or animation logic t
 
 # Game logic that mirrors the original
 
-OpenOsaka keeps the original's gameplay: economy, actions, shop, items, endings, the order of random draws, the order of
-tables. The code that carries it must still read like the game. The decompiler's output is evidence, not a style.
+OpenOsaka keeps the original's gameplay in its original layer (what the `original` preset plays): economy, actions, shop,
+items, endings, the order of random draws, the order of tables. The code that carries it must still read like the game.
+The decompiler's output is evidence, not a style.
 
 ## Approval first
 
-Any change of what a player or a save would notice needs the maintainer's explicit approval before the edit: random
-draws (count or order), money, timing, table order, which action fires when. Renaming, retyping and restructuring that
-keep every number are not gameplay changes; prove it with the equivalence guard below.
+Any change of what a player or a save would notice in the original layer needs evidence from the original and the
+maintainer's explicit approval before the edit: random draws (count or order), money, timing, table order, which action
+fires when. Changes to the OpenOsaka layer (hidden content, modern pacing, mod behavior) go by normal review, but never
+alter what the `original` preset plays. Renaming, retyping and restructuring that keep every number are not gameplay
+changes; prove it with the equivalence guard below.
 
 ## Rules
 
