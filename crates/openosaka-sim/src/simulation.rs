@@ -164,6 +164,9 @@ impl Brain {
                 self.saved_seconds = Some(world.seconds);
             }
         }
+        if key.is_empty() {
+            return Ok(());
+        }
         // The expansion works in a scratch the brain keeps, taken out so that the actor inputs can borrow the brain.
         let mut commands = std::mem::take(&mut self.commands);
         commands.clear();
