@@ -40,18 +40,22 @@ impl Touches {
         let mut result = Gesture::default();
         match phase {
             TouchPhase::Started => {
-                if let Some(slot) = self.contacts.iter_mut().find(|contact| contact.is_none()) {
-                    *slot = Some(Contact { id, start: position, position });
-                    if self.contacts.iter().flatten().count() > 1 {
-                        self.multi = true;
-                        if self.dragging {
-                            self.dragging = false;
-                            result.hold = Some(false);
-                        }
+                if let Some(contact) = self.contacts.iter_mut().flatten().find(|contact| contact.id == id) {
+                    *contact = Contact { id, start: position, position };
+                    if self.dragging {
+                        self.dragging = false;
+                        result.hold = Some(false);
                     }
                 } else {
-                    self.multi = true;
-                    if self.dragging {
+                    if let Some(slot) = self.contacts.iter_mut().find(|contact| contact.is_none()) {
+                        *slot = Some(Contact { id, start: position, position });
+                    } else {
+                        self.multi = true;
+                    }
+                    if self.contacts.iter().flatten().count() > 1 {
+                        self.multi = true;
+                    }
+                    if self.multi && self.dragging {
                         self.dragging = false;
                         result.hold = Some(false);
                     }
@@ -140,5 +144,16 @@ mod tests {
         assert!(send(1, TouchPhase::Ended, 20.0, 20.0).tap.is_none());
         send(1, TouchPhase::Started, 20.0, 20.0);
         assert!(send(1, TouchPhase::Cancelled, 20.0, 20.0).tap.is_none());
+    }
+
+    #[test]
+    fn repeated_start_does_not_leave_a_phantom_contact() {
+        let mut touch = Touches::default();
+        touch.event(1, TouchPhase::Started, (0.0, 0.0), 1.0);
+        touch.event(1, TouchPhase::Started, (1.0, 1.0), 1.0);
+        assert!(touch.event(1, TouchPhase::Ended, (1.0, 1.0), 1.0).tap.is_some());
+        assert!(!touch.active());
+        touch.event(2, TouchPhase::Started, (2.0, 2.0), 1.0);
+        assert!(touch.event(2, TouchPhase::Ended, (2.0, 2.0), 1.0).tap.is_some());
     }
 }
