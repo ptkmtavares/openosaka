@@ -13,6 +13,7 @@ macro_rules! static_source {
 }
 mod action;
 mod action_table;
+mod allocation;
 mod balloon;
 mod callbacks;
 mod clothing;

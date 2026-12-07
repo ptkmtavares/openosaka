@@ -1,9 +1,9 @@
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::ActorState;
 use openosaka_sim::controller::Controller;
+use openosaka_sim::declared::Rules;
 use openosaka_sim::layer::Layers;
 use openosaka_sim::registry;
-use openosaka_sim::rules::Rules;
 use openosaka_sim::simulation::{Brain, World};
 use openosaka_sim::supplier::hour_of_day;
 use openosaka_sim::{Rng, StartupTiming, advance_day_seconds_pc24};

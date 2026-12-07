@@ -50,7 +50,7 @@ pub(crate) const KEYS: [&str; 37] = [
 const OTHER_KEYS: [&str; 4] = ["", "not-a-source-script", "Stand", "stand "];
 
 /// Every action object a script looks up (`a.at_origin` and `a.walk_to` in `rules/scripts_*.luau`).
-const ORIGIN_NAMES: [&str; 33] = [
+pub(crate) const ORIGIN_NAMES: [&str; 33] = [
     "roll00",
     "chairDown00",
     "chairRideOn00",

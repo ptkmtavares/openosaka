@@ -3,21 +3,252 @@
 //! A script lists its commands, walks and draws in the order the original performs them: `a.emit`, `a.cue`, `a.walk*` and
 //! `a.at_origin` queue commands, `a.draw`, `a.rand`, `a.rolled` and the drawn walk take from the generator. Numbers become
 //! binary32 float parameters (printed as the original's `%f`), strings become words.
+//!
+//! The table and its functions are built once per VM and kept in its application data; a call refreshes the fields and
+//! installs its state in the [`Ambient`] slot the functions read, so a call allocates nothing once the VM has run one.
 
-use super::ScriptDef;
+use super::ambient::Ambient;
+use super::fields::{Scalar, overwrite, populate};
+use super::word::{Word, text_at};
 use crate::Rng;
-use crate::action::{Actor, Blend, Command, ExpansionError, Params, Token, coordinate_target, walk_commands};
+use crate::action::{
+    Actor, Blend, Command, ExpansionError, MAX_PARAMS, Name, Params, ParamsError, Token, coordinate_target,
+    walk_commands,
+};
 use crate::layer::Layer;
-use crate::rules::Rules;
-use mlua::{Value, Variadic};
+use mlua::state::RawLua;
+use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
+use openosaka_rules::ScriptError;
+use openosaka_rules::declared::{Rules, ScriptDef};
 use std::cell::RefCell;
+use std::ffi::{CStr, c_int};
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// The state a script call shares between the functions of `a`.
-struct State<'a> {
+struct ActionState<'a> {
+    rules: &'a Rules,
+    actor: &'a Actor<'a>,
     rng: RefCell<&'a mut Rng>,
     out: RefCell<&'a mut Vec<Command>>,
     /// The action object a script asked for that the actor has no origin for.
     missing: RefCell<Option<String>>,
+}
+
+impl ActionState<'_> {
+    /// Queues a command: the name the rules declare is shared with every other command of that name, or an owned one for a
+    /// word no rule declares (the controller refuses it unless the registry knows it). Nothing is added to the declared
+    /// set, so the shared names are bounded by the files of the rules, not by what scripts ask for.
+    fn queue(&self, name: &str, params: Params) {
+        let name = Name::shared(self.rules.command(name).map_or_else(|| Arc::from(name), Arc::clone));
+        self.out.borrow_mut().push(Command { name, params });
+    }
+
+    /// The stored origin of an action object; a missing one stops the script and is remembered.
+    fn origin(&self, object: &str) -> mlua::Result<[f32; 3]> {
+        self.actor
+            .action_origins
+            .iter()
+            .find(|entry| entry.action_name == object)
+            .map(|entry| entry.stored_origin)
+            .ok_or_else(|| {
+                *self.missing.borrow_mut() = Some(object.to_owned());
+                mlua::Error::runtime(format!("missing stored action origin for `{object}`"))
+            })
+    }
+
+    /// Queues the walk group to the stored origin of `object`.
+    fn walk_to(&self, object: &str, blend: &str) -> mlua::Result<()> {
+        let [x, _, z] = self.origin(object)?;
+        let blend = blend_of(blend)?;
+        walk_commands(&mut self.out.borrow_mut(), x, z, self.actor.sleeping, blend);
+        Ok(())
+    }
+}
+
+/// The parameters of `a.emit` after its name: every argument that follows, as the tokens of a [`Params`].
+struct ParamList(Params);
+
+impl ParamList {
+    /// The parameters whose `count` tokens `token` reads by position.
+    fn collect(count: usize, mut token: impl FnMut(usize) -> mlua::Result<Token>) -> mlua::Result<Self> {
+        let mut tokens = [Token::text(""); MAX_PARAMS];
+        for index in 0..count {
+            let token = token(index)?;
+            if let Some(slot) = tokens.get_mut(index) {
+                *slot = token;
+            }
+        }
+        if count > MAX_PARAMS {
+            return Err(mlua::Error::runtime(ParamsError::TooMany { count }.to_string()));
+        }
+        Params::from_tokens(&tokens[..count]).map(Self).map_err(|e| mlua::Error::runtime(e.to_string()))
+    }
+}
+
+impl FromLuaMulti for ParamList {
+    fn from_lua_multi(values: MultiValue, _: &Lua) -> mlua::Result<Self> {
+        Self::collect(values.len(), |index| token_of(&values[index]))
+    }
+
+    /// Reads the values straight off the stack: a `MultiValue` or a `Variadic` would allocate for every call, and so
+    /// would a handle on each string.
+    unsafe fn from_stack_multi(nvals: c_int, lua: &RawLua) -> mlua::Result<Self> {
+        Self::collect(nvals.max(0) as usize, |index| {
+            let idx = index as c_int - nvals;
+            // SAFETY: `from_stack_multi` is called with the `nvals` values on top of the stack, so index
+            // `-nvals + index` for `index < nvals` is one of them, as the provided implementation reads them.
+            match unsafe { text_at(lua, idx) } {
+                Some(text) => Token::copy_of(text).map_err(|e| mlua::Error::runtime(e.to_string())),
+                // SAFETY: the same index.
+                None => token_of(&unsafe { Value::from_stack(idx, lua) }?),
+            }
+        })
+    }
+}
+
+fn token_of(value: &Value) -> mlua::Result<Token> {
+    Ok(match value {
+        Value::Integer(number) => Token::float(*number as f32),
+        Value::Number(number) => Token::float(*number as f32),
+        Value::String(text) => {
+            let text = text.to_str()?;
+            Token::copy_of(&text).map_err(|e| mlua::Error::runtime(e.to_string()))?
+        }
+        other => {
+            return Err(mlua::Error::runtime(format!(
+                "a parameter is a {}, not a number or a string",
+                other.type_name()
+            )));
+        }
+    })
+}
+
+fn blend_of(name: &str) -> mlua::Result<Blend> {
+    Blend::from_name(name)
+        .ok_or_else(|| mlua::Error::runtime(format!("the blend `{name}` is not both, before, after or neither")))
+}
+
+/// The table `a` and the slot its functions read, kept in the application data of the VM.
+struct ActionApi {
+    table: Table,
+    ambient: Rc<Ambient>,
+}
+
+/// A function of `a` that reads the state of the call in progress.
+fn function<A, R>(
+    lua: &Lua,
+    ambient: &Rc<Ambient>,
+    body: impl Fn(&ActionState<'_>, A) -> mlua::Result<R> + 'static,
+) -> mlua::Result<Function>
+where
+    A: FromLuaMulti,
+    R: IntoLuaMulti,
+{
+    let ambient = Rc::clone(ambient);
+    lua.create_function(move |_, args: A| ambient.with(|state: &ActionState<'_>| body(state, args)))
+}
+
+impl ActionApi {
+    /// The table `a` with its functions and, for the fields, the actor of the first call.
+    fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
+        let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
+        let a = lua.create_table_with_capacity(0, 16)?;
+        populate(&a, &scalars(actor))?;
+        a.set(
+            "layer",
+            function(lua, &ambient, |state, name: Word| {
+                Layer::from_name(&name)
+                    .map(|layer| state.actor.layers.includes(layer))
+                    .ok_or_else(|| mlua::Error::runtime(format!("`{}` is not a layer", name.as_str())))
+            })?,
+        )?;
+        a.set(
+            "emit",
+            function(lua, &ambient, |state, (name, params): (Word, ParamList)| {
+                state.queue(&name, params.0);
+                Ok(())
+            })?,
+        )?;
+        a.set(
+            "cue",
+            function(lua, &ambient, |state, name: Word| {
+                state.queue(&name, Params::NONE);
+                Ok(())
+            })?,
+        )?;
+        a.set(
+            "walk",
+            function(lua, &ambient, |state, (x, z, blend): (f64, f64, Word)| {
+                let blend = blend_of(&blend)?;
+                walk_commands(&mut state.out.borrow_mut(), x as f32, z as f32, state.actor.sleeping, blend);
+                Ok(())
+            })?,
+        )?;
+        a.set(
+            "walk_drawn",
+            function(lua, &ambient, |state, blend: Word| {
+                let blend = blend_of(&blend)?;
+                let (x, z) = coordinate_target(state.actor.kotatsu_active, &mut state.rng.borrow_mut());
+                walk_commands(&mut state.out.borrow_mut(), x, z, state.actor.sleeping, blend);
+                Ok(())
+            })?,
+        )?;
+        a.set(
+            "walk_to",
+            function(lua, &ambient, |state, (object, blend): (Word, Word)| state.walk_to(&object, &blend))?,
+        )?;
+        a.set(
+            "at_origin",
+            function(lua, &ambient, |state, (command, object): (Word, Word)| {
+                let [x, _, z] = state.origin(&object)?;
+                state.queue(&command, Params::floats(&[x, z]));
+                Ok(())
+            })?,
+        )?;
+        a.set(
+            "draw",
+            function(lua, &ambient, |state, (): ()| {
+                Ok(f64::from(crate::original::normalized(state.rng.borrow_mut().next_u15())))
+            })?,
+        )?;
+        a.set("rand", function(lua, &ambient, |state, (): ()| Ok(i32::from(state.rng.borrow_mut().next_u15())))?)?;
+        a.set(
+            "rolled",
+            function(lua, &ambient, |state, (command, modulus, offset): (Word, u16, i32)| {
+                if modulus == 0 {
+                    return Err(mlua::Error::runtime("a rolled step needs a nonzero modulus"));
+                }
+                let value = i32::from(state.rng.borrow_mut().next_u15() % modulus) + offset;
+                state.queue(&command, Params::floats(&[value as f32]));
+                Ok(())
+            })?,
+        )?;
+        Ok(Self { table: a, ambient })
+    }
+
+    /// Writes the facts of the actor into the table, which scripts can only read.
+    fn fill(&self, lua: &Lua, actor: &Actor<'_>) -> mlua::Result<()> {
+        overwrite(lua, &self.table, &scalars(actor))
+    }
+}
+
+/// The booleans among the facts of the actor, in the order the table is given them.
+fn scalars(actor: &Actor<'_>) -> [(&'static CStr, Scalar); 3] {
+    [
+        (c"sleeping", Scalar::Boolean(actor.sleeping)),
+        (c"in_nightwear", Scalar::Boolean(actor.in_nightwear)),
+        (c"kotatsu_active", Scalar::Boolean(actor.kotatsu_active)),
+    ]
+}
+
+/// The API of the VM, built by the first call.
+fn api<'l>(lua: &'l Lua, actor: &Actor<'_>) -> mlua::Result<AppDataRef<'l, ActionApi>> {
+    if let Some(api) = lua.app_data_ref::<ActionApi>() {
+        return Ok(api);
+    }
+    lua.set_app_data(ActionApi::new(lua, actor)?);
+    lua.app_data_ref::<ActionApi>().ok_or_else(|| mlua::Error::runtime("the actor table was not kept"))
 }
 
 /// One call of a script: the commands it queues go to `out`.
@@ -26,143 +257,25 @@ pub(crate) struct ActionCall<'a> {
     pub(crate) actor: &'a Actor<'a>,
 }
 
-fn params_of(values: &[Value]) -> mlua::Result<Params> {
-    let mut tokens = Vec::with_capacity(values.len());
-    for value in values {
-        tokens.push(match value {
-            Value::Integer(number) => Token::float(*number as f32),
-            Value::Number(number) => Token::float(*number as f32),
-            Value::String(text) => {
-                let text = text.to_str()?;
-                Token::copy_of(&text).map_err(|e| mlua::Error::runtime(e.to_string()))?
-            }
-            other => {
-                return Err(mlua::Error::runtime(format!(
-                    "a parameter is a {}, not a number or a string",
-                    other.type_name()
-                )));
-            }
-        });
-    }
-    Params::from_tokens(&tokens).map_err(|e| mlua::Error::runtime(e.to_string()))
-}
-
-fn blend_of(name: &str) -> mlua::Result<Blend> {
-    Blend::from_name(name)
-        .ok_or_else(|| mlua::Error::runtime(format!("the blend `{name}` is not both, before, after or neither")))
-}
-
 impl ActionCall<'_> {
     /// Runs `script` for the actor, queuing its commands in `out`. A missing action origin stops the script; the draws
     /// made before it stay consumed, as in the original.
     pub(crate) fn run(&self, script: &ScriptDef, rng: &mut Rng, out: &mut Vec<Command>) -> Result<(), ExpansionError> {
         let (rules, actor) = (self.rules, self.actor);
         let vm = rules.vm();
-        let lua = vm.lua();
-        let state = State { rng: RefCell::new(rng), out: RefCell::new(out), missing: RefCell::new(None) };
-        let state = &state;
-        let origin = |object: &str| -> mlua::Result<[f32; 3]> {
-            actor
-                .action_origins
-                .iter()
-                .find(|entry| entry.action_name == object)
-                .map(|entry| entry.stored_origin)
-                .ok_or_else(|| {
-                    *state.missing.borrow_mut() = Some(object.to_owned());
-                    mlua::Error::runtime(format!("missing stored action origin for `{object}`"))
-                })
-        };
-        let result = lua.scope(|scope| {
-            let a = lua.create_table_with_capacity(0, 16)?;
-            a.set("sleeping", actor.sleeping)?;
-            a.set("in_nightwear", actor.in_nightwear)?;
-            a.set("kotatsu_active", actor.kotatsu_active)?;
-            a.set(
-                "layer",
-                scope.create_function(|_, name: String| {
-                    Layer::from_name(&name)
-                        .map(|layer| actor.layers.includes(layer))
-                        .ok_or_else(|| mlua::Error::runtime(format!("`{name}` is not a layer")))
-                })?,
-            )?;
-            a.set(
-                "emit",
-                scope.create_function(|_, (name, params): (String, Variadic<Value>)| {
-                    let params = params_of(&params)?;
-                    state.out.borrow_mut().push(Command { name: rules.name(&name), params });
-                    Ok(())
-                })?,
-            )?;
-            a.set(
-                "cue",
-                scope.create_function(|_, name: String| {
-                    state.out.borrow_mut().push(Command { name: rules.name(&name), params: Params::NONE });
-                    Ok(())
-                })?,
-            )?;
-            a.set(
-                "walk",
-                scope.create_function(|_, (x, z, blend): (f64, f64, String)| {
-                    walk_commands(&mut state.out.borrow_mut(), x as f32, z as f32, actor.sleeping, blend_of(&blend)?);
-                    Ok(())
-                })?,
-            )?;
-            a.set(
-                "walk_drawn",
-                scope.create_function(|_, blend: String| {
-                    let blend = blend_of(&blend)?;
-                    let (x, z) = coordinate_target(actor.kotatsu_active, &mut state.rng.borrow_mut());
-                    walk_commands(&mut state.out.borrow_mut(), x, z, actor.sleeping, blend);
-                    Ok(())
-                })?,
-            )?;
-            a.set(
-                "walk_to",
-                scope.create_function(|_, (object, blend): (String, String)| {
-                    let [x, _, z] = origin(&object)?;
-                    walk_commands(&mut state.out.borrow_mut(), x, z, actor.sleeping, blend_of(&blend)?);
-                    Ok(())
-                })?,
-            )?;
-            a.set(
-                "at_origin",
-                scope.create_function(|_, (command, object): (String, String)| {
-                    let [x, _, z] = origin(&object)?;
-                    state
-                        .out
-                        .borrow_mut()
-                        .push(Command { name: rules.name(&command), params: Params::floats(&[x, z]) });
-                    Ok(())
-                })?,
-            )?;
-            a.set(
-                "draw",
-                scope.create_function(|_, ()| {
-                    Ok(f64::from(crate::original::normalized(state.rng.borrow_mut().next_u15())))
-                })?,
-            )?;
-            a.set("rand", scope.create_function(|_, ()| Ok(i32::from(state.rng.borrow_mut().next_u15())))?)?;
-            a.set(
-                "rolled",
-                scope.create_function(|_, (command, modulus, offset): (String, u16, i32)| {
-                    if modulus == 0 {
-                        return Err(mlua::Error::runtime("a rolled step needs a nonzero modulus"));
-                    }
-                    let value = i32::from(state.rng.borrow_mut().next_u15() % modulus) + offset;
-                    state
-                        .out
-                        .borrow_mut()
-                        .push(Command { name: rules.name(&command), params: Params::floats(&[value as f32]) });
-                    Ok(())
-                })?,
-            )?;
-            a.set_readonly(true);
+        let preparing = |error| ExpansionError::Script(ScriptError::lua("preparing the actor", error));
+        let api = api(vm.lua(), actor).map_err(preparing)?;
+        api.fill(vm.lua(), actor).map_err(preparing)?;
+        let state =
+            ActionState { rules, actor, rng: RefCell::new(rng), out: RefCell::new(out), missing: RefCell::new(None) };
+        let result = {
+            let _installed = api.ambient.install(&state);
             vm.begin_call();
-            script.run.call::<()>(a)
-        });
+            script.run.call::<()>(api.table.clone())
+        };
         match (state.missing.take(), result) {
             (Some(object), _) => Err(ExpansionError::MissingActionOrigin(object)),
-            (None, Err(error)) => Err(ExpansionError::Script(super::ScriptError::lua(&*script.name, error))),
+            (None, Err(error)) => Err(ExpansionError::Script(ScriptError::lua(&*script.name, error))),
             (None, Ok(())) => Ok(()),
         }
     }

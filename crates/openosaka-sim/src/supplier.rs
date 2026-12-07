@@ -2,8 +2,8 @@
 //! Source: `00411210`, `0044e4b0`, `0044fd80`.
 use crate::Rng;
 use crate::choice::{Facts, pick, replace};
-use crate::rules::Rules;
-use crate::script::ScriptError;
+use openosaka_rules::ScriptError;
+use openosaka_rules::declared::Rules;
 use std::sync::Arc;
 
 /// `0045bbc0` first output: `trunc(seconds * f32(1/3600))`.

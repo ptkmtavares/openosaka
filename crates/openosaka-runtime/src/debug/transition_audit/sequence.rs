@@ -1,7 +1,7 @@
 //! The natural-sequence group: the queues the action builders produce, driven whole.
 
+use openosaka_sim::declared::Rules;
 use openosaka_sim::layer::Layers;
-use openosaka_sim::rules::Rules;
 use std::collections::HashMap;
 
 use openosaka_sim::action::{Command, Name, Params};

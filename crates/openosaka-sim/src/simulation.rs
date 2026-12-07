@@ -1,6 +1,6 @@
 //! Actor root preparation `00411210`: fallback/supplier selection, hourly needs, selection
 //! callback `0044bf80`, command insertion and history append, before the controller update.
-use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Name, Params, Selection, expand_selection};
+use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Name, Params, expand_selection};
 use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
@@ -11,7 +11,6 @@ use crate::ending::{self, EndingScene, SceneStep};
 use crate::layer::Layers;
 use crate::predicate::command_predicate;
 use crate::registry::{self, RegistryError};
-use crate::rules::Rules;
 use crate::shop::{Shop, ShopInput, ShopView};
 use crate::sound::SoundGraph;
 use crate::supplier::{
@@ -21,6 +20,7 @@ use crate::world::{Lighting, WorldClock};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_core::math::Vec3;
+use openosaka_rules::declared::{Rules, Selection};
 
 pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, RoutineError};

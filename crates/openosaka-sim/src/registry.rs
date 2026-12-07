@@ -89,11 +89,6 @@ pub enum RegistryError {
         /// Its animation group.
         group: &'static str,
     },
-    /// A wrapper action has no entry in the wrapper binding table.
-    NoWrapperBinding {
-        /// The registry action.
-        action: &'static str,
-    },
     /// The tracks of a group do not end together, so it has no period.
     InconsistentPeriod {
         /// The animation group.
@@ -107,7 +102,7 @@ pub enum RegistryError {
         source: crate::controller::ControllerError,
     },
     /// The rules of the world could not be loaded.
-    Rules(crate::script::ScriptError),
+    Rules(openosaka_rules::ScriptError),
 }
 
 impl fmt::Display for RegistryError {
@@ -116,7 +111,6 @@ impl fmt::Display for RegistryError {
             Self::NoActorChain => f.write_str("OSAKA model lacks osakaRoot/koshi"),
             Self::Clip { name, source } => write!(f, "{name}: {source}"),
             Self::Unresolved { action, group } => write!(f, "{action}: group {group} does not resolve"),
-            Self::NoWrapperBinding { action } => write!(f, "{action}: no wrapper binding"),
             Self::InconsistentPeriod { group } => write!(f, "group {group} has no consistent period"),
             Self::InvalidPose { action, source } => write!(f, "{action}: {source}"),
             Self::Rules(error) => error.fmt(f),
@@ -186,10 +180,7 @@ pub fn build<'a>(
             Kind::Walk { rate } => Box::new(WalkAction::new(tracks, stored, rate)),
             Kind::Wrapper => {
                 let clip = ClipAction::new(tracks, stored, true);
-                let binding = wrappers()
-                    .iter()
-                    .find(|binding| binding.action == entry.action)
-                    .ok_or(RegistryError::NoWrapperBinding { action: entry.action })?;
+                let binding = wrapper_binding(entry.action);
                 let bind = (pose.index_of(binding.parent), pose.index_of(binding.child));
                 Box::new(WrapperAction::new(clip, bind, binding.at_set))
             }
@@ -210,6 +201,12 @@ pub fn base_entries() -> &'static [Entry] {
 /// played: the crawl at the kotatsu. Source: `OSAKAKOTATSU10` in the asset catalogue.
 pub fn hidden_entries() -> &'static [Entry] {
     &tables().hidden_entries
+}
+
+/// The binding of the wrapper action `action`.
+#[expect(clippy::expect_used, reason = "`Tables::of` pushes one binding for every entry of kind `Wrapper`")]
+fn wrapper_binding(action: &str) -> &'static Binding {
+    wrappers().iter().find(|binding| binding.action == action).expect("every wrapper entry has its binding")
 }
 
 /// One wrapper constructor call (`00403e90`): the `+7c` parent and `+80` child nodes the setter/retire hook

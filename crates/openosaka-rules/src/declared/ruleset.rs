@@ -1,11 +1,7 @@
-//! The rules a world plays with: gates, choices, replacements and scripts, written in Luau.
-//!
-//! The built-in rules are the Luau files of `rules/`, run in order by the data stage of one VM (see [`crate::script`]);
-//! a rule says which layer it belongs to, and [`crate::layer::Layers`] says which are played. There is no Rust table
-//! behind them: a file that fails to load is an error, not a fall back.
+//! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
-use crate::action::Name;
-use crate::script::{ChoiceDef, Declared, ReplaceDef, ScriptDef, ScriptError, Vm};
+use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
+use crate::vm::{ScriptError, Vm};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -25,11 +21,12 @@ pub const SUPPLIER_GUARD: &str = "supplier_guard";
 const REQUIRED_CHOICES: [&str; 3] = [FALLBACK, SUPPLIER_ASLEEP, SUPPLIER_AWAKE];
 
 /// The files of the built-in rules, in the order the data stage runs them.
-const BUILTIN: [(&str, &str); 4] = [
-    ("gates.luau", include_str!("../rules/gates.luau")),
-    ("choices.luau", include_str!("../rules/choices.luau")),
-    ("scripts_original.luau", include_str!("../rules/scripts_original.luau")),
-    ("scripts_openosaka.luau", include_str!("../rules/scripts_openosaka.luau")),
+const BUILTIN: [(&str, &str); 5] = [
+    ("gates.luau", include_str!("../../rules/gates.luau")),
+    ("choices.luau", include_str!("../../rules/choices.luau")),
+    ("scripts_original.luau", include_str!("../../rules/scripts_original.luau")),
+    ("scripts_openosaka.luau", include_str!("../../rules/scripts_openosaka.luau")),
+    ("commands.luau", include_str!("../../rules/commands.luau")),
 ];
 
 /// The rules of a world. Not `Sync`: the VM stays on the thread that built it.
@@ -37,8 +34,6 @@ const BUILTIN: [(&str, &str); 4] = [
 pub struct Rules {
     vm: Vm,
     declared: Declared,
-    /// The command names scripts have queued, shared: queueing a name twice clones a reference count.
-    names: RefCell<HashMap<String, Arc<str>>>,
     script_index: HashMap<Arc<str>, usize>,
     supplier_guard: f64,
 }
@@ -54,45 +49,45 @@ impl Rules {
     pub fn load(files: &[(&str, &str)]) -> Result<Self, ScriptError> {
         let vm = Vm::new()?;
         let declared = Rc::new(RefCell::new(Declared::default()));
-        let stage = crate::script::install_data_stage(&vm, &declared)?;
+        let stage = Declared::install(&vm, &declared)?;
         for (name, source) in files {
             vm.run_file(name, source)?;
         }
-        crate::script::finish_data_stage(&vm, &stage)?;
+        Declared::finish(&vm, &stage)?;
         // The VM keeps the `extend` function, and with it a handle on the declarations: take them out.
         let declared = std::mem::take(&mut *declared.borrow_mut());
         for name in REQUIRED_CHOICES {
-            if !declared.choices.contains_key(name) {
+            if declared.choice(name).is_none() {
                 return Err(ScriptError::invalid(format!("the choice `{name}` is missing")));
             }
         }
-        let Some(guard) = declared.gates.get(SUPPLIER_GUARD) else {
+        let Some(supplier_guard) = declared.gate_bound(SUPPLIER_GUARD) else {
             return Err(ScriptError::invalid(format!("the gate `{SUPPLIER_GUARD}` is missing")));
         };
-        let supplier_guard = guard.bound;
         let script_index: HashMap<Arc<str>, usize> =
-            declared.scripts.iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
+            declared.scripts().iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
         declared.check_keys(|key| key.is_empty() || script_index.contains_key(key))?;
-        Ok(Self { vm, declared, names: RefCell::new(HashMap::new()), script_index, supplier_guard })
+        Ok(Self { vm, declared, script_index, supplier_guard })
     }
 
-    pub(crate) fn vm(&self) -> &Vm {
+    /// The VM that runs the functions of the rules.
+    pub fn vm(&self) -> &Vm {
         &self.vm
     }
 
     /// The bound of the gate `name`, as a draw is compared with it.
     pub fn gate(&self, name: &str) -> Option<f64> {
-        self.declared.gates.get(name).map(|gate| gate.bound)
+        self.declared.gate_bound(name)
     }
 
     /// The name of every gate.
     pub fn gates(&self) -> impl Iterator<Item = &str> {
-        self.declared.gates.keys().map(String::as_str)
+        self.declared.gate_names()
     }
 
     /// The choice `name`.
     pub fn choice(&self, name: &str) -> Option<&ChoiceDef> {
-        self.declared.choices.get(name)
+        self.declared.choice(name)
     }
 
     #[expect(clippy::expect_used, reason = "`Rules::load` refuses rules without the choices it reads")]
@@ -117,7 +112,7 @@ impl Rules {
 
     /// The replacements applied to the timed script chosen; none when the rules state none.
     pub fn second_supplier(&self) -> &[ReplaceDef] {
-        self.declared.replaces.get(SECOND_SUPPLIER).map_or(&[], Vec::as_slice)
+        self.declared.replaces(SECOND_SUPPLIER)
     }
 
     /// The bound the first supplier's first draw is compared with while a command is queued.
@@ -125,8 +120,9 @@ impl Rules {
         self.supplier_guard
     }
 
-    pub(crate) fn script(&self, key: &str) -> Option<&ScriptDef> {
-        self.script_index.get(key).map(|&index| &self.declared.scripts[index])
+    /// The script of the key `key`.
+    pub fn script(&self, key: &str) -> Option<&ScriptDef> {
+        self.script_index.get(key).map(|&index| &self.declared.scripts()[index])
     }
 
     /// The key of the script named `name`, as the rules spell it.
@@ -136,18 +132,13 @@ impl Rules {
 
     /// How many keys have a script: the most distinct keys a history can count.
     pub fn script_count(&self) -> usize {
-        self.declared.scripts.len()
+        self.declared.scripts().len()
     }
 
-    /// The command name `text`, shared with every earlier use of it.
-    pub(crate) fn name(&self, text: &str) -> Name {
-        let mut names = self.names.borrow_mut();
-        if let Some(shared) = names.get(text) {
-            return Name::shared(Arc::clone(shared));
-        }
-        let shared: Arc<str> = Arc::from(text);
-        names.insert(text.to_owned(), Arc::clone(&shared));
-        Name::shared(shared)
+    /// The command name the rules declare as `text`, shared by every command queued under it: the names that are shared
+    /// are the declared ones and no lookup adds one, so the set is bounded by the files of the rules.
+    pub fn command(&self, text: &str) -> Option<&Arc<str>> {
+        self.declared.command(text)
     }
 }
 
@@ -155,6 +146,15 @@ impl Rules {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    /// The words that follow `prefix` in `source` up to the first character an identifier does not have.
+    fn words_after<'a>(source: &'a str, prefix: &str) -> impl Iterator<Item = &'a str> {
+        source.match_indices(prefix).map(move |(at, _)| {
+            let name = &source[at + prefix.len()..];
+            let end = name.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(name.len());
+            &name[..end]
+        })
+    }
 
     /// A gate nobody reads is dead data, and a gate nobody declared fails on its first read: the rules and the Luau they
     /// carry must agree on both.
@@ -164,14 +164,26 @@ mod tests {
         let declared: BTreeSet<&str> = rules.gates().collect();
         let mut read: BTreeSet<&str> = BTreeSet::from([SUPPLIER_GUARD]);
         for (_, source) in &BUILTIN[1..] {
-            for (at, _) in source.match_indices("gates.") {
-                let name = &source[at + "gates.".len()..];
-                let end = name
-                    .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
-                    .unwrap_or(name.len());
-                read.insert(&name[..end]);
-            }
+            read.extend(words_after(source, "gates."));
         }
         assert_eq!(declared, read);
+    }
+
+    /// A command a script queues without a declaration still plays, but each queueing allocates its name: the built-in
+    /// scripts declare every name they queue, and none they never queue.
+    #[test]
+    fn the_built_in_rules_declare_exactly_the_commands_their_scripts_queue() {
+        let rules = Rules::load_builtin().expect("the built-in rules load");
+        let mut queued = BTreeSet::new();
+        for (_, source) in &BUILTIN[2..4] {
+            for call in ["a.emit(\"", "a.cue(\"", "a.at_origin(\"", "a.rolled(\""] {
+                queued.extend(words_after(source, call));
+            }
+        }
+        let commands = BUILTIN[4].1;
+        let declared: BTreeSet<&str> = words_after(commands, "name = \"").collect();
+        assert_eq!(declared, queued);
+        assert!(declared.iter().all(|name| rules.command(name).is_some_and(|shared| &**shared == *name)));
+        assert!(rules.command("notDeclared").is_none());
     }
 }

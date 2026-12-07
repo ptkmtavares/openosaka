@@ -1,11 +1,13 @@
-//! The rules of the game as data: a sandboxed Luau VM, the data stage that declares prototypes in it, and the plain
-//! tables the built-in files declare (`rules/*.luau`): items, registered actions, wardrobe, sound cues, the shop's and the
-//! ending's timing, the scene's asset catalogs and the world's lighting.
+//! The rules of the game as data: a sandboxed Luau VM, the data stage that declares prototypes in it, the declarations
+//! that carry Luau functions (gates, choices, replacements, scripts: `declared`) and the plain tables the built-in files
+//! declare (`rules/*.luau`): items, registered actions, wardrobe, sound cues, the shop's and the ending's timing, the
+//! scene's asset catalogs and the world's lighting.
 //!
 //! The crate sits below the simulation and the scene, which read the same tables, so a name the two share is declared
 //! once. It depends only on `openosaka-content` (for the sound cue keys it checks), and on no platform or presentation
 //! crate.
 
+pub mod declared;
 pub mod layer;
 pub mod read;
 pub mod stage;

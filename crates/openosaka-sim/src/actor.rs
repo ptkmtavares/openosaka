@@ -631,6 +631,10 @@ pub struct ActorState<'a> {
 /// applies and clears them right after it.
 const CALLBACKS_HINT: usize = 16;
 
+/// `face` cues the actor's buffer holds before it grows: a script queues a few, and the first push of an empty `Vec`
+/// would otherwise allocate in the middle of a run.
+const FACE_CUES_HINT: usize = 4;
+
 impl<'a> ActorState<'a> {
     /// Cold start: instance translation from actor construction `00444a8e` (200, 0, 200).
     pub fn cold_start(pose: ChainPose<'a>) -> Self {
@@ -641,7 +645,7 @@ impl<'a> ActorState<'a> {
             callbacks: Vec::with_capacity(CALLBACKS_HINT),
             fade_color: None,
             room_flag: None,
-            face_cues: Vec::new(),
+            face_cues: Vec::with_capacity(FACE_CUES_HINT),
         }
     }
 }

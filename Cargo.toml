@@ -55,8 +55,10 @@ wayland-backend = { version = "=0.3.17", features = ["client_system"] }
 toml = "1"
 # The rules of a world are written in Luau (openosaka-rules: the sandboxed VM and the data stage; openosaka-sim: the
 # functions the rules declare). `luau` builds the VM from source with the C++ compiler the bundled opus already needs a toolchain for; no `send`:
-# a world's VM stays on the thread that built it.
-mlua = { version = "0.12", features = ["luau"] }
+# a world's VM stays on the thread that built it. Pinned: the run stage of openosaka-sim uses mlua's doc-hidden stack hooks
+# (`FromLua::from_stack`, `FromLuaMulti::from_stack_multi`, `Lua::exec_raw_lua`) to read arguments and write fields without
+# allocating, so an upgrade must re-run `crates/openosaka-sim/tests/it/allocation.rs`.
+mlua = { version = "=0.12.3", features = ["luau"] }
 # Vulkan and OpenGL everywhere; `dx12` is the Windows backend for machines without a Vulkan driver (WARP is its software
 # adapter). Its crates are Windows-only dependencies, so no other target builds them.
 wgpu = { version = "=30.0.2", default-features = false, features = ["dx12", "gles", "parking_lot", "std", "vulkan", "wgsl"] }

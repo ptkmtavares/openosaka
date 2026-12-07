@@ -5,8 +5,9 @@
 //! Arithmetic follows the sampled live x87 control word `007f` (24-bit, nearest).
 use crate::Rng;
 use crate::layer::Layers;
-use crate::rules::Rules;
-use crate::script::{ActionCall, ScriptError};
+use crate::script::ActionCall;
+use openosaka_rules::ScriptError;
+use openosaka_rules::declared::{Rules, Selection};
 use std::sync::Arc;
 
 mod name;
@@ -156,40 +157,6 @@ impl Blend {
 
     const fn after(self) -> bool {
         matches!(self, Self::Both | Self::After)
-    }
-}
-
-/// Actor-side effect of successfully selecting a script. Source: `0044bf80`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Selection {
-    Eat,
-    Wakeup,
-    Sleep,
-    Roll,
-    Relax,
-    Change,
-    Grooming,
-    Teleporter,
-    Doorbell,
-    Other,
-}
-
-impl Selection {
-    /// The effect the rules call `name`; `other` has none.
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "eat" => Some(Self::Eat),
-            "wakeup" => Some(Self::Wakeup),
-            "sleep" => Some(Self::Sleep),
-            "roll" => Some(Self::Roll),
-            "relax" => Some(Self::Relax),
-            "change" => Some(Self::Change),
-            "grooming" => Some(Self::Grooming),
-            "teleporter" => Some(Self::Teleporter),
-            "doorbell" => Some(Self::Doorbell),
-            "other" => Some(Self::Other),
-            _ => None,
-        }
     }
 }
 

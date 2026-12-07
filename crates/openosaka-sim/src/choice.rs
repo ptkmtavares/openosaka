@@ -1,18 +1,16 @@
-//! Weighted choices over the facts of the actor: the original's weighted scan over the records a ruleset's functions let
-//! through.
+//! The run stage of choices: the original's weighted scan over the records a ruleset's functions let through.
 //!
-//! A pick calls the functions of the rules in the order of the ruleset (the stage's `when`, then each record's `when` and
-//! weight), so the draws they make (`f.shop_offer()`, `f.draw(stream)`) happen where the original's code makes them,
-//! before the scan's own draw.
+//! The choices and replacements are declared by `openosaka_rules::declared`; a pick calls the functions they carry in the
+//! order of the ruleset (the stage's `when`, then each record's `when` and weight), so the draws they make
+//! (`f.shop_offer()`, `f.draw(stream)`) happen where the original's code makes them, before the scan's own draw.
 
 use crate::layer::Layers;
-use crate::rules::Rules;
-use crate::script::{
-    ChoiceDef, MAX_STAGE_RECORDS, PickCall, RecordDef, ReplaceDef, ScriptError, WeightDef, with_facts,
-};
+use crate::script::{PickCall, with_facts};
 use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate};
 use crate::{Rng, original};
 use mlua::{Function, Value};
+use openosaka_rules::ScriptError;
+use openosaka_rules::declared::{ChoiceDef, MAX_STAGE_RECORDS, RecordDef, ReplaceDef, Rules, WeightDef};
 
 /// What a pick knows of the actor and the world: the facts a function of the rules reads.
 pub struct Facts<'a> {
