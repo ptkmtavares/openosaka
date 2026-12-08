@@ -45,6 +45,8 @@ You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and insta
 sudo apt-get install g++ libasound2-dev pkg-config cmake
 ```
 
+`clang` works in place of `g++`: install it (with the libstdc++ development headers it uses) and build with `CC=clang CXX=clang++`. If there is no `gcc` on the machine, also pass `RUSTFLAGS="-C linker=clang"` so Cargo links with clang.
+
 Then:
 
 ```sh

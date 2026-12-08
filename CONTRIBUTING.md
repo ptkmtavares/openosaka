@@ -23,7 +23,7 @@ replays the zip with `openosaka debug replay <zip>`.
 ## Building
 
 - Rust: `rust-toolchain.toml` pins the exact compiler, and `rustup` installs it on the first `cargo` run. Only that release (the latest stable, equal to `rust-version` in `Cargo.toml`) is supported.
-- Linux: `g++` (builds the Luau VM that runs the rules), `libasound2-dev`, `pkg-config` (ALSA development files for the audio feature) and `cmake` (builds the bundled libopus).
+- Linux: `g++` or `clang` (builds the Luau VM that runs the rules; for clang set `CC=clang CXX=clang++`), `libasound2-dev`, `pkg-config` (ALSA development files for the audio feature) and `cmake` (builds the bundled libopus).
 - Windows: Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK; it also builds the Luau VM that runs the rules), and `cmake` (builds the bundled libopus).
 - A Vulkan, Direct3D 12 (Windows) or OpenGL capable GPU and driver; on Windows without a graphics driver the game falls back to the software renderer WARP.
 - Your own copy of the original game, imported once with `openosaka import --game DIR`.
