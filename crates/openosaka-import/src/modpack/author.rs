@@ -386,10 +386,13 @@ mod tests {
         }
         check(root, &mods, &source, None).expect("extensions are case-insensitive");
         let model = source.join("models/openosaka-mod/marker/decor/marker.GLB");
-        let duplicate = model.with_extension("glb");
-        fs::copy(&model, &duplicate).unwrap();
-        assert!(check(root, &mods, &source, None).is_err(), "ambiguous models must be rejected");
-        fs::remove_file(duplicate).unwrap();
+        // Two names that differ in case are two files only on a case-sensitive file system.
+        if !cfg!(windows) {
+            let duplicate = model.with_extension("glb");
+            fs::copy(&model, &duplicate).unwrap();
+            assert!(check(root, &mods, &source, None).is_err(), "ambiguous models must be rejected");
+            fs::remove_file(duplicate).unwrap();
+        }
 
         let input = fs::read(&model).unwrap();
         let converted = super::super::model_in::convert_bytes(

@@ -733,17 +733,17 @@ mod tests {
     #[test]
     fn default_path_selection() {
         let tail = Path::new("openosaka").join("settings.toml");
+        // An absolute path of the host: `/x` has no drive, so it is relative on Windows.
+        let root = if cfg!(windows) { "C:/" } else { "/" };
+        let (x, h) = (format!("{root}x"), format!("{root}h"));
+        assert_eq!(default_path(env(&[("XDG_CONFIG_HOME", &x), ("HOME", &h)]), false), Some(Path::new(&x).join(&tail)));
         assert_eq!(
-            default_path(env(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/h")]), false),
-            Some(Path::new("/x").join(&tail))
+            default_path(env(&[("XDG_CONFIG_HOME", ""), ("HOME", &h)]), false),
+            Some(Path::new(&h).join(".config").join(&tail))
         );
         assert_eq!(
-            default_path(env(&[("XDG_CONFIG_HOME", ""), ("HOME", "/h")]), false),
-            Some(Path::new("/h/.config").join(&tail))
-        );
-        assert_eq!(
-            default_path(env(&[("XDG_CONFIG_HOME", "relative"), ("HOME", "/h")]), false),
-            Some(Path::new("/h/.config").join(&tail))
+            default_path(env(&[("XDG_CONFIG_HOME", "relative"), ("HOME", &h)]), false),
+            Some(Path::new(&h).join(".config").join(&tail))
         );
         assert_eq!(default_path(env(&[]), false), None);
         assert_eq!(

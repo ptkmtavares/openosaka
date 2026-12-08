@@ -251,20 +251,36 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_replacement_preserves_a_windows_stage_for_recovery() {
+    fn a_failed_replacement_of_a_directory_leaves_it_in_place() {
         let dir = Scratch::new("core-replace-directory");
         let dest = dir.join("existing-directory");
         fs::create_dir(&dest).unwrap();
         assert!(replace_file(&dest, b"new data").is_err());
         assert!(dest.is_dir());
+        #[cfg(unix)]
+        {
+            let stages = fs::read_dir(&*dir).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path != &dest);
+            assert_eq!(stages.count(), 0, "a failed Unix replacement cleans up its stage");
+        }
+    }
+
+    /// A rename over a file another handle holds without sharing fails on Windows after the stage is complete: the
+    /// destination is unverified, so the stage stays for recovery.
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_windows_rename_preserves_the_stage_for_recovery() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = Scratch::new("core-replace-held-file");
+        let dest = dir.join("held.txt");
+        fs::write(&dest, b"old").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&dest).unwrap();
+        let error = replace_file(&dest, b"new data").expect_err("a held destination cannot be replaced");
+        drop(held);
         let stages: Vec<_> =
             fs::read_dir(&*dir).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path != &dest).collect();
-        if cfg!(windows) {
-            assert_eq!(stages.len(), 1, "the unpublished stage remains available");
-            assert_eq!(fs::read(&stages[0]).unwrap(), b"new data");
-        } else {
-            assert!(stages.is_empty(), "a failed Unix replacement cleans up its stage");
-        }
+        assert_eq!(stages.len(), 1, "the unpublished stage remains available after: {error}");
+        assert_eq!(fs::read(&stages[0]).unwrap(), b"new data");
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
     }
 
     #[test]
