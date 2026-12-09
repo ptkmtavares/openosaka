@@ -53,6 +53,15 @@ Hard rules; the bracket names the check that enforces each.
 
 Patterns and modern idioms: `skill://openosaka-code`.
 
+## Writing
+
+Load `skill://openosaka-writing` before writing or editing any text people read: Markdown, comments and rustdoc, CLI help, errors and warnings, dialogs, menu and HUD strings, commit messages.
+
+- A sentence adds a fact the reader lacks, and the fact comes from the code or a run made in the same change; a number, default, version, platform or command you did not check stays out.
+- Prose describes the present: no history, no narrating the document, no closing line that repeats the paragraph.
+- No em dash, curly quote, chatbot phrase, filler word, or emoji or arrow in a heading or list item; rewrite the sentence instead.
+- `README.md` changes only in facts (commands, requirements, version, links, page lists). Its opening, the reason the project exists, `AI assistance`, `Credits` and `License` change only when the maintainer asks.
+
 ## Dependencies
 
 - A dependency only where a little own code cannot do the job (codecs, GPU, windowing, audio I/O, TOML, CLI, MCP, the Luau VM that runs the rules), at its latest stable release.

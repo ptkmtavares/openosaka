@@ -69,6 +69,8 @@ have settled on:
 - Issues and reviews are read by a person. Cut tool output down to what matters, and report only what you saw in a real
   run; the `openosaka report` zip is the best evidence.
 - Point your coding agent at [AGENTS.md](AGENTS.md): it is written for agents as much as for people.
+- Text you write with a tool follows the same rules as text you write yourself: every claim checked against the code,
+  no history, no filler. They are in [`.agents/skills/openosaka-writing/SKILL.md`](.agents/skills/openosaka-writing/SKILL.md).
 
 ## Versioning
 
