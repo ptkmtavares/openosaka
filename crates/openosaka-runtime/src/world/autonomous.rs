@@ -496,8 +496,8 @@ impl Autonomous<'_> {
         }
         let after = PoseBoundary::read(&self.sim);
         let boundary = before != after;
-        // A door or teleporter action is current or pending around this update: a relocation of the body now is a real teleport.
-        let teleport = self.transition.teleport_step(&before, &after);
+        // A door or teleporter action is current or pending around this update: a jump of the body now is a real teleport.
+        let teleport = before.teleports || after.teleports;
         // A forced action (`Session`) is a cut: the presentation does not blend the interrupted pose into it.
         let forced_cut = self.transition.cut_at(boundary);
         let reset_pose = previous_clothing != self.sim.clothing() || forced_cut;
@@ -536,6 +536,7 @@ impl Autonomous<'_> {
             let step =
                 Step { boundary, reset_pose, gate_changed, teleport, dt, smooth: self.visual.smooth_transitions };
             let presented = self.transition.present(actor, &step)?;
+            self.cut |= presented.relocated;
             let pose = self.transition.pose(actor);
             let pointer = self.pointer.take();
             Self::journal_pointer(self.journal.as_ref(), u, click_ui, Some(pointer));

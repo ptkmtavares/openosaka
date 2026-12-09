@@ -3,7 +3,14 @@
 use openosaka_sim::registry::base_entries;
 
 use super::{Gate, Group, POSITION_FLOOR, Scored, Shape, Verdict};
-use crate::world::transition::{OFF_STAGE_MIN, RELOCATION_MIN};
+
+/// A transition whose gameplay instance steps more than this many units in one frame relocates the body of room size (a door,
+/// the bed, a chair). Larger than every walk arrival's and handoff's instance step and smaller than every such relocation.
+const RELOCATION_MIN: f32 = 150.0;
+
+/// A transition whose koshi pops more than this many units with the instance in place leaves the room: the teleporter clip
+/// goes through the sky and `doorIn00` brings her back, a pop of thousands of units. Larger than any pose pop inside the room.
+const OFF_STAGE_MIN: f32 = 1000.0;
 
 /// Pairs where the source itself relocates the body, so that the presented pose equals the authoritative one (fidelity, not
 /// a defect). Listed, never hidden: the report prints every row it excuses, and only a `flip` of
@@ -23,17 +30,17 @@ const ACCEPTED_SOURCE_SNAPS: [(&str, &str); 4] =
 
 /// Real-teleport rows: Osaka leaving through the door, coming back in, or using the teleporter item
 /// (`openosaka_sim::registry::Entry::teleports`: the transition's from or to action is one of them). When such a transition relocates
-/// the body (the instance steps more than `transition::RELOCATION_MIN`, or koshi pops out of the room, `transition::OFF_STAGE_MIN`)
-/// the layer cuts every bone, prop and the instance, so the presented pose is the authoritative one at that update and its pops
-/// are the source's own. Such a row is excused when the presentation is at most [`TELEPORT_MAX_VS_AUTH`] times the source pop
+/// the body (the instance steps more than [`RELOCATION_MIN`], or koshi pops out of the room, [`OFF_STAGE_MIN`]) the layer cuts every
+/// bone, prop and the instance where koshi's world position jumps (`transition::TELEPORT_JUMP_MIN`), so the presented pose is the
+/// authoritative one at that update and its pops are the source's own; the door's handoff of the instance to koshi moves no
+/// such jump and blends. Such a row is excused when the presentation is at most [`TELEPORT_MAX_VS_AUTH`] times the source pop
 /// (the transition's authoritative ratio, floored at 1: ordinary motion counts as a pop of 1; `inst_step` is the largest instance
 /// step of the window, which near [`RELOCATION_MIN`] may differ from the layer's per-update test by a walking step): before the
 /// cut the presentation may lag the source (a blend in flight, the carried swing of a walk) and the cut lands that lag with the
 /// pop. Relocations that are not real teleports (the bed, a chair, the kotatsu) are judged like any other row. Reported
 /// with its numbers, never hidden.
 const TELEPORT_MAX_VS_AUTH: f32 = 3.0;
-pub(super) const TELEPORT_REASON: &str =
-    "real teleport (door or teleporter): every bone is cut (presented = authoritative)";
+pub(super) const TELEPORT_REASON: &str = "real teleport (door or teleporter): the body jumps and is cut, or hands over to the instance (presented within 3x of the source)";
 
 /// Instance-handoff rows (no bone list is kept, see below): a `walk` (or a `stand`) handing over to the next action. The gameplay instance steps once by a
 /// few units (3.2 against the walking step of 1.6 on `ashiL1`) and stops; the presented bone follows its own smooth world path

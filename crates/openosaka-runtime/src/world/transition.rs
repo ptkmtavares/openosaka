@@ -41,6 +41,10 @@ pub(super) struct Presented {
     pub(super) instance: [f32; 9],
     /// How the presented body relates to the authoritative one: whether the presentation glides it or shows it as it is.
     pub(super) body: BodyEvent,
+    /// The body is somewhere else than in the update before (a real teleport): nothing may be blended across it, neither by
+    /// this layer nor by the presenter between the frames it separates. Never set for a pose that cannot be evaluated in
+    /// index order (`Transition::evaluable`).
+    pub(super) relocated: bool,
 }
 
 /// What happened to the actor's pose in one update, and how to present it.
@@ -52,7 +56,7 @@ pub(super) struct Step {
     /// The room gate changed.
     pub(super) gate_changed: bool,
     /// A real teleport (a door or teleporter action) is current or pending before or after this update's controller step: a
-    /// relocation of the body in it is a cut for every bone ([`Transition::relocated`]); one outside it blends.
+    /// jump of the body in it is a cut ([`Transition::present`]); one outside it blends.
     pub(super) teleport: bool,
     /// The update's duration, milliseconds.
     pub(super) dt: f32,
@@ -235,23 +239,18 @@ const HANDOFF_MIN: f32 = 0.5;
 /// handoff counter-move: the instance step change must cancel at least `1 - HANDOFF_RESIDUAL` of it.
 const HANDOFF_RESIDUAL: f32 = 0.5;
 
+/// koshi's world position, with the gameplay instance, moves by more than this many units between two updates of a real
+/// teleport ([`Step::teleport`]): the clip or the instance puts the body somewhere else, and the presentation cuts for
+/// every bone, prop and the instance, so nothing is glided or lagged across it and the presenter does not blend the frames
+/// either. The pose pop of a clip's first update and the handoff of the instance against koshi move that position far
+/// less (under 20 units at a door) and blend like any other boundary. Room size, above those and below the jumps of the
+/// teleporter clip (330 units from where a forced run stands, 470 to 2990 through the sky). Source: `world::transition`
+/// tests, measured on the real content.
+const TELEPORT_JUMP_MIN: f32 = 150.0;
+
 /// A boundary where the gameplay instance itself moves by more than this many units in one update, with koshi's world
 /// position popping as much, is a relocation of the body, not an animation pop to blend.
 const TELEPORT_MIN: f32 = 20.0;
-
-/// An update where the gameplay instance moves by more than this many units beyond its steady step is a relocation of the
-/// body of room size. For a real teleport (a door or teleporter action, [`Step::teleport`]) the presentation cuts for every
-/// bone, prop and the instance, so nothing is glided or lagged across it and the presented pose is the authoritative one;
-/// any other relocation (the bed, a chair) blends. Larger than every walk arrival's and handoff's instance step and smaller
-/// than every door, bed, chair and teleporter relocation; `transition_audit` (`crate::debug::transition_audit`) reports the
-/// measured margins.
-pub(crate) const RELOCATION_MIN: f32 = 150.0;
-
-/// A koshi pop this large with the instance in place is no pose of any action: the clip itself puts the body out of the
-/// room (the teleporter clip leaves for the sky and `doorIn00` brings it back, a pop of thousands of units that a glide
-/// would fly across the screen). Larger than any pose pop inside the room, which stays a blend; `transition_audit`
-/// (`crate::debug::transition_audit`) reports the margin. Only a real teleport is tested for it.
-pub(crate) const OFF_STAGE_MIN: f32 = 1000.0;
 
 impl KoshiShift {
     pub(super) fn new(position: [f32; 3], instance: [f32; 3]) -> Self {
@@ -300,20 +299,6 @@ impl KoshiShift {
         self.last = (*position, *instance);
         self.steps = steady;
     }
-
-    /// The gameplay instance moved by more than [`RELOCATION_MIN`] beyond its steady step this update, whether koshi's pop
-    /// cancels it (a door) or adds to it. Changes no state.
-    pub(super) fn instance_leaps(&self, instance: &[f32; 3]) -> bool {
-        let extra = [0, 1, 2].map(|axis| instance[axis] - self.last.1[axis] - self.steps.1[axis]);
-        extra[0] * extra[0] + extra[1] * extra[1] + extra[2] * extra[2] > RELOCATION_MIN * RELOCATION_MIN
-    }
-
-    /// Koshi's source world position pops by more than [`OFF_STAGE_MIN`] beyond its steady step this update: the clip puts the
-    /// body out of the room. Changes no state.
-    pub(super) fn leaves_the_room(&self, position: &[f32; 3]) -> bool {
-        let jump = [0, 1, 2].map(|axis| position[axis] - self.last.0[axis] - self.steps.0[axis]);
-        jump[0] * jump[0] + jump[1] * jump[1] + jump[2] * jump[2] > OFF_STAGE_MIN * OFF_STAGE_MIN
-    }
 }
 
 /// Whether two sets of the nine TRS words differ in any bit (a presented bone that has caught up with the authoritative one
@@ -356,8 +341,9 @@ pub(crate) struct Transition {
     /// Updates left in which a controller boundary is a cut (see [`Self::request_cut`]); it counts updates, not
     /// boundaries.
     cut_window: u8,
-    /// A real teleport's action ended and the controller has not started another one yet ([`Self::teleport_step`]).
-    teleport_gap: bool,
+    /// Where the body was at the previous update: koshi's world position with the gameplay instance
+    /// ([`Self::body_position`]); `None` until a pose is presented, and for a pose that cannot be evaluated in order.
+    body: Option<[f32; 3]>,
 }
 
 impl Transition {
@@ -456,17 +442,8 @@ impl Transition {
             initialized: false,
             event: visual::VisualEvent::Reset,
             cut_window: 0,
-            teleport_gap: false,
+            body: None,
         })
-    }
-
-    /// Whether this update is part of a real teleport: a door or teleporter action is current or pending around the controller
-    /// step (`before` and `after`), or one ended in the update before and no action has started since (the controller idles
-    /// for an update between `doorIn00` and the next action, and the instance leaps in the first update of that next action).
-    pub(super) fn teleport_step(&mut self, before: &PoseBoundary, after: &PoseBoundary) -> bool {
-        let teleport = before.teleports || after.teleports || self.teleport_gap;
-        self.teleport_gap = teleport && after.current.is_none();
-        teleport
     }
 
     /// The next `updates` updates may hold a controller boundary that is cut: a forced action lands within an update or
@@ -516,16 +493,8 @@ impl Transition {
         }
     }
 
-    /// The body of a real teleport is somewhere else this update: the gameplay instance leaps room size, or (at a controller
-    /// boundary) the clip puts koshi out of the room with the instance in place (the teleporter). Changes no state.
-    fn relocated(&self, actor: &ActorState<'_>, boundary: bool) -> Result<bool, WorldError> {
-        let instance = [actor.instance[0], actor.instance[1], actor.instance[2]];
-        if self.koshi_shift.instance_leaps(&instance) {
-            return Ok(true);
-        }
-        if !boundary {
-            return Ok(false);
-        }
+    /// Where the body is: koshi's position in the world of the source pose, with the gameplay instance. Changes no state.
+    fn body_position(&self, actor: &ActorState<'_>) -> Result<[f32; 3], WorldError> {
         // The source chain alone gives koshi's position; the presented side of the basis is not read.
         let basis = KoshiBasis::new(
             &actor.pose,
@@ -535,7 +504,8 @@ impl Transition {
             &actor.instance,
         )?;
         let koshi = actor.pose.osaka()[self.camera_nodes.0].scalars();
-        Ok(self.koshi_shift.leaves_the_room(&basis.to_world(&[koshi[0], koshi[1], koshi[2]])))
+        let world = basis.to_world(&[koshi[0], koshi[1], koshi[2]]);
+        Ok([0, 1, 2].map(|axis| world[axis] + actor.instance[axis]))
     }
 
     /// Presents the actor's pose of one update: fills [`Self::samples`] and returns the presented instance with the body
@@ -545,14 +515,17 @@ impl Transition {
     /// or cut, or a glide that has caught up).
     pub(super) fn present(&mut self, actor: &ActorState<'_>, step: &Step) -> Result<Presented, WorldError> {
         let modern = step.smooth && self.ordered;
-        let relocated = modern
+        // The body of a real teleport jumps room size or more between two updates (a door, the teleporter clip through the sky):
+        // that is a cut for every bone, prop and the instance, and for the presenter between the frames. The instance's
+        // handoff against koshi and the pose pop of a clip's first update move it far less and blend as any boundary does,
+        // as does a relocation outside a door or teleporter action (the bed, a chair).
+        let body = if self.ordered { Some(self.body_position(actor)?) } else { None };
+        let relocated = step.teleport
             && self.initialized
-            && !step.reset_pose
-            && !step.gate_changed
-            && step.teleport
-            && self.relocated(actor, step.boundary)?;
-        // A real teleport that relocates the body is a cut for every bone, prop and the instance: nothing is glided or lagged
-        // across it. Any other relocation (the bed, a chair, ...) blends as before.
+            && body.zip(self.body).is_some_and(|(now, before)| {
+                length([0, 1, 2].map(|axis| now[axis] - before[axis])) > TELEPORT_JUMP_MIN
+            });
+        self.body = body;
         let event = if !self.initialized || step.reset_pose || step.gate_changed || relocated {
             visual::VisualEvent::Reset
         } else if step.boundary {
@@ -634,7 +607,7 @@ impl Transition {
         }
         let body =
             if differs && event != visual::VisualEvent::Reset { BodyEvent::Glide } else { BodyEvent::Authoritative };
-        Ok(Presented { instance, body })
+        Ok(Presented { instance, body, relocated })
     }
 
     /// The presented bones of the last [`Self::present`] as the scene installs them: the presented words and publication mask,
@@ -718,44 +691,6 @@ mod tests {
         assert!((shift.offset[0] - 2.25).abs() < 1e-5, "{:?}", shift.offset);
         shift.advance(&[-6.75, 0.0, 0.0], &[6.75, 0.0, 0.0], VisualEvent::Continue);
         assert!(shift.offset[0].abs() < 1e-5, "the stop was read as koshi's own velocity change: {:?}", shift.offset);
-    }
-
-    /// A relocation of room size (the instance steps by hundreds of units, with koshi's pop cancelling it as at a door or
-    /// adding to it as into the bed) is recognised so that every bone is cut; a walk arrival's instance step (3 to 125
-    /// units in natural play) and a koshi pop with the instance in place are not. A smaller relocation (a koshi pop with
-    /// an instance move of 60 units that does not cancel it) is still followed by koshi's channel alone. A koshi pop
-    /// larger than any place in the room, with the instance in place, is the clip putting the body somewhere else (the
-    /// teleporter clip leaves for the sky and `doorIn00` brings it back: 2993 units); a pop inside the room (770 units
-    /// in the forced matrix) stays a blend.
-    #[test]
-    fn a_relocation_is_told_from_a_pose_pop_and_a_handoff() {
-        /// `(case, the instance's step, whether it is a relocation)`.
-        const LEAPS: [(&str, [f32; 3], bool); 4] = [
-            ("into the bed or through a door", [-210.0, 0.0, 313.0], true),
-            ("a pose pop with the instance in place", [0.0; 3], false),
-            ("a walk arrival's handoff", [3.0, 0.0, 0.0], false),
-            ("the largest natural handoff (a TV chair)", [96.0, 0.0, 0.0], false),
-        ];
-        let shift = KoshiShift::new([0.0; 3], [0.0; 3]);
-        for (case, step, leaps) in LEAPS {
-            assert_eq!(shift.instance_leaps(&step), leaps, "{case}");
-        }
-        let mut steady = KoshiShift::new([0.0; 3], [0.0; 3]);
-        steady.advance(&[0.0; 3], &[1.6, 0.0, 0.0], VisualEvent::Continue);
-        steady.advance(&[0.0; 3], &[3.2, 0.0, 0.0], VisualEvent::Continue);
-        assert!(!steady.instance_leaps(&[4.8, 0.0, 0.0]), "a steady walking step is not an instance leap");
-        let mut moved = KoshiShift::new([0.0; 3], [0.0; 3]);
-        moved.advance(&[80.0, 0.0, -20.0], &[0.0, 0.0, 60.0], VisualEvent::Boundary);
-        assert_eq!(moved.offset, [-80.0, 0.0, 20.0]);
-
-        /// `(case, koshi's place before the pop, the pop, whether it leaves the room)`.
-        const POPS: [(&str, [f32; 3], [f32; 3], bool); 2] = [
-            ("the teleporter clip", [2003.0, 2072.0, 69.0], [-210.0, 72.0, 316.0], true),
-            ("a pop inside the room", [0.0; 3], [770.0, 0.0, 0.0], false),
-        ];
-        for (case, position, pop, leaves) in POPS {
-            assert_eq!(KoshiShift::new(position, [0.0; 3]).leaves_the_room(&pop), leaves, "{case}");
-        }
     }
 
     /// The gameplay instance translation passes through unblended and is kept out of koshi's blended frame: a stop of
@@ -864,32 +799,45 @@ mod tests {
         }
     }
 
-    /// Plays `commands` (scripted only, real content, smoothing on) and returns, for every update in which the gameplay
-    /// instance moves by more than room size, how many presented bones differ from the authoritative pose (and whether
-    /// the presented instance does): `(update, moved, differing)`; a cut update has `differing == 0`.
-    fn relocation_updates(commands: &[Command], watch: &[&str], updates: u32) -> Vec<(u32, f32, usize)> {
+    /// An instance step of room size: the walk-to-door handoff and the bed entry are of this order, an ordinary step is not.
+    const ROOM_STEP: f32 = 150.0;
+
+    /// One update of a scripted run in which the body or the instance moved room size.
+    struct Moved {
+        update: u32,
+        /// How far koshi's world position, with the instance, jumped.
+        jump: f32,
+        /// How far the gameplay instance moved.
+        instance: f32,
+        /// Presented bones, and the presented instance, that differ from the authoritative pose.
+        differing: usize,
+        /// The frame of this update is told not to blend with the one before.
+        cut: bool,
+    }
+
+    /// Plays `commands` (scripted only, real content) and returns every update in which the body jumps more than
+    /// [`TELEPORT_JUMP_MIN`] or the gameplay instance moves room size.
+    fn moved_updates(commands: &[Command], smooth: bool, updates: u32) -> Vec<Moved> {
         let scratch = Scratch::new("relocation");
         let pointer = CameraPointer::default();
-        with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+        with_world::<_, WorldError>(real_spec(&scratch, &pointer, smooth), |input| {
             let mut world = input.build()?;
             world.sim.set_scripted_only(true);
             for command in commands {
                 assert!(world.sim.push_command(command));
             }
             let mut instance = world.sim.actor().instance;
-            let mut current = world.sim.controller().current();
             let mut found = Vec::new();
             for update in 0..updates {
+                let before = world.transition.body;
                 world.pass(1, false)?;
+                let cut = std::mem::take(&mut world.cut);
                 let now = world.sim.actor().instance;
-                let moved = (0..3).map(|axis| (now[axis] - instance[axis]).powi(2)).sum::<f32>().sqrt();
+                let distance = |a: [f32; 3], b: [f32; 3]| length([0, 1, 2].map(|axis| a[axis] - b[axis]));
+                let moved = distance([now[0], now[1], now[2]], [instance[0], instance[1], instance[2]]);
                 instance = now;
-                let started = world.sim.controller().current();
-                let watched = started != current
-                    && started
-                        .is_some_and(|index| watch.contains(&openosaka_sim::registry::base_entries()[index].action));
-                current = started;
-                if moved <= RELOCATION_MIN && !watched {
+                let jump = before.zip(world.transition.body).map_or(0.0, |(before, after)| distance(after, before));
+                if moved <= ROOM_STEP && jump <= TELEPORT_JUMP_MIN {
                     continue;
                 }
                 let bits = |scalars: &[f32; 9]| scalars.map(f32::to_bits);
@@ -900,65 +848,101 @@ mod tests {
                     .zip(world.sim.actor().pose.osaka())
                     .filter(|(sample, transform)| bits(&sample.scalars) != bits(transform.scalars()))
                     .count();
-                let differing = differing + usize::from(bits(&world.transition.presented_instance()) != bits(&now));
-                found.push((update, moved, differing));
+                let differing =
+                    differing + usize::from(smooth && bits(&world.transition.presented_instance()) != bits(&now));
+                found.push(Moved { update, jump, instance: moved, differing, cut });
             }
             Ok(found)
         })
         .unwrap()
     }
 
-    /// A real teleport, Osaka leaving through the door or coming back in, or the teleporter item (the clips that take
-    /// her away and bring her back), is a cut for every bone, prop and the instance: nothing is glided or lagged across
-    /// it, so at that update the presented pose is the authoritative one.
+    /// A real teleport, the teleporter clips through the sky and `doorIn00` bringing her back, is a cut where the body
+    /// jumps: for every bone, prop and the instance (the presented pose is the authoritative one), and for the presenter
+    /// (the frame does not blend with the one before), with smoothing on or off. Leaving through the door is no jump: the
+    /// instance hands over to koshi at `doorOut00` and the update blends like any other clip start.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-    fn a_door_and_a_teleporter_are_cut_for_every_bone() {
+    fn a_teleporter_is_cut_where_the_body_jumps_and_a_door_blends() {
         let door = [
-            command("stand", &["300t"]),
+            command("walk", &["-209.85", "311.93"]),
             command("doorOut00", &[]),
             command("roomOut", &["out"]),
             command("doorIn00", &[]),
-            command("stand", &["300t"]),
+            command("wait", &["30t"]),
+            command("doorOut00", &[]),
+            command("roomOut", &["in"]),
+            command("doorIn00", &[]),
+            command("stand", &["60t"]),
         ];
         let teleporter = [
-            command("stand", &["300t"]),
+            command("walk", &["-190.0", "135.0"]),
             command("teleporter00", &[]),
             command("teleporter02", &[]),
-            command("wait", &["300t"]),
+            command("wait", &["60t"]),
             command("doorIn00", &[]),
             command("stand", &["300t"]),
         ];
-        // `doorIn00` after the wait puts koshi 2993 units away with the instance in place: no instance leap.
-        for (name, commands, watch, updates) in
-            [("door", &door[..], &[][..], 900), ("teleporter", &teleporter[..], &["doorIn00"][..], 1500)]
-        {
-            let found = relocation_updates(commands, watch, updates);
-            assert!(!found.is_empty(), "{name}: the sequence must relocate the body, else the test proves nothing");
-            for (update, moved, differing) in &found {
+        // A jump of the body is a cut of the frame and, with smoothing on, of every bone, prop and the instance.
+        let check = |name: &str, smooth: bool, found: &[Moved]| {
+            for moved in found.iter().filter(|moved| moved.jump > TELEPORT_JUMP_MIN) {
+                assert!(
+                    moved.cut,
+                    "{name}, smooth {smooth}, update {}: the body jumped {} and the frame blends",
+                    moved.update, moved.jump
+                );
+                assert!(
+                    !smooth || moved.differing == 0,
+                    "{name}, update {}: {} bones differ",
+                    moved.update,
+                    moved.differing
+                );
+            }
+        };
+        for smooth in [true, false] {
+            let found = moved_updates(&teleporter, smooth, 900);
+            let jumps = found.iter().filter(|moved| moved.jump > TELEPORT_JUMP_MIN).count();
+            assert!(jumps >= 3, "smooth {smooth}: the teleporter must jump the body, found {jumps}");
+            check("teleporter", smooth, &found);
+            // Through `doorIn00` after `roomOut`: the hidden body comes back where it left.
+            let found = moved_updates(&door, smooth, 950);
+            check("door", smooth, &found);
+            let handoffs: Vec<_> =
+                found.iter().filter(|moved| moved.instance > ROOM_STEP && moved.jump <= TELEPORT_JUMP_MIN).collect();
+            assert!(
+                !handoffs.is_empty(),
+                "smooth {smooth}: the door must hand the instance over, else the test proves nothing"
+            );
+            for moved in handoffs {
+                assert!(!moved.cut, "smooth {smooth}, update {}: the door's handoff cut the frame", moved.update);
                 assert_eq!(
-                    *differing, 0,
-                    "{name}, update {update}: instance moved {moved}, {differing} presented bones differ"
+                    moved.differing > 0,
+                    smooth,
+                    "smooth {smooth}, update {}: {} bones differ",
+                    moved.update,
+                    moved.differing
                 );
             }
         }
     }
 
     /// Going into the bed relocates the body too, but it is no teleport: the presentation keeps blending it, so at the
-    /// update of the relocation the presented pose is not the authoritative one.
+    /// update of the relocation the presented pose is not the authoritative one and the frame is not cut.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn a_bed_entry_is_not_cut() {
-        let found = relocation_updates(
+        let found = moved_updates(
             &[command("stand", &["600t"]), command("sleepIn", &["4000t"]), command("sleep", &["12000t"])],
-            &[],
+            true,
             400,
         );
         assert!(!found.is_empty(), "the bed entry must relocate the body, else the test proves nothing");
-        for (update, moved, differing) in &found {
+        for moved in &found {
             assert!(
-                *differing > 0,
-                "update {update}: instance moved {moved} into the bed and the presentation was cut"
+                moved.differing > 0 && !moved.cut,
+                "update {}: instance moved {} into the bed and the presentation was cut",
+                moved.update,
+                moved.instance
             );
         }
     }
