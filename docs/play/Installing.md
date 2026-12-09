@@ -3,6 +3,9 @@
 OpenOsaka plays *Ayumu Kasuga's Mail Order Life* from **content imported once from your own copy of the original
 game**. This repository contains no original game files, so you need that copy before you can play.
 
+The short route: download the release archive, unpack it, start `openosaka` and follow the dialogs that ask for your
+original game folder. [Check the installation](#check-the-installation) afterwards.
+
 ## What you need
 
 - **The original game folder**, for the one-time import. The importer only reads it and never modifies it.
@@ -16,12 +19,21 @@ game**. This repository contains no original game files, so you need that copy b
 
 ## Get the program
 
+Download a release archive, or [build from source](#build-from-source) if no archive fits your system.
+
 ### A release archive
 
 When available, each release on the [Releases page](https://github.com/ptkmtavares/openosaka/releases) has an archive for Linux
 x86_64 and one for Windows x86_64, each with a `.sha256` file to verify the download. Unpack it anywhere. It holds
 `openosaka` (the game) and `openosaka-wallpaper` (the optional [wallpaper](Wallpaper.md) program); keep them in the same
 folder. The Windows archive also includes `openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` for desktop use.
+
+To start the game on Windows 11 24H2 or later, double-click `openosaka.exe` or `openosaka-wallpaper.exe`: no console
+window opens. On earlier versions, double-click `openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` for that
+instead. Keep the launchers beside the executables.
+
+In CMD or PowerShell, use `openosaka.exe` or `openosaka-wallpaper.exe`: the shell waits for the program, accepts
+interactive input, and receives its exit status and redirected streams.
 
 On Linux the archive also includes `openosaka.desktop` and `openosaka.png`. To add the game to your desktop's
 application menu, put the binaries on your graphical session's `PATH` and install the launcher and icon:
@@ -32,32 +44,9 @@ install -Dm644 openosaka.desktop "$data_home/applications/openosaka.desktop"
 install -Dm644 openosaka.png "$data_home/icons/hicolor/256x256/apps/openosaka.png"
 ```
 
-On Windows 11 24H2 or later, double-click `openosaka.exe` or `openosaka-wallpaper.exe` to start without a console
-window. On earlier versions, use `openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` for that instead.
-In CMD or PowerShell, use `openosaka.exe` or `openosaka-wallpaper.exe`: the shell waits for the program, accepts
-interactive input, and receives its exit status and redirected streams. Keep the launchers beside the executables.
-
-### Build from source
-
-You need `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run. You also need `cmake`, which builds the bundled Opus library, and a C++ compiler, which builds the Luau VM that runs the rules. On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). On Linux, install the development packages first:
-
-```sh
-sudo apt-get install g++ libasound2-dev pkg-config cmake
-```
-
-`clang` works in place of `g++`: install it (with the libstdc++ development headers it uses) and build with `CC=clang CXX=clang++`. If there is no `gcc` on the machine, also pass `RUSTFLAGS="-C linker=clang"` so Cargo links with clang.
-
-Then:
-
-```sh
-cargo build --release -p openosaka-app -p openosaka-wallpaper
-```
-
-The programs are `target/release/openosaka` and `target/release/openosaka-wallpaper`; on Windows, keep the corresponding
-`openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` beside the executables for older Windows versions.
-Leave out `-p openosaka-wallpaper` if you never use the wallpaper.
-
 ## Import the original game
+
+Import once, with any of the three routes below. The dialogs and dropping files on the launcher need no terminal.
 
 ### With dialogs, no terminal
 
@@ -76,23 +65,17 @@ content, a bare start opens the guided setup:
 
 The dialogs are the system's own. On Windows they use the system's common dialogs. On Linux the file dialogs use the
 XDG desktop portal (most desktops install one; some, such as plain wlroots compositors, have no file chooser) or
-`zenity`, and the messages need `zenity`. Without `zenity` the setup shows only the folder dialog, says a wrong choice
-in the dialog's title, brings the save and settings over without asking, and
-shows no message when it is done or when it fails: look at the terminal, or check with `openosaka doctor`. A dialog
-that is closed and a dialog that could not appear look the same to the program; if none appears, use the command line
-below.
+`zenity`, and the messages need `zenity`.
 
-### By dropping files on the program
+Without `zenity` on Linux, the setup:
 
-Drop the folder of the original game, a [mod](../modding/Installing-Mods.md) (a folder or `.zip` with a
-`mod.toml`) or an old `tsu_han.dat` save on `openosaka-launcher.exe` (Windows). On Linux the launcher takes files too (`%F`), but
-it declares no file type, so it is offered only where a file manager lists every application under "Open with"; the
-reliable way there, and everywhere, is `openosaka PATH...` from a terminal (options such as `--content` go before the
-paths). What each path is
-comes from what is in it, and when nobody is looking at a terminal the result is shown in a box (Linux: the boxes need
-`zenity`). A game is imported through the guided setup above, which asks about its save and settings; from a terminal
-it is imported as `openosaka import --game` does. A mod is installed with `mod add` and a save with `import --save`;
-a game is opened first, so a mod dropped with it finds the content. The game does not start afterwards.
+- shows only the folder dialog,
+- says a wrong choice in the dialog's title,
+- brings the save and settings over without asking,
+- shows no message when it is done or when it fails: look at the terminal, or check with `openosaka doctor`.
+
+A dialog that is closed and a dialog that could not appear look the same to the program; if none appears, use the
+command line below.
 
 ### With the command line
 
@@ -109,6 +92,25 @@ that plays, so your progress carries over. To import a save from somewhere else,
 If you start the game before importing, a terminal run asks for the original game folder and imports it first. Without a
 terminal, a bare `openosaka` opens the guided setup above; any other run exits with status 2 and prints the import
 command instead.
+
+### By dropping files on the program
+
+Drop the folder of the original game, a [mod](../modding/Installing-Mods.md) (a folder or `.zip` with a
+`mod.toml`) or an old `tsu_han.dat` save on `openosaka-launcher.exe` (Windows). What each path is
+comes from what is in it, and when nobody is looking at a terminal the result is shown in a box (Linux: the boxes need
+`zenity`).
+
+- A game is imported through the guided setup above, which asks about its save and settings; from a terminal
+  it is imported as `openosaka import --game` does.
+- A mod is installed with `mod add`.
+- A save is imported with `import --save`.
+- A game is opened first, so a mod dropped with it finds the content.
+
+The game does not start afterwards.
+
+On Linux the launcher takes files too (`%F`), but it declares no file type, so it is offered only where a file manager
+lists every application under "Open with". The reliable way there, and everywhere, is `openosaka PATH...` from a
+terminal (options such as `--content` go before the paths).
 
 ## Where things are stored
 
@@ -135,3 +137,34 @@ openosaka doctor
 `doctor` checks the build, settings, imported content, mods, save folder, graphics adapter, sound device, wallpaper
 and recorded sessions. It prints the command that fixes every problem it finds, and exits with status 1 when
 a check fails. Then start the game: [Playing](Playing.md).
+
+## Build from source
+
+Build only when no release archive fits your system.
+
+You need these tools:
+
+- `rustup`: the Rust version is pinned in `rust-toolchain.toml` and installed on the first `cargo` run.
+- `cmake`, which builds the bundled Opus library.
+- A C++ compiler, which builds the Luau VM that runs the rules.
+
+On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). On Linux,
+install the development packages first:
+
+```sh
+sudo apt-get install g++ libasound2-dev pkg-config cmake
+```
+
+Then:
+
+```sh
+cargo build --release -p openosaka-app -p openosaka-wallpaper
+```
+
+The programs are `target/release/openosaka` and `target/release/openosaka-wallpaper`; on Windows, keep the corresponding
+`openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` beside the executables for older Windows versions.
+Leave out `-p openosaka-wallpaper` if you never use the wallpaper.
+
+`clang` works in place of `g++`: install it (with the libstdc++ development headers it uses) and build with
+`CC=clang CXX=clang++`. If there is no `gcc` on the machine, also pass `RUSTFLAGS="-C linker=clang"` so Cargo links with
+clang.

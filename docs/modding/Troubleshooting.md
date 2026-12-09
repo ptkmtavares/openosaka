@@ -1,10 +1,18 @@
 # Troubleshooting
 
-Start with `openosaka mod list`. It shows, for every installed mod, whether the game applies it (`ok`), why it does not
-(`stale`, `ignored: <reason>`), what each mod replaces, and the conflicts between mods. `openosaka doctor` checks the
+A mod may not show up in the game, may be skipped, or may be refused; the headings name these symptoms.
+
+Start with this command:
+
+```sh
+openosaka mod list
+```
+
+It shows, for every installed mod, whether the game applies it (`ok`) or why it does not (`stale`,
+`ignored: <reason>`). It also shows what each mod replaces and the conflicts between mods. `openosaka doctor` checks the
 whole installation, including the mods, and prints a fix for each problem.
 
-Mods are read when the game starts. After `mod add` or `mod build`, start the game again.
+The game reads mods when it starts. After `mod add` or `mod build`, start the game again.
 
 ## My change does not show up in the game
 
@@ -19,7 +27,7 @@ Mods are read when the game starts. After `mod add` or `mod build`, start the ga
 
 ## A mod is skipped when the game starts
 
-The game never starts with a mod that fails its checks. It prints a line on stderr and carries on without that mod:
+When a mod fails its checks, the game prints a line on stderr and carries on without that mod:
 
 ```text
 mod `my-first-mod` ignored: the source changed since the last build; run `openosaka mod build my-first-mod`
@@ -42,8 +50,7 @@ N: mod <id> is listed again, the first position is kept`.
 
 ## `mod add` or `mod build` refuses a mod
 
-A refusal names the file, node or material that caused it, and `mod add` leaves nothing behind. Examples of messages
-and what they mean:
+A refusal names the file, node or material that caused it, and `mod add` leaves nothing behind.
 
 | Message | Fix |
 |---|---|

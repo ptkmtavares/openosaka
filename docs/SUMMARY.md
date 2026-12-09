@@ -2,6 +2,11 @@
 
 [OpenOsaka documentation](Introduction.md)
 
+# About
+
+- [What OpenOsaka adds](Features.md)
+- [Why OpenOsaka exists](About.md)
+
 # Play
 
 - [Installing](play/Installing.md)
@@ -10,6 +15,7 @@
 - [Settings](play/Settings.md)
 - [Wallpaper](play/Wallpaper.md)
 - [Troubleshooting](play/Troubleshooting.md)
+- [Questions and answers](play/FAQ.md)
 - [Compatibility](Compatibility.md)
 
 # Modding

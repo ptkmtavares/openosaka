@@ -1,11 +1,13 @@
 # Saves
 
-A save is the progress of one game: your balance and what you own. OpenOsaka can keep as many as you like, each under a
-name, and `openosaka save` manages them. The game saves into the one that plays on its own; the commands below make,
-copy, rename, delete and switch between them.
+A save is the progress of one game: your balance and what you own. The game saves by itself, so most players never need
+to manage saves. Managing them lets you keep several games, make a backup, or give a save to someone.
 
-Names are at most 64 lowercase letters, digits, `-` and `_`, starting with a letter or digit, and cannot be a Windows
-device name such as `con`: `main`, `no-spoilers`, `try_2`.
+OpenOsaka can keep as many saves as you like, each under a name. The game saves into the one that plays on its own;
+`openosaka save` makes, copies, renames, deletes and switches between them.
+
+A name is at most 64 lowercase letters, digits, `-` and `_`. It starts with a letter or digit and cannot be a Windows
+device name such as `con`. Examples: `main`, `no-spoilers`, `try_2`.
 
 ```sh
 openosaka save list                        # every save: balance, items owned, when it was last saved, which one plays
@@ -38,8 +40,9 @@ Renaming the save that plays updates `game.save` for you.
 
 In modern pacing, a normal close records a separate routine for the current save. When you return, the clock
 advances by the real time you were away, regardless of your open-window speed. Nothing runs in the background.
-Osaka can sleep, eat ordinary meals, change clothes and use what she owns, but she cannot shop, use up purchases,
-earn money or advance the ending while you are away.
+
+While you are away, Osaka can sleep, eat ordinary meals, change clothes and use what she owns. She cannot shop, use up
+purchases, earn money or advance the ending.
 
 On a first visit, her clock starts at your local time. For a first visit or a long absence, the game simulates up to
 two recent game hours rather than replaying the whole absence. If you close during a shop offer, a purchased

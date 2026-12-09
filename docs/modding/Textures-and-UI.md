@@ -1,7 +1,11 @@
 # Textures and UI images
 
+A mod changes how things look: the picture on a model, the startup screen or a mouse cursor. For example, a file
+`textures/WHITETEX.png` in your mod replaces the texture `WHITETEX`.
+
 Images go in `textures/` (textures of models) or `ui/` (the splash screen, cursors and masks). Both accept PNG and
-KTX2; `mod build` converts a PNG into the KTX2 format the game reads.
+KTX2. PNG is the common image format you can export from any image editor. KTX2 is the format the game reads;
+`mod build` converts a PNG into it, so start with a PNG.
 
 ```text
 my-mod/
@@ -33,7 +37,7 @@ the images the game uses.
 
 | Location | Converted to |
 |---|---|
-| `textures/` and every pixel opaque | UASTC with a full chain of mipmaps. If UASTC would fall below 40 dB PSNR (very noisy images) the image is stored lossless instead. |
+| `textures/` and every pixel opaque | UASTC (a compressed texture format) with a full chain of mipmaps. If UASTC would fall below 40 dB PSNR (very noisy images) the image is stored lossless instead. |
 | `textures/` and any pixel with alpha below 255 | Lossless RGBA8 with a full chain of mipmaps. |
 | `ui/<name>` | Lossless RGBA8, one level, no mipmaps (the pixels are used exactly as drawn). |
 | `ui/clip_<n>` | One-channel mask, lossless, one level. The value is the luminance of the image. |
@@ -47,6 +51,9 @@ Provide a PNG: its luminance (0.299 R + 0.587 G + 0.114 B) becomes the mask valu
 be an `R8_UNORM` image of the right size.
 
 ## Mipmaps and the `graphics.mipmaps` setting
+
+A mipmap chain is a set of smaller copies of a texture. The graphics card uses a smaller copy when the texture is drawn
+small on screen.
 
 Mods always carry their mipmaps for `textures/`. Whether the game uses them is the setting `graphics.mipmaps`
 (`openosaka config explain graphics.mipmaps`):
@@ -62,15 +69,23 @@ with `--set graphics.mipmaps=true`. It is a visual option and does not change ga
 ## Compression on the graphics card
 
 The setting `graphics.texture_compression` (`auto` by default, `openosaka config explain graphics.texture_compression`) lets
-the game keep textures compressed on the graphics card. Only a UASTC texture whose width and height are both multiples
-of 4 qualifies: it is uploaded as BC7 (a quarter of the memory, and visually the same), on a card that supports BC7 and
-never on a software renderer. A texture stored lossless (any pixel with alpha, or a very noisy image) or with another
-size is uploaded as plain pixels, so give your textures sides that are multiples of 4 to get the saving. `off` uploads
-plain pixels everywhere. The setting only takes effect at startup.
+the game keep textures compressed on the graphics card. `off` uploads plain pixels everywhere. The setting only takes
+effect at startup.
+
+A texture is uploaded as BC7 (a compressed format that takes a quarter of the memory and looks the same) only when all of
+these hold:
+
+- It is stored as UASTC.
+- Its width and height are both multiples of 4.
+- The graphics card supports BC7, and the renderer is not a software one.
+
+Any other texture is uploaded as plain pixels. That includes a texture stored lossless (any pixel with alpha, or a very
+noisy image) and one with another size. Give your textures sides that are multiples of 4 to get the saving.
 
 ## Using a new texture on a material
 
-A texture that the base content does not have is added as a new resource. Point a material at it with a material patch:
+A material is the part of a model that says which colour and texture a surface uses. A texture that the base content does
+not have is added as a new resource. Point a material at it with a material patch:
 
 ```toml
 [[material]]

@@ -1,6 +1,7 @@
 # The mod manifest: `mod.toml`
 
-Every mod has a `mod.toml` at its root (the root of the folder, or the root of the zip). It is the only required file.
+The manifest is the file `mod.toml` that names your mod. Every mod has one at its root (the root of the folder, or the
+root of the zip). It is the only required file.
 
 ```toml
 api = 1
@@ -16,7 +17,7 @@ version = "1.0.0"
 | `name` | string | Display name shown by `openosaka mod list`. 1 to 128 characters, no control characters, not blank. |
 | `version` | string | Free-form version text, shown by `mod list`. Same rules as `name`. |
 
-All four keys are required.
+All four keys are required. The file must be UTF-8 and at most 64 KiB.
 
 ## Rules
 
@@ -25,7 +26,6 @@ All four keys are required.
 - The `id` is the name of the installed mod: `mod add` installs it as `mods/<id>` (or `mods/<id>.zip`) whatever the
   folder or zip you passed was called. From then on `mod build` requires the installed folder or zip to carry that same
   name.
-- `mod.toml` must be UTF-8 and at most 64 KiB.
 - An `id` with capital letters (`"Blue-Dress"`) is refused:
   `invalid id "Blue-Dress" (use [a-z0-9][a-z0-9_-]{0,63})`.
 

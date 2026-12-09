@@ -1,6 +1,11 @@
 # Blender Guide
 
-OpenOsaka reads standard glTF 2.0, which Blender exports. The `openosaka` custom property carries what glTF cannot say.
+You make a model, such as a garment, in Blender and bring it into the game as a mod. Blender is a free 3D modelling
+program.
+
+OpenOsaka reads standard glTF 2.0, an open 3D file format that Blender exports (a GLB is glTF in a single file). A custom
+property is an extra named value you attach to a material, object or bone in Blender. The `openosaka` custom property
+carries what glTF cannot say.
 
 > **Not yet tested.** The mod reader has been tested with glTF files that imitate what Blender writes, not with a real
 > Blender export taken all the way to the game. Treat this guide as the intended workflow and check the result in the game.
@@ -114,8 +119,18 @@ If an `OSAKA` model carries any `physics` blocks, it replaces the built-in capsu
 ## Check it
 
 1. Put the exported file in `my-mod/models/<NAME>.glb` with a `mod.toml` (see [Mod Manifest](Mod-Manifest.md)).
-2. `openosaka mod add ./my-mod` converts and checks it. The errors name the file, the node or the material.
-3. Start the game and look at the model. The build proves names and limits; only the game shows whether the orientation, scale and
-   the motion of the cloth and hair are right (see [Troubleshooting](Troubleshooting.md)).
+2. Convert and check it:
 
-After editing the model, run `openosaka mod build <id>` to convert it again.
+   ```bash
+   openosaka mod add ./my-mod
+   ```
+
+   The errors name the file, the node or the material.
+3. Start the game and look at the model. The build proves names and limits; only the game shows whether the orientation,
+   scale and the motion of the cloth and hair are right (see [Troubleshooting](Troubleshooting.md)).
+
+After editing the model, convert it again:
+
+```bash
+openosaka mod build <id>
+```

@@ -1,7 +1,12 @@
 # Model Extras
 
-glTF cannot describe everything the game needs from a model: which shader a material uses, how a garment hangs, where the
-body capsules are. That information lives in the glTF `extras` of the element, under a property named `openosaka`:
+`extras.openosaka` tells the game something about a model that the glTF file format cannot say. For example, it marks a
+material as a swinging skirt. A model that is only recoloured or retextured does not need it. glTF is an open 3D file
+format (a GLB is glTF in one file), and every element of it has a free-form `extras` field for extra data.
+
+glTF cannot describe everything the game needs from a model: which shader (the way a surface is drawn) a material uses, how a
+garment hangs, where the body capsules are (a capsule is a segment between two bones with a radius, used for collisions).
+That information lives in the `extras` of the element, under a property named `openosaka`:
 
 ```json
 { "name": "cloth_mat",

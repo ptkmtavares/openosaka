@@ -60,12 +60,15 @@ The import converts the game, given as its folder (unpack a `.zip` first), into 
 
 The [documentation](https://ptkmtavares.github.io/openosaka/) covers everything past the first run:
 
+- [What OpenOsaka adds](https://ptkmtavares.github.io/openosaka/Features.html): what it does that the original game does not.
+- [Why OpenOsaka exists](https://ptkmtavares.github.io/openosaka/About.html): where the project comes from.
 - [Installing](https://ptkmtavares.github.io/openosaka/play/Installing.html): requirements, building, importing, where files are stored.
 - [Playing](https://ptkmtavares.github.io/openosaka/play/Playing.html): controls, the menu, the TV shop and speed.
 - [Saves](https://ptkmtavares.github.io/openosaka/play/Saves.html): keeping several saves, switching, copying, backing up.
 - [Settings](https://ptkmtavares.github.io/openosaka/play/Settings.html): the settings file, `openosaka config`, every setting.
 - [Wallpaper](https://ptkmtavares.github.io/openosaka/play/Wallpaper.html): running it as a desktop wallpaper, and when it pauses.
 - [Troubleshooting](https://ptkmtavares.github.io/openosaka/play/Troubleshooting.html): common problems and how to report a bug.
+- [Questions and answers](https://ptkmtavares.github.io/openosaka/play/FAQ.html): short answers to what people ask first.
 - [Compatibility](https://ptkmtavares.github.io/openosaka/Compatibility.html): what keeps working when you update.
 - [Modding](https://ptkmtavares.github.io/openosaka/modding/Overview.html): what a mod can change, and a first mod step by step.
 

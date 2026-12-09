@@ -1,9 +1,21 @@
 # Models
 
-A model file `models/<NAME>.glb` (or `.gltf`) replaces the model of that name. `<NAME>` is a resource name of the
+A model file replaces a whole 3D model of the game, for example `models/CLOTH.glb` to change a garment. To only recolour
+or retexture something, a [material patch](Material-Patches.md) is simpler.
+
+A model file `models/<NAME>.glb` (or `.gltf`) replaces the model of that name. glTF is an open 3D file format that Blender
+and other tools export, and a GLB is glTF in a single file. `<NAME>` is a resource name of the
 imported content: list `<content>/base/models/` to see them (`OSAKA`, `CLOTH`, `ETONADRESS`, `ROOM`, `KOTATSU`, `CHAIR`,
 `TV`, ...). Names are matched without regard to ASCII case and keep the spelling of the base (see
 [Mod Layout](Mod-Layout.md)).
+
+Words used here:
+
+- A mesh is the 3D shape of a part of the model.
+- A primitive (or submesh) is one piece of a mesh that is drawn with a single material.
+- A material says which colour and texture a surface is drawn with.
+- A bone (or joint) is a moving point of the skeleton. The skin ties a mesh to its bones.
+- A node is an entry of the model's tree. Bones are nodes.
 
 You write standard glTF 2.0. `openosaka mod build` reads it, writes the GLB the game loads, and then checks the result
 with the game's own loader and the model contract below. Whatever glTF cannot say goes into `extras.openosaka`, a custom
@@ -103,6 +115,8 @@ A garment that swings is a material with `extras.openosaka.cloth` and the `dynam
 Vertex order is kept exactly as written, so `groups` can refer to vertex indices.
 
 ## Reading the glTF
+
+A build reads a glTF file by these rules and refuses a file that breaks them.
 
 | Topic | Rule |
 |---|---|

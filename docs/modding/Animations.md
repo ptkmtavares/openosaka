@@ -1,9 +1,16 @@
 # Animations
 
-An animation mod replaces a clip: `anims/<GROUP>.glb`, for example `anims/osakaWalk04.glb`. `<GROUP>` is the name of an
-existing clip; list `<content>/base/anims/` to see them. The game asks for a clip by the spelling the base content uses, and
-`mod build` writes that spelling into the converted file, so `anims/osakawalk04.glb` still replaces `osakaWalk04`. Only
-`.glb` files are accepted under `anims/`. A mod replaces existing clips; it cannot add new actions (see [Overview](Overview.md)).
+An animation mod changes how the actor or an object moves. For example, `anims/osakaWalk04.glb` replaces the walk
+animation named `osakaWalk04`.
+
+An animation mod replaces a clip: one recorded movement, such as a walk or a pose. A clip is made of tracks, and a track is
+a curve that drives one value (for example the x position of a node) over time. glTF is an open 3D file format that
+animation tools export, and a GLB is glTF in a single file.
+
+The file is `anims/<GROUP>.glb`. `<GROUP>` is the name of an existing clip; list `<content>/base/anims/` to see them. The
+game asks for a clip by the spelling the base content uses, and `mod build` writes that spelling into the converted file, so
+`anims/osakawalk04.glb` still replaces `osakaWalk04`. Only `.glb` files are accepted under `anims/`. A mod replaces existing
+clips; it cannot add new actions (see [Overview](Overview.md)).
 
 There are two ways to provide one:
 
@@ -13,14 +20,16 @@ There are two ways to provide one:
    `mod build` validates it and copies it as it is, without converting its times. It is for advanced users, and it is the
    only way to drive things a glTF channel cannot express (see below).
 
-Imported base clips also contain glTF preview channels in seconds. Reimport the base content to regenerate previews made
-by an earlier version; rebuild glTF animation mods so their key times are converted to frames.
+Imported base clips also contain glTF preview channels in seconds. If your imported base content was made by an earlier
+version, reimport it to regenerate the previews, and rebuild glTF animation mods so their key times are converted to frames.
 
 ## Converting a glTF animation
 
-The input file must have exactly one animation. Every channel targets a node by name. Animations bind to the nodes of
-whatever model has a node with that name when the game runs, so a node that exists in the file but not in the model is
-accepted and does nothing.
+The input file must have exactly one animation. Every channel targets a node by name. A node is a named item of a model,
+such as a bone.
+
+Animations bind to the nodes of whatever model has a node with that name when the game runs. A node that exists in the file
+but not in the model is accepted and does nothing.
 
 What is accepted:
 
@@ -36,16 +45,16 @@ other path, sparse accessors, a zero-length quaternion, key times that do not in
 animation with no channels, a file with more than one animation, a file with no animation at all, and a node that has no name.
 Key times that overflow or become equal when converted to frames are also refused; move the keys farther apart.
 
-Rebuilding a glTF animation mod with this conversion changes its duration compared with builds that treated glTF seconds as
-frames.
-
 ### It is an approximation
 
-The game holds a rotation as three Euler angles in radians (composed `Rz · Ry · Rx`) and interpolates each linearly, while glTF
-interpolates a quaternion. The converter therefore resamples every rotation channel until the converted rotation is within
-0.05 degrees of the one in the file (it aims a little under it: 0.04 degrees), subdividing each interval where the error is
-worst. It limits a curve to 16 384 segments per component and refuses the file when a rotation needs more ("smooth or
-simplify the curve"). Translation and scale are linear in both worlds and are copied as they are.
+The game holds a rotation as three Euler angles in radians (composed `Rz · Ry · Rx`) and interpolates each linearly. glTF
+interpolates a quaternion instead (a different way of writing a rotation), so the two do not match exactly.
+
+The converter therefore resamples every rotation channel until the converted rotation is within 0.05 degrees of the one in
+the file (it aims a little under it: 0.04 degrees), subdividing each interval where the error is worst. It limits a curve to
+16 384 segments per component and refuses the file when a rotation needs more ("smooth or simplify the curve").
+
+Translation and scale are linear in both worlds and are copied as they are.
 
 Other details of the conversion:
 
@@ -60,6 +69,9 @@ a plain node or a skin joint of that name and writes the matching `target_type` 
 a plain node.
 
 ## `OPENOSAKA_scalar_tracks`
+
+This is the format to write by hand when a glTF channel cannot say what you need, such as hiding a node, changing the face
+or fading a material. Skip it if you only move nodes.
 
 The game reads exact curves from the glTF extension `OPENOSAKA_scalar_tracks` at the root of the GLB:
 
@@ -121,9 +133,10 @@ you have to write the extension yourself.
 
 ## Sound cues
 
-Cue nodes fire sounds. They are nodes of the animated models named after a cue. When the render gate of one of them
-(component 13) is nonzero, the game plays the cue's sound every update while it stays open, and then visits the node's
-children. A gate of zero ends the visit. The 18 cue nodes and their sounds:
+A cue is a named sound event of the game. Cue nodes fire sounds: they are nodes of the animated models named after a cue.
+
+When the render gate of one of them (component 13) is nonzero, the game plays the cue's sound every update while it stays
+open, and then visits the node's children. A gate of zero ends the visit. The 18 cue nodes and their sounds:
 
 | Node | Cue | Sound (`sounds/<name>`) |
 |---|---|---|

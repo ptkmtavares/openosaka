@@ -1,7 +1,11 @@
 # Sounds
 
+A mod replaces a sound effect or the ending music, or plays an extra sound when something happens in the game. For
+example, `sounds/HELI2.wav` in your mod replaces the sound of the body blade.
+
 Sounds go in `sounds/`. The file name (without the extension) is the name of the sound, and a mod replaces a sound of
-the base content by using its name: `sounds/HELI2.wav` replaces `sounds/HELI2`. Accepted files:
+the base content by using its name: `sounds/HELI2.wav` replaces `sounds/HELI2`. Opus is a compressed audio format; the game
+plays Ogg Opus. Accepted files:
 
 | File | What happens |
 |---|---|
@@ -30,7 +34,7 @@ An `.opus` file you provide must decode with the game's loader, contain samples,
 
 The base content has 25 sounds: 24 effect sounds and the ending music. A mod can replace these sounds; if a
 replacement fails to load, the game reports it on stderr and uses the sound of the layer below instead of stopping.
-API 2 also supports supplementary sounds attached to events, as described below.
+Supplementary sounds attached to events are described in "Event sounds (API 2)" below.
 
 | Sound (`sounds/<name>`) | Played by cue |
 |---|---|
@@ -57,7 +61,9 @@ The ending music is decoded in the background when the ending starts. A replacem
 any other sound.
 
 ## Event sounds (API 2)
-Run `openosaka mod init ID DIRECTORY --template sound-event` to create a starting example.
+
+An event sound plays when something happens, for example when the actor starts an action. Run
+`openosaka mod init ID DIRECTORY --template sound-event` to create a starting example.
 
 Put a short sound at `sounds/openosaka-mod/<id>/<sound>.wav` or `.opus` and a binding at
 `sound-events/<slug>.toml`. The sound must be at most 10 seconds after conversion. For example:
@@ -68,13 +74,18 @@ action = "stand"
 sound = "tap"
 ```
 
-Selectors are `action-start` (with `action`), `action-frame` (with `action` and a positive `frame` below the
-clip's period), `decor-cycle` (with same-pack `decor` and `clip` slugs), `shop-offer` and `shop-purchase` (with
-`item`), `item-worn` (with an accessory or clothing `item`), and `item-shown` (with a room-object `item`).
-Action and item names are case-sensitive. `action-frame` supports clip and wrapper actions and fires at most once
-per activation. A decoration cycle sound fires when that visible decoration selects the named variant.
+The `event` key selects what triggers the sound. Action and item names are case-sensitive. The selectors are:
 
-Bindings play alongside stock cues; they do not replace them. When several enabled packs bind the same selector,
+- `action-start`, with `action`.
+- `action-frame`, with `action` and a positive `frame` below the clip's period. It supports clip and wrapper actions and
+  fires at most once per activation.
+- `decor-cycle`, with same-pack `decor` and `clip` slugs. It fires when that visible decoration selects the named
+  variant.
+- `shop-offer` and `shop-purchase`, with `item`.
+- `item-worn`, with an accessory or clothing `item`.
+- `item-shown`, with a room-object `item`.
+
+Bindings (the `.toml` files) play alongside stock cues; they do not replace them. When several enabled packs bind the same selector,
 the last pack in load order wins. A pack can contain at most 32 bindings.
 
 ## Example

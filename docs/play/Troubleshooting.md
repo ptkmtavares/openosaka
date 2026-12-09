@@ -1,8 +1,16 @@
 # Troubleshooting
 
-Start with `openosaka doctor`. It checks the build, settings, imported content, mods, save folder, graphics adapter,
-sound device, wallpaper and recorded sessions, prints one line for each, and prints the command that fixes every
-failure. `openosaka doctor --json` gives the same for tools. It exits with status 1 when a check fails.
+Run `openosaka doctor`.
+
+```sh
+openosaka doctor
+```
+
+It checks the build, settings, imported content, mods, save folder, graphics adapter, sound device, wallpaper and
+recorded sessions, and prints one line for each. For every failure it prints the command that fixes it.
+`openosaka doctor --json` gives the same for tools. It exits with status 1 when a check fails.
+
+If `doctor` does not name your problem, look in the table.
 
 ## Common problems
 

@@ -1,8 +1,11 @@
 # Material Patches
 
-A material patch changes the colour, alpha or texture of materials of an existing model without replacing the model. It is
-the file `models/<MODEL>.materials.toml`, for example `models/OSAKA.materials.toml`. It is the smallest possible mod; see
-[Your First Mod](Your-First-Mod.md).
+A material patch changes the colour, transparency or texture of part of an existing model without replacing the model.
+For example, you can turn one material of `OSAKA` blue. A material is the part of a model that says which colour and
+texture a surface uses.
+
+A material patch is the file `models/<MODEL>.materials.toml`, for example `models/OSAKA.materials.toml`. It is the smallest
+possible mod; see [Your First Mod](Your-First-Mod.md).
 
 ```toml
 # One entry per material, matched by name.
@@ -12,6 +15,10 @@ rgba = [0.2, 0.4, 0.6, 1.0]     # optional: replacement colour, alpha in 0..1
 alpha = 0.5                     # optional: replacement alpha only
 texture = "textures/MYTEX"      # optional: a texture of this mod or of the base
 ```
+
+To find the names of the materials and textures of a base model, open `<content>/base/models/<MODEL>.glb` in a glTF viewer
+or text inspector: the material names are the `materials[].name` values. (glTF is a common 3D file format; a GLB is glTF in
+one file.)
 
 ## Fields
 
@@ -28,9 +35,7 @@ texture = "textures/MYTEX"      # optional: a texture of this mod or of the base
 - Unknown keys are refused, `transparency` included. There is no separate transparency key: the game decides blending and
   transparency only from the alpha (`rgba[3]`). It blends when the alpha is not 1.
 - A `name` the model does not have is an error that names it, and then none of the entries of the file is applied.
-- `texture` sets the texture of the material (it must exist, see above). To find the names of the materials and textures of a
-  base model, open `<content>/base/models/<MODEL>.glb` in a glTF viewer or text inspector: the material names are the
-  `materials[].name` values.
+- `texture` sets the texture of the material (it must exist, see above).
 
 ## Layering
 

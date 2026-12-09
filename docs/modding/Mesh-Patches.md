@@ -1,11 +1,13 @@
 # Mesh Patches
 
-A mesh patch replaces some meshes inside an existing model and leaves everything else of the model as it is. It is the file
-`models/<MODEL>.meshes.glb` (or `.gltf`), for example `models/OSAKA.meshes.glb` with a new hair mesh
-`osaka2003EHairShape`. The model name must come before `.meshes`: `models/.meshes.glb` is refused.
+A mesh patch swaps one or a few meshes of an existing model, for example a new hair, and keeps everything else. A mesh is
+the 3D shape of a part of a model.
 
-The file is a normal glTF model, read with the rules of [Models](Models.md) (vertex order kept, one skin, the same
-limits, `extras.openosaka`).
+A mesh patch is the file `models/<MODEL>.meshes.glb` (or `.gltf`), for example `models/OSAKA.meshes.glb` with a new hair
+mesh `osaka2003EHairShape`. The model name must come before `.meshes`: `models/.meshes.glb` is refused.
+
+The file is a normal glTF model (glTF is an open 3D file format, and a GLB is glTF in one file), read with the rules of
+[Models](Models.md) (vertex order kept, one skin, the same limits, `extras.openosaka`).
 
 ## What the patch contains
 

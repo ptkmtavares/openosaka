@@ -1,11 +1,13 @@
 # Wallpaper
 
-OpenOsaka can run as an animated desktop wallpaper instead of a window. The wallpaper is a separate program,
-`openosaka-wallpaper`, that runs the same game and the same renderer.
+OpenOsaka can run as an animated desktop wallpaper instead of a window, to put Osaka on your desktop background. The
+wallpaper is a separate program, `openosaka-wallpaper`, that runs the same game and the same renderer.
+
+It runs on these systems. An output is one monitor.
 
 | System | How it draws |
 |---|---|
-| Linux, Wayland | As a layer-shell surface. |
+| Linux, Wayland | As a layer-shell surface (the Wayland way to draw a desktop background). |
 | Linux, X11 | A borderless desktop-type window per monitor, which asks the window manager to keep it below the others. Used when no Wayland compositor is reachable and `DISPLAY` names an X server. |
 | Windows | A borderless window per monitor, attached to the shell's wallpaper host behind the desktop icons. |
 
@@ -29,30 +31,33 @@ it never falls back to X11 through Xwayland: on a compositor without layer-shell
 3. Run `openosaka`. On Linux it replaces itself with `openosaka-wallpaper`; on Windows it starts it. You can also run
    `openosaka-wallpaper` directly. It accepts the same `--config`, `--content` and `--set` options as `openosaka`.
 
+Go back to the window with:
+
+```sh
+openosaka config set app.mode window
+```
+
+`openosaka doctor` checks that the wallpaper program can be found.
+
+### Starting it on Windows
+
 On Windows 11 24H2 or later, double-click `openosaka-wallpaper.exe` to start without a console window. On earlier
 Windows versions, use `openosaka-wallpaper-launcher.exe` instead. From CMD or PowerShell, run
 `openosaka-wallpaper.exe`. Keep the launcher beside the executables.
 
-Go back to the window with `openosaka config set app.mode window`. `openosaka doctor` checks that the wallpaper
-program can be found.
+### The tray menu
 
 The wallpaper's tray menu has **Switch to Window**, the **Speed** submenu (the presets of `game.speed_presets`), **Open
-Saves Folder**, **Open Reports Folder**, **Open Mods Folder**, **Open Settings**, and **Stop Wallpaper**. Switching saves
-and closes the wallpaper before opening the game window with the same profile. It requires `openosaka` next to
-`openosaka-wallpaper` and does not change your saved display mode. On Windows, the switch starts the companion directly
-without a console, including on earlier versions; the launchers are only needed for manual desktop starts there.
-Stopping also saves if persistence is enabled.
+Saves Folder**, **Open Reports Folder**, **Open Mods Folder**, **Open Settings**, and **Stop Wallpaper**.
+
+- Switching saves and closes the wallpaper before opening the game window with the same profile.
+- Switching requires `openosaka` next to `openosaka-wallpaper` and does not change your saved display mode.
+- On Windows, the switch starts the companion directly without a console, including on earlier versions; the launchers
+  are only needed for manual desktop starts there.
+- Stopping also saves if persistence is enabled.
+
 The icon is on by default where the desktop supports it; set [`app.tray`](Settings.md#app) to `false` to
 disable it on the next launch.
-
-### X11
-
-The wallpaper window has the type `_NET_WM_WINDOW_TYPE_DESKTOP` and the class `openosaka-wallpaper`. With the mouse off
-(no camera, shop or zoom binding, see [Mouse](#mouse)) it has an empty input region, so the pointer passes through it to whatever is under it;
-with it on, it hears the pointer where it is the topmost window, which is the visible desktop. Keeping it behind every
-other window is the window manager's job for that window type; the wallpaper also asks for the lowest stacking level. One
-window covers each monitor the X server reports, and the wallpaper reads the monitors again every 2 seconds. It was tried on
-a bare X server without a window manager: how a given window manager places and shows the window has not been verified.
 
 ## Settings
 
@@ -65,9 +70,11 @@ a bare X server without a window manager: how a given window manager places and 
 | `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
 
 The wallpaper reads settings marked `shared` or `install`, plus `wallpaper.*`; settings marked `window` do not apply.
-See the [scope column](Settings.md#reference). It uses the same progress as the window. With sound on, the wallpaper
-is silent while it is paused (`audio.mute_when_hidden`, on by default).
-Only one running session owns a save, so a second one that plays the same save exits as busy: start it with
+See the [scope column](Settings.md#reference). It uses the same progress as the window.
+
+With sound on, the wallpaper is silent while it is paused (`audio.mute_when_hidden`, on by default).
+
+Only one running session owns a save, so a second one that plays the same save exits as busy. Start it with
 `--persistence off` or another save (`--set game.save=NAME`). On Linux, a handled SIGINT or SIGTERM saves before exiting.
 
 ## Mouse
@@ -79,28 +86,26 @@ bindings of [`[controls]`](Settings.md#controls):
 - Turn the wheel (`controls.zoom_key`) to zoom.
 - Click the TV shop offer (`controls.shop_key`) to buy it.
 
-It works only where the wallpaper is visible, never through a window: a click on an application, the taskbar or a menu
-goes to that and never turns the camera. A drag that you start on the desktop and end over a window ends there; the
-camera is not left held. While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
-The wallpaper has no keyboard, so a binding with `ctrl+`, `alt+` or `shift+` never fires there, and the menu, exit,
-shift and report bindings are the window's. The tray menu has the speeds and Settings. To leave the desktop to the system, turn the
-three off for the wallpaper only: `camera_key`, `shop_key` and `zoom_key` set to `"off"` in `[wallpaper.controls]` (see
-[Settings](Settings.md#window-and-wallpaper)). The drag follows the pointer's position and the system's acceleration,
-and stops where the pointer stops at the edge of the screen. `controls.camera_sensitivity` selects relative or original
-drag sensitivity, as in the window. Continuous trackpad scrolling zooms where the desktop delivers it.
+To leave the desktop to the system, turn the three off for the wallpaper only: `camera_key`, `shop_key` and `zoom_key`
+set to `"off"` in `[wallpaper.controls]` (see [Settings](Settings.md#window-and-wallpaper)).
 
-What it costs and where it differs:
+The mouse works only where the wallpaper is visible, never through a window:
 
-- **Wayland.** The compositor gives the pointer to a background surface only where nothing is above it. With the mouse on,
-  the surface keeps its whole input region, so a click on the visible desktop no longer reaches the compositor's own
-  desktop handling. The cursor image is the theme's default arrow. The first seat that has a pointer is the one followed.
-- **X11.** The window takes clicks where it is the topmost window; a desktop icon manager that draws above it gets them
-  first.
-- **Windows.** While it draws, the wallpaper listens to the raw input of every mouse and keyboard through the window
-  system (the keys are ignored, but each event wakes it), and to nothing while it is paused; it prints the rate of those
-  events every 10 seconds. A click on a desktop icon also reaches the game, and Explorer's selection rectangle runs while
-  the camera turns, because the wallpaper cannot tell an icon from the empty desktop. This part was not verified on
-  Windows yet.
+- A click on an application, the taskbar or a menu goes to that and never turns the camera.
+- A drag that you start on the desktop and end over a window ends there; the camera is not left held.
+- While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
+
+Other details:
+
+- The wallpaper has no keyboard, so a binding with `ctrl+`, `alt+` or `shift+` never fires there, and the menu, exit,
+  shift and report bindings are the window's.
+- The tray menu has the speeds and Settings.
+- The drag follows the pointer's position and the system's acceleration, and stops where the pointer stops at the edge
+  of the screen.
+- `controls.camera_sensitivity` selects relative or original drag sensitivity, as in the window.
+- Continuous trackpad scrolling zooms where the desktop delivers it.
+
+What the mouse costs on each system is under [Mouse on each system](#mouse-on-each-system).
 
 ## Lighter drawing
 
@@ -131,16 +136,17 @@ when it has the shape. `graphics.render_scale` is read at startup.
 A paused wallpaper stops drawing. On Wayland and Windows the last frame stays on screen; on X11 it stays only if the window
 keeps its contents once the GPU memory is freed, which depends on the window manager and has not been verified. The
 simulation keeps running, so Osaka's day goes on.
-All three pause under the same conditions:
+
+All three systems pause under the same conditions:
 
 | Condition | Linux (Wayland) | Linux (X11) | Windows | Turn it off |
 |---|---|---|---|---|
 | No input for `wallpaper.idle_pause_s` seconds | The compositor reports it (`ext-idle-notify-v1`). | The X server's idle time (MIT-SCREEN-SAVER), checked every 2 seconds. | The last input time, checked every 2 seconds. | `wallpaper.idle_pause_s = 0` |
 | On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The same, checked every 2 seconds. | The power source. | `wallpaper.pause_on_battery = false` |
 | Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | The same, checked every 2 seconds. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
-| A full-screen application, or a window that covers the output | The compositor stops answering the wallpaper's frame requests for that output (see below). | A window that hides a monitor: the X server reports it as fully obscured. | The shell reports a full-screen application (Direct3D full screen or presentation mode) and the window in front covers the monitor. A full-screen window that is not in front is not seen. | `wallpaper.pause_on_fullscreen = false` |
+| A full-screen application, or a window that covers the output | The compositor stops answering the wallpaper's frame requests for that output (see [A covered output (Wayland)](#a-covered-output-wayland)). | A window that hides a monitor: the X server reports it as fully obscured. | The shell reports a full-screen application (Direct3D full screen or presentation mode) and the window in front covers the monitor. A full-screen window that is not in front is not seen. | `wallpaper.pause_on_fullscreen = false` |
 | The session is locked | Through idleness: a program cannot see another program's lock, and a locked desktop is idle. | Not observed; a locked desktop is idle. | The session lock. | always on |
-| The display is off | Not observed; a compositor that sends no frames to an output that is off lets the wallpaper pause as for a covered output (see below). | Not observed. | The display state. | always on |
+| The display is off | Not observed; a compositor that sends no frames to an output that is off lets the wallpaper pause as for a covered output (see [A covered output (Wayland)](#a-covered-output-wayland)). | Not observed. | The display state. | always on |
 
 A covered output stops drawing on its own: the other outputs keep their rate, and the wallpaper pauses as a whole (the log line `presentation paused`) only when every output is covered. An output that shows again is drawn at once.
 
@@ -161,19 +167,11 @@ shows on the desktop's bus (`power-saver`) is not read, because that needs a D-B
 
 With `wallpaper.pause_on_battery` or `wallpaper.pause_on_power_saver` turned off, a wallpaper that keeps drawing on battery
 or in the power-saving mode presents at most `frame.battery_fps` frames per second (30 by default, never above
-`frame.max_fps`; `0` keeps `frame.max_fps`). The game keeps its rate and the animation stays smooth. On mains it goes back to
-`frame.max_fps`: at the next check on Wayland (every 10 seconds) and X11 (every 2 seconds), at once on Windows. While the pause for a condition is on, the
-wallpaper does not draw at all in it, so the lower rate is only seen with the pause turned off.
+`frame.max_fps`; `0` keeps `frame.max_fps`). The game keeps its rate and the animation stays smooth.
 
-## A covered output (Wayland)
-
-A Wayland program is not told that another window covers its output. A compositor that shows a wallpaper answers its frame
-requests within a refresh; one that does not (a full-screen window, or any window that fills the output, covers it) answers
-about once a second or not at all. The wallpaper notices an answer that takes 0.4 seconds or more and pauses as for the other
-conditions. While paused it keeps asking, with an empty commit that draws nothing, and draws again as soon as the
-compositor answers promptly: within a frame of the window going away. A compositor that never answers a covered surface
-gets one draw every 5 seconds. `wallpaper.pause_on_fullscreen = false` keeps drawing under the window (the compositor
-still answers once a second, so that costs about a dozen times the wakeups).
+On mains it goes back to `frame.max_fps`: at the next check on Wayland (every 10 seconds) and X11 (every 2 seconds), at
+once on Windows. While the pause for a condition is on, the wallpaper does not draw at all in it, so the lower rate is
+only seen with the pause turned off.
 
 ## While it is paused
 
@@ -183,7 +181,51 @@ second's updates instead of once per update, which costs the processor far less.
 With `frame.max_fps` at 48 or less (and not 0) and the sound off, the simulation also wakes once per frame shown instead of once per
 update; the frames are the ones it would show anyway, up to one update (a sixtieth of a second) older.
 
-## Background priority
+## How it works on each system
+
+Each system differs in how the wallpaper window is made, what the mouse costs, and how a covered output is detected. You
+do not need these details to use the wallpaper.
+
+### X11
+
+The wallpaper window has the type `_NET_WM_WINDOW_TYPE_DESKTOP` and the class `openosaka-wallpaper`. With the mouse off
+(no camera, shop or zoom binding, see [Mouse](#mouse)) it has an empty input region, so the pointer passes through it to
+whatever is under it; with it on, it hears the pointer where it is the topmost window, which is the visible desktop.
+
+Keeping it behind every other window is the window manager's job for that window type; the wallpaper also asks for the
+lowest stacking level. One window covers each monitor the X server reports, and the wallpaper reads the monitors again
+every 2 seconds. It was tried on a bare X server without a window manager: how a given window manager places and shows
+the window has not been verified.
+
+### Mouse on each system
+
+What the mouse costs and where it differs:
+
+- Wayland: the compositor gives the pointer to a background surface only where nothing is above it. With the mouse on,
+  the surface keeps its whole input region, so a click on the visible desktop no longer reaches the compositor's own
+  desktop handling. The cursor image is the theme's default arrow. The first seat that has a pointer is the one followed.
+- X11: the window takes clicks where it is the topmost window; a desktop icon manager that draws above it gets them
+  first.
+- Windows: while it draws, the wallpaper listens to the raw input of every mouse and keyboard through the window
+  system (the keys are ignored, but each event wakes it), and to nothing while it is paused; it prints the rate of those
+  events every 10 seconds. A click on a desktop icon also reaches the game, and Explorer's selection rectangle runs while
+  the camera turns, because the wallpaper cannot tell an icon from the empty desktop. This part has not been verified on
+  Windows.
+
+### A covered output (Wayland)
+
+A Wayland program is not told that another window covers its output. A compositor that shows a wallpaper answers its frame
+requests within a refresh; one that does not (a full-screen window, or any window that fills the output, covers it) answers
+about once a second or not at all.
+
+The wallpaper notices an answer that takes 0.4 seconds or more and pauses as for the other conditions. While paused it
+keeps asking, with an empty commit that draws nothing, and draws again as soon as the compositor answers promptly: within
+a frame of the window going away. A compositor that never answers a covered surface gets one draw every 5 seconds.
+
+`wallpaper.pause_on_fullscreen = false` keeps drawing under the window (the compositor still answers once a second, so
+that costs about a dozen times the wakeups).
+
+### Background priority
 
 The wallpaper asks the system to treat it as background work for as long as it runs, so the system can keep it on
 efficient cores and fold its timers into wakeups that happen anyway. On Linux that is a small timer slack and a lower

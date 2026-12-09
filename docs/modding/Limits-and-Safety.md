@@ -1,5 +1,7 @@
 # Limits and safety
 
+A mod must stay within size limits, and `mod add` and `mod build` run checks that refuse a mod for its size or its zip.
+
 `mod add` and `mod build` treat a mod as untrusted input. They check a mod's names, sizes and formats before they use a
 single byte of it, and the game only ever reads the converted result.
 

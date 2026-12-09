@@ -1,5 +1,8 @@
 # What a mod contains
 
+A mod holds files in a fixed set of folders. A resource is named by its folder and file name, and the name of a resource
+you want to replace is found in the imported content.
+
 Paths are relative to the root of the mod (the folder, or the root of the zip). Folder names are lowercase and fixed,
 so `Textures/` is refused: it is not the same as `textures/`.
 

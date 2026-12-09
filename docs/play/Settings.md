@@ -1,23 +1,48 @@
 # Settings
 
-OpenOsaka keeps its settings in one TOML file. The first run creates it with every setting documented next to its
-default, and OpenOsaka never overwrites an existing file.
+OpenOsaka's settings control the window size, the sound volume, the game speed and more. You do not need to change one to
+play.
+
+OpenOsaka keeps its settings in one TOML file, a plain text file of `key = value` lines. The first run creates it with
+every setting documented next to its default, and OpenOsaka never overwrites an existing file.
+
+Settings people change most often:
+
+- [`graphics.backend`](#graphics): the graphics API used to draw (default `auto`).
+- [`audio.volume`](#audio): master volume in percent (default `100`).
+- [`game.speed`](#game): speed multiplier (default `1.0`).
+- [`window.width` and `window.height`](#window): initial window size (default `800` and `600`).
+- [`window.fullscreen`](#window): `windowed` or `borderless` (default `windowed`).
+- [`app.mode`](#app): `window` or `wallpaper` (default `window`).
+
+The file is at:
 
 | Platform | Location |
 |---|---|
 | Linux | `$XDG_CONFIG_HOME/openosaka/settings.toml`, else `~/.config/openosaka/settings.toml` |
 | Windows | `%APPDATA%\OpenOsaka\settings.toml` |
 
-The file is organised in sections, each with one purpose: `[paths]` (where things live), `[app]` (how the program runs),
-`[game]` (the simulation), `[window]` (the game window), `[display]` (the picture's size and fit), `[graphics]` (how it
-is drawn), `[color]` (brightness and grading), `[frame]` (frame pacing), `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`,
-`[drag]` (what a drag does) and `[debug]`. Every setting is a `section.key`, for example `frame.present_mode = "immediate"`. Unknown sections, unknown keys and
+The file is organised in sections, each with one purpose:
+
+- `[paths]`: where things live.
+- `[app]`: how the program runs.
+- `[game]`: the simulation.
+- `[window]`: the game window.
+- `[display]`: the picture's size and fit.
+- `[graphics]`: how it is drawn.
+- `[color]`: brightness and grading.
+- `[frame]`: frame pacing.
+- `[audio]`, `[modern]`, `[wallpaper]` and `[controls]`.
+- `[drag]`: what a drag does.
+- `[debug]`.
+
+Every setting is a `section.key`, for example `frame.present_mode = "immediate"`. Unknown sections, unknown keys and
 values of the wrong type are errors that name the key. A `settings.conf` of the old flat format is not read; the
 program only warns about it.
 
 ## Change a setting
 
-Edit the file, or use `openosaka config`:
+Edit the file in a text editor, or use `openosaka config` in a terminal. These are the commands:
 
 ```sh
 openosaka config show                      # settings that differ from the defaults, and where each comes from (--all, --json)
@@ -34,7 +59,7 @@ For both edit commands, a nonempty `VISUAL` takes precedence over `EDITOR`. If i
 it is used as the editor path, including any spaces. Otherwise, the value is split on whitespace into a program and
 arguments (for example, `code -w`); quotes are not interpreted. The file to edit is appended as the last argument.
 
-`openosaka config explain` is the authoritative reference of every key, accepted values and defaults; the tables below
+`openosaka config explain` is the authoritative reference of every key, accepted values and defaults. The tables below
 are a summary of it.
 
 `config set`, `config reset` and `config preset apply` update the file in place: comments, other keys and line endings
@@ -54,10 +79,19 @@ Every command accepts these global options:
 | `--preset NAME` | Apply a [preset](#presets) for this run. |
 | `-s`, `--set KEY=VALUE` | Override one setting for this run, for example `--set frame.present_mode=immediate`. Repeatable. |
 
-`openosaka --help` lists the setting keys and accepted values under `--set`; `openosaka config explain KEY` also
+`openosaka --help` lists the setting keys and accepted values under `--set`. `openosaka config explain KEY` also
 shows the description and default. `openosaka --set KEY` reports that key's accepted values without changing a setting.
 
-The precedence is: defaults, then the file's shared values, then the file's table of the running frontend (see [Window and wallpaper](#window-and-wallpaper)), then `--preset`, then `--set`, then `--content`. `openosaka-wallpaper` accepts the same options.
+When the same setting is given in several places, the later item in this list wins:
+
+1. The defaults.
+2. The file's shared values.
+3. The file's table of the running frontend (see [Window and wallpaper](#window-and-wallpaper)).
+4. `--preset`.
+5. `--set`.
+6. `--content`.
+
+`openosaka-wallpaper` accepts the same options.
 
 ## Presets
 

@@ -1,7 +1,11 @@
 # Installing mods
 
-The `openosaka` program manages installed mods. Adding, updating, building, listing and inspecting targets need imported
-content (made once by `openosaka import`); creating a starter, changing order and removing mods do not.
+The `openosaka mod` commands install a mod folder or `.zip` for the game to use, rebuild it, list it, reorder it and
+remove it.
+
+The *mods directory* is the folder where `openosaka` keeps installed mods (see "Global options" below for where it is).
+Adding, updating, building, listing and inspecting targets need imported content (made once by `openosaka import`);
+creating a starter, changing order and removing mods do not.
 
 ```sh
 openosaka mod init <id> <directory> [--template material|decor|sound-event] # create a starter
@@ -31,10 +35,12 @@ The commands accept the global options, before or after the subcommand:
 | `-s, --set <KEY=VALUE>` | Override one setting for this run, for example `--set paths.mods=/tmp/my-mods`. Repeatable. |
 
 The mods directory comes from the setting `paths.mods` (`openosaka config explain paths.mods` describes it). When it is
-not set, it is the folder `mods` next to the `content` directory. By default both live next to the settings file:
-`openosaka config path` prints the settings file, which is `~/.config/openosaka/settings.toml` on Linux, so the mods
-directory is `~/.config/openosaka/mods`. A mods directory that does not exist means "no mods". The mod commands never
-create the settings file; `openosaka` itself does when the game runs.
+not set, it is the folder `mods` next to the `content` directory.
+
+By default both live next to the settings file. `openosaka config path` prints the settings file, which is
+`~/.config/openosaka/settings.toml` on Linux, so the mods directory is `~/.config/openosaka/mods`. A mods directory
+that does not exist means "no mods". The mod commands never create the settings file; `openosaka` itself does when the
+game runs.
 
 ## The mods directory
 
@@ -127,15 +133,15 @@ layer. The game reads the order on every start.
 
 ## Updating and removing a mod
 
+Close the game window and wallpaper before you update, rebuild or remove a mod. Changes take effect on the next
+start; running worlds do not reload mod layers.
+
 `mod update <folder|zip>` replaces an installed mod using the incoming manifest's ID, keeping its current order or
 disabled state. Use `mod build <id>` instead when editing the installed source itself.
 
 `mod remove <id>` disables and removes the installed source and built layer. Update and remove retain the previous
 source in `.recovery/` and print its path. Pass that path to `mod add` when the ID is absent, or `mod update` when it
 is installed. Recovery copies are not loaded or built automatically.
-
-Close the game window and wallpaper before updating, rebuilding or removing a mod. Changes take effect on the next
-start; running worlds do not reload mod layers.
 
 ## Portable mod profiles
 
@@ -147,18 +153,23 @@ anything. Mods omitted from the profile remain installed but disabled.
 
 ## A mod that is not up to date, or broken
 
-A bad mod never stops the game from starting. When the game opens the content, each listed mod must pass these checks;
-the game leaves out a mod that fails one and prints a line on stderr, for example:
+A bad mod never stops the game from starting. When the game opens the content, each listed mod must pass the checks
+below. The game leaves out a mod that fails one and prints a line on stderr, for example:
 
 ```text
 mod `my-first-mod` ignored: the source changed since the last build; run `openosaka mod build my-first-mod`
 ```
 
-The checks: the converted layer exists, `build.toml` is readable, the source (`mods/<id>` or `mods/<id>.zip`) still
-exists, `mod.toml` has a supported API and the same id as the folder, and the source still hashes to what was
-built. Freshness is the BLAKE3 hash of each source file, not the modification time, so copying and restoring files
-works. A folder source must hold exactly the files that were built: adding or deleting a file makes it stale too. Editing
-a `README`, `LICENSE` or `.txt` file at the root also makes the mod stale, because those files are hashed even though they
+The checks:
+
+- The converted layer exists and `build.toml` is readable.
+- The source (`mods/<id>` or `mods/<id>.zip`) still exists.
+- `mod.toml` has a supported API and the same id as the folder.
+- The source still hashes to what was built.
+
+Freshness is the BLAKE3 hash of each source file, not the modification time, so copying and restoring files works. A
+folder source must hold exactly the files that were built: adding or deleting a file makes it stale too. Editing a
+`README`, `LICENSE` or `.txt` file at the root also makes the mod stale, because those files are hashed even though they
 are never converted.
 
 `mod list` and `mod build` print the same messages with a `warning:` prefix.

@@ -1,8 +1,10 @@
 # Example mods
 
-An end-to-end test of the project generates five example mods by code from your imported base content (no Blender
+Five example mods show how a mod looks. Four of them install; `invalid` is refused by design. A test run from a repository
+checkout generates them. One of them, the text-only `material-tweak`, is transcribed below so you can copy it.
+
+An end-to-end test of the project generates the examples by code from your imported base content (no Blender
 involved). The binary files (GLB, PNG, WAV, zip) are not stored in the repository: the test writes them on demand.
-The text-only mod, `material-tweak`, is transcribed below so you can copy it.
 
 | Id | Files | What it shows |
 |---|---|---|

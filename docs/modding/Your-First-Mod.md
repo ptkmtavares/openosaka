@@ -1,9 +1,10 @@
 # Your first mod
 
-You will build the smallest useful mod from an empty folder. It changes one material of the actor `OSAKA`:
-`maruKage_m0`, the soft round shadow under her feet. You will tint it, install the mod, then edit it and rebuild.
+The smallest useful mod, built here from an empty folder, changes one material of the actor `OSAKA`: `maruKage_m0`, the
+soft round shadow under her feet. You tint it, install the mod, then edit it and rebuild.
 
-You need the imported content (`openosaka import`, done once) and the `openosaka` program.
+You need the imported content (`openosaka import`, done once) and the `openosaka` program. You type the commands in a
+terminal, in the folder where you want the mod to live.
 
 > To try this without touching your real mods, add `--set paths.mods=/tmp/my-mods` to the `mod` and `play`
 > commands (and, if the content is not in the default place, `--content <DIR>`). The mods then go to `/tmp/my-mods`
@@ -18,20 +19,21 @@ openosaka mod init my-first-mod ./my-first-mod
 openosaka mod targets --model OSAKA
 ```
 
-The generated `mod.toml` names the mod and its material patch tints the shadow. You can edit either file with a text
-editor. Before installing, check the project and optionally produce a shareable archive:
+`mod init` creates the folder `my-first-mod` with two files. You can edit either one with a text editor.
+
+- `mod.toml` names the mod. This starter uses `api = 1`; `id` is the mod's identifier (lowercase letters, digits, `_` and `-`);
+  see [Mod-Manifest](Mod-Manifest.md).
+- `models/OSAKA.materials.toml` is a *material patch* for the model `models/OSAKA`. It tints the shadow. Each
+  `[[material]]` entry picks a material of the model by `name` and changes it. Here `rgba` sets the colour, as red,
+  green, blue and alpha between 0 and 1. See [Material-Patches](Material-Patches.md) for every key.
+
+Before installing, check the project and optionally produce a shareable archive:
 
 ```sh
 openosaka mod build --check ./my-first-mod --pack ./my-first-mod.zip
 ```
 
 Checking does not install the mod. You can install the folder or the resulting ZIP.
-
-- `mod.toml` names the mod. This starter uses `api = 1`; `id` is the mod's identifier (lowercase letters, digits, `_` and `-`);
-  see [Mod-Manifest](Mod-Manifest.md).
-- `models/OSAKA.materials.toml` is a *material patch* for the model `models/OSAKA`. Each `[[material]]` entry picks a
-  material of the model by `name` and changes it. Here `rgba` sets the colour, as red, green, blue and alpha between 0
-  and 1. See [Material-Patches](Material-Patches.md) for every key.
 
 ## 2. Install it
 

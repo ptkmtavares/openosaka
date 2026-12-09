@@ -1,10 +1,15 @@
 # Secondary Physics
 
-Hair and clothes react to the body and to the room. The game describes the things they react to with a small set of data
-carried in `extras.openosaka.physics` (see [Model Extras](Model-Extras.md)):
+Secondary physics makes the hair or clothes of your own model swing and not pass through the body or the furniture, for
+example a skirt hung from the waist. A garment with no `physics` is simulated with the default `skirt` profile; set
+`physics` to change that.
 
-- capsules: the body, a segment between two bones with a radius;
-- volumes: the furniture, the box of a mesh of the model;
+Hair and clothes react to the body and to the room. The game describes the things they react to with a small set of data
+carried in `extras.openosaka.physics` (see [Model Extras](Model-Extras.md); `extras` is the free-form data field of a glTF
+file, a common 3D format):
+
+- capsules: the body, a segment between two bones with a radius (a bone is a moving point of the skeleton);
+- volumes: the furniture, the box of a mesh of the model (a mesh is the 3D shape of a part);
 - the body: the skinned mesh a garment is held outside of;
 - cloth profiles: how one garment behaves.
 
