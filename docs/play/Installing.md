@@ -65,24 +65,26 @@ Start OpenOsaka (the application menu entry, a double click on `openosaka.exe` o
 launcher on earlier Windows versions, or `openosaka setup`). With no imported
 content, a bare start opens the guided setup:
 
-1. A message asks whether your copy of the game is a **folder** or a **`.zip` file**.
-2. A file dialog lets you choose it. A folder must contain `tsu_han.exe` directly or inside one immediate subfolder;
-   a zip can contain it at any depth. If several copies are present, the shallowest wins; ties go by name.
-3. If the game holds a saved game (`tsu_han.dat`) or settings (`tsu_han.cfg`), a question asks whether to bring them over.
-4. The import runs. It takes a minute or two and shows nothing while it works; a message tells you when it is done, and
-   the game starts (after `openosaka setup` or a dropped game, it does not).
+1. A message asks you to choose the folder of your original game. **OK** continues and **Cancel** leaves.
+2. A folder dialog opens. Choose the folder that holds `tsu_han.exe`, or the folder around it when `tsu_han.exe` is in
+   one immediate subfolder; of several such subfolders the first by name is used. A game in a `.zip` must be unpacked
+   first.
+3. If the game holds a saved game (`tsu_han.dat`) or settings (`tsu_han.cfg`), a question asks whether to bring them
+   over. **Yes** brings them, **No** starts from scratch and **Cancel** leaves.
+4. A last message says the import takes a minute or two with no progress shown. **OK** starts it and **Cancel** leaves.
+   A message tells you when it is done, and the game starts (after `openosaka setup` or a dropped game, it does not).
 
 The dialogs are the system's own. On Windows they use the system's common dialogs. On Linux the file dialogs use the
 XDG desktop portal (most desktops install one; some, such as plain wlroots compositors, have no file chooser) or
-`zenity`, and the messages need `zenity`. Without `zenity` the setup shows only the folder dialog (so a `.zip` has to
-be unpacked first), says a wrong choice in the dialog's title, brings the save and settings over without asking, and
+`zenity`, and the messages need `zenity`. Without `zenity` the setup shows only the folder dialog, says a wrong choice
+in the dialog's title, brings the save and settings over without asking, and
 shows no message when it is done or when it fails: look at the terminal, or check with `openosaka doctor`. A dialog
 that is closed and a dialog that could not appear look the same to the program; if none appears, use the command line
 below.
 
 ### By dropping files on the program
 
-Drop the folder or `.zip` of the original game, a [mod](../modding/Installing-Mods.md) (a folder or `.zip` with a
+Drop the folder of the original game, a [mod](../modding/Installing-Mods.md) (a folder or `.zip` with a
 `mod.toml`) or an old `tsu_han.dat` save on `openosaka-launcher.exe` (Windows). On Linux the launcher takes files too (`%F`), but
 it declares no file type, so it is offered only where a file manager lists every application under "Open with"; the
 reliable way there, and everywhere, is `openosaka PATH...` from a terminal (options such as `--content` go before the
@@ -94,7 +96,7 @@ a game is opened first, so a mod dropped with it finds the content. The game doe
 
 ### With the command line
 
-Run this once, with the folder or `.zip` of the original game:
+Run this once, with the folder of the original game (unpack a `.zip` first):
 
 ```sh
 openosaka import --game /path/to/original/game

@@ -30,8 +30,8 @@ window = ["dep:openosaka-desktop", "dep:openosaka-input", "dep:openosaka-render"
 import = ["dep:openosaka-import"]
 # `openosaka-app mod add|build|list`.
 mods = ["import", "openosaka-import/mods"]
-# The guided setup (`openosaka setup`, and a bare launch without imported content): native dialogs choose the original game
-# (a folder or a `.zip`) and import it, for people who do not use a terminal.
+# The guided setup (`openosaka setup`, and a bare launch without imported content): native dialogs choose the folder of
+# the original game and import it, for people who do not use a terminal.
 wizard = ["import", "openosaka-desktop/dialogs"]
 # `app.mode = "wallpaper"`: launches the optional `openosaka-wallpaper` executable installed next to this one.
 wallpaper = []

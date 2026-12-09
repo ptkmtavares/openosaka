@@ -72,8 +72,8 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `audio` | `content` (cue/music loading), `output` (device), `pulse`, `voice` |
 | `render` | `context`, `pool`, `presenter`; `frame`, `stage`, `group`, `readback`; `draws`, `layout`, `constants`, `pipelines`, `splash`; `resources`, `transcode`, `uploads`, `validate` |
 | `runtime` | `world` (build, shared mailbox, passes, transitions, session); `pacer`, `background`, `power`; `persistence`, `journal`, `build_info`, `debug` (transition and dress audits) |
-| `import` | `original`, `source` (corpus readers); `game_source` (the game as a folder or a `.zip`), `game`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |
-| `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `open` (`openosaka PATH...`: the game, a mod or a saved game by what is in the path), `wizard` (the guided setup: native dialogs choose the original game, a folder or a `.zip`, and import it), `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
+| `import` | `original`, `source` (corpus readers); `game_source` (the game as a folder), `game`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |
+| `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `open` (`openosaka PATH...`: the game, a mod or a saved game by what is in the path), `wizard` (the guided setup: native dialogs choose the folder of the original game and import it), `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
 | `input` | `router` (which input a key or button is, for the window and the wallpaper), `notches` (wheel fractions), `mouse` (the whole mouse of a surface frontend) |
 | `wallpaper` | `run`, `pause`, `throttle`, `presentation`, `linux`, `windows` |
 | `testkit` | `fixtures`, `scratch` |

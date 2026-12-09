@@ -92,6 +92,17 @@ impl Dialogs {
         }
     }
 
+    /// A question with OK and Cancel: whether OK was pressed. `false` without message boxes.
+    pub fn confirm(&self, title: &str, text: &str) -> bool {
+        self.messages
+            && rfd::MessageDialog::new()
+                .set_title(title)
+                .set_description(text)
+                .set_buttons(rfd::MessageButtons::OkCancel)
+                .show()
+                == rfd::MessageDialogResult::Ok
+    }
+
     /// A message with one button; nothing without message boxes.
     pub fn inform(&self, level: Level, title: &str, text: &str) {
         if !self.messages {
@@ -112,10 +123,5 @@ impl Dialogs {
     /// The folder the user picks, or `None` when the dialog is cancelled or did not appear.
     pub fn pick_folder(&self, title: &str) -> Option<PathBuf> {
         rfd::FileDialog::new().set_title(title).pick_folder()
-    }
-
-    /// The `.zip` file the user picks, or `None` when the dialog is cancelled or did not appear.
-    pub fn pick_zip(&self, title: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new().set_title(title).add_filter("Zip archive", &["zip"]).pick_file()
     }
 }

@@ -9,7 +9,8 @@ failure. `openosaka doctor --json` gives the same for tools. It exits with statu
 | What you see | What it means and what to do |
 |---|---|
 | `content not found at ...; run: openosaka import ...` and exit status 2 | The original game has not been imported yet. Run `openosaka import --game /path/to/original/game` (see [Installing](Installing.md)). |
-| The setup opens no dialog, or only a folder dialog (Linux) | The setup needs the XDG desktop portal or `zenity` for file dialogs and `zenity` for messages (`sudo apt-get install zenity`). Meanwhile, import from a terminal: `openosaka import --game /path/to/original/game` accepts a folder or a `.zip`. |
+| The setup opens no dialog, or only a folder dialog (Linux) | The setup needs the XDG desktop portal or `zenity` for file dialogs and `zenity` for messages (`sudo apt-get install zenity`). Meanwhile, import from a terminal: `openosaka import --game /path/to/original/game`. |
+| `... no tsu_han.exe in it. Give the folder of the game` | The path is not the folder of the original game, or it is a `.zip`. Unpack the `.zip` and give the folder that holds `tsu_han.exe`. |
 | No window, or a graphics error | Check the `gpu` line of `doctor`. Force a backend with `openosaka config set graphics.backend vulkan`, `dx12` (Windows) or `opengl`. |
 | Windows, the `gpu` line says `Dx12 on Microsoft Basic Render Driver` | There is no graphics driver, so Windows' software renderer (WARP) draws the game on the CPU: it runs, but slowly. Install the driver of your graphics card (or the virtual machine's guest tools). |
 | No sound | Check the `audio` line of `doctor`, and that `audio.enabled` is `true` and `audio.volume` is above 0. On Linux sound uses PulseAudio or ALSA, whichever opens first. |
