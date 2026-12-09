@@ -13,7 +13,7 @@ pub enum ImportError {
     Io(std::io::Error),
     /// A documented importer invariant does not hold.
     Contract(String),
-    /// The folder or `.zip` chosen as the original game holds no `tsu_han.exe`.
+    /// What was chosen as the original game is no folder, or holds no `tsu_han.exe`.
     NotTheGame(PathBuf),
     /// A mod (folder, zip or built layer) was rejected; the message is meant for the modder and names the file.
     Mod(String),
@@ -30,7 +30,11 @@ impl fmt::Display for ImportError {
             Self::Io(e) => write!(f, "I/O error: {e}"),
             Self::Contract(m) => write!(f, "contract violation: {m}"),
             Self::NotTheGame(path) => {
-                write!(f, "{} is not the original game: it holds no `tsu_han.exe`", path.display())
+                write!(
+                    f,
+                    "{}: no `tsu_han.exe` in it. Give the folder of the game (unpack a .zip first)",
+                    path.display()
+                )
             }
             Self::Mod(m) => f.write_str(m),
         }

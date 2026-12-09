@@ -27,7 +27,7 @@ static LONG_VERSION: LazyLock<String> = LazyLock::new(|| crate::build_info().lon
     about = "OpenOsaka: play the game, change its settings and find out what is wrong",
     after_help = "Without a command the game starts (the same as `openosaka play`).\n\
                   The first run asks for the original game (a dialog, or a prompt in a terminal) and converts it (`openosaka import`).\n\
-                  `openosaka PATH...` opens files and folders: the original game (a folder or .zip), a mod (a folder or .zip \
+                  `openosaka PATH...` opens folders and files: the original game (a folder), a mod (a folder or .zip \
                   with mod.toml) or a saved game (tsu_han.dat); dropping them on the program's icon does the same. Options go \
                   before the paths, and a path named like a command is written `./name`.\n\
                   Settings live in a TOML file: `openosaka config explain` lists every setting, `openosaka config set KEY VALUE` changes one."
@@ -97,7 +97,7 @@ pub(crate) enum Command {
     Import(ImportArgs),
     /// Choose the original game in a file dialog and import it, with no terminal needed
     Setup,
-    /// Open the original game (a folder or .zip), a mod (a folder or .zip with mod.toml) or a saved game (tsu_han.dat):
+    /// Open the original game (a folder), a mod (a folder or .zip with mod.toml) or a saved game (tsu_han.dat):
     /// a word that is no command but is a file or folder is a path, as when files are dropped on the program's icon
     #[command(external_subcommand)]
     Open(Vec<OsString>),
@@ -202,8 +202,8 @@ impl DeveloperArgs {
 /// `openosaka import`.
 #[derive(Args, Clone, Debug, Default)]
 pub(crate) struct ImportArgs {
-    /// Folder or `.zip` file of the original game to convert (it is only read)
-    #[arg(long, value_name = "DIR|ZIP")]
+    /// Folder of the original game to convert (it is only read; unpack a .zip first)
+    #[arg(long, value_name = "DIR")]
     pub game: Option<PathBuf>,
     /// A legacy `tsu_han.dat` save to import instead of the one in the game folder; without --game only the save is imported
     #[arg(long, value_name = "FILE")]

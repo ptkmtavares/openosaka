@@ -165,7 +165,7 @@ fn import_lock(content: &Path) -> Result<fs::File> {
 }
 
 /// Converts the opened game `game` into `<content>/base`, replacing a previous base only once the new one is complete.
-/// `content` must not be (or lie under) the folder or `.zip` the game was opened from: the original is never written.
+/// `content` must not be (or lie under) the folder the game was opened from: the original is never written.
 pub fn import_game(game: &GameSource, content: &Path) -> Result<ImportOutcome> {
     if is_within(content, game.path())? {
         return Err(ImportError::Contract(format!(

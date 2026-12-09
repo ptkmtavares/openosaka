@@ -1,12 +1,7 @@
-//! Where the original game is read from: its folder, or a `.zip` of it. Only the importer reads the original game.
-//! A zip is read member by member in memory and never extracted, so no member name reaches the file system.
+//! Where the original game is read from: its folder. Only the importer reads the original game.
 
-use std::collections::HashMap;
-use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
-
-use zip::ZipArchive;
 
 use crate::{ImportError, Result};
 
@@ -14,46 +9,35 @@ use crate::{ImportError, Result};
 const MARKER: &str = "tsu_han.exe";
 /// Largest member read from the game, in bytes (our choice: 256 MiB; the largest original file is a 22 MiB sound pack).
 const MAX_MEMBER_BYTES: u64 = 256 << 20;
-/// Most entries a game zip may hold (our choice: the original has a dozen files; this bounds the member index).
-const MAX_ENTRIES: usize = 100_000;
 
-/// The original game: a folder, or a `.zip` that holds one. The root is where `tsu_han.exe` is. A folder is searched
-/// directly and one subfolder deep, without traversing the whole tree; a zip's member index is searched at any depth.
-/// The shallowest root wins; ties go by name. Zip names match and sort without regard to ASCII case; in a folder,
-/// matching and sorting follow the file system and paths.
+/// The original game: a folder. The root is where `tsu_han.exe` is: the folder itself, else the first by name of its
+/// immediate subfolders that holds it. The tree is not traversed.
 #[derive(Debug)]
 pub struct GameSource {
-    /// What the user gave: the folder, or the `.zip` file.
+    /// What the user gave.
     path: PathBuf,
-    kind: Kind,
-}
-
-#[derive(Debug)]
-enum Kind {
-    Folder(PathBuf),
-    /// `members` maps the lower-cased `/`-separated path under the root to the entry name in the archive: the games
-    /// come from Windows, where the case of a name is not meaningful.
-    Zip {
-        members: HashMap<String, String>,
-    },
+    /// The folder that holds `tsu_han.exe`.
+    root: PathBuf,
 }
 
 impl GameSource {
-    /// Opens the folder or `.zip` at `path`; [`ImportError::NotTheGame`] when it holds no `tsu_han.exe`.
+    /// Opens the folder at `path`; [`ImportError::NotTheGame`] when it is no folder or holds no `tsu_han.exe`.
     pub fn open(path: &Path) -> Result<Self> {
         let meta = std::fs::metadata(path).map_err(|error| io_at(path, &error))?;
-        let kind = if meta.is_dir() { Self::open_folder(path)? } else { Self::open_zip(path)? };
-        Ok(Self { path: path.to_path_buf(), kind })
+        if !meta.is_dir() {
+            return Err(ImportError::NotTheGame(path.to_path_buf()));
+        }
+        Ok(Self { path: path.to_path_buf(), root: Self::find_root(path)? })
     }
 
-    /// What was opened: the folder or the `.zip` file given to [`GameSource::open`], not the root inside it.
+    /// What was opened: the folder given to [`GameSource::open`], not the root inside it.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    fn open_folder(path: &Path) -> Result<Kind> {
+    fn find_root(path: &Path) -> Result<PathBuf> {
         if path.join(MARKER).is_file() {
-            return Ok(Kind::Folder(path.to_path_buf()));
+            return Ok(path.to_path_buf());
         }
         let mut children = Vec::new();
         for entry in std::fs::read_dir(path).map_err(|error| io_at(path, &error))? {
@@ -62,54 +46,13 @@ impl GameSource {
                 children.push(entry.path());
             }
         }
-        match children.into_iter().min() {
-            Some(root) => Ok(Kind::Folder(root)),
-            None => Err(ImportError::NotTheGame(path.to_path_buf())),
-        }
-    }
-
-    fn open_zip(path: &Path) -> Result<Kind> {
-        let archive = open_archive(path)?;
-        if archive.len() > MAX_ENTRIES {
-            return Err(ImportError::Format(format!(
-                "{}: {} entries exceed the limit of {MAX_ENTRIES}",
-                path.display(),
-                archive.len()
-            )));
-        }
-        // (lower-cased path, entry name) of every file, `/`-separated.
-        let mut files = Vec::new();
-        for name in archive.file_names() {
-            let name = name.map_err(|error| {
-                ImportError::Format(format!("{}: invalid zip member name: {error}", path.display()))
-            })?;
-            if !name.ends_with('/') {
-                files.push((name.replace('\\', "/").to_ascii_lowercase(), name.into_owned()));
-            }
-        }
-        // The shallowest folder wins; of equals, the first by name.
-        let root = files
-            .iter()
-            .filter_map(|(key, _)| key.strip_suffix(MARKER).filter(|prefix| prefix.is_empty() || prefix.ends_with('/')))
-            .min_by(|a, b| a.matches('/').count().cmp(&b.matches('/').count()).then_with(|| a.cmp(b)))
-            .ok_or_else(|| ImportError::NotTheGame(path.to_path_buf()))?
-            .to_owned();
-        let mut members = HashMap::new();
-        for (key, name) in &files {
-            if let Some(rel) = key.strip_prefix(root.as_str()) {
-                members.entry(rel.to_owned()).or_insert_with(|| name.clone());
-            }
-        }
-        Ok(Kind::Zip { members })
+        children.into_iter().min().ok_or_else(|| ImportError::NotTheGame(path.to_path_buf()))
     }
 
     /// Whether the game has the member `rel` (`/`-separated, relative to the game root), without reading it. A member that
     /// exists but cannot be read counts: [`GameSource::read`] reports it.
     pub fn contains(&self, rel: &str) -> bool {
-        match &self.kind {
-            Kind::Folder(root) => root.join(rel).exists(),
-            Kind::Zip { members } => members.contains_key(&rel.to_ascii_lowercase()),
-        }
+        self.root.join(rel).exists()
     }
 
     /// The whole member `rel` (`/`-separated, relative to the game root); an error when it is missing.
@@ -121,45 +64,14 @@ impl GameSource {
 
     /// The member `rel`, or `None` when the game has none; a member over `max` bytes is refused without reading past it.
     pub fn read_optional(&self, rel: &str, max: u64) -> Result<Option<Vec<u8>>> {
-        match &self.kind {
-            Kind::Folder(root) => match openosaka_core::fs::read_bounded(&root.join(rel), max) {
-                Ok(bytes) => Ok(Some(bytes)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-                Err(error) if error.kind() == io::ErrorKind::FileTooLarge => Err(oversize(rel, max)),
-                Err(error) => Err(io_at(&root.join(rel), &error)),
-            },
-            Kind::Zip { members } => {
-                let path = &self.path;
-                let Some(name) = members.get(&rel.to_ascii_lowercase()) else { return Ok(None) };
-                let mut archive = open_archive(path)?;
-                let entry = archive
-                    .by_name(name)
-                    .map_err(|error| ImportError::Format(format!("{}: `{rel}`: {error}", path.display())))?;
-                let declared = entry.size();
-                if declared > max {
-                    return Err(oversize(rel, max));
-                }
-                let mut bytes = Vec::new();
-                entry
-                    .take(declared.saturating_add(1))
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| ImportError::Format(format!("{}: `{rel}`: {error}", path.display())))?;
-                if bytes.len() as u64 != declared {
-                    return Err(ImportError::Format(format!(
-                        "{}: `{rel}` is not {declared} bytes long as its entry says",
-                        path.display()
-                    )));
-                }
-                Ok(Some(bytes))
-            }
+        let path = self.root.join(rel);
+        match openosaka_core::fs::read_bounded(&path, max) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::FileTooLarge => Err(oversize(rel, max)),
+            Err(error) => Err(io_at(&path, &error)),
         }
     }
-}
-
-fn open_archive(path: &Path) -> Result<ZipArchive<File>> {
-    let file = File::open(path).map_err(|error| io_at(path, &error))?;
-    ZipArchive::new(file)
-        .map_err(|error| ImportError::Format(format!("{}: not a folder or a readable .zip: {error}", path.display())))
 }
 
 fn io_at(path: &Path, error: &io::Error) -> ImportError {

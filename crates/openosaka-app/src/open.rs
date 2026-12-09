@@ -1,6 +1,6 @@
 //! `openosaka PATH...`: what dropping files on the program's icon, "Open with" or a file manager hands the program. What
-//! each path is comes from what is in it: the original game (a folder or `.zip` that holds `tsu_han.exe`: the guided
-//! import), a mod (a folder or `.zip` that holds `mod.toml`: `mod add`) or a saved game of the original (`tsu_han.dat`:
+//! each path is comes from what is in it: the original game (a folder that holds `tsu_han.exe`: the guided import), a
+//! mod (a folder or `.zip` that holds `mod.toml`: `mod add`) or a saved game of the original (`tsu_han.dat`:
 //! `import --save`). The result goes to the standard streams, and to a box when no terminal is there to read them.
 
 use std::fs::File;
@@ -38,8 +38,8 @@ fn holds_mod_manifest(path: &Path) -> bool {
             .is_some_and(|mut archive| archive.by_name(openosaka_content::MANIFEST_FILE).is_ok())
 }
 
-/// What `path` is, or why it is none of the three. The game and the mod are told by what is in them first: a `.dat` is
-/// a saved game only when it is no archive of either.
+/// What `path` is, or why it is none of the three. The game and the mod are told by what is in them; any other `.dat`
+/// file is a saved game.
 fn classify(path: &Path) -> Result<Kind, String> {
     if !path.exists() {
         return Err(if path.to_string_lossy().starts_with('-') {
@@ -57,8 +57,8 @@ fn classify(path: &Path) -> Result<Kind, String> {
     if path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dat")) {
         return Ok(Kind::Save);
     }
-    Err("not the original game (no tsu_han.exe in it), a mod (a folder or a lowercase .zip with mod.toml in it) or a \
-         saved game (a .dat file)"
+    Err("not a game folder (with tsu_han.exe in it; unpack a .zip first), a mod (a folder or lowercase .zip with \
+         mod.toml in it) or a saved game (a .dat file)"
         .to_owned())
 }
 
@@ -254,13 +254,13 @@ mod tests {
         let scratch = Scratch::new("open-classify");
         let cases: Vec<(PathBuf, Option<Kind>)> = vec![
             (folder_with(&scratch, "game", &["tsu_han.exe"]), Some(Kind::Game)),
-            (zip_with(&scratch, "game.zip", &["Osaka/tsu_han.exe"]), Some(Kind::Game)),
+            // The game is only a folder: an archive of it is unpacked first.
+            (zip_with(&scratch, "game.zip", &["Osaka/tsu_han.exe"]), None),
             (folder_with(&scratch, "mod", &["mod.toml"]), Some(Kind::Mod)),
             (zip_with(&scratch, "mod.zip", &["mod.toml", "textures/a.png"]), Some(Kind::Mod)),
             (file(&scratch, "TSU_HAN.DAT"), Some(Kind::Save)),
-            // Both, or an archive named like a save: what is inside decides.
+            // Both: the game wins.
             (folder_with(&scratch, "both", &["tsu_han.exe", "mod.toml"]), Some(Kind::Game)),
-            (zip_with(&scratch, "game.dat", &["tsu_han.exe"]), Some(Kind::Game)),
             // `mod add` takes only a lowercase `.zip`; a mod it would refuse is not offered to it.
             (zip_with(&scratch, "Mod.ZIP", &["mod.toml"]), None),
             (zip_with(&scratch, "nested.zip", &["inner/mod.toml"]), None),

@@ -8,8 +8,8 @@ license.workspace = true
 
 [features]
 default = ["mods"]
-# Mod pipeline (`modpack`: add/build/list of `mods/`) and its png/glTF inputs.
-mods = ["dep:png"]
+# Mod pipeline (`modpack`: add/build/list of `mods/`), its png/glTF inputs and its zip archives.
+mods = ["dep:png", "dep:zip"]
 
 [dependencies]
 # Mod builds validate and merge against the runtime's content loaders and contract.
@@ -26,8 +26,7 @@ rubato.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-# The original game as a `.zip` (`GameSource`) and the mod archives.
-zip.workspace = true
+zip = { workspace = true, optional = true }
 zstd.workspace = true
 
 [dev-dependencies]
