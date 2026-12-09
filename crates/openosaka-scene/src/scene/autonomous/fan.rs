@@ -1,11 +1,12 @@
 //! The wind of the electric fan: the air its blade drives, read from the blade pose of the previous update.
 use core::f32::consts::{PI, TAU};
 
-use openosaka_core::math::{self, Vec3};
+use openosaka_core::math;
 
 use crate::{
     SceneError,
     animation::{PoseNodeId, PoseState},
+    physics::wind::Wind,
     scene::SceneAssets,
 };
 
@@ -46,19 +47,24 @@ impl Fan {
         (self.angle, self.strength) = (None, 0.0);
     }
 
-    /// The wind of one update: the world direction of the blade's axis, as long as how fast the blade turns (0 to 1).
-    /// The clips author the turn, so the wind rises as one spins the blade up, follows the sweeping head and dies down as
-    /// one stops it. A fan the room does not draw (not owned) does not blow.
-    pub(super) fn wind(&mut self, pose: &PoseState) -> Result<Vec3, SceneError> {
+    /// The wind of one update: the blade's place and the world direction of its axis, as strong as how fast the blade
+    /// turns (0 to 1). The clips author the turn, so the wind rises as one spins the blade up, follows the sweeping head
+    /// and dies down as one stops it; the stream itself (who stands in it) is [`Wind`]. A fan the room does not draw (not
+    /// owned) does not blow.
+    pub(super) fn wind(&mut self, pose: &PoseState) -> Result<Wind, SceneError> {
         let angle = pose.local_scalars(self.blade)?[BLADE_ANGLE];
         let turn = self.angle.replace(angle).map_or(0.0, |before| angle - before);
         let drawn = pose.render_enabled(self.blade)?;
         self.strength = eased(self.strength, if drawn { turn } else { 0.0 });
         if self.strength == 0.0 {
-            return Ok([0.0; 3]);
+            return Ok(Wind::CALM);
         }
         let blade = pose.fresh_actor_fk(self.blade)?;
-        Ok(math::scale(math::normalize([blade[8], blade[9], blade[10]], AXIS_EPSILON), self.strength))
+        Ok(Wind {
+            origin: [blade[12], blade[13], blade[14]],
+            axis: math::normalize([blade[8], blade[9], blade[10]], AXIS_EPSILON),
+            strength: self.strength,
+        })
     }
 }
 

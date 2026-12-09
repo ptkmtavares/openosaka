@@ -13,6 +13,8 @@ use super::{
 };
 use openosaka_rules::tables::FADES;
 
+use crate::physics::wind::Wind;
+
 mod build;
 mod fan;
 mod observe;
@@ -794,9 +796,9 @@ impl<'source> AutonomousScene<'source> {
                 }
                 let wind = match self.hair_state.fan.as_mut() {
                     Some(fan) => fan.wind(&self.pose)?,
-                    None => [0.0; 3],
+                    None => Wind::CALM,
                 };
-                hair.step(&mut self.hair_state.hair, anchors, &head_world, wind, drawn.then_some(&mut *world));
+                hair.step(&mut self.hair_state.hair, anchors, &head_world, &wind, drawn.then_some(&mut *world));
                 world.record(started.elapsed(), true);
             }
             None => {

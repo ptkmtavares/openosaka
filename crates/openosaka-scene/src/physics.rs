@@ -15,6 +15,7 @@ mod links;
 pub(crate) mod modern_hair;
 mod prepared;
 mod solver;
+pub(crate) mod wind;
 
 pub use body_skin::BodyMesh;
 pub use colliders::{BodyWitness, CapsuleView, GarmentCost, Penetration, SecondaryStats};
