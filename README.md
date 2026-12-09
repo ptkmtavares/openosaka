@@ -18,7 +18,7 @@
 
 </div>
 
-**OpenOsaka** is a native reimplementation, written in [Rust](https://www.rust-lang.org/), of *Ayumu Kasuga's Mail Order Life* (also known as Tsu-han, Virtual Osaka or Osaka Simulator): the hirahira.net desktop game in which Osaka from *Azumanga Daioh* lives in one small room and buys whatever the TV shop offers her. It plays from content imported once from your own copy of the original game, in a window or as an animated desktop wallpaper on Linux (Wayland or X11) and Windows.
+**OpenOsaka** is a native reimplementation, written in [Rust](https://www.rust-lang.org/), of *Ayumu Kasuga's Mail Order Life* (also known as Tsu-han, Virtual Osaka or Osaka Simulator): the hirahira.net desktop game in which Osaka from *Azumanga Daioh* lives in one small room and buys whatever the TV shop offers her. It plays from content imported once from your own copy of the original game, in a window or as an animated desktop wallpaper on Linux (Wayland with layer-shell, or X11) and Windows.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/screenshot-home-dark.png">
@@ -26,7 +26,7 @@
   <img alt="Osaka kneeling backwards on her chair at the desk, in the room as the game starts" src="assets/brand/screenshot-home-light.png" width="100%">
 </picture>
 
-The original game has compatibility problems on modern machines; OpenOsaka exists to bring it back, and to let it live on the desktop as a wallpaper that costs almost nothing. It keeps the original's gameplay: the room, the TV shop, the ¥50,000 she starts with, and everything she decides to do on her own. Around it, the rest is new: a [wgpu](https://wgpu.rs/) renderer on Vulkan, Direct3D 12 or OpenGL, physics for her hair and dress, and a wallpaper mode that stops drawing and frees the GPU while nobody is looking.
+The original game has compatibility problems on modern machines. OpenOsaka exists to bring it back, and to run it as a desktop wallpaper that uses as few resources as possible. Its `original` preset plays the game as the original did: the room, the TV shop, the ¥50,000 she starts with, and everything she decides to do on her own. On top of that come a [wgpu](https://wgpu.rs/) renderer on Vulkan, Direct3D 12 or OpenGL, physics for her hair and dress, mods, and a wallpaper mode that stops drawing and frees its GPU memory when you are idle.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/features-dark.png">
@@ -46,9 +46,7 @@ Every frame above is rendered by OpenOsaka from imported content, without retouc
 
 ## Getting started
 
-OpenOsaka is in initial development. You need your own copy of the original game. If you have a release archive, unpack it and start `openosaka` (on Windows, `openosaka.exe` or `openosaka-launcher.exe`).
-
-To build from source, install [`rustup`](https://rustup.rs/) (it installs the pinned compiler on the first build) and `cmake`. On Linux, install `g++` (or `clang`, see [Installing](docs/play/Installing.md#build-from-source)), `libasound2-dev` and `pkg-config` as well. On Windows, install Visual Studio Build Tools with Desktop development with C++ (MSVC and the Windows SDK). Then:
+OpenOsaka is in initial development. You need your own copy of the original game. A build needs `rustup`, `cmake` and a C++ compiler, plus the ALSA development files on Linux; [Installing](https://ptkmtavares.github.io/openosaka/play/Installing.html) lists them. Then:
 
 ```sh
 cargo build --release -p openosaka-app -p openosaka-wallpaper
@@ -56,7 +54,7 @@ target/release/openosaka import --game /path/to/original/game
 target/release/openosaka
 ```
 
-The import converts the game into open content and never modifies the original files. The game can be its folder or a `.zip`. Without a terminal, start `openosaka` (or run `openosaka setup`) and choose the game in the dialogs. If something does not work, `openosaka doctor` checks the installation and prints the command that fixes each problem.
+The import converts the game, given as its folder (unpack a `.zip` first), into open content and never modifies the original files. Starting `openosaka` before importing asks for the game instead. With a release archive, unpack it and start `openosaka` (on Windows, `openosaka.exe` or `openosaka-launcher.exe`). If something does not work, `openosaka doctor` checks the installation and prints the command that fixes each problem.
 
 ## Documentation
 
@@ -68,6 +66,7 @@ The [documentation](https://ptkmtavares.github.io/openosaka/) covers everything 
 - [Settings](https://ptkmtavares.github.io/openosaka/play/Settings.html): the settings file, `openosaka config`, every setting.
 - [Wallpaper](https://ptkmtavares.github.io/openosaka/play/Wallpaper.html): running it as a desktop wallpaper, and when it pauses.
 - [Troubleshooting](https://ptkmtavares.github.io/openosaka/play/Troubleshooting.html): common problems and how to report a bug.
+- [Compatibility](https://ptkmtavares.github.io/openosaka/Compatibility.html): what keeps working when you update.
 - [Modding](https://ptkmtavares.github.io/openosaka/modding/Overview.html): what a mod can change, and a first mod step by step.
 
 ## Contributing
