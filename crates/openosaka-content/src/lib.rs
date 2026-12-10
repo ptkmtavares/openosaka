@@ -36,6 +36,7 @@ pub use model::{
     ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
     SubmeshDef, TextureRecord, TransformNode,
 };
+pub use mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RULES_MANIFEST_API, RuleFile};
 pub use sound::{AudioError, Member};
 pub use store::{ContentStore, Origin};
 pub use texture::{Bc7Texture, DecodedTexture, TextureImage, TextureLevels};

@@ -51,9 +51,20 @@ impl Tree {
     /// A fresh mod: source folder `mods/<id>` (a `mod.toml` and one file per resource), converted layer
     /// `mods/.built/<id>` and a matching `build.toml`.
     pub(crate) fn install(&self, id: &str, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
+        self.install_api(id, 1, resources, cursors);
+    }
+
+    /// [`install`](Self::install) with the manifest API `api` in the `mod.toml` of the source and of the layer.
+    pub(crate) fn install_api(
+        &self,
+        id: &str,
+        api: u32,
+        resources: &[(&str, &str, &[u8])],
+        cursors: &[(&str, [u32; 2])],
+    ) {
         let source = self.mods().join(id);
         std::fs::create_dir_all(source.join("files")).expect("create source");
-        let mod_toml = format!("api = 1\nid = \"{id}\"\nname = \"Mod {id}\"\nversion = \"1.0\"\n");
+        let mod_toml = format!("api = {api}\nid = \"{id}\"\nname = \"Mod {id}\"\nversion = \"1.0\"\n");
         std::fs::write(source.join("mod.toml"), &mod_toml).expect("write source mod.toml");
         let mut sources = vec![SourceHash {
             path: "mod.toml".to_owned(),

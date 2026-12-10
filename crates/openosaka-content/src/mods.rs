@@ -26,14 +26,16 @@ const MAX_VARIANTS: usize = 16;
 const MAX_VARIANT_WEIGHT: u16 = 1000;
 /// First supported manifest API.
 const MIN_MANIFEST_API: u32 = 1;
-/// Current manifest API, which permits requirements and decorations.
-const MAX_MANIFEST_API: u32 = 2;
+/// Current manifest API: API 2 permits requirements, decorations and sound events; API 3 adds rules.
+const MAX_MANIFEST_API: u32 = 3;
+/// The first manifest API that permits rule files.
+pub const RULES_MANIFEST_API: u32 = 3;
 
 /// Strict root manifest shared by the importer and runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModManifest {
-    /// Mod format version, 1 or 2.
+    /// Mod format version, 1, 2 or 3.
     pub api: u32,
     /// Stable mod identifier.
     pub id: String,
@@ -90,7 +92,7 @@ impl ModManifest {
         let raw: Self = table.try_into().map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
         if !(MIN_MANIFEST_API..=MAX_MANIFEST_API).contains(&raw.api) {
             return Err(ContentError::Contract(format!(
-                "mod.toml: api = {} is unsupported (expected {MIN_MANIFEST_API} or {MAX_MANIFEST_API})",
+                "mod.toml: api = {} is unsupported (expected {MIN_MANIFEST_API}, 2 or {MAX_MANIFEST_API})",
                 raw.api
             )));
         }
@@ -161,6 +163,29 @@ pub struct RoomDecoration {
 pub const MAX_SOUND_EVENT_BYTES: usize = 16 * 1024;
 /// Maximum sound-event declarations in one pack.
 pub const MAX_SOUND_EVENTS: usize = 32;
+
+/// Maximum bytes in one rule file of a mod.
+pub const MAX_RULE_FILE_BYTES: usize = 256 * 1024;
+/// Maximum rule files in one mod.
+pub const MAX_RULE_FILES: usize = 32;
+
+/// One Luau file of a mod's rules, as the built layer holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleFile {
+    /// The name errors give the file: `<mod>/<file>.luau`.
+    pub name: String,
+    /// The Luau text.
+    pub source: String,
+}
+
+/// The rule files of one mod, in the order they run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModRules {
+    /// The mod that owns the files.
+    pub id: String,
+    /// The files, in lexicographic order of their names.
+    pub files: Vec<RuleFile>,
+}
 
 /// A presentation event and its exact selector.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

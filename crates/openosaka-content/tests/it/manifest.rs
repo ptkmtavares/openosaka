@@ -20,7 +20,7 @@ fn a_manifest_with_a_bad_id_api_or_behavior_section_is_refused() {
     }
     let with_behavior = format!("{}\n[behavior]\nscript = \"x.lua\"\n", mod_toml("x"));
     let cases: [(&str, &str, &[&str]); 7] = [
-        ("api 3", "api = 3\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api = 3", "expected 1 or 2"]),
+        ("api 4", "api = 4\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api = 4", "expected 1, 2 or 3"]),
         ("no api", "id = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api"]),
         ("string api", "api = \"1\"\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api"]),
         ("behavior", &with_behavior, &["[behavior]"]),
@@ -38,7 +38,12 @@ fn a_manifest_accepts_the_ids_the_store_can_name() {
     for good in ["a", "0", "blue-dress", "x_1", &"a".repeat(64)] {
         assert_eq!(ModManifest::parse(&mod_toml(good)).expect("good id").id, good);
     }
-    assert!(ModManifest::parse("api = 2\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n").is_ok());
+    for api in [2, 3] {
+        assert!(
+            ModManifest::parse(&format!("api = {api}\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n")).is_ok(),
+            "{api}"
+        );
+    }
 }
 
 #[test]

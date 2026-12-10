@@ -4,6 +4,7 @@ use crate::mods::{
     MAX_DECORATION_BYTES, MAX_DECORATIONS, ModManifest, RoomDecoration, parse_decoration, validate_decoration_clip,
     validate_decoration_model, validate_decoration_textures,
 };
+use crate::mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RULES_MANIFEST_API, RuleFile};
 use crate::mods::{MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventBinding, SoundEventSelector, parse_sound_event};
 use crate::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use crate::{ClipGroup, ClipMask, ContentError, CursorImage, DecodedTexture, Member, ModInfo, ModelAsset, Result};
@@ -203,6 +204,7 @@ pub struct ContentStore {
     warnings: Vec<String>,
     decorations: Vec<RoomDecoration>,
     sound_events: Vec<SoundEventBinding>,
+    rules: Vec<ModRules>,
     /// Canonical spelling -> current provider; sorted by canonical spelling (the order `list_prefix` returns).
     resources: BTreeMap<String, Entry>,
     /// ASCII-lowercase name -> canonical spelling.
@@ -256,6 +258,7 @@ impl ContentStore {
             warnings: Vec::new(),
             decorations: Vec::new(),
             sound_events: Vec::new(),
+            rules: Vec::new(),
             resources: BTreeMap::new(),
             canonical: BTreeMap::new(),
             cursors: BTreeMap::new(),
@@ -291,12 +294,13 @@ impl ContentStore {
                 continue;
             }
             match load_layer(mods_dir, id, &store.mods) {
-                Ok(LoadedLayer { info, manifest, decorations, sound_events }) => {
+                Ok(LoadedLayer { info, manifest, decorations, sound_events, rules }) => {
                     store.roots.push(info.root.clone());
                     store.mods.push(info);
                     store.merge(store.roots.len() - 1, manifest);
                     store.decorations.extend(decorations);
                     store.sound_events.extend(sound_events);
+                    store.rules.extend(rules);
                 }
                 Err(reason) => warnings.push(format!("mod `{id}` ignored: {reason}")),
             }
@@ -347,6 +351,51 @@ impl ContentStore {
     /// Admitted sound bindings in layer and declaration order.
     pub fn sound_events(&self) -> &[SoundEventBinding] {
         &self.sound_events
+    }
+
+    /// The rule files of the applied mods that have any, in layer order: what the rules of the session are built from
+    /// after the game's own.
+    pub fn mod_rules(&self) -> &[ModRules] {
+        &self.rules
+    }
+
+    /// A digest of the applied mods' rule files (their owners, names and text, in order), `None` when no applied mod has
+    /// rules. Two sessions with the same digest ran the same rules.
+    pub fn rules_fingerprint(&self) -> Option<String> {
+        if self.rules.is_empty() {
+            return None;
+        }
+        let mut hasher = blake3::Hasher::new();
+        let mut field = |text: &str| {
+            hasher.update(&(text.len() as u64).to_le_bytes());
+            hasher.update(text.as_bytes());
+        };
+        for rules in &self.rules {
+            field(&rules.id);
+            for file in &rules.files {
+                field(&file.name);
+                field(&file.source);
+            }
+        }
+        Some(hasher.finalize().to_hex().to_string())
+    }
+
+    /// The same store without the layers `skipped` names, each with the reason it is left out (`(id, reason)`), which
+    /// becomes a warning like any layer that cannot be applied. A mod that requires one of them is left out as well, with
+    /// its own warning; the warnings of this store are kept.
+    pub fn without_mods(&self, skipped: &[(&str, &str)]) -> Result<Self> {
+        let ids: Vec<String> = self
+            .mods
+            .iter()
+            .filter(|info| !skipped.iter().any(|(id, _)| *id == info.id))
+            .map(|info| info.id.clone())
+            .collect();
+        let mut store = Self::open_layers(&self.content_dir, &self.mods_dir, Layers::Ordered(&ids))?;
+        let mut warnings = self.warnings.clone();
+        warnings.extend(skipped.iter().map(|(id, reason)| format!("mod `{id}` ignored: {reason}")));
+        warnings.append(&mut store.warnings);
+        store.warnings = warnings;
+        Ok(store)
     }
 
     /// Loads and validates a decoration and its owned clips at scene composition.
@@ -633,6 +682,7 @@ struct LoadedLayer {
     manifest: LayerManifest,
     decorations: Vec<RoomDecoration>,
     sound_events: Vec<SoundEventBinding>,
+    rules: Option<ModRules>,
 }
 
 fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::Result<LoadedLayer, String> {
@@ -677,19 +727,25 @@ fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::R
     }
     let decorations = read_decorations(&built, id, info.api, &manifest)?;
     let sound_events = read_sound_events(&built, id, info.api, &manifest, &decorations)?;
+    let rules = read_rules(&built, id, info.api, &manifest)?;
     Ok(LoadedLayer {
         info: ModInfo { id: info.id, name: info.name, version: info.version, root: built },
         manifest,
         decorations,
         sound_events,
+        rules,
     })
 }
 
+/// The resources `<namespace>/<id>/<slug>` of `manifest` with the extension `ext_wanted`, sorted by name. `min_api` is
+/// the first manifest API that permits the namespace.
 fn declarations<'a>(
     manifest: &'a LayerManifest,
     namespace: &str,
+    ext_wanted: &str,
     id: &str,
     api: u32,
+    min_api: u32,
     max: usize,
 ) -> std::result::Result<Vec<(&'a str, &'a str)>, String> {
     let kind = format!("{namespace}/");
@@ -704,14 +760,14 @@ fn declarations<'a>(
             .filter(|part| part.eq_ignore_ascii_case(&owner))
             .and_then(|_| logical.get(owner.len()..))
             .ok_or_else(|| format!("{logical}: wrong {namespace} owner"))?;
-        if ext != "toml" || !crate::is_valid_slug(slug) {
+        if ext != ext_wanted || !crate::is_valid_slug(slug) {
             return Err(format!("{logical}: invalid {namespace} resource"));
         }
         entries.push((logical.as_str(), file.as_str()));
     }
     entries.sort_unstable_by_key(|entry| entry.0);
-    if entries.len() > max || (api != 2 && !entries.is_empty()) {
-        return Err(format!("{namespace} declarations require API 2 and at most {max} entries"));
+    if entries.len() > max || (api < min_api && !entries.is_empty()) {
+        return Err(format!("{namespace} declarations require API {min_api} or later and at most {max} entries"));
     }
     Ok(entries)
 }
@@ -740,7 +796,7 @@ fn read_decorations(
     api: u32,
     manifest: &LayerManifest,
 ) -> std::result::Result<Vec<RoomDecoration>, String> {
-    let declarations = declarations(manifest, "decor", id, api, MAX_DECORATIONS)?;
+    let declarations = declarations(manifest, "decor", "toml", id, api, 2, MAX_DECORATIONS)?;
     let mut result = Vec::with_capacity(declarations.len());
     for (logical, file) in declarations {
         let slug = &logical["decor/".len() + id.len() + 1..];
@@ -767,7 +823,7 @@ fn read_sound_events(
     manifest: &LayerManifest,
     decorations: &[RoomDecoration],
 ) -> std::result::Result<Vec<SoundEventBinding>, String> {
-    let declarations = declarations(manifest, "sound-events", id, api, MAX_SOUND_EVENTS)?;
+    let declarations = declarations(manifest, "sound-events", "toml", id, api, 2, MAX_SOUND_EVENTS)?;
     let mut result = Vec::with_capacity(declarations.len());
     let mut selectors = BTreeSet::new();
     for (logical, file) in declarations {
@@ -796,6 +852,29 @@ fn read_sound_events(
         result.push(binding);
     }
     Ok(result)
+}
+
+/// The rule files of the layer `id`, in the lexicographic order of their names; `None` for a layer without any.
+fn read_rules(
+    root: &Path,
+    id: &str,
+    api: u32,
+    manifest: &LayerManifest,
+) -> std::result::Result<Option<ModRules>, String> {
+    let declarations = declarations(manifest, "rules", "luau", id, api, RULES_MANIFEST_API, MAX_RULE_FILES)?;
+    if declarations.is_empty() {
+        return Ok(None);
+    }
+    let mut files = Vec::with_capacity(declarations.len());
+    for (logical, file) in declarations {
+        let slug = &logical["rules/".len() + id.len() + 1..];
+        let source = read_declaration(root, file, MAX_RULE_FILE_BYTES)?;
+        if source.len() > MAX_RULE_FILE_BYTES {
+            return Err(format!("{file}: a rule file exceeds {MAX_RULE_FILE_BYTES} bytes"));
+        }
+        files.push(RuleFile { name: format!("{id}/{slug}.luau"), source });
+    }
+    Ok(Some(ModRules { id: id.to_owned(), files }))
 }
 
 #[cfg(test)]

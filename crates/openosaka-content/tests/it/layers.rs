@@ -196,10 +196,10 @@ fn oversized_or_invalid_order_is_not_applied() {
 }
 
 #[test]
-fn mod_with_behavior_section_or_api_3_is_ignored() {
+fn mod_with_behavior_section_or_unknown_api_is_ignored() {
     let t = Tree::new("api");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
-    for id in ["good", "behavior", "api2", "api3", "buildapi2", "wrongid", "notoml"] {
+    for id in ["good", "behavior", "api2", "api3", "api4", "buildapi2", "wrongid", "notoml"] {
         t.install(id, &[("textures/FACE", "ktx2", id.as_bytes())], &[]);
     }
     let mod_toml =
@@ -208,17 +208,122 @@ fn mod_with_behavior_section_or_api_3_is_ignored() {
         .expect("write");
     std::fs::write(t.built("api2").join("mod.toml"), mod_toml("api2", 2, "")).expect("write");
     std::fs::write(t.built("api3").join("mod.toml"), mod_toml("api3", 3, "")).expect("write");
+    std::fs::write(t.built("api4").join("mod.toml"), mod_toml("api4", 4, "")).expect("write");
     std::fs::write(t.built("wrongid").join("mod.toml"), mod_toml("other", 1, "")).expect("write");
     std::fs::remove_file(t.built("notoml").join("mod.toml")).expect("remove");
     let mut record = BuildRecord::read(&t.built("buildapi2")).expect("read build.toml");
     record.api = 2;
     record.write(&t.built("buildapi2")).expect("write build.toml");
-    t.order("behavior\napi2\napi3\nbuildapi2\nwrongid\nnotoml\ngood\n");
+    t.order("behavior\napi2\napi3\napi4\nbuildapi2\nwrongid\nnotoml\ngood\n");
     let store = t.open();
 
-    assert_eq!(ids(&store), ["api2", "good"]);
+    assert_eq!(ids(&store), ["api2", "api3", "good"]);
     assert_eq!(store.warnings().len(), 5, "{:?}", store.warnings());
     assert_eq!(store.origin("textures/FACE"), Some(Origin::Mod("good")));
+}
+
+/// The rule resources of a mod, as the build writes them.
+const RULES_A: &str = "data:modify { type = \"gate\", name = \"dance_monkey\", chance = 0.5 }\n";
+const RULES_B: &str = "data:remove { type = \"gate\", name = \"milk_split\" }\n";
+
+#[test]
+fn the_rule_files_of_applied_mods_are_read_in_name_order() {
+    let t = Tree::new("rules");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install_api(
+        "tuner",
+        3,
+        &[
+            ("rules/tuner/20-second", "luau", RULES_B.as_bytes()),
+            ("rules/tuner/10-first", "luau", RULES_A.as_bytes()),
+            ("textures/FACE", "ktx2", b"tuner"),
+        ],
+        &[],
+    );
+    t.install_api("quiet", 3, &[("textures/OK", "ktx2", b"quiet")], &[]);
+    t.order("tuner\nquiet\n");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["tuner", "quiet"]);
+    let rules = store.mod_rules();
+    assert_eq!(rules.len(), 1, "a mod without rules has no entry");
+    assert_eq!(rules[0].id, "tuner");
+    let files: Vec<_> = rules[0].files.iter().map(|file| (file.name.as_str(), file.source.as_str())).collect();
+    assert_eq!(files, [("tuner/10-first.luau", RULES_A), ("tuner/20-second.luau", RULES_B)]);
+    assert!(store.warnings().is_empty(), "{:?}", store.warnings());
+}
+
+#[test]
+fn rules_in_a_mod_older_than_api_3_or_misnamed_leave_the_mod_out() {
+    let t = Tree::new("rules-refused");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install_api("old", 2, &[("rules/old/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("alien", 3, &[("rules/other/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("loud", 3, &[("rules/loud/Shout", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("text", 3, &[("rules/text/a", "txt", RULES_A.as_bytes())], &[]);
+    t.install_api("big", 3, &[("rules/big/a", "luau", &vec![b' '; 256 * 1024 + 1])], &[]);
+    t.install_api("binary", 3, &[("rules/binary/a", "luau", &[0xff, 0xfe])], &[]);
+    t.install_api("fine", 3, &[("rules/fine/a", "luau", RULES_A.as_bytes())], &[]);
+    t.order("old\nalien\nloud\ntext\nbig\nbinary\nfine\n");
+    let store = t.open();
+
+    assert_eq!(ids(&store), ["fine"]);
+    assert_eq!(store.warnings().len(), 6, "{:?}", store.warnings());
+    assert_eq!(store.mod_rules().len(), 1);
+}
+
+#[test]
+fn the_rules_fingerprint_tells_the_applied_rules_apart() {
+    let t = Tree::new("fingerprint");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install_api("tuner", 3, &[("rules/tuner/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("other", 3, &[("rules/other/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("plain", 3, &[("textures/OK", "ktx2", b"plain")], &[]);
+    t.order("plain\n");
+    assert_eq!(t.open().rules_fingerprint(), None);
+    t.order("tuner\n");
+    let tuner = t.open().rules_fingerprint().expect("a fingerprint");
+    t.order("tuner\nplain\n");
+    assert_eq!(t.open().rules_fingerprint().as_deref(), Some(tuner.as_str()), "a mod without rules adds nothing");
+    t.order("other\n");
+    assert_ne!(t.open().rules_fingerprint().as_deref(), Some(tuner.as_str()));
+    t.order("tuner\nother\n");
+    let both = t.open().rules_fingerprint();
+    t.order("other\ntuner\n");
+    assert_ne!(both, t.open().rules_fingerprint(), "the order is part of the rules");
+}
+
+#[test]
+fn leaving_a_mod_out_leaves_its_dependents_out_too() {
+    let t = Tree::new("without");
+    t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
+    t.install_api("root", 3, &[("rules/root/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("leaf", 3, &[("rules/leaf/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("free", 3, &[("rules/free/a", "luau", RULES_B.as_bytes())], &[]);
+    for (id, text) in [("leaf", "[[requires]]\nid = \"root\"\n")] {
+        for dir in [t.built(id), t.mods().join(id)] {
+            let path = dir.join("mod.toml");
+            let old = std::fs::read_to_string(&path).expect("read mod.toml");
+            std::fs::write(&path, format!("{old}{text}")).expect("write mod.toml");
+        }
+    }
+    // The source hash covers `mod.toml`, so the record is rewritten for the edited source.
+    let mut record = BuildRecord::read(&t.built("leaf")).expect("read build.toml");
+    record.sources[0].blake3 = hash_file(&t.mods().join("leaf").join("mod.toml")).expect("hash");
+    record.write(&t.built("leaf")).expect("write build.toml");
+    t.order("root\nleaf\nfree\n");
+    let store = t.open();
+    assert_eq!(ids(&store), ["root", "leaf", "free"], "{:?}", store.warnings());
+
+    let reduced = store.without_mods(&[("root", "its rules are wrong")]).expect("reopen");
+    assert_eq!(ids(&reduced), ["free"]);
+    assert_eq!(reduced.mod_rules().len(), 1);
+    let warnings = reduced.warnings();
+    assert!(warnings.iter().any(|warning| warning == "mod `root` ignored: its rules are wrong"), "{warnings:?}");
+    assert!(
+        warnings.iter().any(|warning| warning.contains("`leaf`") && warning.contains("requires `root`")),
+        "{warnings:?}"
+    );
 }
 
 #[test]
