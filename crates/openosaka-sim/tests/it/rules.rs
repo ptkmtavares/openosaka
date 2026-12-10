@@ -13,9 +13,15 @@ use openosaka_sim::supplier::{History, Needs};
 const REQUIRED: &str = r#"
 data:extend {
   { type = "gate", name = "supplier_guard", chance = 0.8, layer = "original", source = "test" },
-  { type = "choice", name = "fallback", source = "test", stages = { { records = { { key = "stand", weight = 1 } } } } },
-  { type = "choice", name = "supplier_asleep", source = "test", stages = { { records = { { key = "sleeping", weight = 1 } } } } },
-  { type = "choice", name = "supplier_awake", source = "test", stages = { { records = { { key = "", weight = 1 } } } } },
+  { type = "choice", name = "fallback", source = "test" },
+  { type = "choice_stage", name = "fallback_only", choice = "fallback" },
+  { type = "choice_record", name = "fallback_stand", stage = "fallback_only", key = "stand", weight = 1 },
+  { type = "choice", name = "supplier_asleep", source = "test" },
+  { type = "choice_stage", name = "asleep_only", choice = "supplier_asleep" },
+  { type = "choice_record", name = "asleep_sleeping", stage = "asleep_only", key = "sleeping", weight = 1 },
+  { type = "choice", name = "supplier_awake", source = "test" },
+  { type = "choice_stage", name = "awake_only", choice = "supplier_awake" },
+  { type = "choice_record", name = "awake_nothing", stage = "awake_only", key = "", weight = 1 },
   { type = "script", name = "stand", run = function(a) end },
   { type = "script", name = "sleeping", run = function(a) end },
   { type = "script", name = "always", run = function(a) end },
@@ -30,10 +36,13 @@ fn load(extra: &str) -> Result<Rules, ScriptError> {
 /// A choice `probe` whose only conditional record runs `body` as its `when` function.
 fn probe(body: &str) -> String {
     format!(
-        r#"data:extend {{ {{ type = "choice", name = "probe", source = "test", stages = {{ {{ records = {{
-            {{ key = "always", weight = 1 }},
-            {{ key = "maybe", weight = 1, when = function(f) {body} end }},
-        }} }} }} }} }}"#
+        r#"data:extend {{
+            {{ type = "choice", name = "probe", source = "test" }},
+            {{ type = "choice_stage", name = "probe_only", choice = "probe" }},
+            {{ type = "choice_record", name = "probe_always", stage = "probe_only", key = "always", weight = 1 }},
+            {{ type = "choice_record", name = "probe_maybe", stage = "probe_only", key = "maybe", weight = 1,
+               when = function(f) {body} end }},
+        }}"#
     )
 }
 
@@ -135,10 +144,11 @@ fn the_actor_is_read_only_and_the_functions_of_a_table_work_only_inside_a_call()
     let rules = load(
         r#"local kept
         data:extend {
-          { type = "choice", name = "probe", source = "test", stages = { { records = {
-            { key = "always", weight = 1 },
-            { key = "maybe", weight = 1, when = function(f) kept = f return true end },
-          } } } },
+          { type = "choice", name = "probe", source = "test" },
+          { type = "choice_stage", name = "probe_only", choice = "probe" },
+          { type = "choice_record", name = "probe_always", stage = "probe_only", key = "always", weight = 1 },
+          { type = "choice_record", name = "probe_maybe", stage = "probe_only", key = "maybe", weight = 1,
+            when = function(f) kept = f return true end },
           { type = "script", name = "late", run = function(a) kept.draw("s") end },
         }"#,
     )
@@ -158,10 +168,13 @@ fn a_pick_may_draw_from_a_bounded_number_of_streams_but_a_series_of_picks_may_no
     let choices: String = (0..40)
         .map(|n| {
             format!(
-                r#"data:extend {{ {{ type = "choice", name = "p{n}", source = "test", stages = {{ {{ records = {{
-                {{ key = "always", weight = 1 }},
-                {{ key = "maybe", weight = 1, when = function(f) return f.draw("n{n}") < 2 end }},
-                }} }} }} }} }}
+                r#"data:extend {{
+                {{ type = "choice", name = "p{n}", source = "test" }},
+                {{ type = "choice_stage", name = "p{n}_only", choice = "p{n}" }},
+                {{ type = "choice_record", name = "p{n}_always", stage = "p{n}_only", key = "always", weight = 1 }},
+                {{ type = "choice_record", name = "p{n}_maybe", stage = "p{n}_only", key = "maybe", weight = 1,
+                   when = function(f) return f.draw("n{n}") < 2 end }},
+                }}
                 "#
             )
         })

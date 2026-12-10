@@ -11,9 +11,7 @@ impl Declared {
     pub(super) fn declare_command(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
         only_fields(prototype, &["type", "name"], what)?;
         check_name(what, name, true)?;
-        if !self.commands.insert(Arc::from(name)) {
-            return Err(ScriptError::invalid(format!("{what} is declared twice")));
-        }
+        self.commands.insert(Arc::from(name));
         Ok(())
     }
 

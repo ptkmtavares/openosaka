@@ -1,4 +1,5 @@
-//! Replacements: a key that another key takes the place of when a condition holds.
+//! Replacements: a key that another key takes the place of when a condition holds. Each is a prototype of its own, with
+//! a `group` that says which replacements the simulation applies together (`second_supplier`).
 
 use super::{Declared, check_name};
 use crate::read::{self, only_fields, required_text};
@@ -18,15 +19,17 @@ pub struct ReplaceDef {
 
 impl Declared {
     pub(super) fn declare_replace(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "from", "to", "when"], what)?;
+        only_fields(prototype, &["type", "name", "group", "from", "to", "when"], what)?;
         check_name(what, name, false)?;
+        let group = required_text(prototype, "group", what)?;
+        check_name(what, &group, false)?;
         let from = required_text(prototype, "from", what)?;
         let to = required_text(prototype, "to", what)?;
         if from.is_empty() || to.is_empty() {
             return Err(ScriptError::invalid(format!("{what}: names an empty key")));
         }
         let when = read::function(prototype, "when", what)?;
-        self.replaces.entry(name.to_owned()).or_default().push(ReplaceDef { from, when, to });
+        self.replaces.entry(group).or_default().push(ReplaceDef { from, when, to });
         Ok(())
     }
 

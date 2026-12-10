@@ -53,6 +53,14 @@ impl ScriptError {
     pub fn invalid(what: impl Into<String>) -> Self {
         Self::Invalid(what.into())
     }
+
+    /// A declaration refused, with the file that declared the prototype it is about.
+    pub(crate) fn declared_in(self, origin: &str) -> Self {
+        match self {
+            Self::Invalid(what) => Self::Invalid(format!("{what} (declared in {origin})")),
+            lua => lua,
+        }
+    }
 }
 
 impl fmt::Display for ScriptError {

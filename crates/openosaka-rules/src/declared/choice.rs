@@ -1,5 +1,14 @@
 //! Choices: named weighted picks over records, in stages. The functions a stage, a record or a weight carries are called by
 //! the run stage of the simulation, in the order declared.
+//!
+//! A choice is three kinds of prototype, so that a stage or a record can be changed, removed or placed like any other
+//! prototype:
+//!
+//! - `choice`: the name and the source of the pick.
+//! - `choice_stage`: a stage of a choice (`choice`), with the condition (`when`) under which it is used and whether it
+//!   draws. The stages of a choice are used in the order they are declared.
+//! - `choice_record`: a candidate of a stage (`stage`), with its `key`, `weight`, `when` and `layer`. The records of a
+//!   stage are scanned in the order they are declared, which is the order of the draws.
 
 use super::{Declared, check_name, layer_of, require_source};
 use crate::layer::Layer;
@@ -55,38 +64,129 @@ pub struct ChoiceDef {
     pub stages: Vec<StageDef>,
 }
 
+/// A stage as declared, before it is put with its choice.
+#[derive(Debug)]
+pub(super) struct PendingStage {
+    name: String,
+    choice: String,
+    when: Option<Function>,
+    draw: Option<bool>,
+}
+
+/// A record as declared, before it is put with its stage.
+#[derive(Debug)]
+pub(super) struct PendingRecord {
+    stage: String,
+    record: RecordDef,
+}
+
 impl Declared {
     pub(super) fn declare_choice(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "source", "stages"], what)?;
+        only_fields(prototype, &["type", "name", "source"], what)?;
         check_name(what, name, false)?;
         require_source(prototype, what)?;
-        let stage_tables = read::required_table(prototype, "stages", what)?;
-        let mut stages = Vec::new();
-        for stage in read::tables(&stage_tables, what)? {
-            stages.push(read_stage(&stage, &format!("{what}, stage {}", stages.len() + 1))?);
-        }
-        if stages.is_empty() || stages.len() > MAX_STAGES {
-            return Err(ScriptError::invalid(format!(
-                "{what}: {} stages, from 1 to {MAX_STAGES} are allowed",
-                stages.len()
-            )));
-        }
-        let last = stages.len() - 1;
-        for (index, stage) in stages.iter().enumerate() {
-            if index != last && stage.when.is_none() {
+        self.choice_names.push(name.to_owned());
+        Ok(())
+    }
+
+    pub(super) fn declare_choice_stage(
+        &mut self,
+        prototype: &Table,
+        name: &str,
+        what: &str,
+    ) -> Result<(), ScriptError> {
+        only_fields(prototype, &["type", "name", "choice", "when", "draw"], what)?;
+        check_name(what, name, true)?;
+        self.stages.push(PendingStage {
+            name: name.to_owned(),
+            choice: required_text(prototype, "choice", what)?,
+            when: read::function(prototype, "when", what)?,
+            draw: read::flag(prototype, "draw", what)?,
+        });
+        Ok(())
+    }
+
+    pub(super) fn declare_choice_record(
+        &mut self,
+        prototype: &Table,
+        name: &str,
+        what: &str,
+    ) -> Result<(), ScriptError> {
+        only_fields(prototype, &["type", "name", "stage", "key", "weight", "when", "layer"], what)?;
+        check_name(what, name, true)?;
+        let weight = match prototype.get::<Value>("weight").map_err(|e| ScriptError::lua(what, e))? {
+            Value::Function(function) => WeightDef::Computed(function),
+            Value::Integer(weight) => fixed_weight(weight, what)?,
+            Value::Number(weight) if weight.fract() == 0.0 => fixed_weight(weight as i64, what)?,
+            other => {
                 return Err(ScriptError::invalid(format!(
-                    "{what}, stage {}: has no condition but is not the last stage",
-                    index + 1
+                    "{what}: `weight` is a {}, not a whole number or a function",
+                    other.type_name()
+                )));
+            }
+        };
+        self.records.push(PendingRecord {
+            stage: required_text(prototype, "stage", what)?,
+            record: RecordDef {
+                key: required_text(prototype, "key", what)?,
+                weight,
+                when: read::function(prototype, "when", what)?,
+                layer: layer_of(prototype, what)?,
+            },
+        });
+        Ok(())
+    }
+
+    /// Puts the stages and the records declared with their choices and checks each choice as a whole: once every file has
+    /// run, so that a stage or a record may belong to a choice another file declared.
+    pub(super) fn assemble_choices(&mut self) -> Result<(), ScriptError> {
+        let stages = std::mem::take(&mut self.stages);
+        let mut records = std::mem::take(&mut self.records);
+        for stage in &stages {
+            if !self.choice_names.contains(&stage.choice) {
+                return Err(ScriptError::invalid(format!(
+                    "the stage `{}` belongs to the choice `{}`, which is not declared",
+                    stage.name, stage.choice
                 )));
             }
         }
-        if stages[last].when.is_some() {
-            return Err(ScriptError::invalid(format!(
-                "{what}: the last stage has a condition: some state would have no stage"
-            )));
+        for record in &records {
+            if !stages.iter().any(|stage| stage.name == record.stage) {
+                return Err(ScriptError::invalid(format!(
+                    "the record `{}` belongs to the stage `{}`, which is not declared",
+                    record.record.key, record.stage
+                )));
+            }
         }
-        if self.choices.insert(name.to_owned(), ChoiceDef { stages }).is_some() {
-            return Err(ScriptError::invalid(format!("{what} is declared twice")));
+        for choice in std::mem::take(&mut self.choice_names) {
+            let what = format!("choice `{choice}`");
+            let mut defs = Vec::new();
+            for stage in stages.iter().filter(|stage| stage.choice == choice) {
+                let here = format!("{what}, stage `{}`", stage.name);
+                let list: Vec<RecordDef> = extract(&mut records, &stage.name);
+                defs.push(read_stage(stage, list, &here)?);
+            }
+            if defs.is_empty() || defs.len() > MAX_STAGES {
+                return Err(ScriptError::invalid(format!(
+                    "{what}: {} stages, from 1 to {MAX_STAGES} are allowed",
+                    defs.len()
+                )));
+            }
+            let last = defs.len() - 1;
+            for (index, stage) in defs.iter().enumerate() {
+                if index != last && stage.when.is_none() {
+                    return Err(ScriptError::invalid(format!(
+                        "{what}, stage {}: has no condition but is not the last stage",
+                        index + 1
+                    )));
+                }
+            }
+            if defs[last].when.is_some() {
+                return Err(ScriptError::invalid(format!(
+                    "{what}: the last stage has a condition: some state would have no stage"
+                )));
+            }
+            self.choices.insert(choice, ChoiceDef { stages: defs });
         }
         Ok(())
     }
@@ -97,40 +197,29 @@ impl Declared {
     }
 }
 
-fn read_stage(stage: &Table, what: &str) -> Result<StageDef, ScriptError> {
-    only_fields(stage, &["when", "draw", "records"], what)?;
-    let when = read::function(stage, "when", what)?;
-    let draw = read::flag(stage, "draw", what)?;
-    let record_tables = read::required_table(stage, "records", what)?;
-    let mut records = Vec::new();
-    let mut total = 0_i32;
-    for record in read::tables(&record_tables, what)? {
-        only_fields(&record, &["key", "weight", "when", "layer"], what)?;
-        let key = required_text(&record, "key", what)?;
-        let here = format!("{what}, record `{key}`");
-        let weight = match record.get::<Value>("weight").map_err(|e| ScriptError::lua(&here, e))? {
-            Value::Function(function) => WeightDef::Computed(function),
-            Value::Integer(weight) => fixed_weight(weight, &here, &mut total)?,
-            Value::Number(weight) if weight.fract() == 0.0 => fixed_weight(weight as i64, &here, &mut total)?,
-            other => {
-                return Err(ScriptError::invalid(format!(
-                    "{here}: `weight` is a {}, not a whole number or a function",
-                    other.type_name()
-                )));
-            }
-        };
-        records.push(RecordDef {
-            key,
-            weight,
-            when: read::function(&record, "when", &here)?,
-            layer: layer_of(&record, &here)?,
-        });
-    }
+/// The records of the stage `stage`, in order, taken out of `records`.
+fn extract(records: &mut Vec<PendingRecord>, stage: &str) -> Vec<RecordDef> {
+    let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(records).into_iter().partition(|record| record.stage == stage);
+    *records = rest;
+    mine.into_iter().map(|record| record.record).collect()
+}
+
+fn read_stage(stage: &PendingStage, records: Vec<RecordDef>, what: &str) -> Result<StageDef, ScriptError> {
     if records.is_empty() || records.len() > MAX_STAGE_RECORDS {
         return Err(ScriptError::invalid(format!(
             "{what}: {} records, from 1 to {MAX_STAGE_RECORDS} are allowed",
             records.len()
         )));
+    }
+    let total: i64 = records
+        .iter()
+        .map(|record| match record.weight {
+            WeightDef::Fixed(weight) => i64::from(weight),
+            WeightDef::Computed(_) => 0,
+        })
+        .sum();
+    if total > i64::from(MAX_FIXED_WEIGHT) {
+        return Err(ScriptError::invalid(format!("{what}: the fixed weights add up past {MAX_FIXED_WEIGHT}")));
     }
     // A pick among no record has no answer: one record always holds, whatever the actor and the layers played.
     let always =
@@ -138,16 +227,12 @@ fn read_stage(stage: &Table, what: &str) -> Result<StageDef, ScriptError> {
     if !records.iter().any(always) {
         return Err(ScriptError::invalid(format!("{what}: no record of the original layer always holds")));
     }
-    Ok(StageDef { when, draw: draw.unwrap_or(true), records })
+    Ok(StageDef { when: stage.when.clone(), draw: stage.draw.unwrap_or(true), records })
 }
 
-fn fixed_weight(weight: i64, what: &str, total: &mut i32) -> Result<WeightDef, ScriptError> {
+fn fixed_weight(weight: i64, what: &str) -> Result<WeightDef, ScriptError> {
     let weight = i32::try_from(weight).ok().filter(|w| (1..=MAX_FIXED_WEIGHT).contains(w)).ok_or_else(|| {
         ScriptError::invalid(format!("{what}: weighs {weight}, from 1 to {MAX_FIXED_WEIGHT} is allowed"))
     })?;
-    *total += weight;
-    if *total > MAX_FIXED_WEIGHT {
-        return Err(ScriptError::invalid(format!("{what}: the fixed weights add up past {MAX_FIXED_WEIGHT}")));
-    }
     Ok(WeightDef::Fixed(weight))
 }

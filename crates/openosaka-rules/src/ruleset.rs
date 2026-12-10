@@ -10,17 +10,37 @@ use crate::tables::{self, TableDefs};
 use crate::vm::ScriptError;
 use std::sync::LazyLock;
 
-/// The rules of a session: the plain tables, and the built-in files of the rules that carry Luau functions.
+/// The files of the built-in rules, in the order the data stage runs them: the rules that carry Luau functions, then the
+/// plain tables. Each reader takes the prototypes of its own types from the one store they all declare in.
+pub(crate) const BUILTIN_FILES: [(&str, &str); 14] = [
+    ("gates.luau", include_str!("../rules/gates.luau")),
+    ("choices.luau", include_str!("../rules/choices.luau")),
+    ("scripts_original.luau", include_str!("../rules/scripts_original.luau")),
+    ("scripts_openosaka.luau", include_str!("../rules/scripts_openosaka.luau")),
+    ("commands.luau", include_str!("../rules/commands.luau")),
+    ("items.luau", include_str!("../rules/items.luau")),
+    ("registry.luau", include_str!("../rules/registry.luau")),
+    ("clothing.luau", include_str!("../rules/clothing.luau")),
+    ("sound.luau", include_str!("../rules/sound.luau")),
+    ("shop.luau", include_str!("../rules/shop.luau")),
+    ("ending.luau", include_str!("../rules/ending.luau")),
+    ("catalog.luau", include_str!("../rules/catalog.luau")),
+    ("world.luau", include_str!("../rules/world.luau")),
+    ("overlay.luau", include_str!("../rules/overlay.luau")),
+];
+
+/// The rules of a session: the plain tables, and the files of the rules that carry Luau functions.
 #[derive(Debug)]
 pub struct Ruleset {
     tables: TableDefs,
+    files: &'static [(&'static str, &'static str)],
 }
 
 static BUILTIN: LazyLock<Ruleset> = LazyLock::new(builtin);
 
 #[expect(clippy::expect_used, reason = "the embedded files are checked by every run that reads them")]
 fn builtin() -> Ruleset {
-    Ruleset { tables: tables::load_builtin().expect("the built-in tables load") }
+    Ruleset { tables: tables::load(&BUILTIN_FILES).expect("the built-in tables load"), files: &BUILTIN_FILES }
 }
 
 impl Ruleset {
@@ -34,9 +54,9 @@ impl Ruleset {
         &self.tables
     }
 
-    /// A VM with the built-in rules that carry Luau functions (gates, choices, replacements, scripts). Each world has its
-    /// own: a VM stays on the thread that built it.
+    /// A VM with the rules that carry Luau functions (gates, choices, replacements, scripts). Each world has its own: a
+    /// VM stays on the thread that built it.
     pub fn rules(&self) -> Result<Rules, ScriptError> {
-        Rules::load_builtin()
+        Rules::load(self.files)
     }
 }

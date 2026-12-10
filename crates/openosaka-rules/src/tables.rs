@@ -24,11 +24,10 @@ pub use overlay::{
 pub use shop::{EndingTuning, ShopTuning};
 pub use world::{FADES, FadeDef, PALETTES, PaletteDef, WorldDef};
 
-use crate::stage::{DataStage, header};
+use crate::registry::{Family, family_of};
+use crate::stage::DataStage;
 use crate::vm::{ScriptError, Vm};
 use mlua::Table;
-use std::cell::RefCell;
-use std::rc::Rc;
 
 /// The events the simulation raises a cue for.
 const REQUIRED_CUES: [&str; 3] = ["shop_open", "shop_pay", "doorbell"];
@@ -162,79 +161,66 @@ impl TableDefs {
     }
 }
 
-/// The files of the built-in tables, in the order the data stage runs them.
-const FILES: [(&str, &str); 9] = [
-    ("items.luau", include_str!("../rules/items.luau")),
-    ("registry.luau", include_str!("../rules/registry.luau")),
-    ("clothing.luau", include_str!("../rules/clothing.luau")),
-    ("sound.luau", include_str!("../rules/sound.luau")),
-    ("shop.luau", include_str!("../rules/shop.luau")),
-    ("ending.luau", include_str!("../rules/ending.luau")),
-    ("catalog.luau", include_str!("../rules/catalog.luau")),
-    ("world.luau", include_str!("../rules/world.luau")),
-    ("overlay.luau", include_str!("../rules/overlay.luau")),
-];
-
-/// Runs the files of the built-in tables.
-pub(crate) fn load_builtin() -> Result<TableDefs, ScriptError> {
-    load(&FILES)
-}
-
 /// Declares one prototype of the tables.
-fn declare(defs: &mut TableDefs, prototype: &Table) -> Result<(), ScriptError> {
-    let (kind, name, what) = header(prototype)?;
-    match kind.as_str() {
-        "item" => items::declare_item(defs, prototype, &name, &what),
-        "accessory" => items::declare_accessory(defs, prototype, &name, &what),
-        "action" => items::declare_action(defs, prototype, &name, &what),
-        "garment" => items::declare_garment(defs, prototype, &name, &what),
-        "alternative" => items::declare_alternative(defs, prototype, &name, &what),
-        "sound_cue" => sound::declare_sound_cue(defs, prototype, &name, &what),
-        "sound_element" => sound::declare_sound_element(defs, prototype, &name, &what),
-        "cue" => sound::declare_cue(defs, prototype, &name, &what),
-        "shop" => shop::declare_shop(defs, prototype, &what),
-        "ending" => shop::declare_ending(defs, prototype, &what),
-        "model_set" => catalog::declare_model_set(defs, prototype, &name, &what),
-        "item_model" => catalog::declare_item_model(defs, prototype, &name, &what),
-        "item_handle" => catalog::declare_item_handle(defs, prototype, &name, &what),
-        "shop_card" => catalog::declare_shop_card(defs, prototype, &name, &what),
-        "clothing_sprite" => catalog::declare_clothing_sprite(defs, prototype, &name, &what),
-        "end_texture" => catalog::declare_end_texture(defs, prototype, &name, &what),
-        "end_material" => catalog::declare_end_material(defs, prototype, &name, &what),
-        "world" => world::declare_world(defs, prototype, &what),
-        "palette" => world::declare_palette(defs, prototype, &name, &what),
-        "time_fade" => world::declare_time_fade(defs, prototype, &name, &what),
-        "model_role" => catalog::declare_model_role(defs, prototype, &name, &what),
-        "overlay_light" => overlay::declare_overlay_light(defs, prototype, &what),
-        "light_owner" => overlay::declare_light_owner(defs, prototype, &name, &what),
-        "menu_layout" => overlay::declare_menu_layout(defs, prototype, &what),
-        "menu_star" => overlay::declare_menu_star(defs, prototype, &name, &what),
-        "menu_button" => overlay::declare_menu_button(defs, prototype, &name, &what),
-        "menu_dialog" => overlay::declare_menu_dialog(defs, prototype, &name, &what),
-        _ => Err(ScriptError::invalid(format!(
-            "{what}: the type `{kind}` is not one of item, accessory, action, garment, alternative, sound_cue, sound_element, cue, shop, ending, model_set, item_model, item_handle, shop_card, clothing_sprite, end_texture, end_material, world, palette, time_fade, model_role, overlay_light, light_owner, menu_layout, menu_star, menu_button, menu_dialog"
-        ))),
+fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    match kind {
+        "item" => items::declare_item(defs, prototype, name, what),
+        "accessory" => items::declare_accessory(defs, prototype, name, what),
+        "action" => items::declare_action(defs, prototype, name, what),
+        "garment" => items::declare_garment(defs, prototype, name, what),
+        "alternative" => items::declare_alternative(defs, prototype, name, what),
+        "sound_cue" => sound::declare_sound_cue(defs, prototype, name, what),
+        "sound_element" => sound::declare_sound_element(defs, prototype, name, what),
+        "cue" => sound::declare_cue(defs, prototype, name, what),
+        "shop" => shop::declare_shop(defs, prototype, what),
+        "ending" => shop::declare_ending(defs, prototype, what),
+        "model_set" => catalog::declare_model_set(defs, prototype, name, what),
+        "item_model" => catalog::declare_item_model(defs, prototype, name, what),
+        "item_handle" => catalog::declare_item_handle(defs, prototype, name, what),
+        "shop_card" => catalog::declare_shop_card(defs, prototype, name, what),
+        "clothing_sprite" => catalog::declare_clothing_sprite(defs, prototype, name, what),
+        "end_texture" => catalog::declare_end_texture(defs, prototype, name, what),
+        "end_material" => catalog::declare_end_material(defs, prototype, name, what),
+        "world" => world::declare_world(defs, prototype, what),
+        "palette" => world::declare_palette(defs, prototype, name, what),
+        "time_fade" => world::declare_time_fade(defs, prototype, name, what),
+        "model_role" => catalog::declare_model_role(defs, prototype, name, what),
+        "overlay_light" => overlay::declare_overlay_light(defs, prototype, what),
+        "light_owner" => overlay::declare_light_owner(defs, prototype, name, what),
+        "menu_layout" => overlay::declare_menu_layout(defs, prototype, what),
+        "menu_star" => overlay::declare_menu_star(defs, prototype, name, what),
+        "menu_button" => overlay::declare_menu_button(defs, prototype, name, what),
+        "menu_dialog" => overlay::declare_menu_dialog(defs, prototype, name, what),
+        _ => Err(ScriptError::invalid(format!("{what}: the type `{kind}` is not read by the tables"))),
     }
 }
 
-/// Runs `files` in order in a fresh VM and answers what they declared, checked.
+/// Runs `files` in order in a fresh VM and answers the plain tables they declared, checked. The prototypes of the rules
+/// that carry functions stay in the store and are left to [`declared`](crate::declared).
 pub(crate) fn load(files: &[(&str, &str)]) -> Result<TableDefs, ScriptError> {
     let vm = Vm::new()?;
-    let defs = Rc::new(RefCell::new(TableDefs::default()));
-    let declaring = Rc::clone(&defs);
-    let stage = DataStage::install(&vm, move |prototype| declare(&mut declaring.borrow_mut(), prototype))?;
-    for (name, source) in files {
-        vm.run_file(name, source)?;
+    let stage = DataStage::install(&vm)?;
+    let prototypes = stage.run(&vm, files)?;
+    vm.freeze();
+    let mut defs = TableDefs::default();
+    for prototype in prototypes.iter().filter(|p| family_of(&p.kind) == Some(Family::Tables)) {
+        let what = format!("{} `{}`", prototype.kind, prototype.name);
+        declare(&mut defs, &prototype.kind, &prototype.table, &prototype.name, &what)
+            .map_err(|e| e.declared_in(&prototype.origin))?;
     }
-    stage.finish(&vm)?;
-    let declared = std::mem::take(&mut *defs.borrow_mut());
-    declared.check()?;
-    Ok(declared)
+    defs.check()?;
+    Ok(defs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruleset::BUILTIN_FILES;
+
+    /// The files of the plain tables among the built-in ones.
+    fn table_files() -> &'static [(&'static str, &'static str)] {
+        &BUILTIN_FILES[5..]
+    }
 
     #[test]
     fn a_prototype_the_data_stage_cannot_read_is_an_error_that_names_it() {
@@ -266,10 +252,13 @@ mod tests {
             ("data:extend { { type = \"model_role\", name = \"pilot\", model = \"M\" } }", "the roles are"),
             ("data:extend { { type = \"model_role\", name = \"actor\", model = \"M\" } }", "twice"),
             (
-                "data:extend { { type = \"model_role\", name = \"menu\", model = \"M\", element = \"e\" } }",
+                "data:remove { type = \"model_role\", name = \"menu\" } data:extend { { type = \"model_role\", name = \"menu\", model = \"M\", element = \"e\" } }",
                 "only the room role",
             ),
-            ("data:extend { { type = \"model_role\", name = \"menu\", model = \"\" } }", "names a model"),
+            (
+                "data:remove { type = \"model_role\", name = \"menu\" } data:extend { { type = \"model_role\", name = \"menu\", model = \"\" } }",
+                "names a model",
+            ),
             (
                 "data:extend { { type = \"overlay_light\", name = \"o\", ambient = { 0, 0, 0, 0 }, diffuse = { 0, 0, 0, 0 }, direction = { 0, 0, 1 }, balloon_anchor = { 0, 0, 0 } } }",
                 "twice",
@@ -311,7 +300,7 @@ mod tests {
                 "dialogs are quit",
             ),
             (
-                "data:extend { { type = \"menu_dialog\", name = \"quit\", frame = \"f\", centre = { 0, 0 }, cancel = { \"a\" }, ok = { \"c\", \"d\" } } }",
+                "data:remove { type = \"menu_dialog\", name = \"quit\" } data:extend { { type = \"menu_dialog\", name = \"quit\", frame = \"f\", centre = { 0, 0 }, cancel = { \"a\" }, ok = { \"c\", \"d\" } } }",
                 "off and over",
             ),
             (
@@ -323,8 +312,8 @@ mod tests {
             ("data:extend { { type = \"sound_element\", name = \"room\" } }", "<item>_root"),
             ("data:extend { { type = \"cue\", name = \"weather\", key = \"chime\" } }", "raises no cue"),
             (
-                "data:extend { { type = \"gate\", name = \"x\", chance = 0.5, layer = \"original\", source = \"x\" } }",
-                "is not one of item",
+                "data:extend { { type = \"gat\", name = \"x\", chance = 0.5, layer = \"original\", source = \"x\" } }",
+                "is not one of gate",
             ),
             ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1, prise = 2 } }", "`prise`"),
             ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = -1 } }", "whole number"),
@@ -364,7 +353,7 @@ mod tests {
             ),
         ] {
             // The built-in files stand in for the tables a complete set always has.
-            let mut files = FILES.to_vec();
+            let mut files = table_files().to_vec();
             files.push(("bad.luau", source));
             let error = load(&files).expect_err("the file is refused").to_string();
             assert!(error.contains(named), "{error}");
@@ -373,9 +362,9 @@ mod tests {
 
     #[test]
     fn tables_the_simulation_reads_cannot_be_left_out() {
-        let sound = FILES[3];
-        let shop = FILES[4];
-        let ending = FILES[5];
+        let sound = table_files()[3];
+        let shop = table_files()[4];
+        let ending = table_files()[5];
         for (files, named) in [
             (vec![shop, ending], "sound cues"),
             (vec![sound, ending], "the shop is missing"),
@@ -434,7 +423,7 @@ mod tests {
 
     #[test]
     fn a_world_that_the_tick_cannot_light_is_refused() {
-        let world = FILES[7];
+        let world = table_files()[7];
         let dawn = "  { type = \"palette\", name = \"dawn\", vectors = { { 0.8, 0.8, 0.95, 1.0 }, { 0.5, 0.5, 0.8, 1.0 }, { 0.35, 0.35, 0.35, 1.0 }, { 0.65, 0.65, 0.7, 1.0 } } },\n";
         let sky = "  { type = \"time_fade\", name = \"skyCilinderDay\", materials = { \"skyCilinderDay_m0\", \"skyCilinderDay_m1\" } },\n";
         let start = "  { type = \"world\", name = \"world\", start_seconds = 64800, start_ratio = 120 },\n";
@@ -448,7 +437,7 @@ mod tests {
         ] {
             let edited = world.1.replace(from, to);
             assert_ne!(edited, world.1, "{named}");
-            let mut files = FILES[..7].to_vec();
+            let mut files = table_files()[..7].to_vec();
             files.push(("world.luau", &edited));
             let error = load(&files).expect_err("the world is refused").to_string();
             assert!(error.contains(named), "{named}: {error}");
@@ -457,11 +446,11 @@ mod tests {
 
     #[test]
     fn overlays_and_roles_the_scene_reads_cannot_be_left_out() {
-        let catalog = FILES[6];
-        let overlay = FILES[8];
+        let catalog = table_files()[6];
+        let overlay = table_files()[8];
         let with = |catalog: &str, overlay: &str| {
-            let mut files = FILES[..6].to_vec();
-            files.extend([("catalog.luau", catalog), FILES[7], ("overlay.luau", overlay)]);
+            let mut files = table_files()[..6].to_vec();
+            files.extend([("catalog.luau", catalog), table_files()[7], ("overlay.luau", overlay)]);
             load(&files).expect_err("the set is refused").to_string()
         };
         let role = "  { type = \"model_role\", name = \"actor\", model = \"OSAKA\" },\n";
@@ -491,9 +480,9 @@ mod tests {
 
     #[test]
     fn a_catalog_that_names_what_the_tables_lack_is_refused() {
-        let catalog = FILES[6];
+        let catalog = table_files()[6];
         let load_with = |edited: &str| {
-            let mut files = FILES[..6].to_vec();
+            let mut files = table_files()[..6].to_vec();
             files.push(("catalog.luau", edited));
             load(&files).expect_err("the catalog is refused").to_string()
         };

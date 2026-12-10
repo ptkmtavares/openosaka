@@ -8,15 +8,26 @@ use openosaka_rules::declared::Rules;
 const REQUIRED: &str = r#"
 data:extend {
   { type = "gate", name = "supplier_guard", chance = 0.8, layer = "original", source = "test" },
-  { type = "choice", name = "fallback", source = "test", stages = { { records = { { key = "stand", weight = 1 } } } } },
-  { type = "choice", name = "supplier_asleep", source = "test", stages = { { records = { { key = "sleeping", weight = 1 } } } } },
-  { type = "choice", name = "supplier_awake", source = "test", stages = { { records = { { key = "", weight = 1 } } } } },
+  { type = "choice", name = "fallback", source = "test" },
+  { type = "choice_stage", name = "fallback_only", choice = "fallback" },
+  { type = "choice_record", name = "fallback_stand", stage = "fallback_only", key = "stand", weight = 1 },
+  { type = "choice", name = "supplier_asleep", source = "test" },
+  { type = "choice_stage", name = "asleep_only", choice = "supplier_asleep" },
+  { type = "choice_record", name = "asleep_sleeping", stage = "asleep_only", key = "sleeping", weight = 1 },
+  { type = "choice", name = "supplier_awake", source = "test" },
+  { type = "choice_stage", name = "awake_only", choice = "supplier_awake" },
+  { type = "choice_record", name = "awake_nothing", stage = "awake_only", key = "", weight = 1 },
   { type = "script", name = "stand", run = function(a) end },
   { type = "script", name = "sleeping", run = function(a) end },
   { type = "script", name = "always", run = function(a) end },
   { type = "script", name = "maybe", run = function(a) end },
 }
 "#;
+
+/// A choice `c` with the stages and the records given, as Luau prototypes.
+fn choice(stages: &str, records: &str) -> String {
+    format!(r#"data:extend {{ {{ type = "choice", name = "c", source = "x" }}, {stages}, {records} }}"#)
+}
 
 fn load(extra: &str) -> Result<Rules, ScriptError> {
     Rules::load(&[("required.luau", REQUIRED), ("test.luau", extra)])
@@ -109,73 +120,86 @@ fn rules_without_what_the_simulation_reads_are_refused_by_name() {
 fn a_declaration_outside_its_bounds_is_refused_with_its_name() {
     for (extra, named) in [
         (
-            r#"data:extend { { type = "gate", name = "g", chance = 1.5, layer = "original", source = "x" } }"#,
+            r#"data:extend { { type = "gate", name = "g", chance = 1.5, layer = "original", source = "x" } }"#.to_owned(),
             "not in 0..=1",
         ),
         (
-            r#"data:extend { { type = "gate", name = "g", chance = 0.5, chance_f64 = 0.5, layer = "original", source = "x" } }"#,
+            r#"data:extend { { type = "gate", name = "g", chance = 0.5, chance_f64 = 0.5, layer = "original", source = "x" } }"#.to_owned(),
             "exactly one",
         ),
-        (r#"data:extend { { type = "gate", name = "g", chance = 0.5, layer = "modern", source = "x" } }"#, "modern"),
+        (r#"data:extend { { type = "gate", name = "g", chance = 0.5, layer = "modern", source = "x" } }"#.to_owned(), "modern"),
         (
-            r#"data:extend { { type = "gate", name = "g", chance = 0.5, layer = "original", source = " " } }"#,
+            r#"data:extend { { type = "gate", name = "g", chance = 0.5, layer = "original", source = " " } }"#.to_owned(),
             "`source`",
         ),
-        (r#"data:extend { { type = "gate", name = "Bad", chance = 0.5, layer = "original", source = "x" } }"#, "Bad"),
+        (r#"data:extend { { type = "gate", name = "Bad", chance = 0.5, layer = "original", source = "x" } }"#.to_owned(), "Bad"),
+        (choice(r#"{ type = "choice_stage", name = "s", choice = "c" }"#, r#"{ type = "choice_record", name = "r", stage = "s", key = "a", weight = 0 }"#), "weighs 0"),
         (
-            r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { records = { { key = "a", weight = 0 } } } } } }"#,
-            "weighs 0",
-        ),
-        (
-            r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { records = { { key = "a", weight = 32767 }, { key = "b", weight = 1 } } } } } }"#,
+            choice(
+                r#"{ type = "choice_stage", name = "s", choice = "c" }"#,
+                r#"{ type = "choice_record", name = "r", stage = "s", key = "a", weight = 32767 }, { type = "choice_record", name = "q", stage = "s", key = "b", weight = 1 }"#,
+            ),
             "add up past",
         ),
         (
-            r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { records = { { key = "a", weight = 1, layer = "openosaka" } } } } } }"#,
+            choice(r#"{ type = "choice_stage", name = "s", choice = "c" }"#, r#"{ type = "choice_record", name = "r", stage = "s", key = "a", weight = 1, layer = "openosaka" }"#),
             "always holds",
         ),
         (
-            r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { when = function(f) return true end, records = { { key = "a", weight = 1 } } } } } }"#,
+            choice(
+                r#"{ type = "choice_stage", name = "s", choice = "c", when = function(f) return true end }"#,
+                r#"{ type = "choice_record", name = "r", stage = "s", key = "a", weight = 1 }"#,
+            ),
             "last stage has a condition",
         ),
         (
-            r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { records = { { key = "a", weight = 1 } } }, { records = { { key = "b", weight = 1 } } } } } }"#,
+            choice(
+                r#"{ type = "choice_stage", name = "s", choice = "c" }, { type = "choice_stage", name = "t", choice = "c" }"#,
+                r#"{ type = "choice_record", name = "r", stage = "s", key = "a", weight = 1 }, { type = "choice_record", name = "q", stage = "t", key = "b", weight = 1 }"#,
+            ),
             "not the last stage",
         ),
-        (r#"data:extend { { type = "choice", name = "c", source = "x", stages = {} } }"#, "stages"),
+        (r#"data:extend { { type = "choice", name = "c", source = "x" } }"#.to_owned(), "stages"),
         (
-            r#"data:extend { { type = "choice", name = "c", source = " ", stages = { { records = { { key = "a", weight = 1 } } } } } }"#,
+            r#"data:extend { { type = "choice", name = "c", source = " " } }"#.to_owned(),
             "`source`",
         ),
-        (r#"data:extend { { type = "script", name = "s" } }"#, "`run` is missing"),
-        (r#"data:extend { { type = "script", name = "s", run = function(a) end, effect = "fly" } }"#, "fly"),
         (
-            r#"data:extend { { type = "script", name = "s", run = function(a) end }, { type = "script", name = "s", run = function(a) end } }"#,
-            "twice",
-        ),
-        (r#"data:extend { { type = "replace", name = "r", from = "", to = "b" } }"#, "empty key"),
-        (
-            r#"data:extend { { type = "gate", name = "g", chance = 0.5, layr = "openosaka", layer = "original", source = "x" } }"#,
-            "`layr`",
-        ),
-        (
-            r#"data:extend { { type = "gate", name = "g", chance = "0.5", layer = "original", source = "x" } }"#,
-            "not a number",
-        ),
-        (
-            r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { draw = 0, records = { { key = "a", weight = 1 } } } } } }"#,
+            choice(
+                r#"{ type = "choice_stage", name = "s", choice = "c", draw = 0 }"#,
+                r#"{ type = "choice_record", name = "r", stage = "s", key = "a", weight = 1 }"#,
+            ),
             "not a boolean",
         ),
         (
-            r#"data:extend { { type = "choice", name = "c", source = "x", stages = { { records = { { key = "a", weight = 1 }, extra = 1 } } } } }"#,
-            "hole or a field",
+            choice(r#"{ type = "choice_stage", name = "s", choice = "c" }"#, r#"{ type = "choice_record", name = "r", stage = "nowhere", key = "a", weight = 1 }"#),
+            "`nowhere`, which is not declared",
         ),
-        (r#"data:extend { { type = "item", name = "x", class = "room", price = 1 } }"#, "is not one of gate"),
-        (r#"data:extend { { type = "command", name = "bad name" } }"#, "letters, digits"),
-        (r#"data:extend { { type = "command", name = "walk" }, { type = "command", name = "walk" } }"#, "twice"),
-        (r#"data:extend { { type = "command", name = "walk", source = "x" } }"#, "`source`"),
+        (
+            choice(r#"{ type = "choice_stage", name = "s", choice = "nowhere" }"#, r#"{ type = "gate", name = "g", chance = 0.5, layer = "original", source = "x" }"#),
+            "`nowhere`, which is not declared",
+        ),
+        (r#"data:extend { { type = "script", name = "s" } }"#.to_owned(), "`run` is missing"),
+        (r#"data:extend { { type = "script", name = "s", run = function(a) end, effect = "fly" } }"#.to_owned(), "fly"),
+        (
+            r#"data:extend { { type = "script", name = "s", run = function(a) end }, { type = "script", name = "s", run = function(a) end } }"#.to_owned(),
+            "twice",
+        ),
+        (r#"data:extend { { type = "replace", name = "r", group = "g", from = "", to = "b" } }"#.to_owned(), "empty key"),
+        (
+            r#"data:extend { { type = "gate", name = "g", chance = 0.5, layr = "openosaka", layer = "original", source = "x" } }"#.to_owned(),
+            "`layr`",
+        ),
+        (
+            r#"data:extend { { type = "gate", name = "g", chance = "0.5", layer = "original", source = "x" } }"#.to_owned(),
+            "not a number",
+        ),
+        (r#"data:extend { { type = "itm", name = "x", class = "room", price = 1 } }"#.to_owned(), "is not one of gate"),
+        (r#"data:extend { { type = "command", name = "bad name" } }"#.to_owned(), "letters, digits"),
+        (r#"data:extend { { type = "command", name = "walk" }, { type = "command", name = "walk" } }"#.to_owned(), "twice"),
+        (r#"data:extend { { type = "command", name = "walk", source = "x" } }"#.to_owned(), "`source`"),
     ] {
-        let error = load(extra).expect_err("the declaration is refused").to_string();
+        let error = load(&extra).expect_err("the declaration is refused").to_string();
         assert!(error.contains(named), "{named}: {error}");
     }
 }

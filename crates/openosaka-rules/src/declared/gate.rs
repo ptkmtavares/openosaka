@@ -62,9 +62,7 @@ impl Declared {
         if !(0.0..=1.0).contains(&bound) {
             return Err(ScriptError::invalid(format!("{what}: the chance {bound} is not in 0..=1")));
         }
-        if self.gates.insert(name.to_owned(), GateDef { bound }).is_some() {
-            return Err(ScriptError::invalid(format!("{what} is declared twice")));
-        }
+        self.gates.insert(name.to_owned(), GateDef { bound });
         gates.set(name, bound).map_err(|e| ScriptError::lua(what, e))
     }
 

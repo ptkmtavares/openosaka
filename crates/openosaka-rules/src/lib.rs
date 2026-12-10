@@ -10,6 +10,7 @@
 pub mod declared;
 pub mod layer;
 pub mod read;
+mod registry;
 mod ruleset;
 pub mod stage;
 pub mod tables;

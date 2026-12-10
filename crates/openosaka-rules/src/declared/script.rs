@@ -5,7 +5,6 @@ use super::{Declared, check_name};
 use crate::read::{self, only_fields};
 use crate::vm::ScriptError;
 use mlua::{Function, Table};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Actor-side effect of successfully selecting a script. Source: `0044bf80`.
@@ -76,10 +75,6 @@ impl Declared {
                 ScriptError::invalid(format!("{what}: the effect `{effect}` is not one the actor has"))
             })?,
         };
-        let known: HashSet<&str> = self.scripts.iter().map(|script| &*script.name).collect();
-        if known.contains(name) {
-            return Err(ScriptError::invalid(format!("{what} is declared twice")));
-        }
         self.scripts.push(ScriptDef { name: Arc::from(name), run, effect });
         Ok(())
     }

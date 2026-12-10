@@ -1,10 +1,9 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
 use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
+use crate::stage::DataStage;
 use crate::vm::{ScriptError, Vm};
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 /// The name of the choice an actor with nothing queued picks its next script from.
@@ -20,15 +19,6 @@ pub const SUPPLIER_GUARD: &str = "supplier_guard";
 /// The choices the simulation always reads.
 const REQUIRED_CHOICES: [&str; 3] = [FALLBACK, SUPPLIER_ASLEEP, SUPPLIER_AWAKE];
 
-/// The files of the built-in rules, in the order the data stage runs them.
-const BUILTIN: [(&str, &str); 5] = [
-    ("gates.luau", include_str!("../../rules/gates.luau")),
-    ("choices.luau", include_str!("../../rules/choices.luau")),
-    ("scripts_original.luau", include_str!("../../rules/scripts_original.luau")),
-    ("scripts_openosaka.luau", include_str!("../../rules/scripts_openosaka.luau")),
-    ("commands.luau", include_str!("../../rules/commands.luau")),
-];
-
 /// The rules of a world. Not `Sync`: the VM stays on the thread that built it.
 #[derive(Debug)]
 pub struct Rules {
@@ -39,23 +29,15 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// The built-in rules.
-    pub(crate) fn load_builtin() -> Result<Self, ScriptError> {
-        Self::load(&BUILTIN)
-    }
-
     /// The rules the data stage declares by running `files` in order, which must hold the choices and the gate the
-    /// simulation always reads.
+    /// simulation always reads. The prototypes of the plain tables the files declare stay in the store and are left to
+    /// [`tables`](crate::tables).
     pub fn load(files: &[(&str, &str)]) -> Result<Self, ScriptError> {
         let vm = Vm::new()?;
-        let declared = Rc::new(RefCell::new(Declared::default()));
-        let stage = Declared::install(&vm, &declared)?;
-        for (name, source) in files {
-            vm.run_file(name, source)?;
-        }
-        Declared::finish(&vm, &stage)?;
-        // The VM keeps the `extend` function, and with it a handle on the declarations: take them out.
-        let declared = std::mem::take(&mut *declared.borrow_mut());
+        let gates = Declared::install(&vm)?;
+        let stage = DataStage::install(&vm)?;
+        let prototypes = stage.run(&vm, files)?;
+        let declared = Declared::read(&vm, &gates, &prototypes)?;
         for name in REQUIRED_CHOICES {
             if declared.choice(name).is_none() {
                 return Err(ScriptError::invalid(format!("the choice `{name}` is missing")));
@@ -145,6 +127,7 @@ impl Rules {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruleset::BUILTIN_FILES;
     use std::collections::BTreeSet;
 
     /// The words that follow `prefix` in `source` up to the first character an identifier does not have.
@@ -160,10 +143,10 @@ mod tests {
     /// carry must agree on both.
     #[test]
     fn the_built_in_rules_declare_exactly_the_gates_they_read() {
-        let rules = Rules::load_builtin().expect("the built-in rules load");
+        let rules = crate::ruleset::Ruleset::builtin().rules().expect("the built-in rules load");
         let declared: BTreeSet<&str> = rules.gates().collect();
         let mut read: BTreeSet<&str> = BTreeSet::from([SUPPLIER_GUARD]);
-        for (_, source) in &BUILTIN[1..] {
+        for (_, source) in &BUILTIN_FILES[1..5] {
             read.extend(words_after(source, "gates."));
         }
         assert_eq!(declared, read);
@@ -173,14 +156,14 @@ mod tests {
     /// scripts declare every name they queue, and none they never queue.
     #[test]
     fn the_built_in_rules_declare_exactly_the_commands_their_scripts_queue() {
-        let rules = Rules::load_builtin().expect("the built-in rules load");
+        let rules = crate::ruleset::Ruleset::builtin().rules().expect("the built-in rules load");
         let mut queued = BTreeSet::new();
-        for (_, source) in &BUILTIN[2..4] {
+        for (_, source) in &BUILTIN_FILES[2..4] {
             for call in ["a.emit(\"", "a.cue(\"", "a.at_origin(\"", "a.rolled(\""] {
                 queued.extend(words_after(source, call));
             }
         }
-        let commands = BUILTIN[4].1;
+        let commands = BUILTIN_FILES[4].1;
         let declared: BTreeSet<&str> = words_after(commands, "name = \"").collect();
         assert_eq!(declared, queued);
         assert!(declared.iter().all(|name| rules.command(name).is_some_and(|shared| &**shared == *name)));
