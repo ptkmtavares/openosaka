@@ -2,6 +2,7 @@
 
 use super::TableDefs;
 use crate::read::{float_list, only_fields, required_number, required_strings, required_table};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -43,7 +44,7 @@ fn declared_twice(what: &str) -> ScriptError {
 }
 
 pub(super) fn declare_world(defs: &mut TableDefs, prototype: &Table, what: &str) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "start_seconds", "start_ratio"], what)?;
+    only_fields(prototype, &registry::accepted("world"), what)?;
     let start_seconds = required_number(prototype, "start_seconds", what)? as f32;
     let start_ratio = required_number(prototype, "start_ratio", what)? as f32;
     if !(0.0..86_400.0).contains(&start_seconds) {
@@ -64,7 +65,7 @@ pub(super) fn declare_palette(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "vectors"], what)?;
+    only_fields(prototype, &registry::accepted("palette"), what)?;
     let list = required_table(prototype, "vectors", what)?;
     let mut vectors = [[0.0; 4]; 4];
     let rows = crate::read::tables(&list, what)?;
@@ -94,7 +95,7 @@ pub(super) fn declare_time_fade(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "materials"], what)?;
+    only_fields(prototype, &registry::accepted("time_fade"), what)?;
     let materials = required_strings(prototype, "materials", what)?;
     let Ok(materials) = <[String; 2]>::try_from(materials) else {
         return Err(ScriptError::invalid(format!("{what}: a fade colours exactly two materials")));

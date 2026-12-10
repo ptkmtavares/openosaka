@@ -2,6 +2,7 @@
 
 use super::{REQUIRED_CUES, TableDefs};
 use crate::read::{only_fields, required_text};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -15,7 +16,7 @@ pub(super) fn declare_sound_cue(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "cue"], what)?;
+    only_fields(prototype, &registry::accepted("sound_cue"), what)?;
     let cue = required_text(prototype, "cue", what)?;
     if defs.sound_cues.iter().any(|(base, _)| base == name) {
         return Err(declared_twice(what));
@@ -30,7 +31,7 @@ pub(super) fn declare_sound_element(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name"], what)?;
+    only_fields(prototype, &registry::accepted("sound_element"), what)?;
     if !name.ends_with("_root") {
         return Err(ScriptError::invalid(format!("{what}: an element is named `<item>_root`")));
     }
@@ -42,7 +43,7 @@ pub(super) fn declare_sound_element(
 }
 
 pub(super) fn declare_cue(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "key"], what)?;
+    only_fields(prototype, &registry::accepted("cue"), what)?;
     if !REQUIRED_CUES.contains(&name) {
         return Err(ScriptError::invalid(format!("{what}: the simulation raises no cue for `{name}`")));
     }

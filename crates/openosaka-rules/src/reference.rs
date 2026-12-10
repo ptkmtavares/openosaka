@@ -109,6 +109,14 @@ fn describe(shape: Shape) -> String {
         Shape::Pairs => "list of `{ material, texture }` pairs".to_owned(),
         Shape::Node => "name of a scene node".to_owned(),
         Shape::ClipGroup => "name of a clip group".to_owned(),
+        Shape::CueKey => {
+            format!(
+                "cue key: {}",
+                openosaka_content::CUES.iter().map(|(key, _)| format!("`{key}`")).collect::<Vec<_>>().join(", ")
+            )
+        }
+        Shape::Rows(rows, columns) => format!("list of {rows} lists of {columns} numbers"),
+        Shape::Texts(count) => format!("list of {count} strings"),
     }
 }
 
@@ -119,6 +127,11 @@ fn luau_type(shape: Shape) -> String {
         Shape::Number | Shape::Whole => "number".to_owned(),
         Shape::Numbers(_) => "{ number }".to_owned(),
         Shape::Pairs => "{ { string } }".to_owned(),
+        Shape::Rows(..) => "{ { number } }".to_owned(),
+        Shape::Texts(_) => "{ string }".to_owned(),
+        Shape::CueKey => {
+            openosaka_content::CUES.iter().map(|(key, _)| format!("\"{key}\"")).collect::<Vec<_>>().join(" | ")
+        }
         Shape::Boolean => "boolean".to_owned(),
         Shape::Layer => "Layer".to_owned(),
         Shape::Weight => "number | ((f: Facts) -> number)".to_owned(),

@@ -143,6 +143,53 @@ The ending scene: its clip, timers, counters and smoke. There is one, named `end
 | `emission_end` | list of 3 numbers | yes | The end of that segment. |
 | `hidden_size` | number | yes | The size of a puff of smoke before its particle starts. |
 
+### `sound_cue`
+
+A scene node that fires a sound cue while its gate is open: `name` is the node. The nodes keep their declaration order, which is the slot order of the cue handles. A node no model has never fires. Each cue key belongs to at most one node, and at least one node must remain.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `cue` | cue key: `tvJingle`, `tvRegi`, `chime`, `lightSaber`, `teleporterIn`, `teleporterOut`, `conga0`, `conga1`, `conga2`, `conga3`, `otama`, `bodyBlade`, `doorOut`, `doorIn`, `chair0`, `chair1`, `furo0`, `furo1`, `furo2`, `furo3`, `kettei`, `cancel`, `open`, `tvBroken` | yes | The cue the node fires. |
+
+### `sound_element`
+
+A scene element the sound walker visits, named `<item>_root`. The elements keep their declaration order, which is the order simultaneous cues play in. A model whose element is not listed is visited last. The actor's element `osaka_mdl_root` must stay.
+
+It has no fields besides `type` and `name`.
+
+### `cue`
+
+The sound cue the simulation raises for an event. There is one per event, named `shop_open` (the TV shop's jingle on its first active update), `shop_pay` (its register on the purchase) and `doorbell` (the chime). Change them with `data:modify`.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `key` | cue key: `tvJingle`, `tvRegi`, `chime`, `lightSaber`, `teleporterIn`, `teleporterOut`, `conga0`, `conga1`, `conga2`, `conga3`, `otama`, `bodyBlade`, `doorOut`, `doorIn`, `chair0`, `chair1`, `furo0`, `furo1`, `furo2`, `furo3`, `kettei`, `cancel`, `open`, `tvBroken` | yes | The cue to play. |
+
+### `world`
+
+The world clock at the start. There is one, named `world`; change it with `data:modify`.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `start_seconds` | number | yes | The second of the day the clock starts at, from 0 up to but not including 86400. 64800 is 18:00. |
+| `start_ratio` | number | yes | Game seconds that pass per real second. Not negative. |
+
+### `palette`
+
+The four colour vectors of one lighting palette: the point light, the ambient light and the other two light owners. The lighting blends five palettes, in the order dawn, noon, evening, night and the night of a sleeping actor: the order is the meaning and the names are labels. Exactly five must remain.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `vectors` | list of 4 lists of 4 numbers | yes | Four vectors of four numbers each, every one from 0 to 1. |
+
+### `time_fade`
+
+A scene node gate and two materials that the hour fades: `name` is the node. The world drives six, in order, and exactly six must remain. A node or a material no model has does nothing. A material follows one fade only.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `materials` | list of 2 strings | yes | The names of the two materials the fade colours. |
+
 ## Facts
 
 A condition, a weight and a stage receive the facts `f`.

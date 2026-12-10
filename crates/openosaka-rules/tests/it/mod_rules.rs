@@ -78,9 +78,9 @@ fn the_files_of_a_mod_run_in_the_order_given() {
 #[test]
 fn a_mod_cannot_touch_a_type_that_is_not_open_to_mods() {
     for call in [
-        r#"data:modify { type = "cue", name = "anything", key = "chime" }"#,
-        r#"data:remove { type = "palette", name = "anything" }"#,
-        r#"data:extend { { type = "world", name = "anything" } }"#,
+        r#"data:modify { type = "item_model", name = "anything", element = "x" }"#,
+        r#"data:remove { type = "shop_card", name = "anything" }"#,
+        r#"data:extend { { type = "model_set", name = "anything" } }"#,
     ] {
         let error = refusal(&[mod_rules("sneaky", &[("rules", call)])]);
         assert_eq!(error.mod_id(), Some("sneaky"), "{call}");
@@ -242,6 +242,75 @@ fn a_mod_cannot_take_away_what_the_game_reads_by_name() {
         (r#"data:modify { type = "shop", name = "shop", spin = 1 }"#, "is not a field here"),
         (r#"data:modify { type = "ending", name = "ending", camera_eye = { 0, 1 } }"#, "exactly 3"),
         (r#"data:modify { type = "alternative", name = "osaka2003E", pairs = {} }"#, "not open to mods"),
+    ] {
+        let error = refusal(&[mod_rules("bad", &[("bad", source)])]);
+        assert_eq!(error.mod_id(), Some("bad"), "{source}: {error}");
+        assert!(error.to_string().contains(named), "{source}: {error}");
+    }
+}
+
+#[test]
+fn a_mod_changes_the_cues_the_lighting_and_the_clock() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "ambience",
+        &[(
+            "world",
+            r#"
+            data:modify { type = "cue", name = "shop_open", key = "chime" }
+            data:modify { type = "world", name = "world", start_seconds = 21600, start_ratio = 60 }
+            data:modify { type = "palette", name = "noon", vectors = { { 0, 0, 0, 1 }, { 0, 0, 0, 1 }, { 0, 0, 0, 1 }, { 0, 0, 0, 1 } } }
+            data:modify { type = "time_fade", name = "skyCilinderDay", materials = { "a", "b" } }
+            data:remove { type = "sound_cue", name = "otamaSound" }
+            data:extend { { type = "sound_cue", name = "partySound", cue = "otama" } }
+            data:remove { type = "sound_element", name = "furin_root" }
+            data:extend { { type = "sound_element", name = "party_root", before = "room_root" } }
+            "#,
+        )],
+    )])
+    .expect("the rules load");
+    let tables = ruleset.tables();
+    assert_eq!(tables.cue("shop_open").unwrap(), "chime");
+    assert_eq!(tables.world().start_seconds, 21600.0);
+    assert_eq!(tables.world().start_ratio, 60.0);
+    assert_eq!(tables.palettes[1].name, "noon");
+    assert_eq!(tables.palettes[1].vectors[0], [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(tables.fades[0].materials, ["a", "b"]);
+    assert_eq!(
+        tables.sound_cues.last().map(|(node, cue)| (node.as_str(), cue.as_str())),
+        Some(("partySound", "otama"))
+    );
+    assert!(tables.sound_cues.iter().all(|(node, _)| node != "otamaSound"));
+    assert_eq!(tables.sound_elements.first().map(String::as_str), Some("party_root"));
+    assert!(!tables.sound_elements.iter().any(|element| element == "furin_root"));
+    assert_eq!(Ruleset::builtin().tables().cue("shop_open").unwrap(), "tvJingle", "the built-in rules do not change");
+}
+
+#[test]
+fn a_mod_cannot_break_what_the_clock_the_lighting_and_the_sound_walker_need() {
+    for (source, named) in [
+        (r#"data:modify { type = "cue", name = "doorbell", key = "nothing" }"#, "not one the content has a sound for"),
+        (r#"data:extend { { type = "cue", name = "weather", key = "chime" } }"#, "raises no cue"),
+        (r#"data:remove { type = "cue", name = "shop_pay" }"#, "`shop_pay` is missing"),
+        (r#"data:extend { { type = "sound_cue", name = "twin", cue = "otama" } }"#, "repeats the cue key"),
+        (
+            r#"data:modify { type = "sound_cue", name = "otamaSound", cue = "nothing" }"#,
+            "not one the content has a sound for",
+        ),
+        (r#"data:remove { type = "sound_element", name = "osaka_mdl_root" }"#, "osaka_mdl_root"),
+        (r#"data:extend { { type = "sound_element", name = "party" } }"#, "<item>_root"),
+        (r#"data:remove { type = "palette", name = "dawn" }"#, "4 palettes"),
+        (
+            r#"data:modify { type = "palette", name = "dawn", vectors = { { 2, 0, 0, 1 }, { 0, 0, 0, 1 }, { 0, 0, 0, 1 }, { 0, 0, 0, 1 } } }"#,
+            "not in 0..=1",
+        ),
+        (r#"data:remove { type = "time_fade", name = "skyCilinderDay" }"#, "5 time fades"),
+        (
+            r#"data:modify { type = "time_fade", name = "skyCilinderNight", materials = { "skyCilinderDay_m0", "x" } }"#,
+            "faded by more than one slot",
+        ),
+        (r#"data:modify { type = "world", name = "world", start_seconds = 90000 }"#, "not a second of the day"),
+        (r#"data:modify { type = "world", name = "world", start_ratio = -1 }"#, "not a rate"),
+        (r#"data:remove { type = "world", name = "world" }"#, "the world is missing"),
     ] {
         let error = refusal(&[mod_rules("bad", &[("bad", source)])]);
         assert_eq!(error.mod_id(), Some("bad"), "{source}: {error}");

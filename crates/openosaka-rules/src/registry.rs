@@ -43,6 +43,12 @@ pub(crate) enum Shape {
     Node,
     /// The name of a clip group of the content.
     ClipGroup,
+    /// One of the cue keys of the game's audio dispatch.
+    CueKey,
+    /// A list of this many lists of this many numbers each.
+    Rows(usize, usize),
+    /// A list of this many strings.
+    Texts(usize),
 }
 
 /// One field of a type, as a mod author reads it.
@@ -354,11 +360,73 @@ pub(crate) const KINDS: &[Kind] = &[
             field("hidden_size", Shape::Number, true, "The size of a puff of smoke before its particle starts."),
         ],
     },
+    Kind {
+        name: "sound_cue",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A scene node that fires a sound cue while its gate is open: `name` is the node. The nodes keep their \
+                  declaration order, which is the slot order of the cue handles. A node no model has never fires. Each \
+                  cue key belongs to at most one node, and at least one node must remain.",
+        fields: &[field("cue", Shape::CueKey, true, "The cue the node fires.")],
+    },
+    Kind {
+        name: "sound_element",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A scene element the sound walker visits, named `<item>_root`. The elements keep their declaration \
+                  order, which is the order simultaneous cues play in. A model whose element is not listed is visited \
+                  last. The actor's element `osaka_mdl_root` must stay.",
+        fields: &[],
+    },
+    Kind {
+        name: "cue",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The sound cue the simulation raises for an event. There is one per event, named `shop_open` (the TV \
+                  shop's jingle on its first active update), `shop_pay` (its register on the purchase) and `doorbell` \
+                  (the chime). Change them with `data:modify`.",
+        fields: &[field("key", Shape::CueKey, true, "The cue to play.")],
+    },
+    Kind {
+        name: "world",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The world clock at the start. There is one, named `world`; change it with `data:modify`.",
+        fields: &[
+            field(
+                "start_seconds",
+                Shape::Number,
+                true,
+                "The second of the day the clock starts at, from 0 up to but not including 86400. 64800 is 18:00.",
+            ),
+            field("start_ratio", Shape::Number, true, "Game seconds that pass per real second. Not negative."),
+        ],
+    },
+    Kind {
+        name: "palette",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The four colour vectors of one lighting palette: the point light, the ambient light and the other two \
+                  light owners. The lighting blends five palettes, in the order dawn, noon, evening, night and the night \
+                  of a sleeping actor: the order is the meaning and the names are labels. Exactly five must remain.",
+        fields: &[field(
+            "vectors",
+            Shape::Rows(4, 4),
+            true,
+            "Four vectors of four numbers each, every one from 0 to 1.",
+        )],
+    },
+    Kind {
+        name: "time_fade",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A scene node gate and two materials that the hour fades: `name` is the node. The world drives six, in \
+                  order, and exactly six must remain. A node or a material no model has does nothing. A material follows \
+                  one fade only.",
+        fields: &[field("materials", Shape::Texts(2), true, "The names of the two materials the fade colours.")],
+    },
     closed("action"),
     closed("alternative"),
-    closed("sound_cue"),
-    closed("sound_element"),
-    closed("cue"),
     closed("model_set"),
     closed("item_model"),
     closed("item_handle"),
@@ -366,9 +434,6 @@ pub(crate) const KINDS: &[Kind] = &[
     closed("clothing_sprite"),
     closed("end_texture"),
     closed("end_material"),
-    closed("world"),
-    closed("palette"),
-    closed("time_fade"),
     closed("model_role"),
     closed("overlay_light"),
     closed("light_owner"),
