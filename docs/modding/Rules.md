@@ -1,8 +1,8 @@
 # Rules
 
 A mod with `api = 3` can change what the actor decides to do: the odds of a gate, which scripts a choice may pick and with
-what weight, what a script queues, and which script replaces another. Rules are Luau text files in the `rules/` folder
-of the mod.
+what weight, what a script queues, and which script replaces another. It can also change what the shop sells and the
+wardrobe holds, and the TV shop's and the ending's timing. Rules are Luau text files in the `rules/` folder of the mod.
 
 ```text
 my-mod/
@@ -43,7 +43,8 @@ an error that names the file.
 ## Types a mod may use
 
 The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`, `choice`, `choice_stage`, `choice_record`,
-`replace`, `script` and `command`) with each of their fields. The game checks these limits when the rules load:
+`replace`, `script`, `command`, `item`, `accessory`, `garment`, `shop` and `ending`) with each of their fields. The game
+checks these limits when the rules load:
 
 - A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
 - Every stage keeps one record of the original layer with no `when` and a fixed weight, so a pick always has an answer.
@@ -52,8 +53,8 @@ The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`,
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
 - A record's `key` and a replacement's `from` and `to` must name scripts that exist.
 
-Other types of rules (items, clothes, the shop, the ending and so on) are not open to mods: a file that declares, changes
-or removes one is refused, and the message lists the types it may use.
+Other types of rules (sound cues, lighting, the catalogs of the scene and so on) are not open to mods: a file that declares,
+changes or removes one is refused, and the message lists the types it may use.
 
 ## Layers
 
@@ -69,6 +70,43 @@ which queues commands and draws from the game's random stream. [Rules reference]
 The built-in rules are written with the same calls: the Luau files under `crates/openosaka-rules/rules/` of the source tree
 (`gates`, `choices`, `scripts_original`, `scripts_openosaka`, `commands`) are examples for the commands a script queues and
 for the shape of a choice.
+
+## Items, clothes, the shop and the ending
+
+The shop's rules are open to mods too: `item`, `accessory`, `garment`, `shop` and `ending`. A new item needs what its class
+needs:
+
+```lua
+data:extend {
+  { type = "item", name = "myCap", class = "accessory", price = 1200 },
+  { type = "accessory", name = "myCap", node = "cap_Mugiwara", bucket = 0 },
+  { type = "item", name = "myDress", class = "clothing", price = 3000 },
+  { type = "garment", name = "myDress", ordinary_excluded = false, node = "miniSkirt", alternative = 0,
+    pairs = { { "miniSkirt_m4", "clothHatan.tga" } } },
+  { type = "item", name = "myCoupon", class = "room", price = 500 },
+}
+data:modify { type = "item", name = "milk", price = 100 }
+data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
+```
+
+- An accessory item needs an `accessory` of its name and a clothing item a `garment` of its name. A `room` item stands
+  alone: the actor can own it and a rule can ask `f.active("myCoupon")`, but it has no model in the room.
+- The game keeps items in key order, so `after` and `before` do nothing for them. The wardrobe and the accessories keep
+  their declaration order, and the wardrobe holds at most 32 garments.
+- The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must
+  stay, with their classes, because the game reads them by name. Only `ending` is of the class `ending`.
+- Removing an item takes away its model, its card and its picture in the shop. Remove its `accessory` or `garment` too.
+- The shop's card and picture of an item come from catalogs a mod cannot change yet, so an item a mod adds shows no card
+  in the TV shop.
+- `shop` and `ending` are one prototype each, named `shop` and `ending`: change them with `data:modify`.
+
+A node, a wardrobe texture or a clip group that a rule names must exist. The game looks for a node in the models it loads,
+which include the models a mod replaces, for a texture in the content's textures by the name of its file (`foo.tga` is
+the texture `FOO`) and for a clip group among the animations. `openosaka mod build` refuses a mod that names one it does
+not find, and says which field. A mod can bring the node in a model it replaces and the texture among its own textures.
+
+A save keeps what the game cannot place: a mod's item that is owned stays in the save while the mod is off, and comes back
+when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned.
 
 ## What a file can use
 
@@ -87,7 +125,8 @@ refuse a mod whose rules do not load. The error names the file.
 
 At start the game runs the rules again with every applied mod. A mod whose rules no longer load (another mod removed a
 rule it changes, or changed it in a way it cannot follow) is left out, with the mods that require it, and the game prints
-`mod <id> ignored: its rules do not load: ...`. The other mods keep playing.
+`mod <id> ignored: its rules do not load: ...`. The same happens to a mod whose rules name an asset the content no longer
+holds: `mod <id> ignored: its rules name an asset the content lacks: ...`. The other mods keep playing.
 
 `openosaka mod list` shows, for each mod, what its rule files add (`+`), change (`~`) and remove (`-`), and lists as a
 conflict a rule that two mods change or remove. The last mod in the load order runs on what the other left.

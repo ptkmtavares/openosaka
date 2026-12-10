@@ -70,7 +70,8 @@ owns the state, the random numbers and the clock; Luau says what Osaka decides.
 - The sandbox has only `math`, withholds `math.random`, and limits each call to 2,000,000 instructions and 64 MiB of
   memory. A rule can only draw from the game's own generator, so a game replays exactly, and a broken rule is stopped
   with an error.
-- Mods cannot ship rules, so a mod cannot change how the game plays.
+- A mod can ship rule files of its own, so a mod can change how the game plays: the draws, the choices, the scripts, the
+  items, the wardrobe and the shop and ending timing. The other rules are not open to mods yet.
 
 ## Comfort and accessibility
 
