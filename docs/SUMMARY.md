@@ -31,6 +31,7 @@
 - [Mod layout](modding/Mod-Layout.md)
 - [Textures and UI](modding/Textures-and-UI.md)
 - [Sounds](modding/Sounds.md)
+- [Rules](modding/Rules.md)
 - [Models](modding/Models.md)
 - [Material patches](modding/Material-Patches.md)
 - [Mesh patches](modding/Mesh-Patches.md)

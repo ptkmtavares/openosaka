@@ -42,6 +42,7 @@ The reasons and what to do:
 | ``source `<id>` or `<id>.zip` not found in <dir>; run ...`` | The source was deleted but its line is still in `order.txt`. Remove the line, or restore the source. |
 | `mod.toml id ... does not match the folder name` | The `id` in `mod.toml` differs from the name of the folder or zip in the mods directory. Rename one to match the other, then `mod build`. |
 | `mod.toml has a [behavior] section ...` | Remove the `[behavior]` section ([Mod-Manifest](Mod-Manifest.md)). |
+| `its rules do not load: ...` | The rule files of the mod no longer load with the built-in rules and the mods before it. The text after it names the file and what failed. Fix the file, or the order of the mods, then `mod build` ([Rules](Rules.md)). The mods that require this one are skipped with it. |
 
 Lines about `order.txt` itself are also warnings: `order.txt line N: invalid mod id ..., ignored` and `order.txt line
 N: mod <id> is listed again, the first position is kept`.
@@ -62,6 +63,8 @@ A refusal names the file, node or material that caused it, and `mod add` leaves 
 | `models/OSAKA: contract violation: OSAKA: materials patch names "x", which is not a material of the model` | A material patch names a material the model does not have. Material names are case-sensitive; take them from the model ([Material-Patches](Material-Patches.md)). |
 | `unknown field transparency, expected one of name, rgba, alpha, texture` | A material patch takes only those four keys ([Material-Patches](Material-Patches.md)). |
 | `textures/big.png: image 8193x2: each side must be between 1 and 8192 pixels` | Shrink the image ([Textures-and-UI](Textures-and-UI.md)). |
+| `the rules of mod <id> do not load: ...` | A rule file has a syntax error, uses a name it cannot see, changes a rule that does not exist or a type that is not open to mods. The text names the file ([Rules](Rules.md)). |
+| `rules/<file>: rules require manifest API 3` | Set `api = 3` in `mod.toml`. |
 | `sounds/HELI2.wav: truncated WAV: ...` | The file is cut short; export it again ([Sounds](Sounds.md)). |
 | `<a> and <b> produce the same resource ...` | Two files in the mod map to one resource (`x.png` and `X.ktx2`, or `.wav` and `.opus`). Keep one. |
 | `the mod.toml ID (...) does not match the folder or zip name (...)` | `mod build` needs the installed folder or zip to be named after the `id`. |
