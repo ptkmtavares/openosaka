@@ -17,7 +17,8 @@ use openosaka_config::{
 };
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
-    CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, pacer::interval, power::frame_cap, with_world,
+    CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, pacer::interval, power::frame_cap,
+    with_world_recovering,
 };
 
 /// The `--version` text, built once at startup (clap keeps `&'static str`).
@@ -126,7 +127,7 @@ impl Run {
     pub(crate) fn with_world<R>(
         &self,
         pointer: &CameraPointer,
-        run: impl FnOnce(WorldInput<'_>) -> Result<R, Box<dyn Error>>,
+        run: impl FnMut(WorldInput<'_>) -> Result<R, Box<dyn Error>>,
     ) -> Result<R, Box<dyn Error>> {
         let content = ContentStore::open_with_mods(&self.content, &self.settings.mods_dir())
             .map_err(|error| format!("content at {}: {error}", self.content.display()))?;
@@ -155,7 +156,7 @@ impl Run {
             console: Console::to(&print_line),
             journal: self.journal.clone(),
         };
-        with_world(spec, run)
+        with_world_recovering(spec, run)
     }
 }
 

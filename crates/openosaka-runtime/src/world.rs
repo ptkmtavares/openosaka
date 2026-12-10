@@ -24,7 +24,7 @@ mod visual;
 pub use autonomous::Autonomous;
 #[cfg(feature = "audio")]
 pub use build::AudioSetup;
-pub use build::{WorldInput, WorldSpec, with_world};
+pub use build::{WorldInput, WorldSpec, with_world, with_world_recovering};
 pub use canvas::{CanvasError, clip_mask, window_size, window_size_for};
 pub use console::Console;
 pub use diagnostics::{headless, report};

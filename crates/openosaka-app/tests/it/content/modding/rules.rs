@@ -3,9 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use openosaka_config::{Pacing, VisualOptions};
 use openosaka_content::ContentStore;
 use openosaka_import::modpack;
 use openosaka_runtime::session::{Session, SessionConfig};
+use openosaka_runtime::{CameraPointer, Console, WorldError, WorldSpec, headless, with_world_recovering};
 
 /// A mod that makes `wash` the only thing the actor picks when it has nothing to do.
 const ONLY_WASH: &str = r#"
@@ -78,4 +80,58 @@ fn a_mod_rule_that_fails_while_playing_stops_the_step_and_names_its_file() {
         .expect_err("the pick calls the function");
     let message = error.to_string();
     assert!(message.contains("nobody_declared_this") && message.contains("broken/pick.luau"), "{message}");
+}
+
+/// A headless, silent world over `store`.
+fn spec<'a>(store: &'a ContentStore, pointer: &'a CameraPointer) -> WorldSpec<'a> {
+    WorldSpec {
+        content: store,
+        seed: Some(1),
+        world_seconds: None,
+        pacing: Pacing::Modern,
+        visual: VisualOptions::original(),
+        resolution: Some(1),
+        camera_auto: None,
+        hirahira: None,
+        hidden_content: false,
+        menu: false,
+        initialize: false,
+        clip: false,
+        audio: Some(false),
+        volume: 0,
+        mute_when_hidden: true,
+        headless: true,
+        clicks: Vec::new(),
+        pointer,
+        persistence: None,
+        autobuy_ms: None,
+        console: Console::silent(),
+        journal: None,
+    }
+}
+
+/// The game starts again without the mod whose rule failed while playing, and the other mods stay.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_mod_rule_that_fails_while_playing_is_left_out_and_the_world_starts_again() {
+    let scratch = openosaka_testkit::Scratch::new("mod-rules-recovery");
+    let content = openosaka_testkit::content();
+    let mods = scratch.join("mods");
+    for (id, rules) in [("washer", ONLY_WASH), ("broken", FAILING_RECORD)] {
+        modpack::add(&content, &mods, &rules_mod(&scratch, id, rules)).expect("install");
+    }
+    let store = ContentStore::open_with_mods(&content, &mods).unwrap();
+    assert_eq!(store.mods().len(), 2, "{:?}", store.warnings());
+
+    let pointer = CameraPointer::default();
+    let mut attempts = Vec::new();
+    let updates = with_world_recovering::<_, WorldError>(spec(&store, &pointer), |input| {
+        attempts.push(input.content.mods().iter().map(|info| info.id.clone()).collect::<Vec<_>>());
+        let mut world = input.build()?;
+        headless(&mut world, u64::from(PASSES))?;
+        Ok(world.sim.updates())
+    })
+    .expect("the world runs once the failing mod is left out");
+    assert_eq!(updates, u64::from(PASSES));
+    assert_eq!(attempts, [vec!["washer".to_owned(), "broken".to_owned()], vec!["washer".to_owned()]]);
 }

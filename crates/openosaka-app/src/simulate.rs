@@ -28,7 +28,7 @@ use std::{error::Error, path::PathBuf};
 
 use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Persistence, Settings};
 use openosaka_content::ContentStore;
-use openosaka_runtime::{CameraPointer, Console, WorldSpec, headless, with_world};
+use openosaka_runtime::{CameraPointer, Console, WorldSpec, headless, with_world_recovering};
 #[cfg(feature = "window")]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "window")]
@@ -143,7 +143,7 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         console: Console::to(&print_line),
         journal: options.journal.clone(),
     };
-    let switch_requested = with_world(spec, |input| -> Result<bool, Box<dyn Error>> {
+    let switch_requested = with_world_recovering(spec, |input| -> Result<bool, Box<dyn Error>> {
         match options.headless_passes {
             Some(passes) => headless(&mut input.build()?, passes).map(|()| false).map_err(Into::into),
             #[cfg(feature = "window")]

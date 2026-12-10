@@ -267,6 +267,7 @@ impl<'s> WorldInput<'s> {
 }
 
 /// Everything `with_world` needs besides the presentation.
+#[derive(Clone)]
 pub struct WorldSpec<'a> {
     /// The imported content (`Settings::content_dir`, opened by the frontend).
     pub content: &'a ContentStore,
@@ -419,11 +420,68 @@ pub fn with_world<R, E: From<WorldError>>(
     with_world_replay(spec, None, run)
 }
 
+/// [`with_world`] for a frontend that can run the world again. A mod whose rule function fails while the game runs,
+/// which an error naming one of its rule files shows, is left out together with the mods that require it, a `warning`
+/// of the store says why, and the world starts again on the rest. A failure that names no rule file of a mod is the
+/// result, like any other. Every mod left out makes the next attempt smaller, so the loop ends.
+pub fn with_world_recovering<R, E: From<WorldError> + fmt::Display>(
+    spec: WorldSpec<'_>,
+    mut run: impl FnMut(WorldInput<'_>) -> Result<R, E>,
+) -> Result<R, E> {
+    /// Longest part of the failure the warning quotes.
+    const QUOTED: usize = 240;
+    let mut reduced: Option<ContentStore> = None;
+    loop {
+        let content = reduced.as_ref().unwrap_or(spec.content);
+        let announce = reduced.is_none();
+        let attempt = WorldSpec { content, ..spec.clone() };
+        let error = match world_attempts(attempt, None, announce, &mut run) {
+            Err(error) => error,
+            done => return done,
+        };
+        let message = error.to_string();
+        let culprits: Vec<&str> = content
+            .mod_rules()
+            .iter()
+            .filter(|rules| rules.files.iter().any(|file| message.contains(&file.name)))
+            .map(|rules| rules.id.as_str())
+            .collect();
+        if culprits.is_empty() || !message.contains("rules: ") {
+            return Err(error);
+        }
+        let first_line = message.lines().next().unwrap_or_default();
+        let quoted: String = first_line.chars().take(QUOTED).collect();
+        let reason = format!("its rules failed while playing: {quoted}");
+        let skipped: Vec<(&str, &str)> = culprits.iter().map(|id| (*id, reason.as_str())).collect();
+        let next = match content.without_mods(&skipped) {
+            Ok(next) if next.mods().len() < content.mods().len() => next,
+            Ok(_) => return Err(error),
+            Err(source) => return Err(WorldError::Content(source).into()),
+        };
+        for warning in &next.warnings()[content.warnings().len()..] {
+            eprintln!("{warning}");
+        }
+        eprintln!("the game starts again without the mod(s) whose rules failed");
+        reduced = Some(next);
+    }
+}
+
 /// [`with_world`] with a routine image to restore the simulation from instead of starting it (the replay of a
 /// journaled session that began from a routine).
 pub(super) fn with_world_replay<R, E: From<WorldError>>(
     spec: WorldSpec<'_>,
     replay_routine: Option<&[u8]>,
+    run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
+) -> Result<R, E> {
+    world_attempts(spec, replay_routine, true, run)
+}
+
+/// The attempts of [`with_world`]: the session's content and rules, then the base content alone when a layer breaks the
+/// world. `announce` prints the store's warnings, which a later attempt of [`with_world_recovering`] has printed.
+fn world_attempts<R, E: From<WorldError>>(
+    spec: WorldSpec<'_>,
+    replay_routine: Option<&[u8]>,
+    announce: bool,
     run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
 ) -> Result<R, E> {
     let mut run = Some(run);
@@ -434,8 +492,10 @@ pub(super) fn with_world_replay<R, E: From<WorldError>>(
         Err(error) => (None, Some(error)),
     };
     let content = resolution.as_ref().map_or(spec.content, |resolution| resolution.content(spec.content));
-    for warning in content.warnings() {
-        eprintln!("{warning}");
+    if announce {
+        for warning in content.warnings() {
+            eprintln!("{warning}");
+        }
     }
     let first = match unresolved {
         Some(error) => Err(Failure::Content(WorldError::Rules(error))),
