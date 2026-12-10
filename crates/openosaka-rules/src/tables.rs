@@ -25,7 +25,7 @@ pub use shop::{EndingTuning, ShopTuning};
 pub use world::{FADES, FadeDef, PALETTES, PaletteDef, WorldDef};
 
 use crate::registry::{Family, family_of};
-use crate::stage::{DataStage, SourceFile, Touch};
+use crate::stage::{DataStage, Operation, SourceFile, Touch};
 use crate::vm::{ScriptError, Vm};
 use mlua::Table;
 
@@ -95,14 +95,10 @@ impl TableDefs {
             .ok_or_else(|| ScriptError::invalid(format!("the cue `{event}` is missing")))
     }
 
-    /// Fails on what the simulation would otherwise meet as a panic or a silent change of order: receivers out of key-byte
-    /// order (the item map's order, which the candidate scan follows), an accessory without a receiver or a receiver of the
+    /// Fails on what the simulation would otherwise meet as a panic: an accessory without a receiver or a receiver of the
     /// class without an accessory, a garment that selects a missing body variant and a wardrobe too large for its bit mask.
     pub(crate) fn check(&self) -> Result<(), ScriptError> {
         let invalid = |message: String| Err(ScriptError::invalid(message));
-        if let Some(pair) = self.items.windows(2).find(|pair| pair[0].name.as_bytes() >= pair[1].name.as_bytes()) {
-            return invalid(format!("the items are not in key-byte order at `{}`, `{}`", pair[0].name, pair[1].name));
-        }
         for accessory in &self.accessories {
             let class = self.items.iter().find(|item| item.name == accessory.name).map(|item| item.class);
             if class != Some(ItemClass::Accessory) {
@@ -161,6 +157,56 @@ impl TableDefs {
     }
 }
 
+/// The items the simulation names, with the class each has. The actor's constructor owns `chair`, `door`, `tv`,
+/// `clothDefault`, `clothPink` and `nenekoCap`; the room reads `kotatsu`, the dream `chiyoMimi` and the ending scene
+/// `ending`, so the rules cannot do without them. Source: `0042f13e..00433e2a`, `00422390`.
+const REQUIRED_ITEMS: [(&str, ItemClass); 9] = [
+    ("chair", ItemClass::RoomItem),
+    ("door", ItemClass::RoomItem),
+    ("tv", ItemClass::RoomItem),
+    ("kotatsu", ItemClass::RoomItem),
+    ("clothDefault", ItemClass::Clothing),
+    ("clothPink", ItemClass::Clothing),
+    ("nenekoCap", ItemClass::Accessory),
+    ("chiyoMimi", ItemClass::Accessory),
+    ("ending", ItemClass::Ending),
+];
+
+impl TableDefs {
+    /// Fails on a complete set of rules that lacks what the simulation names: an item it reads by name, or a wardrobe that
+    /// does not match the clothing items. A partial set of files, which tests load, is not complete.
+    pub(crate) fn check_complete(&self) -> Result<(), ScriptError> {
+        let invalid = |message: String| Err(ScriptError::invalid(message));
+        for (name, class) in REQUIRED_ITEMS {
+            match self.items.iter().find(|item| item.name == name) {
+                None => return invalid(format!("the item `{name}` is missing, and the game reads it by name")),
+                Some(item) if item.class != class => {
+                    return invalid(format!("the item `{name}` is not of the class the game reads it as"));
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some(item) = self.items.iter().find(|item| item.class == ItemClass::Ending && item.name != "ending") {
+            return invalid(format!(
+                "the item `{}` is of the class ending, which only the item `ending` is",
+                item.name
+            ));
+        }
+        for item in self.items.iter().filter(|item| item.class == ItemClass::Clothing) {
+            if !self.garments.iter().any(|garment| garment.name == item.name) {
+                return invalid(format!("the clothing item `{}` has no garment", item.name));
+            }
+        }
+        for garment in &self.garments {
+            let class = self.items.iter().find(|item| item.name == garment.name).map(|item| item.class);
+            if class != Some(ItemClass::Clothing) {
+                return invalid(format!("the garment `{}` is not an item of the class clothing", garment.name));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Declares one prototype of the tables.
 fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
     match kind {
@@ -216,6 +262,16 @@ pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Tou
         declare(&mut defs, &prototype.kind, &prototype.table, &prototype.name, &what)
             .map_err(|e| e.declared_in(&prototype.origin))?;
     }
+    let removed: Vec<&str> = prototypes
+        .touches()
+        .iter()
+        .filter(|touch| touch.operation == Operation::Remove && touch.kind == "item")
+        .map(|touch| touch.name.as_str())
+        .filter(|name| !defs.items.iter().any(|item| item.name == *name))
+        .collect();
+    defs.forget_removed_items(&removed);
+    // The item map is ordered by key bytes, which the candidate scan follows: a declaration's place does not matter.
+    defs.items.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
     defs.check()?;
     Ok((defs, prototypes.touches().to_vec()))
 }
@@ -327,10 +383,6 @@ mod tests {
             ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = -1 } }", "whole number"),
             ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = 1.5 } }", "whole number"),
             ("data:extend { { type = \"item\", name = \"x\", class = \"room\", price = \"1\" } }", "not a number"),
-            (
-                "data:extend { { type = \"item\", name = \"b\", class = \"room\", price = 1 }, { type = \"item\", name = \"a\", class = \"room\", price = 1 } }",
-                "key-byte order",
-            ),
             ("data:extend { { type = \"accessory\", name = \"x\", node = \"n\", bucket = 5 } }", "bucket"),
             (
                 "data:extend { { type = \"accessory\", name = \"x\", node = \"n\", bucket = 1 } }",

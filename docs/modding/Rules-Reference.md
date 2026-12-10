@@ -73,6 +73,76 @@ A command name a script may queue. The name may have capitals.
 
 It has no fields besides `type` and `name`.
 
+### `item`
+
+Something the shop sells and the actor can own: an accessory, a piece of clothing, a room object or the ending. The game keeps items in key order, as the original keeps its registry, whatever `after` and `before` say. The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must stay, with their classes. A new item shows no card or picture in the shop: those come from catalogs a mod cannot change yet.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `class` | `"accessory"`, `"clothing"`, `"room"`, `"ending"` | yes | What the item is. An accessory item needs an `accessory` of its name and a piece of clothing a `garment` of its name. Only the item `ending` is of the class `ending`. |
+| `price` | whole number | yes | The balance the actor needs before the shop offers the item, which is also what it costs. |
+
+### `accessory`
+
+How an accessory item looks on the actor. Every item of the class `accessory` has exactly one, and the accessories keep their declaration order.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `node` | name of a scene node | yes | The scene node shown while the accessory is worn. |
+| `bucket` | whole number | yes | The group the accessory changes within, from 0 to 4: 0 caps, 1 ears, 2 glasses, 3 tails and belts, 4 sets. |
+
+### `garment`
+
+A piece of clothing in the wardrobe. Every item of the class `clothing` has exactly one, the wardrobe keeps their declaration order and holds at most 32.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `ordinary_excluded` | boolean | yes | Whether ordinary play, without hirahira mode, leaves the garment out of the wardrobe. |
+| `node` | name of a scene node | no | The scene node the garment shows, if it has one. |
+| `alternative` | whole number | yes | The body variant the garment selects: 0 is `osaka2003E` and 1 is `osaka2003ENagasode`. |
+| `pairs` | list of `{ material, texture }` pairs | no | The textures the garment sets, as `{ material, texture }` pairs. A texture is a file name such as `osaka_armEtona.tga` whose image the content holds. |
+
+### `shop`
+
+The TV shop: its clips, its timing and the money dial. There is one, named `shop`; change it with `data:modify`.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `normal_clip` | name of a clip group | yes | The clip group of the normal offer pose. |
+| `ending_clip` | name of a clip group | yes | The clip group of the open frame at the start of an offer. |
+| `animate_clip` | name of a clip group | yes | The clip group of the sale board. |
+| `countdown_rate` | number | yes | Money units per millisecond at which the displayed balance approaches the wallet. Above zero. |
+| `close_after_ms` | number | yes | Milliseconds before a completed or expired offer closes. Not negative. |
+| `spin_step` | number | yes | What the spin of the offered item gains per shop update. |
+| `dial_initial_rate` | number | yes | The rate each wheel of the money dial has when it loads. |
+| `dial_ease_rate` | number | yes | The scale of a wheel's elapsed time into its easing phase. Above zero. |
+| `dial_ease_limit` | number | yes | The phase at which a wheel reaches its target without easing. |
+| `dial_ease_base` | number | yes | The initial amplitude of a wheel's eased offset. |
+| `dial_ease_curve_rate` | number | yes | How much the amplitude of the eased offset falls per phase unit. |
+| `dial_ease_angle` | number | yes | The angular scale of the easing cosine. |
+
+### `ending`
+
+The ending scene: its clip, timers, counters and smoke. There is one, named `ending`; change it with `data:modify`. Times are milliseconds.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `roll_group` | name of a clip group | yes | The clip group of the credits roll. |
+| `roll_speed` | number | yes | The animation speed of the roll. Above zero. |
+| `camera_distance` | number | yes | The camera distance the opening sets. |
+| `init_duration_ms` | number | yes | How long the opening lasts. |
+| `camera_eye` | list of 3 numbers | yes | The eye position the opening writes. |
+| `fade_out_mask_start_ms` | number | yes | When the mask of the fade out starts. |
+| `fade_out_mask_end_ms` | number | yes | When the mask of the fade out ends. After `fade_out_mask_start_ms`. |
+| `fade_out_end_ms` | number | yes | When the fade out ends. |
+| `fade_in_mask_start_ms` | number | yes | When the mask of the fade in starts. |
+| `fade_in_mask_end_ms` | number | yes | When the mask of the fade in ends, and the fade in with it. After `fade_in_mask_start_ms`. |
+| `freeze_from_roll_update` | whole number | yes | The roll update from which the scene freezes. |
+| `exit_last_update` | whole number | yes | The exit update that finishes the scene. |
+| `emission_start` | list of 3 numbers | yes | The start of the segment the smoke is emitted along. |
+| `emission_end` | list of 3 numbers | yes | The end of that segment. |
+| `hidden_size` | number | yes | The size of a puff of smoke before its particle starts. |
+
 ## Facts
 
 A condition, a weight and a stage receive the facts `f`.

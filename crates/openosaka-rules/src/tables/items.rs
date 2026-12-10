@@ -5,6 +5,7 @@ use crate::layer::Layer;
 use crate::read::{
     self, flag, only_fields, required_flag, required_number, required_text, required_whole, table, text, text_pair,
 };
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -156,7 +157,7 @@ fn pairs_of(prototype: &Table, what: &str) -> Result<Vec<PairDef>, ScriptError> 
 }
 
 pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "class", "price"], what)?;
+    only_fields(prototype, &registry::accepted("item"), what)?;
     let class = required_text(prototype, "class", what)?;
     let class = match class.as_str() {
         "accessory" => ItemClass::Accessory,
@@ -183,7 +184,7 @@ pub(super) fn declare_accessory(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "node", "bucket"], what)?;
+    only_fields(prototype, &registry::accepted("accessory"), what)?;
     let node = required_text(prototype, "node", what)?;
     let bucket = required_whole(prototype, "bucket", MAX_BUCKET, what)? as usize;
     if defs.accessories.iter().any(|accessory| accessory.name == name) {
@@ -273,7 +274,7 @@ pub(super) fn declare_garment(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "ordinary_excluded", "node", "alternative", "pairs"], what)?;
+    only_fields(prototype, &registry::accepted("garment"), what)?;
     let ordinary_excluded = required_flag(prototype, "ordinary_excluded", what)?;
     let node = text(prototype, "node", what)?;
     let alternative = required_whole(prototype, "alternative", u32::MAX, what)? as usize;

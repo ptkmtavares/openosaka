@@ -1,0 +1,280 @@
+//! The assets the rules name: scene nodes, wardrobe textures and clip groups.
+//!
+//! The scene reads these names while it builds a world and refuses one that is not there, with an error that names no mod.
+//! A mod that sets one is therefore checked before the world is built: [`Ruleset::missing_assets`] lists the references
+//! the mods' prototypes make that an [`Assets`] does not hold, each with the mod that wrote it. The game checks them when
+//! it resolves the rules of a session and `mod build` checks them against what the mod brings.
+
+use crate::ruleset::Ruleset;
+use crate::stage::Operation;
+use openosaka_content::{ContentStore, ModelAsset};
+use std::cell::OnceCell;
+use std::collections::HashSet;
+
+/// What the content holds, as the scene looks it up.
+pub trait Assets {
+    /// Whether a scene node of this name exists in the models the scene loads.
+    fn has_node(&self, name: &str) -> bool;
+    /// Whether the content holds the image of this wardrobe texture file, such as `osaka_armEtona.tga`.
+    fn has_texture(&self, file: &str) -> bool;
+    /// Whether the content holds this clip group.
+    fn has_clip_group(&self, group: &str) -> bool;
+}
+
+/// A reference a mod's prototype makes to an asset the content does not hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingAsset {
+    /// The mod that wrote the reference.
+    pub owner: String,
+    /// What is missing, with the prototype and field that names it.
+    pub what: String,
+}
+
+/// The catalog name of the wardrobe texture file `file`: `foo.bar.tga` is `FOO_BAR`. `None` for a name that is not a `.tga`.
+pub fn texture_logical_name(file: &str) -> Option<String> {
+    let stem = file
+        .len()
+        .checked_sub(".tga".len())
+        .filter(|&at| file.is_char_boundary(at) && file[at..].eq_ignore_ascii_case(".tga"))
+        .map(|at| &file[..at])?;
+    Some(stem.chars().map(|c| if c == '.' { '_' } else { c.to_ascii_uppercase() }).collect())
+}
+
+/// The name a node is looked up by: the scene drops the `::the` instance suffix.
+pub fn node_lookup_name(name: &str) -> &str {
+    name.strip_suffix("::the").unwrap_or(name)
+}
+
+/// The names the scene finds nodes of `model` by: its transforms and its scene nodes.
+pub fn scene_node_names(model: &ModelAsset) -> impl Iterator<Item = &str> {
+    model
+        .transforms
+        .iter()
+        .map(|transform| transform.name.as_str())
+        .chain(model.nodes.iter().map(|node| node.name.as_str()))
+}
+
+/// One reference of a prototype: the field that holds it and the asset it names.
+enum Reference<'a> {
+    Node(&'a str),
+    Texture(&'a str),
+    ClipGroup(&'a str),
+}
+
+impl Ruleset {
+    /// The references that the prototypes the mods declared or changed make to assets `assets` does not hold, in the
+    /// order of the mods' calls. Each names the mod that last set the field. The built-in prototypes are not checked: the
+    /// game ships with the assets they name.
+    pub fn missing_assets(&self, assets: &dyn Assets) -> Vec<MissingAsset> {
+        let touches = self.touches();
+        let mut missing = Vec::new();
+        let mut seen: Vec<(&str, &str)> = Vec::new();
+        for touch in touches.iter().filter(|touch| touch.operation != Operation::Remove) {
+            let target = (touch.kind.as_str(), touch.name.as_str());
+            if seen.contains(&target) {
+                continue;
+            }
+            seen.push(target);
+            for (field, reference) in self.references_of(target.0, target.1) {
+                let found = match reference {
+                    Reference::Node(name) => assets.has_node(node_lookup_name(name)),
+                    Reference::Texture(file) => texture_logical_name(file).is_some_and(|_| assets.has_texture(file)),
+                    Reference::ClipGroup(group) => assets.has_clip_group(group),
+                };
+                if found {
+                    continue;
+                }
+                let (what, value) = match reference {
+                    Reference::Node(value) => ("scene node", value),
+                    Reference::Texture(value) => ("texture", value),
+                    Reference::ClipGroup(value) => ("clip group", value),
+                };
+                let owner = touches
+                    .iter()
+                    .rev()
+                    .find(|touch| {
+                        (touch.kind.as_str(), touch.name.as_str()) == target
+                            && match touch.operation {
+                                Operation::Add => true,
+                                Operation::Modify => touch.fields.iter().any(|set| set == field),
+                                Operation::Remove => false,
+                            }
+                    })
+                    .map(|touch| touch.owner.clone());
+                if let Some(owner) = owner {
+                    missing.push(MissingAsset {
+                        owner,
+                        what: format!(
+                            "{} `{}` names the {what} `{value}`, which the content does not hold: field `{field}`",
+                            target.0, target.1
+                        ),
+                    });
+                }
+            }
+        }
+        missing
+    }
+
+    /// The asset references of the prototype `kind` `name` as the tables hold it, with the field of each.
+    fn references_of(&self, kind: &str, name: &str) -> Vec<(&'static str, Reference<'_>)> {
+        let tables = self.tables();
+        let mut references = Vec::new();
+        match kind {
+            "accessory" => {
+                if let Some(accessory) = tables.accessories.iter().find(|accessory| accessory.name == name) {
+                    references.push(("node", Reference::Node(&accessory.node)));
+                }
+            }
+            "garment" => {
+                if let Some(garment) = tables.garments.iter().find(|garment| garment.name == name) {
+                    if let Some(node) = &garment.node {
+                        references.push(("node", Reference::Node(node)));
+                    }
+                    references.extend(garment.pairs.iter().map(|pair| ("pairs", Reference::Texture(&pair.texture))));
+                }
+            }
+            "shop" => {
+                if let Some(shop) = &tables.shop {
+                    references.push(("normal_clip", Reference::ClipGroup(&shop.normal_clip)));
+                    references.push(("ending_clip", Reference::ClipGroup(&shop.ending_clip)));
+                    references.push(("animate_clip", Reference::ClipGroup(&shop.animate_clip)));
+                }
+            }
+            "ending" => {
+                if let Some(ending) = &tables.ending {
+                    references.push(("roll_group", Reference::ClipGroup(&ending.roll_group)));
+                }
+            }
+            _ => {}
+        }
+        references
+    }
+
+    /// The models the scene loads for the actor and the room, which hold the scene nodes a rule may name.
+    pub fn scene_models(&self) -> Vec<String> {
+        self.tables()
+            .catalog
+            .model_sets
+            .iter()
+            .find(|set| set.name == "autonomous")
+            .map(|set| set.models.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// [`Assets`] over a content store: the nodes of the models the scene loads are read on the first question about one.
+pub struct ContentAssets<'a> {
+    store: &'a ContentStore,
+    models: Vec<String>,
+    nodes: OnceCell<HashSet<String>>,
+}
+
+impl<'a> ContentAssets<'a> {
+    /// The assets of `store` as the scene of `ruleset` sees them.
+    pub fn new(store: &'a ContentStore, ruleset: &Ruleset) -> Self {
+        Self { store, models: ruleset.scene_models(), nodes: OnceCell::new() }
+    }
+}
+
+impl Assets for ContentAssets<'_> {
+    fn has_node(&self, name: &str) -> bool {
+        self.nodes
+            .get_or_init(|| {
+                let mut names = HashSet::new();
+                for model in self.models.iter().filter_map(|model| self.store.load_model(model).ok()) {
+                    names.extend(scene_node_names(&model).map(str::to_owned));
+                }
+                names
+            })
+            .contains(name)
+    }
+
+    fn has_texture(&self, file: &str) -> bool {
+        texture_logical_name(file).is_some_and(|key| self.store.origin(&format!("textures/{key}")).is_some())
+    }
+
+    fn has_clip_group(&self, group: &str) -> bool {
+        self.store.origin(&format!("anims/{group}")).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openosaka_content::{ModRules, RuleFile};
+
+    /// A world whose only assets are the ones listed.
+    struct Listed {
+        nodes: &'static [&'static str],
+        textures: &'static [&'static str],
+        groups: &'static [&'static str],
+    }
+
+    impl Assets for Listed {
+        fn has_node(&self, name: &str) -> bool {
+            self.nodes.contains(&name)
+        }
+        fn has_texture(&self, file: &str) -> bool {
+            self.textures.contains(&file)
+        }
+        fn has_clip_group(&self, group: &str) -> bool {
+            self.groups.contains(&group)
+        }
+    }
+
+    fn mod_with(id: &str, source: &str) -> ModRules {
+        ModRules {
+            id: id.to_owned(),
+            files: vec![RuleFile { name: format!("{id}/rules.luau"), source: source.to_owned() }],
+        }
+    }
+
+    #[test]
+    fn a_texture_file_has_a_catalog_name() {
+        assert_eq!(texture_logical_name("osaka_armEtona.tga").as_deref(), Some("OSAKA_ARMETONA"));
+        assert_eq!(texture_logical_name("a.b.TGA").as_deref(), Some("A_B"));
+        assert_eq!(texture_logical_name("a.png"), None);
+        assert_eq!(node_lookup_name("miniSkirt::the"), "miniSkirt");
+    }
+
+    #[test]
+    fn only_what_a_mod_wrote_is_checked_and_the_mod_that_wrote_it_is_named() {
+        let empty = Listed { nodes: &[], textures: &[], groups: &[] };
+        assert!(Ruleset::builtin().missing_assets(&empty).is_empty(), "the built-in rules are not checked");
+        let first = mod_with(
+            "first",
+            r#"data:extend {
+                { type = "item", name = "hat", class = "accessory", price = 1 },
+                { type = "accessory", name = "hat", node = "hatNode", bucket = 0 },
+            }"#,
+        );
+        let second = mod_with(
+            "second",
+            r#"data:modify { type = "accessory", name = "hat", node = "otherNode" }
+               data:modify { type = "shop", name = "shop", animate_clip = "noSuchClip" }"#,
+        );
+        let ruleset = Ruleset::with_mods(&[first, second]).expect("the rules load");
+        let assets = Listed { nodes: &["hatNode"], textures: &[], groups: &["tsu_hanTV", "tsu_hanTVEnding"] };
+        let missing = ruleset.missing_assets(&assets);
+        let owners: Vec<(&str, bool)> =
+            missing.iter().map(|m| (m.owner.as_str(), m.what.contains("otherNode"))).collect();
+        assert_eq!(owners, [("second", true), ("second", false)], "{missing:?}");
+        assert!(missing[1].what.contains("noSuchClip") && missing[1].what.contains("`animate_clip`"), "{missing:?}");
+        let kept =
+            Listed { nodes: &["otherNode"], textures: &[], groups: &["tsu_hanTV", "tsu_hanTVEnding", "noSuchClip"] };
+        assert!(ruleset.missing_assets(&kept).is_empty());
+    }
+
+    #[test]
+    fn a_garment_texture_must_be_a_tga_the_content_holds() {
+        let ruleset = Ruleset::with_mods(&[mod_with(
+            "dresser",
+            r#"data:modify { type = "garment", name = "swim", pairs = { { "osaka2003E_m1", "mine.tga" }, { "osaka2003E_m4", "mine.png" } } }"#,
+        )])
+        .expect("the rules load");
+        let assets = Listed { nodes: &[], textures: &["mine.tga", "mine.png"], groups: &[] };
+        let missing = ruleset.missing_assets(&assets);
+        assert_eq!(missing.len(), 1, "{missing:?}");
+        assert!(missing[0].what.contains("mine.png"), "{missing:?}");
+    }
+}

@@ -33,6 +33,16 @@ pub(crate) enum Shape {
     Function(&'static str),
     /// One of these strings.
     OneOf(&'static [&'static str]),
+    /// A whole number.
+    Whole,
+    /// A list of this many numbers.
+    Numbers(usize),
+    /// A list of `{ material, texture }` pairs, each written as two strings.
+    Pairs,
+    /// The name of a scene node of the models the game loads.
+    Node,
+    /// The name of a clip group of the content.
+    ClipGroup,
 }
 
 /// One field of a type, as a mod author reads it.
@@ -194,16 +204,161 @@ pub(crate) const KINDS: &[Kind] = &[
         summary: "A command name a script may queue. The name may have capitals.",
         fields: &[],
     },
-    closed("item"),
-    closed("accessory"),
+    Kind {
+        name: "item",
+        family: Family::Tables,
+        moddable: true,
+        summary: "Something the shop sells and the actor can own: an accessory, a piece of clothing, a room object or the \
+                  ending. The game keeps items in key order, as the original keeps its registry, whatever `after` and \
+                  `before` say. The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, \
+                  `chiyoMimi` and `ending` must stay, with their classes. A new item shows no card or picture in the \
+                  shop: those come from catalogs a mod cannot change yet.",
+        fields: &[
+            field(
+                "class",
+                Shape::OneOf(&["accessory", "clothing", "room", "ending"]),
+                true,
+                "What the item is. An accessory item needs an `accessory` of its name and a piece of clothing a `garment` \
+                 of its name. Only the item `ending` is of the class `ending`.",
+            ),
+            field(
+                "price",
+                Shape::Whole,
+                true,
+                "The balance the actor needs before the shop offers the item, which is also what it costs.",
+            ),
+        ],
+    },
+    Kind {
+        name: "accessory",
+        family: Family::Tables,
+        moddable: true,
+        summary: "How an accessory item looks on the actor. Every item of the class `accessory` has exactly one, and the \
+                  accessories keep their declaration order.",
+        fields: &[
+            field("node", Shape::Node, true, "The scene node shown while the accessory is worn."),
+            field(
+                "bucket",
+                Shape::Whole,
+                true,
+                "The group the accessory changes within, from 0 to 4: 0 caps, 1 ears, 2 glasses, 3 tails and belts, 4 sets.",
+            ),
+        ],
+    },
+    Kind {
+        name: "garment",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A piece of clothing in the wardrobe. Every item of the class `clothing` has exactly one, the wardrobe \
+                  keeps their declaration order and holds at most 32.",
+        fields: &[
+            field(
+                "ordinary_excluded",
+                Shape::Boolean,
+                true,
+                "Whether ordinary play, without hirahira mode, leaves the garment out of the wardrobe.",
+            ),
+            field("node", Shape::Node, false, "The scene node the garment shows, if it has one."),
+            field(
+                "alternative",
+                Shape::Whole,
+                true,
+                "The body variant the garment selects: 0 is `osaka2003E` and 1 is `osaka2003ENagasode`.",
+            ),
+            field(
+                "pairs",
+                Shape::Pairs,
+                false,
+                "The textures the garment sets, as `{ material, texture }` pairs. A texture is a file name such as \
+                 `osaka_armEtona.tga` whose image the content holds.",
+            ),
+        ],
+    },
+    Kind {
+        name: "shop",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The TV shop: its clips, its timing and the money dial. There is one, named `shop`; change it with \
+                  `data:modify`.",
+        fields: &[
+            field("normal_clip", Shape::ClipGroup, true, "The clip group of the normal offer pose."),
+            field("ending_clip", Shape::ClipGroup, true, "The clip group of the open frame at the start of an offer."),
+            field("animate_clip", Shape::ClipGroup, true, "The clip group of the sale board."),
+            field(
+                "countdown_rate",
+                Shape::Number,
+                true,
+                "Money units per millisecond at which the displayed balance approaches the wallet. Above zero.",
+            ),
+            field(
+                "close_after_ms",
+                Shape::Number,
+                true,
+                "Milliseconds before a completed or expired offer closes. Not negative.",
+            ),
+            field("spin_step", Shape::Number, true, "What the spin of the offered item gains per shop update."),
+            field("dial_initial_rate", Shape::Number, true, "The rate each wheel of the money dial has when it loads."),
+            field(
+                "dial_ease_rate",
+                Shape::Number,
+                true,
+                "The scale of a wheel's elapsed time into its easing phase. Above zero.",
+            ),
+            field(
+                "dial_ease_limit",
+                Shape::Number,
+                true,
+                "The phase at which a wheel reaches its target without easing.",
+            ),
+            field("dial_ease_base", Shape::Number, true, "The initial amplitude of a wheel's eased offset."),
+            field(
+                "dial_ease_curve_rate",
+                Shape::Number,
+                true,
+                "How much the amplitude of the eased offset falls per phase unit.",
+            ),
+            field("dial_ease_angle", Shape::Number, true, "The angular scale of the easing cosine."),
+        ],
+    },
+    Kind {
+        name: "ending",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The ending scene: its clip, timers, counters and smoke. There is one, named `ending`; change it with \
+                  `data:modify`. Times are milliseconds.",
+        fields: &[
+            field("roll_group", Shape::ClipGroup, true, "The clip group of the credits roll."),
+            field("roll_speed", Shape::Number, true, "The animation speed of the roll. Above zero."),
+            field("camera_distance", Shape::Number, true, "The camera distance the opening sets."),
+            field("init_duration_ms", Shape::Number, true, "How long the opening lasts."),
+            field("camera_eye", Shape::Numbers(3), true, "The eye position the opening writes."),
+            field("fade_out_mask_start_ms", Shape::Number, true, "When the mask of the fade out starts."),
+            field(
+                "fade_out_mask_end_ms",
+                Shape::Number,
+                true,
+                "When the mask of the fade out ends. After `fade_out_mask_start_ms`.",
+            ),
+            field("fade_out_end_ms", Shape::Number, true, "When the fade out ends."),
+            field("fade_in_mask_start_ms", Shape::Number, true, "When the mask of the fade in starts."),
+            field(
+                "fade_in_mask_end_ms",
+                Shape::Number,
+                true,
+                "When the mask of the fade in ends, and the fade in with it. After `fade_in_mask_start_ms`.",
+            ),
+            field("freeze_from_roll_update", Shape::Whole, true, "The roll update from which the scene freezes."),
+            field("exit_last_update", Shape::Whole, true, "The exit update that finishes the scene."),
+            field("emission_start", Shape::Numbers(3), true, "The start of the segment the smoke is emitted along."),
+            field("emission_end", Shape::Numbers(3), true, "The end of that segment."),
+            field("hidden_size", Shape::Number, true, "The size of a puff of smoke before its particle starts."),
+        ],
+    },
     closed("action"),
-    closed("garment"),
     closed("alternative"),
     closed("sound_cue"),
     closed("sound_element"),
     closed("cue"),
-    closed("shop"),
-    closed("ending"),
     closed("model_set"),
     closed("item_model"),
     closed("item_handle"),
@@ -311,7 +466,13 @@ mod tests {
         for kind in KINDS.iter().filter(|kind| kind.moddable) {
             let probe = |field: &str| {
                 let source = format!(r#"data:extend {{ {{ type = "{}", name = "probe", {field} = 1 }} }}"#, kind.name);
-                Rules::load(&[("probe.luau", source.as_str())]).err().map(|error| error.to_string()).unwrap_or_default()
+                let files = [("probe.luau", source.as_str())];
+                match kind.family {
+                    Family::Rules => Rules::load(&files).err(),
+                    Family::Tables => tables::load(&files).err(),
+                }
+                .map(|error| error.to_string())
+                .unwrap_or_default()
             };
             let refusal = "is not a field here";
             let error = probe("undocumented_field");

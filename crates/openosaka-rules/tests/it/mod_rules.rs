@@ -78,8 +78,8 @@ fn the_files_of_a_mod_run_in_the_order_given() {
 #[test]
 fn a_mod_cannot_touch_a_type_that_is_not_open_to_mods() {
     for call in [
-        r#"data:modify { type = "item", name = "anything", price = 1 }"#,
-        r#"data:remove { type = "item", name = "anything" }"#,
+        r#"data:modify { type = "cue", name = "anything", key = "chime" }"#,
+        r#"data:remove { type = "palette", name = "anything" }"#,
         r#"data:extend { { type = "world", name = "anything" } }"#,
     ] {
         let error = refusal(&[mod_rules("sneaky", &[("rules", call)])]);
@@ -175,4 +175,76 @@ fn the_diff_against_the_built_in_rules_names_what_a_mod_did() {
     assert!(removed && added && chance && function, "{differences:?}");
     assert_eq!(differences.len(), 4, "{differences:?}");
     assert!(diff(&Ruleset::builtin().prototypes().unwrap(), &Ruleset::builtin().prototypes().unwrap(), &[]).is_empty());
+}
+
+fn item_price(ruleset: &Ruleset, name: &str) -> Option<u32> {
+    ruleset.tables().items.iter().find(|item| item.name == name).map(|item| item.price)
+}
+
+#[test]
+fn a_mod_adds_changes_and_removes_items_and_the_items_stay_in_key_order() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "shopkeeper",
+        &[(
+            "items",
+            r#"
+            data:extend {
+              { type = "item", name = "zzCap", class = "accessory", price = 100 },
+              { type = "accessory", name = "zzCap", node = "cap_Mugiwara", bucket = 0 },
+              { type = "item", name = "aaCoupon", class = "room", price = 5 },
+              { type = "item", name = "dressUp", class = "clothing", price = 700 },
+              { type = "garment", name = "dressUp", ordinary_excluded = false, node = "miniSkirt", alternative = 0,
+                pairs = { { "miniSkirt_m4", "clothHatan.tga" } } },
+            }
+            data:modify { type = "item", name = "milk", price = 9 }
+            data:remove { type = "item", name = "furin" }
+            data:modify { type = "shop", name = "shop", close_after_ms = 3500 }
+            data:modify { type = "ending", name = "ending", roll_speed = 2 }
+            "#,
+        )],
+    )])
+    .expect("the rules load");
+    let tables = ruleset.tables();
+    assert_eq!(item_price(&ruleset, "milk"), Some(9));
+    assert_eq!(item_price(&ruleset, "furin"), None);
+    assert_eq!(item_price(&ruleset, "zzCap"), Some(100));
+    assert!(tables.items.windows(2).all(|pair| pair[0].name.as_bytes() < pair[1].name.as_bytes()));
+    assert_eq!(tables.items.first().map(|item| item.name.as_str()), Some("aaCoupon"));
+    assert_eq!(tables.garments.last().map(|garment| garment.name.as_str()), Some("dressUp"));
+    assert_eq!(tables.shop().close_after_ms, 3500.0);
+    assert_eq!(tables.ending().roll_speed, 2.0);
+    assert_eq!(item_price(Ruleset::builtin(), "milk"), Some(450), "the built-in rules do not change");
+}
+
+#[test]
+fn a_mod_cannot_take_away_what_the_game_reads_by_name() {
+    for (source, named) in [
+        (r#"data:remove { type = "item", name = "door" }"#, "the item `door` is missing"),
+        (r#"data:remove { type = "item", name = "ending" }"#, "the item `ending` is missing"),
+        (r#"data:modify { type = "item", name = "ending", class = "room" }"#, "not of the class"),
+        (r#"data:modify { type = "item", name = "kotatsu", class = "clothing" }"#, "is not for a room item"),
+        (r#"data:modify { type = "item", name = "chiyoMimi", class = "room" }"#, "not an item of the class accessory"),
+        (
+            r#"data:extend { { type = "item", name = "second", class = "ending", price = 0 } }"#,
+            "which only the item `ending` is",
+        ),
+        (
+            r#"data:extend { { type = "item", name = "bare", class = "clothing", price = 1 } }"#,
+            "the clothing item `bare` has no garment",
+        ),
+        (r#"data:remove { type = "garment", name = "swim" }"#, "the clothing item `swim` has no garment"),
+        (
+            r#"data:extend { { type = "item", name = "capless", class = "accessory", price = 1 } }"#,
+            "no accessory prototype",
+        ),
+        (r#"data:remove { type = "shop", name = "shop" }"#, "the shop is missing"),
+        (r#"data:modify { type = "shop", name = "shop", countdown_rate = 0 }"#, "above zero"),
+        (r#"data:modify { type = "shop", name = "shop", spin = 1 }"#, "is not a field here"),
+        (r#"data:modify { type = "ending", name = "ending", camera_eye = { 0, 1 } }"#, "exactly 3"),
+        (r#"data:modify { type = "alternative", name = "osaka2003E", pairs = {} }"#, "not open to mods"),
+    ] {
+        let error = refusal(&[mod_rules("bad", &[("bad", source)])]);
+        assert_eq!(error.mod_id(), Some("bad"), "{source}: {error}");
+        assert!(error.to_string().contains(named), "{source}: {error}");
+    }
 }

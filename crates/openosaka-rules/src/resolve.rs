@@ -2,10 +2,10 @@
 //!
 //! A mod's layer can pass `mod build` and still break the rules that are in force now: another mod declared the same
 //! prototype, a mod it changed things in was updated. [`resolve`] runs the rule files of the applied mods after the
-//! built-in ones; when they do not load it leaves out the first mod that breaks them, and every mod that requires it,
-//! and tries again. The game keeps running on what is left, each mod left out with a warning of the store that says why.
+//! built-in ones; when they do not load, or name an asset the content lacks, it leaves out the first mod to blame, and
+//! every mod that requires it, and tries again. The game keeps running on what is left, each mod left out with a warning of the store that says why.
 
-use crate::{ModRulesError, Ruleset};
+use crate::{ContentAssets, ModRulesError, Ruleset, ScriptError};
 use openosaka_content::{ContentError, ContentStore};
 use std::fmt;
 
@@ -73,12 +73,22 @@ pub fn resolve(opened: &ContentStore) -> Result<Resolution, ResolveError> {
         if current.mod_rules().is_empty() {
             return Ok(Resolution { reduced, ruleset: None, skipped });
         }
-        let error = match Ruleset::with_mods(current.mod_rules()) {
-            Ok(ruleset) => return Ok(Resolution { reduced, ruleset: Some(ruleset), skipped }),
-            Err(error) => error,
+        let (id, reason, script) = match Ruleset::with_mods(current.mod_rules()) {
+            Ok(ruleset) => {
+                let assets = ContentAssets::new(current, &ruleset);
+                let Some(missing) = ruleset.missing_assets(&assets).into_iter().next() else {
+                    return Ok(Resolution { reduced, ruleset: Some(ruleset), skipped });
+                };
+                let reason = format!("its rules name an asset the content lacks: {}", missing.what);
+                let script = ScriptError::invalid(missing.what);
+                (missing.owner, reason, script)
+            }
+            Err(ModRulesError::Mod { id, error }) => {
+                let reason = format!("its rules do not load: {error}");
+                (id, reason, error)
+            }
+            Err(error) => return Err(ResolveError::Rules(error)),
         };
-        let ModRulesError::Mod { id, error: script } = error else { return Err(ResolveError::Rules(error)) };
-        let reason = format!("its rules do not load: {script}");
         let next = current.without_mods(&[(id.as_str(), reason.as_str())]).map_err(ResolveError::Content)?;
         if next.mods().len() == current.mods().len() {
             return Err(ResolveError::Rules(ModRulesError::Mod { id, error: script }));

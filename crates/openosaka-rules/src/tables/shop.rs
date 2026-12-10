@@ -2,6 +2,7 @@
 
 use super::TableDefs;
 use crate::read::{only_fields, required_floats, required_number, required_text, required_whole};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -100,26 +101,7 @@ fn singles<const N: usize>(prototype: &Table, field: &str, what: &str) -> Result
 }
 
 pub(super) fn declare_shop(defs: &mut TableDefs, prototype: &Table, what: &str) -> Result<(), ScriptError> {
-    only_fields(
-        prototype,
-        &[
-            "type",
-            "name",
-            "normal_clip",
-            "ending_clip",
-            "animate_clip",
-            "countdown_rate",
-            "close_after_ms",
-            "spin_step",
-            "dial_initial_rate",
-            "dial_ease_rate",
-            "dial_ease_limit",
-            "dial_ease_base",
-            "dial_ease_curve_rate",
-            "dial_ease_angle",
-        ],
-        what,
-    )?;
+    only_fields(prototype, &registry::accepted("shop"), what)?;
     let shop = ShopTuning {
         normal_clip: required_text(prototype, "normal_clip", what)?,
         ending_clip: required_text(prototype, "ending_clip", what)?,
@@ -145,29 +127,7 @@ pub(super) fn declare_shop(defs: &mut TableDefs, prototype: &Table, what: &str) 
 }
 
 pub(super) fn declare_ending(defs: &mut TableDefs, prototype: &Table, what: &str) -> Result<(), ScriptError> {
-    only_fields(
-        prototype,
-        &[
-            "type",
-            "name",
-            "roll_group",
-            "roll_speed",
-            "camera_distance",
-            "init_duration_ms",
-            "camera_eye",
-            "fade_out_mask_start_ms",
-            "fade_out_mask_end_ms",
-            "fade_out_end_ms",
-            "fade_in_mask_start_ms",
-            "fade_in_mask_end_ms",
-            "freeze_from_roll_update",
-            "exit_last_update",
-            "emission_start",
-            "emission_end",
-            "hidden_size",
-        ],
-        what,
-    )?;
+    only_fields(prototype, &registry::accepted("ending"), what)?;
     let count = |field: &str| required_whole(prototype, field, u32::MAX, what);
     let ending = EndingTuning {
         roll_group: required_text(prototype, "roll_group", what)?,

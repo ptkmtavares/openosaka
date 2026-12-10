@@ -104,14 +104,21 @@ fn describe(shape: Shape) -> String {
         Shape::Weight => "whole number, or `(f: Facts) -> number`".to_owned(),
         Shape::Function(signature) => format!("`{signature}`"),
         Shape::OneOf(values) => values.iter().map(|value| format!("`\"{value}\"`")).collect::<Vec<_>>().join(", "),
+        Shape::Whole => "whole number".to_owned(),
+        Shape::Numbers(count) => format!("list of {count} numbers"),
+        Shape::Pairs => "list of `{ material, texture }` pairs".to_owned(),
+        Shape::Node => "name of a scene node".to_owned(),
+        Shape::ClipGroup => "name of a clip group".to_owned(),
     }
 }
 
 /// The type of a field as Luau writes it, without the `?` of an optional one.
 fn luau_type(shape: Shape) -> String {
     match shape {
-        Shape::Text | Shape::Name(_) => "string".to_owned(),
-        Shape::Number => "number".to_owned(),
+        Shape::Text | Shape::Name(_) | Shape::Node | Shape::ClipGroup => "string".to_owned(),
+        Shape::Number | Shape::Whole => "number".to_owned(),
+        Shape::Numbers(_) => "{ number }".to_owned(),
+        Shape::Pairs => "{ { string } }".to_owned(),
         Shape::Boolean => "boolean".to_owned(),
         Shape::Layer => "Layer".to_owned(),
         Shape::Weight => "number | ((f: Facts) -> number)".to_owned(),

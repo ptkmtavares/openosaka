@@ -120,6 +120,7 @@ fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
         }
     }
     let (tables, touches) = tables::load_files(&sources(&files))?;
+    tables.check_complete()?;
     let ruleset = Ruleset { tables, files, touches };
     // The rules that carry functions are read from the same files by every world; a mod that breaks them is found here.
     ruleset.rules()?;

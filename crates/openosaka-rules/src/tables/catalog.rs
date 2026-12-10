@@ -206,6 +206,26 @@ pub(super) fn declare_end_material(
 }
 
 impl TableDefs {
+    /// Drops what the catalogs hold for the items a mod removed: its model, its card and its sprite, and the handle clips
+    /// of a model no item owns any more. The catalogs name items by key and a mod cannot change them yet, so a removed
+    /// item takes its entries with it.
+    pub(super) fn forget_removed_items(&mut self, removed: &[&str]) {
+        let catalog = &mut self.catalog;
+        let gone: Vec<String> = catalog
+            .item_models
+            .iter()
+            .filter(|item| removed.contains(&item.name.as_str()))
+            .map(|item| item.model.clone())
+            .collect();
+        catalog.item_models.retain(|item| !removed.contains(&item.name.as_str()));
+        catalog.shop_cards.retain(|card| !removed.contains(&card.name.as_str()));
+        catalog.clothing_sprites.retain(|sprite| !removed.contains(&sprite.name.as_str()));
+        let models = &catalog.item_models;
+        catalog
+            .item_handles
+            .retain(|handle| !gone.contains(&handle.name) || models.iter().any(|item| item.model == handle.name));
+    }
+
     /// Fails on a catalog that names what the rest of the tables does not have: a model set missing, an item model for a
     /// receiver that is no room item, a card for a key that is no receiver, a sprite for a receiver that is no garment, a
     /// handle for a model no item owns, a model of an item the autonomous set does not load, and a credits material bound
