@@ -11,6 +11,7 @@ use crate::items::ItemKind;
 use crate::layer::{Layer, Layers};
 use crate::registry::{Binding, Entry, Kind};
 use openosaka_rules::Ruleset;
+use openosaka_rules::stage::Operation;
 use openosaka_rules::tables::{ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, WorldDef};
 
 /// One accessory: its key, its scene node and its `changeAcce` bucket.
@@ -173,6 +174,14 @@ impl<'r> Tables<'r> {
     /// The rules these tables were derived from; a world loads its own VM from them.
     pub fn ruleset(&self) -> &'r Ruleset {
         self.ruleset
+    }
+
+    /// Whether a mod's rule file added the item `key`: a save written before the mod was installed has no record of it.
+    pub fn is_mod_item(&self, key: &str) -> bool {
+        self.ruleset
+            .touches()
+            .iter()
+            .any(|touch| touch.operation == Operation::Add && touch.kind == "item" && touch.name == key)
     }
 
     /// The receivers as `(key, class, price)` in key-byte order (`rules/items.luau`). The price is the minimum balance for

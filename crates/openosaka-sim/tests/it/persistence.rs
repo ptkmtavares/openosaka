@@ -95,3 +95,41 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
     duplicate_mod.extend([saved(b"notAReceiver", 0), saved(b"notAReceiver", 1)]);
     assert_eq!(validate_native(&duplicate_mod), Err(ItemsError::Duplicate { key: "notAReceiver".into() }));
 }
+
+/// A mod that adds the item `coupon`.
+fn coupon_rules() -> openosaka_rules::Ruleset {
+    let rules = openosaka_content::ModRules {
+        id: "coupons".to_owned(),
+        files: vec![openosaka_content::RuleFile {
+            name: "coupons/items.luau".to_owned(),
+            source: r#"data:extend { { type = "item", name = "coupon", class = "room", price = 40 } }"#.to_owned(),
+        }],
+    };
+    openosaka_rules::Ruleset::with_mods(&[rules]).expect("the rules load")
+}
+
+#[test]
+fn a_save_follows_a_mod_item_when_the_mod_is_turned_on_and_off() {
+    let with_mod = coupon_rules();
+    let modded = openosaka_sim::Tables::of(&with_mod);
+    let plain = tables();
+    // A save written before the mod was installed has no record of the item: it loads, as not owned.
+    let plain_state = openosaka_sim::items::from_save(&plain, &[]);
+    let before = plain_state.saved_items();
+    openosaka_sim::items::validate_native(&modded, &before).expect("a save from before the mod is valid");
+    assert!(!openosaka_sim::items::from_save(&modded, &before).active("coupon"));
+    // With the mod on, the item is owned and saved.
+    let owned = openosaka_sim::items::from_save(&modded, &[saved(b"coupon", 1)]);
+    assert!(owned.active("coupon"));
+    let written = owned.saved_items();
+    assert_eq!(status_of(&written, "coupon"), 1);
+    openosaka_sim::items::validate_native(&modded, &written).unwrap();
+    // With the mod off, the record is kept as an unknown item and written back untouched.
+    openosaka_sim::items::validate_native(&plain, &written).expect("a save with a mod item is valid without the mod");
+    let without = openosaka_sim::items::from_save(&plain, &written);
+    assert!(!without.active("coupon"));
+    let kept = without.saved_items();
+    assert_eq!(status_of(&kept, "coupon"), 1);
+    // Turned on again, the item is still owned.
+    assert!(openosaka_sim::items::from_save(&modded, &kept).active("coupon"));
+}

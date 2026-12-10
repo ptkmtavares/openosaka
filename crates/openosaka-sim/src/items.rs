@@ -120,7 +120,8 @@ impl std::error::Error for ItemsError {}
 
 /// Native v1 game validation: every current receiver exactly once (exact ANSI key bytes, no
 /// C-string truncation) with a status its class can hold (`004e550c` receivers 0/1/2, the other
-/// classes 0/1), plus optional preserved mod items (distinct printable-ASCII keys with status 0..=2).
+/// classes 0/1), plus optional preserved mod items (distinct printable-ASCII keys with status 0..=2). A receiver a mod
+/// added may be absent: a save written before the mod was installed does not hold it.
 pub fn validate_native(tables: &Tables<'_>, items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
     let receivers = tables.receivers();
     let mut seen = vec![false; receivers.len()];
@@ -151,7 +152,7 @@ pub fn validate_native(tables: &Tables<'_>, items: &[SavedItem<'_>]) -> Result<(
             unknown_seen.push(name);
         }
     }
-    match receivers.iter().zip(seen).find(|(_, seen)| !seen) {
+    match receivers.iter().zip(seen).find(|((key, _, _), seen)| !seen && !tables.is_mod_item(key)) {
         Some(((key, _, _), _)) => Err(ItemsError::Missing { key: (*key).to_owned() }),
         None => Ok(()),
     }
