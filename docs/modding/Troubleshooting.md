@@ -43,6 +43,7 @@ The reasons and what to do:
 | `mod.toml id ... does not match the folder name` | The `id` in `mod.toml` differs from the name of the folder or zip in the mods directory. Rename one to match the other, then `mod build`. |
 | `mod.toml has a [behavior] section ...` | Remove the `[behavior]` section ([Mod-Manifest](Mod-Manifest.md)). |
 | `its rules do not load: ...` | The rule files of the mod no longer load with the built-in rules and the mods before it. The text after it names the file and what failed. Fix the file, or the order of the mods, then `mod build` ([Rules](Rules.md)). The mods that require this one are skipped with it. |
+| `its rules failed while playing: ...` | A rule function of the mod failed while the game ran, for example one that reads a gate another mod removed. The game started again without the mod. The text names the file and the error. Fix the function, or the order of the mods, then `mod build` ([Rules](Rules.md)). |
 
 Lines about `order.txt` itself are also warnings: `order.txt line N: invalid mod id ..., ignored` and `order.txt line
 N: mod <id> is listed again, the first position is kept`.

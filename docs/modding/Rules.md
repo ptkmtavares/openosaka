@@ -42,17 +42,8 @@ an error that names the file.
 
 ## Types a mod may use
 
-| `type` | Fields | What it is |
-|---|---|---|
-| `gate` | `chance` or `chance_f64`, `layer`, `source` | A probability a draw is compared with. `chance` is read as a 32-bit float, `chance_f64` as a double; give exactly one, in `0` to `1`. A script reads it as `gates.<name>`. The game reads `supplier_guard`, which must exist. |
-| `choice` | `source` | A weighted pick. The game reads `fallback`, `supplier_asleep` and `supplier_awake`; they must exist. |
-| `choice_stage` | `choice`, `when`, `draw` | A stage of a choice. The first stage whose `when` returns true is used; every stage except the last needs a `when`, and the last has none. `draw = false` answers the first candidate without drawing. |
-| `choice_record` | `stage`, `key`, `weight`, `when`, `layer` | A candidate of a stage, scanned in declaration order. `key` is the name of a script, or `""` for none. `weight` is a whole number from 1 to 32767, or a function of the facts. `when` makes the record a candidate only while it returns true. |
-| `replace` | `group`, `from`, `to`, `when` | While `when` holds, the script `to` takes the place of `from`. The game applies the group `second_supplier`. |
-| `script` | `run`, `effect` | What a script queues. `effect` is what picking it does to the actor: `eat`, `wakeup`, `sleep`, `roll`, `relax`, `change`, `grooming`, `teleporter`, `doorbell` or `other` (the default). |
-| `command` | none | A command name a script may queue. |
-
-Limits the game checks when the rules load:
+The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`, `choice`, `choice_stage`, `choice_record`,
+`replace`, `script` and `command`) with each of their fields. The game checks these limits when the rules load:
 
 - A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
 - Every stage keeps one record of the original layer with no `when` and a fixed weight, so a pick always has an answer.
@@ -71,31 +62,13 @@ A mod's rules apply with every preset, `original` included: installing the mod i
 
 ## Facts and the actor
 
-A function of a stage, a record or a weight receives the facts `f`:
-
-| Fact | Meaning |
-|---|---|
-| `f.hour`, `f.hunger`, `f.sleepiness`, `f.restlessness` | The hour of the game day and the three needs. |
-| `f.sleeping`, `f.in_nightwear`, `f.context_flag`, `f.offers_suppressed`, `f.offline`, `f.chiyo_mimi_worn` | Booleans about the actor and the session. |
-| `f.active(key)` | Whether the registry entry `key` is active (`kotatsu`, for example). |
-| `f.repetition(key)`, `f.repeated(key, factor)` | `1` for a script that has not run since the actor last woke up, `0` for the latest one, and `0.1`, `0.05` or `0.02` for one that ran once, twice or more. `repeated` is that number times `factor`, truncated. |
-| `f.latest_is(key)` | Whether the latest script was `key`. |
-| `f.shop_offer()` | `"regular"`, `"ending"` or `nil`: the kind of offer the shop would make, drawn once per pick. |
-| `f.draw(stream)` | A draw in `0` to `1`, taken once per pick for each stream name and then reused. |
-
-A `script`'s `run` function receives the actor `a`:
-
-| Member | Meaning |
-|---|---|
-| `a.sleeping`, `a.in_nightwear`, `a.kotatsu_active` | Booleans about the actor. |
-| `a.layer(name)` | Whether the layer `"original"` or `"openosaka"` is played. |
-| `a.emit(name, ...)`, `a.cue(name)` | Queue the command `name`, with parameters or without. |
-| `a.walk(x, z, blend)`, `a.walk_drawn(blend)`, `a.walk_to(object, blend)`, `a.at_origin(command, object)` | Queue a walk or a command at a place. |
-| `a.draw()`, `a.rand()`, `a.rolled(command, modulus, offset)` | Draw from the game's random stream. |
+A function of a stage, a record or a weight receives the facts `f`: the hour, the three needs, flags about the actor and
+the session, and functions that read the history and draw numbers. A `script`'s `run` function receives the actor `a`,
+which queues commands and draws from the game's random stream. [Rules reference](Rules-Reference.md) lists every member.
 
 The built-in rules are written with the same calls: the Luau files under `crates/openosaka-rules/rules/` of the source tree
-(`gates`, `choices`, `scripts_original`, `scripts_openosaka`, `commands`) are the reference for the commands a script
-queues and for the shape of a choice.
+(`gates`, `choices`, `scripts_original`, `scripts_openosaka`, `commands`) are examples for the commands a script queues and
+for the shape of a choice.
 
 ## What a file can use
 
@@ -119,8 +92,25 @@ rule it changes, or changed it in a way it cannot follow) is left out, with the 
 `openosaka mod list` shows, for each mod, what its rule files add (`+`), change (`~`) and remove (`-`), and lists as a
 conflict a rule that two mods change or remove. The last mod in the load order runs on what the other left.
 
-A rule function that fails while the game runs, for example one that reads a gate a mod removed, stops the game with the
-error of the rule, which names the file. Check what else reads a rule before you remove it.
+A rule function that fails while the game runs, for example one that reads a gate a mod removed, does not stop the game. The
+game starts again without the mod whose rule file the error names, prints `mod <id> ignored: its rules failed while
+playing: ...` and keeps the other mods. A failure that names no mod's file is a failure of the built-in rules and ends the
+run with the error. Check what else reads a rule before you remove it: the mod that removes it is not the one that fails.
 
 A session recording stores a digest of the rule files that were applied, and a replay reports when its rules are not the
 recording's.
+
+## Writing and checking rules
+
+`openosaka mod init my-mod my-mod --template rules` creates a project with `api = 3` and a rule file that changes one
+weight. The commands that help while you write:
+
+- `openosaka mod build --check my-mod` loads the rule files against the built-in rules and the mods before it in the load
+  order, and reports the first error with its file. `--pack out.zip` also writes the archive.
+- `openosaka debug rules types > rules.d.luau` writes definitions of the globals and of every type for a Luau language
+  server, so an editor completes fields and checks them. Put the file next to the project, outside `rules/`.
+- `openosaka debug rules diff` lists what the applied mods' rule files add (`+`), remove (`-`) and change (`~`) against the
+  built-in rules, with the old and new value of each field. A field that holds a function shows the mod that set it.
+- `openosaka debug rules dump` prints every rule the session plays as one JSON object per line, with the file that
+  declared it. A function is written `<function>`.
+- `openosaka debug rules reference` prints the [Rules reference](Rules-Reference.md) page.
