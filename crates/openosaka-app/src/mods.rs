@@ -196,10 +196,17 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
                     modpack::init_sound_event(&id, &directory)?;
                     "sound-event"
                 }
+                ModTemplate::Rules => {
+                    modpack::init_rules(&id, &directory)?;
+                    "rules"
+                }
             };
             println!("Created {name} project in {}", directory.display());
             if matches!(template, ModTemplate::Material) {
                 println!("Next: openosaka mod targets --model OSAKA");
+            }
+            if matches!(template, ModTemplate::Rules) {
+                println!("Next: openosaka debug rules types > rules.d.luau, for a Luau language server");
             }
             println!("Next: run openosaka mod build --check with the project directory as its last argument");
             println!("Then: run openosaka mod add with the project directory as its last argument");

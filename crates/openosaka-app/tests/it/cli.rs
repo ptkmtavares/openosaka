@@ -644,6 +644,18 @@ fn debug_tools_lists_the_mcp_tools_with_their_schemas() -> TestResult {
 
 #[cfg(feature = "debug")]
 #[test]
+fn debug_rules_prints_the_reference_and_the_editor_definitions() -> TestResult {
+    let scratch = Scratch::new("debug-rules-text")?;
+    let reference = stdout(&scratch.run(&["debug", "rules", "reference"])?);
+    assert!(reference.starts_with("# Rules reference"), "{reference}");
+    assert!(reference.contains("### `choice_record`"));
+    let types = stdout(&scratch.run(&["debug", "rules", "types"])?);
+    assert!(types.contains("declare data: DataStage") && types.contains("type Facts = {"), "{types}");
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[test]
 fn capture_rejects_case_insensitive_variant_collisions_before_creating_output() -> TestResult {
     let scratch = Scratch::new("capture-variant-collision")?;
     let out = scratch.path().join("out");

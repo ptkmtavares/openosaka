@@ -430,6 +430,8 @@ pub(crate) enum ModTemplate {
     Decor,
     /// Replace a sound event.
     SoundEvent,
+    /// Change, add or delete game rules in Luau.
+    Rules,
 }
 
 /// `openosaka mod`.

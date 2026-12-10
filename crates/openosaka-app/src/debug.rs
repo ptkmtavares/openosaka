@@ -32,6 +32,7 @@ pub(crate) mod power;
 #[cfg(feature = "window")]
 pub(crate) mod reference;
 pub(crate) mod replay;
+pub(crate) mod rules;
 pub(crate) mod scenario;
 pub(crate) mod tools;
 pub(crate) mod trace;
@@ -55,6 +56,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
     openosaka debug power --pid PID --seconds 60 --json
     openosaka debug power --spawn --seconds 60 --settle 5 --baseline 30 --json -- openosaka-wallpaper
     See `debug power --help` for available sensors and `--threads` for per-thread wakeups.
+  the rules a session plays, and what a mod's rule files change: openosaka debug rules dump|diff; the reference and the editor definitions: openosaka debug rules reference|types
   transition or dress regressions: openosaka debug audit transitions --out DIR; openosaka debug audit dress --out DIR
   interactive probing: openosaka debug mcp; a fixed sequence of calls: openosaka debug run SCENARIO
   native reference captures: openosaka debug reference --help

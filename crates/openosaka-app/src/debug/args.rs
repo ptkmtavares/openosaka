@@ -45,6 +45,9 @@ pub(crate) enum DebugCommand {
     /// Run the transition and dress audits
     #[command(subcommand)]
     Audit(AuditCommand),
+    /// Show the rules a session plays and what the mods' rule files change
+    #[command(subcommand)]
+    Rules(RulesCommand),
     /// Panic on purpose to test the crash report
     CrashTest,
 }
@@ -397,6 +400,19 @@ pub(crate) struct PowerArgs {
     /// Print JSON
     #[arg(long)]
     pub json: bool,
+}
+
+/// `openosaka debug rules`.
+#[derive(Subcommand, Debug)]
+pub(crate) enum RulesCommand {
+    /// Print the reference page of the rule types, the facts and the actor, as Markdown
+    Reference,
+    /// Print the Luau definitions of the globals of a rule file, for a language server
+    Types,
+    /// Print the rules the session plays, one JSON object per prototype
+    Dump,
+    /// List what the mods' rule files add, remove and change against the built-in rules
+    Diff,
 }
 
 /// `openosaka debug audit`.

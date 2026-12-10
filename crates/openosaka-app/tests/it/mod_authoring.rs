@@ -184,6 +184,34 @@ fn sound_event_starter_checks_and_packs() -> TestResult {
     Ok(())
 }
 
+/// The rules starter is checked and installed, and `debug rules diff` then names the weight it changes.
+#[cfg(feature = "debug")]
+#[test]
+fn rules_starter_installs_and_the_diff_shows_its_change() -> TestResult {
+    let scratch = Scratch::new("mod-rules-starter")?;
+    base(&scratch)?;
+    let project = scratch.path().join("rules-source");
+    success(&scratch, &["init", "fewer", path(&project), "--template", "rules"])?;
+    assert!(fs::read_to_string(project.join("mod.toml"))?.contains("api = 3"));
+    assert!(project.join("rules/10-fewer-dances.luau").is_file());
+    success(&scratch, &["build", "--check", path(&project)])?;
+    let diff = |scratch: &Scratch| -> Result<String, Box<dyn Error>> {
+        let output = scratch
+            .command()
+            .arg("--content")
+            .arg(scratch.path().join("content"))
+            .args(["debug", "rules", "diff"])
+            .output()?;
+        assert!(output.status.success(), "{}", stderr(&output));
+        Ok(stdout(&output))
+    };
+    assert!(diff(&scratch)?.contains("built-in rules"));
+    success(&scratch, &["add", path(&project)])?;
+    let changes = diff(&scratch)?;
+    assert!(changes.contains("~ choice_record fallback_dance: weight 50 -> 25"), "{changes}");
+    Ok(())
+}
+
 #[test]
 fn mod_profile_round_trip_and_refuses_changed_sources() -> TestResult {
     let first = Scratch::new("mod-profile-export")?;

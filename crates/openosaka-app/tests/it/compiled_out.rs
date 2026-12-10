@@ -70,6 +70,7 @@ fn mod_management_compiled_out() -> TestResult {
         &["mod", "targets", "--model", "OSAKA"],
         &["mod", "init", "a", "source", "--template", "material"],
         &["mod", "init", "a", "source", "--template", "sound-event"],
+        &["mod", "init", "a", "source", "--template", "rules"],
         &["mod", "profile", "export", "profile.toml"],
         &["mod", "profile", "apply", "profile.toml"],
         &["mod", "build", "--check", "source", "--pack", "out.zip"],
@@ -98,6 +99,7 @@ fn the_debug_subcommands_warn_and_have_nothing_to_run() -> TestResult {
     refused(&audit, "debug", "the `debug audit` subcommand");
     let reference = run(&scratch, &["debug", "reference", "--sample", "queue-v34", "--capture-dir", "captures"])?;
     refused(&reference, "debug", "the `debug reference` subcommand");
+    refused(&run(&scratch, &["debug", "rules", "types"])?, "debug", "the `debug rules` subcommand");
     Ok(())
 }
 
