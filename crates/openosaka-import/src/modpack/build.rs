@@ -10,7 +10,7 @@ use super::install::{LIMITS, ModSource};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
-use super::{order, reject, transaction};
+use super::{order, reject, rules_in, transaction};
 use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
@@ -207,6 +207,7 @@ const ROUTES: &[Route] = &[
     Route { dir: "models", exts: MODEL_COMPANIONS, convert: model_companion },
     Route { dir: "decor", exts: &["toml"], convert: decoration_file },
     Route { dir: "sound-events", exts: &["toml"], convert: decoration_file },
+    Route { dir: rules_in::DIR, exts: &["luau"], convert: rule_file },
     Route { dir: "anims", exts: &["glb"], convert: anim_glb },
     Route { dir: "textures", exts: TEXTURE_EXTS, convert: texture_file },
     Route { dir: "ui", exts: TEXTURE_EXTS, convert: texture_file },
@@ -225,7 +226,8 @@ fn conversion_hint(dir: &str) -> &'static str {
         "textures" | "ui" => "convert the image to PNG or KTX2",
         "sounds" => "convert the sound to WAV or Opus",
         "models" => "export the model as glTF/GLB",
-        _ => "place the file under models/, anims/, textures/, ui/, or sounds/",
+        "rules" => "rules are Luau text: `rules/<name>.luau`",
+        _ => "place the file under models/, anims/, textures/, ui/, sounds/ or rules/",
     }
 }
 
@@ -289,6 +291,10 @@ fn same(input: Input, ext: &'static str) -> Vec<Output> {
 }
 fn decoration_file(input: Input) -> Result<Vec<Output>> {
     Ok(same(input, "toml"))
+}
+
+fn rule_file(input: Input) -> Result<Vec<Output>> {
+    Ok(same(input, "luau"))
 }
 
 /// `models/<M>.glb|gltf` (a whole model) or `models/<M>.meshes.glb|gltf` (a mesh patch): normalised to the
@@ -507,8 +513,8 @@ pub(super) fn convert_to(
     let store = ContentStore::open_before(content_dir, mods_dir, id)
         .map_err(|e| reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display())))?;
     manifest.check_requirements(store.mods()).map_err(|e| reject(e.to_string()))?;
-    // A mod is validated against the built-in rules. A later phase validates it against the base rules plus its
-    // dependencies.
+    // The declarations of a mod are checked against the built-in tables: the types of the plain tables are not open to
+    // mods, so no earlier layer can have changed them.
     let tables = Tables::of(Ruleset::builtin());
     write_layer(&store, &tables, id, source, staging, &manifest_bytes, manifest.api)
 }
@@ -540,8 +546,8 @@ fn write_layer(
     let mut model_paths = HashSet::new();
     let mut clip_models = HashMap::new();
     for rel in files.iter().filter(|rel| rel.starts_with("decor/")) {
-        if api != 2 {
-            return Err(reject(format!("{rel}: room decorations require manifest API 2")));
+        if api < 2 {
+            return Err(reject(format!("{rel}: room decorations require manifest API 2 or later")));
         }
         let slug = rel
             .strip_prefix("decor/")
@@ -586,8 +592,8 @@ fn write_layer(
     let mut sound_selectors = std::collections::BTreeSet::new();
     let mut sound_paths = HashSet::new();
     for rel in files.iter().filter(|rel| rel.starts_with("sound-events/")) {
-        if api != 2 {
-            return Err(reject(format!("{rel}: sound events require manifest API 2")));
+        if api < 2 {
+            return Err(reject(format!("{rel}: sound events require manifest API 2 or later")));
         }
         let slug = rel
             .strip_prefix("sound-events/")
@@ -661,7 +667,7 @@ fn write_layer(
         }
         sound_events.insert(slug.to_owned(), binding);
     }
-    if api == 2 {
+    if api >= 2 {
         for rel in &files {
             if rel.to_ascii_lowercase().starts_with("sounds/openosaka-mod/") && !sound_paths.contains(rel) {
                 return Err(reject(format!("{rel}: private sound has no matching binding in this pack")));
@@ -670,7 +676,7 @@ fn write_layer(
     }
     for rel in &files {
         for prefix in ["models/openosaka-mod/", "anims/openosaka-mod/", "textures/openosaka-mod/"] {
-            if api == 2 && rel.to_ascii_lowercase().starts_with(prefix) {
+            if api >= 2 && rel.to_ascii_lowercase().starts_with(prefix) {
                 let owned = decorations.values().any(|decor| {
                     model_paths.contains(rel)
                         || clip_models.contains_key(rel)
@@ -691,6 +697,7 @@ fn write_layer(
             }
         }
     }
+    rules_in::check(id, api, &files, source, ctx.store)?;
     // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
@@ -740,8 +747,9 @@ fn write_layer(
             let clip = decode_glb_anim(&group, &converted).map_err(content_error)?;
             validate_decoration_clip(&model, &clip).map_err(|e| reject(format!("{rel}: target {model_name}: {e}")))?;
             vec![Output { logical: format!("anims/{group}"), ext: "glb", bytes: converted, derived: false }]
-        } else if route.dir == "decor" || route.dir == "sound-events" {
-            vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext: "toml", bytes, derived: false }]
+        } else if matches!(route.dir, "decor" | "sound-events" | rules_in::DIR) {
+            let ext = if route.dir == rules_in::DIR { "luau" } else { "toml" };
+            vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext, bytes, derived: false }]
         } else {
             (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside }).map_err(
                 |e| match e {

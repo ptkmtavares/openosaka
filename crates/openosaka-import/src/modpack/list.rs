@@ -5,6 +5,7 @@ use super::order;
 use crate::{ContentManifest, Result};
 use openosaka_content::mods::ModManifest;
 use openosaka_content::{BuildRecord, ContentStore};
+use openosaka_rules::stage::{Operation, Touch};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,9 @@ pub struct ListedMod {
     pub state: ModState,
     /// From the built layer's `content.toml` (empty when it was never built).
     pub resources: Vec<ListedResource>,
+    /// What the mod's rule files do to the rules of the session, in the order they ran: empty for a mod that is not
+    /// applied or has no rules.
+    pub rule_changes: Vec<Touch>,
 }
 
 /// One resource provided by several applied mods: the last of `mods` (load order) wins.
@@ -114,9 +118,12 @@ fn needs_build(mods_dir: &Path, id: &str, source: Option<&Path>, warnings: &mut 
 
 /// Lists installed mods and the resources they change; reads only, writes nothing.
 pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
-    let store = ContentStore::open_with_mods(content_dir, mods_dir).map_err(|e| {
+    let opened = ContentStore::open_with_mods(content_dir, mods_dir).map_err(|e| {
         super::reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display()))
     })?;
+    // What the game applies: a mod whose rules do not load is left out, with a warning that says why.
+    let resolution = openosaka_rules::resolve(&opened).map_err(|e| super::reject(e.to_string()))?;
+    let store = resolution.content(&opened);
     let mut warnings = store.warnings().to_vec();
     let base: HashSet<String> = read_content_manifest(&content_dir.join("base/content.toml"), &mut warnings)
         .map(|manifest| manifest.resources.into_iter().map(|r| r.logical.to_ascii_lowercase()).collect())
@@ -200,6 +207,8 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             }
             applied_order += 1;
         }
+        let rule_changes: Vec<Touch> =
+            resolution.ruleset().touches().iter().filter(|touch| touch.owner == id).cloned().collect();
         mods.push(ListedMod {
             name: applied.map(|info| info.name.clone()).or_else(|| info.as_ref().map(|i| i.name.clone())),
             version: applied.map(|info| info.version.clone()).or_else(|| info.as_ref().map(|i| i.version.clone())),
@@ -207,6 +216,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             position,
             state,
             resources,
+            rule_changes,
         });
     }
     let mut conflicts: Vec<Conflict> = providers
@@ -222,6 +232,18 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             conflicts.push(Conflict { resource, mods: vec![id, winner.clone()] });
         }
     }
+    // Two applied mods that change or remove the same prototype: the last one runs on what the other left. A mod that
+    // changes what another declared is not a conflict.
+    let mut touched: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
+    for touch in resolution.ruleset().touches().iter().filter(|touch| touch.operation != Operation::Add) {
+        let owners = touched.entry((touch.kind.as_str(), touch.name.as_str())).or_default();
+        if !owners.contains(&touch.owner.as_str()) {
+            owners.push(&touch.owner);
+        }
+    }
+    conflicts.extend(touched.into_iter().filter(|(_, owners)| owners.len() > 1).map(|((kind, name), owners)| {
+        Conflict { resource: format!("rules: {kind} `{name}`"), mods: owners.into_iter().map(str::to_owned).collect() }
+    }));
     warnings.extend(skipped);
     warnings.extend(
         sources
