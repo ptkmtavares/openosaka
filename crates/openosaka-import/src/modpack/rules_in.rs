@@ -7,14 +7,22 @@ use crate::Result;
 use openosaka_content::{
     ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RULES_MANIFEST_API, RuleFile, is_valid_slug,
 };
-use openosaka_rules::Ruleset;
+use openosaka_rules::{Assets, Ruleset, scene_node_names, texture_logical_name};
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 
 /// The directory of a mod's rule files.
 pub(super) const DIR: &str = "rules";
 
 /// Checks the files of `files` under `rules/`, if any, and that the rules still load with them: the built-in rules,
 /// then the rule files of the layers `store` holds (the ones before this mod in the order), then this mod's.
-pub(super) fn check(id: &str, api: u32, files: &[String], source: &mut ModSource, store: &ContentStore) -> Result<()> {
+pub(super) fn check(
+    id: &str,
+    api: u32,
+    files: &[String],
+    source: &mut ModSource,
+    store: &ContentStore,
+) -> Result<Option<Ruleset>> {
     let mut mine = ModRules { id: id.to_owned(), files: Vec::new() };
     let mut listed: Vec<(&str, &str)> = Vec::new();
     for rel in files {
@@ -35,7 +43,7 @@ pub(super) fn check(id: &str, api: u32, files: &[String], source: &mut ModSource
         listed.push((rel, slug));
     }
     if listed.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     listed.sort_unstable_by_key(|&(_, slug)| slug);
     for (rel, slug) in listed {
@@ -48,6 +56,63 @@ pub(super) fn check(id: &str, api: u32, files: &[String], source: &mut ModSource
     }
     let mut chain = store.mod_rules().to_vec();
     chain.push(mine);
-    Ruleset::with_mods(&chain).map_err(|error| reject(error.to_string()))?;
-    Ok(())
+    Ruleset::with_mods(&chain).map(Some).map_err(|error| reject(error.to_string()))
+}
+
+/// The assets of the layer being built: what its own files produced, then what the earlier layers hold. The scene nodes
+/// come from the models the scene loads, with the models this mod replaces taken from its own build.
+pub(super) struct Staged<'a> {
+    store: &'a ContentStore,
+    /// The models the scene loads.
+    models: Vec<String>,
+    /// The scene nodes of each model this mod provides, by lowercase model name.
+    provided: HashMap<String, HashSet<String>>,
+    /// The lowercase logical names this mod produced.
+    outputs: HashSet<String>,
+    nodes: OnceCell<HashSet<String>>,
+}
+
+impl<'a> Staged<'a> {
+    pub(super) fn new(
+        store: &'a ContentStore,
+        ruleset: &Ruleset,
+        provided: HashMap<String, HashSet<String>>,
+        outputs: &[(String, &'static str)],
+    ) -> Self {
+        let outputs = outputs.iter().map(|(logical, _)| logical.to_ascii_lowercase()).collect();
+        Self { store, models: ruleset.scene_models(), provided, outputs, nodes: OnceCell::new() }
+    }
+
+    fn holds(&self, logical: &str) -> bool {
+        self.outputs.contains(&logical.to_ascii_lowercase()) || self.store.origin(logical).is_some()
+    }
+}
+
+impl Assets for Staged<'_> {
+    fn has_node(&self, name: &str) -> bool {
+        self.nodes
+            .get_or_init(|| {
+                let mut names = HashSet::new();
+                for model in &self.models {
+                    match self.provided.get(&model.to_ascii_lowercase()) {
+                        Some(provided) => names.extend(provided.iter().cloned()),
+                        None => {
+                            if let Ok(model) = self.store.load_model(model) {
+                                names.extend(scene_node_names(&model).map(str::to_owned));
+                            }
+                        }
+                    }
+                }
+                names
+            })
+            .contains(name)
+    }
+
+    fn has_texture(&self, file: &str) -> bool {
+        texture_logical_name(file).is_some_and(|key| self.holds(&format!("textures/{key}")))
+    }
+
+    fn has_clip_group(&self, group: &str) -> bool {
+        self.holds(&format!("anims/{group}"))
+    }
 }

@@ -25,7 +25,7 @@ use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh
 use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
-use openosaka_rules::Ruleset;
+use openosaka_rules::{Ruleset, scene_node_names};
 use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods, items::ItemKind, registry::Kind};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -697,7 +697,7 @@ fn write_layer(
             }
         }
     }
-    rules_in::check(id, api, &files, source, ctx.store)?;
+    let ruleset = rules_in::check(id, api, &files, source, ctx.store)?;
     // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
@@ -778,7 +778,13 @@ fn write_layer(
             outputs.push((output.logical, output.ext));
         }
     }
-    validate_models(store, staging, &outputs)?;
+    let provided = validate_models(store, staging, &outputs)?;
+    if let Some(ruleset) = &ruleset {
+        let assets = rules_in::Staged::new(store, ruleset, provided, &outputs);
+        if let Some(missing) = ruleset.missing_assets(&assets).into_iter().find(|missing| missing.owner == id) {
+            return Err(reject(format!("rules: {}", missing.what)));
+        }
+    }
     for (slug, decor) in &decorations {
         let file = staging.join(format!("models/{}.glb", decor.model));
         let model = decode_glb_model(&decor.model, &std::fs::read(&file)?).map_err(content_error)?;
@@ -853,7 +859,11 @@ struct Touched {
 /// Models the mod replaces or patches, merged the way the runtime merges them (earlier layers first), and checked
 /// against the model contract. Garments (models without a skeleton of their own) must only name bones that OSAKA, as
 /// merged by this mod, or the garment itself has.
-fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'static str)]) -> Result<()> {
+fn validate_models(
+    store: &ContentStore,
+    dir: &Path,
+    outputs: &[(String, &'static str)],
+) -> Result<HashMap<String, HashSet<String>>> {
     let mut touched: BTreeMap<String, Touched> = BTreeMap::new();
     let mut textures: HashSet<String> = HashSet::new();
     for (logical, _) in outputs {
@@ -878,6 +888,7 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
         textures.contains(&name.to_ascii_lowercase()) || store.origin(&format!("textures/{name}")).is_some()
     };
 
+    let mut provided: HashMap<String, HashSet<String>> = HashMap::new();
     let mut osaka_bones: Option<HashSet<String>> = None;
     let mut keys: Vec<&String> = touched.keys().collect();
     keys.sort_by_key(|key| key.as_str() != "osaka");
@@ -885,6 +896,7 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
         let spec = &touched[key];
         let model = assemble(store, dir, &texture_exists, spec)
             .map_err(|why| reject(format!("models/{}: {why}", spec.name)))?;
+        provided.insert(key.clone(), scene_node_names(&model).map(str::to_owned).collect());
         if key == "osaka" {
             osaka_bones = Some(model.transforms.iter().map(|t| t.name.clone()).collect());
         }
@@ -912,7 +924,7 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
             }
         }
     }
-    Ok(())
+    Ok(provided)
 }
 
 /// `models/OSAKA.glb|gltf`, the whole actor (not a mesh patch), in any case and folder.
