@@ -28,7 +28,7 @@ mod transaction;
 mod wav_in;
 
 pub use anim_in::convert_animation;
-pub use author::{check, init, init_decor, init_sound_event};
+pub use author::{check, init, init_decor, init_rules, init_sound_event};
 pub use build::{BuildOutcome, BuildReport, build};
 pub use install::{AddReport, RemovalReport, UpdateReport, add, remove, update};
 pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, list};

@@ -500,3 +500,37 @@ fn list_flags_stale_mod() {
     assert!(report.warnings.iter().any(|w| w.contains("mod build edited")), "{:?}", report.warnings);
     assert!(report.conflicts.is_empty());
 }
+
+/// The rules starter builds as it is, a check of the folder is clean, and its rule file changes the weight it names.
+#[test]
+fn the_rules_starter_checks_and_installs() {
+    let scratch = openosaka_testkit::Scratch::new("rules-starter");
+    let content = scratch.join("content");
+    openosaka_import::ContentWriter::new(&content.join("base"))
+        .expect("writer")
+        .finish(Vec::new(), Vec::new())
+        .expect("base");
+    let source = scratch.join("source");
+    let mods = scratch.join("mods");
+    openosaka_import::modpack::init_rules("fewer", &source).expect("starter");
+    openosaka_import::modpack::check(&content, &mods, &source, None).expect("the starter passes the check");
+    assert!(!mods.exists(), "a check installs nothing");
+    openosaka_import::modpack::add(&content, &mods, &source).expect("the starter installs");
+    let store = ContentStore::open_with_mods(&content, &mods).expect("store");
+    let resolution = openosaka_rules::resolve(&store).expect("rules");
+    let views = resolution.ruleset().prototypes().expect("prototypes");
+    let record = views.iter().find(|view| view.name == "fallback_dance").expect("the record");
+    assert_eq!(record.fields.get("weight").map(String::as_str), Some("25"));
+}
+
+/// A folder that is not empty or a bad id leaves nothing behind.
+#[test]
+fn the_rules_starter_refuses_a_bad_id_and_an_existing_folder() {
+    let scratch = openosaka_testkit::Scratch::new("rules-starter-refused");
+    let source = scratch.join("source");
+    assert!(openosaka_import::modpack::init_rules("Bad Id", &source).is_err());
+    assert!(!source.exists());
+    std::fs::create_dir(&source).unwrap();
+    assert!(openosaka_import::modpack::init_rules("fine", &source).is_err());
+    assert!(std::fs::read_dir(&source).unwrap().next().is_none());
+}

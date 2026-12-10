@@ -101,6 +101,47 @@ pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
     result
 }
 
+/// The starter rule file of `init_rules`: it halves the weight of one candidate of the fallback pick.
+const STARTER_RULES: &str = "\
+-- Rule files run in file name order, after the game's own rules and the rules of the mods before this one.
+-- `data:modify` changes a rule by type and name; `data:extend` adds rules; `data:remove` deletes one.
+-- The modding guide lists every type (Rules reference), and `openosaka debug rules types` prints definitions for a
+-- Luau language server. `openosaka debug rules diff` shows what the files change.
+
+-- The actor dances half as often as it does without the mod.
+data:modify { type = \"choice_record\", name = \"fallback_dance\", weight = 25 }
+";
+
+/// Creates an original-free rules project: a manifest and one rule file that changes a weight.
+pub fn init_rules(id: &str, directory: &Path) -> Result<()> {
+    if !openosaka_content::is_valid_slug(id) {
+        return Err(reject(format!("invalid mod ID: {id:?}")));
+    }
+    fs::create_dir(directory)?;
+    let rules = directory.join("rules");
+    let manifest = directory.join(MANIFEST_FILE);
+    let starter = rules.join("10-fewer-dances.luau");
+    let mut made = Vec::new();
+    let result = (|| {
+        fs::create_dir(&rules)?;
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&manifest)?;
+        made.push(manifest.clone());
+        write!(file, "api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n")?;
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&starter)?;
+        made.push(starter.clone());
+        file.write_all(STARTER_RULES.as_bytes())?;
+        Ok(())
+    })();
+    if result.is_err() {
+        for path in made.iter().rev() {
+            let _ = fs::remove_file(path);
+        }
+        let _ = fs::remove_dir(&rules);
+        let _ = fs::remove_dir(directory);
+    }
+    result
+}
+
 /// Creates an original-free action-start sound event project.
 pub fn init_sound_event(id: &str, directory: &Path) -> Result<()> {
     if !openosaka_content::is_valid_slug(id) {
