@@ -1,4 +1,5 @@
 //! Presentation-only mod content in the real imported world.
+mod ambience;
 mod items;
 mod rules;
 mod sounds;
