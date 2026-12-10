@@ -44,7 +44,8 @@ an error that names the file.
 ## Types a mod may use
 
 The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`, `choice`, `choice_stage`, `choice_record`,
-`replace`, `script`, `command`, `item`, `accessory`, `garment`, `shop`, `ending`, `cue`, `sound_cue`, `sound_element`,
+`replace`, `script`, `command`, `item`, `accessory`, `garment`, `shop`, `ending`, `item_model`, `item_handle`, `shop_card`,
+`clothing_sprite`, `end_texture`, `end_material`, `overlay_light`, `light_owner`, `cue`, `sound_cue`, `sound_element`,
 `palette`, `time_fade` and `world`) with each of their fields. The game checks these limits when the rules load:
 
 - A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
@@ -54,8 +55,8 @@ The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`,
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
 - A record's `key` and a replacement's `from` and `to` must name scripts that exist.
 
-Other types of rules (the catalogs of the scene, the models it finds by role, the overlay lighting and the menu) are not
-open to mods: a file that declares, changes or removes one is refused, and the message lists the types it may use.
+Other types of rules (the model sets, the models the scene finds by role and the actions) are not open to mods: a file
+that declares, changes or removes one is refused, and the message lists the types it may use.
 
 ## Layers
 
@@ -91,23 +92,57 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
 ```
 
 - An accessory item needs an `accessory` of its name and a clothing item a `garment` of its name. A `room` item stands
-  alone: the actor can own it and a rule can ask `f.active("myCoupon")`, but it has no model in the room.
+  alone: the actor can own it and a rule can ask `f.active("myCoupon")`. [Models, cards and images](#models-cards-and-images)
+  give it a model and a card.
 - The game keeps items in key order, so `after` and `before` do nothing for them. The wardrobe and the accessories keep
   their declaration order, and the wardrobe holds at most 32 garments.
 - The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must
   stay, with their classes, because the game reads them by name. Only `ending` is of the class `ending`.
 - Removing an item takes away its model, its card and its picture in the shop. Remove its `accessory` or `garment` too.
-- The shop's card and picture of an item come from catalogs a mod cannot change yet, so an item a mod adds shows no card
-  in the TV shop.
 - `shop` and `ending` are one prototype each, named `shop` and `ending`: change them with `data:modify`.
 
-A node, a wardrobe texture or a clip group that a rule names must exist. The game looks for a node in the models it loads,
-which include the models a mod replaces, for a texture in the content's textures by the name of its file (`foo.tga` is
-the texture `FOO`) and for a clip group among the animations. `openosaka mod build` refuses a mod that names one it does
-not find, and says which field. A mod can bring the node in a model it replaces and the texture among its own textures.
+A node, a texture, a model or a clip group that a rule names must exist. The game looks for a node in the models it loads,
+which include the models a mod adds or replaces, for a wardrobe texture in the content's textures by the name of its file
+(`foo.tga` is the texture `FOO`), for a catalog image or a model by its name and for a clip group among the animations.
+`openosaka mod build` refuses a mod that names one it does not find, and says which field. A mod can bring the node in a
+model it replaces, and the models and textures among its own files.
 
 A save keeps what the game cannot place: a mod's item that is owned stays in the save while the mod is off, and comes back
 when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned.
+
+## Models, cards and images
+
+A room item can have a model that the room and the TV shop show, and an item can have a card on the shop's plate. The
+catalogs that hold them are open to mods:
+
+```lua
+data:extend {
+  { type = "item", name = "myCushion", class = "room", price = 500 },
+  { type = "item_model", name = "myCushion", model = "MYCUSHION", element = "myCushion_root" },
+  { type = "shop_card", name = "myCushion", texture = "TV_ITEM_MYCUSHION" },
+}
+```
+
+- An `item_model` gives a `room` item its model. The room draws it while the actor owns the item and the shop draws it
+  while it offers the item. The model is a model of the content or one the mod brings (`models/MYCUSHION.glb`,
+  [Models](Models.md)). The scene loads it with the models it already lists, so no list needs a new entry.
+- `element` is the scene element the model's root hangs under. Each item has its own, and `room_root` and
+  `renderPntLightTransRoom` are taken. A model belongs to one item and cannot be one the scene uses for the actor, the
+  room, the shop, the ending or a garment. A file that breaks these is refused.
+- A `shop_card` is the image on the shop's plate. Its `texture` is the name of an image of the content, such as
+  `TV_ITEM57_BLUECLOTH`, or of the mod (`textures/TV_ITEM_MYCUSHION.png`, [Textures-and-UI](Textures-and-UI.md)). The
+  name is the item's, and it can belong to an item of any class.
+- A `clothing_sprite` is the picture the shop shows for a clothing item, such as `CLOTHR_CLOTHBLUE`. A clothing item
+  without one shows its card.
+- An `item_handle` holds a clip of an item's model at its first frame while the shop shows the item. Its name is the
+  model, such as `LIGHTSABER`, and `group` is the clip group.
+- `end_texture` lists the images the ending loads, and `end_material` binds a material of the credits to one of them. A
+  material that no `end_material` names keeps the image of its model, and a name that matches no material does nothing.
+- `overlay_light` and `light_owner` are one prototype each, named `overlay` and `renderPntLightTransRoom`: change them with
+  `data:modify`. The first is the light of the overlay draws and the point the speech balloon is projected from. The
+  second is the scene root that carries the room's point light.
+- The models the scene finds by role and its model sets are not open to mods. To change the actor's or the room's model,
+  replace its file.
 
 ## Sound, lighting and the clock
 

@@ -9,6 +9,9 @@ imported content: list `<content>/base/models/` to see them (`OSAKA`, `CLOTH`, `
 `TV`, ...). Names are matched without regard to ASCII case and keep the spelling of the base (see
 [Mod Layout](Mod-Layout.md)).
 
+A model with a name the content does not have is a new model. The game draws it only where a rule shows it, for example
+as the model of an item ([Rules](Rules.md#models-cards-and-images)).
+
 Words used here:
 
 - A mesh is the 3D shape of a part of the model.

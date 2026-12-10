@@ -44,7 +44,7 @@ The reasons and what to do:
 | `mod.toml has a [behavior] section ...` | Remove the `[behavior]` section ([Mod-Manifest](Mod-Manifest.md)). |
 | `its rules do not load: ...` | The rule files of the mod no longer load with the built-in rules and the mods before it. The text after it names the file and what failed. Fix the file, or the order of the mods, then `mod build` ([Rules](Rules.md)). The mods that require this one are skipped with it. |
 | `its rules failed while playing: ...` | A rule function of the mod failed while the game ran, for example one that reads a gate another mod removed. The game started again without the mod. The text names the file and the error. Fix the function, or the order of the mods, then `mod build` ([Rules](Rules.md)). |
-| `its rules name an asset the content lacks: ...` | A rule of the mod names a scene node, a wardrobe texture or a clip group that the content does not hold now, for example because another mod replaced the model that had the node. The game started without the mod. Fix the name, or the order of the mods, then `mod build` ([Rules](Rules.md)). |
+| `its rules name an asset the content lacks: ...` | A rule of the mod names a scene node, a texture, a model or a clip group that the content does not hold now, for example because another mod replaced the model that had the node. The game started without the mod. Fix the name, or the order of the mods, then `mod build` ([Rules](Rules.md)). |
 
 Lines about `order.txt` itself are also warnings: `order.txt line N: invalid mod id ..., ignored` and `order.txt line
 N: mod <id> is listed again, the first position is kept`.
@@ -66,7 +66,7 @@ A refusal names the file, node or material that caused it, and `mod add` leaves 
 | `unknown field transparency, expected one of name, rgba, alpha, texture` | A material patch takes only those four keys ([Material-Patches](Material-Patches.md)). |
 | `textures/big.png: image 8193x2: each side must be between 1 and 8192 pixels` | Shrink the image ([Textures-and-UI](Textures-and-UI.md)). |
 | `the rules of mod <id> do not load: ...` | A rule file has a syntax error, uses a name it cannot see, changes a rule that does not exist or a type that is not open to mods. The text names the file ([Rules](Rules.md)). |
-| `rules: <type> <name> names the <asset> ..., which the content does not hold: field ...` | A rule names a scene node, a wardrobe texture or a clip group that no model, texture or animation holds, including the ones this mod brings. Correct the name, or add the model or texture that has it ([Rules](Rules.md)). |
+| `rules: <type> <name> names the <asset> ..., which the content does not hold: field ...` | A rule names a scene node, a wardrobe or catalog texture, a model or a clip group that nothing holds, including the files this mod brings. Correct the name, or add the model, texture or clip that has it ([Rules](Rules.md)). |
 | `rules/<file>: rules require manifest API 3` | Set `api = 3` in `mod.toml`. |
 | `sounds/HELI2.wav: truncated WAV: ...` | The file is cut short; export it again ([Sounds](Sounds.md)). |
 | `<a> and <b> produce the same resource ...` | Two files in the mod map to one resource (`x.png` and `X.ktx2`, or `.wav` and `.opus`). Keep one. |
