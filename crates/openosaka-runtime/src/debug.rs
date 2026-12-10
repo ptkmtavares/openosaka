@@ -13,7 +13,7 @@ pub use audit::{AuditError, AuditOutput, DressAuditOptions, TransitionAuditOptio
 /// The rows of the ruleset the audits build their worlds with: their pair lists and gates are written for the original's
 /// registry, which the built-in rules declare.
 fn builtin_tables() -> &'static Tables<'static> {
-    static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| Tables::of(crate::world::session_ruleset()));
+    static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| Tables::of(openosaka_rules::Ruleset::builtin()));
     &TABLES
 }
 

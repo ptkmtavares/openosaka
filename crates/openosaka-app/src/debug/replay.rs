@@ -139,12 +139,16 @@ impl Cursor {
     pub(super) fn describe(&self, setup: &Setup, content: &ContentStore) -> Value {
         let header = &self.bundle.header;
         let fingerprint = setup.content.as_ref().ok().and_then(|path| journal::content_fingerprint(path).ok());
-        let mods_match = header.mods.len() == content.mods().len()
+        // What a play of this content applies: the mods whose rules do not load are left out, as at play.
+        let resolved = openosaka_rules::resolve(content).ok();
+        let applied = resolved.as_ref().map_or(content, |resolution| resolution.content(content));
+        let mods_match = header.mods.len() == applied.mods().len()
             && header
                 .mods
                 .iter()
-                .zip(content.mods())
+                .zip(applied.mods())
                 .all(|(recorded, now)| recorded.id == now.id && recorded.version == now.version);
+        let rules_match = header.rules == applied.rules_fingerprint();
         let build_match = header.build.commit == setup.build.commit
             && header.build.commit != "unknown"
             && header.build.dirty == Some(false)
@@ -163,6 +167,8 @@ impl Cursor {
         if !mods_match {
             let recorded: Vec<&str> = header.mods.iter().map(|recorded| recorded.id.as_str()).collect();
             warnings.push(format!("the mods are not the recording's (it ran with: {})", recorded.join(", ")));
+        } else if !rules_match {
+            warnings.push("the rules of the mods are not the recording's (a rule file changed)".to_owned());
         }
         let missing: Vec<&String> =
             header.build.features.iter().filter(|name| !setup.build.features.contains(name)).collect();
@@ -194,7 +200,7 @@ impl Cursor {
             "crash": self.bundle.crash,
             "build_match": build_match,
             "content_match": content_match,
-            "mods_match": mods_match,
+            "mods_match": mods_match && rules_match,
             "warnings": warnings,
         })
     }

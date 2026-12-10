@@ -5,6 +5,7 @@ use std::{error::Error, path::Path};
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_import::modpack::{self, BuildReport, ListReport, ModState, RelativeOrder};
+use openosaka_rules::stage::Operation;
 
 use crate::cli::{ModCommand, ModProfileCommand, ModTemplate};
 
@@ -92,6 +93,17 @@ fn print_list(report: &ListReport) {
         for resource in &entry.resources {
             let note = if resource.replaces_base { " (replaces base)" } else { "" };
             println!("       {}{note}", resource.logical);
+        }
+        if !entry.rule_changes.is_empty() {
+            println!("     {} rule change(s)", entry.rule_changes.len());
+            for touch in &entry.rule_changes {
+                let sign = match touch.operation {
+                    Operation::Add => '+',
+                    Operation::Modify => '~',
+                    Operation::Remove => '-',
+                };
+                println!("       {sign} {} `{}`", touch.kind, touch.name);
+            }
         }
     }
     if !report.conflicts.is_empty() {

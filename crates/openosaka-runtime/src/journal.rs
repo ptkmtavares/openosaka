@@ -138,6 +138,10 @@ pub struct Header {
     pub content: ContentInfo,
     /// The mod layers that were applied.
     pub mods: Vec<ModEntry>,
+    /// The digest of the rule files of the applied mods (`ContentStore::rules_fingerprint`); `None` when no applied mod
+    /// has rules. A replay runs the same rules only when it matches.
+    #[serde(default)]
+    pub rules: Option<String>,
     /// Why the world ran on the base content alone: the mods' layers and the error that made the world fail to build.
     pub fallback: Option<String>,
     /// The profile.
@@ -148,8 +152,8 @@ pub struct Header {
 
 impl Header {
     /// The header of a session of `frontend` that runs `settings` on `build`. The caller fills what only it knows
-    /// (`overrides`, `world_seconds`, `profile.dir`, `warnings`); the world fills the seed, the mods, the fallback and
-    /// the start image when it is built.
+    /// (`overrides`, `world_seconds`, `profile.dir`, `warnings`); the world fills the seed, the mods, their rules, the
+    /// fallback and the start image when it is built.
     pub fn new(frontend: &str, build: BuildInfo, settings: &Settings) -> Self {
         let content = settings.content_path();
         Self {
@@ -169,6 +173,7 @@ impl Header {
                 path: content.display().to_string(),
             },
             mods: Vec::new(),
+            rules: None,
             fallback: None,
             profile: ProfileInfo { dir: None, start_image: None, initialize: settings.game.initialize },
             warnings: Vec::new(),
@@ -191,7 +196,7 @@ pub struct JournalSpec {
     pub dir: PathBuf,
     /// How many session directories to keep under its parent, this one included ([`prune`]).
     pub keep: usize,
-    /// The header; `seed`, `mods`, `fallback` and `profile.start_image` are filled by the world.
+    /// The header; `seed`, `mods`, `rules`, `fallback` and `profile.start_image` are filled by the world.
     pub header: Header,
 }
 

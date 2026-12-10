@@ -5,6 +5,7 @@ use std::fmt;
 use openosaka_audio::AudioError;
 use openosaka_content::ContentError;
 use openosaka_core::CoreError;
+use openosaka_rules::ResolveError;
 use openosaka_scene::SceneError;
 use openosaka_sim::{
     registry::RegistryError,
@@ -21,6 +22,9 @@ pub enum WorldError {
     Content(ContentError),
     /// The base content could not be reopened after a mod layer failed (the fallback of `with_world`).
     BaseContent(ContentError),
+    /// The rules of the mods could not be resolved: the content could not be reopened without a mod whose rules do not
+    /// load, or no mod is to blame.
+    Rules(ResolveError),
     /// The action registry could not be built from the content.
     Registry(RegistryError),
     /// The simulation could not step.
@@ -59,6 +63,7 @@ impl fmt::Display for WorldError {
         match self {
             Self::Content(error) => error.fmt(f),
             Self::BaseContent(error) => write!(f, "base content: {error}"),
+            Self::Rules(error) => error.fmt(f),
             Self::Registry(error) => error.fmt(f),
             Self::Simulation(error) => error.fmt(f),
             Self::Routine(error) => error.fmt(f),
@@ -83,6 +88,7 @@ impl std::error::Error for WorldError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Content(error) | Self::BaseContent(error) => Some(error),
+            Self::Rules(error) => Some(error),
             Self::Registry(error) => Some(error),
             Self::Simulation(error) => Some(error),
             Self::Routine(error) => Some(error),

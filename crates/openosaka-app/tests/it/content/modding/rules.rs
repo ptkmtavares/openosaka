@@ -1,0 +1,81 @@
+//! A mod's rule files in the real imported world: the session runs the rules the mod declares, deterministically, and
+//! the stock rules come back when the mod is disabled.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use openosaka_content::ContentStore;
+use openosaka_import::modpack;
+use openosaka_runtime::session::{Session, SessionConfig};
+
+/// A mod that makes `wash` the only thing the actor picks when it has nothing to do.
+const ONLY_WASH: &str = r#"
+for _, record in ipairs { "stand", "dance", "box", "senti", "chair", "hechyo", "hiji", "roll", "doorbell" } do
+  data:remove { type = "choice_record", name = "fallback_" .. record }
+end
+data:modify { type = "choice_record", name = "fallback_wash", weight = 1 }
+"#;
+
+/// A record whose condition reads a gate nobody declared: it fails at the first pick, not when the rules load.
+const FAILING_RECORD: &str = r#"
+data:extend { { type = "choice_record", name = "fallback_broken", stage = "fallback_awake", key = "stand",
+  weight = 1, when = function(f) return gates.nobody_declared_this < 1 end } }
+"#;
+
+const PASSES: u32 = 1800;
+
+/// What a run of `store` leaves behind: the random stream and the pose of the actor.
+fn run(store: &ContentStore) -> (u32, u64) {
+    Session::with(store, &SessionConfig::new(12345), |session| {
+        session.step(PASSES)?;
+        let state = session.state();
+        Ok((state.rng, state.pose_digest))
+    })
+    .expect("the world runs")
+}
+
+/// A source folder `<scratch>/source/<id>` with an API 3 `mod.toml` and the rule file `rules/pick.luau`.
+fn rules_mod(scratch: &Path, id: &str, rules: &str) -> PathBuf {
+    let source = scratch.join("source").join(id);
+    fs::create_dir_all(source.join("rules")).unwrap();
+    fs::write(source.join("mod.toml"), format!("api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))
+        .unwrap();
+    fs::write(source.join("rules/pick.luau"), rules).unwrap();
+    source
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn mod_rules_change_the_session_and_leave_with_the_mod() {
+    let scratch = openosaka_testkit::Scratch::new("mod-rules-session");
+    let content = openosaka_testkit::content();
+    let mods = scratch.join("mods");
+    let source = rules_mod(&scratch, "washer", ONLY_WASH);
+
+    let stock = run(&ContentStore::open_with_mods(&content, &mods).unwrap());
+    modpack::add(&content, &mods, &source).expect("install the rules mod");
+    let modded = ContentStore::open_with_mods(&content, &mods).unwrap();
+    assert_eq!(modded.mods().len(), 1, "{:?}", modded.warnings());
+    let first = run(&modded);
+    assert_ne!(first, stock, "the mod's rules change what the actor does");
+    assert_eq!(run(&modded), first, "the same seed and the same rules give the same world");
+
+    assert!(modpack::set_enabled(&mods, "washer", false).expect("disable the mod"));
+    let disabled = ContentStore::open_with_mods(&content, &mods).unwrap();
+    assert_eq!(run(&disabled), stock, "without the mod the stock rules run");
+}
+
+/// A rule function that fails while the game runs is not caught at load: the step stops with the error of the rule.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_mod_rule_that_fails_while_playing_stops_the_step_and_names_its_file() {
+    let scratch = openosaka_testkit::Scratch::new("mod-rules-failing");
+    let content = openosaka_testkit::content();
+    let mods = scratch.join("mods");
+    let source = rules_mod(&scratch, "broken", FAILING_RECORD);
+    modpack::add(&content, &mods, &source).expect("the rules load; the function is only called while playing");
+    let store = ContentStore::open_with_mods(&content, &mods).unwrap();
+    let error = Session::with(&store, &SessionConfig::new(12345), |session| session.step(PASSES))
+        .expect_err("the pick calls the function");
+    let message = error.to_string();
+    assert!(message.contains("nobody_declared_this") && message.contains("broken/pick.luau"), "{message}");
+}

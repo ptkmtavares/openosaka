@@ -318,12 +318,6 @@ pub struct WorldSpec<'a> {
     pub journal: Option<JournalSpec>,
 }
 
-/// The ruleset of a session: the built-in rules. This is the one place the runtime chooses a ruleset; the session's
-/// [`Tables`] and [`Catalog`] are built from it once and passed down by reference.
-pub(crate) fn session_ruleset() -> &'static Ruleset {
-    Ruleset::builtin()
-}
-
 /// Everything a world loads from one [`ContentStore`] (the world borrows it, so it lives while `run` does).
 struct Loaded<'r> {
     /// The TV shop's animation clips.
@@ -432,21 +426,42 @@ pub(super) fn with_world_replay<R, E: From<WorldError>>(
     replay_routine: Option<&[u8]>,
     run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
 ) -> Result<R, E> {
-    for warning in spec.content.warnings() {
-        eprintln!("{warning}");
-    }
     let mut run = Some(run);
     let seed = spec.seed.unwrap_or_else(random_seed);
-    match attempt(&spec, spec.content, seed, replay_routine, None, &mut run) {
-        Err(Failure::Content(error)) if !spec.content.mods().is_empty() => {
-            let layers = spec.content.mods().iter().map(|info| format!("`{}`", info.id)).collect::<Vec<_>>().join(", ");
+    // The rules of the applied mods; a mod whose rules do not load is left out, with a warning of the store.
+    let (resolution, unresolved) = match openosaka_rules::resolve(spec.content) {
+        Ok(resolution) => (Some(resolution), None),
+        Err(error) => (None, Some(error)),
+    };
+    let content = resolution.as_ref().map_or(spec.content, |resolution| resolution.content(spec.content));
+    for warning in content.warnings() {
+        eprintln!("{warning}");
+    }
+    let first = match unresolved {
+        Some(error) => Err(Failure::Content(WorldError::Rules(error))),
+        None => {
+            let ruleset = resolution.as_ref().map_or_else(|| Ruleset::builtin(), |resolution| resolution.ruleset());
+            attempt(
+                &spec,
+                &Basis { content, ruleset, warnings: content.warnings() },
+                seed,
+                replay_routine,
+                None,
+                &mut run,
+            )
+        }
+    };
+    match first {
+        Err(Failure::Content(error)) if !content.mods().is_empty() => {
+            let layers = content.mods().iter().map(|info| format!("`{}`", info.id)).collect::<Vec<_>>().join(", ");
             let message = format!(
                 "mod layer(s) {layers} make the game fail to build: {error}; starting with the base content only"
             );
             eprintln!("{message}");
             // The base content that was already readable once; a store that cannot reopen it fails like any other.
             let base = spec.content.base_only().map_err(WorldError::BaseContent)?;
-            attempt(&spec, &base, seed, replay_routine, Some(message), &mut run).map_err(Failure::into_error)
+            let basis = Basis { content: &base, ruleset: Ruleset::builtin(), warnings: content.warnings() };
+            attempt(&spec, &basis, seed, replay_routine, Some(message), &mut run).map_err(Failure::into_error)
         }
         other => other.map_err(Failure::into_error),
     }
@@ -461,11 +476,19 @@ fn random_seed() -> u32 {
     (bits ^ (bits >> 32)) as u32
 }
 
-/// One attempt of [`with_world`] on `content`. `run` is only taken once the world is ready to hand over, so a
+/// What a world is built on: the content (the store of the session, or the base content alone after a fallback), the
+/// rules, and the warnings the start printed about the mods.
+struct Basis<'a> {
+    content: &'a ContentStore,
+    ruleset: &'a Ruleset,
+    warnings: &'a [String],
+}
+
+/// One attempt of [`with_world`] on `basis`. `run` is only taken once the world is ready to hand over, so a
 /// [`Failure::Content`] leaves it for the retry.
 fn attempt<R, E, F>(
     spec: &WorldSpec<'_>,
-    content: &ContentStore,
+    basis: &Basis<'_>,
     seed: u32,
     replay_routine: Option<&[u8]>,
     fallback: Option<String>,
@@ -474,7 +497,7 @@ fn attempt<R, E, F>(
 where
     F: FnOnce(WorldInput<'_>) -> Result<R, E>,
 {
-    let ruleset = session_ruleset();
+    let Basis { content, ruleset, .. } = *basis;
     let tables = Tables::of(ruleset);
     let catalog = Catalog::of(ruleset);
     let loaded = load(content, &tables, &catalog, spec.menu).map_err(Failure::Content)?;
@@ -587,7 +610,7 @@ where
     }
     // The session journal is created last, once the world is certain to run (not for a failed trial).
     input.journal = spec.journal.as_ref().and_then(|journal| {
-        open_journal(journal, spec, content, seed, input.fallback.as_deref(), source_save.start_image())
+        open_journal(journal, spec, basis, seed, input.fallback.as_deref(), source_save.start_image())
     });
     let Some(run) = run.take() else { return Err(Failure::Setup(WorldError::HandedOver)) };
     run(input).map_err(Failure::Run)
@@ -640,11 +663,12 @@ fn scene_setup(spec: &WorldSpec<'_>, console: Console<'_>) -> Result<CanvasSetup
 fn open_journal(
     journal: &JournalSpec,
     spec: &WorldSpec<'_>,
-    content: &ContentStore,
+    basis: &Basis<'_>,
     seed: u32,
     fallback: Option<&str>,
     start_image: Option<&[u8]>,
 ) -> Option<Arc<Journal>> {
+    let content = basis.content;
     let mut header = journal.header.clone();
     header.seed = seed;
     header.world_seconds = spec.world_seconds;
@@ -654,7 +678,8 @@ fn open_journal(
         .iter()
         .map(|info| ModEntry { id: info.id.clone(), name: info.name.clone(), version: info.version.clone() })
         .collect();
-    header.warnings.extend(spec.content.warnings().iter().cloned());
+    header.rules = content.rules_fingerprint();
+    header.warnings.extend(basis.warnings.iter().cloned());
     header.profile.initialize = spec.initialize;
     header.profile.dir = spec.persistence.as_ref().map(|persistence| persistence.dir().display().to_string());
     header.profile.start_image = start_image.map(|_| journal::START_IMAGE_FILE.to_owned());

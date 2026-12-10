@@ -24,7 +24,6 @@ mod visual;
 pub use autonomous::Autonomous;
 #[cfg(feature = "audio")]
 pub use build::AudioSetup;
-pub(crate) use build::session_ruleset;
 pub use build::{WorldInput, WorldSpec, with_world};
 pub use canvas::{CanvasError, clip_mask, window_size, window_size_for};
 pub use console::Console;

@@ -1,4 +1,5 @@
 //! Presentation-only mod content in the real imported world.
+mod rules;
 mod sounds;
 
 use std::{fs, path::Path};

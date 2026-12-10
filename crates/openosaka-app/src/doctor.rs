@@ -230,7 +230,7 @@ fn content_check(content: &Result<PathBuf, String>) -> Check {
 
 fn mods_check(settings: &Settings, content: &Path) -> Check {
     let mods_dir = settings.mods_dir();
-    let store = match ContentStore::open_with_mods(content, &mods_dir) {
+    let opened = match ContentStore::open_with_mods(content, &mods_dir) {
         Ok(store) => store,
         Err(error) => {
             return Check::new(
@@ -241,10 +241,20 @@ fn mods_check(settings: &Settings, content: &Path) -> Check {
             .with_fix("`openosaka mod list` shows the installed mods; `openosaka import` rebuilds the content");
         }
     };
+    // What a play applies: the mods whose rules do not load are left out, each with a warning.
+    let resolution = match openosaka_rules::resolve(&opened) {
+        Ok(resolution) => resolution,
+        Err(error) => {
+            return Check::new("mods", Status::Fail, format!("the rules of the mods in {}: {error}", mods_dir.display()))
+                .with_fix("`openosaka mod list` shows the installed mods; `openosaka mod enable` and `disable` change which apply");
+        }
+    };
+    let store = resolution.content(&opened);
+    let rules = store.rules_fingerprint().map_or_else(String::new, |digest| format!(", rules blake3:{digest}"));
     let applied = match store.mods() {
         [] => "no mods applied".to_owned(),
         mods => format!(
-            "{} applied: {}",
+            "{} applied: {}{rules}",
             mods.len(),
             mods.iter().map(|info| format!("{} {}", info.id, info.version)).collect::<Vec<_>>().join(", ")
         ),
